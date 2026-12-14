@@ -1065,6 +1065,13 @@ function StudyScreen() {
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
   const reviewedSrsIdsRef = useRef<Set<string>>(new Set());
   /**
+   * Cards whose entry or kanji the installed dictionary does not have. They
+   * cannot be shown, so a reload skips them rather than letting them fill the
+   * queue's slots and seed a session with nothing in it.
+   */
+  const unresolvableIdsRef = useRef<Set<string>>(new Set());
+  const [unresolvableCount, setUnresolvableCount] = useState(0);
+  /**
    * Unseen cards this session has answered, which spend its allowance. Ids, not
    * a count: re-rating a card re-applies the same answer, and the deque keeps
    * the pre-answer row, so a counter spent a slot every walk-back.
@@ -1342,6 +1349,8 @@ function StudyScreen() {
     // another full allowance of new ones.
     newAnsweredRef.current.clear();
     reviewedSrsIdsRef.current.clear();
+    unresolvableIdsRef.current.clear();
+    setUnresolvableCount(0);
     loadQueue();
   }, [dictDb, userDb, list?.id, scope]);
 
@@ -1377,6 +1386,13 @@ function StudyScreen() {
         const e = entryMap.get(card.entryId);
         if (e) items.push({ kind: "entry", entry: e, srsCard: card });
       }
+    }
+    if (items.length < srsRows.length) {
+      const resolved = new Set(items.map((item) => item.srsCard!.id));
+      for (const card of srsRows) {
+        if (!resolved.has(card.id)) unresolvableIdsRef.current.add(card.id);
+      }
+      setUnresolvableCount(unresolvableIdsRef.current.size);
     }
     return items;
   }
@@ -1662,13 +1678,12 @@ function StudyScreen() {
             dueCutoffDays,
             newCap,
             newAllowance,
-            excludeIds: reviewedSrsIdsRef.current,
+            excludeIds: new Set([...reviewedSrsIdsRef.current, ...unresolvableIdsRef.current]),
           });
 
-          if (dueRows.length > 0 || newRows.length > 0) {
-            const dueItems = await resolveCards(dueRows);
-            const newItems = await resolveCards(newRows);
-
+          const dueItems = await resolveCards(dueRows);
+          const newItems = await resolveCards(newRows);
+          if (dueItems.length > 0 || newItems.length > 0) {
             // Store in pools — refillDeque will pull from these
             duePoolRef.current = dueItems;
             newPoolRef.current = newItems;
@@ -1717,10 +1732,9 @@ function StudyScreen() {
             [...scope.args],
           );
 
-          if (allDueRows.length > 0 || newRows.length > 0) {
-            const dueItems = await resolveCards(allDueRows);
-            const newItems = await resolveCards(newRows);
-
+          const dueItems = await resolveCards(allDueRows);
+          const newItems = await resolveCards(newRows);
+          if (dueItems.length > 0 || newItems.length > 0) {
             duePoolRef.current = dueItems;
             newPoolRef.current = newItems;
             dueIdsRef.current = new Set(dueItems.map((item) => item.srsCard!.id));
@@ -1729,7 +1743,7 @@ function StudyScreen() {
             setCards(seeded);
             setCursor(0);
             setOriginalCardCount(seeded.length);
-            setDueAtStart(allDueRows.length);
+            setDueAtStart(dueItems.length);
             completedSrsIdsRef.current.clear();
             setSessionPhase("studying");
           } else {
@@ -2849,6 +2863,11 @@ function StudyScreen() {
                 ? "You've studied all cards in this list. You can reset your position in settings."
                 : "No cards are due and no new cards remain."}
           </Text>
+          {unresolvableCount > 0 && (
+            <Text className="text-sm text-muted-foreground text-center mb-2">
+              {`${unresolvableCount} card${unresolvableCount === 1 ? "" : "s"} could not be shown: the installed dictionary does not have ${unresolvableCount === 1 ? "its entry" : "their entries"}.`}
+            </Text>
+          )}
           <Button
             className="mt-4"
             label="Continue Studying"

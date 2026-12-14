@@ -70,6 +70,22 @@ describe("the study screen loads its pools through the tested module", () => {
   });
 });
 
+describe("a queue the dictionary cannot show is not a session", () => {
+  // Rows whose entry the installed dictionary lacked used to seed an empty deck
+  // and still switch to studying: a blank screen with only Pass and Fail.
+  it("decides between studying and done on resolved cards, not rows", () => {
+    expect(CODE).toMatch(/if \(dueItems\.length > 0 \|\| newItems\.length > 0\)/g);
+    expect(CODE.match(/if \(dueItems\.length > 0 \|\| newItems\.length > 0\)/g)).toHaveLength(2);
+    expect(CODE).not.toMatch(/if \(dueRows\.length > 0 \|\| newRows\.length > 0\)/);
+    expect(CODE).not.toMatch(/if \(allDueRows\.length > 0 \|\| newRows\.length > 0\)/);
+  });
+
+  it("skips the cards it could not show on the next load", () => {
+    expect(CODE).toMatch(/unresolvableIdsRef\.current\.add\(card\.id\)/);
+    expect(CODE).toMatch(/excludeIds:[^\n]*unresolvableIdsRef\.current/);
+  });
+});
+
 describe("the study screen persists what the engine decided", () => {
   it("writes every field a simple-SRS answer produces", () => {
     const update = CODE.slice(CODE.indexOf("UPDATE srs_cards SET simple_stage = ?"));
