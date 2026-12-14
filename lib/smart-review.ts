@@ -170,6 +170,46 @@ function priorityTimestamp(rank: number): string {
 }
 
 /**
+ * Insert a device-local review list that studies like `sourceList`: its card
+ * faces, audio, input mode and animations, in `simple_srs` so pass/fail works.
+ * Without a source (flags spanning several lists) the defaults apply.
+ */
+export async function insertEphemeralList(
+  userDb: WrappedUserDb,
+  id: string,
+  name: string,
+  sourceList: WordList | undefined,
+  now: string,
+): Promise<void> {
+  await userDb.runAsync(
+    `INSERT OR IGNORE INTO lists (
+       id, name, description, flashcard_mode,
+       front_faces, back_faces, configured,
+       study_position, auto_play_audio, confusion_detection,
+       voice_mode, typing_mode, mnemonic_cloze,
+       disable_flip_animation, disable_swipe_animation,
+       is_default, learning_steps, relearning_steps,
+       created_at, updated_at
+     ) VALUES (?, ?, '', 'simple_srs', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)`,
+    [
+      id,
+      name,
+      JSON.stringify(sourceList?.frontFaces ?? ["kanji"]),
+      JSON.stringify(sourceList?.backFaces ?? ["english"]),
+      sourceList?.autoPlayAudio ? 1 : 0,
+      sourceList?.confusionDetection === false ? 0 : 1,
+      sourceList?.voiceMode ? 1 : 0,
+      sourceList?.typingMode ? 1 : 0,
+      sourceList?.mnemonicCloze ? 1 : 0,
+      sourceList?.disableFlipAnimation ? 1 : 0,
+      sourceList?.disableSwipeAnimation ? 1 : 0,
+      now,
+      now,
+    ],
+  );
+}
+
+/**
  * Create or rebuild the per-source smart-review list.
  *
  * - Creates `_smart_${sourceListId}` if missing, inheriting visual settings
@@ -195,31 +235,12 @@ export async function getOrCreateSmartList(
   ]);
 
   if (!existing) {
-    await userDb.runAsync(
-      `INSERT OR IGNORE INTO lists (
-         id, name, description, flashcard_mode,
-         front_faces, back_faces, configured,
-         study_position, auto_play_audio, confusion_detection,
-         voice_mode, typing_mode, mnemonic_cloze,
-         disable_flip_animation, disable_swipe_animation,
-         is_default, learning_steps, relearning_steps,
-         created_at, updated_at
-       ) VALUES (?, ?, '', 'simple_srs', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)`,
-      [
-        smartId,
-        `Smart Review — ${sourceList.name}`,
-        JSON.stringify(sourceList.frontFaces),
-        JSON.stringify(sourceList.backFaces),
-        sourceList.autoPlayAudio ? 1 : 0,
-        sourceList.confusionDetection ? 1 : 0,
-        sourceList.voiceMode ? 1 : 0,
-        sourceList.typingMode ? 1 : 0,
-        sourceList.mnemonicCloze ? 1 : 0,
-        sourceList.disableFlipAnimation ? 1 : 0,
-        sourceList.disableSwipeAnimation ? 1 : 0,
-        now,
-        now,
-      ],
+    await insertEphemeralList(
+      userDb,
+      smartId,
+      `Smart Review — ${sourceList.name}`,
+      sourceList,
+      now,
     );
   } else {
     await userDb.runAsync(`UPDATE lists SET updated_at = ?, deleted_at = NULL WHERE id = ?`, [

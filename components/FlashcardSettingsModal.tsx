@@ -13,7 +13,7 @@ import {
 import { alert } from "@/lib/confirm";
 import { requestVoicePermissions } from "@/lib/voice-recognition";
 import { useSync } from "@/db/sync-provider";
-import type { CardFace, FlashcardMode } from "@/db/types";
+import type { CardFace, FlashcardMode, WordList } from "@/db/types";
 import { DEFAULT_NEW_PER_SESSION } from "@/stores/simple-srs";
 
 interface FlashcardSettingsModalProps {
@@ -21,6 +21,10 @@ interface FlashcardSettingsModalProps {
   onClose: (requiresReload?: boolean) => void;
   listId: string;
   onStartStudy?: () => void;
+  /** The list when it is kept out of the lists store (a flagged or smart review). */
+  list?: WordList;
+  /** Hands back what was saved, for a caller holding `list` itself. */
+  onSaved?: (updates: Partial<WordList>) => void;
 }
 
 const FACE_OPTIONS: { key: CardFace; label: string }[] = [
@@ -37,10 +41,13 @@ export function FlashcardSettingsModal({
   onClose,
   listId,
   onStartStudy,
+  list: listOutsideStore,
+  onSaved,
 }: FlashcardSettingsModalProps) {
   const userDb = useUserDb();
   const { markDirty } = useSync();
-  const list = useListsStore((s) => s.lists.find((l) => l.id === listId));
+  const storeList = useListsStore((s) => s.lists.find((l) => l.id === listId));
+  const list = storeList ?? listOutsideStore;
   const updateList = useListsStore((s) => s.updateList);
 
   const [mode, setMode] = useState<FlashcardMode>("add_order");
@@ -206,7 +213,7 @@ export function FlashcardSettingsModal({
         listId,
       ],
     );
-    updateList(listId, {
+    const updates: Partial<WordList> = {
       configured: true,
       flashcardMode: mode,
       frontFaces,
@@ -220,7 +227,9 @@ export function FlashcardSettingsModal({
       relearningSteps,
       newPerSession,
       updatedAt: now,
-    });
+    };
+    updateList(listId, updates);
+    onSaved?.(updates);
     markDirty();
     if (onStartStudy) {
       onStartStudy();

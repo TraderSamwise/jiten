@@ -3315,6 +3315,8 @@ function StudyScreen() {
           if (requiresReload) loadQueue();
         }}
         listId={listId!}
+        list={list}
+        onSaved={(updates) => setLocalList((l) => l && { ...l, ...updates })}
       />
 
       <StudyStatisticsModal

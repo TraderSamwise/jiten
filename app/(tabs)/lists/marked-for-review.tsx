@@ -15,10 +15,13 @@ import { useTabRouter, useSafeGoBack } from "@/lib/navigation";
 import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScreen";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
+import { insertEphemeralList } from "@/lib/smart-review";
 import {
+  getMarkedInWindows,
   getMarkedByDay,
   getMarkedByWeek,
   getMarkedByMonth,
+  type MarkedWindow,
   type MarkedDay,
   type MarkedWeek,
   type MarkedMonth,
@@ -36,17 +39,21 @@ export default function MarkedForReviewScreen() {
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { dictDb } = useDatabase();
   const { lastSyncAt } = useSync();
-  const list = useListsStore((s) => s.lists.find((l) => l.id === listId));
+  const lists = useListsStore((s) => s.lists);
+  const list = lists.find((l) => l.id === listId);
   const dayResetHour = useAtomValue(dayResetHourAtom);
 
   const [scope, setScope] = useState<"list" | "all">(listId ? "list" : "all");
   const [loading, setLoading] = useState(true);
+  const [windows, setWindows] = useState<MarkedWindow[]>([]);
   const [days, setDays] = useState<MarkedDay[]>([]);
   const [weeks, setWeeks] = useState<MarkedWeek[]>([]);
   const [months, setMonths] = useState<MarkedMonth[]>([]);
   const [entryMap, setEntryMap] = useState<Map<number, DictEntry>>(new Map());
   const [kanjiMap, setKanjiMap] = useState<Map<string, KanjiCharacter>>(new Map());
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(["days"]));
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(
+    new Set(["recent", "days"]),
+  );
   const [expandedBins, setExpandedBins] = useState<Set<string>>(new Set());
   const [creatingStudy, setCreatingStudy] = useState<string | null>(null);
 
@@ -61,18 +68,20 @@ export default function MarkedForReviewScreen() {
     setLoading(true);
 
     const lid = effectiveListId ?? null;
-    const [d, w, m] = await Promise.all([
+    const [r, d, w, m] = await Promise.all([
+      getMarkedInWindows(drizzleDb, dayResetHour, lid),
       getMarkedByDay(drizzleDb, dayResetHour, lid),
       getMarkedByWeek(drizzleDb, dayResetHour, lid),
       getMarkedByMonth(drizzleDb, dayResetHour, lid),
     ]);
+    setWindows(r);
     setDays(d);
     setWeeks(w);
     setMonths(m);
 
     // Resolve entries for display
     if (dictDb) {
-      const allMarks = [...d, ...w, ...m].flatMap((g) => g.marks);
+      const allMarks = [...r, ...d, ...w, ...m].flatMap((g) => g.marks);
       const wordIds = new Set<number>();
       const kanjiLits = new Set<string>();
       for (const mark of allMarks) {
@@ -117,11 +126,12 @@ export default function MarkedForReviewScreen() {
       const now = new Date().toISOString();
       const tempId = `_marked_${Date.now()}`;
 
-      await userDb.runAsync(
-        `INSERT OR IGNORE INTO lists (id, name, description, created_at, updated_at, flashcard_mode, configured)
-         VALUES (?, ?, '', ?, ?, 'simple_srs', 1)`,
-        [tempId, `Marked — ${label}`, now, now],
-      );
+      // Study the flags the way their deck is studied. Flags from several
+      // decks (the All Lists scope) have no one deck to follow.
+      const sourceListIds = new Set(marks.map((m) => m.listId));
+      const sourceList =
+        sourceListIds.size === 1 ? lists.find((l) => l.id === marks[0].listId) : undefined;
+      await insertEphemeralList(userDb, tempId, `Marked — ${label}`, sourceList, now);
 
       // Deduplicate marks by entryId+kanjiLiteral
       const seen = new Set<string>();
@@ -265,7 +275,7 @@ export default function MarkedForReviewScreen() {
     );
   }
 
-  const isEmpty = days.length === 0 && weeks.length === 0 && months.length === 0;
+  const isEmpty = windows.length === 0;
 
   return (
     <CustomHeaderScreen>
@@ -317,6 +327,13 @@ export default function MarkedForReviewScreen() {
         <ScrollView
           contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 20, gap: 16 }}
         >
+          {renderSection(
+            "recent",
+            "Recent",
+            windows,
+            (r) => r.windowLabel,
+            (r) => r.displayLabel,
+          )}
           {renderSection(
             "days",
             "Days",

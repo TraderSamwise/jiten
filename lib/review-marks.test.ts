@@ -6,6 +6,7 @@ import {
   markForReview,
   unmarkForReview,
   isMarkedToday,
+  getMarkedInWindows,
   getMarkedByDay,
   getMarkedByWeek,
   getMarkedByMonth,
@@ -148,6 +149,41 @@ describe("isMarkedToday", () => {
 });
 
 // ─── getMarkedByDay ───
+
+describe("getMarkedInWindows", () => {
+  async function markDaysAgo(id: string, entryId: number, daysAgo: number, listId = "list-1") {
+    const at = new Date();
+    at.setUTCHours(12, 0, 0, 0);
+    at.setUTCDate(at.getUTCDate() - daysAgo);
+    await rawDb.runAsync(
+      "INSERT INTO review_marks (id, entry_id, kanji_literal, list_id, marked_at) VALUES (?, ?, ?, ?, ?)",
+      [id, entryId, null, listId, at.toISOString()],
+    );
+  }
+
+  test("a week is today and the six days before it, across day bins", async () => {
+    await markDaysAgo("m0", 1, 0);
+    await markDaysAgo("m6", 2, 6);
+    await markDaysAgo("m7", 3, 7);
+    await markDaysAgo("m40", 4, 40);
+
+    const result = await getMarkedInWindows(db, 0);
+    expect(result.map((w) => [w.displayLabel, w.marks.map((m) => m.entryId)])).toEqual([
+      ["Last 7 days", [1, 2]],
+      ["Last 30 days", [1, 2, 3]],
+      ["All flagged", [1, 2, 3, 4]],
+    ]);
+  });
+
+  test("filters by list and leaves out empty windows", async () => {
+    await markDaysAgo("m1", 1, 20, "list-1");
+    await markDaysAgo("m2", 2, 0, "list-2");
+
+    const result = await getMarkedInWindows(db, 0, "list-1");
+    expect(result.map((w) => w.windowLabel)).toEqual(["30d", "all"]);
+    expect(result[0].marks.map((m) => m.entryId)).toEqual([1]);
+  });
+});
 
 describe("getMarkedByDay", () => {
   test("returns empty array when no marks", async () => {

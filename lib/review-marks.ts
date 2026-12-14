@@ -24,6 +24,12 @@ export interface MarkedWeek {
   marks: MarkEntry[];
 }
 
+export interface MarkedWindow {
+  windowLabel: string;
+  displayLabel: string;
+  marks: MarkEntry[];
+}
+
 export interface MarkedMonth {
   monthLabel: string;
   displayLabel: string;
@@ -171,6 +177,58 @@ export async function getMarkedByDay(
     displayLabel: formatDayDisplay(dayLabel, resetHour),
     marks,
   }));
+}
+
+/**
+ * Get every mark in rolling windows ending today: "Last 7 days" is today and
+ * the previous six logical days, unlike the calendar bins below. `null` takes
+ * every retained mark. Windows with no marks are left out.
+ */
+export async function getMarkedInWindows(
+  db: UserDrizzle,
+  resetHour: number,
+  listId?: string | null,
+  windows: (number | null)[] = [7, 30, null],
+): Promise<MarkedWindow[]> {
+  const dayExpr = sqlDayExpr("marked_at", resetHour);
+  const listFilter = listId ? sql` WHERE list_id = ${listId}` : sql``;
+
+  const rawRows = (await db.all(
+    sql`SELECT ${sql.raw(dayExpr)} as dayLabel, entry_id, kanji_literal, list_id, marked_at
+     FROM review_marks
+     ${listFilter}
+     ORDER BY marked_at DESC`,
+  )) as unknown[][];
+
+  type Row = MarkEntry & { dayLabel: string };
+  const rows = mapRows<Row>(rawRows, ["dayLabel", "entryId", "kanjiLiteral", "listId", "markedAt"]);
+
+  const today = getLogicalToday(resetHour);
+  const result: MarkedWindow[] = [];
+  for (const days of windows) {
+    const start = days == null ? "" : shiftDay(today, -(days - 1));
+    const marks = rows
+      .filter((r) => r.dayLabel >= start)
+      .map(({ entryId, kanjiLiteral, listId, markedAt }) => ({
+        entryId,
+        kanjiLiteral,
+        listId,
+        markedAt,
+      }));
+    if (marks.length === 0) continue;
+    result.push({
+      windowLabel: days == null ? "all" : `${days}d`,
+      displayLabel: days == null ? "All flagged" : `Last ${days} days`,
+      marks,
+    });
+  }
+  return result;
+}
+
+function shiftDay(day: string, delta: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
 }
 
 /** Get marks grouped by ISO week. */
