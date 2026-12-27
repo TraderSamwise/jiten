@@ -114,6 +114,8 @@ function gated(db: ReaderSqlDb, held = false): GatedDb {
   return gate;
 }
 
+type SavedProgress = Parameters<ReaderBookSource["saveProgress"]>[0];
+
 type Posted = {
   type: string;
   html?: string;
@@ -224,7 +226,11 @@ describe.each([
     // A new object each time, as a row read from the database is.
     const loadBook = vi.fn(async () => ({ ...book }));
     // Stable across renders, as the app memoises them: the DB is all that moves.
-    const bookSource: ReaderBookSource = { loadBook, saveProgress: async () => {} };
+    const saved: SavedProgress[] = [];
+    const bookSource: ReaderBookSource = {
+      loadBook,
+      saveProgress: async (progress) => void saved.push(progress),
+    };
     const posted: Posted[] = [];
     type Props = {
       extendedDb: ReaderSqlDb | null;
@@ -271,6 +277,12 @@ describe.each([
       last,
       send,
       posted,
+      /** Close the book, and answer the last position it saved. */
+      close: async () => {
+        hook.unmount();
+        await settle();
+        return saved.at(-1)?.charOffset;
+      },
       /** Everything repainted so far, oldest first. */
       repaints: () => posted.filter((message) => message.type === "reloadContent"),
       openedWith: hook.result.current.html,
@@ -396,6 +408,12 @@ describe.each([
     const reader = await open(shipped, FORWARD_BOOK, 0, {
       settings: { ...SETTINGS, readerNameFurigana: false },
     });
+    await reader.swap(other);
+    expect(reader.repaints()).toHaveLength(0);
+  });
+
+  test("a swap repaints nothing in a book that ships its own ruby", async () => {
+    const reader = await open(shipped, "<p><ruby>杏子<rt>あんず</rt></ruby>は帰った。</p>");
     await reader.swap(other);
     expect(reader.repaints()).toHaveLength(0);
   });
@@ -560,8 +578,8 @@ describe.each([
       expect(target(reader.last("reloadContent"))).toBe(LONG_BOOK.length);
     });
 
-    /** Pins re-run the opening, and the same HTML again boots no second document. */
-    test("a book with pins goes on listening to its page after a repaint", async () => {
+    /** Pins re-run the opening. This one is being read while the second run is held. */
+    async function openPinnedMidSecondOpening() {
       let finishSecondOpen: (() => void) | undefined;
       const list = vi
         .fn(async () => new Map([["帰", "かえ"]]))
@@ -580,7 +598,12 @@ describe.each([
       slow.release();
       await waitFor(() => expect(reader.hook.result.current.html).not.toBeNull());
       await reader.send({ type: "ready" });
-      finishSecondOpen!();
+      return { reader, slow, finishSecondOpen: finishSecondOpen! };
+    }
+
+    test("a book with pins goes on listening to its page after a repaint", async () => {
+      const { reader, finishSecondOpen } = await openPinnedMidSecondOpening();
+      finishSecondOpen();
       await settle();
 
       await reader.swap(other);
@@ -589,19 +612,102 @@ describe.each([
       expect(target(reader.last("reloadContent"))).toBe(OPENED_AT + CHARS_PER_PAGE);
     });
 
-    test("a reload that fails leaves the reader listening to its page", async () => {
-      let failing = false;
-      const flaky: ReaderSqlDb = {
-        ...shipped,
-        getAllAsync: async (sql, params) => {
-          if (failing) throw new Error("closed");
-          return shipped.getAllAsync(sql, params);
+    test("a book with pins goes on listening to a document restored as it opened", async () => {
+      const { reader, slow, finishSecondOpen } = await openPinnedMidSecondOpening();
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE * 14 });
+      act(() => reader.hook.result.current.readerViewProps!.onContentProcessTerminated!());
+      slow.held = true;
+      act(
+        () =>
+          void reader.hook.result.current.readerViewProps!.onMessage(
+            JSON.stringify({ type: "ready" }),
+          ),
+      );
+      await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+      finishSecondOpen();
+      await settle();
+      slow.release();
+      await settle();
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE * 2 });
+      expect(await reader.close()).toBe(OPENED_AT + CHARS_PER_PAGE * 2);
+    });
+
+    test("a page turned while a book with pins finishes opening is remembered", async () => {
+      const { reader, finishSecondOpen } = await openPinnedMidSecondOpening();
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE });
+      finishSecondOpen();
+      await settle();
+      expect(await reader.close()).toBe(OPENED_AT + CHARS_PER_PAGE);
+    });
+
+    /** Every query fails once `failing` is set, as they do on a closed handle. */
+    function closable(db: ReaderSqlDb) {
+      const handle = {
+        failing: false,
+        getFirstAsync: db.getFirstAsync,
+        getAllAsync: async <T,>(sql: string, params?: unknown[]) => {
+          if (handle.failing) throw new Error("closed");
+          return db.getAllAsync<T>(sql, params);
         },
       };
+      return handle;
+    }
+
+    test("a jump that fails leaves the saved position where the page is", async () => {
+      const flaky = closable(shipped);
+      const reader = await open(flaky, LONG_BOOK, OPENED_AT);
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE });
+      flaky.failing = true;
+      await act(() => reader.hook.result.current.jumpToPercent(83).catch(() => {}));
+      expect(reader.repaints()).toHaveLength(0);
+      expect(await reader.close()).toBe(OPENED_AT + CHARS_PER_PAGE);
+    });
+
+    test("a repaint that takes over a jump and fails leaves it there too", async () => {
+      const slow = gated(shipped);
+      const dead = closable(other);
+      dead.failing = true;
+      const reader = await open(slow, LONG_BOOK, OPENED_AT);
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE });
+      slow.held = true;
+      let jump!: Promise<void>;
+      act(() => {
+        jump = reader.hook.result.current.jumpToPercent(83);
+      });
+      await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+      const unhandled = vi.fn();
+      process.on("unhandledRejection", unhandled);
+      await reader.swap(dead);
+      process.off("unhandledRejection", unhandled);
+      slow.release();
+      await act(() => jump);
+      expect(unhandled).toHaveBeenCalled();
+      expect(reader.repaints()).toHaveLength(0);
+      expect(await reader.close()).toBe(OPENED_AT + CHARS_PER_PAGE);
+    });
+
+    test("a repaint that takes over a jump goes where the jump was going", async () => {
+      const slow = gated(shipped);
+      const reader = await open(slow, LONG_BOOK, OPENED_AT);
+      slow.held = true;
+      let jump!: Promise<void>;
+      act(() => {
+        jump = reader.hook.result.current.jumpToPercent(83);
+      });
+      await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+      await reader.swap(other);
+      slow.release();
+      await act(() => jump);
+      expect(reader.repaints()).toHaveLength(1);
+      expect(target(reader.last("reloadContent"))).toBe(Math.round(LONG_BOOK.length * 0.83));
+    });
+
+    test("a reload that fails leaves the reader listening to its page", async () => {
+      const flaky = closable(shipped);
       const reader = await open(flaky, LONG_BOOK, OPENED_AT);
       await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE * 14 });
       act(() => reader.hook.result.current.readerViewProps!.onContentProcessTerminated!());
-      failing = true;
+      flaky.failing = true;
       await reader.send({ type: "ready" });
       expect(reader.repaints()).toHaveLength(0);
 

@@ -160,9 +160,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const dictDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   const audioDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   const strokesDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
-  const extendedDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
-  /** Giving the databases to another tab closes every handle, one still opening included. */
-  const releaseCountRef = useRef(0);
+  /** The open of the installed file. Cleared when that file is replaced or its handle closed. */
+  const extendedOpenRef = useRef<Promise<SQLite.SQLiteDatabase> | null>(null);
   const reacquireTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
@@ -172,6 +171,23 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     setBackgroundStatus((prev) =>
       prev.map((item) => (item.key === key ? { ...item, ...updates } : item)),
     );
+  }, []);
+
+  /**
+   * The reader repaints for every new handle, so everyone who wants this file
+   * shares one open of it. False when the file was replaced or closed meanwhile.
+   */
+  const ensureExtendedDb = useCallback(async () => {
+    const opening = (extendedOpenRef.current ??= openExtendedDb());
+    try {
+      const db = await opening;
+      if (extendedOpenRef.current !== opening) return false;
+      setExtendedDb(db);
+      return true;
+    } catch (err) {
+      if (extendedOpenRef.current === opening) extendedOpenRef.current = null;
+      throw err;
+    }
   }, []);
 
   // Background data init — full dict upgrade + audio + extended DB
@@ -321,18 +337,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             });
             await setExtendedVersion(extManifest.version);
             // Whatever is open predates the file just written.
-            extendedDbRef.current = null;
+            extendedOpenRef.current = null;
           }
 
-          // This runs on every return to the app, and the reader takes a new
-          // handle for new data: reopening an unchanged file would repaint it.
-          if (!extendedDbRef.current) {
-            const releases = releaseCountRef.current;
-            const extDb = await openExtendedDb();
-            if (releases !== releaseCountRef.current) return;
-            extendedDbRef.current = extDb;
-            setExtendedDb(extDb);
-          }
+          if (!(await ensureExtendedDb())) return;
           setOptionalDataSource((prev) => ({ ...prev, extended: "manifest" }));
           updateBgItem("extended", { state: "ready", progress: 1 });
           console.log("[DB] Extended DB ready");
@@ -342,7 +350,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [updateBgItem],
+    [ensureExtendedDb, updateBgItem],
   );
 
   const initInstalledOptionalData = useCallback(async () => {
@@ -381,13 +389,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     if (await hasInstalledExtendedDb()) {
       items.push({ key: "extended", label: "Extended data", state: "pending", progress: 0 });
       try {
-        const releases = releaseCountRef.current;
-        const db = await openExtendedDb();
-        // A download may have finished and opened its file while this was opening.
-        if (!extendedDbRef.current && releases === releaseCountRef.current) {
-          extendedDbRef.current = db;
-          setExtendedDb(db);
-          setOptionalDataSource((prev) => ({ ...prev, extended: "local" }));
+        if (await ensureExtendedDb()) {
+          setOptionalDataSource((prev) => ({ ...prev, extended: prev.extended ?? "local" }));
         }
         items[items.length - 1] = { ...items[items.length - 1], state: "ready", progress: 1 };
         console.log("[DB] Extended DB ready from local install");
@@ -403,7 +406,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return [...preserved, ...items];
       });
     }
-  }, []);
+  }, [ensureExtendedDb]);
 
   // Background downloads are deferred until sync completes (or is disabled).
   // SyncProvider calls triggerBackgroundDownloads() after initial sync attempt.
@@ -654,14 +657,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     import("./web-lock").then(({ onReleaseRequested }) => {
       unsubscribe = onReleaseRequested(() => {
         console.log("[DB] Releasing dict DB for another tab");
-        releaseCountRef.current++;
         dictDbRef.current = null;
         setDictDb(null);
         audioDbRef.current = null;
         setAudioDb(null);
         strokesDbRef.current = null;
         setStrokesDb(null);
-        extendedDbRef.current = null;
+        extendedOpenRef.current = null;
         setExtendedDb(null);
         cancelOpenRetry();
         scheduleWebReacquire();
