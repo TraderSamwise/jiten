@@ -1,12 +1,6 @@
-/**
- * What a download leaves on disk, against real files and real SQLite.
- *
- * The file system below behaves as expo-file-system 19.0.21 does on each platform:
- * - Android opens the target for writing once a response arrives, whatever its
- *   status, so a transfer that then drops leaves a truncated file.
- * - iOS leaves the target alone while bytes arrive, then replaces it with whatever
- *   the server sent, an error page included.
- */
+// The file system here fails as expo-file-system 19.0.21 does. Android writes to the
+// target from the first response, so a dropped transfer leaves it truncated; iOS
+// replaces it at the end. Both save whatever the server sent, an error page included.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Database from "better-sqlite3";
 import * as fs from "fs";
@@ -26,6 +20,7 @@ const device = vi.hoisted(() => ({
   root: "",
   reply: undefined as unknown,
   whileDownloading: undefined as (() => void) | undefined,
+  beforeMove: undefined as (() => void) | undefined,
 }));
 
 vi.mock("expo-file-system/legacy", () => {
@@ -104,6 +99,7 @@ vi.mock("expo-file-system/legacy", () => {
       fs.rmSync(local(uri), { force: idempotent });
     },
     moveAsync: async ({ from, to }: { from: string; to: string }) => {
+      device.beforeMove?.();
       if (Platform.OS === "ios") fs.rmSync(local(to), { force: true });
       fs.renameSync(local(from), local(to));
     },
@@ -172,6 +168,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
   beforeEach(() => {
     device.root = fs.mkdtempSync(path.join(tmpdir(), "dict-install-"));
     device.whileDownloading = undefined;
+    device.beforeMove = undefined;
     fs.mkdirSync(sqliteDir());
     (Platform as { OS: string }).OS = os;
     (AsyncStorage as unknown as { _clear: () => void })._clear();
@@ -255,8 +252,14 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     migrated.close();
     expect(fs.statSync(`${file}-wal`).size).toBeGreaterThan(0);
     setReply({ kind: "complete", bytes: databaseBytes("new", 5000) });
+    // An app killed after the move must not have left the journal for next time.
+    let besideTheMove: string[] = [];
+    device.beforeMove = () => {
+      besideTheMove = fs.readdirSync(sqliteDir()).sort();
+    };
 
     await downloadDictionary(MANIFEST);
+    expect(besideTheMove).toEqual(["dictionary.db", "dictionary.db.download"]);
 
     const db = new Database(file);
     expect(db.pragma("integrity_check", { simple: true })).toBe("ok");

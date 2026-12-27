@@ -1,14 +1,6 @@
-/**
- * Says which tiers keep a dict manifest from being published, or from being live.
- *
- * Usage: node dict-manifest-pending.mjs --local <local-manifest>
- *        node dict-manifest-pending.mjs <local-manifest> < published-manifest
- *
- * With --local, exits 0 only when the manifest has a base, an extended and a strokes
- * version, and otherwise names the tiers without one. Against a published manifest,
- * exits 0 only when all three match. Anything else, a reply that is not a manifest
- * included, exits 1 and names what is awaited.
- */
+// Exits 1 and names the tiers at fault, or 0 when every tier passes:
+//   dict-manifest-pending.mjs --local <local-manifest>              has a version
+//   dict-manifest-pending.mjs <local-manifest> < published-manifest  is at the local version
 import { readFileSync } from "fs";
 
 const TIERS = {

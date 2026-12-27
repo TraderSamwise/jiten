@@ -1,11 +1,6 @@
-/**
- * Puts a downloaded database in place on native, for every dictionary tier.
- *
- * expo-file-system writes to the path it is given even when the download fails:
- * Android truncates the file and fills it as bytes arrive, and iOS replaces it
- * with whatever the server sent, an error page included. So the bytes go to a
- * file beside the installed one, which is replaced only by a complete download.
- */
+// expo-file-system spoils the file at the path it is given when a download fails:
+// Android truncates it before the bytes arrive, and both platforms save an error page
+// there. So a download goes beside the installed file and replaces it only once whole.
 type FileSystem = typeof import("expo-file-system/legacy");
 type DownloadResult = import("expo-file-system/legacy").FileSystemDownloadResult;
 type OnData = import("expo-file-system/legacy").FileSystemNetworkTaskProgressCallback<
@@ -52,8 +47,8 @@ export async function installDbFile(options: {
     if (result?.status !== 200) {
       throw new Error(`${label} download failed with status ${result?.status}`);
     }
-    // Before the move: killed between the two, the old database is still itself,
-    // where the new one would be opened with the old one's journal.
+    // Before the move: killed between the two, the old database can lose its last
+    // writes, where the new one would be corrupted by the old one's journal.
     for (const suffix of JOURNAL_SUFFIXES) await remove(`${installedPath}${suffix}`);
     await fileSystem.moveAsync({ from: downloadPath, to: installedPath });
   } catch (err) {

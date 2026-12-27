@@ -522,7 +522,10 @@ export async function downloadAudio(
   await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(DICT_VERSION));
 }
 
-/** Audio transfer with resume support via persisted DownloadResumable state. */
+/**
+ * Stops when the app leaves the foreground. What it saves then is not a state native
+ * can resume from, so the next transfer starts over.
+ */
 const transferAudio: Transfer = async (FileSystem, audioUrl, path, onData) => {
   let lastSavedProgress = 0;
 
