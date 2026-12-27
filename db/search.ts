@@ -478,6 +478,9 @@ async function searchRomaji(
 /** Below every exact and prefix match: `searchRomaji`'s prefix hits start at 4000. */
 const DICTIONARY_FORM_SCORE = 3000;
 
+/** Longer than any conjugated headword; repeated endings make `deinflect` slow. */
+const MAX_CONJUGATED_LENGTH = 40;
+
 /**
  * Append the words `text` is a conjugation of, below what already matched.
  * The part-of-speech check keeps out nouns that merely share the kana: 行った
@@ -489,7 +492,7 @@ async function addDictionaryForms(
   matches: ScoredEntry[],
   limit: number,
 ): Promise<ScoredEntry[]> {
-  if (matches.length >= limit) return matches;
+  if (matches.length >= limit || text.length > MAX_CONJUGATED_LENGTH) return matches;
   const candidates = deinflect(text).filter((c) => c.reasons.length > 0);
   if (candidates.length === 0) return matches;
   const entriesByWord = await lookupExactJapaneseMany(

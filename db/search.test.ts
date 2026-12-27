@@ -164,6 +164,8 @@ describe("getEntry", () => {
 
 interface Word {
   kanji?: string;
+  /** A second spelling, listed after the headword. */
+  altKanji?: string;
   kana: string;
   romaji: string;
   pos: string[];
@@ -173,8 +175,9 @@ interface Word {
 
 function addWord(d: Database.Database, id: number, word: Word) {
   d.prepare("INSERT INTO entries (id, common, priority) VALUES (?, 1, 65)").run(id);
-  if (word.kanji) {
-    d.prepare("INSERT INTO kanji (entry_id, text, common) VALUES (?, ?, 1)").run(id, word.kanji);
+  for (const text of [word.kanji, word.altKanji]) {
+    if (!text) continue;
+    d.prepare("INSERT INTO kanji (entry_id, text, common) VALUES (?, ?, 1)").run(id, text);
   }
   d.prepare("INSERT INTO kana (entry_id, text, romaji, common) VALUES (?, ?, ?, 1)").run(
     id,
@@ -225,6 +228,22 @@ describe("searchDictionary on conjugated words", () => {
       },
       { kanji: "高い", kana: "たかい", romaji: "takai", pos: ["adj-i"], glosses: ["high"] },
       { kanji: "他界", kana: "たかい", romaji: "takai", pos: ["n"], glosses: ["the next world"] },
+      {
+        kanji: "遣る",
+        altKanji: "行る",
+        kana: "やる",
+        romaji: "yaru",
+        pos: ["v5r"],
+        glosses: ["to do", "to undertake", "to play", "to study"],
+      },
+      { kanji: "帰る", kana: "かえる", romaji: "kaeru", pos: ["v5r"], glosses: ["to return"] },
+      {
+        kanji: "買う",
+        kana: "かう",
+        romaji: "kau",
+        pos: ["v5u"],
+        glosses: ["to buy", "to value"],
+      },
       { kanji: "蛾", kana: "が", romaji: "ga", pos: ["n"], glosses: ["tabeta moth"] },
     ];
     words.forEach((word, i) => addWord(raw, 2000001 + i, word));
@@ -246,8 +265,17 @@ describe("searchDictionary on conjugated words", () => {
     expect(await japanese(query)).toEqual(expected);
   });
 
-  test("lists every word the form could be, the one with more senses first", async () => {
-    expect(await japanese("行った")).toEqual(["行く", "行う"]);
+  // 行く has more senses than 行う, and 遣る is only rarely spelled 行る.
+  test("lists every word the form could be, the likeliest first", async () => {
+    expect(await japanese("行った")).toEqual(["行く", "行う", "遣る"]);
+  });
+
+  test("prefers the word that took fewer steps to reach", async () => {
+    expect(await japanese("かえった")).toEqual(["帰る", "買う"]);
+  });
+
+  test("does not stall on a long paste of repeated endings", async () => {
+    expect(await japanese("させられ".repeat(400) + "た")).toEqual([]);
   });
 
   test("leaves out a noun that only shares the kana", async () => {
