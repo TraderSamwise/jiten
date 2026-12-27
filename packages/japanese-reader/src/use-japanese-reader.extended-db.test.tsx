@@ -33,6 +33,8 @@ const BACK_WINDOW = CHARS_PER_PAGE * 10;
 
 const NO_LEVELS = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
 
+const ALL_LEVELS = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+
 /** Names on and every other rule off, so any ruby is a name reading. */
 const SETTINGS: JapaneseReaderSettings = {
   pageAnimations: false,
@@ -221,10 +223,12 @@ describe.each([
       settings = SETTINGS,
       ready = true,
       furiganaPins,
+      dictDb: openedWith,
     }: {
       settings?: JapaneseReaderSettings;
       ready?: boolean;
       furiganaPins?: ReaderFuriganaPins;
+      dictDb?: ReaderSqlDb;
     } = {},
   ) {
     const book: ReaderBookRecord = {
@@ -269,7 +273,7 @@ describe.each([
           onMissingCapabilityWarning: ignoreWarning,
         });
       },
-      { initialProps: { extendedDb, settings } as Props },
+      { initialProps: { extendedDb, settings, dictDb: openedWith } as Props },
     );
     /** What the page holds, or null while no document has booted to hold it. */
     let page: HeldSlice | null = null;
@@ -905,6 +909,105 @@ describe.each([
       old.release();
       await act(() => ready);
       expect(target(reader.last("reloadContent"))).toBe(reached);
+    });
+  });
+
+  /** The small dictionary of a first install is replaced by the full one minutes later. */
+  describe("the base dictionary being replaced", () => {
+    const WORDS_ON: JapaneseReaderSettings = {
+      ...SETTINGS,
+      readerNameFurigana: false,
+      furiganaRuleLevels: { ...SETTINGS.furiganaRuleLevels, matchAnyKanji: { ...ALL_LEVELS } },
+    };
+    const WORD_BOOK = pad("読書は楽しい。", SLICE) + pad("読書は続く。", SLICE);
+    let rawSmall: Database.Database;
+    let rawFull: Database.Database;
+    let small: ReaderSqlDb;
+    let full: ReaderSqlDb;
+
+    beforeAll(() => {
+      rawSmall = memoryDictDb();
+      rawFull = memoryDictDb();
+      for (const db of [rawSmall, rawFull]) {
+        db.exec(`
+          INSERT INTO kanji_characters VALUES ('読', '[]', '[]', '[]', 5), ('書', '[]', '[]', '[]', 5);
+        `);
+      }
+      rawFull.exec(`
+        INSERT INTO entries VALUES (1, 1, 5);
+        INSERT INTO kanji VALUES (1, '読書', '', 1);
+        INSERT INTO kana VALUES (1, 'どくしょ', '');
+      `);
+      small = wrap(rawSmall);
+      full = wrap(rawFull);
+    });
+    afterAll(() => {
+      rawSmall.close();
+      rawFull.close();
+    });
+
+    async function openThenReplace(
+      settings: JapaneseReaderSettings,
+      { rawContent = WORD_BOOK, charOffset = 0 } = {},
+    ) {
+      const reader = await open(null, rawContent, charOffset, { settings, dictDb: small });
+      expect(reader.onPage("読書")).toBeNull();
+      return {
+        reader,
+        replace: async () => {
+          reader.hook.rerender({ extendedDb: null, settings, dictDb: full });
+          await settle();
+        },
+      };
+    }
+
+    test("control: a book opened with the full one has its readings", async () => {
+      const reader = await open(null, WORD_BOOK, 0, { settings: WORDS_ON, dictDb: full });
+      expect(reader.onPage("読書")).toBe("どくしょ");
+    });
+
+    test("the open page and the next one take their readings from it", async () => {
+      const { reader, replace } = await openThenReplace(WORDS_ON);
+      await replace();
+      expect(reader.repaints()).toHaveLength(1);
+      expect(reader.onPage("読書")).toBe("どくしょ");
+      await reader.pageRendered(SLICE - 1);
+      expect(rubyOver(reader.last("setNextContent")?.html, "読書")).toBe("どくしょ");
+    });
+
+    test("the page stays where the reader has got to", async () => {
+      const { reader, replace } = await openThenReplace(WORDS_ON);
+      await reader.send({ type: "scroll", charOffset: SLICE - 5 });
+      await replace();
+      const reload = reader.last("reloadContent")!;
+      expect(reload.sliceCharOffset! + reload.targetLocalChar!).toBe(SLICE - 5);
+    });
+
+    test("a book still opening on the small one opens on the full one", async () => {
+      const settings = { ...WORDS_ON, readerNameFurigana: true };
+      const slow = gated(other, true);
+      const reader = await open(slow, WORD_BOOK, 0, { settings, dictDb: small });
+      await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+      reader.hook.rerender({ extendedDb: slow, settings, dictDb: full });
+      await settle();
+      slow.release();
+      await settle();
+      expect(rubyOver(reader.hook.result.current.html, "読書")).toBe("どくしょ");
+      expect(reader.repaints()).toHaveLength(0);
+    });
+
+    test("nothing is repainted when dictionary furigana is off, as it is by default", async () => {
+      const { reader, replace } = await openThenReplace({ ...SETTINGS, readerNameFurigana: false });
+      await replace();
+      expect(reader.repaints()).toHaveLength(0);
+    });
+
+    test("nothing is repainted in a book that ships its own ruby", async () => {
+      const { reader, replace } = await openThenReplace(WORDS_ON, {
+        rawContent: "<p><ruby>杏子<rt>あんず</rt></ruby>の読書。</p>",
+      });
+      await replace();
+      expect(reader.repaints()).toHaveLength(0);
     });
   });
 

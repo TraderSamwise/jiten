@@ -196,9 +196,10 @@ type ReaderTransformSettingsSnapshot = {
   /** Pinned readings are part of the furigana a page shows, so a change repaints it. */
   furiganaPinsKey: string;
   /**
-   * The handle itself: one database replacing another is truthy both times.
+   * The handles themselves: one database replacing another is truthy both times.
    * Null when no reading on the page can come from it, so a swap is not a change.
    */
+  dictDb: ReaderSqlDb | null;
   extendedDb: ReaderSqlDb | null;
 };
 
@@ -275,6 +276,21 @@ function hasInjectedFuriganaActive(
   if (hasPins) return true;
   if (showNames || showCounters) return true;
   return Object.values(ruleLevels).some((levels) => Object.values(levels).some(Boolean));
+}
+
+/** The databases a page of this book takes readings from, for the settings snapshot. */
+function getReadingSources(
+  { dictDb = null, extendedDb = null }: JapaneseReaderBackend,
+  rawContent: string,
+  showNames: boolean,
+  showCounters: boolean,
+  ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>,
+): Pick<ReaderTransformSettingsSnapshot, "dictDb" | "extendedDb"> {
+  if (shipsOwnRuby(rawContent)) return { dictDb: null, extendedDb: null };
+  return {
+    dictDb: hasInjectedFuriganaActive(showNames, showCounters, ruleLevels) ? dictDb : null,
+    extendedDb: showNames || showCounters ? extendedDb : null,
+  };
 }
 
 async function buildInjectedFuriganaKanjiSet(
@@ -382,6 +398,7 @@ function transformSettingsSnapshotsEqual(
     a.readerNameFurigana === b.readerNameFurigana &&
     a.furiganaRuleLevelsKey === b.furiganaRuleLevelsKey &&
     a.furiganaPinsKey === b.furiganaPinsKey &&
+    a.dictDb === b.dictDb &&
     a.extendedDb === b.extendedDb
   );
 }
@@ -451,6 +468,7 @@ export function useJapaneseReader({
   const furiganaSliceHtmlCacheRef = useRef<Map<string, string>>(new Map());
   /** Moves whenever the furigana caches are cleared, so a render begun before is dropped. */
   const furiganaEpochRef = useRef(0);
+  const dictDbRef = useRef(dictDb);
   const extendedDbRef = useRef(extendedDb);
   /** The reload being rendered, and where it is going. A newer one takes its place. */
   const reloadRef = useRef<{ charOffset: number } | null>(null);
@@ -510,8 +528,10 @@ export function useJapaneseReader({
     furiganaRuleLevelsRef.current = furiganaRuleLevels;
     pageAnimationsRef.current = pageAnimations;
     isDarkRef.current = isDark;
+    dictDbRef.current = dictDb;
     extendedDbRef.current = extendedDb;
   }, [
+    dictDb,
     extendedDb,
     furiganaRuleLevels,
     isDark,
@@ -685,12 +705,16 @@ export function useJapaneseReader({
       readerNameFurigana,
       furiganaRuleLevelsKey: getRuleLevelsCacheKey(furiganaRuleLevels),
       furiganaPinsKey,
-      extendedDb:
-        (readerNameFurigana || readerCounterFurigana) && !shipsOwnRuby(rawContent)
-          ? extendedDb
-          : null,
+      ...getReadingSources(
+        { dictDb, extendedDb },
+        rawContent,
+        readerNameFurigana,
+        readerCounterFurigana,
+        furiganaRuleLevels,
+      ),
     }),
     [
+      dictDb,
       extendedDb,
       furiganaPinsKey,
       furiganaRuleLevels,
@@ -1329,7 +1353,10 @@ export function useJapaneseReader({
 
         // This effect re-runs while a book opens. A run gives way to a newer DB,
         // and to a run that finished first: its page may already be being read.
-        const overtaken = () => extendedDbRef.current !== extendedDb || isOpen(rawContent);
+        const overtaken = () =>
+          dictDbRef.current !== dictDb ||
+          extendedDbRef.current !== extendedDb ||
+          isOpen(rawContent);
 
         setMissingBook(false);
         setBook(nextBook);
@@ -1364,7 +1391,13 @@ export function useJapaneseReader({
           readerNameFurigana: showNames,
           furiganaRuleLevelsKey: getRuleLevelsCacheKey(ruleLevels),
           furiganaPinsKey: pinsKey,
-          extendedDb: (showNames || showCounters) && !hasRubyTags ? extendedDb : null,
+          ...getReadingSources(
+            { dictDb, extendedDb },
+            rawContent,
+            showNames,
+            showCounters,
+            ruleLevels,
+          ),
         };
 
         load = beginReaderLoad(
@@ -1520,14 +1553,6 @@ export function useJapaneseReader({
     const previousSnapshot = appliedTransformSettingsRef.current;
     if (transformSettingsSnapshotsEqual(previousSnapshot, nextSnapshot)) return;
 
-    const furiganaChanged =
-      !previousSnapshot ||
-      previousSnapshot.sourceFuriganaEnabled !== nextSnapshot.sourceFuriganaEnabled ||
-      previousSnapshot.readerCounterFurigana !== nextSnapshot.readerCounterFurigana ||
-      previousSnapshot.readerNameFurigana !== nextSnapshot.readerNameFurigana ||
-      previousSnapshot.furiganaRuleLevelsKey !== nextSnapshot.furiganaRuleLevelsKey ||
-      previousSnapshot.furiganaPinsKey !== nextSnapshot.furiganaPinsKey ||
-      previousSnapshot.extendedDb !== nextSnapshot.extendedDb;
     // Claimed before the work, so that re-running this effect meanwhile neither
     // repeats it nor mistakes the page for the one it is replacing.
     appliedTransformSettingsRef.current = nextSnapshot;
@@ -1536,7 +1561,7 @@ export function useJapaneseReader({
       const load = beginReaderLoad(
         buildReaderLoadSequence({
           needsParsing: !hasRubyTags,
-          needsFurigana: furiganaChanged,
+          needsFurigana: true,
         }),
       );
       try {
@@ -1570,25 +1595,23 @@ export function useJapaneseReader({
         }
 
         if (!modelRef.current) return;
-        if (furiganaChanged) {
-          clearFuriganaCaches();
-          const epoch = furiganaEpochRef.current;
-          const kanjiSet = dictDb
-            ? await buildInjectedFuriganaKanjiSet(
-                dictDb,
-                furiganaRuleLevels,
-                readerNameFurigana,
-                readerCounterFurigana,
-              ).catch((error) => {
-                if (epoch === furiganaEpochRef.current) abandonReload();
-                throw error;
-              })
-            : null;
-          if (epoch !== furiganaEpochRef.current) return;
-          kanjiSetRef.current = kanjiSet;
-          // Again, for whatever was rendered from the previous set meanwhile.
-          clearFuriganaCaches();
-        }
+        clearFuriganaCaches();
+        const epoch = furiganaEpochRef.current;
+        const kanjiSet = dictDb
+          ? await buildInjectedFuriganaKanjiSet(
+              dictDb,
+              furiganaRuleLevels,
+              readerNameFurigana,
+              readerCounterFurigana,
+            ).catch((error) => {
+              if (epoch === furiganaEpochRef.current) abandonReload();
+              throw error;
+            })
+          : null;
+        if (epoch !== furiganaEpochRef.current) return;
+        kanjiSetRef.current = kanjiSet;
+        // Again, for whatever was rendered from the previous set meanwhile.
+        clearFuriganaCaches();
 
         await reloadAtChar(getDestination(), load);
       } finally {

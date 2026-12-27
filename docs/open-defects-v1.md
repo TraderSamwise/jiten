@@ -56,6 +56,10 @@ current, since a new one means new data, and `db/extended-db.ts` asks for a new
 native connection: the default hands back the one still reading the replaced
 file. Pinned by `use-japanese-reader.extended-db.test.tsx`.
 
+The base dictionary had the same defect when the small one of a first install
+gave way to the full one, and its handle is now part of the same snapshot
+(JTN-26). With dictionary furigana off, the default, that repaints nothing.
+
 ## 2. `publish-dict.sh` reports success without waiting when only a sub-tier changed — **fixed**
 
 Tracked as JTN-24.
