@@ -1106,12 +1106,27 @@ export function useJapaneseReader({
     );
   }, [isDark]);
 
+  /** Call before `setHtml`. The same HTML again loads nothing, so no "ready" would come. */
+  const awaitDocument = useCallback((nextHtml: string) => {
+    if (nextHtml === htmlRef.current) return;
+    documentReadyRef.current = false;
+    documentOutdatedRef.current = false;
+  }, []);
+
+  /** Nothing is coming to replace the page, so listen to it, and let a later change retry. */
+  const abandonReload = useCallback(() => {
+    appliedTransformSettingsRef.current = null;
+    backPrefetchingRef.current = false;
+    if (documentReadyRef.current) documentOutdatedRef.current = false;
+  }, []);
+
   const reloadAtChar = useCallback(
     async (charOffset: number, loadContext?: { token: number; stages: ReaderLoadStage[] }) => {
       const model = modelRef.current;
       if (!model) return;
       const epoch = furiganaEpochRef.current;
       const reload = ++reloadRef.current;
+      const superseded = () => epoch !== furiganaEpochRef.current || reload !== reloadRef.current;
       // The page is going here whether or not it says so before the next repaint.
       scrollPosRef.current = charOffset;
       const currentFontSize = fontSizeRef.current;
@@ -1156,11 +1171,10 @@ export function useJapaneseReader({
           ? (stage) => updateReaderLoadStage(loadContext.token, loadContext.stages, stage)
           : undefined,
       }).catch((error) => {
-        // Nothing is coming to replace what the document shows, so listen to it.
-        if (documentReadyRef.current) documentOutdatedRef.current = false;
+        if (!superseded()) abandonReload();
         throw error;
       });
-      if (epoch !== furiganaEpochRef.current || reload !== reloadRef.current) return;
+      if (superseded()) return;
       reloadRef.current++;
       // Only now: until this is posted, the page reports against the old slice.
       sliceCharOffsetRef.current = startChar;
@@ -1189,7 +1203,7 @@ export function useJapaneseReader({
       );
       void syncBookmarkHighlights(sliceHtml);
     },
-    [renderSliceHtml, syncBookmarkHighlights, updateReaderLoadStage],
+    [abandonReload, renderSliceHtml, syncBookmarkHighlights, updateReaderLoadStage],
   );
 
   const flushReadingProgress = useCallback(async () => {
@@ -1342,8 +1356,7 @@ export function useJapaneseReader({
           });
           appliedTransformSettingsRef.current = transformSnapshot;
           loadedBookSignatureRef.current = { bookId, rawContent };
-          documentReadyRef.current = false;
-          documentOutdatedRef.current = false;
+          awaitDocument(readerHtml);
           setHtml(readerHtml);
           htmlRef.current = readerHtml;
         } else {
@@ -1431,8 +1444,7 @@ export function useJapaneseReader({
           scrollPosRef.current = charOffset;
           appliedTransformSettingsRef.current = transformSnapshot;
           loadedBookSignatureRef.current = { bookId, rawContent };
-          documentReadyRef.current = false;
-          documentOutdatedRef.current = false;
+          awaitDocument(readerHtml);
           setHtml(readerHtml);
           htmlRef.current = readerHtml;
         }
@@ -1443,6 +1455,7 @@ export function useJapaneseReader({
       }
     })();
   }, [
+    awaitDocument,
     beginReaderLoad,
     bookId,
     bookSource,
@@ -1521,7 +1534,10 @@ export function useJapaneseReader({
                 furiganaRuleLevels,
                 readerNameFurigana,
                 readerCounterFurigana,
-              )
+              ).catch((error) => {
+                if (epoch === furiganaEpochRef.current) abandonReload();
+                throw error;
+              })
             : null;
           if (epoch !== furiganaEpochRef.current) return;
           kanjiSetRef.current = kanjiSet;
@@ -1531,16 +1547,12 @@ export function useJapaneseReader({
 
         const charOffset = scrollPosRef.current || 0;
         await reloadAtChar(charOffset, load);
-      } catch (error) {
-        if (appliedTransformSettingsRef.current === nextSnapshot) {
-          appliedTransformSettingsRef.current = null;
-        }
-        throw error;
       } finally {
         finishReaderLoad(load.token, load.stages);
       }
     })();
   }, [
+    abandonReload,
     beginReaderLoad,
     book,
     clearFuriganaCaches,

@@ -161,6 +161,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const audioDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   const strokesDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   const extendedDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
+  /** Giving the databases to another tab closes every handle, one still opening included. */
+  const releaseCountRef = useRef(0);
   const reacquireTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
@@ -325,7 +327,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // This runs on every return to the app, and the reader takes a new
           // handle for new data: reopening an unchanged file would repaint it.
           if (!extendedDbRef.current) {
+            const releases = releaseCountRef.current;
             const extDb = await openExtendedDb();
+            if (releases !== releaseCountRef.current) return;
             extendedDbRef.current = extDb;
             setExtendedDb(extDb);
           }
@@ -377,9 +381,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     if (await hasInstalledExtendedDb()) {
       items.push({ key: "extended", label: "Extended data", state: "pending", progress: 0 });
       try {
+        const releases = releaseCountRef.current;
         const db = await openExtendedDb();
         // A download may have finished and opened its file while this was opening.
-        if (!extendedDbRef.current) {
+        if (!extendedDbRef.current && releases === releaseCountRef.current) {
           extendedDbRef.current = db;
           setExtendedDb(db);
           setOptionalDataSource((prev) => ({ ...prev, extended: "local" }));
@@ -649,6 +654,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     import("./web-lock").then(({ onReleaseRequested }) => {
       unsubscribe = onReleaseRequested(() => {
         console.log("[DB] Releasing dict DB for another tab");
+        releaseCountRef.current++;
         dictDbRef.current = null;
         setDictDb(null);
         audioDbRef.current = null;

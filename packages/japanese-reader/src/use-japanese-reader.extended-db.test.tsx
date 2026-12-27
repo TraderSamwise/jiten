@@ -21,7 +21,7 @@ vi.mock("react-native", () => ({
 import { calcCharsPerPage } from "@tradersamwise/jiten-reader-core";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
-import type { ReaderBookRecord } from "./types";
+import type { ReaderBookRecord, ReaderFuriganaPins } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
 
 const FONT_SIZE = 18;
@@ -201,7 +201,15 @@ describe.each([
     extendedDb: ReaderSqlDb | null,
     rawContent = FORWARD_BOOK,
     charOffset = 0,
-    { settings = SETTINGS, ready = true } = {},
+    {
+      settings = SETTINGS,
+      ready = true,
+      furiganaPins,
+    }: {
+      settings?: JapaneseReaderSettings;
+      ready?: boolean;
+      furiganaPins?: ReaderFuriganaPins;
+    } = {},
   ) {
     const book: ReaderBookRecord = {
       id: "b1",
@@ -229,6 +237,7 @@ describe.each([
         const backend: JapaneseReaderBackend = {
           dictDb: props.dictDb === undefined ? dictDb : props.dictDb,
           extendedDb: props.extendedDb,
+          furiganaPins,
         };
         return useJapaneseReader({
           bookId: "b1",
@@ -549,6 +558,56 @@ describe.each([
       await act(() => jump);
       await settle();
       expect(target(reader.last("reloadContent"))).toBe(LONG_BOOK.length);
+    });
+
+    /** Pins re-run the opening, and the same HTML again boots no second document. */
+    test("a book with pins goes on listening to its page after a repaint", async () => {
+      let finishSecondOpen: (() => void) | undefined;
+      const list = vi
+        .fn(async () => new Map([["帰", "かえ"]]))
+        .mockImplementationOnce(async () => new Map([["帰", "かえ"]]))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishSecondOpen = () => resolve(new Map([["帰", "かえ"]]));
+            }),
+        );
+      const slow = gated(shipped, true);
+      const reader = await open(slow, LONG_BOOK, OPENED_AT, {
+        furiganaPins: { list, set: vi.fn(), clear: vi.fn(), clearAll: vi.fn() },
+      });
+      await waitFor(() => expect(finishSecondOpen).toBeDefined());
+      slow.release();
+      await waitFor(() => expect(reader.hook.result.current.html).not.toBeNull());
+      await reader.send({ type: "ready" });
+      finishSecondOpen!();
+      await settle();
+
+      await reader.swap(other);
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE });
+      await reader.swap(shipped);
+      expect(target(reader.last("reloadContent"))).toBe(OPENED_AT + CHARS_PER_PAGE);
+    });
+
+    test("a reload that fails leaves the reader listening to its page", async () => {
+      let failing = false;
+      const flaky: ReaderSqlDb = {
+        ...shipped,
+        getAllAsync: async (sql, params) => {
+          if (failing) throw new Error("closed");
+          return shipped.getAllAsync(sql, params);
+        },
+      };
+      const reader = await open(flaky, LONG_BOOK, OPENED_AT);
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE * 14 });
+      act(() => reader.hook.result.current.readerViewProps!.onContentProcessTerminated!());
+      failing = true;
+      await reader.send({ type: "ready" });
+      expect(reader.repaints()).toHaveLength(0);
+
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + 5 });
+      await reader.swap(other);
+      expect(target(reader.last("reloadContent"))).toBe(OPENED_AT + 5);
     });
 
     /** It boots from the HTML the book was opened with, and reports that position. */

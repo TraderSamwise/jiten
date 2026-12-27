@@ -267,5 +267,30 @@ describe("DatabaseProvider", () => {
       await act(async () => finishLocal!());
       expect(result.current.extendedDb).toBe(downloaded);
     });
+
+    it("does not keep a handle that was closed while it was opening", async () => {
+      extendedDownloadMocks.isExtendedReady.mockResolvedValue(true);
+      const { result } = await mountWithExtended();
+      // The local install and the background check each open it; hold them both.
+      const finishOpens: (() => void)[] = [];
+      extendedDbMocks.openExtendedDb.mockImplementation(
+        () => new Promise((resolve) => finishOpens.push(() => resolve({ name: "closed" }))),
+      );
+      const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      act(() => webLockMocks.release());
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await waitFor(() => expect(finishOpens).toHaveLength(2));
+
+      act(() => webLockMocks.release());
+      extendedDbMocks.openExtendedDb.mockImplementation(async () => ({ name: "extended-db" }));
+      for (const finish of finishOpens) {
+        await act(async () => finish());
+        expect(result.current.extendedDb).not.toEqual({ name: "closed" });
+      }
+
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await waitFor(() => expect(result.current.extendedDb).toEqual({ name: "extended-db" }));
+      visible.mockRestore();
+    });
   });
 });
