@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
+import { installDbFile, type Transfer } from "./install-db-file";
 
 export type DownloadStatus =
   | { state: "checking" }
@@ -189,7 +190,12 @@ export async function downloadDictionary(
   if (Platform.OS === "web") {
     await downloadWeb(downloadManifest, onProgress, onStatusChange);
   } else {
-    await downloadNative(downloadManifest, onProgress);
+    await installDbFile({
+      label: "Dictionary",
+      url: downloadUrl,
+      filename: DB_NAME,
+      onProgress,
+    });
   }
   await setLocalVersion(manifest.version);
   // Note: do NOT set dict-db-full — this is the mini version
@@ -206,7 +212,12 @@ export async function downloadFullDictionary(
   } else {
     // Native: download to a separate file so we can open it without closing
     // the mini DB (closeAsync on an in-use DB causes native SIGSEGV)
-    await downloadNative(manifest, onProgress, FULL_DB_NAME);
+    await installDbFile({
+      label: "Full dictionary",
+      url: manifest.url,
+      filename: FULL_DB_NAME,
+      onProgress,
+    });
   }
 }
 
@@ -248,35 +259,6 @@ async function clearStaleWebData(oldFormat: number): Promise<void> {
     } catch {}
   } catch (err) {
     console.warn("[DB] Error cleaning stale data:", err);
-  }
-}
-
-async function downloadNative(
-  manifest: DictManifest,
-  onProgress?: (progress: number) => void,
-  filename: string = DB_NAME,
-): Promise<void> {
-  const FileSystem = require("expo-file-system/legacy");
-
-  const dbDir = `${FileSystem.documentDirectory}SQLite/`;
-  await FileSystem.makeDirectoryAsync(dbDir, { intermediates: true });
-
-  const destPath = `${dbDir}${filename}`;
-
-  const download = FileSystem.createDownloadResumable(
-    manifest.url,
-    destPath,
-    {},
-    (downloadProgress: { totalBytesWritten: number; totalBytesExpectedToWrite: number }) => {
-      const progress =
-        downloadProgress.totalBytesWritten / downloadProgress.totalBytesExpectedToWrite;
-      onProgress?.(progress);
-    },
-  );
-
-  const result = await download.downloadAsync();
-  if (!result || result.status !== 200) {
-    throw new Error(`Download failed with status ${result?.status}`);
   }
 }
 
@@ -527,34 +509,26 @@ export async function downloadAudio(
 
     await storeDbBytes(data, "dictionary-audio");
   } else {
-    await downloadAudioNativeResumable(audioUrl, manifest.audioSizeBytes ?? 0, onProgress);
+    await installDbFile({
+      label: "Audio",
+      url: audioUrl,
+      filename: AUDIO_DB_NAME,
+      onProgress,
+      transfer: transferAudio,
+    });
+    await AsyncStorage.removeItem(AUDIO_RESUME_KEY);
   }
 
   await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(DICT_VERSION));
 }
 
-/** Native audio download with resume support via persisted DownloadResumable state. */
-async function downloadAudioNativeResumable(
-  audioUrl: string,
-  totalBytes: number,
-  onProgress?: (progress: number) => void,
-): Promise<void> {
-  const FileSystem = require("expo-file-system/legacy");
-  const { AppState } = require("react-native");
-
-  const dbDir = `${FileSystem.documentDirectory}SQLite/`;
-  await FileSystem.makeDirectoryAsync(dbDir, { intermediates: true });
-  const destPath = `${dbDir}${AUDIO_DB_NAME}`;
-
+/** Audio transfer with resume support via persisted DownloadResumable state. */
+const transferAudio: Transfer = async (FileSystem, audioUrl, path, onData) => {
   let lastSavedProgress = 0;
 
-  const progressCallback = (dp: {
-    totalBytesWritten: number;
-    totalBytesExpectedToWrite: number;
-  }) => {
-    const progress = dp.totalBytesWritten / dp.totalBytesExpectedToWrite;
-    onProgress?.(progress);
-    lastSavedProgress = progress;
+  const progressCallback: typeof onData = (dp) => {
+    onData(dp);
+    lastSavedProgress = dp.totalBytesWritten / dp.totalBytesExpectedToWrite;
   };
 
   // Try to resume from saved state
@@ -566,13 +540,7 @@ async function downloadAudioNativeResumable(
     try {
       const resumeData = JSON.parse(savedState);
       console.log("[DB] Resuming audio download from saved state...");
-      download = new FileSystem.DownloadResumable(
-        audioUrl,
-        destPath,
-        {},
-        progressCallback,
-        resumeData,
-      );
+      download = new FileSystem.DownloadResumable(audioUrl, path, {}, progressCallback, resumeData);
       result = await download.resumeAsync();
     } catch (err) {
       console.warn("[DB] Audio resume failed, starting fresh:", err);
@@ -584,7 +552,7 @@ async function downloadAudioNativeResumable(
   }
 
   if (!result) {
-    download = FileSystem.createDownloadResumable(audioUrl, destPath, {}, progressCallback);
+    download = FileSystem.createDownloadResumable(audioUrl, path, {}, progressCallback);
 
     // Save state when app goes to background so we can resume later
     const subscription = AppState.addEventListener("change", async (state: string) => {
@@ -607,13 +575,8 @@ async function downloadAudioNativeResumable(
     }
   }
 
-  if (!result || result.status !== 200) {
-    throw new Error(`Audio download failed with status ${result?.status}`);
-  }
-
-  // Clear saved resume state on success
-  await AsyncStorage.removeItem(AUDIO_RESUME_KEY);
-}
+  return result;
+};
 
 /** Load audio DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
 export async function loadWebAudioDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
@@ -671,24 +634,7 @@ export async function downloadExtendedDb(
 
     await storeDbBytes(data, "dictionary-extended");
   } else {
-    const FileSystem = require("expo-file-system/legacy");
-    const dbDir = `${FileSystem.documentDirectory}SQLite/`;
-    await FileSystem.makeDirectoryAsync(dbDir, { intermediates: true });
-    const destPath = `${dbDir}${EXT_DB_NAME}`;
-
-    const download = FileSystem.createDownloadResumable(
-      url,
-      destPath,
-      {},
-      (dp: { totalBytesWritten: number; totalBytesExpectedToWrite: number }) => {
-        onProgress?.(dp.totalBytesWritten / dp.totalBytesExpectedToWrite);
-      },
-    );
-
-    const result = await download.downloadAsync();
-    if (!result || result.status !== 200) {
-      throw new Error(`Extended DB download failed with status ${result?.status}`);
-    }
+    await installDbFile({ label: "Extended DB", url, filename: EXT_DB_NAME, onProgress });
   }
 }
 
@@ -752,24 +698,7 @@ export async function downloadStrokesDb(
 
     await storeDbBytes(data, "dictionary-strokes");
   } else {
-    const FileSystem = require("expo-file-system/legacy");
-    const dbDir = `${FileSystem.documentDirectory}SQLite/`;
-    await FileSystem.makeDirectoryAsync(dbDir, { intermediates: true });
-    const destPath = `${dbDir}${STROKES_DB_NAME}`;
-
-    const download = FileSystem.createDownloadResumable(
-      url,
-      destPath,
-      {},
-      (dp: { totalBytesWritten: number; totalBytesExpectedToWrite: number }) => {
-        onProgress?.(dp.totalBytesWritten / dp.totalBytesExpectedToWrite);
-      },
-    );
-
-    const result = await download.downloadAsync();
-    if (!result || result.status !== 200) {
-      throw new Error(`Strokes DB download failed with status ${result?.status}`);
-    }
+    await installDbFile({ label: "Strokes DB", url, filename: STROKES_DB_NAME, onProgress });
   }
 }
 
