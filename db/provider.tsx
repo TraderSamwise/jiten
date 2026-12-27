@@ -378,9 +378,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       items.push({ key: "extended", label: "Extended data", state: "pending", progress: 0 });
       try {
         const db = await openExtendedDb();
-        extendedDbRef.current = db;
-        setExtendedDb(db);
-        setOptionalDataSource((prev) => ({ ...prev, extended: "local" }));
+        // A download may have finished and opened its file while this was opening.
+        if (!extendedDbRef.current) {
+          extendedDbRef.current = db;
+          setExtendedDb(db);
+          setOptionalDataSource((prev) => ({ ...prev, extended: "local" }));
+        }
         items[items.length - 1] = { ...items[items.length - 1], state: "ready", progress: 1 };
         console.log("[DB] Extended DB ready from local install");
       } catch (err) {

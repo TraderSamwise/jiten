@@ -195,7 +195,10 @@ type ReaderTransformSettingsSnapshot = {
   furiganaRuleLevelsKey: string;
   /** Pinned readings are part of the furigana a page shows, so a change repaints it. */
   furiganaPinsKey: string;
-  /** The handle itself: one database replacing another is truthy both times. */
+  /**
+   * The handle itself: one database replacing another is truthy both times.
+   * Null when no reading on the page can come from it, so a swap is not a change.
+   */
   extendedDb: ReaderSqlDb | null;
 };
 
@@ -434,6 +437,8 @@ export function useJapaneseReader({
   /** Moves whenever the furigana caches are cleared, so a render begun before is dropped. */
   const furiganaEpochRef = useRef(0);
   const extendedDbRef = useRef(extendedDb);
+  /** Moves when a reload starts and when it is posted; either outdates other renders. */
+  const reloadRef = useRef(0);
   const appliedTransformSettingsRef = useRef<ReaderTransformSettingsSnapshot | null>(null);
   const currentReaderContentHtmlRef = useRef("");
   const bookmarkHighlightRequestRef = useRef(0);
@@ -666,7 +671,7 @@ export function useJapaneseReader({
       readerNameFurigana,
       furiganaRuleLevelsKey: getRuleLevelsCacheKey(furiganaRuleLevels),
       furiganaPinsKey,
-      extendedDb,
+      extendedDb: readerNameFurigana || readerCounterFurigana ? extendedDb : null,
     }),
     [
       extendedDb,
@@ -1106,6 +1111,7 @@ export function useJapaneseReader({
       const model = modelRef.current;
       if (!model) return;
       const epoch = furiganaEpochRef.current;
+      const reload = ++reloadRef.current;
       // The page is going here whether or not it says so before the next repaint.
       scrollPosRef.current = charOffset;
       const currentFontSize = fontSizeRef.current;
@@ -1131,11 +1137,7 @@ export function useJapaneseReader({
       const startChar = Math.max(0, charOffset - cpp * 10);
       const totalBudget = charOffset - startChar + cpp * 3;
       const slice = sliceContent(model, startChar, totalBudget);
-      const targetLocalChar = charOffset - startChar;
-
-      sliceCharOffsetRef.current = startChar;
-      fwdLoadedEndRef.current = Math.min(startChar + totalBudget, model.totalChars);
-      backPrefetchingRef.current = false;
+      const endChar = Math.min(startChar + totalBudget, model.totalChars);
 
       if (loadContext) {
         updateReaderLoadStage(loadContext.token, loadContext.stages, "generatingPages");
@@ -1153,11 +1155,25 @@ export function useJapaneseReader({
         onStage: loadContext
           ? (stage) => updateReaderLoadStage(loadContext.token, loadContext.stages, stage)
           : undefined,
+      }).catch((error) => {
+        // Nothing is coming to replace what the document shows, so listen to it.
+        if (documentReadyRef.current) documentOutdatedRef.current = false;
+        throw error;
       });
-      if (epoch !== furiganaEpochRef.current) return;
+      if (epoch !== furiganaEpochRef.current || reload !== reloadRef.current) return;
+      reloadRef.current++;
+      // Only now: until this is posted, the page reports against the old slice.
+      sliceCharOffsetRef.current = startChar;
+      fwdLoadedEndRef.current = endChar;
+      backPrefetchingRef.current = false;
+      // A repaint follows a page turn that finished while it was being rendered.
+      const reached = scrollPosRef.current;
+      const follow = loadContext && reached >= startChar && reached < endChar;
+      const targetLocalChar = (follow ? reached : charOffset) - startChar;
+      scrollPosRef.current = startChar + targetLocalChar;
       currentReaderContentHtmlRef.current = sliceHtml;
       // A document still booting drops messages, so "ready" has to ask again.
-      if (!documentReadyRef.current) documentOutdatedRef.current = true;
+      documentOutdatedRef.current = !documentReadyRef.current;
 
       readerViewRef.current?.postMessage(
         JSON.stringify({
@@ -1291,7 +1307,7 @@ export function useJapaneseReader({
           readerNameFurigana: showNames,
           furiganaRuleLevelsKey: getRuleLevelsCacheKey(ruleLevels),
           furiganaPinsKey: pinsKey,
-          extendedDb,
+          extendedDb: showNames || showCounters ? extendedDb : null,
         };
 
         const hasRubyTags = /<ruby[>\s]/.test(rawContent);
@@ -1716,6 +1732,7 @@ export function useJapaneseReader({
           setLookupError(msg.message || "An error occurred");
           setShowLookupPopup(true);
         } else if (msg.type === "scroll") {
+          if (documentOutdatedRef.current) return;
           scrollPosRef.current = msg.charOffset;
           const finished = isBookFinished({
             isLastPageOfWindow: !!msg.isLastPage,
@@ -1735,8 +1752,10 @@ export function useJapaneseReader({
           }
         } else if (msg.type === "pageRendered") {
           const model = modelRef.current;
-          if (!model) return;
+          if (!model || documentOutdatedRef.current) return;
           const epoch = furiganaEpochRef.current;
+          const reload = reloadRef.current;
+          const outdated = () => epoch !== furiganaEpochRef.current || reload !== reloadRef.current;
           const globalLastChar = sliceCharOffsetRef.current + msg.lastCharIndex;
           const nextStart = globalLastChar + 1;
           if (nextStart < model.totalChars && nextStart >= fwdLoadedEndRef.current) {
@@ -1765,7 +1784,7 @@ export function useJapaneseReader({
               includeCounters: readerCounterFuriganaRef.current,
               includeNames: readerNameFuriganaRef.current,
             });
-            if (epoch !== furiganaEpochRef.current) return;
+            if (outdated()) return;
             fwdLoadedEndRef.current = newEnd;
             // The WebView deletes everything after this character before it
             // appends, so the matcher's copy is cut at the same place. Left
@@ -1816,7 +1835,7 @@ export function useJapaneseReader({
                 includeCounters: readerCounterFuriganaRef.current,
                 includeNames: readerNameFuriganaRef.current,
               });
-              if (epoch !== furiganaEpochRef.current) return;
+              if (outdated()) return;
               currentReaderContentHtmlRef.current = backHtml + currentReaderContentHtmlRef.current;
               readerViewRef.current?.postMessage(
                 JSON.stringify({
@@ -1840,9 +1859,10 @@ export function useJapaneseReader({
           void syncBookmarkHighlights();
           // A document boots from the HTML baked at open time. If the page has
           // moved or been repainted since, re-seed it, or the reader jumps back.
+          // Until that lands it reports where it was opened, which is ignored.
           if (documentOutdatedRef.current) {
-            documentOutdatedRef.current = false;
-            void reloadAtChar(scrollPosRef.current);
+            if (modelRef.current) await reloadAtChar(scrollPosRef.current);
+            else documentOutdatedRef.current = false;
           }
         }
       } catch {}

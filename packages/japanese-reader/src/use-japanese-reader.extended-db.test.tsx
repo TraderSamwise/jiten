@@ -197,7 +197,12 @@ describe.each([
   });
   afterEach(cleanup);
 
-  async function open(extendedDb: ReaderSqlDb | null, rawContent = FORWARD_BOOK, charOffset = 0) {
+  async function open(
+    extendedDb: ReaderSqlDb | null,
+    rawContent = FORWARD_BOOK,
+    charOffset = 0,
+    { settings = SETTINGS, ready = true } = {},
+  ) {
     const book: ReaderBookRecord = {
       id: "b1",
       title: "t",
@@ -235,7 +240,7 @@ describe.each([
           onMissingCapabilityWarning: ignoreWarning,
         });
       },
-      { initialProps: { extendedDb, settings: SETTINGS } as Props },
+      { initialProps: { extendedDb, settings } as Props },
     );
     hook.result.current.readerViewRef.current = {
       postMessage: (message: string) => posted.push(JSON.parse(message) as Posted),
@@ -250,6 +255,7 @@ describe.each([
       act(async () => {
         await hook.result.current.readerViewProps!.onMessage(JSON.stringify(message));
       });
+    if (ready && hook.result.current.html) await send({ type: "ready" });
     const last = (type: string) => posted.filter((message) => message.type === type).at(-1);
     return {
       hook,
@@ -262,7 +268,7 @@ describe.each([
       /** Swap the DB, then give the hook far longer than a repaint takes. */
       swap: async (next: ReaderSqlDb | null) => {
         const loads = loadBook.mock.calls.length;
-        hook.rerender({ extendedDb: next, settings: SETTINGS });
+        hook.rerender({ extendedDb: next, settings });
         await waitFor(() => expect(loadBook.mock.calls.length).toBeGreaterThan(loads));
         await settle();
       },
@@ -377,6 +383,14 @@ describe.each([
     expect(reader.repaints()).toHaveLength(0);
   });
 
+  test("a swap repaints nothing when no reading on the page can come from it", async () => {
+    const reader = await open(shipped, FORWARD_BOOK, 0, {
+      settings: { ...SETTINGS, readerNameFurigana: false },
+    });
+    await reader.swap(other);
+    expect(reader.repaints()).toHaveLength(0);
+  });
+
   describe("work in flight when the DB changes", () => {
     test("a slice resolving against the old DB is neither painted nor kept", async () => {
       const old = gated(shipped);
@@ -424,13 +438,14 @@ describe.each([
       await settle();
       expect(rubyOver(reader.hook.result.current.html, "杏子")).toBe("ももこ");
       expect(reader.repaints()).toHaveLength(0);
+      await reader.send({ type: "ready" });
       await reader.pageRendered(SLICE - 1);
       expect(rubyOver(reader.last("setNextContent")?.html, "杏子")).toBe("ももこ");
     });
 
     /** Messages to a document that has not booted are lost, so it has to be asked again. */
     test("a repaint the document was not ready for is sent when it is", async () => {
-      const reader = await open(shipped);
+      const reader = await open(shipped, FORWARD_BOOK, 0, { ready: false });
       await reader.swap(other);
       expect(reader.repaints()).toHaveLength(1);
       await reader.send({ type: "ready" });
@@ -467,6 +482,95 @@ describe.each([
       await act(() => reader.hook.result.current.jumpToPercent(50));
       await reader.swap(other);
       expect(target(reader.last("reloadContent"))).toBe(SLICE);
+    });
+  });
+
+  describe("the page moving while the repaint is rendered", () => {
+    /** 杏子 on every page but one, so that every slice has something to look up. */
+    const LONG_BOOK = Array.from({ length: 36 }, (_, page) =>
+      pad(page === 30 ? "丸木は笑った。" : "杏子は泣いた。", CHARS_PER_PAGE),
+    ).join("");
+    const OPENED_AT = CHARS_PER_PAGE * 20;
+    const target = (message: Posted | undefined) =>
+      message!.sliceCharOffset! + message!.targetLocalChar!;
+
+    async function openMidRepaint() {
+      const reader = await open(shipped, LONG_BOOK, OPENED_AT);
+      const next = gated(other, true);
+      await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE });
+      await reader.swap(next);
+      expect(next.waiting).toBeGreaterThan(0);
+      expect(reader.repaints()).toHaveLength(0);
+      return { reader, next };
+    }
+
+    test("a page turn is followed, and the next slice still loads", async () => {
+      const { reader, next } = await openMidRepaint();
+      const turnedTo = OPENED_AT + CHARS_PER_PAGE * 2;
+      await reader.send({ type: "scroll", charOffset: turnedTo });
+      let prefetch!: Promise<void>;
+      act(() => {
+        prefetch = reader.hook.result.current.readerViewProps!.onMessage(
+          JSON.stringify({
+            type: "pageRendered",
+            lastCharIndex: turnedTo + CHARS_PER_PAGE - 1 - (OPENED_AT - BACK_WINDOW),
+            localPage: 13,
+          }),
+        ) as unknown as Promise<void>;
+      });
+      next.release();
+      await act(() => prefetch);
+      await settle();
+      expect(reader.repaints()).toHaveLength(1);
+      expect(target(reader.last("reloadContent"))).toBe(turnedTo);
+      // Before the repaint it is replaced along with the page; after, it is not.
+      const types = reader.posted.map((message) => message.type);
+      expect(types.slice(types.indexOf("reloadContent"))).not.toContain("setNextContent");
+
+      const prefetched = types.filter((type) => type === "setNextContent").length;
+      const loadedEnd = OPENED_AT + CHARS_PER_PAGE * 4;
+      await reader.send({
+        type: "pageRendered",
+        lastCharIndex: loadedEnd - 1 - reader.last("reloadContent")!.sliceCharOffset!,
+        localPage: 13,
+      });
+      expect(reader.posted.filter((message) => message.type === "setNextContent")).toHaveLength(
+        prefetched + 1,
+      );
+    });
+
+    test("a jump wins over the repaint", async () => {
+      const { reader, next } = await openMidRepaint();
+      let jump!: Promise<void>;
+      act(() => {
+        jump = reader.hook.result.current.jumpToPercent(100);
+      });
+      next.release();
+      await act(() => jump);
+      await settle();
+      expect(target(reader.last("reloadContent"))).toBe(LONG_BOOK.length);
+    });
+
+    /** It boots from the HTML the book was opened with, and reports that position. */
+    test("a restored document does not send the reader back to the start", async () => {
+      const old = gated(shipped);
+      const reader = await open(old, LONG_BOOK, OPENED_AT);
+      const reached = OPENED_AT + CHARS_PER_PAGE * 14;
+      await reader.send({ type: "scroll", charOffset: reached });
+      act(() => reader.hook.result.current.readerViewProps!.onContentProcessTerminated!());
+      old.held = true;
+      let ready!: Promise<void>;
+      act(() => {
+        ready = reader.hook.result.current.readerViewProps!.onMessage(
+          JSON.stringify({ type: "ready" }),
+        ) as unknown as Promise<void>;
+      });
+      await waitFor(() => expect(old.waiting).toBeGreaterThan(0));
+      await reader.send({ type: "scroll", charOffset: OPENED_AT });
+      await reader.swap(other);
+      old.release();
+      await act(() => ready);
+      expect(target(reader.last("reloadContent"))).toBe(reached);
     });
   });
 

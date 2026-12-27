@@ -2,8 +2,8 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockOpenDictDb = { name: "dict-db" };
 const mockAudioDb = { name: "audio-db" };
@@ -46,6 +46,8 @@ const extendedDbMocks = vi.hoisted(() => ({
   openExtendedDb: vi.fn(),
 }));
 
+const webLockMocks = vi.hoisted(() => ({ release: () => {} }));
+
 vi.mock("expo-sqlite", () => ({
   openDatabaseAsync: vi.fn(),
 }));
@@ -61,6 +63,13 @@ vi.mock("react-native", async () => {
 vi.mock("./dict-download", () => dictDownloadMocks);
 vi.mock("./extended-download", () => extendedDownloadMocks);
 vi.mock("./extended-db", () => extendedDbMocks);
+vi.mock("./web-lock", () => ({
+  ensureLockAvailable: vi.fn(async () => true),
+  onReleaseRequested: (callback: () => void) => {
+    webLockMocks.release = callback;
+    return () => {};
+  },
+}));
 vi.mock("./dict-client-migrations", () => ({
   runClientDictMigrations: vi.fn(),
 }));
@@ -77,6 +86,9 @@ function createWrapper() {
 }
 
 describe("DatabaseProvider", () => {
+  // A provider left mounted goes on answering the document's events.
+  afterEach(cleanup);
+
   beforeEach(() => {
     vi.clearAllMocks();
 
@@ -227,6 +239,33 @@ describe("DatabaseProvider", () => {
 
       expect(extendedDownloadMocks.downloadExtendedDb).toHaveBeenCalledOnce();
       expect(result.current.extendedDb).not.toBe(opened);
+    });
+
+    it("does not let a slow local open replace the file a download just opened", async () => {
+      const downloaded = { name: "new-file" };
+      let finishLocal: (() => void) | undefined;
+      extendedDownloadMocks.isExtendedReady.mockResolvedValue(false);
+      const { result } = await mountWithExtended();
+      extendedDbMocks.openExtendedDb
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (finishLocal = () => resolve({ name: "old-file" }))),
+        )
+        .mockResolvedValueOnce(downloaded);
+      extendedDownloadMocks.downloadExtendedDb.mockImplementationOnce(async () => {
+        await waitFor(() => expect(finishLocal).toBeDefined());
+        extendedDownloadMocks.isExtendedReady.mockResolvedValue(true);
+      });
+
+      // Another tab takes the databases, and this one opens them again.
+      act(() => webLockMocks.release());
+      expect(result.current.extendedDb).toBeNull();
+      const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      visible.mockRestore();
+      await waitFor(() => expect(result.current.extendedDb).toBe(downloaded));
+
+      await act(async () => finishLocal!());
+      expect(result.current.extendedDb).toBe(downloaded);
     });
   });
 });

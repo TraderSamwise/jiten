@@ -52,8 +52,9 @@ fix.
 `ReaderTransformSettingsSnapshot`, so replacing it repaints the page through the
 same clear-then-reload effect, and work still in flight against the old handle
 is dropped. `db/provider.tsx` now keeps its handle while the installed file is
-current, since a new one means new data. Pinned by
-`use-japanese-reader.extended-db.test.tsx`.
+current, since a new one means new data, and `db/extended-db.ts` asks for a new
+native connection: the default hands back the one still reading the replaced
+file. Pinned by `use-japanese-reader.extended-db.test.tsx`.
 
 ## 2. `publish-dict.sh` reports success without waiting when only a sub-tier changed
 
