@@ -1443,6 +1443,8 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 yarn publish:dict
 ```
 
+The script refuses to upload when `assets/dict-manifest.json` lacks a base, extended or strokes version, and names the missing tier. `yarn build:db` writes the manifest without its `extended` section.
+
 The app downloads the mini DB first (blocking gate), then the full dictionary, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
 
 #### Building extended data

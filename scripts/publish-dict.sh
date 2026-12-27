@@ -33,6 +33,15 @@ for f in "${FILES[@]}"; do
   echo "  $(basename "$f")  $SIZE"
 done
 
+# 'yarn build:db' writes a manifest without an extended section, and devices would
+# take that for a release with no extended data.
+if ! MISSING=$(node "$SCRIPTS_DIR/dict-manifest-pending.mjs" --local "$ASSETS_DIR/dict-manifest.json"); then
+  echo ""
+  echo "Nothing uploaded: dict-manifest.json has no version for: ${MISSING:-unknown}"
+  echo "   Restore each missing section, with the version and size of the file being published."
+  exit 1
+fi
+
 echo ""
 echo "Uploading to $REPO release $TAG..."
 
