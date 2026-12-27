@@ -56,7 +56,7 @@ current, since a new one means new data, and `db/extended-db.ts` asks for a new
 native connection: the default hands back the one still reading the replaced
 file. Pinned by `use-japanese-reader.extended-db.test.tsx`.
 
-## 2. `publish-dict.sh` reports success without waiting when only a sub-tier changed
+## 2. `publish-dict.sh` reports success without waiting when only a sub-tier changed — **fixed**
 
 Tracked as JTN-24.
 
@@ -79,6 +79,10 @@ immediately and the loop exits having waited for nothing.
 extended-tier or strokes-tier release — exactly the releases where it matters,
 since those are the ones that ship without a base DB bump. An OTA sent straight
 afterwards can reach devices before the DB does.
+
+**Fixed**: the poll waits until the base, extended and strokes versions all
+match the local manifest, and names the tier it is waiting for. The comparison
+is `scripts/dict-manifest-pending.mjs`, pinned by its test.
 
 **Also worth knowing**: the script uploads all six DB files with `--clobber`
 every time, roughly 580 MB, even when one changed. Before a publish it is worth
