@@ -2,11 +2,15 @@ export type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./bac
 export {
   applyBookmarkHighlightsToHtml,
   applyResolvedBookmarkHighlightsToHtml,
+  entryAdmitsInflection,
   explainBookmarkedWordSurfacesInHtml,
   matchBookmarksInHtml,
   resolveBookmarkedWordSurfacesInHtml,
 } from "./bookmarks";
 export type { BookmarkMatch, BookmarkRunPlacements, BookmarkSurfaceProvenance } from "./bookmarks";
+export { deinflect, posTagsToTypeMask } from "./deinflect";
+export type { DeinflectCandidate } from "./deinflect";
+export { lookupExactJapaneseMany } from "./lookup-db";
 export {
   applyFuriganaToHtml,
   buildFuriganaKanjiSet,
