@@ -45,7 +45,7 @@ same place. Pins also give the user a way around this defect by hand — pin the
 reading and it appears whatever the DB is doing — which is a workaround, not a
 fix.
 
-## 2. `publish-dict.sh` reports success without waiting when only a sub-tier changed
+## 2. `publish-dict.sh` reports success without waiting when only a sub-tier changed — **fixed**
 
 **Symptom.** `yarn publish:dict` printed
 `✅ Published ... (v23, CDN live after 1x5s)` while the CDN was still serving
@@ -66,6 +66,10 @@ immediately and the loop exits having waited for nothing.
 extended-tier or strokes-tier release — exactly the releases where it matters,
 since those are the ones that ship without a base DB bump. An OTA sent straight
 afterwards can reach devices before the DB does.
+
+**Fixed**: the poll waits until the base, extended and strokes versions all
+match the local manifest, and names the tier it is waiting for. The comparison
+is `scripts/dict-manifest-pending.mjs`, pinned by its test.
 
 **Also worth knowing**: the script uploads all six DB files with `--clobber`
 every time, roughly 580 MB, even when one changed. Before a publish it is worth

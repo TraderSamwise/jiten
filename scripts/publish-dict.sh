@@ -10,7 +10,8 @@ set -e
 
 REPO="TraderSamwise/jiten-data"
 TAG="v1"
-ASSETS_DIR="$(cd "$(dirname "$0")/.." && pwd)/assets"
+SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
+ASSETS_DIR="$(dirname "$SCRIPTS_DIR")/assets"
 
 FILES=(
   "$ASSETS_DIR/dict-manifest.json"
@@ -40,27 +41,24 @@ gh release upload "$TAG" "${FILES[@]}" --repo "$REPO" --clobber
 echo ""
 echo "Upload complete. Waiting for GitHub CDN to propagate..."
 
-# Read expected version from local manifest
-EXPECTED_VERSION=$(grep -o '"version": [0-9]*' "$ASSETS_DIR/dict-manifest.json" | head -1 | grep -o '[0-9]*')
 CDN_URL="https://github.com/$REPO/releases/download/$TAG/dict-manifest.json"
 MAX_ATTEMPTS=36  # 36 * 5s = 3 minutes
 ATTEMPT=0
 
 while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
   ATTEMPT=$((ATTEMPT + 1))
-  PUBLISHED=$(curl -sL "$CDN_URL" 2>/dev/null | grep -o '"version": [0-9]*' | head -1 | grep -o '[0-9]*' || echo "")
-
-  if [ "$PUBLISHED" = "$EXPECTED_VERSION" ]; then
-    echo "✅ Published dictionary assets to $REPO release $TAG (v$EXPECTED_VERSION, CDN live after ${ATTEMPT}x5s)"
+  # Every tier: an extended or strokes release leaves the base version as it was.
+  if PENDING=$(curl -sL "$CDN_URL" 2>/dev/null | node "$SCRIPTS_DIR/dict-manifest-pending.mjs" "$ASSETS_DIR/dict-manifest.json"); then
+    echo "✅ Published dictionary assets to $REPO release $TAG (CDN live after ${ATTEMPT}x5s)"
     exit 0
   fi
 
-  printf "  CDN shows v%s, waiting for v%s... (%d/%d)\r" "${PUBLISHED:-?}" "$EXPECTED_VERSION" "$ATTEMPT" "$MAX_ATTEMPTS"
+  echo "  ($ATTEMPT/$MAX_ATTEMPTS) $PENDING"
   sleep 5
 done
 
 echo ""
-echo "⚠️  Upload succeeded but CDN still shows v${PUBLISHED:-?} after 3 minutes."
-echo "   Expected v$EXPECTED_VERSION. CDN may need more time to propagate."
+echo "⚠️  Upload succeeded but the CDN is not up to date after 3 minutes."
+echo "   Still waiting: ${PENDING:-unknown}. CDN may need more time to propagate."
 echo "   The pre-commit hook may fail — retry in a few minutes."
 exit 1
