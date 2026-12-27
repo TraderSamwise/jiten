@@ -23,5 +23,7 @@ export async function openExtendedDb(): Promise<SQLite.SQLiteDatabase> {
     if (!db) throw new Error("Extended data missing");
     return db;
   }
-  return SQLite.openDatabaseAsync(EXT_DB_NAME);
+  // By default a second open of the same path is handed the first connection,
+  // which goes on reading the file a download has since replaced.
+  return SQLite.openDatabaseAsync(EXT_DB_NAME, { useNewConnection: true });
 }

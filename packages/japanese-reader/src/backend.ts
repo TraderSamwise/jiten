@@ -19,6 +19,10 @@ export interface ReaderBookSource {
 
 export interface JapaneseReaderBackend {
   dictDb?: ReaderSqlDb | null;
+  /**
+   * Compared by identity: a different object means different data, and the open
+   * page is resolved again. Pass the same one for as long as the file is the same.
+   */
   extendedDb?: ReaderSqlDb | null;
   bookmarks?: import("./types").ReaderBookmarkMembership;
   furiganaPins?: import("./types").ReaderFuriganaPins;

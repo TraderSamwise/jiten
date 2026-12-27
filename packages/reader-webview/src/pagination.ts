@@ -413,7 +413,7 @@ function scrollToOffset(offset: number): void {
 
 // Page turns: scroll-relative (+-columnWidth from current scrollLeft).
 // Clears canonicalCharOffset — after a page turn, MFVC becomes the new anchor.
-function cancelPageAnimation(): void {
+export function cancelPageAnimation(): void {
   if (animTimer !== null) {
     clearTimeout(animTimer);
     animTimer = null;
