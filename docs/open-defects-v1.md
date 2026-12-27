@@ -9,7 +9,7 @@ Bookmark highlighting has its own files:
 [bookmark-highlight-bugs-v1.md](bookmark-highlight-bugs-v1.md) and
 [bookmark-highlight-plan-v1.md](bookmark-highlight-plan-v1.md).
 
-## 1. Furigana does not re-resolve when the extended DB changes under a session
+## 1. Furigana does not re-resolve when the extended DB changes under a session — **fixed**
 
 **Symptom.** Extended DB v4 shipped with `name_freq`; the device downloaded and
 loaded it (`Extended: yes (v4) / loaded: yes`), and 杏子 still read あんず. A
@@ -24,6 +24,9 @@ hard restart of the app fixed it.
 `extendedDb` is an input to resolution (it is in the dependency list of the
 resolve callback, ~line 747) but **no path invalidates the caches when it
 changes identity**. Slices resolved before the swap keep their old readings.
+The book-open effect did re-run on a swap, because its callbacks depend on the
+handle, but it found the same book already on the page and returned early,
+before clearing the caches.
 
 **Why it matters beyond this release.** The extended DB downloads in the
 background on first install. Any user who is reading while that finishes gets
@@ -45,7 +48,16 @@ same place. Pins also give the user a way around this defect by hand — pin the
 reading and it appears whatever the DB is doing — which is a workaround, not a
 fix.
 
+**Fixed as described there**: the handle itself is part of
+`ReaderTransformSettingsSnapshot`, so replacing it repaints the page through the
+same clear-then-reload effect, and work still in flight against the old handle
+is dropped. `db/provider.tsx` now keeps its handle while the installed file is
+current, since a new one means new data. Pinned by
+`use-japanese-reader.extended-db.test.tsx`.
+
 ## 2. `publish-dict.sh` reports success without waiting when only a sub-tier changed
+
+Tracked as JTN-24.
 
 **Symptom.** `yarn publish:dict` printed
 `✅ Published ... (v23, CDN live after 1x5s)` while the CDN was still serving
@@ -94,3 +106,4 @@ saved only to the default list are never highlighted and nothing says why. The
 two filters agree with each other, so this is a deliberate design that has
 never been stated rather than a bug — but a user with one list, the default
 one, sees a highlighting setting that does nothing at all.
+Tracked as JTN-25.

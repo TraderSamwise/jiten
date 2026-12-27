@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockOpenDictDb = { name: "dict-db" };
@@ -186,5 +186,47 @@ describe("DatabaseProvider", () => {
       expect.objectContaining({ key: "strokes", state: "error" }),
       expect.objectContaining({ key: "extended", state: "error" }),
     ]);
+  });
+
+  /** The reader resolves the open page again for every new handle. */
+  describe("the extended DB on returning to the app", () => {
+    const manifest = {
+      version: 23,
+      extended: { version: 4, sizeBytes: 1, url: "https://example.com/extended.db" },
+    };
+
+    async function mountWithExtended() {
+      dictDownloadMocks.fetchManifest.mockResolvedValue(manifest);
+      dictDownloadMocks.isDictFull.mockResolvedValue(true);
+      dictDownloadMocks.isAudioReady.mockResolvedValue(true);
+      extendedDbMocks.openExtendedDb.mockImplementation(async () => ({ name: "extended-db" }));
+      const hook = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(hook.result.current.optionalDataSource.extended).toBe("local"));
+      return hook;
+    }
+
+    it("keeps the handle while the installed file is current", async () => {
+      extendedDownloadMocks.isExtendedReady.mockResolvedValue(true);
+      const { result } = await mountWithExtended();
+      const opened = result.current.extendedDb;
+
+      act(() => result.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(result.current.optionalDataSource.extended).toBe("manifest"));
+
+      expect(result.current.extendedDb).toBe(opened);
+      expect(extendedDbMocks.openExtendedDb).toHaveBeenCalledOnce();
+    });
+
+    it("opens a new handle when a new file was downloaded", async () => {
+      extendedDownloadMocks.isExtendedReady.mockResolvedValue(false);
+      const { result } = await mountWithExtended();
+      const opened = result.current.extendedDb;
+
+      act(() => result.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(result.current.optionalDataSource.extended).toBe("manifest"));
+
+      expect(extendedDownloadMocks.downloadExtendedDb).toHaveBeenCalledOnce();
+      expect(result.current.extendedDb).not.toBe(opened);
+    });
   });
 });

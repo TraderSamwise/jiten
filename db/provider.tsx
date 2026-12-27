@@ -318,11 +318,17 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               updateBgItem("extended", { state: "downloading", progress });
             });
             await setExtendedVersion(extManifest.version);
+            // Whatever is open predates the file just written.
+            extendedDbRef.current = null;
           }
 
-          const extDb = await openExtendedDb();
-          extendedDbRef.current = extDb;
-          setExtendedDb(extDb);
+          // This runs on every return to the app, and the reader takes a new
+          // handle for new data: reopening an unchanged file would repaint it.
+          if (!extendedDbRef.current) {
+            const extDb = await openExtendedDb();
+            extendedDbRef.current = extDb;
+            setExtendedDb(extDb);
+          }
           setOptionalDataSource((prev) => ({ ...prev, extended: "manifest" }));
           updateBgItem("extended", { state: "ready", progress: 1 });
           console.log("[DB] Extended DB ready");
