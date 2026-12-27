@@ -119,9 +119,23 @@ type SavedProgress = Parameters<ReaderBookSource["saveProgress"]>[0];
 type Posted = {
   type: string;
   html?: string;
+  sliceId?: number;
   sliceCharOffset?: number;
+  loadedEndChar?: number;
   targetLocalChar?: number;
 };
+
+type Report = { type: string; [field: string]: unknown };
+
+/** What a page says of the content it holds, in every report about it. */
+type HeldSlice = { sliceId: number; loadedEndChar: number };
+
+/** The slice baked into a document, read back the way the document reads it. */
+function bootSlice(html: string): HeldSlice {
+  const config = /__READER_CONFIG__=(\{.*?\})<\/script>/.exec(html)![1];
+  const field = (name: string) => Number(new RegExp(`\\b${name}:(\\d+)`).exec(config)![1]);
+  return { sliceId: field("sliceId"), loadedEndChar: field("loadedEndChar") };
+}
 
 /** The columns the reader queries, and no rows: every reading here is a name. */
 function memoryDictDb(): Database.Database {
@@ -257,8 +271,18 @@ describe.each([
       },
       { initialProps: { extendedDb, settings } as Props },
     );
+    /** What the page holds, or null while no document has booted to hold it. */
+    let page: HeldSlice | null = null;
     hook.result.current.readerViewRef.current = {
-      postMessage: (message: string) => posted.push(JSON.parse(message) as Posted),
+      postMessage: (raw: string) => {
+        const message = JSON.parse(raw) as Posted;
+        posted.push(message);
+        if (!page) return;
+        page = {
+          sliceId: message.sliceId ?? page.sliceId,
+          loadedEndChar: message.loadedEndChar ?? page.loadedEndChar,
+        };
+      },
       injectJavaScript: () => {},
     } as never;
     // A gated handle holds the opening itself, and is let go by the test.
@@ -266,17 +290,35 @@ describe.each([
       await waitFor(() => expect(hook.result.current.html).not.toBeNull());
     }
 
-    const send = (message: object) =>
-      act(async () => {
-        await hook.result.current.readerViewProps!.onMessage(JSON.stringify(message));
+    /** Pass `from` for a report the page sent before it handled what came since. */
+    const start = (message: Report, from?: HeldSlice) => {
+      if (message.type === "ready") page = bootSlice(hook.result.current.html!);
+      let handled!: Promise<void>;
+      act(() => {
+        handled = hook.result.current.readerViewProps!.onMessage(
+          JSON.stringify({ ...(from ?? page), ...message }),
+        ) as unknown as Promise<void>;
       });
+      return handled;
+    };
+    const send = (message: Report, from?: HeldSlice) => act(() => start(message, from));
     if (ready && hook.result.current.html) await send({ type: "ready" });
     const last = (type: string) => posted.filter((message) => message.type === type).at(-1);
     return {
       hook,
       last,
+      /** Report something and wait until it has been dealt with. */
       send,
+      /** Report something, and go on while it is dealt with. */
+      start,
       posted,
+      saved,
+      heldSlice: () => ({ ...page! }),
+      /** The document is destroyed; the one that replaces it has yet to boot. */
+      terminate: () => {
+        page = null;
+        act(() => hook.result.current.readerViewProps!.onContentProcessTerminated!());
+      },
       /** Close the book, and answer the last position it saved. */
       close: async () => {
         hook.unmount();
@@ -296,13 +338,8 @@ describe.each([
       /** What the page shows now: the last repaint, or what it opened with. */
       onPage: (run: string) =>
         rubyOver(last("reloadContent")?.html ?? hook.result.current.html, run),
-      pageRendered: async (lastCharIndex: number) => {
-        await act(async () => {
-          await hook.result.current.readerViewProps!.onMessage(
-            JSON.stringify({ type: "pageRendered", lastCharIndex, localPage: 1 }),
-          );
-        });
-      },
+      pageRendered: (lastCharOffset: number) =>
+        send({ type: "pageRendered", lastCharOffset, localPage: 1 }),
     };
   }
 
@@ -423,11 +460,10 @@ describe.each([
       const old = gated(shipped);
       const reader = await open(old);
       old.held = true;
-      let next!: Promise<void>;
-      act(() => {
-        next = reader.hook.result.current.readerViewProps!.onMessage(
-          JSON.stringify({ type: "pageRendered", lastCharIndex: SLICE - 1, localPage: 1 }),
-        ) as unknown as Promise<void>;
+      const next = reader.start({
+        type: "pageRendered",
+        lastCharOffset: SLICE - 1,
+        localPage: 1,
       });
       await waitFor(() => expect(old.waiting).toBeGreaterThan(0));
 
@@ -480,9 +516,8 @@ describe.each([
       expect(reader.repaints()).toHaveLength(2);
       expect(reader.onPage("杏子")).toBe("ももこ");
 
-      await reader.send({ type: "ready" });
-      await settle();
-      expect(reader.repaints()).toHaveLength(2);
+      await reader.send({ type: "scroll", charOffset: 5 });
+      expect(await reader.close()).toBe(5);
     });
   });
 
@@ -535,15 +570,10 @@ describe.each([
       const { reader, next } = await openMidRepaint();
       const turnedTo = OPENED_AT + CHARS_PER_PAGE * 2;
       await reader.send({ type: "scroll", charOffset: turnedTo });
-      let prefetch!: Promise<void>;
-      act(() => {
-        prefetch = reader.hook.result.current.readerViewProps!.onMessage(
-          JSON.stringify({
-            type: "pageRendered",
-            lastCharIndex: turnedTo + CHARS_PER_PAGE - 1 - (OPENED_AT - BACK_WINDOW),
-            localPage: 13,
-          }),
-        ) as unknown as Promise<void>;
+      const prefetch = reader.start({
+        type: "pageRendered",
+        lastCharOffset: turnedTo + CHARS_PER_PAGE - 1,
+        localPage: 13,
       });
       next.release();
       await act(() => prefetch);
@@ -558,12 +588,161 @@ describe.each([
       const loadedEnd = OPENED_AT + CHARS_PER_PAGE * 4;
       await reader.send({
         type: "pageRendered",
-        lastCharIndex: loadedEnd - 1 - reader.last("reloadContent")!.sliceCharOffset!,
+        lastCharOffset: loadedEnd - 1,
         localPage: 13,
       });
       expect(reader.posted.filter((message) => message.type === "setNextContent")).toHaveLength(
         prefetched + 1,
       );
+    });
+
+    /** Read on from `openAt` to `at`, a page at a time, loading as the page would. */
+    async function readTo(openAt: number, at: number) {
+      const reader = await open(shipped, LONG_BOOK, openAt * CHARS_PER_PAGE);
+      for (let page = openAt; page <= at; page++) {
+        await reader.send({ type: "scroll", charOffset: page * CHARS_PER_PAGE });
+        await reader.send({
+          type: "pageRendered",
+          lastCharOffset: (page + 1) * CHARS_PER_PAGE - 1,
+          localPage: 9,
+        });
+      }
+      return reader;
+    }
+
+    const REPLACE = {
+      "a database swap": (reader: Awaited<ReturnType<typeof open>>) => reader.swap(other),
+      "a settings change": async (reader: Awaited<ReturnType<typeof open>>) => {
+        reader.hook.rerender({
+          extendedDb: shipped,
+          settings: { ...SETTINGS, sourceFuriganaEnabled: true },
+        });
+        await settle();
+      },
+      "a jump back": (reader: Awaited<ReturnType<typeof open>>) =>
+        act(() => reader.hook.result.current.jumpToPercent(50)),
+    };
+    const REPLACEMENTS = Object.keys(REPLACE) as (keyof typeof REPLACE)[];
+
+    /** Everything a page turn reports, sent before the page handled the reload. */
+    async function crossWithPageTurn(
+      reader: Awaited<ReturnType<typeof open>>,
+      by: keyof typeof REPLACE,
+      turnedTo: number,
+    ) {
+      const before = reader.heldSlice();
+      await REPLACE[by](reader);
+      const reload = reader.last("reloadContent")!;
+      const sent = reader.posted.length;
+      await reader.send(
+        { type: "scroll", charOffset: turnedTo * CHARS_PER_PAGE, isLastPage: true },
+        before,
+      );
+      await reader.send(
+        {
+          type: "pageRendered",
+          lastCharOffset: (turnedTo + 1) * CHARS_PER_PAGE - 1,
+          localPage: 1,
+        },
+        before,
+      );
+      expect(reader.posted.slice(sent), "nothing is loaded for a slice that has gone").toEqual([]);
+      return reload;
+    }
+
+    test.each(REPLACEMENTS)(
+      "a page turn that crosses %s loads nothing, and later pages still load",
+      async (by) => {
+        const reader = await readTo(20, 23);
+        const reload = await crossWithPageTurn(reader, by, 24);
+        await reader.send({ type: "scroll", charOffset: target(reload) });
+        await reader.send({
+          type: "pageRendered",
+          lastCharOffset: reload.loadedEndChar! - 1,
+          localPage: 9,
+        });
+        expect(reader.last("setNextContent")).toMatchObject({
+          replaceFromChar: reload.loadedEndChar,
+        });
+      },
+    );
+
+    test.each(REPLACEMENTS)("a page turn that crosses %s does not finish the book", async (by) => {
+      const reader = await readTo(26, 29);
+      const reload = await crossWithPageTurn(reader, by, 30);
+      await reader.send({ type: "scroll", charOffset: target(reload) });
+      await reader.send({
+        type: "scroll",
+        charOffset: reload.loadedEndChar! - CHARS_PER_PAGE,
+        isLastPage: true,
+      });
+      await reader.close();
+      expect(reader.saved.some((progress) => progress.readComplete)).toBe(false);
+    });
+
+    test("a page turn that crosses a jump does not take the saved position back", async () => {
+      const reader = await readTo(20, 23);
+      const reload = await crossWithPageTurn(reader, "a jump back", 24);
+      expect(await reader.close()).toBe(target(reload));
+    });
+
+    test("the last loaded page is not the end of a book whose end is on its way", async () => {
+      const lastLoaded = 32;
+      const reader = await readTo(30, lastLoaded - 1);
+      const before = reader.heldSlice();
+      await reader.send({
+        type: "pageRendered",
+        lastCharOffset: (lastLoaded + 1) * CHARS_PER_PAGE - 1,
+        localPage: 13,
+      });
+      expect(reader.last("setNextContent")?.loadedEndChar).toBe(LONG_BOOK.length);
+      const report = { type: "scroll", charOffset: lastLoaded * CHARS_PER_PAGE, isLastPage: true };
+      await reader.send(report, before);
+      await reader.send(report, before);
+      await reader.close();
+      expect(reader.saved.some((progress) => progress.readComplete)).toBe(false);
+    });
+
+    test("the last page of the book finishes it", async () => {
+      const reader = await readTo(30, 35);
+      await reader.send({ type: "scroll", charOffset: 35 * CHARS_PER_PAGE, isLastPage: true });
+      await reader.close();
+      expect(reader.saved.at(-1)?.readComplete).toBe(true);
+    });
+
+    test("a restored document that cannot be repainted reads on from where it opened", async () => {
+      const flaky = closable(shipped);
+      const reader = await open(flaky, LONG_BOOK, OPENED_AT);
+      await act(() => reader.hook.result.current.jumpToPercent(70));
+      await reader.send({ type: "scroll", charOffset: 33 * CHARS_PER_PAGE });
+      reader.terminate();
+      flaky.failing = true;
+      await reader.send({ type: "ready" });
+      expect(reader.repaints()).toHaveLength(1);
+      flaky.failing = false;
+      await reader.send({
+        type: "pageRendered",
+        lastCharOffset: OPENED_AT + SLICE - 1,
+        localPage: 13,
+      });
+      expect(reader.last("setNextContent")).toMatchObject({ replaceFromChar: OPENED_AT + SLICE });
+    });
+
+    test("a slice still resolving when a jump lands is not added to where it landed", async () => {
+      const slow = gated(shipped);
+      const reader = await open(slow, LONG_BOOK, 27 * CHARS_PER_PAGE);
+      slow.held = true;
+      const prefetch = reader.start({
+        type: "pageRendered",
+        lastCharOffset: 30 * CHARS_PER_PAGE - 1,
+        localPage: 13,
+      });
+      await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+      await act(() => reader.hook.result.current.jumpToPercent(0));
+      expect(reader.repaints()).toHaveLength(1);
+      slow.release();
+      await act(() => prefetch);
+      expect(reader.last("setNextContent")).toBeUndefined();
     });
 
     test("a jump wins over the repaint", async () => {
@@ -615,14 +794,9 @@ describe.each([
     test("a book with pins goes on listening to a document restored as it opened", async () => {
       const { reader, slow, finishSecondOpen } = await openPinnedMidSecondOpening();
       await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE * 14 });
-      act(() => reader.hook.result.current.readerViewProps!.onContentProcessTerminated!());
+      reader.terminate();
       slow.held = true;
-      act(
-        () =>
-          void reader.hook.result.current.readerViewProps!.onMessage(
-            JSON.stringify({ type: "ready" }),
-          ),
-      );
+      void reader.start({ type: "ready" });
       await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
       finishSecondOpen();
       await settle();
@@ -706,7 +880,7 @@ describe.each([
       const flaky = closable(shipped);
       const reader = await open(flaky, LONG_BOOK, OPENED_AT);
       await reader.send({ type: "scroll", charOffset: OPENED_AT + CHARS_PER_PAGE * 14 });
-      act(() => reader.hook.result.current.readerViewProps!.onContentProcessTerminated!());
+      reader.terminate();
       flaky.failing = true;
       await reader.send({ type: "ready" });
       expect(reader.repaints()).toHaveLength(0);
@@ -722,14 +896,9 @@ describe.each([
       const reader = await open(old, LONG_BOOK, OPENED_AT);
       const reached = OPENED_AT + CHARS_PER_PAGE * 14;
       await reader.send({ type: "scroll", charOffset: reached });
-      act(() => reader.hook.result.current.readerViewProps!.onContentProcessTerminated!());
+      reader.terminate();
       old.held = true;
-      let ready!: Promise<void>;
-      act(() => {
-        ready = reader.hook.result.current.readerViewProps!.onMessage(
-          JSON.stringify({ type: "ready" }),
-        ) as unknown as Promise<void>;
-      });
+      const ready = reader.start({ type: "ready" });
       await waitFor(() => expect(old.waiting).toBeGreaterThan(0));
       await reader.send({ type: "scroll", charOffset: OPENED_AT });
       await reader.swap(other);

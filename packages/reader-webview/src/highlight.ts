@@ -222,10 +222,8 @@ function restoreSuppressedRubyBookmarks(): void {
 // ---------- Apply ----------
 
 export function applyHighlight(startDelta: number, len: number): void {
-  highlightAbsRange(
-    state.lastTapAbsOffset + (startDelta || 0),
-    state.lastTapAbsOffset + (startDelta || 0) + len,
-  );
+  const start = state.lastTapCharOffset - state.sliceCharOffset + (startDelta || 0);
+  highlightAbsRange(start, start + len);
 }
 
 export function highlightAbsRange(absStart: number, absEnd: number): void {

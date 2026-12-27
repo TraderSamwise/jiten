@@ -8,7 +8,8 @@ export const state = {
   columnWidth: 0,
   lastTapNode: null as Node | null,
   lastTapOffset: 0,
-  lastTapAbsOffset: 0,
+  // Global, so that it still names the same character after a prepend or reload.
+  lastTapCharOffset: 0,
   swipeHandled: false,
   suppressClick: false,
   dragMode: "idle" as "idle" | "undecided" | "swiping" | "selecting",
@@ -28,7 +29,9 @@ export const state = {
   controlsH: 44,
 
   // Char-offset tracking for percentage display
+  sliceId: 0, // which slice RN gave the page; every report about it says so
   sliceCharOffset: 0, // global char index of first char in WebView
+  loadedEndChar: 0, // global char index after the last char in WebView
   totalChars: 0, // total chars in book (for percentage)
 
   // Backward prepend tracking
