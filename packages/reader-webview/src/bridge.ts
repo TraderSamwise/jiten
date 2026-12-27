@@ -10,6 +10,7 @@ import {
   prependBackSlice,
   expandPageForHighlight,
   contractPageForHighlight,
+  cancelPageAnimation,
 } from "./pagination";
 import { resetBookmarkHighlightState, setBookmarkHighlights } from "./bookmarks";
 
@@ -119,6 +120,8 @@ export function setupMessageListener(): void {
         prependBackSlice(msg.html, msg.charCount);
         resetBookmarkHighlightState();
       } else if (msg.type === "reloadContent") {
+        // Its remaining steps would scroll the new content to the old offset.
+        cancelPageAnimation();
         const charBefore = canonicalOrMFVC();
         if (msg.lineHeight) state.contentEl!.style.lineHeight = String(msg.lineHeight);
         state.pageEl!.classList.toggle("furigana-active", !!msg.hasFurigana);
