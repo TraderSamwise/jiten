@@ -775,8 +775,8 @@ async function searchEnglishFts(
   return allResults;
 }
 
-/** The stored JSON without its key, so that a search for "text" does not match every sense. */
-const GLOSS_TEXT = `LOWER(REPLACE(s.glosses, '"text":', ''))`;
+/** The stored JSON without its keys: "text", "lang" and "eng" would match every sense. */
+const GLOSS_TEXT = `LOWER(REPLACE(s.glosses, '"lang":"eng","text":', ''))`;
 
 async function searchEnglishLike(
   db: SQLite.SQLiteDatabase,

@@ -511,6 +511,7 @@ describe("searchDictionary without full-text search, as on web", () => {
       ["教義", "dogma", 90],
       ["本文", "text (of a book)", 1],
       ["何", "what?", 1],
+      ["技師", "engineer", 1],
     ];
     words.forEach(([kanji, gloss, priority], i) => {
       const word = { kanji, kana: `か${i}`, romaji: `ka${i}`, pos: ["n"], glosses: [gloss] };
@@ -523,6 +524,7 @@ describe("searchDictionary without full-text search, as on web", () => {
     ["dog", ["犬", "ワン子", "教義"]],
     ["hurry", ["急ぐ", "急ぎ"]],
     ["text", ["本文"]],
+    ["eng", ["技師"]],
     ["what?", ["何"]],
   ])("%s finds whole words first", async (query, words) => {
     expect((await search(query)).slice(0, words.length)).toEqual(words);
