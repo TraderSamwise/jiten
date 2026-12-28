@@ -5,6 +5,7 @@ import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { loadUnitShapes } from "@/db/rtk-frames";
 import { crownsFromProgress, loadCourseProgress } from "@/db/rtk-progress";
+import { addCrownedCards } from "@/db/missing-cards";
 import { pathSummary, type PathSummary, type UnitShape } from "@/lib/rtk-course";
 
 /**
@@ -46,6 +47,9 @@ export function useRtkPath(): RtkPath {
         unitShapes(dictDb),
         loadCourseProgress(userDb),
       ]);
+      await addCrownedCards(userDb, dictDb, progress.values()).catch((err) =>
+        console.warn("[learn] could not add the missing cards", err),
+      );
       // Filter before the summary, so the tiles and Continue cannot disagree
       // about which units exist.
       const real = shapes.filter((shape) => shape.nodeCount > 0);

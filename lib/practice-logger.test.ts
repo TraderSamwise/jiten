@@ -7,6 +7,7 @@ import {
   logPracticeEvent,
   logSessionSummary,
   recordConfusion,
+  takeBackConfusion,
 } from "./practice-logger";
 import type { WrappedUserDb } from "@/db/user-db";
 
@@ -162,6 +163,38 @@ describe("recordConfusion", () => {
     );
     expect(row?.confusion_count).toBe(3);
   });
+
+  test("is undone when it is taken back, once, and can be recorded again", async () => {
+    const pair = () =>
+      rawDb.getAllAsync("SELECT confusion_count FROM confusion_pairs WHERE deleted_at IS NULL");
+    const record = () => recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+    const [first, second] = [await record(), await record()];
+    await takeBackConfusion(db, second);
+    await takeBackConfusion(db, second);
+    expect(await pair()).toEqual([{ confusion_count: 1 }]);
+    await takeBackConfusion(db, first);
+    expect(await pair()).toEqual([]);
+    expect(await rawDb.getAllAsync("SELECT * FROM confusion_events")).toEqual([]);
+    await record();
+    expect(await pair()).toEqual([{ confusion_count: 1 }]);
+  });
+
+  test.each(["update", "delete"])(
+    "is undone by a second try when the %s was refused",
+    async (which) => {
+      const record = await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+      const run = rawDb.runAsync;
+      rawDb.runAsync = async (sql, params) => {
+        if (sql.startsWith(which)) throw new Error("Refused");
+        return run(sql, params);
+      };
+      await expect(takeBackConfusion(db, record)).rejects.toThrow();
+      rawDb.runAsync = run;
+      await takeBackConfusion(db, record);
+      const left = "SELECT id FROM confusion_events UNION ALL SELECT id FROM confusion_pairs";
+      expect(await rawDb.getAllAsync(`${left} WHERE deleted_at IS NULL`)).toEqual([]);
+    },
+  );
 
   test("orders entry IDs consistently for dedup", async () => {
     // Pass B before A — should still store as A=1001, B=1002

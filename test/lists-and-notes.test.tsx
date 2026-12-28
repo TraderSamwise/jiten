@@ -155,7 +155,10 @@ vi.mock("@/components/ui/card", () => ({
 }));
 vi.mock("@/components/ProgressBar", () => ({ StudyProgressBar: () => null }));
 vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
-vi.mock("@/lib/seed-default-lists", () => ({ seedDefaultListsIfNeeded: async () => false }));
+vi.mock("@/lib/seed-default-lists", async (original) => ({
+  ...(await original<object>()),
+  seedDefaultListsIfNeeded: async () => false,
+}));
 vi.mock("@/components/SwipeableRow", () => ({
   SwipeableRow: ({ actions, children }: any) => (
     <div>
@@ -305,6 +308,26 @@ describe("the list page", () => {
     await act(async () => h.focus.at(-1)!());
     await settle();
   };
+
+  it("offers to study a word that is due later today, but not one still being learned", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 2, 10, 10), toFake: ["Date"] });
+    await h.userDb.runAsync("UPDATE lists SET flashcard_mode = 'srs', configured = 1");
+    const soon = new Date(2026, 2, 10, 15).toISOString();
+    for (const [id, state] of [
+      [1, 2],
+      [2, 1],
+    ]) {
+      await h.userDb.runAsync(
+        `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, ?, 'one', ?, 1, 1, 0, 0, 1, 0, ?, ?, ?)`,
+        [`c${id}`, id, soon, state, AT, AT],
+      );
+    }
+    await open(2);
+    await screen.findByText("Study (1 due)");
+    vi.useRealTimers();
+  });
 
   it("shows the word after the first page once one on it is removed", async () => {
     await open(150);

@@ -23,7 +23,7 @@ import { isRtkReviewList } from "@/lib/rtk-review";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
 import { loadSimpleQueuePools } from "@/db/simple-queue";
-import { addMissingCards, dropSpareCards } from "@/db/missing-cards";
+import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import {
   getFaceText,
   getKanjiFaceText,
@@ -92,7 +92,7 @@ import {
   flashcardButtonAnimationAtom,
   dayResetHourAtom,
 } from "@/stores/settings";
-import { markForReview, unmarkForReview } from "@/lib/review-marks";
+import { markForReview, removeMark, unmarkForReview } from "@/lib/review-marks";
 import { isEphemeralListId } from "@/lib/smart-review";
 import { getLogicalToday, sqlDayExpr } from "@/lib/day-boundary";
 import {
@@ -106,7 +106,9 @@ import {
   logPracticeEvent,
   logSessionSummary,
   recordConfusion,
+  takeBackConfusion,
   type PracticeMode,
+  type RecordedConfusion,
 } from "@/lib/practice-logger";
 import {
   answerInPlace,
@@ -910,6 +912,9 @@ function getQueueItemId(item: QueueItem): string {
   return item.kind === "entry" ? `e:${item.entry.id}` : `k:${item.kanji.literal}`;
 }
 
+/** Too short to have read a card, and longer than between the taps of a double tap. */
+const STRAY_TAP_MS = 300;
+
 interface SrsSnapshot {
   due: string;
   stability: number;
@@ -925,7 +930,6 @@ interface SrsSnapshot {
   simpleInterval: number | null;
   simpleRelearning: number | null;
   simpleRun: number | null;
-  lastConfusionCheck: string | null;
   learningSteps: number;
 }
 
@@ -947,11 +951,20 @@ interface StudyCard {
   snapshot?: SrsSnapshot | null;
   reviewLogId?: string | null;
   practiceEventId?: string | null;
+  /** The flag that a Hard answer set by itself. */
+  markId?: string | null;
+  confusionCheck?: Promise<ConfusionCheck | null>;
   /** What the answer did to the place in a sequential list. */
   placed?: PlacedAnswer | null;
   reQueueOf?: number;
   /** Failures from "Add to review" that this showing stands for, newest last. */
   added?: AddedFailure[];
+}
+
+/** What looking for lookalikes after a failed answer has stored. */
+interface ConfusionCheck {
+  previousCheck: string | null;
+  recorded: RecordedConfusion[];
 }
 
 /** What going back needs to take an "Add to review" away again. */
@@ -983,7 +996,6 @@ function captureSnapshot(card: SrsCardRow): SrsSnapshot {
     simpleInterval: card.simpleInterval,
     simpleRelearning: card.simpleRelearning,
     simpleRun: card.simpleRun,
-    lastConfusionCheck: card.lastConfusionCheck,
     learningSteps: card.learningSteps,
   };
 }
@@ -1143,6 +1155,8 @@ function StudyScreen() {
   const completedSrsIdsRef = useRef(new Set<string>());
   /** The answer being stored, during which another tap is not a second answer. */
   const answeringRef = useRef<Promise<void> | null>(null);
+  /** When the card in view came up. */
+  const shownAtRef = useRef(0);
 
   // Dynamic deque: pools of cards to feed into the active deque (both simple SRS and FSRS)
   const duePoolRef = useRef<QueueItem[]>([]);
@@ -1245,6 +1259,10 @@ function StudyScreen() {
     }
   }, [cursor]);
 
+  useEffect(() => {
+    shownAtRef.current = Date.now();
+  }, [cursor, displayItem]);
+
   const summaryModeRef = useRef(askedMode);
   summaryModeRef.current = () => (list?.mnemonicCloze ? "rtk_cloze" : askedMode());
 
@@ -1337,28 +1355,28 @@ function StudyScreen() {
         if (isInInput && !isRevealed) return;
         e.preventDefault();
         e.stopPropagation();
-        if (isBrowsingHistory) return;
+        if (isBrowsingHistory || e.repeat) return;
         if (!isRevealed) {
           cursorCardRef.current?.toggle();
         } else if (preSelectedRating === "fail") {
-          answer(() => handleFail());
+          rate(() => handleFail());
         } else {
-          answer(() => handlePass(false));
+          rate(() => handlePass(false));
         }
         return;
       }
-      if (!isBrowsingHistory) {
+      if (!isBrowsingHistory && !e.repeat) {
         if (e.key === "1") {
           e.preventDefault();
-          answer(() => handleFail());
+          rate(() => handleFail());
         }
         if (e.key === "2") {
           e.preventDefault();
-          answer(() => handlePass(false));
+          rate(() => handlePass(false));
         }
         if (e.key === "3") {
           e.preventDefault();
-          answer(() => handlePass(true));
+          rate(() => handlePass(true));
         }
       }
     }
@@ -1911,6 +1929,12 @@ function StudyScreen() {
     return id;
   }
 
+  /** For a tap or a key, whose second one may land when the next card is already up. */
+  function rate(handler: () => Promise<void>) {
+    if (Math.abs(Date.now() - shownAtRef.current) < STRAY_TAP_MS) return;
+    answer(handler);
+  }
+
   function answer(rate: () => Promise<void>, retry = "Rate the card again.") {
     if (answeringRef.current) return;
     answeringRef.current = rate()
@@ -1923,6 +1947,17 @@ function StudyScreen() {
       .finally(() => {
         answeringRef.current = null;
       });
+  }
+
+  /** The same list opened on another screen may have dropped a spare card this session holds. */
+  async function withLiveCard(item: QueueItem): Promise<QueueItem> {
+    if (!item.srsCard || !userDb) return item;
+    const held = item.srsCard;
+    const card = await startsEdit(readLiveCard(userDb, held));
+    // The word was removed from the list, so there is nothing to schedule.
+    if (!card || card.id === held.id) return item;
+    if (dueIdsRef.current.delete(held.id)) dueIdsRef.current.add(card.id);
+    return { ...item, srsCard: card };
   }
 
   async function handleFail(fromReRate = false) {
@@ -1941,7 +1976,7 @@ function StudyScreen() {
     // Rated since this render, by a tap that landed before the next card was up.
     if (!liveCard || liveCard.status === "rated") return;
 
-    const item = liveCard.item;
+    const item = await withLiveCard(liveCard.item);
     const card = item.srsCard;
     const snapshot = card ? captureSnapshot(card) : null;
     let reviewLogId: string | null = null;
@@ -1973,11 +2008,20 @@ function StudyScreen() {
     const updatedCards = [...cardsRef.current];
     updatedCards[cursor] = {
       ...updatedCards[cursor],
+      item,
       status: "rated",
       rating: "fail",
       snapshot,
       reviewLogId,
       practiceEventId: recordAnswer(item, false),
+      // Not awaited: its dialog comes up when it is done. Kanji are not checked.
+      confusionCheck:
+        card && sessionMode !== "add_order" && item.kind === "entry"
+          ? checkForConfusedWords(item.entry, card).catch((err) => {
+              console.warn("could not look for confused words:", err);
+              return null;
+            })
+          : undefined,
       placed,
     };
     // Push failed card to end for re-review (non-FSRS only; FSRS uses timer)
@@ -1991,11 +2035,6 @@ function StudyScreen() {
     }
     cardsRef.current = updatedCards;
     setCards(updatedCards);
-
-    // Check for confused words (fire-and-forget, modal appears async) -- skip for kanji
-    if (card && sessionMode !== "add_order" && item.kind === "entry") {
-      checkForConfusedWords(item.entry, card);
-    }
 
     // Advance to next card
     if (isSrsMode) {
@@ -2023,7 +2062,7 @@ function StudyScreen() {
     // Rated since this render, by a tap that landed before the next card was up.
     if (!liveCard || liveCard.status === "rated") return;
 
-    const item = liveCard.item;
+    const item = await withLiveCard(liveCard.item);
     const card = item.srsCard;
     const snapshot = card ? captureSnapshot(card) : null;
     let reviewLogId: string | null = null;
@@ -2067,6 +2106,7 @@ function StudyScreen() {
     const updatedCards = [...cardsRef.current];
     updatedCards[cursor] = {
       ...updatedCards[cursor],
+      item,
       status: "rated",
       rating: ratingLabel,
       snapshot,
@@ -2111,14 +2151,16 @@ function StudyScreen() {
     // Rated since this render, by a tap that landed before the next card was up.
     if (!liveCard || liveCard.status === "rated") return;
 
-    const item = liveCard.item;
+    const item = await withLiveCard(liveCard.item);
     const card = item.srsCard;
     const snapshot = card ? captureSnapshot(card) : null;
     let reviewLogId: string | null = null;
+    let markId: string | null = null;
 
     if (card) {
       reviewLogId = generateId();
       const result = await rateSrsCard(card, Rating.Hard, reviewLogId);
+      markId = result?.markId ?? null;
       if (result && (result.state === 1 || result.state === 3)) {
         scheduleCardReturn(card.id, result.due);
       } else if (result && dueIdsRef.current.has(card.id)) {
@@ -2134,10 +2176,12 @@ function StudyScreen() {
     const updatedCards = [...cardsRef.current];
     updatedCards[cursor] = {
       ...updatedCards[cursor],
+      item,
       status: "rated",
       rating: "hard",
       snapshot,
       reviewLogId,
+      markId,
       practiceEventId: recordAnswer(item, true),
     };
     cardsRef.current = updatedCards;
@@ -2162,7 +2206,7 @@ function StudyScreen() {
     // Rated since this render, by a tap that landed before the next card was up.
     if (!liveCard || liveCard.status === "rated") return;
 
-    const item = liveCard.item;
+    const item = await withLiveCard(liveCard.item);
     const card = item.srsCard;
     const snapshot = card ? captureSnapshot(card) : null;
     let reviewLogId: string | null = null;
@@ -2185,6 +2229,7 @@ function StudyScreen() {
     const updatedCards = [...cardsRef.current];
     updatedCards[cursor] = {
       ...updatedCards[cursor],
+      item,
       status: "rated",
       rating: "easy",
       snapshot,
@@ -2209,7 +2254,7 @@ function StudyScreen() {
     card: SrsCardRow,
     rating: Rating,
     logId?: string,
-  ): Promise<{ state: number; due: Date } | undefined> {
+  ): Promise<{ state: number; due: Date; markId: string | null } | undefined> {
     if (!userDb) return;
 
     const fsrsInstance = getFsrsInstance(
@@ -2274,19 +2319,30 @@ function StudyScreen() {
       ],
     );
 
+    let markId: string | null = null;
     // Hard on review cards → auto-mark for review
     if (rating === Rating.Hard && card.state === 2) {
       // The answer is stored: a flag that fails must not have it given again.
-      await markForReview(drizzleDb!, card.entryId, card.kanjiLiteral, card.listId, dayResetHour)
-        .then(() => {
+      markId = await markForReview(
+        drizzleDb!,
+        card.entryId,
+        card.kanjiLiteral,
+        card.listId,
+        dayResetHour,
+      )
+        .then((id) => {
           // Same key shape as the prefill and the badge — this wrote `k:`/`e:`,
           // so the flag never lit up from an automatic mark.
           setMarkedSet((prev) => new Set(prev).add(`${card.entryId}-${card.kanjiLiteral ?? ""}`));
+          return id;
         })
-        .catch((err) => console.warn("could not flag the card:", err));
+        .catch((err) => {
+          console.warn("could not flag the card:", err);
+          return null;
+        });
     }
 
-    return { state: updated.state, due: updated.due };
+    return { state: updated.state, due: updated.due, markId };
   }
 
   /**
@@ -2343,10 +2399,12 @@ function StudyScreen() {
     };
   }
 
-  async function checkForConfusedWords(entry: DictEntry, card: SrsCardRow) {
-    if (!userDb || !dictDb || !listId) return;
-    if (list?.confusionDetection === false) return;
-    if (sessionMode === "add_order") return;
+  async function checkForConfusedWords(
+    entry: DictEntry,
+    card: SrsCardRow,
+  ): Promise<ConfusionCheck | null> {
+    if (!userDb || !dictDb || !listId) return null;
+    if (list?.confusionDetection === false) return null;
 
     // Check cooldown against the DB: a re-queued copy's row predates this session's checks.
     const checked = await userDb.getFirstAsync<{ last_confusion_check: string | null }>(
@@ -2356,11 +2414,11 @@ function StudyScreen() {
     if (checked?.last_confusion_check) {
       const lastCheck = new Date(checked.last_confusion_check).getTime();
       const cooldownMs = CONFUSION_COOLDOWN_HOURS * 60 * 60 * 1000;
-      if (Date.now() - lastCheck < cooldownMs) return;
+      if (Date.now() - lastCheck < cooldownMs) return null;
     }
 
     // Use post-review reps/lapses (the +1 hasn't been written to the card object yet)
-    if (!shouldCheckConfusion(card.reps + 1, card.lapses + 1)) return;
+    if (!shouldCheckConfusion(card.reps + 1, card.lapses + 1)) return null;
 
     // Get all entry_ids in the list (excluding the failed one and kanji entries)
     const rows = await userDb.getAllAsync<{ entry_id: number }>(
@@ -2368,7 +2426,7 @@ function StudyScreen() {
       [...scope.args, entry.id],
     );
     const entryIds = rows.map((r: { entry_id: number }) => r.entry_id);
-    if (entryIds.length === 0) return;
+    if (entryIds.length === 0) return null;
 
     const results = await findConfusedWords(
       entry,
@@ -2384,6 +2442,7 @@ function StudyScreen() {
       card.id,
     ]);
 
+    const recording: Promise<RecordedConfusion | null>[] = [];
     if (results.length > 0) {
       setConfusedFailedEntry(entry);
       setConfusedResults(results);
@@ -2391,14 +2450,16 @@ function StudyScreen() {
 
       // Persist confusion pairs
       for (const result of results) {
-        recordConfusion(
-          drizzleDb!,
-          { entryId: entry.id },
-          { entryId: result.entry.id },
-          "visual_kanji",
-          card.listId ?? listId,
-          "flashcard",
-        ).catch(() => {});
+        recording.push(
+          recordConfusion(
+            drizzleDb!,
+            { entryId: entry.id },
+            { entryId: result.entry.id },
+            "visual_kanji",
+            card.listId ?? listId,
+            "flashcard",
+          ).catch(() => null),
+        );
       }
     }
 
@@ -2406,15 +2467,19 @@ function StudyScreen() {
     const listEntries = await getEntries(dictDb, entryIds);
     const meaningResults = findMeaningConfusion(entry, listEntries);
     for (const mr of meaningResults) {
-      recordConfusion(
-        drizzleDb!,
-        { entryId: entry.id },
-        { entryId: mr.entry.id },
-        "meaning",
-        card.listId ?? listId,
-        "flashcard",
-      ).catch(() => {});
+      recording.push(
+        recordConfusion(
+          drizzleDb!,
+          { entryId: entry.id },
+          { entryId: mr.entry.id },
+          "meaning",
+          card.listId ?? listId,
+          "flashcard",
+        ).catch(() => null),
+      );
     }
+    const recorded = (await Promise.all(recording)).filter((record) => record !== null);
+    return { previousCheck: checked?.last_confusion_check ?? null, recorded };
   }
 
   async function handleAddConfusedToReview(result: ConfusedWordResult) {
@@ -2555,7 +2620,7 @@ function StudyScreen() {
       await userDb.runAsync(
         `UPDATE srs_cards SET simple_stage = ?, simple_n = ?, simple_interval = ?,
           simple_relearning = ?, simple_run = ?, reps = ?, lapses = ?,
-          last_confusion_check = ?, updated_at = ? WHERE id = ?`,
+          updated_at = ? WHERE id = ?`,
         [
           snap.simpleStage,
           snap.simpleN,
@@ -2564,7 +2629,6 @@ function StudyScreen() {
           snap.simpleRun,
           snap.reps,
           snap.lapses,
-          snap.lastConfusionCheck,
           now,
           card.id,
         ],
@@ -2593,6 +2657,21 @@ function StudyScreen() {
     const card = studyCard.item.srsCard;
 
     if (isSrsMode && card && studyCard.snapshot) {
+      const check = await studyCard.confusionCheck;
+      if (check && drizzleDb) {
+        for (const record of check.recorded) await takeBackConfusion(drizzleDb, record);
+        await userDb.runAsync("UPDATE srs_cards SET last_confusion_check = ? WHERE id = ?", [
+          check.previousCheck,
+          card.id,
+        ]);
+      }
+      if (studyCard.markId && drizzleDb && (await removeMark(drizzleDb, studyCard.markId))) {
+        setMarkedSet((prev) => {
+          const next = new Set(prev);
+          next.delete(`${card.entryId}-${card.kanjiLiteral ?? ""}`);
+          return next;
+        });
+      }
       await restoreCard(card, studyCard.snapshot, studyCard.reviewLogId);
     } else if (drizzleDb && studyCard.placed) {
       await undoInPlace(drizzleDb, listId, studyCard.placed);
@@ -2698,7 +2777,7 @@ function StudyScreen() {
     }
     isLongPressRef.current = false;
     setLongPressActive(false);
-    answer(() => handlePass(wasLongPress));
+    rate(() => handlePass(wasLongPress));
   }
 
   function handleGear() {
@@ -3173,7 +3252,7 @@ function StudyScreen() {
           >
             <Pressable
               ref={failButtonRef}
-              onPress={() => answer(() => handleFail())}
+              onPress={() => rate(() => handleFail())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-red-500"
             >
               <Text className="font-medium text-white text-xs">Again</Text>
@@ -3182,7 +3261,7 @@ function StudyScreen() {
               )}
             </Pressable>
             <Pressable
-              onPress={() => answer(() => handleHard())}
+              onPress={() => rate(() => handleHard())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-amber-500"
             >
               <Text className="font-medium text-white text-xs">Hard</Text>
@@ -3192,7 +3271,7 @@ function StudyScreen() {
             </Pressable>
             <Pressable
               ref={passButtonRef}
-              onPress={() => answer(() => handlePass(false))}
+              onPress={() => rate(() => handlePass(false))}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-green-500"
             >
               <Text className="font-medium text-white text-xs">Good</Text>
@@ -3201,7 +3280,7 @@ function StudyScreen() {
               )}
             </Pressable>
             <Pressable
-              onPress={() => answer(() => handleEasy())}
+              onPress={() => rate(() => handleEasy())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-blue-500"
             >
               <Text className="font-medium text-white text-xs">Easy</Text>
@@ -3218,7 +3297,7 @@ function StudyScreen() {
           >
             <Pressable
               ref={failButtonRef}
-              onPress={() => answer(() => handleFail())}
+              onPress={() => rate(() => handleFail())}
               className={`flex-1 items-center justify-center rounded-lg h-14 bg-red-500 ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
             >
               <Text className="font-medium text-white">
