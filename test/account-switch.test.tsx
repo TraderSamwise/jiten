@@ -626,6 +626,18 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     });
   });
 
+  it("sends an edit from before a slow clock was right again, though another came first", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await edit("ann");
+    vi.setSystemTime(Date.now() - 20 * 60_000);
+    const name = await edit("ann");
+    vi.setSystemTime(Date.now() + 20 * 60_000);
+    await pass(60_000);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
   it("keeps the changes if the user cancels, and uploads them on return", async () => {
     await start(platform);
     setUser("ann");
