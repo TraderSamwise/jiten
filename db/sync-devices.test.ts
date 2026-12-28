@@ -1428,13 +1428,42 @@ describe("when it compares", () => {
     expect(onServer("SELECT mnemonic FROM user_kanji_notes")).toEqual([{ mnemonic: "late" }]);
   });
 
-  it("settles two edits of the same millisecond on one of them", async () => {
+  it("keeps apart two edits of the same millisecond until the next edit", async () => {
     const [a, b] = devices;
     await saveNote(a, "水", "from a");
     await saveNote(b, "水", "from b");
     expect(await settle()).toEqual(["ok", "ok"]);
-    expect(await noteOn(a, "水")).toBe(await noteOn(b, "水"));
+    await saveNote(b, "水", "later");
+    expect(await settle()).toEqual(["ok", "ok"]);
+    expect(await noteOn(a, "水")).toBe("later");
   });
+
+  it.each([0, 10])(
+    "keeps what an update filled in here, %i minutes after a push",
+    async (minutes) => {
+      const [a, b] = devices;
+      await createList(a, "l");
+      await a.db.runAsync(
+        "INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at) VALUES ('e', 'l', 1, ?, ?)",
+        [now(), now()],
+      );
+      await syncOn(a);
+      await syncOn(b);
+      // As a migration does it, and with nothing to say that this device ever compared.
+      await a.db.runAsync("UPDATE list_entries SET position = 7");
+      await a.db.runAsync("DELETE FROM sync_meta WHERE key LIKE 'compared%'");
+      const { sync } = await (vi.resetModules(), import("./sync-engine"));
+      pass(minutes * 60_000);
+      for (let i = 0; i < 2; i++) {
+        pass(1000);
+        expect((await sync(a.db, connect(server), { userId: "me" })).ok).toBe(true);
+        await saveNote(a, "水", `${i}`);
+      }
+      expect(await a.db.getAllAsync("SELECT position FROM list_entries")).toEqual([
+        { position: 7 },
+      ]);
+    },
+  );
 });
 
 /** mulberry32 */

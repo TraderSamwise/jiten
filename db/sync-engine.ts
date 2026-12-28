@@ -260,8 +260,8 @@ async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> 
   return n < wanted.length;
 }
 
-/** Write the server's rows here, where they are newer, or as new if it `winsTies`. */
-async function applyRows(run: Run, table: SyncTable, rows: Row[], winsTies = false): Promise<void> {
+/** Write the server's rows here, where they are newer. */
+async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void> {
   if (rows.length === 0) return;
   const { db } = run;
   const { name, pk, timestampCol: at } = table;
@@ -273,7 +273,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[], winsTies = fal
     .filter((c) => c !== pk)
     .map((c) => `${c} = excluded.${c}`)
     .join(", ")} WHERE excluded.${at} > ${name}.${at}
-      OR (excluded.${at} = ${name}.${at} AND NOT COALESCE(${winsTies ? "0" : (table.pushFilter ?? "1")}, 0))`;
+      OR (excluded.${at} = ${name}.${at} AND NOT COALESCE(${table.pushFilter ?? "1"}, 0))`;
   const insert = `INSERT OR IGNORE INTO ${name} (${cols.join(", ")}) VALUES (${placeholdersFor(cols)}) ${mutable ? update : ""}`;
   const pairs = name === "confusion_pairs";
   const onServer = pairs ? await pairIdsOnServer(db, run.turso, rows) : new Set<string>();
@@ -333,7 +333,7 @@ async function pullRows(
   run: Run,
   table: SyncTable,
   keys: string[],
-  { winsTies, onPage }: { winsTies?: boolean; onPage?: (rows: number) => void } = {},
+  onPage?: (rows: number) => void,
 ): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   if (columnsOf(run, table).length === 0) return found;
@@ -341,7 +341,7 @@ async function pullRows(
     const page = keys.slice(i, i + PAGE_SIZE);
     const rows = await fetchRows(run, table, page);
     for (const row of rows) found.set(String(row[table.pk]), String(row[table.timestampCol]));
-    await applyRows(run, table, rows, winsTies);
+    await applyRows(run, table, rows);
     onPage?.(page.length);
   }
   return found;
@@ -459,11 +459,10 @@ async function send(
   return { left, version, pushed };
 }
 
-/** Rows the server did not take: it has a newer version, or refused them. */
+/** Rows the server did not take: it has that version, or a newer one, or refused them. */
 async function takeInstead(run: Run, table: SyncTable, sent: SentRow[]): Promise<void> {
-  // Two edits of one date: the first to arrive stands, here as well.
   const keys = sent.map((row) => row.key);
-  const theirs = await pullRows(run, table, keys, { winsTies: true });
+  const theirs = await pullRows(run, table, keys);
   const refused = sent.filter(({ key, at }) => !((theirs.get(key) ?? "") >= at));
   const settled = new Set<string>();
   if (table.name === "confusion_pairs")
@@ -634,9 +633,9 @@ export async function sync(
     const wanted = [...pull.values()].reduce((n, keys) => n + keys.length, 0);
     let done = 0;
     for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES])
-      await pullRows(run, table, pull.get(table.name) ?? [], {
-        onPage: (n) => onProgress?.(0.1 + (0.4 * (done += n)) / wanted),
-      });
+      await pullRows(run, table, pull.get(table.name) ?? [], (n) =>
+        onProgress?.(0.1 + (0.4 * (done += n)) / wanted),
+      );
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
     onProgress?.(0.5);
@@ -649,7 +648,7 @@ export async function sync(
     const outgoing: Outgoing[] = (await readLosingPairs(localDb)).map((id) => ({
       statement: { sql: "DELETE FROM confusion_pairs WHERE id = ?", args: [id] },
     }));
-    // After a compare that is only a matter of ties, so not worth the whole library.
+    // A compare has found what is missing there, so do not send the whole library.
     const all = lastPushedAt <= EPOCH || lastPushedAt > startedAt;
     const since = lateBy(comparing && all ? startedAt : lastPushedAt);
     for (const table of MUTABLE_TABLES) {

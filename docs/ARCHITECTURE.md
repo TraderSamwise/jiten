@@ -878,7 +878,7 @@ One row must not stop the others, and on web a failed local statement also reloa
 
 **Mutable tables** (lists, list_entries, srs_cards, books, furigana_pins, user_kanji_notes, confusion_pairs): Last-Write-Wins (LWW) based on `updated_at` timestamp. Both pull and push use `INSERT ... ON CONFLICT DO UPDATE SET`, and only replace an older version — this avoids DELETE+INSERT cycles that break FK cascades and preserves local-only columns (like `raw_content`) that aren't part of the regular sync.
 
-Of two edits with the same date, the one that reached the server first stands.
+Rows with the same date count as the same version, and each side keeps its own. So what the app changes here without moving the date, as a migration does, stays; two edits made in the same millisecond stay apart until the next edit.
 
 **Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible. Only `practice_sessions` goes to the cloud. Its cursor column is an expression, the time the session **ended**: syncs run during a session, so a row picked by its start time would already be behind the cursor when it is written.
 
