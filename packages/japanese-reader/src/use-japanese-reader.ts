@@ -1473,9 +1473,12 @@ export function useJapaneseReader({
           let charOffset = nextBook.charOffset;
           if (charOffset === 0 && nextBook.scrollPosition > 0) {
             charOffset = Math.round(nextBook.scrollPosition * model.totalChars);
-          } else if (nextBook.totalChars > 0 && nextBook.totalChars !== model.totalChars) {
-            // Saved when this book's characters were counted differently, tags included.
-            charOffset = Math.round((charOffset / nextBook.totalChars) * model.totalChars);
+          } else if (nextBook.totalChars > model.totalChars) {
+            // Saved when the model counted this book's tags. The page never did, so
+            // only the part before the slice, which began ten pages back, has them.
+            const before = Math.max(0, charOffset - cpp * 10);
+            const text = Math.round((before / nextBook.totalChars) * model.totalChars);
+            charOffset = Math.min(text + charOffset - before, model.totalChars);
           }
 
           const startChar = Math.max(0, charOffset - cpp * 10);

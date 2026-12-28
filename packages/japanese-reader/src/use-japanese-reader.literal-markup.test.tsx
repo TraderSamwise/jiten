@@ -228,16 +228,23 @@ describe("an Aozora download without ruby", () => {
     expect(page.elements).toEqual(["P"]);
   });
 
-  test("a place saved when the tags were counted opens at the same part of the book", async () => {
+  describe("a place saved when the model counted the tags", () => {
     const lines = "あ。<br />\r\n".repeat(SLICE * 5);
+    const total = "あ。".length * SLICE * 5;
     const counted = "あ。<br />".length * SLICE * 5;
-    const page = await readThrough(lines, "aozora", {
-      charOffset: counted / 2,
-      totalChars: counted,
+    /** The slice the place was reported from began this far back. */
+    const back = (SLICE / 3) * 10;
+
+    test.each([
+      ["in the first ten pages is kept: no tag came before the slice", back, back],
+      ["further on loses the tags before the slice", counted / 2, (counted / 2 - back) / 4 + back],
+      ["past the end of the text is the end", counted, total],
+    ])("%s", async (_name, charOffset, expected) => {
+      const page = await readThrough(lines, "aozora", { charOffset, totalChars: counted });
+      expect(page.openedAt).toBe(expected);
+      expect(page.text).not.toBe("");
+      expect(page.atEnd).toBe(true);
     });
-    expect(page.openedAt).toBe(SLICE * 5);
-    expect(page.text).not.toBe("");
-    expect(page.atEnd).toBe(true);
   });
 
   test("a place saved with the present count is kept", async () => {

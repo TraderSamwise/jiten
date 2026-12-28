@@ -1849,10 +1849,11 @@ Accepted:
 - An Aozora download without ruby loses its formatting: indents, heading size,
   blank lines, and the bold or italic that stood in for emphasis dots (9 of the 44).
   A gaiji, which was a picture that could not load, is `※`.
-- A place saved in one of those downloads counted the tags, so it is scaled to
-  the new total when the book opens, which is close and not exact.
-- A place saved in a file with `\r\n` can land a little further on, once: about
-  one character for each line before it.
+- A place saved in one of those downloads is kept in the first ten pages. Further
+  on it counted the tags before the loaded slice, and those are taken out by
+  proportion when the book opens, which is close and not exact.
+- A place saved in a file with `\r\n` can land a little further on, once: one
+  character for each line before the loaded slice, which starts ten pages back.
 
 Not fixed: a slice that ends inside the indent of a line comes up short, because
 what is left of that line is blank and is dropped. That is the 2 of 44, and it
