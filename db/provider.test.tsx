@@ -229,6 +229,49 @@ describe("DatabaseProvider", () => {
       expect(dictDownloadMocks.loadWebDictDb).toHaveBeenCalledOnce();
     });
 
+    it("is opened once however many inits are waiting for the manifest", async () => {
+      const answers: (() => void)[] = [];
+      dictDownloadMocks.fetchManifest.mockImplementation(
+        () => new Promise((_, reject) => answers.push(() => reject(new Error("offline")))),
+      );
+      const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(answers).toHaveLength(1));
+      // The first request may never be answered, so returning has to try again.
+      await returnToTab();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[1]());
+      await waitFor(() => expect(finishOpens).toHaveLength(1));
+      await act(async () => answers[0]());
+      await act(async () => finishOpens[0]());
+      expect(result.current.dictDb).not.toBeNull();
+      expect(dictDownloadMocks.loadWebDictDb).toHaveBeenCalledOnce();
+    });
+
+    it("is ready once migrated, though an init that lost the race ends later", async () => {
+      const answers: (() => void)[] = [];
+      dictDownloadMocks.isDictReady.mockResolvedValue(false);
+      dictDownloadMocks.getStoredDictVersion.mockResolvedValue(1);
+      dictDownloadMocks.determineUpdateAction.mockReturnValue({
+        type: "client-migration",
+        fromVersion: 1,
+        toVersion: 2,
+      });
+      dictDownloadMocks.fetchManifest.mockImplementation(
+        () => new Promise((resolve) => answers.push(() => resolve({ version: 1 }))),
+      );
+      const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await returnToTab();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[1]());
+      await waitFor(() => expect(finishOpens).toHaveLength(1));
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(result.current.downloadStatus.state).toBe("ready"));
+      await act(async () => answers[0]());
+      expect(result.current.downloadStatus.state).toBe("ready");
+      expect(finishOpens).toHaveLength(1);
+    });
+
     it("is opened again when another tab took it while it was opening", async () => {
       await mountOpening();
       act(() => webLockMocks.release());

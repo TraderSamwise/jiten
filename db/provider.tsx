@@ -158,7 +158,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [backgroundStatus, setBackgroundStatus] = useState<BackgroundDownloadItem[]>([]);
   const [manifest, setManifest] = useState<DictManifest | null>(null);
   const dictDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
-  /** The init that is opening the dictionary, until it has, fails, or is told to let go. */
+  /** The init that is opening the file, until it has, fails, or another tab takes it. */
   const dictOpenRef = useRef<object | null>(null);
   const audioDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   const strokesDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
@@ -443,7 +443,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
     const opening = {};
-    dictOpenRef.current = opening;
+    // An init that waited for the manifest may find that a later one did not have to.
+    const claimOpening = () => {
+      if (dictDbRef.current || dictOpenRef.current) return false;
+      dictOpenRef.current = opening;
+      return true;
+    };
     const doneOpening = () => {
       if (dictOpenRef.current === opening) dictOpenRef.current = null;
     };
@@ -477,6 +482,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           );
         }
 
+        if (!claimOpening()) return;
         const db = await openDictDb();
         openRetryAttempt.current = 0;
         dictDbRef.current = db;
@@ -529,6 +535,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
         if (action.type === "client-migration") {
           // Open DB, run lightweight client migrations, update version
+          if (!claimOpening()) return;
           setDownloadStatus({ state: "preparing" });
           console.log(
             `[DB] Running client migrations: v${action.fromVersion} → v${action.toVersion}`,
@@ -572,6 +579,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         } else {
           // action.type === "none" — should not normally reach here,
           // but handle gracefully by opening the DB
+          if (!claimOpening()) return;
           const db = await openDictDb();
           openRetryAttempt.current = 0;
           dictDbRef.current = db;
