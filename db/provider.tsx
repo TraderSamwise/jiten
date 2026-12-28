@@ -40,6 +40,7 @@ import {
 import {
   DatabaseElsewhereError,
   EDIT_REFUSED_MESSAGE,
+  isDatabaseElsewhere,
   onDatabaseOffered,
   onReleaseRequested,
   takeDatabase,
@@ -718,7 +719,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     const m = manifest;
     if (!m) return;
 
-    const handedOver = watchHandOver();
+    let handedOver = () => false;
     try {
       setDownloadStatus({ state: "downloading", progress: 0 });
 
@@ -732,6 +733,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       setDownloadStatus({ state: "preparing" });
       const db = await openDictDb();
+      handedOver = watchHandOver();
       openRetryAttempt.current = 0;
 
       // After a fresh download, run client migrations if DICT_VERSION > base
@@ -756,7 +758,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       manifestForBg.current = m;
       maybeStartBackgroundDownloads();
     } catch (err) {
-      if (err instanceof DatabaseElsewhereError || handedOver()) return;
+      // Whoever takes the databases back starts from what was downloaded.
+      if (err instanceof DatabaseElsewhereError || handedOver() || isDatabaseElsewhere()) return;
       console.error("[DB] Download error:", err);
       setDownloadStatus({
         state: "error",

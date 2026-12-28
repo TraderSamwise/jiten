@@ -16,6 +16,7 @@ import {
   isDatabaseElsewhere,
   onReleaseRequested,
   reportRefusedWrite,
+  trackTransaction,
   trackWork,
   watchClose,
 } from "./web-lock";
@@ -95,7 +96,7 @@ async function migrateUserDb(): Promise<OpenUserDb> {
   let endTransaction: (() => void) | null = null;
   const followTransaction = (sql: string) => {
     if (/^\s*BEGIN\b/i.test(sql)) {
-      void trackWork(new Promise<void>((resolve) => (endTransaction = resolve)));
+      endTransaction = trackTransaction();
     } else if (/^\s*(COMMIT|END|ROLLBACK)\b/i.test(sql)) {
       endTransaction?.();
       endTransaction = null;

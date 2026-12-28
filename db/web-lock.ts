@@ -26,6 +26,8 @@ interface Claim {
 
 type Message =
   | { type: "please-release"; claim: Claim }
+  /** The databases are on their way, once the work on them is finished. */
+  | { type: "closing" }
   | { type: "released" }
   /** The window with the databases went out of view or is closing. */
   | { type: "available"; claim: Claim };
@@ -36,8 +38,9 @@ const RELEASE_TIMEOUT_MS = 300;
 const TAKE_OFFERED_AFTER_MS = 1000;
 /** Work with no statement for this long is over, or waiting for something else. */
 const WORK_PAUSE_MS = 50;
-/** A window asking for the databases goes on asking for about 9 seconds. */
 const WORK_LIMIT_MS = 5000;
+/** For a window that said it is closing. It may since have been frozen or have crashed. */
+const CLOSING_TIMEOUT_MS = WORK_LIMIT_MS + 2000;
 
 export const EDIT_REFUSED_MESSAGE =
   "A change you made in this window may not have been saved. Check it before you go on.";
@@ -52,6 +55,8 @@ export class DatabaseElsewhereError extends Error {
 let channel: BroadcastChannel | null = null;
 /** This window's claim. None before its first open, or while another window has the databases. */
 let claim: Claim | null = null;
+/** The best claim heard of, this window's included: whoever has the databases, or gets them. */
+let best: Claim | null = null;
 let newestAt = 0;
 let elsewhere = false;
 let editRefused = false;
@@ -83,6 +88,7 @@ function outranks(a: Claim, b: Claim): boolean {
 function makeClaim() {
   newestAt = Math.max(Date.now(), newestAt + 1);
   claim = { visible: isVisible(), at: newestAt, id: Math.random() };
+  best = claim;
 }
 
 function post(message: Message) {
@@ -99,7 +105,7 @@ function getChannel(): BroadcastChannel {
     window.addEventListener("pagehide", (event) => {
       offer();
       // Kept for the back button, where it cannot answer and the user cannot close it.
-      if (event.persisted) handOver();
+      if (event.persisted) closeAtOnce();
     });
   }
   return channel;
@@ -107,16 +113,34 @@ function getChannel(): BroadcastChannel {
 
 function receive(message: Message) {
   if (message.type === "released") {
-    onReleased?.();
+    answered?.(0);
+  } else if (message.type === "closing") {
+    answered?.(CLOSING_TIMEOUT_MS);
   } else if (message.type === "available") {
-    // Another window may have claimed them before this arrived.
-    if (elsewhere && message.claim.at >= newestAt) scheduleTakeOffered();
+    // Unless another window claimed them before this arrived.
+    if (best?.id === message.claim.id) best = message.claim;
+    followBest();
   } else if (message.type === "please-release") {
     newestAt = Math.max(newestAt, message.claim.at);
-    cancelTakeOffered();
-    if (claim && outranks(claim, message.claim)) post({ type: "please-release", claim });
-    else handOver();
+    if (claim && outranks(claim, message.claim)) {
+      post({ type: "please-release", claim });
+      return;
+    }
+    if (!best || outranks(message.claim, best)) best = message.claim;
+    if (claim) handOver();
+    if (closing) post({ type: "closing" });
+    followBest();
   }
+}
+
+/** A waiting window in view takes the databases from one that is not. */
+function followBest() {
+  cancelTakeOffered();
+  if (!elsewhere || !best || best.visible) return;
+  takeOfferedTimer = setTimeout(() => {
+    takeOfferedTimer = null;
+    if (elsewhere && isVisible()) runAll(offeredCallbacks);
+  }, TAKE_OFFERED_AFTER_MS);
 }
 
 // ─── Handing over ───
@@ -126,30 +150,44 @@ let handOvers = 0;
 let closes = 0;
 
 function handOver() {
-  if (claim) {
-    console.log("[web-lock] Handing over the databases");
-    claim = null;
-    handOvers += 1;
-    elsewhere = true;
-    // Null out provider refs/state synchronously
-    runAll(preReleaseCallbacks);
-    runAll(listeners);
-  }
-  if (!elsewhere) return; // nothing was ever opened here
-  // Closed again on every request: a stray query makes the worker take the handles back.
+  console.log("[web-lock] Handing over the databases");
+  claim = null;
+  handOvers += 1;
+  elsewhere = true;
+  // Null out provider refs/state synchronously
+  runAll(preReleaseCallbacks);
+  runAll(listeners);
   closing ??= closeDatabases().finally(() => {
     closing = null;
     post({ type: "released" });
   });
 }
 
+/** Timers of a frozen page do not fire, so work under way there cannot be waited for. */
+let freezing = false;
+let stopWaiting: (() => void) | null = null;
+
+function closeAtOnce() {
+  if (!claim && !closing) return;
+  freezing = true;
+  if (claim) handOver();
+  stopWaiting?.();
+}
+
 async function closeDatabases() {
   const started = Date.now();
-  while (isWorking() && Date.now() - started < WORK_LIMIT_MS) {
-    await new Promise((resolve) => setTimeout(resolve, WORK_PAUSE_MS));
+  while (isWorking() && !freezing && Date.now() - started < WORK_LIMIT_MS) {
+    await new Promise<void>((resolve) => {
+      stopWaiting = resolve;
+      setTimeout(resolve, WORK_PAUSE_MS);
+    });
   }
+  freezing = false;
   closes += 1;
-  working = 0; // whatever is left was cut off
+  // An edit that was reported as saved goes with the transaction it landed in.
+  if (transactions > 0) reportRefusedEdit();
+  working = 0;
+  transactions = 0;
   try {
     await (globalThis as any).__expoSqliteCloseVFS?.();
   } catch (e) {
@@ -158,6 +196,7 @@ async function closeDatabases() {
 }
 
 let working = 0;
+let transactions = 0;
 let lastWorkAt = 0;
 
 const isWorking = () => working > 0 || Date.now() - lastWorkAt < WORK_PAUSE_MS;
@@ -172,6 +211,19 @@ export async function trackWork<T>(work: Promise<T>): Promise<T> {
     if (!cutOff()) working -= 1;
     lastWorkAt = Date.now();
   }
+}
+
+/** Counts as work until the result is called, however far apart its statements are. */
+export function trackTransaction(): () => void {
+  const cutOff = watchClose();
+  working += 1;
+  transactions += 1;
+  return () => {
+    if (cutOff()) return;
+    working -= 1;
+    transactions -= 1;
+    lastWorkAt = Date.now();
+  };
 }
 
 /** The result says whether the databases have been closed here since. */
@@ -201,19 +253,20 @@ export function onReleaseRequested(cb: () => void): () => void {
 
 // ─── Taking ───
 
-let onReleased: (() => void) | null = null;
+/** Told how much longer to wait for the window that has the databases. */
+let answered: ((waitMs: number) => void) | null = null;
 let asking: Promise<void> | null = null;
 
 async function askForRelease() {
   await new Promise<void>((resolve) => {
-    const timeout = setTimeout(resolve, RELEASE_TIMEOUT_MS);
-    onReleased = () => {
+    let timeout = setTimeout(resolve, RELEASE_TIMEOUT_MS);
+    answered = (waitMs) => {
       clearTimeout(timeout);
-      resolve();
+      timeout = setTimeout(resolve, waitMs);
     };
     post({ type: "please-release", claim: claim! });
   });
-  onReleased = null;
+  answered = null;
   // Taken back while still handing over: what is opened now must not be closed by that.
   await closing;
 }
@@ -261,14 +314,6 @@ function cancelTakeOffered() {
   takeOfferedTimer = null;
 }
 
-function scheduleTakeOffered() {
-  cancelTakeOffered();
-  takeOfferedTimer = setTimeout(() => {
-    takeOfferedTimer = null;
-    if (elsewhere && isVisible()) runAll(offeredCallbacks);
-  }, TAKE_OFFERED_AFTER_MS);
-}
-
 /** Called in a visible window when the one with the databases went out of view. */
 export function onDatabaseOffered(cb: () => void): () => void {
   offeredCallbacks.add(cb);
@@ -293,7 +338,10 @@ export const wasEditRefused = () => editRefused;
 const NOT_AN_EDIT = /\b(sync_meta|primitive_note_assoc)\b|^\s*(BEGIN|ROLLBACK|PRAGMA)\b/i;
 
 export function reportRefusedWrite(sql: string) {
-  if (NOT_AN_EDIT.test(sql)) return;
+  if (!NOT_AN_EDIT.test(sql)) reportRefusedEdit();
+}
+
+function reportRefusedEdit() {
   if (!elsewhere) {
     alert("Change not saved", EDIT_REFUSED_MESSAGE);
     return;

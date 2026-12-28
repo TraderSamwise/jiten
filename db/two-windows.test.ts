@@ -145,6 +145,65 @@ describe("two windows in view", () => {
   });
 });
 
+describe("a third window", () => {
+  it("does not keep the one in view from taking over when it opens in the background", async () => {
+    for (const wasOpenFor of [100, 3000]) {
+      const b = await openWindow("B");
+      const a = await openWindow("A");
+      const c = await openWindow("C", { visible: false });
+      await wait(wasOpenFor);
+      expectInUse(a);
+      a.close();
+      await wait(3000);
+      expectInUse(b);
+      b.crash();
+      c.crash();
+    }
+  });
+
+  it("gives way when it opened in the background just after the databases were left", async () => {
+    const b = await openWindow("B");
+    const a = await openWindow("A");
+    a.close();
+    await wait(300);
+    const c = await openWindow("C", { visible: false });
+    await wait(3000);
+    expectInUse(b);
+    expect(c.userDb).toBeNull();
+  });
+});
+
+describe("a dictionary update", () => {
+  it("still says that it failed after the databases went away and came back", async () => {
+    const downloads: (() => void)[] = [];
+    const a = await openWindow("A");
+    a.hide();
+    const b = await openWindow("B");
+    origin.fetch = async (url) => {
+      const manifest = { version: 1000, sizeBytes: 100, miniSizeBytes: 100 };
+      if (url.endsWith(".json")) return { ok: true, json: async () => ({ ...manifest }) };
+      return new Promise((_, reject) => downloads.push(() => reject(new Error("no network"))));
+    };
+    b.hide();
+    a.show();
+    await wait(2000);
+    a.press("Update Dictionary");
+    await wait(100);
+    expect(downloads).toHaveLength(1);
+
+    b.show();
+    a.hide();
+    await wait(2000);
+    b.hide();
+    a.show();
+    await wait(2000);
+    downloads[0]();
+    await wait(1000);
+    expect(a.text).toContain("Download failed");
+    expect(a.text).toContain("Retry");
+  });
+});
+
 describe("one window in view", () => {
   it("hands over by itself on every switch", async () => {
     const a = await openWindow("A");
@@ -273,6 +332,68 @@ describe("work under way at a hand-over", () => {
     expect(saved("row-")).toBe(2);
     expectInUse(b);
     expect(a.text).not.toContain(NOT_SAVED);
+  });
+
+  it("is waited for by the window that asked, also with a third one open", async () => {
+    for (const others of [0, 1]) {
+      for (const pause of [300, 700, 1500, 4000]) {
+        const waiting = others ? await openWindow("C") : null;
+        const a = await openWindow("A");
+        const b = await openWindow("B");
+        const db = b.userDb!;
+        const key = `row-${others}-${pause}-`;
+        const batch = (async () => {
+          await db.runAsync("BEGIN");
+          await db.runAsync(INSERT, [`${key}1`]);
+          await new Promise((resolve) => setTimeout(resolve, pause));
+          await db.runAsync("COMMIT");
+        })();
+        await wait(50);
+        a.press("Use Jiten here");
+        await wait(pause + 2500);
+        await batch;
+        expect(saved(key), key).toBe(1);
+        expectInUse(a);
+        expectElsewhere(b);
+        for (const page of [a, b, waiting]) page?.crash();
+      }
+    }
+  });
+
+  it("is told of when what is cut off had been reported as saved", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    const batch = (async () => {
+      await db.runAsync("BEGIN");
+      await db.runAsync(INSERT, ["row-1"]);
+      await new Promise((resolve) => setTimeout(resolve, 8000));
+      await db.getAllAsync("SELECT 1");
+    })().catch((err: Error) => err);
+    await wait(50);
+    const b = await openWindow("B");
+    await wait(10_000);
+    expect(await batch).toMatchObject({ name: "DatabaseElsewhereError" });
+    expect(saved("row-")).toBe(0);
+    expect(a.text).toContain(NOT_SAVED);
+    expectInUse(b);
+  });
+
+  it("does not keep the databases in a page kept for the back button", async () => {
+    const a = await openWindow("A");
+    const batch = writeBatch(a, "row-", 400).catch((err: Error) => err);
+    await wait(100);
+    a.leave();
+    await wait(100);
+    expect(origin.holder).toBeNull();
+    const b = await openWindow("B");
+    expectInUse(b);
+
+    b.hide();
+    a.comeBack();
+    await wait(3000);
+    expect(await batch).toMatchObject({ name: "DatabaseElsewhereError" });
+    expectInUse(a);
+    expect(a.alerts).toHaveLength(1);
   });
 
   it("holds up no later hand-over once a transaction was given up", async () => {

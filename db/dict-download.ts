@@ -435,8 +435,8 @@ async function openStoredWebDb(
   keyPrefix: string,
   label: string,
 ): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  await ensureLockAvailable();
   const handedOver = watchHandOver();
+  await ensureLockAvailable();
   const data = await loadDbBytes(keyPrefix);
   if (!data) return null;
   // Opening now would take the lock back from the window it was handed to.

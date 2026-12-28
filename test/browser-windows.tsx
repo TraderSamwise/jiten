@@ -132,6 +132,9 @@ export class Origin {
   ]);
   readonly localStorage = new Map<string, string>();
   readonly windows: BrowserWindow[] = [];
+  fetch: (url: string) => Promise<unknown> = async () => {
+    throw new Error("offline");
+  };
   /** The window whose worker has the OPFS access handles. */
   holder: BrowserWindow | null = null;
   /** Every time the handles went from one window to another. */
@@ -175,10 +178,9 @@ class SqliteWorker {
     return done;
   }
 
-  /** Any message first takes the handles if the worker does not have them. */
+  /** Only an open takes the handles; see db/sqlite-worker.test.ts. */
   private statement<T>(id: number, work: (file: string) => T): Promise<T> {
     return this.post(() => {
-      this.page.origin.acquire(this.page);
       const file = this.databases.get(id);
       if (!file) throw new Error(`Database not found - nativeDatabaseId[${id}]`);
       return work(file);
@@ -335,9 +337,7 @@ export class BrowserWindow {
       clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
       requestAnimationFrame: (fn: () => void) => this.later(fn, 16),
       cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
-      fetch: async () => {
-        throw new Error("offline");
-      },
+      fetch: (url: string) => origin.fetch(url),
       alert: (message: string) => this.alerts.push(message),
       console: { log() {}, warn() {}, error() {} },
     });
@@ -356,9 +356,10 @@ export class BrowserWindow {
     return (this.dom.window as any).app.userDb;
   }
 
+  /** The button with this label, or whose label starts with it. */
   press(label: string) {
-    const button = [...this.dom.window.document.querySelectorAll("button")].find(
-      (each) => each.textContent === label,
+    const button = [...this.dom.window.document.querySelectorAll("button")].find((each) =>
+      each.textContent?.startsWith(label),
     );
     if (!button) throw new Error(`No "${label}" in ${this.name}: ${this.text}`);
     button.click();

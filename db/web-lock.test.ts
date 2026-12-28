@@ -27,6 +27,7 @@ function otherWindow() {
   return {
     heard,
     types: () => heard.map((message) => message.type),
+    says: (type: string) => channel.postMessage({ type }),
     claims: (claim: { visible: boolean; at: number }) =>
       channel.postMessage({ type: "please-release", claim: { id: 0, ...claim } }),
   };
@@ -78,7 +79,7 @@ describe("web-lock", () => {
     await wait(10);
 
     expect(order).toEqual(["cleared", "closed"]);
-    expect(other.types()).toEqual(["released"]);
+    expect(other.types()).toEqual(["closing", "released"]);
     expect(lock.isDatabaseElsewhere()).toBe(true);
     await expect(lock.ensureLockAvailable()).rejects.toThrow("open in another window");
   });
@@ -111,15 +112,43 @@ describe("web-lock", () => {
     expect(other.heard.at(-1)?.claim?.at).toBeGreaterThan(ahead);
   });
 
-  it("closes again when asked again, for a stray query takes the handles back", async () => {
-    await openHere();
+  it("answers only while it has something to close", async () => {
+    const lock = await openHere();
     const other = otherWindow();
+    let finish = () => {};
+    void lock.trackWork(new Promise<void>((resolve) => (finish = resolve)));
     const at = Date.now() + 1;
     other.claims({ visible: true, at });
-    await wait(10);
+    await wait(1000);
     other.claims({ visible: true, at });
-    await wait(10);
-    expect(closeVfs).toHaveBeenCalledTimes(2);
+    await wait(1000);
+    expect(other.types()).toEqual(["closing", "closing"]);
+    expect(closeVfs).not.toHaveBeenCalled();
+
+    finish();
+    await wait(200);
+    other.claims({ visible: true, at });
+    await wait(1000);
+    expect(other.types()).toEqual(["closing", "closing", "released"]);
+    expect(closeVfs).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a window that is closing, but not for one that does not answer", async () => {
+    const other = otherWindow();
+    const lock = await import("./web-lock");
+    let opened = false;
+    const open = lock.ensureLockAvailable().then(() => (opened = true));
+    await wait(100);
+    other.says("closing");
+    await wait(3000);
+    expect(opened).toBe(false);
+    other.says("released");
+    await wait(1);
+    await open;
+
+    const again = lock.ensureLockAvailable();
+    await wait(300);
+    await again;
   });
 
   it("does not answer for databases it never opened", async () => {

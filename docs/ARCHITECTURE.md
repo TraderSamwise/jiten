@@ -727,7 +727,10 @@ over a `BroadcastChannel`.
   A write that comes after the databases were closed is refused with `DatabaseElsewhereError`, and
   the user is told.
 - Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
-  they are leaving. A statement sent after they are closed makes the worker take the handles back.
+  they are leaving.
+- Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
+  handles. Without it, one failed open or one late query locks every window out until a reload.
+  `db/sqlite-worker.test.ts` runs the patched worker itself.
 
 `db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
 Only the worker, OPFS and IndexedDB are modelled there.
