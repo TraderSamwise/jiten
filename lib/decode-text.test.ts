@@ -60,14 +60,43 @@ describe("decodeText", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("keeps UTF-8 that was damaged before it was saved, or is not Japanese", () => {
-    for (const text of ["I don\ufffdt know", "\ufffd"]) {
-      expect(decodeText(utf8(text))).toBe(text);
+  it("reads a list of words without kana in each encoding", () => {
+    const book = readFileSync("test/corpus/bocchan.txt", "utf8");
+    const words = [...new Set(book.match(/[\u4e00-\u9fff]{2,}/g))].filter(
+      (word) => new TextDecoder("euc-jp").decode(as("EUCJP", word)) === word,
+    );
+    expect(words.length).toBeGreaterThan(1000);
+    const wrong: string[] = [];
+    for (let at = 0; at + 20 <= words.length; at += 20) {
+      const list = words.slice(at, at + 20).join("\n");
+      for (const to of ["SJIS", "EUCJP"] as const) {
+        if (decodeText(as(to, list)) !== list) wrong.push(`${to} ${list}`);
+      }
     }
-    const french = "Déjà vu, café à la crème, élève";
-    const damaged = utf8(french);
-    damaged[1] = 0xff;
-    expect(decodeText(damaged).slice(-20)).toBe(french.slice(-20));
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(["I don\ufffdt know", "\ufffd"])("keeps damage that UTF-8 spells out: %j", (text) => {
+    expect(decodeText(utf8(text))).toBe(text);
+  });
+
+  it.each([
+    ["German", "Zwölf große Männer übten fröhlich für die schöne Aufführung in Köln. "],
+    ["French", "L’été, l’élève était déjà là, à côté du café, où il a goûté la crème brûlée. "],
+    ["Russian", "Я кот. Имени у меня пока нет. "],
+    ["Korean", "나는 고양이로소이다. 이름은 아직 없다. "],
+    ["Japanese", "吾輩は猫である。名前はまだ無い。"],
+  ])("loses only the damaged character of a file in %s", (_language, line) => {
+    const text = line.repeat(8);
+    for (const at of [0, 1, 2].map((n) => text.length - 1 - n * 40)) {
+      let place = at;
+      while (text.charCodeAt(place) < 0x80) place--;
+      const file = utf8(text);
+      file[utf8(text.slice(0, place)).length] = 0xff;
+      const read = decodeText(file);
+      expect(read.startsWith(`${text.slice(0, place)}\ufffd`)).toBe(true);
+      expect(read.endsWith(text.slice(place + 1))).toBe(true);
+    }
   });
 
   it("ends a line at a lone CR", () => {

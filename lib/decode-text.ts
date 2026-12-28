@@ -61,19 +61,22 @@ function decode(bytes: Uint8Array): string {
   const bad = count(/\ufffd/g);
   // The character itself can be in good UTF-8, where text was damaged before.
   if (bad === 0 || isUtf8(bytes)) return utf8;
-  // Otherwise a few bad bytes among good Japanese are damage. Shift_JIS has next
-  // to no bytes that are Japanese in UTF-8 too, though many that are other letters.
-  if (count(/[\u2010-\u203b\u3000-\u9fff\uff00-\uffef]/g) > bad) return utf8;
+  // Otherwise a few bad bytes among good characters are damage. Shift_JIS and EUC-JP
+  // are good UTF-8 in places, but as letters of other languages, and up to 7 for each bad.
+  const good = count(/[^\0-\x7f\ufffd]/g);
+  const japanese = count(/[\u2010-\u203b\u3000-\u9fff\uff00-\uffef]/g);
+  if (japanese > bad || good > bad * 8) return utf8;
 
-  // A word or two of Shift_JIS can be good EUC-JP, but hardly with kana in it.
   if (Encoding.detect(bytes, "EUCJP")) {
+    // A word or two of Shift_JIS can be good EUC-JP: 車 is a half-width letter there,
+    // and a word in half-width letters is rare kanji.
     const eucJp = convert(bytes, "EUCJP");
-    if (/[\u3041-\u30fa]/.test(eucJp)) return eucJp;
+    const canBeHalfWidth = bytes.every((byte) => byte < 0x80 || (byte > 0xa0 && byte < 0xe0));
+    if ((canBeHalfWidth ? /[\u3041-\u30fa]/ : /[\u3041-\u30fa\u4e00-\u9fff]/).test(eucJp)) {
+      return eucJp;
+    }
   }
-  const sjis = convert(withKnownCodes(bytes), "SJIS");
-  // The accented letters of other languages, with some damage, have no Japanese in either.
-  const letters = count(/[^\0-\x7f\ufffd]/g);
-  return letters > bad && !/[\u3000-\u9fff]/.test(sjis) ? utf8 : sjis;
+  return convert(withKnownCodes(bytes), "SJIS");
 }
 
 function isUtf8(bytes: Uint8Array): boolean {
