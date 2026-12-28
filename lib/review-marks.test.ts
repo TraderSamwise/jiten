@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterAll } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import { getUserDrizzle } from "@/db/drizzle";
 import type { UserDrizzle } from "@/db/drizzle";
@@ -22,6 +22,13 @@ beforeEach(() => {
   if (rawDb) rawDb.close();
   rawDb = createTestDb();
   db = getUserDrizzle(rawDb);
+  // Only Date is faked: the async database calls need real timers.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-06-17T15:00:00Z"));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 afterAll(() => {
@@ -249,18 +256,59 @@ describe("getMarkedByWeek", () => {
     expect(result).toEqual([]);
   });
 
-  test("groups marks into weeks", async () => {
-    const now = new Date();
-    now.setUTCHours(12, 0, 0, 0);
+  async function markAt(id: string, markedAt: string) {
     await rawDb.runAsync(
       "INSERT INTO review_marks (id, entry_id, kanji_literal, list_id, marked_at) VALUES (?, ?, ?, ?, ?)",
-      ["m1", 1001, null, "list-1", now.toISOString()],
+      [id, 1001, null, "list-1", markedAt],
     );
+  }
 
+  /** `[weekLabel, displayLabel, number of marks]` per bin, as seen at `now` with reset hour 3. */
+  async function weeksAt(now: string) {
+    vi.setSystemTime(new Date(now));
     const result = await getMarkedByWeek(db, 3);
-    expect(result.length).toBeGreaterThanOrEqual(1);
-    expect(result[0].displayLabel).toBe("This Week");
-    expect(result[0].marks).toHaveLength(1);
+    return result.map((w) => [w.weekLabel, w.displayLabel, w.marks.length]);
+  }
+
+  test("starts a new week at the reset hour on Monday, not at midnight", async () => {
+    await markAt("sunday", "2026-06-14T12:00:00.000Z");
+    await markAt("monday-early", "2026-06-15T02:59:00.000Z");
+    expect(await weeksAt("2026-06-15T02:59:30Z")).toEqual([["2026-06-08", "This Week", 2]]);
+
+    await markAt("monday", "2026-06-15T03:00:00.000Z");
+    expect(await weeksAt("2026-06-15T03:00:30Z")).toEqual([
+      ["2026-06-15", "This Week", 1],
+      ["2026-06-08", "Week 23 (2026)", 2],
+    ]);
+  });
+
+  test("keeps the week containing New Year in one bin", async () => {
+    await markAt("before", "2026-12-28T12:00:00.000Z");
+    await markAt("after", "2027-01-01T12:00:00.000Z");
+    expect(await weeksAt("2027-01-03T12:00:00Z")).toEqual([["2026-12-28", "This Week", 2]]);
+    expect(await weeksAt("2027-01-04T12:00:00Z")).toEqual([["2026-12-28", "Week 52 (2026)", 2]]);
+  });
+
+  test("labels weeks in a year that starts on a Monday", async () => {
+    await markAt("old-year", "2028-12-31T12:00:00.000Z");
+    await markAt("first", "2029-01-01T12:00:00.000Z");
+    expect(await weeksAt("2029-01-07T12:00:00Z")).toEqual([
+      ["2029-01-01", "This Week", 1],
+      ["2028-12-25", "Week 52 (2028)", 1],
+    ]);
+    expect((await weeksAt("2029-01-08T12:00:00Z"))[0]).toEqual(["2029-01-01", "Week 1 (2029)", 1]);
+  });
+
+  test("labels weeks in a year that starts on a Sunday", async () => {
+    await markAt("old-year", "2022-12-31T12:00:00.000Z");
+    await markAt("sunday", "2023-01-01T12:00:00.000Z");
+    expect(await weeksAt("2023-01-01T13:00:00Z")).toEqual([["2022-12-26", "This Week", 2]]);
+
+    await markAt("monday", "2023-01-02T12:00:00.000Z");
+    expect(await weeksAt("2023-01-02T13:00:00Z")).toEqual([
+      ["2023-01-02", "This Week", 1],
+      ["2022-12-26", "Week 52 (2022)", 2],
+    ]);
   });
 });
 
@@ -281,22 +329,7 @@ describe("getMarkedByMonth", () => {
     );
 
     const result = await getMarkedByMonth(db, 3);
-    expect(result).toHaveLength(1);
-    const monthNames = [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December",
-    ];
-    expect(monthNames).toContain(result[0].displayLabel);
+    expect(result.map((m) => [m.monthLabel, m.displayLabel])).toEqual([["2026-06", "June"]]);
   });
 });
 
@@ -350,6 +383,11 @@ describe("getMarkedEntryIds", () => {
 // ─── cleanupOldMarks ───
 
 describe("cleanupOldMarks", () => {
+  // The cutoff is SQLite's own clock, which fake timers do not reach.
+  beforeEach(() => {
+    vi.useRealTimers();
+  });
+
   test("deletes marks older than keepDays", async () => {
     const old = new Date();
     old.setUTCDate(old.getUTCDate() - 100);
