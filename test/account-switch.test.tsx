@@ -1828,6 +1828,60 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     },
   );
 
+  it.each(both)("searches the cloud again for cards to move before %s", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db: cloud, client } = h.clouds.ann;
+    const list = "default-jlpt-n5-words";
+    await h.device.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
+      [list],
+    );
+    await cloud.runAsync("PRAGMA foreign_keys = OFF");
+    for (const db of [h.device, cloud])
+      for (const id of ["first", "second"])
+        await db.runAsync(
+          `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+             scheduled_days, reps, lapses, state, created_at, updated_at)
+           VALUES (?, 1, ?, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
+          [id, list],
+        );
+    const toOldList = (id: string) =>
+      cloud.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [`old ${id}`, id]);
+    await toOldList("first");
+    await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+
+    const { batch, migrate } = client;
+    let searches = 0;
+    client.batch = async (statements: any[], mode: any) => {
+      if (/SELECT id, list_id FROM srs_cards/.test(JSON.stringify(statements))) searches++;
+      return batch(statements, mode);
+    };
+    client.migrate = async () => Promise.reject(full);
+    await edit("ann");
+    await pass(95_000);
+    // The tries in the background go by the first search, which knows nothing of this card.
+    expect(searches).toBe(1);
+    await toOldList("second");
+    client.migrate = migrate;
+    h.alerts.length = 0;
+    ask();
+    await pass(8_000);
+    expect(searches).toBeGreaterThan(1);
+    expect(h.alerts).toEqual([]);
+    for (const db of [cloud, h.device])
+      expect(
+        await db.getAllAsync(
+          "SELECT id, list_id FROM srs_cards WHERE id IN ('first', 'second') ORDER BY id",
+        ),
+      ).toEqual([
+        { id: "first", list_id: list },
+        { id: "second", list_id: list },
+      ]);
+  });
+
   it("asks nothing once a hard sync is cancelled, though it could not send", async () => {
     h.hardSync = true;
     await start(platform);
