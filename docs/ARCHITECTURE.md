@@ -174,6 +174,7 @@ Polymorphic modules use Metro/webpack's platform extension resolution (`.web.ts`
 | Module                                   | Purpose                                                                                                               |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `lib/confirm.{web,native}.ts`            | `confirm(title, msg)` and `alert(title, msg)` — wraps `window.confirm`/`window.alert` on web, `Alert.alert` on native |
+| `lib/apply-theme.{web,native}.ts`        | Light, dark or the device's own colours. On web NativeWind's `"system"` would take away the class for dark            |
 | `db/user-provider.{web,native}.tsx`      | SQLite database provider — uses `expo-sqlite` web adapter vs native                                                   |
 | `components/ReaderView.{web,native}.tsx` | WebView reader component                                                                                              |
 | `lib/audio-player.{web,native}.ts`       | Plays a word's MP3 for `playEntryAudio()` (`lib/audio.ts`), which drops all but the last one asked for                |
