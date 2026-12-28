@@ -360,6 +360,26 @@ describe("a server that refuses writes, or a device that does", () => {
     const N4 = "default-jlpt-n4-words";
     const noRoom = () => tries(2, { db: full((key) => key === CARDS_MOVED_KEY) });
 
+    it("still has to search if the search it then begins fails", async () => {
+      await gotFixedIds(device);
+      refuses = false;
+      await noRoom();
+      const { batch } = cloud;
+      cloud.batch = async (statements, mode) => {
+        if (/SELECT id, list_id FROM srs_cards/.test(JSON.stringify(statements)))
+          throw new Error("Network request failed");
+        return batch(statements, mode);
+      };
+      expect(await tries(1)).toEqual([false]);
+      const note = device.prepare("SELECT value FROM sync_meta WHERE key = ?").pluck();
+      expect(note.get(CARDS_MOVED_KEY)).toBe("");
+      cloud.batch = batch;
+      server.exec("UPDATE srs_cards SET list_id = 'one' WHERE id = 'a'");
+      expect(await tries(1)).toEqual([true]);
+      expect(cardsThere()).toEqual(MOVED);
+      expect(note.get(CARDS_MOVED_KEY)).toBe("1");
+    });
+
     it("searches again before it takes a card that only it can explain", async () => {
       addList(device, N4, "JLPT N4 Words", 1);
       addCard(device, "d", N4);

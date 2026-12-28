@@ -55,12 +55,14 @@ const SYNCED_TABLES = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
 /**
  * Filter migrations for remote DB: skip app-level indexes (only keep _updated
  * indexes needed for delta sync) and skip data mutations (UPDATE/DELETE) that
- * are only relevant locally (e.g. seed data fixups).
+ * are only relevant locally (e.g. seed data fixups). Triggers date the edits of
+ * a device; the server keeps the dates it is sent.
  */
 function isRemoteRelevant(sql: string): boolean {
   const t = sql.trim().toUpperCase();
   if (t.startsWith("CREATE INDEX") || t.startsWith("CREATE UNIQUE INDEX"))
     return sql.includes("_updated");
+  if (t.startsWith("CREATE TRIGGER")) return false;
   if (t.startsWith("UPDATE ") || t.startsWith("DELETE ")) return false;
   return true;
 }
