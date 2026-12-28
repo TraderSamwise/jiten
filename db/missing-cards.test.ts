@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import { listSet } from "@/lib/list-scope";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
-import { addMissingCards, countNewWords, mergeCards } from "./missing-cards";
+import { addMissingCards, countNewWords, dropSpareCards } from "./missing-cards";
 
 const LESSON = "default-rtk-lesson-1";
 let db: ReturnType<typeof createTestDb>;
@@ -59,25 +59,32 @@ describe("a list without all of its cards", () => {
   });
 });
 
-it("merges the cards of each list in a session of several", async () => {
-  for (const [id, listId, reps, touched] of [
-    ["a", "words", 0, UNTOUCHED_DATE],
-    ["b", "words", 2, "2026"],
-    ["c", "words", 5, "2026"],
-    ["d", LESSON, 1, "2026"],
+it("drops cards without progress from each list in a session of several", async () => {
+  await add("words", 7, null, 0);
+  await add(LESSON, 7, null, 0);
+  for (const [id, listId, entryId, state, stage, updatedAt] of [
+    ["a", "words", 7, 0, null, UNTOUCHED_DATE],
+    ["b", "words", 7, 0, null, "2026-03-10T10:00:00.999Z"], // added, or cleared
+    ["c", "words", 7, 1, null, "2026-03-10T10:00:00.000Z"],
+    ["d", "words", 7, 0, 0, "2026-03-10T10:00:00.000Z"], // imported with its history
+    ["e", LESSON, 7, 0, null, "2026-03-10T10:00:00.000Z"],
+    ["f", LESSON, 7, 0, null, UNTOUCHED_DATE],
+    ["g", LESSON, 8, 0, null, UNTOUCHED_DATE], // its word was removed
   ]) {
     await db.runAsync(
       `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
-         scheduled_days, reps, lapses, state, created_at, updated_at)
-       VALUES (?, 7, ?, '', 0, 0, 0, 0, ?, 0, 0, '', ?)`,
-      [id, listId, reps, touched],
+         scheduled_days, reps, lapses, state, simple_stage, created_at, updated_at)
+       VALUES (?, ?, ?, '', 0, 0, 0, 0, 0, 0, ?, ?, '', ?)`,
+      [id, entryId, listId, state, stage, updatedAt],
     );
   }
-  await mergeCards(db, listSet(["words", LESSON]));
-  expect(await db.getAllAsync("SELECT id, deleted_at IS NULL AS live FROM srs_cards")).toEqual([
-    { id: "b", live: 0 },
-    { id: "c", live: 1 },
-    { id: "d", live: 1 },
+  await dropSpareCards(db, listSet(["words", LESSON]));
+  const rows = await db.getAllAsync<{ id: string; deleted_at: string | null; updated_at: string }>(
+    "SELECT id, deleted_at, updated_at FROM srs_cards ORDER BY id",
+  );
+  expect(rows.map((row) => row.id)).toEqual(["b", "c", "d", "e"]);
+  expect(rows.filter((row) => row.deleted_at)).toMatchObject([
+    { id: "b", updated_at: "2026-03-10T10:00:01.000Z" },
   ]);
 });
 

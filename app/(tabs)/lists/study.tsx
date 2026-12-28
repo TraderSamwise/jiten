@@ -23,7 +23,7 @@ import { isRtkReviewList } from "@/lib/rtk-review";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
 import { loadSimpleQueuePools } from "@/db/simple-queue";
-import { addMissingCards, mergeCards } from "@/db/missing-cards";
+import { addMissingCards, dropSpareCards } from "@/db/missing-cards";
 import {
   getFaceText,
   getKanjiFaceText,
@@ -1647,8 +1647,8 @@ function StudyScreen() {
 
     try {
       if (sessionMode !== "add_order") {
-        await mergeCards(userDb, scope).catch((err) =>
-          console.warn("could not merge the cards of a word:", err),
+        await dropSpareCards(userDb, scope).catch((err) =>
+          console.warn("could not drop the spare cards:", err),
         );
       }
       // A single-list act: under a scope there is no one list to stamp the new

@@ -17,30 +17,43 @@ async function isLessonUnderWay(userDb: WrappedUserDb, listId: string): Promise<
 }
 
 /**
- * Leaves each word of a list one card. Two devices can each have made one before
- * either saw the other's. The one with more answers stays, and every device picks
- * the same.
+ * Drops the cards without progress that a list can do without: a word may have got
+ * one on each device, or have been removed on another.
+ *
+ * A card with progress always stays, even beside another. Two devices that each
+ * chose one of two could delete both, as neither knows the other's latest answers.
+ * For the same reason a drop is dated just after the version seen here, so an
+ * answer given to that card elsewhere brings it back.
  */
-export async function mergeCards(userDb: WrappedUserDb, scope: ListScope): Promise<void> {
-  const superfluous = `SELECT id FROM (
+export async function dropSpareCards(userDb: WrappedUserDb, scope: ListScope): Promise<void> {
+  const spare = `SELECT id FROM (
     SELECT id, ROW_NUMBER() OVER (
       PARTITION BY list_id, entry_id, COALESCE(kanji_literal, '')
-      ORDER BY updated_at = '${UNTOUCHED_DATE}', reps DESC, id) AS place
+      ORDER BY state = 0 AND simple_stage IS NULL, updated_at = '${UNTOUCHED_DATE}', id) AS place
     FROM srs_cards WHERE ${scope.clause} AND deleted_at IS NULL)
     WHERE place > 1`;
+  // Never sent, so nothing has to be told that it is gone.
   await userDb.runAsync(
-    `DELETE FROM srs_cards WHERE updated_at = '${UNTOUCHED_DATE}' AND id IN (${superfluous})`,
-    [...scope.args],
+    `DELETE FROM srs_cards
+     WHERE ${scope.clause} AND updated_at = '${UNTOUCHED_DATE}'
+       AND (id IN (${spare}) OR (list_id, entry_id, COALESCE(kanji_literal, '')) IN (
+         SELECT list_id, entry_id, COALESCE(kanji_literal, '') FROM srs_cards
+         WHERE ${scope.clause}
+         EXCEPT
+         SELECT list_id, entry_id, COALESCE(kanji_literal, '') FROM list_entries
+         WHERE ${scope.clause} AND deleted_at IS NULL))`,
+    [...scope.args, ...scope.args, ...scope.args, ...scope.args],
   );
-  const now = new Date().toISOString();
   await userDb.runAsync(
-    `UPDATE srs_cards SET deleted_at = ?, updated_at = ? WHERE id IN (${superfluous})`,
-    [now, now, ...scope.args],
+    `UPDATE srs_cards
+     SET deleted_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds')
+     WHERE state = 0 AND simple_stage IS NULL AND id IN (${spare})`,
+    [new Date().toISOString(), ...scope.args],
   );
 }
 
 /**
- * Gives every word of a list one card, which is what an SRS session studies: the
+ * Gives every word of a list a card, which is what an SRS session studies: the
  * default lists come without any, and adding a word can be cut off before its
  * card. One statement, so it cannot itself be cut off half way.
  *

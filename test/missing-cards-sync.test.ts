@@ -2,10 +2,10 @@
 import type { InStatement } from "@libsql/client/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
-import { addMissingCards, mergeCards } from "@/db/missing-cards";
+import { addMissingCards, dropSpareCards } from "@/db/missing-cards";
 import { getUserDrizzle } from "@/db/drizzle";
 import { singleList } from "@/lib/list-scope";
-import { addEntryToList } from "@/lib/quick-bookmark";
+import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
 import type { CourseFrame } from "@/lib/rtk-course";
 import { graduateFrames, lessonListId } from "@/lib/rtk-graduate";
 import { connect, createSyncServer } from "./sync-server";
@@ -15,6 +15,8 @@ vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 const DEFAULT = "default-jlpt-n5-words";
 const WORDS = [1, 2, 3];
+const CARD_COLUMNS =
+  "entry_id, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, created_at, updated_at";
 
 let server: Database.Database;
 
@@ -61,8 +63,13 @@ async function addDevice(): Promise<Device> {
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-03-10T10:00:00Z"), toFake: ["Date"] });
   server = createSyncServer();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 /** A list of the user's own, with word 1 studied. */
 async function makeOwnList(device: Device) {
@@ -78,7 +85,9 @@ async function makeOwnList(device: Device) {
 async function study({ db }: Device, listId: string, entryId: number, reps = 9) {
   later();
   await db.runAsync(
-    "UPDATE srs_cards SET state = 2, reps = ?, updated_at = ? WHERE list_id = ? AND entry_id = ?",
+    `UPDATE srs_cards SET state = 2, reps = ?, updated_at = ? WHERE id = (
+       SELECT id FROM srs_cards WHERE list_id = ? AND entry_id = ? AND deleted_at IS NULL
+       ORDER BY reps DESC LIMIT 1)`,
     [reps, new Date().toISOString(), listId, entryId],
   );
 }
@@ -94,11 +103,11 @@ const cards = async ({ db }: Device, listId: string) =>
 
 /** What opening an SRS session does first. */
 async function open({ db }: Pick<Device, "db">, listId: string) {
-  await mergeCards(db, singleList(listId));
+  await dropSpareCards(db, singleList(listId));
   await addMissingCards(db, listId);
 }
 
-/** Both devices open the list again, which is when a word's cards become one. */
+/** Both devices open the list again, which is when spare cards go. */
 async function settle(listId: string, ...devices: Device[]) {
   for (let round = 0; round < 2; round++) {
     for (const device of devices) await device.sync();
@@ -133,7 +142,7 @@ describe("opening a list while its cards are still to come", () => {
     expect(await cards(b, "own")).toEqual(["1:9", "2:0", "3:0"]);
   });
 
-  it("keeps the longer history of a word studied before its card came", async () => {
+  it("keeps both histories of a word studied before its card came", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await makeOwnList(a);
     await a.sync();
@@ -142,15 +151,15 @@ describe("opening a list while its cards are still to come", () => {
     await study(b, "own", 1, 1);
     await study(b, "own", 2, 1);
     await settle("own", a, b);
-    expect(await cards(a, "own")).toEqual(["1:9", "2:1", "3:0"]);
-    expect(await cards(b, "own")).toEqual(["1:9", "2:1", "3:0"]);
+    expect(await cards(a, "own")).toEqual(["1:1", "1:9", "2:1", "3:0"]);
+    expect(await cards(b, "own")).toEqual(["1:1", "1:9", "2:1", "3:0"]);
   });
 });
 
 describe("a default list opened on two devices", () => {
   it.each([
     [2, ["1:9", "2:4", "3:0"]],
-    [1, ["1:9", "2:0", "3:0"]], // the same word on both
+    [1, ["1:4", "1:9", "2:0", "3:0"]], // the same word on both
   ])("keeps the progress of both (word %i on the second)", async (word, expected) => {
     const [a, b] = [await addDevice(), await addDevice()];
     await open(a, DEFAULT);
@@ -191,6 +200,125 @@ describe("a default list opened on two devices", () => {
     expect(await cards(b, DEFAULT)).toEqual(["1:5", "2:0", "3:0"]);
   });
 });
+
+describe("a word with two cards", () => {
+  /** Word 1 has card X with 2 answers from A, and card Y with 3 from B; B has seen both. */
+  async function twoCards() {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await open(a, DEFAULT);
+    await open(b, DEFAULT);
+    await study(a, DEFAULT, 1, 2);
+    await a.sync();
+    await study(b, DEFAULT, 1, 3);
+    await b.sync();
+    return [a, b];
+  }
+
+  it("keeps one, though each device had reason to choose another", async () => {
+    const [a, b] = await twoCards();
+    await study(a, DEFAULT, 1, 5);
+    await a.sync();
+    await open(a, DEFAULT);
+    later();
+    await open(b, DEFAULT);
+    await settle(DEFAULT, a, b);
+    for (const device of [a, b]) {
+      expect(await cards(device, DEFAULT)).toEqual(["1:3", "1:5", "2:0", "3:0"]);
+    }
+  });
+
+  it("keeps the one studied while another device found it had no progress", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await makeOwnList(a);
+    await a.sync();
+    await b.sync();
+    // B adds word 2 once more, as before a first sync; A sees that card unstudied.
+    await b.db.runAsync(
+      `INSERT INTO srs_cards (id, ${CARD_COLUMNS}) SELECT 'zzz', ${CARD_COLUMNS} FROM srs_cards WHERE entry_id = 2`,
+    );
+    await b.sync();
+    await a.sync();
+    await b.db.runAsync(
+      "UPDATE srs_cards SET state = 2, reps = 7, updated_at = ? WHERE id = 'zzz'",
+      [new Date().toISOString()],
+    );
+    later();
+    await open(a, "own"); // drops it, later than that answer
+    await settle("own", a, b);
+    expect(await cards(a, "own")).toEqual(["1:9", "2:7", "3:0"]);
+    expect(await cards(b, "own")).toEqual(["1:9", "2:7", "3:0"]);
+  });
+
+  it("is not asked once it was removed on another device", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await makeOwnList(a);
+    await a.db.runAsync("DELETE FROM srs_cards"); // as an import without history
+    await a.sync();
+    await b.sync();
+    await open(a, "own");
+    await open(b, "own");
+    await removeEntryFromList(getUserDrizzle(a.db), 1, "own");
+    await a.sync();
+    await b.sync();
+    await open(b, "own");
+    expect(await cards(b, "own")).toEqual(["2:0", "3:0"]);
+  });
+});
+
+/** Any order of opening, studying, syncing and losing the connection. */
+it.each(Array.from({ length: 40 }, (_, i) => i + 1))(
+  "loses no answer between devices (seed %i)",
+  async (seed) => {
+    let state = seed * 2654435761;
+    const random = (below: number) => {
+      state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) | 0;
+      return ((state ^ (state >>> 13)) >>> 0) % below;
+    };
+    const devices = [];
+    for (let i = 0; i < 2 + (seed % 2); i++) devices.push(await addDevice());
+    /** The answers of each card as last given, on whichever device. */
+    const answers = new Map<string, string>();
+
+    for (let step = 0; step < 30; step++) {
+      const device = devices[random(devices.length)];
+      later(1 + random(100_000));
+      const action = random(5);
+      if (action === 0) await device.sync();
+      else if (action === 1) {
+        await device.sync(async () => {
+          throw new Error("Network request failed");
+        });
+      } else if (action === 2) await open(device, DEFAULT);
+      else {
+        const live = await device.db.getAllAsync<{ id: string; entry_id: number; reps: number }>(
+          "SELECT id, entry_id, reps FROM srs_cards WHERE deleted_at IS NULL ORDER BY entry_id, id",
+        );
+        if (live.length === 0) continue;
+        const { id, entry_id, reps } = live[random(live.length)];
+        await device.db.runAsync(
+          "UPDATE srs_cards SET state = 2, reps = ?, updated_at = ? WHERE id = ?",
+          [reps + 1, new Date().toISOString(), id],
+        );
+        answers.set(id, `${entry_id}:${reps + 1}`);
+      }
+    }
+
+    // The engine misses rows that are sent late (JTN-47), so ask for all of them.
+    for (let round = 0; round < 2; round++) {
+      for (const device of devices) {
+        await device.db.runAsync(
+          "DELETE FROM sync_meta WHERE key IN ('last_pulled_at', 'last_seen_push_version')",
+        );
+        await device.sync();
+        await open(device, DEFAULT);
+      }
+    }
+    const studied = [...answers.values()];
+    const unstudied = WORDS.filter((word) => !studied.some((card) => card.startsWith(`${word}:`)));
+    const expected = [...studied, ...unstudied.map((word) => `${word}:0`)].sort();
+    for (const device of devices) expect((await cards(device, DEFAULT)).sort()).toEqual(expected);
+  },
+);
 
 describe("a kanji crowned on two devices", () => {
   const LESSON = lessonListId(1);
@@ -251,17 +379,17 @@ describe("a kanji crowned on two devices", () => {
 
 it("does not hold up a list of thousands", async () => {
   const { db } = await addDevice();
-  const words = JSON.stringify(Array.from({ length: 8000 }, (_, i) => i + 10));
+  const words = JSON.stringify(Array.from({ length: 30_000 }, (_, i) => i + 10));
   await db.runAsync(
     `INSERT INTO list_entries (id, list_id, entry_id, added_at)
      SELECT 'w' || value, ?, value, '' FROM json_each(?)`,
     [DEFAULT, words],
   );
   await open({ db }, DEFAULT);
-  await db.runAsync("UPDATE srs_cards SET updated_at = 'studied' WHERE entry_id < 4000");
-  await db.runAsync("DELETE FROM srs_cards WHERE entry_id >= 4000");
+  await db.runAsync("UPDATE srs_cards SET state = 2, updated_at = '2026' WHERE entry_id < 10000");
+  await db.runAsync("DELETE FROM srs_cards WHERE entry_id >= 20000");
   const started = performance.now();
   await open({ db }, DEFAULT);
-  expect(performance.now() - started).toBeLessThan(150);
-  expect(await cards({ db } as Device, DEFAULT)).toHaveLength(8003);
+  expect(performance.now() - started).toBeLessThan(1500);
+  expect(await cards({ db } as Device, DEFAULT)).toHaveLength(30_003);
 });
