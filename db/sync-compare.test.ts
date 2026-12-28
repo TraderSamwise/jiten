@@ -23,7 +23,7 @@ import { DATA_CATEGORIES, deleteSelectedData, MUTABLE_TABLES } from "./sync-help
 import { noteRemovedBooks } from "./unsent-changes";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
-vi.mock("@/lib/last-user", () => ({ requireOwner: async () => {} }));
+vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
 
 type TestDb = ReturnType<typeof createTestDb>;
 type Row = Record<string, unknown>;

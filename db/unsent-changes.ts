@@ -1,6 +1,13 @@
 import type { Client } from "@libsql/client/web";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
-import { REMOVED_BOOK, REMOVED_BOOK_KEY } from "./sync-helpers";
+import {
+  CLOUD_APPEND_TABLES,
+  MUTABLE_TABLES,
+  REMOVED_BOOK,
+  REMOVED_BOOK_KEY,
+} from "./sync-helpers";
+import { REFUSED_KEY } from "./sync-engine";
+import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
 const DONE_KEY = "unsent_changes_queued";
@@ -19,6 +26,28 @@ async function getMeta(db: WrappedUserDb, key: string): Promise<string | undefin
 /** The first sync writes this before it asks for anything. Until then the server may be empty. */
 const hasSynced = async (db: WrappedUserDb) =>
   (await getMeta(db, "remote_schema_version")) !== undefined;
+
+/**
+ * Whether this device may hold changes the cloud does not have, by the same test
+ * the push uses, or rows the server refused. A book's text goes last, so a sync
+ * that ended early may lack it.
+ */
+export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
+  const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;
+  const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
+  if (pushedAt > completedAt) return true;
+  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
+  if (refused.some((row) => row.startsWith("push "))) return true;
+  // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
+  const found = (await getMeta(db, DONE_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
+  if ((await hasSynced(db)) && !found) return true;
+  for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
+    const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
+    const query = `SELECT 1 FROM ${table.name} WHERE ${table.timestampCol} > ?${filter} LIMIT 1`;
+    if (await db.getFirstAsync(query, [pushedAt])) return true;
+  }
+  return false;
+}
 
 /**
  * Once per install, before a sync: make up for what earlier builds never sent,

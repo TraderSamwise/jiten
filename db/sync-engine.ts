@@ -1,6 +1,7 @@
 import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
+import { requireOwner } from "./data-owner";
 import { compare } from "./sync-compare";
 import {
   COMPARED_AT_KEY,
@@ -23,7 +24,6 @@ import {
   prepareServer,
   type TableColumns,
 } from "./sync-schema";
-import { requireOwner } from "@/lib/last-user";
 import { captureException } from "@/lib/sentry";
 
 export interface SyncResult {
@@ -56,7 +56,7 @@ interface SyncTable {
 
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
 const LOSING_PAIRS_KEY = "losing_pairs";
-const REFUSED_KEY = "refused_rows";
+export const REFUSED_KEY = "refused_rows";
 /** A compare reads every row on the server, which is what the hosting bills for. */
 export const COMPARE_INTERVAL_MS = 10 * 60_000;
 /** Past this many newly refused rows the fault is not in the rows, and the user is told. */
@@ -382,8 +382,10 @@ async function rowsToPush(
   const updates = cols.filter((c) => c !== pk).map((c) => `${c} = excluded.${c}`);
   const update = `ON CONFLICT(${pk}) DO UPDATE SET ${updates.join(", ")} WHERE excluded.${at} > COALESCE(${name}.${at}, '')`;
   const sql = `INSERT OR IGNORE INTO ${name} (${cols.join(", ")}) VALUES (${placeholdersFor(cols)}) ${mutable ? update : ""}`;
+  const asked = new Set(keys);
+  const isKnown = ({ _pk, _at }: Row) => run.known.get(nameOf(table, String(_pk))) === String(_at);
   return rows
-    .filter((row) => run.known.get(nameOf(table, String(row._pk))) !== String(row._at))
+    .filter((row) => asked.has(String(row._pk)) || !isKnown(row))
     .map((row) => ({
       statement: { sql, args: valuesOf(row, cols) },
       row: { table, mutable, key: String(row._pk), at: String(row._at) },
@@ -585,7 +587,7 @@ export async function sync(
   { userId, background = false, onProgress, onLabel, onPullApplied }: SyncOptions,
 ): Promise<SyncResult> {
   try {
-    await requireOwner(userId);
+    await requireOwner(localDb, userId);
     onProgress?.(0);
     onLabel?.("Preparing...");
     const t0 = Date.now();
@@ -630,7 +632,7 @@ export async function sync(
 
     // 3. Send what is newer here. A compare has found everything up to its start.
     onLabel?.("Uploading...");
-    await requireOwner(userId);
+    await requireOwner(localDb, userId);
     const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;
     const pushStartedAt = new Date().toISOString();
     const outgoing: Outgoing[] = (await readLosingPairs(localDb)).map((id) => ({

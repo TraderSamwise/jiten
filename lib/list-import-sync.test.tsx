@@ -17,15 +17,11 @@ vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => true,
 }));
 vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
-vi.mock("@/lib/last-user", () => ({
-  getLastUser: async () => "user",
-  setLastUser: async () => {},
-  requireOwner: async () => {},
-}));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => dbs.user }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ triggerBackgroundDownloads() {} }) }));
 vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
 
+import { setDataOwner } from "@/db/data-owner";
 import { SyncProvider, useSync } from "@/db/sync-provider";
 import { importListToDb, type JitenExportFile } from "./list-transfer";
 
@@ -50,6 +46,7 @@ let cloud: ReturnType<typeof createTestDb>;
 beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   dbs.user = createTestDb();
+  await setDataOwner(dbs.user, "user");
   cloud = createTestDb();
   dbs.cloud = cloudFor(cloud);
   await cloud.runAsync(

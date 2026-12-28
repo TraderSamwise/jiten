@@ -16,7 +16,7 @@ import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { attemptBackup, importBackup, SOME_BOOKS } from "./data-backup";
 import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "./seed-default-lists";
 
-vi.mock("@/lib/last-user", () => ({ requireOwner: async () => {} }));
+vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
 
 type TestDb = ReturnType<typeof createTestDb>;
 

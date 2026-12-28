@@ -783,7 +783,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 4. **Push (device → server)** — sends what the compare found and what changed since the last push, 500 rows at a time. The server only replaces an older version. A row it did not take is fetched instead
 5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pushes content once when remote is missing it; pulls when local is missing. Runs after the regular push so metadata rows exist on remote before content is attached
 
-Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `lib/last-user.ts`). A compare would otherwise upload everything another account left here.
+Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
 
 `db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
 
@@ -971,7 +971,7 @@ No external dependencies (NetInfo, exponential backoff) — offline detection is
 
 #### Account change detection
 
-On mount, compares current `userId` against `lastUser` stored in AsyncStorage:
+On mount, compares current `userId` against the owner of the data on the device:
 
 | Scenario                     | Action                                |
 | ---------------------------- | ------------------------------------- |
@@ -979,6 +979,16 @@ On mount, compares current `userId` against `lastUser` stored in AsyncStorage:
 | First sign-in, no local data | Save user, proceed                    |
 | First sign-in, has user data | Prompt: use cloud / use local / merge |
 | Different user               | Prompt: wipe local data or sign out   |
+
+All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
+
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `resetLocalUserData()`, and changes only when the user has agreed: `setDataOwner()` runs after the wipe, or after the first sign-in's choice. Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
+- **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
+- **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left, and undoes a transaction left open. A sync or import still running can then write nothing. The next account's handle waits for the last one's statements.
+- **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question.
+- **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
+- **A wipe or sign-out that fails** has the question asked again, with the reason.
+- **Deleting the account wipes the device too**, cursors included. If the deletion fails, the owner is put back and the next sync brings back what the cloud has.
 
 The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
@@ -995,6 +1005,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `columns_cache`                            | Columns both sides have, by table (JSON)                     |
 | `refused_rows`                             | Versions of rows one side would not take (JSON)              |
 | `losing_pairs`                             | Ids to delete with the next push (JSON)                      |
+| `data_owner`                               | User id of the account the local data belongs to             |
 | `sync_dirty`                               | `"1"` if unsaved changes exist since last sync               |
 | `removed_book:<id>`                        | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`                    | `queueUnsentChanges()` has run                               |

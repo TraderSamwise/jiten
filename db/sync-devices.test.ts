@@ -17,17 +17,13 @@ import { importListToDb } from "@/lib/list-transfer";
 import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
 import { setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
+import { clearDataOwner, setDataOwner } from "./data-owner";
 import type { SyncOptions, SyncResult } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 import { awardCrown } from "./rtk-progress";
 import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "./sync-helpers";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
-/** Whose data the devices are recorded as holding. */
-let owner = "me";
-vi.mock("@react-native-async-storage/async-storage", () => ({
-  default: { getItem: async () => owner, setItem: async () => {} },
-}));
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 type Row = Record<string, unknown>;
@@ -62,6 +58,7 @@ async function addDevice(): Promise<Device> {
     db: createTestDb(),
     sync: (db, turso, options) => sync(db, turso, { userId: "me", ...options }),
   };
+  await setDataOwner(device.db, "me");
   devices.push(device);
   return device;
 }
@@ -127,7 +124,6 @@ beforeEach(async () => {
   for (const level of ["log", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation(() => {});
   server = createSyncServer();
-  owner = "me";
   devices = [];
   await addDevice();
   await addDevice();
@@ -1281,12 +1277,14 @@ describe("whose data it is", () => {
   it("sends and takes nothing unless the data is recorded as this account's", async () => {
     const [a] = devices;
     await saveNote(a, "水", "of another account");
-    owner = "someone else";
+    await setDataOwner(a.db, "someone else");
     const turso = connect(server);
     const requests = [vi.spyOn(turso, "execute"), vi.spyOn(turso, "batch")];
-    expect((await a.sync(a.db, turso)).error).toMatch(/not recorded as belonging/);
+    expect((await a.sync(a.db, turso)).error).toMatch(/belongs to another account/);
     for (const request of requests) expect(request).not.toHaveBeenCalled();
     expect(server.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
+    await clearDataOwner(a.db);
+    expect((await a.sync(a.db, turso)).ok).toBe(false);
   });
 
   it("sends nothing if that changes while it takes what the server has", async () => {
@@ -1295,9 +1293,9 @@ describe("whose data it is", () => {
     await syncOn(b);
     await saveNote(a, "水", "not to be sent");
     const result = await syncOn(a, async () => {
-      owner = "someone else";
+      await setDataOwner(a.db, "someone else");
     });
-    expect(result.error).toMatch(/not recorded as belonging/);
+    expect(result.error).toMatch(/belongs to another account/);
     expect(onServer("SELECT literal FROM user_kanji_notes")).toEqual([{ literal: "火" }]);
   });
 });
@@ -1339,6 +1337,17 @@ describe("when it compares", () => {
     await syncOn(a);
     expect(await compares(b, false)).toBe(true);
     expect(await noteOn(b, "氷")).toBe("again");
+  });
+
+  it("sends again what the server had a moment ago and has lost", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "from a");
+    await syncOn(a);
+    server.exec("DELETE FROM user_kanji_notes");
+    await saveNote(b, "火", "from b");
+    await syncOn(b);
+    await syncOn(a);
+    expect(onServer("SELECT literal FROM user_kanji_notes")).toHaveLength(2);
   });
 
   it("does the first time after an update, and so finds what was missed before", async () => {

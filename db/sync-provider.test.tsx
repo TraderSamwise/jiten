@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { AppState } from "react-native";
 import { createTestDb } from "@/test/test-db";
+import { setDataOwner } from "./data-owner";
 import type { WrappedUserDb } from "./user-db";
 
 // ---------------------------------------------------------------------------
@@ -56,19 +57,12 @@ vi.mock("@/stores/lists", () => ({
   }),
 }));
 
-vi.mock("@/lib/last-user", () => ({
-  getLastUser: vi.fn().mockResolvedValue("test-user"),
-  setLastUser: vi.fn().mockResolvedValue(undefined),
-  requireOwner: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock("./sync-helpers", async (original) => ({
   ...(await original<typeof import("./sync-helpers")>()),
   resetLocalUserData: vi.fn().mockResolvedValue(undefined),
   hasLocalData: vi.fn().mockResolvedValue(false),
 }));
 
-import { requireOwner } from "@/lib/last-user";
 import { SyncProvider, useSync, SYNC_INTERVAL_MS, FORCE_SYNC_EVERY_N } from "./sync-provider";
 
 // ---------------------------------------------------------------------------
@@ -115,9 +109,10 @@ async function advance(ms: number) {
 describe("SyncProvider", () => {
   let db: ReturnType<typeof createTestDb>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers();
     db = createTestDb();
+    await setDataOwner(db, "test-user");
     mockUserDb = db;
     mockSync.mockClear();
     mockSync.mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
@@ -315,14 +310,20 @@ describe("SyncProvider", () => {
     expect(mockSync.mock.calls[0][2].userId).toBe("test-user");
   });
 
-  it("asks the server nothing if the data is not this account's", async () => {
-    vi.mocked(requireOwner).mockRejectedValue(new Error("not recorded as belonging"));
+  it("asks the server nothing if the data is another account's by then", async () => {
     const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
+    await advance(600);
+    mockSync.mockClear();
+    mockExecute.mockClear();
+    await setDataOwner(db, "someone-else");
+    await act(async () => {
+      void result.current.triggerSync(true);
+    });
+    await advance(600);
     expect(mockSync).not.toHaveBeenCalled();
     expect(mockExecute).not.toHaveBeenCalled();
-    expect(result.current.lastError).toMatch(/not recorded/);
-    vi.mocked(requireOwner).mockResolvedValue(undefined);
+    expect(result.current.lastError).toMatch(/another account/);
   });
 
   // -------------------------------------------------------------------------

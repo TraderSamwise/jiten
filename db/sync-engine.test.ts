@@ -14,7 +14,7 @@ import type Database from "better-sqlite3";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
-vi.mock("@/lib/last-user", () => ({ requireOwner: async () => {} }));
+vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
 
 // ---------------------------------------------------------------------------
 // Helpers
