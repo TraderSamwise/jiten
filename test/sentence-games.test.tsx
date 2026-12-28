@@ -58,7 +58,7 @@ import FillBlankScreen from "@/app/(tabs)/lists/fill-blank";
 beforeEach(() => useStudyClock("2026-03-10T10:00:00Z"));
 afterEach(async () => {
   await leaveStudy();
-  Object.assign(batch.state, { rounds: batch.rounds, error: null });
+  Object.assign(batch.state, { rounds: batch.rounds, error: null, hasMore: false });
   batch.state.start.mockClear();
   vi.useRealTimers();
 });
@@ -123,6 +123,7 @@ it.each([
 });
 
 it("fill-in-the-blank asks no question that has too few choices", async () => {
+  batch.state.hasMore = true;
   await openBench({ mode: "srs", words: 4 });
   spellWords({ 1: "お母さん", 2: "母" });
   await openScreen(FillBlankScreen);
@@ -130,14 +131,15 @@ it("fill-in-the-blank asks no question that has too few choices", async () => {
   const ids = (words: unknown[] = []) => (words as { id: number }[]).map((word) => word.id).sort();
   const [asked, choices] = batch.state.start.mock.calls[0];
   expect([ids(asked), ids(choices)]).toEqual([
-    [2, 3, 4],
+    [3, 4],
     [1, 2, 3, 4],
   ]);
+  expect(document.body.textContent).toContain("1/2");
 });
 
 it("fill-in-the-blank says what the list needs, and sends no request", async () => {
   await openBench({ mode: "srs", words: 4 });
-  spellWords({ 1: "母", 2: "母" });
+  spellWords({ 1: "母", 2: "お母さん", 3: "父", 4: "お父さん" });
   await openScreen(FillBlankScreen);
   await press("Start");
   expect(document.body.textContent).toContain("This needs 4 words that differ");

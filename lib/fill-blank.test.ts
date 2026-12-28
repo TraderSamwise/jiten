@@ -196,7 +196,7 @@ describe("toPlayableQuestion", () => {
       {
         ...validQuestion,
         answerSurface: "Tシャツ",
-        answerReading: "ティーシャツ",
+        answerReading: "ティー・シャツ",
         sentence: "新しいTシャツを着る。",
         distractors: [
           option("ＣＭ", "CM", "シー・エム"),
@@ -207,6 +207,7 @@ describe("toPlayableQuestion", () => {
       "Ｔシャツ",
       pool("ＣＭ", "御中", "ＡＴＭ"),
     );
+    expect(result?.answerReading).toBe("ティーシャツ");
     expect(result?.distractors.map((d) => d.reading)).toEqual([
       "シーエム",
       "おんちゅう",

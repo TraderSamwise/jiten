@@ -57,6 +57,22 @@ describe("surfaceReadings", () => {
     expect(read("百", ["ひゃく"], "びゃく", { partOfSpeech: ["num"] })).toEqual(["びゃく"]);
   });
 
+  test("takes the shortened number before a counter", () => {
+    const number = { partOfSpeech: ["num"] };
+    expect(read("六", ["ろく"], "ろっ", number)).toEqual(["ろっ"]);
+    expect(read("十", ["じゅう", "とお"], "じゅっ", number)).toEqual(["じゅっ"]);
+    expect(read("六", ["ろく"], "ろ", number)).toEqual([]);
+  });
+
+  test("何 and 良い are read as the sentence needs, whichever entry asked", () => {
+    expect(read("何", ["なに"], "なん")).toEqual(["なん"]);
+    expect(read("何", ["なん"], "なに")).toEqual(["なに"]);
+    expect(read("何", ["なに"], "どの")).toEqual([]);
+    expect(read("良い", ["よい"], "いいです")).toEqual(["いいです", "よいです"]);
+    expect(read("良い", ["よい"], "よい")).toEqual(["よい", "いい"]);
+    expect(read("良い", ["よい"], "よかった")).toEqual(["よかった"]);
+  });
+
   test("keeps the reading of an old spelling, which ends in other kana", () => {
     expect(read("給ふ", ["たまう"], "たまう")).toEqual(["たまう"]);
   });

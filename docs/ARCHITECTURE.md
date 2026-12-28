@@ -1422,7 +1422,8 @@ before it reaches the renderer:
 The answer names a word only by its spelling, so entries spelled the same (方, かた and ほう) are
 never in one batch (`keyOf` of the pump). `surfaceReadings()` then checks the reading against the
 entry, drops a sentence written for the other word, and gives every reading of the entry in the
-form of the sentence: 明日 may be typed as あした or あす.
+form of the sentence: 明日 may be typed as あした or あす. A sound that changes in a count (びき, ろっ),
+なん for 何 and いい for 良い are taken, though the entry does not list them.
 
 Sentences that fail are dropped, not repaired. A word that loses all of its sentences simply
 doesn't come back; only an entirely empty result is an error.
@@ -1449,10 +1450,10 @@ has no kanji to anchor on, and a first-mora check would reject irregulars (来�
 
 A round needs **four distinct headwords** (`MIN_FILL_BLANK_WORDS`); below that no word has
 three others to stand beside it. Entries sharing a headword collapse, so the check counts
-headwords, not entries. A choice that sounds like the answer, or is part of it (母 of
-お母さん), could be right as well and is never offered. `toAskableEntries()` leaves out a word
-with fewer than three other choices before a request is paid for it; it can still be a
-choice for the others.
+headwords, not entries. A choice that sounds like the answer, is part of it or is its
+polite form (母 and お母さん) could be right as well and is never offered. `toAskableEntries()`
+leaves out a word with fewer than three other choices before a request is paid for it; it can
+still be a choice for the others.
 
 ### No cache, by design
 

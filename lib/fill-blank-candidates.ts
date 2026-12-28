@@ -39,10 +39,13 @@ export function toPlayableFillBlankEntries(entries: DictEntry[]): DictEntry[] {
 
 const soundOf = (entry: DictEntry) => toHira(entry.kana[0]?.text ?? "");
 
-/** 箸 for 橋, or 母 for お母さん, may be right as well, so the game never offers it. */
+/** 箸 for 橋, or 母 and お母さん for each other, may be right as well: never offered. */
 function mayFitToo(answer: DictEntry, choice: DictEntry): boolean {
   if (soundOf(answer) === soundOf(choice)) return true;
-  return getFillBlankHeadword(answer)!.includes(getFillBlankHeadword(choice)!);
+  const [asked, offered] = [answer, choice].map((entry) => getFillBlankHeadword(entry)!);
+  const withoutHonorifics = (word: string) =>
+    word.replace(/^[おご御](?=.)/, "").replace(/(.)(さん|様)$/, "$1");
+  return asked.includes(offered) || withoutHonorifics(asked) === withoutHonorifics(offered);
 }
 
 /** The words that have enough others in the list which can stand beside them. */

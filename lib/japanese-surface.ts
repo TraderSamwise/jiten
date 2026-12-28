@@ -44,7 +44,7 @@ export function matchesHeadword(targetSurface: string, headword: string): boolea
   if (!headwordKanji.some((ch) => targetSurface.includes(ch))) return false;
 
   // お待ちください / ご飯 — an honorific prefix is no part of the word, but may be in both (御中).
-  const opening = (text: string) => [...text.replace(/^[おご御](?=.)/, "")][0];
+  const opening = (text: string) => [...text.replace(/^[おご御]+(?=.)/, "")][0];
   return !HAS_KANJI.test([...headword][0]) || opening(targetSurface) === opening(headword);
 }
 

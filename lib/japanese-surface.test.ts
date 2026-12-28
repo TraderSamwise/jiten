@@ -56,6 +56,7 @@ describe("headwords without kanji, or with an honorific of their own", () => {
     expect(matchesHeadword("御中", "御中")).toBe(true);
     expect(matchesHeadword("御社", "社")).toBe(true);
     expect(matchesHeadword("御社", "御中")).toBe(false);
+    expect(matchesHeadword("お御輿", "御輿")).toBe(true);
   });
 
   test("dots may be there or not", () => {

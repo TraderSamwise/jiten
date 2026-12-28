@@ -81,11 +81,18 @@ describe("words that sound alike", () => {
     expect(toAskableEntries([...four, others[2]])).toHaveLength(5);
   });
 
-  test("nor is a word that is part of the answer, as 母 is of お母さん", () => {
+  test("nor is the plain or the polite form of the answer, as 母 and お母さん", () => {
     const polite = entry(1, { kanji: "お母さん", kana: "おかあさん" });
     const plain = entry(2, { kanji: "母", kana: "はは" });
     expect(selectDistractorCandidates(polite, [plain, ...others])).not.toContain(plain);
-    expect(toAskableEntries([polite, plain, others[0], others[1]])).not.toContain(polite);
+    expect(selectDistractorCandidates(plain, [polite, ...others])).not.toContain(polite);
+    expect(toAskableEntries([polite, plain, others[0], others[1]])).toEqual([others[0], others[1]]);
+  });
+
+  test("a longer word with the answer in it is offered, as 手紙 for 手", () => {
+    const letter = entry(2, { kanji: "手紙", kana: "てがみ" });
+    const hand = entry(1, { kanji: "手", kana: "て" });
+    expect(selectDistractorCandidates(hand, [letter, ...others])).toContain(letter);
   });
 });
 
