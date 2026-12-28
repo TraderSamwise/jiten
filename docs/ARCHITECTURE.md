@@ -921,7 +921,14 @@ Default/seeded data, and what is meant to stay on the device, is excluded from p
 - `lists`, `list_entries`, `srs_cards`: nothing in a `_smart_*` or `_marked_*` list, and no card without a list. Deleting a list sets its cards' `list_id` to NULL, so that is what a finished review session leaves
 - `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local. A `removed_book:<id>` row in `sync_meta` tells them apart: `setBookSaved()` (`lib/saved-books.ts`) writes it, so always go through it, and before every sync, and once it has pulled, `noteRemovedBooks()` (`db/unsent-changes.ts`) writes it for any other unsaved book the server has, which another device removed. The clean-ups of unsaved books skip a removal until it has been pushed
 
-The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it loses to any copy in the cloud, and is not pushed until it is opened.
+The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it loses to any copy in the cloud, and is not pushed until it is opened. Its text does not sync, so the library fills it in each time it is shown.
+
+Built-in lists and the starter book had random ids until March 2026. `giveDefaultsFixedIds()` (`db/default-ids.ts`), the same on every platform, gives them fixed ones, in one transaction that never stops the launch. It runs once, and again after a hard sync, so it must be right for rows from the cloud too.
+
+- **Two built-in lists of one name** become one. The one used last keeps its settings, and a word in both stays once. All cards stay: `dropSpareCards()` drops the spare ones before a study session.
+- **Two starter books on a device that has never synced**: one gets the fixed id, if possible one without a reading place. The other is dropped if it has no place and no pinned readings, and is then no longer marked as built in, so that it does not look like one the user deleted. Otherwise it stays under its own id as an ordinary book, which syncs with its text. A place never moves between ids, or two devices that know both would lose one.
+- **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other. If it made one between a hard sync and the next launch, that one goes, as it was never sent.
+- **Its changes are dated just after the version seen**, not today. What was read on another device since then wins.
 
 #### Column exclusions
 
