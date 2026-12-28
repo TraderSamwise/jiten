@@ -75,7 +75,7 @@ afterEach(() => {
 
 describe.each(REQUESTS)("%s", (_name, request) => {
   const tooLong = /took too long.*Try again/;
-  const noConnection = /Check your internet connection/;
+  const noConnection = /check your internet connection and try again/i;
 
   test("ends when the server is silent", async () => {
     vi.stubGlobal("fetch", vi.fn(silent));
@@ -89,7 +89,7 @@ describe.each(REQUESTS)("%s", (_name, request) => {
 
   test("ends when the sign-in is not confirmed", async () => {
     vi.stubGlobal("fetch", vi.fn(silent));
-    expect(await messageOf(request(never))).toMatch(tooLong);
+    expect(await messageOf(request(never))).toMatch(noConnection);
   });
 
   test.each(["Failed to fetch", "Network request failed"])("offline, as %s", async (reason) => {

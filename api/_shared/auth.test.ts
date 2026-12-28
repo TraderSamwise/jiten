@@ -1,0 +1,63 @@
+/** Clerk's own check of a session token. Only the network under it is faked. */
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { verifyClerkToken } from "./auth";
+
+const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+/** Clerk remembers a key by its id, so each test signs with another one. */
+let keys = 0;
+const token = (expiresIn: number) => {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = { sub: "user", iat: now - 60, nbf: now - 60, exp: now + expiresIn };
+  return `${part({ alg: "RS256", typ: "JWT", kid: `key-${++keys}` })}.${part(payload)}.c2ln`;
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_fake");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const check = async (sessionToken: string, answer: () => Promise<Response>) => {
+  vi.stubGlobal("fetch", vi.fn(answer));
+  const refusal = verifyClerkToken(sessionToken).then(
+    () => null,
+    (err) => ({ status: err.status, message: err.message }),
+  );
+  // Clerk waits between its attempts.
+  await vi.advanceTimersByTimeAsync(60_000);
+  return refusal;
+};
+
+test.each<[string, () => Promise<Response>]>([
+  ["there is no connection", () => Promise.reject(new TypeError("fetch failed"))],
+  ["it answers with an error", async () => Response.json({ errors: [] }, { status: 503 })],
+  ["a host answers for it", async () => new Response("<html>", { status: 503 })],
+  ["a host answers with nothing", async () => new Response("", { status: 502 })],
+  ["a host answers with a page", async () => new Response("<html>")],
+])("the sign-in is not at fault when %s", async (_, answer) => {
+  expect(await check(token(60), answer)).toEqual({
+    status: 503,
+    message: expect.stringMatching(/could not check your sign-in.*Try again/i),
+  });
+});
+
+const otherKeys = async () =>
+  Response.json({ keys: [{ kid: "other", kty: "RSA", n: "AQAB", e: "AQAB" }] });
+
+test.each([
+  ["is signed with an unknown key", token(60)],
+  ["is not a token", "token"],
+  ["cannot be parsed", "a.b.c"],
+])("a session that %s has to be signed in again", async (_, sessionToken) => {
+  expect(await check(sessionToken, otherKeys)).toEqual({
+    status: 401,
+    message: expect.stringMatching(/Sign in again/),
+  });
+});

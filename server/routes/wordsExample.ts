@@ -4,7 +4,7 @@ import { ApiError } from "../../api/_shared/auth";
 import { createStructuredJson } from "../../api/_shared/openai";
 import { AI_UNUSABLE } from "../../lib/ai-errors";
 import { wordsExampleRequestSchema } from "../../lib/api-contract";
-import { isWordExampleSentences } from "../../lib/word-examples";
+import { usableExamples } from "../../lib/word-examples";
 import { authMiddleware } from "../middleware/auth";
 import { maxBodyBytes } from "../middleware/bodySize";
 import { entitlement } from "../middleware/entitlement";
@@ -67,10 +67,11 @@ export const wordsExampleRoute = new Hono<{ Variables: AppVariables }>().post(
       maxOutputTokens: 700,
     });
 
-    if (!isWordExampleSentences(result)) {
+    const usable = usableExamples(result);
+    if (!usable) {
       console.error("[word-example-sentences] Malformed response");
       throw new ApiError(502, AI_UNUSABLE);
     }
-    return c.json({ result });
+    return c.json({ result: usable });
   },
 );

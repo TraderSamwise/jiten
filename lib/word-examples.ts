@@ -45,22 +45,28 @@ export async function requestWordExampleSentences({
       ),
   );
   const { result } = body as { result?: unknown };
-  if (!isWordExampleSentences(result)) throw new AiUnusableResponseError(AI_UNUSABLE);
-  return result;
+  const usable = usableExamples(result);
+  if (!usable) throw new AiUnusableResponseError(AI_UNUSABLE);
+  return usable;
 }
 
-export function isWordExampleSentences(value: unknown): value is WordExampleSentences {
+/** The examples that have a sentence, or null if there are none. */
+export function usableExamples(value: unknown): WordExampleSentences | null {
+  if (!isWordExampleSentences(value)) return null;
+  const examples = value.examples.filter((item) => item.japanese.trim() !== "");
+  return examples.length > 0 ? { examples } : null;
+}
+
+function isWordExampleSentences(value: unknown): value is WordExampleSentences {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<WordExampleSentences>;
   return (
     Array.isArray(candidate.examples) &&
-    candidate.examples.length > 0 &&
     candidate.examples.every(
       (item) =>
         item &&
         typeof item === "object" &&
         typeof (item as WordExampleSentence).japanese === "string" &&
-        (item as WordExampleSentence).japanese.trim() !== "" &&
         typeof (item as WordExampleSentence).reading === "string" &&
         typeof (item as WordExampleSentence).english === "string" &&
         typeof (item as WordExampleSentence).note === "string",

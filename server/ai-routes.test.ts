@@ -1,5 +1,4 @@
-/** What the app is told when the AI or the sign-in service does not answer. Nothing real is called. */
-import { TokenVerificationError, TokenVerificationErrorReason } from "@clerk/backend/errors";
+/** What the app is told when the AI does not answer. Nothing real is called. */
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ verifyToken: vi.fn() }));
@@ -26,12 +25,17 @@ const ROUTES: [string, unknown, unknown][] = [
   ["/api/kanji/mnemonic", { kanji: "猫", keyword: "cat", primitives: [] }, { story: " " }],
 ];
 
-const ask = async (path: string, body: unknown) => {
-  const response = await app.request(path, {
+const request = (path: string, body: unknown): [string, RequestInit] => [
+  path,
+  {
     method: "POST",
     headers: { Authorization: "Bearer token", "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  },
+];
+
+const ask = async (path: string, body: unknown) => {
+  const response = await app.request(...request(path, body));
   const { error } = (await response.json()) as { error?: string };
   return { status: response.status, error };
 };
@@ -76,26 +80,10 @@ test.each(ROUTES)("%s does not pass on an empty answer", async (path, body, empt
   });
 });
 
-const [path, body] = ROUTES[0];
-const refuse = (reason: string) =>
-  h.verifyToken.mockRejectedValue(new TokenVerificationError({ message: "no", reason } as any));
-
-test("a sign-in service out of reach is not the user's sign-in", async () => {
-  const expected = {
-    status: 503,
-    error: expect.stringMatching(/could not check your sign-in.*Try again/i),
-  };
-  h.verifyToken.mockRejectedValue(new TypeError("fetch failed"));
-  expect(await ask(path, body)).toEqual(expected);
-  refuse(TokenVerificationErrorReason.RemoteJWKFailedToLoad);
-  expect(await ask(path, body)).toEqual(expected);
-});
-
-test("a refused sign-in says to sign in again", async () => {
-  const expected = { status: 401, error: expect.stringMatching(/[Ss]ign in again/) };
-  refuse(TokenVerificationErrorReason.TokenExpired);
-  expect(await ask(path, body)).toEqual(expected);
-  // How Clerk refuses a token that is no token at all.
-  h.verifyToken.mockRejectedValue(new SyntaxError("Unexpected token"));
-  expect(await ask(path, body)).toEqual(expected);
+test("a blank sentence does not cost the user the others", async () => {
+  const example = (japanese: string) => ({ japanese, reading: "", english: "", note: "" });
+  const result = { examples: [example("猫だ"), example(" ")] };
+  vi.stubGlobal("fetch", async () => Response.json({ output_text: JSON.stringify(result) }));
+  const response = await app.request(...request("/api/words/example-sentences", { word: "猫" }));
+  expect(await response.json()).toEqual({ result: { examples: [example("猫だ")] } });
 });
