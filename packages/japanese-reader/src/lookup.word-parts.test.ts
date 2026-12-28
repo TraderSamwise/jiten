@@ -152,7 +152,10 @@ describe("the parts of a word", () => {
   });
 
   it("are found at once in a long word whose parts have many homophones", async () => {
+    const started = performance.now();
     expect(await parts("ン".repeat(10))).toHaveLength(10);
+    // Milliseconds; many seconds if each homophone searches the rest of the word.
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it("are found through a change of sound", async () => {
