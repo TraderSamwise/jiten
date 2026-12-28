@@ -114,8 +114,8 @@ async function theServer(db: WrappedUserDb, turso: Client): Promise<Side> {
 // ---------------------------------------------------------------------------
 
 /**
- * A number that depends on a row's key and time of day, to be added up. The time is
- * squared, or two rows would cancel out two others halfway between them.
+ * A number that depends on a row's key and time of day, to be added up. It is squared,
+ * or two rows would cancel out two others with keys or times halfway between theirs.
  */
 function mark(pk: string, at: string): string {
   const digits = [
@@ -125,10 +125,11 @@ function mark(pk: string, at: string): string {
     [21, 3],
   ].map(([from, length]) => `substr(${at}, ${from}, ${length})`);
   const time = `(1 + CAST(${digits.join(" || ")} AS INTEGER))`;
-  const letters = [1, 2, 3, 4].map(
+  const letters = [1, 2, 3, 4, 5].map(
     (n) => `${131 ** (n - 1)} * COALESCE(unicode(substr(${pk}, -${n}, 1)), 0)`,
   );
-  return `${time} * (${time} + (${letters.join(" + ")}) % 1000000007) % 1000000007`;
+  const row = `((1000003 * ${time} + ${letters.join(" + ")}) % 1000000007)`;
+  return `${row} * ${row} % 1000000007`;
 }
 
 /** Sum up both sides of each scope in groups. */
