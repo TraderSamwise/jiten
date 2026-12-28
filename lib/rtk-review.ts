@@ -1,6 +1,6 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import { endOfLogicalDayISO } from "@/stores/simple-srs";
-import { rtkReviewScope } from "./list-scope";
+import { cardsIn, rtkReviewScope } from "./list-scope";
 import { formatInterval } from "./format-interval";
 
 /**
@@ -92,7 +92,7 @@ export async function rtkReviewCounts(
   userDb: WrappedUserDb,
   dayResetHour: number,
 ): Promise<RtkReviewCounts> {
-  const scope = rtkReviewScope();
+  const inScope = cardsIn(rtkReviewScope());
   const nowISO = new Date().toISOString();
   const endOfDay = endOfLogicalDayISO(dayResetHour);
 
@@ -118,10 +118,10 @@ export async function rtkReviewCounts(
              WHEN state = 2 AND due > ? THEN due
            END) AS next_due
      FROM srs_cards
-     WHERE ${scope.clause} AND deleted_at IS NULL`,
+     WHERE ${inScope.clause} AND deleted_at IS NULL`,
     // SQLite binds positionally in TEXTUAL order, and these four sit in the
     // SELECT list, ahead of the scope's own placeholders in the WHERE.
-    [nowISO, endOfDay, nowISO, endOfDay, ...scope.args],
+    [nowISO, endOfDay, nowISO, endOfDay, ...inScope.args],
   );
 
   return {

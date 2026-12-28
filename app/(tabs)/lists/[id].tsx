@@ -1,3 +1,4 @@
+import { cardsIn, singleList } from "@/lib/list-scope";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
@@ -237,9 +238,10 @@ export default function ListDetailScreen() {
       setReviewCount(Math.max(0, remaining));
       setNewCount(0);
     } else {
+      const inList = cardsIn(singleList(id));
       const reviewRow = await userDb.getFirstAsync<{ count: number }>(
-        "SELECT COUNT(*) as count FROM srs_cards WHERE list_id = ? AND state != 0 AND due <= ? AND deleted_at IS NULL",
-        [id, new Date().toISOString()],
+        `SELECT COUNT(*) as count FROM srs_cards WHERE ${inList.clause} AND state != 0 AND due <= ? AND deleted_at IS NULL`,
+        [...inList.args, new Date().toISOString()],
       );
       setReviewCount(reviewRow?.count ?? 0);
       setNewCount(await countNewWords(userDb, id));

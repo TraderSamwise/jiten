@@ -18,7 +18,7 @@ import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
 import { MnemonicClozeInput } from "@/components/MnemonicClozeInput";
 import { shouldAskAsCloze } from "@/lib/rtk-cloze";
-import { rtkReviewScope, singleList, type ListScope } from "@/lib/list-scope";
+import { cardsIn, rtkReviewScope, singleList, type ListScope } from "@/lib/list-scope";
 import { isRtkReviewList } from "@/lib/rtk-review";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
@@ -1716,6 +1716,7 @@ function StudyScreen() {
         );
       }
 
+      const inScope = cardsIn(scope);
       if (sessionMode === "add_order") {
         const items = await nextSequentialCards(
           getUserDrizzle(userDb),
@@ -1762,7 +1763,7 @@ function StudyScreen() {
             newCap === UNLIMITED ? UNLIMITED : Math.max(0, newCap - newAnsweredRef.current.size);
           const { dueRows, newRows } = await loadSimpleQueuePools({
             query: (sql, args) => userDb.getAllAsync<SrsCardRow>(sql, args),
-            scope,
+            scope: inScope,
             dueCutoffDays,
             newCap,
             newAllowance,
@@ -1807,17 +1808,17 @@ function StudyScreen() {
         {
           const nowISO = new Date().toISOString();
           const learningRows = await userDb.getAllAsync<SrsCardRow>(
-            `${srsSelectClause} FROM srs_cards WHERE ${scope.clause} AND state IN (1, 3) AND due <= ? AND deleted_at IS NULL ORDER BY due ASC`,
-            [...scope.args, nowISO],
+            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state IN (1, 3) AND due <= ? AND deleted_at IS NULL ORDER BY due ASC`,
+            [...inScope.args, nowISO],
           );
           const reviewRows = await userDb.getAllAsync<SrsCardRow>(
-            `${srsSelectClause} FROM srs_cards WHERE ${scope.clause} AND state = 2 AND due <= ? AND deleted_at IS NULL ORDER BY due ASC`,
-            [...scope.args, dueCutoffISO],
+            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 2 AND due <= ? AND deleted_at IS NULL ORDER BY due ASC`,
+            [...inScope.args, dueCutoffISO],
           );
           const allDueRows = [...learningRows, ...reviewRows];
           const newRows = await userDb.getAllAsync<SrsCardRow>(
-            `${srsSelectClause} FROM srs_cards WHERE ${scope.clause} AND state = 0 ${newCardGuard} AND deleted_at IS NULL ORDER BY created_at ASC`,
-            [...scope.args],
+            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 0 ${newCardGuard} AND deleted_at IS NULL ORDER BY created_at ASC`,
+            [...inScope.args],
           );
 
           const dueItems = await resolveCards(allDueRows);

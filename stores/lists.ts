@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList, ListItem } from "@/db/types";
 import { parseFaces } from "@/lib/card-faces";
+import { cardsIn, EVERY_LIST } from "@/lib/list-scope";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
 import { readBetweenChanges } from "@/stores/bookmark-changes";
 import type { SortMode } from "@/stores/list-sort";
@@ -31,6 +32,14 @@ interface ListsState {
   getScrollCache: (listId: string) => ListScrollCache | undefined;
   clearScrollCache: (listId: string) => void;
 }
+
+/**
+ * A list deleted on one device and studied on another since comes back, but its words do
+ * not. Only that deletion gives several words one date, as they are removed one by one.
+ * Of a list of one word it cannot be told.
+ */
+const DELETED_AS_A_WHOLE = `SELECT 1 FROM list_entries WHERE list_id = l.id
+  GROUP BY deleted_at HAVING COUNT(DISTINCT entry_id || COALESCE(kanji_literal, '')) > 1`;
 
 type SrsProgress = { list_id: string; learned: number; learning: number };
 
@@ -80,7 +89,8 @@ export const useListsStore = create<ListsState>((set, get) => ({
          AND l.id NOT LIKE '\\_smart\\_%' ESCAPE '\\'
          AND l.id NOT LIKE '\\_marked\\_%' ESCAPE '\\'
          AND l.id <> '${RTK_REVIEW_LIST_ID}'
-       GROUP BY l.id ORDER BY l.created_at DESC`,
+       GROUP BY l.id HAVING entryCount > 0 OR NOT EXISTS (${DELETED_AS_A_WHOLE})
+       ORDER BY l.created_at DESC`,
         );
         // A card holds the schedules of both SRS modes, so only that of the list's mode is
         // counted. A lesson with no mode chosen yet is reviewed by the course, in FSRS.
@@ -91,7 +101,7 @@ export const useListsStore = create<ListsState>((set, get) => ({
         SUM(CASE WHEN l.flashcard_mode = 'simple_srs' THEN c.simple_stage IS 0
           ELSE c.state IN (1, 3) END) as learning
        FROM srs_cards c JOIN lists l ON l.id = c.list_id
-       WHERE c.deleted_at IS NULL AND (l.flashcard_mode != 'add_order' OR l.configured = 0)
+       WHERE ${cardsIn(EVERY_LIST).clause} AND c.deleted_at IS NULL AND (l.flashcard_mode != 'add_order' OR l.configured = 0)
        GROUP BY c.list_id`,
         );
         return { rows, srsRows };

@@ -864,7 +864,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 2. **Compare** (`db/sync-compare.ts`), if the server has changed — finds every row that is newer on one side, or missing there. See [Comparing](#comparing)
 3. **Pull (server → device)** — takes the rows that are newer on the server by key, 1000 at a time. They are stored 200 to a transaction, as what the app saves meanwhile has to wait for it. The server refuses to send too much at once (10 MB by default in libsql-server, about 13,000 cards); a page that is still too large is halved
 4. **Push (device → server)** — sends what the compare found and what changed since the last push, 500 rows at a time. The server only replaces an older version. A row it did not take is fetched instead
-5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pushes content once when remote is missing it; pulls when local is missing. Runs after the regular push so metadata rows exist on remote before content is attached. A text the app stored while the server's was on its way stays
+5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pulls when local is missing it; pushes once when remote is missing it. Pulls also if the push failed because the server is full. Runs after the regular push so metadata rows exist on remote before content is attached. A text the app stored while the server's was on its way stays
 
 Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
 
@@ -907,6 +907,14 @@ One row must not stop the others, and on web a failed local statement also reloa
 Rows with the same date count as the same version, and each side keeps its own. So what the app changes here without moving the date, as a migration does, stays; two edits made in the same millisecond stay apart until the next edit.
 
 **Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible. Only `practice_sessions` goes to the cloud. Its cursor column is an expression, the time the session **ended**: syncs run during a session, so a row picked by its start time would already be behind the cursor when it is written.
+
+**What one device removes while another uses it** (`test/two-device-deletions.test.ts`) ends the same on both, in any order. Nothing that was studied is deleted for it:
+
+- **A word removed here and reviewed there since** stays out of the list, and no session or count includes its card. `cardsIn()` (`lib/list-scope.ts`) leaves it out of every query for the cards of a list. The card keeps its progress and goes on if the word is added again.
+- **A list deleted here and studied there since** comes back as a row, since studying in order writes it, but without its words. `useListsStore.load()` does not show such a list. It is known by several words that were removed with one date, which only the deletion of a list does. So a list of one word does come back, empty. If a word was added to the list since, it is shown with that word.
+- **A word added on both devices** is two rows of `list_entries`. After a compare, `mergeDoubleWords()` (`db/double-words.ts`) keeps the one with the lowest id, dated just after the newest of them, and drops the others, dated just after themselves. A device that has not yet heard of a word's double removes only the one it knows, and then the word stays.
+
+An older build beside these goes on showing such a word, list or double as before.
 
 #### Soft deletes
 

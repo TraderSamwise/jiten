@@ -16,7 +16,7 @@ export interface ListScope {
    * A literal, never built from a list id — ids are always bound as `args`.
    * Typed as a closed union so no caller can interpolate one in later.
    */
-  readonly clause: "list_id = ?" | `list_id IN (${string})`;
+  readonly clause: "1" | "list_id = ?" | `list_id IN (${string})`;
   readonly args: readonly string[];
   /** More than one list, so anything that writes back to "the list" is wrong. */
   readonly multi: boolean;
@@ -39,6 +39,25 @@ export function listSet(ids: readonly string[]): ListScope {
   if (ids.length === 1) return singleList(ids[0]);
   const placeholders = ids.map(() => "?").join(", ");
   return { clause: `list_id IN (${placeholders})`, args: [...ids], multi: true };
+}
+
+export const EVERY_LIST: ListScope = { clause: "1", args: [], multi: true };
+
+/**
+ * The cards of these lists, for a query on `srs_cards`, without those of words that were
+ * removed. Another device may have reviewed such a word since, and then its card lives on:
+ * it keeps its progress, and is asked again once the word is back in the list. A word that
+ * was never here, as in a built-in list yet to be made, does not count as removed.
+ */
+export function cardsIn({ clause, args }: ListScope): { clause: string; args: string[] } {
+  // One value: SQLite is slow to tell that several, each maybe null, are not in a set.
+  const word = "list_id || '/' || entry_id || '/' || COALESCE(kanji_literal, '')";
+  return {
+    clause: `${clause} AND ${word} NOT IN (
+      SELECT ${word} FROM list_entries WHERE ${clause}
+      GROUP BY 1 HAVING COUNT(deleted_at) = COUNT(*))`,
+    args: [...args, ...args],
+  };
 }
 
 /** The 56 lists the course graduates its frames into. */
