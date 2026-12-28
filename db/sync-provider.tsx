@@ -8,7 +8,7 @@ import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
-import { getDataOwner, setDataOwner } from "./data-owner";
+import { changeDataOwner, getDataOwner, setDataOwner } from "./data-owner";
 import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
@@ -262,8 +262,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         // Not the database of the render that asked: it may be closed by now.
         const db = userDbRef.current;
         if (!db) throw new Error("The database is not open.");
-        await wipeAccountData(db);
-        await setDataOwner(db, userId);
+        await changeDataOwner(db, userId, () => wipeAccountData(db));
         await hydrateUserStores(db);
         setSettledDb(db);
       } catch (err) {
@@ -283,21 +282,22 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     async (choice: "use-cloud" | "use-local" | "merge") => {
       if (!userDb) return;
       try {
-        if (choice === "use-cloud") {
-          // Wipe local, pull from cloud
-          await resetLocalUserData(userDb);
-          await hydrateUserStores(userDb);
-        } else if (choice === "use-local") {
-          // Reset sync cursors so canonical state pushes fresh without keeping stale windows
-          await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
-            LAST_PULLED_AT_KEY,
-            LAST_PUSHED_AT_KEY,
-            LAST_SEEN_PUSH_VERSION_KEY,
-            LAST_SYNC_COMPLETED_AT_KEY,
-          ]);
-        }
-        // "merge" — just proceed with normal sync (LWW + append)
-        await setDataOwner(userDb, userId);
+        await changeDataOwner(userDb, userId, async () => {
+          if (choice === "use-cloud") {
+            // Wipe local, pull from cloud
+            await resetLocalUserData(userDb);
+          } else if (choice === "use-local") {
+            // Reset sync cursors so canonical state pushes fresh without keeping stale windows
+            await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
+              LAST_PULLED_AT_KEY,
+              LAST_PUSHED_AT_KEY,
+              LAST_SEEN_PUSH_VERSION_KEY,
+              LAST_SYNC_COMPLETED_AT_KEY,
+            ]);
+          }
+          // "merge" — just proceed with normal sync (LWW + append)
+        });
+        if (choice === "use-cloud") await hydrateUserStores(userDb);
         setNeedsFirstSyncChoice(false);
         setSettledDb(userDb);
       } catch (err) {

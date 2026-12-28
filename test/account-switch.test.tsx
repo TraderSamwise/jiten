@@ -44,6 +44,8 @@ const h = vi.hoisted(() => ({
   /** The real lock between windows, and what another window is heard by. */
   lock: null as any,
   channel: null as any,
+  /** The database cannot store a transaction, which native says nothing of. */
+  failCommit: false,
   /** How often this window has given its databases up. */
   handOvers: 0,
   /** A statement the browser's database takes long over. */
@@ -126,6 +128,7 @@ vi.mock("@op-engineering/op-sqlite", () => ({
       execute: async (sql: string, params?: any[]) => {
         await new Promise((resolve) => setTimeout(resolve, 1));
         if (closed) throw new Error("Null connection");
+        if (h.failCommit && sql === "COMMIT") sql = "ROLLBACK";
         return h.driver.executeSync(sql, params);
       },
     };
@@ -137,6 +140,10 @@ vi.mock("expo-sqlite", () => {
     const run = async (sql: string, params?: any[]) => {
       await new Promise((resolve) => setTimeout(resolve, sql === h.slow ? 2_000 : 1));
       if (h.handOvers !== handOvers) throw new Error("Database not found");
+      if (h.failCommit && sql === "COMMIT") {
+        await statement("ROLLBACK");
+        throw new Error("disk full");
+      }
       return statement(sql, params);
     };
     return {
@@ -360,7 +367,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       slow: null,
     });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
-    Object.assign(h, { onLeave: null, handOvers: 0 });
+    Object.assign(h, { onLeave: null, handOvers: 0, failCommit: false });
     random = Math.random;
     if (platform === "native") {
       const raw = createMigratedDb();
@@ -507,6 +514,62 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(h.choice.visible).toBe(false);
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it("replaces the local data with the cloud's whole or not at all", async () => {
+    await start(platform);
+    const name = await add(h.device, "ann");
+    setUser("ann");
+    await pass(3_000);
+    await refuse("DELETE ON books");
+    h.choice.onChoice("use-cloud");
+    await pass(3_000);
+    expect(h.choice.visible).toBe(true);
+    expect(await rows(h.device)).toEqual(inAll([name]));
+    await accept();
+    h.choice.onChoice("use-cloud");
+    await pass(60_000);
+    expect(h.choice.visible).toBe(false);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    expect(await rows(h.device)).not.toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it("asks again if the wipe cannot be committed", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await edit("ann");
+    const before = await rows(h.device);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    h.failCommit = true;
+    h.reply!(true);
+    await pass(60_000);
+    expect(h.questions).toEqual([
+      expect.not.stringContaining("could not be cleared"),
+      expect.stringContaining("could not be cleared"),
+    ]);
+    expect(h.app.db).toBeNull();
+    expect(await rows(h.device)).toEqual(before);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+    h.failCommit = false;
+    h.reply!(true);
+    await pass(60_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+  });
+
+  it("does not delete the account if the wipe cannot be committed", async () => {
+    h.deleteAccount = async () => setUser(null);
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.failCommit = true;
+    await deleteAccount();
+    expect(h.user).toBe("ann");
+    expect(h.alerts).toHaveLength(1);
+    expect(await getDataOwner(h.device)).toBe("ann");
   });
 
   it("does not delete the account if the device cannot be cleared", async () => {

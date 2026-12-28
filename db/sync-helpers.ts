@@ -1,4 +1,3 @@
-import { writeTogether } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
 /** Soft-delete a row: set deleted_at and updated_at */
@@ -145,13 +144,11 @@ const DEVICE_ONLY_TABLES = ["review_marks", "primitive_note_assoc"];
 
 /**
  * Leave nothing of the account the data belongs to, but for the note of whose it is.
- * All or nothing: if it fails, that account can still come back and upload its changes.
+ * For `changeDataOwner`, which makes it all or nothing.
  */
 export async function wipeAccountData(db: WrappedUserDb) {
-  await writeTogether(db, async () => {
-    for (const table of DEVICE_ONLY_TABLES) await db.runAsync(`DELETE FROM ${table}`);
-    await resetLocalUserData(db);
-  });
+  for (const table of DEVICE_ONLY_TABLES) await db.runAsync(`DELETE FROM ${table}`);
+  await resetLocalUserData(db);
 }
 
 /** Maps user-facing category keys to their underlying tables */

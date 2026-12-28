@@ -4,7 +4,7 @@
  * or replaces rows can ask here first. Null before the first sign-in.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getSyncMeta, setSyncMeta } from "./sync-local";
+import { getSyncMeta, setSyncMeta, writeTogether } from "./sync-local";
 import { DATA_OWNER_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
@@ -28,7 +28,19 @@ export async function setDataOwner(db: WrappedUserDb, userId: string): Promise<v
   await AsyncStorage.removeItem(OLD_KEY);
 }
 
-export async function clearDataOwner(db: WrappedUserDb): Promise<void> {
+/** Do away with what the next owner must not have and record that owner: all of it or nothing. */
+export async function changeDataOwner(
+  db: WrappedUserDb,
+  owner: string | null,
+  clear: () => Promise<void>,
+): Promise<void> {
+  await writeTogether(db, async () => {
+    await clear();
+    if (owner) await setSyncMeta(db, DATA_OWNER_KEY, owner);
+    else await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
+  });
+  // Native does not say that a commit failed, but the last owner is then still there.
+  if ((await getSyncMeta(db, DATA_OWNER_KEY)) !== owner)
+    throw new Error("The database could not store the change.");
   await AsyncStorage.removeItem(OLD_KEY);
-  await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
 }
