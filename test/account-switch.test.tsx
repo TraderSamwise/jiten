@@ -13,6 +13,7 @@ import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
 import { importBackup } from "@/lib/data-backup";
+import { importListToDb } from "@/lib/list-transfer";
 import { cloudFor } from "@/test/local-cloud";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
@@ -233,6 +234,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   AppState: { addEventListener: () => ({ remove() {} }) },
   View: ({ children }: any) => children ?? null,
+  ActivityIndicator: () => null,
   Modal: ({ children }: any) => children,
   Pressable: ({ children }: any) => children,
   Switch: ({ value, onValueChange }: any) => (
@@ -640,16 +642,24 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
   });
 
-  it("acts once on a first sign-in's choice made twice", async () => {
+  it.each([
+    ["use-cloud", "use-local"],
+    ["use-local", "use-cloud"],
+  ])("acts once on a first sign-in's choice tapped twice (%s, %s)", async (first, second) => {
     await start(platform);
-    await add(h.device, "ann");
+    const name = await add(h.device, "ann");
     setUser("ann");
     await pass(3_000);
-    h.choice.onChoice("use-cloud");
+    const { onChoice } = h.choice;
+    onChoice(first);
+    onChoice(second); // before the dialog has gone
     await pass(1);
     expect(h.choice.visible).toBe(false);
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    const isKept = (await rows(h.device)).includes(`lists ${name}`);
+    expect(isKept).toBe(first === "use-local");
+    expect(h.alerts).toEqual([]);
   });
 
   it("asks again if the wipe cannot be committed", async () => {
@@ -842,6 +852,58 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(6 * 60_000);
     expect(await rows(h.clouds.ann.db)).toContain(`lists ${name}`);
     expect(h.alerts).toEqual([]);
+  });
+
+  it("keeps an edit though the sync it waits for fails as the account leaves", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db } = h.app;
+    const pull = writeForSure(db, async (tx) => {
+      for (let i = 0; i < 300; i++) await tx.runAsync("UPDATE lists SET name = name");
+      await tx.runAsync("INSERT INTO nowhere VALUES (1)");
+    });
+    const failed = expect(pull).rejects.toThrow();
+    await pass(50);
+    const saving = db.runAsync("INSERT INTO app_flags (key, value) VALUES ('edit', '')");
+    setUser(null);
+    await pass(5_000);
+    await failed;
+    await saving;
+    expect(await h.device.getAllAsync("SELECT key FROM app_flags WHERE key = 'edit'")).toEqual([
+      { key: "edit" },
+    ]);
+  });
+
+  it("says why the next account waits for a large import of the last one", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db, sync } = h.app;
+    const entries = Array.from({ length: 2_000 }, (_, i) => ({ entryId: i + 1, addedAt: "" }));
+    const list = { name: "Big", flashcardMode: "srs", frontFaces: [], backFaces: [] };
+    const file = { format: "jiten-list-v2", exportedAt: "", list, entries } as never;
+    const importing = sync.withoutSync(() => importListToDb(db, file, false));
+    const notice = () => screen.queryByText(/account that was open here/);
+    await pass(100);
+    setUser(null);
+    await pass(300);
+    expect(notice()).toBeNull();
+    await pass(500);
+    expect(notice()).not.toBeNull();
+    expect(h.app.db).toBeNull();
+    await pass(5_000);
+    expect(notice()).toBeNull();
+    expect(h.app.db).toBeTruthy();
+    // It is stored, though its account can no longer read it.
+    const [{ n }] = await h.device.getAllAsync(
+      "SELECT COUNT(*) AS n FROM list_entries WHERE list_id = ?",
+      [await importing],
+    );
+    expect(n).toBe(2_000);
+    const refused = expect(db.getAllAsync("SELECT 1")).rejects.toThrow("Null connection");
+    await pass(10);
+    await refused;
   });
 
   it("ends a restore, and saves what waited for it, before the account's handle ends", async () => {

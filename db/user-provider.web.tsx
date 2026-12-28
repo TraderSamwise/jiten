@@ -11,6 +11,7 @@ import { setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
 import { classifyOpenError, isStorageFullError } from "./db-errors";
+import { waitForLastAccount } from "./last-account";
 import { withTurns } from "./save-turns";
 import { reportStorageFull, STORAGE_FULL_MESSAGE } from "./storage-full";
 import {
@@ -149,7 +150,7 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
 }
 
 async function openAndMigrateUserDb(): Promise<OpenUserDb> {
-  await lastClosed;
+  await waitForLastAccount(lastClosed);
   // Proactively ask other windows to release OPFS locks before opening.
   await ensureLockAvailable();
   return trackWork(migrateUserDb());
