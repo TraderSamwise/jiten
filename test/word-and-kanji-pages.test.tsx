@@ -285,7 +285,7 @@ describe("a kanji page", () => {
       await open(<KanjiDetail literal={literal} />);
       expect(cards()).toEqual([]);
       expect(text()).toContain(
-        `The dictionary has it only in spellings for searching, such as ${pair}.`,
+        `It is only in spellings of words that are kept for searching, such as ${pair}.`,
       );
     },
   );
@@ -295,13 +295,30 @@ describe("a kanji page", () => {
     addWord(1, ["転送", ["轉送", "sK"]]);
     dict.exec("UPDATE entries SET common = 1");
     const view = await open(<KanjiDetail literal="轉" />);
-    expect(text()).not.toContain("spellings for searching");
+    expect(text()).not.toContain("kept for searching");
     view.unmount();
 
     addWord(2, ["轉"]);
     await open(<KanjiDetail literal="轉" />);
     expect(cards()).toEqual(["轉よみ2"]);
-    expect(text()).not.toContain("spellings for searching");
+    expect(text()).not.toContain("kept for searching");
+  });
+
+  it("goes by the full dictionary, even if the small one answers after it", async () => {
+    addKanji("轉");
+    addWord(1, ["転送", ["轉送", "sK"]]);
+    let release = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    const small = { getAllAsync: () => late.then(() => []), getFirstAsync: () => late };
+    h.databases = { ...h.databases, dictDb: small };
+    const view = await open(<KanjiDetail literal="轉" />);
+    h.databases = { ...h.databases, dictDb: adapter(dict) };
+    view.rerender(<KanjiDetail literal="轉" />);
+    await settle();
+    expect(text()).toContain("轉送 for 転送");
+    release();
+    await settle();
+    expect(text()).toContain("轉送 for 転送");
   });
 
   it("says how many words and kanji there are if it does not show them all", async () => {

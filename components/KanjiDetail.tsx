@@ -180,6 +180,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
 
   useEffect(() => {
     if (!dictDb || !isReady || !literal) return;
+    let cancelled = false;
 
     const task = InteractionManager.runAfterInteractions(() => {
       getKanjiAsync(dictDb, literal)
@@ -202,6 +203,8 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         .catch(() => {});
       getWordsForKanjiAsync(dictDb, literal)
         .then((found) => {
+          // The small dictionary may answer after the full one.
+          if (cancelled) return;
           setWords(found.words);
           setWordTotal(found.total);
           setSearchOnly(found.searchOnly);
@@ -214,7 +217,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         })
         .catch(() => {});
     });
-    return () => task.cancel();
+    return () => {
+      cancelled = true;
+      task.cancel();
+    };
   }, [dictDb, isReady, literal]);
 
   // Lazy-load stroke paths from background-downloaded strokes DB
@@ -300,7 +306,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       </Text>
       {searchOnly && (
         <Text className="text-muted-foreground">
-          {`No word is usually written with this kanji. The dictionary has it only in spellings for searching, such as ${searchOnly.text} for ${searchOnly.shown}.`}
+          {`No word is usually written with this kanji. It is only in spellings of words that are kept for searching, such as ${searchOnly.text} for ${searchOnly.shown}.`}
         </Text>
       )}
       {words.map((entry) => (
