@@ -781,8 +781,35 @@ async function searchEnglishFts(
   return allResults;
 }
 
-/** The stored JSON without its keys: "text", "lang" and "eng" would match every sense. */
-const GLOSS_TEXT = `LOWER(REPLACE(s.glosses, '"lang":"eng","text":', ''))`;
+/** What stands before each meaning in the stored JSON. */
+const GLOSS_KEYS = '"lang":"eng","text":';
+const GLOSSES_WITHOUT_KEYS = `REPLACE(s.glosses, '${GLOSS_KEYS}', '')`;
+
+/** Where to look for `text`: "la" and "text" are in the keys too, and so in every sense. */
+function glossColumn(text: string): string {
+  return GLOSS_KEYS.includes(text) ? GLOSSES_WITHOUT_KEYS : "s.glosses";
+}
+
+/** Entries that have, for each of `groups`, a sense with one of its texts, by priority. */
+async function matchGlosses(
+  db: SQLite.SQLiteDatabase,
+  groups: string[][],
+  limit: number,
+): Promise<{ entry_id: number; priority: number; common: number }[]> {
+  const conditions = groups.map(
+    (texts) =>
+      `e.id IN (SELECT s.entry_id FROM senses s
+                WHERE ${texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR ")})`,
+  );
+  return db.getAllAsync(
+    `SELECT e.id AS entry_id, e.priority, e.common
+     FROM entries e
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY e.priority + (e.common * 50) DESC, e.id
+     LIMIT ?`,
+    [...groups.flat().map((text) => `%${text}%`), limit],
+  );
+}
 
 /** What GLOB takes for the edge of a word. Letters with an accent are part of it: café, shō. */
 const WORD_EDGE = "[^a-z0-9À-ỿ]";
@@ -799,7 +826,8 @@ async function searchEnglishLike(
     .replace(/_/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (!cleaned) return [];
+  // These are in the stored JSON of every sense.
+  if (/^[\s[\]{},:"\\]*$/.test(cleaned)) return [];
 
   const seenIds = new Set<number>();
   const allResults: ScoredEntry[] = [];
@@ -814,7 +842,7 @@ async function searchEnglishLike(
     `SELECT DISTINCT s.entry_id, e.priority, e.common
      FROM senses s
      JOIN entries e ON s.entry_id = e.id
-     WHERE s.glosses LIKE ? AND ${GLOSS_TEXT} GLOB ?
+     WHERE ${glossColumn(cleaned)} LIKE ? AND LOWER(${GLOSSES_WITHOUT_KEYS}) GLOB ?
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT ?`,
     [`%${cleaned}%`, `*${WORD_EDGE}${literal}${WORD_EDGE}*`, limit * 2],
@@ -830,7 +858,7 @@ async function searchEnglishLike(
     `SELECT DISTINCT s.entry_id, e.priority, e.common
      FROM senses s
      JOIN entries e ON s.entry_id = e.id
-     WHERE s.glosses LIKE ? AND ${GLOSS_TEXT} GLOB ?
+     WHERE ${glossColumn(cleaned)} LIKE ? AND LOWER(${GLOSSES_WITHOUT_KEYS}) GLOB ?
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT ?`,
     [`%${cleaned}%`, `*${WORD_EDGE}${literal}*`, limit * 4],
@@ -846,30 +874,7 @@ async function searchEnglishLike(
   // Tier 1.5 (LIKE): Stemmed AND — catches inflected forms (e.g. "passing over" → "pass" AND "over")
   const contentWords = cleaned.split(" ").filter((w) => !STOP_WORDS.has(w));
   if (contentWords.length > 1) {
-    const stemGroups = contentWords.map((w) => stemForFts(w));
-    const whereGroupClauses = stemGroups.map(
-      (stems) => "(" + stems.map(() => "s.glosses LIKE ?").join(" OR ") + ")",
-    );
-    const havingGroupClauses = stemGroups.map(
-      (stems) =>
-        "SUM(CASE WHEN " +
-        stems.map(() => "s.glosses LIKE ?").join(" OR ") +
-        " THEN 1 ELSE 0 END) > 0",
-    );
-    const whereParams = stemGroups.flat().map((s) => `%${s}%`);
-    const havingParams = stemGroups.flat().map((s) => `%${s}%`);
-
-    const tier15Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-      `SELECT s.entry_id, e.priority, e.common
-       FROM senses s
-       JOIN entries e ON s.entry_id = e.id
-       WHERE ${whereGroupClauses.join(" OR ")}
-       GROUP BY s.entry_id, e.priority, e.common
-       HAVING ${havingGroupClauses.join(" AND ")}
-       ORDER BY e.priority + (e.common * 50) DESC
-       LIMIT ?`,
-      [...whereParams, ...havingParams, limit * 4],
-    );
+    const tier15Rows = await matchGlosses(db, contentWords.map(stemForFts), limit * 4);
     const tier15 = await applyGlossBonus(db, tier15Rows, input, 750);
     for (const r of tier15) {
       if (!seenIds.has(r.entryId)) {
@@ -881,24 +886,8 @@ async function searchEnglishLike(
 
   // Tier 2: AND of stemmed content words
   if (contentWords.length > 1) {
-    const stems = contentWords.map(stemForLike);
-    const likePatterns = stems.map((s) => `%${s}%`);
-    const whereClause = stems.map(() => "s.glosses LIKE ?").join(" OR ");
-    const havingClause = stems
-      .map(() => "SUM(CASE WHEN s.glosses LIKE ? THEN 1 ELSE 0 END) > 0")
-      .join(" AND ");
-
-    const tier2Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-      `SELECT s.entry_id, e.priority, e.common
-       FROM senses s
-       JOIN entries e ON s.entry_id = e.id
-       WHERE ${whereClause}
-       GROUP BY s.entry_id, e.priority, e.common
-       HAVING ${havingClause}
-       ORDER BY e.priority + (e.common * 50) DESC
-       LIMIT ?`,
-      [...likePatterns, ...likePatterns, limit * 4],
-    );
+    const groups = contentWords.map((w) => [stemForLike(w)]);
+    const tier2Rows = await matchGlosses(db, groups, limit * 4);
     const tier2 = await applyGlossBonus(db, tier2Rows, input, 500);
     for (const r of tier2) {
       if (!seenIds.has(r.entryId)) {
@@ -922,43 +911,8 @@ async function searchEnglishLike(
       }
       return parts;
     });
-    // WHERE: any group's pattern matches (for efficient index use)
-    const allPatterns: string[] = [];
-    const whereTerms: string[] = [];
-    for (const group of groups) {
-      const groupPatterns = group.map((s) => `%${s}%`);
-      allPatterns.push(...groupPatterns);
-      whereTerms.push(group.map(() => "s.glosses LIKE ?").join(" OR "));
-    }
-    const whereClause = whereTerms.map((t) => `(${t})`).join(" OR ");
-    // HAVING: all groups must match
-    const havingTerms: string[] = [];
-    const havingPatterns: string[] = [];
-    for (const group of groups) {
-      const groupPatterns = group.map((s) => `%${s}%`);
-      havingPatterns.push(...groupPatterns);
-      havingTerms.push(
-        "(" + group.map(() => "CASE WHEN s.glosses LIKE ? THEN 1 ELSE 0 END").join(" + ") + ") > 0",
-      );
-    }
-    const havingClause = havingTerms.join(" AND ");
-
     try {
-      const tier25Rows = await db.getAllAsync<{
-        entry_id: number;
-        priority: number;
-        common: number;
-      }>(
-        `SELECT s.entry_id, e.priority, e.common
-         FROM senses s
-         JOIN entries e ON s.entry_id = e.id
-         WHERE ${whereClause}
-         GROUP BY s.entry_id, e.priority, e.common
-         HAVING ${havingClause}
-         ORDER BY e.priority + (e.common * 50) DESC
-         LIMIT ?`,
-        [...allPatterns, ...havingPatterns, limit * 4],
-      );
+      const tier25Rows = await matchGlosses(db, groups, limit * 4);
       const tier25 = await applyGlossBonus(db, tier25Rows, input, 250, allSynsLike);
       for (const r of tier25) {
         if (!seenIds.has(r.entryId)) {
@@ -971,19 +925,7 @@ async function searchEnglishLike(
 
   // Tier 3: OR of stemmed content words (only if < 5 results)
   if (allResults.length < 5 && contentWords.length > 1) {
-    const stems = contentWords.map(stemForLike);
-    const likePatterns = stems.map((s) => `%${s}%`);
-    const whereClause = stems.map(() => "s.glosses LIKE ?").join(" OR ");
-
-    const tier3Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-      `SELECT DISTINCT s.entry_id, e.priority, e.common
-       FROM senses s
-       JOIN entries e ON s.entry_id = e.id
-       WHERE ${whereClause}
-       ORDER BY e.priority + (e.common * 50) DESC
-       LIMIT ?`,
-      [...likePatterns, limit * 4],
-    );
+    const tier3Rows = await matchGlosses(db, [contentWords.map(stemForLike)], limit * 4);
     const tier3 = await applyGlossBonus(db, tier3Rows, input, 0);
     await addWordCountBonus(db, tier3, contentWords);
     for (const r of tier3) {

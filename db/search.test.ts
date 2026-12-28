@@ -537,6 +537,13 @@ describe("searchDictionary without full-text search, as on web", () => {
   ])("%s finds whole words first", async (query, words) => {
     expect((await search(query)).slice(0, words.length)).toEqual(words);
   });
+
+  test("the signs and names of the stored JSON do not match every entry", async () => {
+    for (const query of ["[", ",", ":", '"', "\\", "}, {"]) expect(await search(query)).toEqual([]);
+    expect(await search("lang")).toEqual([]);
+    expect(await search("text")).toEqual(["本文"]);
+    expect(await search("text book")).toEqual(["本文"]);
+  });
 });
 
 describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictionaries", () => {
