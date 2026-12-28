@@ -175,7 +175,7 @@ function expected(table: string, row: Row, release: number): Row | null {
     };
     // The cloud has to hear of a card that moves.
     return table === "srs_cards"
-      ? { ...fixed, updated_at: shifted(`${row.updated_at}`, 1) }
+      ? { ...fixed, updated_at: shifted(`${row.updated_at}`, 5) }
       : fixed;
   }
   return row;
@@ -482,8 +482,9 @@ describe("a step that is refused at every launch, on native", () => {
     await launch("native", oldUserDb(57), syncs);
     // The builds of 7 March 2026 sent lists marked as built in, whoever had made them.
     const at = { is_default: 1, created_at: day(0), updated_at: day(2) };
-    insert(server, "lists", { id: "own", name: "JLPT N5 Words", ...at });
-    insert(server, "lists", { id: "random5", name: "JLPT N5 Kanji", ...at });
+    insert(server, "lists", { id: "own", name: "JLPT N5 Words", ...at, created_at: day(1) });
+    for (const n of [5, 4])
+      insert(server, "lists", { id: `random${n}`, name: `JLPT N${n} Kanji`, ...at });
     insert(server, "srs_cards", card("theirs", "random5"));
 
     const file = oldUserDb(57);
@@ -524,6 +525,7 @@ it.each([0, ...RELEASES])(
     if (release > 0) {
       const at = { is_default: 1, created_at: day(0), updated_at: day(0) };
       insert(server, "lists", { id: "old", name: "JLPT N5 Kanji", ...at });
+      insert(server, "lists", { id: "old too", name: "JLPT N4 Kanji", ...at });
       insert(server, "srs_cards", card("a", "old"));
     }
     const isMarked = server

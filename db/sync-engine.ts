@@ -13,7 +13,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
-  NEXT_VERSION,
+  MOVED_VERSION,
   PAGE_SIZE,
   placeholdersFor,
   setSyncMeta,
@@ -270,12 +270,12 @@ async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> 
 }
 
 /**
- * A card dated just after the one here was moved or deleted since, but not studied. It keeps
- * what a repair did to it here, which goes undated and so is never sent.
+ * A card that was only moved elsewhere keeps what a repair did to it here, which goes undated
+ * and so is never sent.
  */
 const takenOver = (table: string, col: string) =>
-  table === "srs_cards" && !["list_id", "deleted_at", "updated_at"].includes(col)
-    ? `CASE WHEN excluded.updated_at = ${NEXT_VERSION} THEN ${table}.${col} ELSE excluded.${col} END`
+  table === "srs_cards" && !["list_id", "updated_at"].includes(col)
+    ? `CASE WHEN excluded.updated_at = ${MOVED_VERSION} THEN ${table}.${col} ELSE excluded.${col} END`
     : `excluded.${col}`;
 
 /** Write the server's rows here, where they are newer. */

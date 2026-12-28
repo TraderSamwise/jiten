@@ -1,6 +1,6 @@
 import type { Client } from "@libsql/client/web";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
-import { CARDS_MOVED_KEY, getSyncMeta, NEXT_VERSION, setSyncMeta } from "./sync-local";
+import { CARDS_MOVED_KEY, getSyncMeta, MOVED_VERSION, setSyncMeta } from "./sync-local";
 import { BUMP_IF_CHANGED, MARK_CHANGES, prepareServer } from "./sync-schema";
 import type { WrappedUserDb } from "./user-db";
 
@@ -22,7 +22,11 @@ export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null):
     AND list_id NOT IN (SELECT id FROM lists WHERE is_default IS NOT 1)`;
   const [{ rows: lists }, { rows: cards }, { rows: sessions }] = await turso.batch(
     [
-      "SELECT id, name FROM lists WHERE is_default = 1 AND id NOT LIKE 'default-%'",
+      // One alone of its date is the user's own: releases before March 2026 marked those too
+      // that were named like a built-in one, but made the built-in ones several at a time.
+      `SELECT id, name FROM lists WHERE is_default = 1 AND id NOT LIKE 'default-%'
+         AND created_at IN (SELECT created_at FROM lists WHERE is_default = 1
+           GROUP BY created_at HAVING COUNT(*) > 1)`,
       `SELECT id, list_id FROM srs_cards WHERE ${inOldList}`,
       `SELECT DISTINCT list_id FROM practice_sessions WHERE ${inOldList}`,
     ],
@@ -33,8 +37,8 @@ export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null):
      WHERE list_id LIKE 'default-%' AND id IN (SELECT value FROM json_each(?))`,
     [JSON.stringify(cards.map((card) => card.id))],
   );
-  // Either the user's own, which releases before March 2026 marked if it was named like a
-  // built-in one, or one that has yet to get its fixed id here, along with its cards.
+  // The user's own by what this device knows, or one that has yet to get its fixed id here,
+  // along with its cards. `giveDefaultsFixedIds` has the cloud looked through again then.
   const keptHere = await db.getAllAsync<{ id: string }>(
     `SELECT id FROM lists WHERE (is_default = 0 OR deleted_at IS NULL)
        AND id IN (SELECT value FROM json_each(?))`,
@@ -62,7 +66,7 @@ export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null):
     // Without foreign keys, as the cloud never has a built-in list.
     await turso.migrate([
       MARK_CHANGES,
-      move("srs_cards", `, updated_at = ${NEXT_VERSION}`),
+      move("srs_cards", `, updated_at = ${MOVED_VERSION}`),
       move("practice_sessions"),
       BUMP_IF_CHANGED,
     ]);

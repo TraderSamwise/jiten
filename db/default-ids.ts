@@ -7,7 +7,13 @@ import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
 import { getUserDrizzle } from "./drizzle";
 import { generateId } from "./helpers";
-import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY, NEXT_VERSION, writeForSure } from "./sync-local";
+import {
+  CARDS_MOVED_KEY,
+  COMPARED_VERSION_KEY,
+  MOVED_VERSION,
+  NEXT_VERSION,
+  writeForSure,
+} from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isDatabaseElsewhere } from "./web-lock";
 
@@ -27,15 +33,17 @@ export async function giveDefaultsFixedIds(db: WrappedUserDb): Promise<void> {
         "SELECT value FROM app_flags WHERE key = 'default_ids_migrated'",
       );
       if (done) return;
-      await writeForSure(own, async (tx) => {
-        // Words and cards move to the new id before their list does. Ends with the transaction.
-        await tx.runAsync("PRAGMA defer_foreign_keys = ON");
+      const work = async (tx: WrappedUserDb) => {
         await fixLists(tx);
         await fixStarterBook(tx);
         await tx.runAsync(
           "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
         );
-      });
+        await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+      };
+      // Words and cards move to the new id before their list does, and cards from the cloud can
+      // be there already. SQLite counts those wrongly, and then refuses the commit.
+      await writeForSure(own, work, { anyParent: true });
     });
   } catch (err) {
     console.warn("[UserDB] default id migration failed:", String(err));
@@ -58,15 +66,11 @@ const OF_A_LIST = [
 async function moveCards(db: WrappedUserDb, from: string, to: string) {
   const { changes } = await db.runAsync(
     `UPDATE srs_cards SET list_id = ?,
-       updated_at = CASE updated_at WHEN '${UNTOUCHED_DATE}' THEN updated_at ELSE ${NEXT_VERSION} END
+       updated_at = CASE updated_at WHEN '${UNTOUCHED_DATE}' THEN updated_at ELSE ${MOVED_VERSION} END
      WHERE list_id = ?`,
     [to, from],
   );
-  if (changes > 0)
-    await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [
-      COMPARED_VERSION_KEY,
-      CARDS_MOVED_KEY,
-    ]);
+  if (changes > 0) await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
 }
 
 /** All cards stay, as they do sync: `dropSpareCards`, before a study session, drops spare ones. */

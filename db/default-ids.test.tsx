@@ -326,20 +326,30 @@ describe.each([
   });
 
   it.each([
-    ["a write", "SELECT RAISE(ABORT, 'disk is full')"],
-    // A word of no list: noticed only as the transaction ends.
-    [
-      "the commit",
-      "INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES ('x', 'x', 1, '')",
-    ],
-  ])("opens if %s is refused, changes nothing, and tries again", async (_what, failure) => {
+    ["a write", "UPDATE books"],
+    ["the commit", "COMMIT"],
+  ])("opens if %s is refused, changes nothing, and tries again", async (_what, refused) => {
     const file = oldDb();
     addList(file, "one", 3);
     addWord(file, "one", 1, 1);
     addBook(file, "book", 3);
-    file.exec(`CREATE TRIGGER fails BEFORE UPDATE ON books BEGIN ${failure}; END`);
     const before = contents(file).slice(0, 5);
-    const opened = await launch(file, async (db) => {
+    // A full disk ends the transaction as well.
+    const full = () => {
+      file.exec("ROLLBACK");
+      throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+    };
+    const fullDevice = new Proxy(file, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target);
+        if (key !== "prepare") return typeof value === "function" ? value.bind(target) : value;
+        return (sql: string) =>
+          target.inTransaction && sql.trim().startsWith(refused)
+            ? { reader: false, run: full }
+            : target.prepare(sql);
+      },
+    });
+    const opened = await launch(fullDevice, async (db) => {
       expect(file.inTransaction).toBe(false);
       expect(await db.getFirstAsync("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
     });
@@ -347,7 +357,6 @@ describe.each([
     expect(contents(file).slice(0, 5)).toEqual(before);
     expect(mocks.notifyDbError).not.toHaveBeenCalled();
 
-    file.exec("DROP TRIGGER fails");
     expect(await launch(file)).not.toBeNull();
     expect(live(file, "lists")).toEqual([WORDS]);
     expect(live(file, "list_entries", "list_id")).toEqual([WORDS]);
@@ -581,12 +590,12 @@ describe.each([
         for (const each of [file, other, file]) await launch(each, appSyncs);
         const repaired = (each: Database.Database) =>
           live(each, "srs_cards", "id, list_id, simple_interval, simple_relearning, updated_at");
-        const moved = shifted(day(1), 1);
+        const moved = shifted(day(1), 5);
         expect(repaired(file)).toEqual([`a ${WORDS} 3 1 ${moved}`]);
         expect(repaired(other)).toEqual([`a ${WORDS} 4 1 ${moved}`]);
       });
 
-      it("is still deleted elsewhere as a spare one, which dates it like a move", async () => {
+      it("is still deleted elsewhere as a spare one, which dates it nearly like a move", async () => {
         const [file, other] = [older(), oldDb()];
         file.exec("UPDATE srs_cards SET state = 0");
         for (const each of [file, other]) await launch(each, appSyncs);
@@ -622,12 +631,58 @@ describe.each([
         });
         await launch(file, onlySyncs);
         addList(server, "one", 3);
+        addList(server, "made with it", 3, { name: "JLPT N4 Words" });
         other.exec(FLAGS);
         for (let i = 0; i < 2; i++) await launch(other, appSyncs);
         for (const each of [server, other]) expect(cards(each)).toEqual([`a ${WORDS} 4`]);
         expect(server.prepare("SELECT list_id FROM practice_sessions").pluck().all()).toEqual([
           WORDS,
         ]);
+      });
+
+      it("stays in a list of the user's own that the cloud has marked as built in", async () => {
+        const other = oldDb();
+        await launch(other, onlySyncs);
+        for (const [id, name] of [
+          ["one", "JLPT N5 Kanji"],
+          ["two", "JLPT N4 Kanji"],
+        ])
+          addList(server, id, 3, { name });
+        // As old releases marked it for its name. The built-in ones were made together.
+        addList(server, "own", 3, { created_at: day(2) });
+        addCard(server, "a", "one", 4);
+        addCard(server, "mine", "own", 4);
+        await launch(other, async (db) => {
+          await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+          await appSyncs(db);
+        });
+        for (const each of [server, other])
+          expect(cards(each)).toEqual(["a default-jlpt-n5-kanji 4", "mine own 4"]);
+      });
+
+      it("does not keep its list from its fixed id by coming from the cloud first", async () => {
+        const file = older();
+        for (const id of ["b", "c"]) {
+          file.pragma("foreign_keys = OFF");
+          addCard(file, id, WORDS, 4);
+        }
+        await launch(file, appSyncs);
+        updates(file);
+        await launch(file, appSyncs);
+        expect(live(file, "lists")).toEqual([WORDS]);
+        expect(live(file, "list_entries", "list_id")).toEqual([WORDS]);
+        for (const each of [server, file])
+          expect(cards(each)).toEqual(["a", "b", "c"].map((id) => `${id} ${WORDS} 4`));
+      });
+
+      it("takes all of a card that another device has only filled in", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, appSyncs);
+        // As `resendColumns` does it, or as a restored card without `deleted_at` finds it.
+        server.exec(`UPDATE srs_cards SET simple_run = 3, updated_at = '${shifted(day(1), 1)}';
+          UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'`);
+        await launch(other, appSyncs);
+        expect(live(other, "srs_cards", "id, simple_run")).toEqual(["a 3"]);
       });
 
       it("leaves the user's own cards alone, and those never studied unsent", async () => {
@@ -657,6 +712,7 @@ describe.each([
         await launch(file, appSyncs);
         // It stays there, though its cards have moved.
         addList(server, "one", 3);
+        addList(server, "made with it", 3, { name: "JLPT N4 Words" });
         const cloud = connect(server);
         const [batch, migrate] = [vi.spyOn(cloud, "batch"), vi.spyOn(cloud, "migrate")];
         await launch(file, async (db) => {
