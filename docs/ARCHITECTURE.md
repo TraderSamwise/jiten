@@ -1098,9 +1098,11 @@ The queue drains in the `finally` block after the current sync completes. If tha
 
 A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. It gets 10 seconds, as Clerk goes on trying for minutes, and holds up nothing that waits in `withoutSync()`. A token that comes later is stored for the next try. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
 
-- No connection, which includes a request that timed out and Clerk giving no session token: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
+If the server refuses the token in use and no new one can be had, the sync fails with that refusal, "HTTP status 401", and is tried again at every tick too. A new token is asked for at most once a minute, as described under [Turso client](#turso-client-dbturso-clientts).
+
+- No connection, which includes a request that timed out and Clerk giving no session token at the start of a sync: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
 - No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
-- Anything else: the error banner, for 15 seconds
+- Anything else, a refused token included: the error banner, for 15 seconds
 
 A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
 
