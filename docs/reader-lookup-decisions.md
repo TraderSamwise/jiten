@@ -2068,10 +2068,13 @@ Accepted: an unclosed `［＃` with a note later in its line hides what is betwe
 another length, and took over what `barsNotCounted()` did for JTN-72. The page always counted
 what it showed from the start of the slice it had loaded. So it finds where the slice began
 that the old version opens for the place, and counts on from there as the page did. The place
-is where that version would open it. It takes a slice to begin with its paragraph, as since
-JTN-134, unless the place is from before JTN-72. The one update between those two counted
-alike but cut inside paragraphs, so its places can be off by the names in part of one. The
-start of a book stays its start. Marks and pins are kept by word and not by place.
+is where the version before this one would open it: exactly, in twelve texts opened at 60
+places each. Marks and pins are kept by word and not by place.
+
+It takes a slice to begin with its paragraph, as since JTN-134. A place from before that can be
+off by the names in part of a paragraph, 1 character with short paragraphs and 15 with long
+ones that are full of names. The saved length tells those versions apart only in a book with
+stray bars. After a line of only a name in brackets a place can be off by that line.
 
 Sessions of up to 6 pages in the version before this, each opened somewhere in the text, and
 how far from the character it was left on the book then opens, in characters:
