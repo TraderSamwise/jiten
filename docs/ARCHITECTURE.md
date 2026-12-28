@@ -661,7 +661,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 ## Kanji notes
 
-`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is.
+`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is, and take no typing meanwhile: a save waits while a restore, a list import or a part of a sync is stored, and the Learn page moves on after it.
 
 ## Web Layout and Header System
 
@@ -783,6 +783,22 @@ Only the worker, OPFS and IndexedDB are modelled there.
 - **Storage full.** Our patch to expo-sqlite's `AccessHandlePoolVFS` hands a failed write to SQLite as an error code; the exception that the browser throws would break off SQLite half way. SQLite then undoes the write, the user is told (`db/storage-full.ts`), and the app neither reloads nor offers to reset the database, also if a screen does not catch the error. An update of the app whose migration finds no room is the exception: it ends on the recovery screen, with the reason. The data is intact, and the update goes on once there is room. The journal needs room too, so with none left even a deletion is refused. A sync server without room words its error the same, so `sync()` puts it in words of its own, and only the sync banner tells the user.
 
 `db/web-journal.test.ts` runs the provider on the patched worker itself and cuts its writes off.
+
+### Databases damaged earlier
+
+The journal in memory left databases that are damaged for good. `repairOnce()` (`db/damage.ts`) looks for them as `user.db` is opened on web, before anything is written.
+
+- **What there is.** Of 420 writes cut off at random points, 51 left the database intact, 86 damaged only its indexes, 35 its indexes and unused pages, 211 its tables, and 37 left one that does not open. Most of these open without a message, and answer some queries wrongly.
+- **Repaired without a word:** a database that is intact once `REINDEX` has run and has lost no row. It is one transaction on the on-disk journal, kept only if `integrity_check` then passes, so a repair that is cut off or finds no room changes nothing.
+- **A damaged table** is never repaired. `quick_check` looks at the pages of the tables first: a row can be left in two of them, and filling such a table again would lose the row and the signs of it.
+- **A lost row** shows in the primary key's index, which still names it. `REINDEX` would wipe out that trace, so such a database is not repaired. A row that was being added at the cut can look the same: 10 of the 56 samples with only their indexes damaged go to the recovery screen for that. The other indexes are not asked, as they also hold traces of rows that were only being changed, which are not lost.
+- **Rows held twice.** A row that its index had lost was added again by the next sync or edit. The one changed last stays, with a book's text if only the other had it. If no date tells two different ones apart, the user decides.
+- **Everything else** goes to the recovery screen, for a backup and a reset. "Dismiss" opens the database as it is, if it opens at all, until the page is loaded again.
+- **Once per device.** `PRAGMA application_id = 75` says that a database was found intact or was repaired. A check that fails for another reason, such as no room, lets the app open and is made again at the next start.
+- **`writable_schema`** lets SQLite read a file that is shorter than its first page says. It is on only for the recovery screen's backup, never in a database that the app goes on using.
+- **What it costs.** For 40,000 cards (57 MB, in Node) the check takes 0.7 s, once, and a repair 1.4 s.
+
+`db/damage.test.ts` damages databases in the old way and runs the provider, the recovery screen and sync on them.
 
 ## Refused writes
 
@@ -998,7 +1014,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted.
 - **The app meanwhile.** What the app reads or saves waits until the restore is over, as for any `writeForSure()`, so a screen opened meanwhile loads after it. Sign Out is off meanwhile.
 - **Another window.** A hand-over waits 5 seconds for a restore. A longer one, such as 40,000 cards at about 10 seconds, is undone if the user turns to another window, and both the restore and the saves waiting for it are reported as not done.
-- **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
+- **Damage.** A table that cannot be read whole is read in ever smaller parts, and book texts one at a time. `failed` then has, for example, `some books`, whatever could be read, since nothing tells how many rows there were. Such a file can hold a row twice, of which a restore takes the one changed last, and lacks the rows that are lost.
 
 **Lists doubled by earlier restores.** From October to December 2026 a restore put the words of a file beside those of the built-in lists here. `dropDoubledWords()` (`lib/doubled-words.ts`) leaves one of each whenever Lists is opened, before anything is seeded; the check takes a few milliseconds. No card is touched. The place stays at the word that `study_place` notes. Builds before 28 December 2026 made no note, and the count alone does not say whether it was made before or after the doubling. In a list of words `countInWords()` settles it by the flashcard answers in `practice_events`: a word never answered was not passed. Kanji answers are not logged, so in the kanji and RTK lists, as in any list without such answers, the count stays unless it is beyond the last word. Someone who studied one of those in order while it was doubled skips words, and so does someone who had been through a list of words once and started over. A restore reads the place in a file from a doubled device by the same rule.
 
@@ -1166,6 +1182,8 @@ Current stores with `.load()`:
 
 - `useBookmarkStore` — bookmark icons across all screens
 - `useListsStore` — list index (names, entry counts, SRS progress)
+
+Both load through `readBetweenChanges()`, which reads again if a list changed meanwhile. Whatever changes a list on screen calls `noteListChange()` for that, as `addList()`, `removeList()` and `updateList()` do.
 
 **To add a new store:** Add a `.load(userDb)` method to the store, then add the call to `reloadStores()` in `sync-provider.tsx`.
 

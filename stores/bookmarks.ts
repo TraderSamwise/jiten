@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { WrappedUserDb } from "@/db/user-db";
-import { changesUnderWay, noteBookmarkChange, readBetweenChanges } from "@/stores/bookmark-changes";
+import { changesUnderWay, noteListChange, readBetweenChanges } from "@/stores/bookmark-changes";
 import { isEphemeralListId } from "@/lib/smart-review";
 
 interface BookmarkState {
@@ -60,7 +60,7 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
       },
     ),
   add: (key, listId) => {
-    noteBookmarkChange();
+    noteListChange();
     set((state) => {
       const bookmarkedIds = new Set(state.bookmarkedIds);
       bookmarkedIds.add(key);
@@ -70,7 +70,7 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
     });
   },
   remove: (key, listId) => {
-    noteBookmarkChange();
+    noteListChange();
     set((state) => {
       const listIdsByKey = new Map(state.listIdsByKey);
       const left = new Set(listIdsByKey.get(key) ?? []);

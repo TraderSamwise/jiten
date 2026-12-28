@@ -22,7 +22,7 @@ import { useUserDb } from "@/db/user-provider";
 import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
-import { createList } from "@/lib/create-list";
+import { useCreateList } from "@/hooks/useCreateList";
 import { runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
 import { changeList } from "@/lib/study-place";
@@ -49,8 +49,11 @@ export default function ListsIndexScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
   const [newName, setNewName] = useState("");
+  const { create, creating } = useCreateList();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  /** The list whose new name is being stored, which can take as long as a restore. */
+  const [savingNameOf, setSavingNameOf] = useState<string | null>(null);
   const renameInputRef = useRef<TextInput>(null);
   const [importing, setImporting] = useState<number | null>(null);
   const [defaultsExpanded, setDefaultsExpanded] = useState(false);
@@ -146,7 +149,7 @@ export default function ListsIndexScreen() {
   }
 
   async function handleCreateList() {
-    if (!userDb || !(await createList(userDb, newName))) return;
+    if (!(await create(newName))) return;
     setNewName("");
     setShowCreate(false);
     triggerSync();
@@ -159,20 +162,27 @@ export default function ListsIndexScreen() {
   }
 
   async function handleRenameSubmit(id: string) {
+    if (savingNameOf === id) return;
     if (!renameValue.trim() || !userDb) {
       setRenamingId(null);
       return;
     }
-    const updatedAt = await changeList(getUserDrizzle(userDb), id, (now) =>
-      userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
-        renameValue.trim(),
-        now,
-        id,
-      ]),
-    );
-    updateList(id, { name: renameValue.trim(), updatedAt });
-    markDirty();
-    setRenamingId(null);
+    setSavingNameOf(id);
+    try {
+      const updatedAt = await changeList(getUserDrizzle(userDb), id, (now) =>
+        userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
+          renameValue.trim(),
+          now,
+          id,
+        ]),
+      );
+      updateList(id, { name: renameValue.trim(), updatedAt });
+      markDirty();
+      // Another list may be being renamed by now.
+      setRenamingId((current) => (current === id ? null : current));
+    } finally {
+      setSavingNameOf((current) => (current === id ? null : current));
+    }
   }
 
   async function doDeleteList(id: string) {
@@ -284,6 +294,7 @@ export default function ListsIndexScreen() {
             className="text-lg font-semibold text-card-foreground bg-transparent p-0"
             value={renameValue}
             onChangeText={setRenameValue}
+            editable={savingNameOf !== item.id}
             onSubmitEditing={() => handleRenameSubmit(item.id)}
             onBlur={() => handleRenameSubmit(item.id)}
             autoFocus
@@ -352,6 +363,7 @@ export default function ListsIndexScreen() {
             size="sm"
             label={showCreate ? "Cancel" : "New List"}
             onPress={() => setShowCreate(!showCreate)}
+            disabled={creating}
           />
         </View>
       </View>
@@ -363,10 +375,16 @@ export default function ListsIndexScreen() {
             placeholder="List name..."
             value={newName}
             onChangeText={setNewName}
+            editable={!creating}
             onSubmitEditing={handleCreateList}
             autoFocus
           />
-          <Button size="sm" label="Create" onPress={handleCreateList} />
+          <Button
+            size="sm"
+            label={creating ? "Creating..." : "Create"}
+            onPress={handleCreateList}
+            disabled={creating}
+          />
         </View>
       )}
 
