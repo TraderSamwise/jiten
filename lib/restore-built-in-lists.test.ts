@@ -420,26 +420,30 @@ describe.each([
       expect(await list(here)).toMatchObject({ study_position: 3 });
     });
 
-    // An older build made no note of the word, and logged each answer.
+    // An older build made no note of the word. It logged answers as the app does now: words
+    // with their id, and nothing for a kanji.
+    const WORDS = makeDefaultListId("JLPT N5 Words");
     test.each([
-      ["before it was doubled", 3, 3],
-      ["after it was doubled", 2, 2],
-      ["and nothing says when", 0, 3],
-    ])("find the place that was counted %s", async (_when, answered, place) => {
+      ["before it was doubled", WORDS, "flashcard", 3, 3],
+      ["after it was doubled", WORDS, "flashcard", 2, 2],
+      ["and only a game was played", WORDS, "typing_game", 1, 3],
+      ["and nothing was logged", WORDS, "flashcard", 0, 3],
+      ["in a kanji list, whose answers are not logged", N5, "flashcard", 0, 3],
+    ])("find the place counted %s", async (_when, id, mode, answered, place) => {
       const [here, other, empty] = [await device(), await device(), create()];
       open.push(empty);
       await double(here);
-      await study(here, 3, T1);
-      for (const [i, literal] of KANJI.slice(0, answered).entries())
+      await study(here, 3, T1, id);
+      for (let word = 1; word <= answered; word++)
         await here.runAsync(
-          `INSERT INTO practice_events (id, entry_id, kanji_literal, list_id, practice_mode,
-             correct, reviewed_at) VALUES (?, 0, ?, ?, 'flashcard', 1, ?)`,
-          [`answer ${i}`, literal, N5, T1],
+          `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, reviewed_at)
+           VALUES (?, ?, ?, ?, 1, ?)`,
+          [`answer ${word}`, word, id, mode, T1],
         );
       const file = await backup(here);
       await openLists(here);
       for (const db of [other, empty]) await restore(db, file);
-      for (const db of [here, other, empty]) expect(await list(db)).toEqual(studied(place));
+      for (const db of [here, other, empty]) expect(await list(db, id)).toEqual(studied(place));
     });
 
     test("bring a count beyond their last word back to the word it stood for", async () => {

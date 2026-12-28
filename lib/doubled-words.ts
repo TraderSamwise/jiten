@@ -1,5 +1,6 @@
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
+import type { PracticeMode } from "./practice-logger";
 import { inTurn, noteKey, type Note } from "./study-place";
 
 interface DoubledList {
@@ -36,17 +37,27 @@ interface Word {
 
 export const wordOf = (word: Word) => `${word.entry_id}:${word.kanji_literal ?? ""}`;
 
+interface Answer extends Word {
+  practice_mode: string;
+}
+
+/** What the study screen logs, for words but not for kanji. Games ask in an order of their own. */
+const STUDY_MODES: PracticeMode[] = ["flashcard", "typing_flashcard", "voice"];
+
 /**
  * The place in a doubled list, given in order, as a count of its words. The stored count may
  * be from before it was doubled or from after. A word that was never answered was not passed,
  * so the place is at the last one answered, but not before that of a count from after.
  */
-export function countInWords(entries: Word[], count: number, answers: Word[]): number {
+export function countInWords(entries: Word[], count: number, answers: Answer[]): number {
   const words = [...new Set(entries.map(wordOf))];
   const ifDoubled = new Set(entries.slice(0, count).map(wordOf)).size;
   if (count > words.length) return ifDoubled;
-  if (answers.length === 0) return count;
-  const answered = new Set(answers.map(wordOf));
+  const studied = answers.filter((answer) =>
+    (STUDY_MODES as string[]).includes(answer.practice_mode),
+  );
+  if (studied.length === 0) return count;
+  const answered = new Set(studied.map(wordOf));
   let place = count;
   while (place > ifDoubled && !answered.has(words[place - 1])) place--;
   return place;
@@ -82,8 +93,8 @@ async function dropDoublesOf(db: WrappedUserDb, { id, study_position, updated_at
     countInWords(
       entries,
       study_position,
-      await db.getAllAsync<Word>(
-        "SELECT DISTINCT entry_id, kanji_literal FROM practice_events WHERE list_id = ?",
+      await db.getAllAsync<Answer>(
+        "SELECT DISTINCT entry_id, kanji_literal, practice_mode FROM practice_events WHERE list_id = ?",
         [id],
       ),
     );

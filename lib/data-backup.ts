@@ -526,7 +526,7 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
   for (const list of builtIn) {
     const madeTogether = builtIn.filter((other) => other.created_at === list.created_at);
     if (isFixed(list)) fixedIds.set(list.id, list.id);
-    else if (list.name && madeTogether.length > 1)
+    else if (typeof list.name === "string" && madeTogether.length > 1)
       fixedIds.set(list.id, makeDefaultListId(list.name));
     else own.add(list.id);
   }
