@@ -706,6 +706,26 @@ describe("while the server refuses writes", () => {
   });
 });
 
+it("a restored history reaches the others though the server refused only the note of it", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "old");
+  await settle(a, b);
+  const file = await backUp(a);
+  await clear(a);
+  await settle(a, b);
+  pass(DAY);
+  await restore(b, file);
+  network = async (statement, work) => {
+    if (statement.includes("INSERT INTO sync_meta")) throw new LibsqlError("busy", "SQLITE_BUSY");
+    return work();
+  };
+  await b.sync({ mayFail: true });
+  expect(onServer()).toEqual([]);
+  network = (_, work) => work();
+  await settle(b, a);
+  await expectEverywhere([a, b], ["old"]);
+});
+
 /** `device`'s database, in which `runAsync` fails with `reason` while it gives one. */
 const failing = ({ db }: Device, reason: (sql: string) => string | null) =>
   withStatements(db, (own) => ({
