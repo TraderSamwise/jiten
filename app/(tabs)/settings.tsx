@@ -94,7 +94,7 @@ export default function SettingsScreen() {
   const [showHardSyncModal, setShowHardSyncModal] = useState(false);
   const { isSignedIn } = useAuth();
   const { user } = useUser();
-  const { syncStatus, triggerSync } = useSync();
+  const { syncStatus, triggerSync, withoutSync } = useSync();
   const {
     dictDb,
     audioDb,
@@ -378,6 +378,7 @@ export default function SettingsScreen() {
               variant="outline"
               size="sm"
               label="Hard Sync"
+              disabled={importStatus === "importing"}
               onPress={() => setShowHardSyncModal(true)}
               className="mb-2"
             />
@@ -415,6 +416,9 @@ export default function SettingsScreen() {
                   await saveAndShareFile(`jiten-backup-${date}.json`, json, "application/json");
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
+                  if (backup.failed.length > 0) {
+                    alert("Partial export", `Could not read: ${backup.failed.join(", ")}`);
+                  }
                 } catch {
                   setExportStatus("error");
                   alert("Export failed", "Could not export data. Please try again.");
@@ -459,14 +463,20 @@ export default function SettingsScreen() {
 
                   setImportStatus("importing");
                   setImportProgress(0);
-                  setImportLabel("");
+                  setImportLabel(syncStatus === "disabled" ? "" : "Syncing first...");
 
-                  const result = await importBackup(userDb, content, (pct, label) => {
-                    setImportProgress(pct);
-                    setImportLabel(label);
-                  });
+                  // First hear what other devices did. The restore checks for
+                  // itself whether this worked, so its result does not matter.
+                  await triggerSync();
+                  const result = await withoutSync(() =>
+                    importBackup(userDb, content, (pct, label) => {
+                      setImportProgress(pct);
+                      setImportLabel(label);
+                    }),
+                  );
                   setImportResult(result);
                   setImportStatus("done");
+                  triggerSync();
                   if (result.failed.length > 0) {
                     alert(
                       "Partial import",
@@ -496,6 +506,8 @@ export default function SettingsScreen() {
               <Text className="text-xs text-muted-foreground mb-2">
                 {importResult.succeeded.length > 0 &&
                   `Restored: ${importResult.succeeded.join(", ")}`}
+                {importResult.keptRows > 0 &&
+                  `\nKept as they are, already the same or newer here: ${importResult.keptRows} rows`}
                 {importResult.failed.length > 0 &&
                   `\nFailed: ${importResult.failed.map((f) => f.table).join(", ")}`}
                 {importResult.skipped.length > 0 &&
@@ -546,6 +558,7 @@ export default function SettingsScreen() {
           variant="destructive"
           size="sm"
           label="Delete Data"
+          disabled={importStatus === "importing"}
           onPress={() => setShowDeleteModal(true)}
         />
       </Card>

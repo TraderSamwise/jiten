@@ -831,6 +831,25 @@ This keeps progress updates lightweight (no megabytes re-pushed) while ensuring 
 
 `isNetworkError(err)` classifies fetch failures (CORS, DNS, connectivity) separately from application errors (auth, schema). Network errors trigger silent retry; application errors show an error banner.
 
+### Backup and restore (`lib/data-backup.ts`)
+
+Settings exports the user tables to one JSON file and restores it; the recovery screen exports the same file from a database that may be damaged. `lib/data-backup.test.ts` fails when a schema column is neither backed up nor listed there with a reason.
+
+A restore merges by the sync rule, newest `updated_at` wins, with one exception:
+
+| Row in the backup | Row on this device         | After the restore                                                          |
+| ----------------- | -------------------------- | -------------------------------------------------------------------------- |
+| live or deleted   | absent or older            | as in the backup                                                           |
+| live              | deleted later              | **comes back** as it was when deleted, dated so the cloud's deletion loses |
+| live or deleted   | changed later, or the same | left alone, and counted as kept                                            |
+
+- **Dates.** Within a minute of a sync, a written row is dated now, because other devices only pull rows newer than their last sync. Otherwise the cloud may hold newer work, so the row keeps its date and the newest version wins the next sync; a deleted row that comes back is still dated now if its deletion had been uploaded, and just after the deletion if not. Either way that sync compares everything. Work uploaded in that minute, or not uploaded yet, can still lose to a row dated now; so can, after an offline restore, a change made on a device that had not heard of the deletion. A row not dated now may not reach devices that have already synced past its date.
+- **Deletions elsewhere.** A deletion this install has not heard of wins the next sync; restoring again afterwards brings the row back. A deleted row carries the content of the device that deleted it, and comes back with that.
+- **Seeded defaults.** A default list or book nobody has touched (`updated_at = created_at`) counts as older than anything, on either side.
+- **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
+- **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. If that sync fails, the restore goes ahead.
+- **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
+
 ### Sync provider (`db/sync-provider.tsx`)
 
 Orchestrates when and how sync runs. Exposes `useSync()` hook with:
