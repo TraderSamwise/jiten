@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
+import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { installDbFile, type Transfer } from "./install-db-file";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
@@ -127,8 +128,9 @@ export async function fetchManifest(): Promise<DictManifest> {
 export async function isDictReady(): Promise<boolean> {
   const version = await getLocalVersion();
   const format = await getLocalFormat();
-  if (version !== null && format !== null && format !== DICT_VERSION) {
-    // Stale format detected — clean up old data automatically
+  // From DICT_BASE_VERSION on, the client migrations bring the installed file up to
+  // date. Clearing it here would shut an offline user out until the next download.
+  if (version !== null && format !== null && version < DICT_BASE_VERSION) {
     await clearStaleWebData(format);
     await AsyncStorage.removeItem(VERSION_KEY);
     await AsyncStorage.removeItem(FORMAT_KEY);
@@ -219,6 +221,18 @@ export async function downloadFullDictionary(
       filename: FULL_DB_NAME,
       onProgress,
     });
+    await migrateFullDictionary(manifest.version);
+  }
+}
+
+/** The app's stored version is the mini file's, so no later launch would do this. */
+async function migrateFullDictionary(version: number): Promise<void> {
+  const SQLite = await import("expo-sqlite");
+  const db = await SQLite.openDatabaseAsync(FULL_DB_NAME, { useNewConnection: true });
+  try {
+    await runClientDictMigrations(db, version, DICT_VERSION);
+  } finally {
+    await db.closeAsync();
   }
 }
 

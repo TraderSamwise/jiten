@@ -110,14 +110,30 @@ vi.mock("expo-file-system/legacy", () => {
   };
 });
 
+vi.mock("expo-sqlite", () => ({
+  openDatabaseAsync: async (name: string) => {
+    const db = new Database(path.join(device.root, "SQLite", name));
+    return {
+      execAsync: async (sql: string) => void db.exec(sql),
+      getFirstAsync: async (sql: string) => db.prepare(sql).get() ?? null,
+      closeAsync: async () => void db.close(),
+    };
+  },
+}));
+
 import {
   downloadAudio,
   downloadDictionary,
   downloadExtendedDb,
   downloadFullDictionary,
   downloadStrokesDb,
+  getStoredDictVersion,
+  isDictFull,
+  isDictReady,
+  setLocalVersion,
   type DictManifest,
 } from "./dict-download";
+import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 
 const MANIFEST: DictManifest = {
   version: 23,
@@ -223,6 +239,38 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       expect(fs.readFileSync(installed(filename)).equals(after)).toBe(true);
       expect(fs.readdirSync(sqliteDir())).toEqual([filename]);
     });
+  });
+
+  it("brings a full dictionary up to date, as the mini one was", async () => {
+    const file = path.join(device.root, "published.db");
+    const published = new Database(file);
+    published.exec(`
+      CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT);
+      INSERT INTO dict_meta VALUES ('version', '${DICT_BASE_VERSION}');
+      CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER);
+    `);
+    published.close();
+    setReply({ kind: "complete", bytes: fs.readFileSync(file) });
+    await downloadFullDictionary(MANIFEST);
+
+    const full = new Database(installed("dictionary-full.db"));
+    expect(full.prepare("SELECT value FROM dict_meta").pluck().get()).toBe(String(DICT_VERSION));
+    full.close();
+    expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
+  });
+
+  it("keeps an installed dictionary that client migrations can bring up to date", async () => {
+    const stored = async (version: number, app: number) => {
+      await setLocalVersion(version);
+      await AsyncStorage.setItem("dict-db-format", String(app));
+      await AsyncStorage.setItem("dict-db-full", "true");
+      expect(await isDictReady()).toBe(false);
+      return [await getStoredDictVersion(), await isDictFull()];
+    };
+    expect(await stored(DICT_BASE_VERSION, DICT_VERSION - 1)).toEqual([DICT_BASE_VERSION, true]);
+    // A newer app was rolled back.
+    expect(await stored(DICT_VERSION + 1, DICT_VERSION + 1)).toEqual([DICT_VERSION + 1, true]);
+    expect(await stored(DICT_BASE_VERSION - 1, DICT_BASE_VERSION - 1)).toEqual([null, false]);
   });
 
   it("does not mistake what a killed app left behind for a download", async () => {
