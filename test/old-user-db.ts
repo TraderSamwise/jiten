@@ -39,7 +39,7 @@ export function oldUserDb(release: number, platform: Platform = "native"): Datab
   return db;
 }
 
-const card = (id: string, list_id: string, more: Row = {}): Row => ({
+export const card = (id: string, list_id: string, more: Row = {}): Row => ({
   id,
   entry_id: 1,
   list_id,
