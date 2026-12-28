@@ -7,6 +7,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  PAGE_SIZE,
   setSyncMeta,
   writeTogether,
 } from "./sync-local";
@@ -312,136 +313,146 @@ async function pullAll(
       orAgain += pairs.map(() => ` OR (${samePair})`).join("");
       args.push(...pairs.flatMap(pairKeyOf));
     }
-    const result = await turso.execute({
-      sql: `SELECT ${colList} FROM ${meta.name} WHERE ${meta.timestampCol} > ?${orAgain}`,
+    // Keys first, then the rows a page at a time: the server limits the size of
+    // an answer, and a large library's cards do not fit in one.
+    const changed = await turso.execute({
+      sql: `SELECT ${meta.pk} AS pk FROM ${meta.name} WHERE ${meta.timestampCol} > ?${orAgain}`,
       args,
     });
-    const { rows } = result;
-    onProgress?.((ti + 1) / tableMeta.length);
+    const keys = changed.rows.map((row) => String(row.pk));
+    if (keys.length > 0) console.log(`[Sync] pull ${meta.name}: ${keys.length} rows`);
+    const pages = Math.ceil(keys.length / PAGE_SIZE);
+    if (pages === 0) onProgress?.((ti + 1) / tableMeta.length);
 
-    if (rows.length === 0) continue;
-    console.log(`[Sync] pull ${meta.name}: ${rows.length} rows`);
+    for (let page = 0; page < pages; page++) {
+      const pageKeys = keys.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+      const { rows } = await turso.execute({
+        sql: `SELECT ${colList} FROM ${meta.name} WHERE ${meta.pk} IN (${placeholdersFor(pageKeys)})`,
+        args: pageKeys,
+      });
+      onProgress?.((ti + (page + 1) / pages) / tableMeta.length);
 
-    const unknownList = await hasUnknownList(localDb, meta.name, rows);
-    const written = new Map<string, string>();
-    const losingPairs: string[] = [];
-    const pairsOnServer =
-      meta.name === "confusion_pairs"
-        ? await pairIdsOnServer(localDb, turso, rows)
-        : new Set<string>();
-    const write = async () => {
-      if (meta.mutable) {
-        // Batch fetch local timestamps for LWW comparison (chunked to stay under SQLite param limit)
-        const PK_CHUNK = 500;
-        const pks = rows.map((r: any) => r[meta.pk] ?? r[meta.cols.indexOf(meta.pk)]);
-        const localTimestamps = new Map<string, string>();
-        for (let ci = 0; ci < pks.length; ci += PK_CHUNK) {
-          const chunk = pks.slice(ci, ci + PK_CHUNK);
-          const localRows = await localDb.getAllAsync<Record<string, any>>(
-            `SELECT ${meta.pk} AS _pk, ${meta.timestampCol} AS _ts FROM ${meta.name} WHERE ${meta.pk} IN (${chunk.map(() => "?").join(",")})`,
-            chunk,
-          );
-          for (const r of localRows) {
-            localTimestamps.set(String(r._pk), String(r._ts ?? ""));
+      const unknownList = await hasUnknownList(localDb, meta.name, rows);
+      const written = new Map<string, string>();
+      const losingPairs: string[] = [];
+      const pairsOnServer =
+        meta.name === "confusion_pairs"
+          ? await pairIdsOnServer(localDb, turso, rows)
+          : new Set<string>();
+      const write = async () => {
+        if (meta.mutable) {
+          // Batch fetch local timestamps for LWW comparison (chunked to stay under SQLite param limit)
+          const PK_CHUNK = 500;
+          const pks = rows.map((r: any) => r[meta.pk] ?? r[meta.cols.indexOf(meta.pk)]);
+          const localTimestamps = new Map<string, string>();
+          for (let ci = 0; ci < pks.length; ci += PK_CHUNK) {
+            const chunk = pks.slice(ci, ci + PK_CHUNK);
+            const localRows = await localDb.getAllAsync<Record<string, any>>(
+              `SELECT ${meta.pk} AS _pk, ${meta.timestampCol} AS _ts FROM ${meta.name} WHERE ${meta.pk} IN (${chunk.map(() => "?").join(",")})`,
+              chunk,
+            );
+            for (const r of localRows) {
+              localTimestamps.set(String(r._pk), String(r._ts ?? ""));
+            }
           }
-        }
 
-        // Rows held here under the same key go first: settling a pair moves one of
-        // them on, and the server's older copy of it must not then undo that.
-        const isHeld = (row: any) => localTimestamps.has(String(row[meta.pk]));
-        const ordered = [...rows.filter(isHeld), ...rows.filter((row) => !isHeld(row))];
-        for (const row of ordered) {
-          const pkVal = String(row[meta.pk] ?? row[meta.cols.indexOf(meta.pk)]);
-          const remoteTs = String(
-            row[meta.timestampCol] ?? row[meta.cols.indexOf(meta.timestampCol)] ?? "",
-          );
-          const localTs = localTimestamps.get(pkVal);
-          if (localTs && localTs >= remoteTs) continue;
+          // Rows held here under the same key go first: settling a pair moves one of
+          // them on, and the server's older copy of it must not then undo that.
+          const isHeld = (row: any) => localTimestamps.has(String(row[meta.pk]));
+          const ordered = [...rows.filter(isHeld), ...rows.filter((row) => !isHeld(row))];
+          for (const row of ordered) {
+            const pkVal = String(row[meta.pk] ?? row[meta.cols.indexOf(meta.pk)]);
+            const remoteTs = String(
+              row[meta.timestampCol] ?? row[meta.cols.indexOf(meta.timestampCol)] ?? "",
+            );
+            const localTs = localTimestamps.get(pkVal);
+            if (localTs && localTs >= remoteTs) continue;
 
-          const values = meta.cols.map((c) => {
-            const v = row[c] ?? row[meta.cols.indexOf(c)];
-            return v === undefined ? null : v;
-          });
-          // Use ON CONFLICT DO UPDATE to preserve local-only columns (e.g. raw_content)
-          const updateCols = meta.cols.filter((c) => c !== meta.pk);
-          const updateSet = updateCols.map((c) => `${c}=excluded.${c}`).join(", ");
-          const pulledPairs = pulledKeysByTable.get("confusion_pairs");
-          try {
-            const settled =
-              meta.name === "confusion_pairs"
-                ? await settlePair(
-                    localDb,
-                    Object.fromEntries(meta.cols.map((c, i) => [c, values[i]])),
-                    meta.cols,
-                    pairsOnServer,
-                  )
-                : null;
-            if (settled) {
-              if (settled.replaced !== settled.id) written.delete(settled.replaced);
-              if (settled.loser) losingPairs.push(settled.loser);
-              outcome.pulled++;
-              if (settled.push) {
-                pulledPairs?.delete(settled.id);
-                continue;
+            const values = meta.cols.map((c) => {
+              const v = row[c] ?? row[meta.cols.indexOf(c)];
+              return v === undefined ? null : v;
+            });
+            // Use ON CONFLICT DO UPDATE to preserve local-only columns (e.g. raw_content)
+            const updateCols = meta.cols.filter((c) => c !== meta.pk);
+            const updateSet = updateCols.map((c) => `${c}=excluded.${c}`).join(", ");
+            const pulledPairs = pulledKeysByTable.get("confusion_pairs");
+            try {
+              const settled =
+                meta.name === "confusion_pairs"
+                  ? await settlePair(
+                      localDb,
+                      Object.fromEntries(meta.cols.map((c, i) => [c, values[i]])),
+                      meta.cols,
+                      pairsOnServer,
+                    )
+                  : null;
+              if (settled) {
+                if (settled.replaced !== settled.id) written.delete(settled.replaced);
+                if (settled.loser) losingPairs.push(settled.loser);
+                outcome.pulled++;
+                if (settled.push) {
+                  pulledPairs?.delete(settled.id);
+                  continue;
+                }
+              } else {
+                await localDb.runAsync(
+                  `INSERT INTO ${meta.name} (${colList}) VALUES (${placeholders}) ON CONFLICT(${meta.pk}) DO UPDATE SET ${updateSet}`,
+                  values,
+                );
+                written.set(pkVal, remoteTs);
+                outcome.pulled++;
               }
-            } else {
+            } catch (err) {
+              // findUnwritten has the last word on what was refused.
+              if (!isConstraintError(err)) throw err;
+              reportSkippedRows("pull", String(err));
+              written.set(pkVal, remoteTs);
+            }
+            let pulledKeys = pulledKeysByTable.get(meta.name);
+            if (!pulledKeys) {
+              pulledKeys = new Set<string>();
+              pulledKeysByTable.set(meta.name, pulledKeys);
+            }
+            pulledKeys.add(pkVal);
+          }
+        } else {
+          // Append-only: INSERT OR IGNORE
+          for (const row of rows) {
+            const pkVal = String(row[meta.pk] ?? row[meta.cols.indexOf(meta.pk)]);
+            const values = meta.cols.map((c) => {
+              const v = row[c] ?? row[meta.cols.indexOf(c)];
+              return v === undefined ? null : v;
+            });
+            try {
               await localDb.runAsync(
-                `INSERT INTO ${meta.name} (${colList}) VALUES (${placeholders}) ON CONFLICT(${meta.pk}) DO UPDATE SET ${updateSet}`,
+                `INSERT OR IGNORE INTO ${meta.name} (${colList}) VALUES (${placeholders})`,
                 values,
               );
-              written.set(pkVal, remoteTs);
-              outcome.pulled++;
+            } catch {
+              // ignore
             }
-          } catch (err) {
-            // findUnwritten has the last word on what was refused.
-            if (!isConstraintError(err)) throw err;
-            reportSkippedRows("pull", String(err));
-            written.set(pkVal, remoteTs);
+            let pulledKeys = pulledKeysByTable.get(meta.name);
+            if (!pulledKeys) {
+              pulledKeys = new Set<string>();
+              pulledKeysByTable.set(meta.name, pulledKeys);
+            }
+            pulledKeys.add(pkVal);
+            outcome.pulled++;
           }
-          let pulledKeys = pulledKeysByTable.get(meta.name);
-          if (!pulledKeys) {
-            pulledKeys = new Set<string>();
-            pulledKeysByTable.set(meta.name, pulledKeys);
-          }
-          pulledKeys.add(pkVal);
         }
-      } else {
-        // Append-only: INSERT OR IGNORE
-        for (const row of rows) {
-          const pkVal = String(row[meta.pk] ?? row[meta.cols.indexOf(meta.pk)]);
-          const values = meta.cols.map((c) => {
-            const v = row[c] ?? row[meta.cols.indexOf(c)];
-            return v === undefined ? null : v;
-          });
-          try {
-            await localDb.runAsync(
-              `INSERT OR IGNORE INTO ${meta.name} (${colList}) VALUES (${placeholders})`,
-              values,
-            );
-          } catch {
-            // ignore
-          }
-          let pulledKeys = pulledKeysByTable.get(meta.name);
-          if (!pulledKeys) {
-            pulledKeys = new Set<string>();
-            pulledKeysByTable.set(meta.name, pulledKeys);
-          }
-          pulledKeys.add(pkVal);
-          outcome.pulled++;
+        if (losingPairs.length > 0)
+          await setSyncMeta(
+            localDb,
+            LOSING_PAIRS_KEY,
+            JSON.stringify([...(await readLosingPairs(localDb)), ...losingPairs]),
+          );
+        for (const key of await findUnwritten(localDb, meta, written)) {
+          reportSkippedRows("pull", `${meta.name} refused a row`);
+          refuse(refused, refusedBefore, meta.name, key);
         }
-      }
-      if (losingPairs.length > 0)
-        await setSyncMeta(
-          localDb,
-          LOSING_PAIRS_KEY,
-          JSON.stringify([...(await readLosingPairs(localDb)), ...losingPairs]),
-        );
-      for (const key of await findUnwritten(localDb, meta, written)) {
-        reportSkippedRows("pull", `${meta.name} refused a row`);
-        refuse(refused, refusedBefore, meta.name, key);
-      }
-    };
-    await writeTogether(localDb, write, unknownList);
+      };
+      await writeTogether(localDb, write, unknownList);
+    }
   }
   return outcome;
 }

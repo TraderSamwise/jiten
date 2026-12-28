@@ -6,6 +6,9 @@ export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
 
+/** Rows asked for at once. A thousand cards are under a tenth of what the server will send. */
+export const PAGE_SIZE = 1000;
+
 export async function getSyncMeta(db: WrappedUserDb, key: string): Promise<string | null> {
   const row = await db.getFirstAsync<{ value: string }>(
     "SELECT value FROM sync_meta WHERE key = ?",

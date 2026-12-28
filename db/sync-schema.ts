@@ -12,6 +12,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  PAGE_SIZE,
   setSyncMeta,
   writeTogether,
 } from "./sync-local";
@@ -203,7 +204,6 @@ async function setUpServer(
 
 type MutableTable = (typeof MUTABLE_TABLES)[number];
 const CHUNK_SIZE = 500;
-const PAGE_SIZE = 1000;
 
 /** SQL for "this column holds something other than its default". */
 const isSet = (column: LocalColumn) => `${column.name} IS NOT ${column.dflt_value ?? "NULL"}`;

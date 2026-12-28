@@ -639,6 +639,55 @@ describe("setting up the server", () => {
   });
 });
 
+describe("a library too large for one answer", () => {
+  const CARDS = 2500;
+  /** As libsql-server does, refuse to send too much at once. */
+  function limited() {
+    const turso = connect(server);
+    const { execute } = turso;
+    turso.execute = (async (statement: string) => {
+      const result = await execute(statement);
+      if (result.rows.length * result.columns.length > 30_000)
+        throw new Error("RESPONSE_TOO_LARGE: Response is too large");
+      return result;
+    }) as typeof execute;
+    return turso;
+  }
+
+  beforeEach(async () => {
+    await syncOn(devices[0]);
+    server.exec(`INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'l', '2026', '2026');
+      INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+        scheduled_days, reps, lapses, state,
+        created_at, updated_at)
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${CARDS})
+      SELECT 'c' || i, i, 'l', '2026', 1, 1, 0, 0, i, 0, 2, '2026', '2026-01-01T00:00:00.000Z' FROM n`);
+  });
+
+  it("reaches a new device", async () => {
+    const c = await addDevice();
+    expect((await c.sync(c.db, limited())).error).toBeUndefined();
+    expect(await count(c, "srs_cards WHERE reps = entry_id")).toBe(CARDS);
+  });
+
+  it("reaches it on the next sync when the first was cut off half way", async () => {
+    const c = await addDevice();
+    const turso = limited();
+    const { execute } = turso;
+    let pages = 0;
+    turso.execute = (async (statement: { sql: string }) => {
+      if (/^SELECT id, .* FROM srs_cards/.test(statement.sql) && ++pages === 2)
+        throw new Error("Network request failed");
+      return execute(statement);
+    }) as typeof execute;
+    expect((await c.sync(c.db, turso)).ok).toBe(false);
+    expect(await count(c, "srs_cards")).toBe(1000);
+    expect((await c.sync(c.db, turso)).ok).toBe(true);
+    expect(await count(c, "srs_cards")).toBe(CARDS);
+    expect((await c.sync(c.db, turso)).pushed).toBe(0);
+  });
+});
+
 describe("a row that cannot simply be written", () => {
   const confuse = ({ db }: Device) =>
     recordConfusion(
@@ -844,6 +893,28 @@ describe("a row that cannot simply be written", () => {
       .run(now());
     await syncOn(b);
     expect(onServer(PAIRS)).toEqual([{ id: "id-1", n: 5 }]);
+  });
+
+  it.each([
+    ["id-1", "id-2"],
+    ["id-2", "id-1"],
+  ])("settles two ids that arrive on different pages, %s first", async (...ids) => {
+    await pairUnderBothIds(["id-1", "id-2"]);
+    const pairs = onServer("SELECT * FROM confusion_pairs ORDER BY id");
+    server.exec("DELETE FROM confusion_pairs");
+    const cols = Object.keys(pairs[0]);
+    const insert = server.prepare(
+      `INSERT INTO confusion_pairs (${cols}) VALUES (${cols.map(() => "?")})`,
+    );
+    insert.run(...Object.values(pairs.find((pair) => pair.id === ids[0])!));
+    for (let i = 0; i < 1000; i++)
+      insert.run(...Object.values({ ...pairs[0], id: `x${i}`, entry_id_a: i + 1 }));
+    insert.run(...Object.values(pairs.find((pair) => pair.id === ids[1])!));
+    const c = await addDevice();
+    for (let i = 0; i < 2; i++) expect((await syncOn(c)).error).toBeUndefined();
+    const held = "SELECT id FROM confusion_pairs WHERE entry_id_a = 0";
+    expect(onServer(held)).toEqual([{ id: "id-1" }]);
+    expect(await c.db.getAllAsync(held)).toEqual([{ id: "id-1" }]);
   });
 
   it("still deletes the losing id if the push that would have failed", async () => {

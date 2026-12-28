@@ -779,7 +779,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 
 1. **Ready the server** (`db/sync-schema.ts`) — brings the remote tables up to date and works out which columns both sides have. See [Setting up the server](#setting-up-the-server)
 2. **Version check** — compares remote `push_version` counter against `last_seen_push_version`. If unchanged and no schema change, skips pull entirely
-3. **Pull (remote → local)** — fetches rows where `updated_at > last_sync_at`, applies using conflict resolution strategy per table type. LWW lookups are chunked (500 PKs per query) to stay within SQLite's parameter limit. Each table's inserts are wrapped in a transaction for performance.
+3. **Pull (remote → local)** — fetches the keys of rows where `updated_at > last_sync_at`, then the rows 1000 at a time, because the server refuses to send too much at once (10 MB by default in libsql-server, about 13,000 cards), and applies them using conflict resolution strategy per table type. LWW lookups are chunked (500 PKs per query) to stay within SQLite's parameter limit. Each page of a table is written in one transaction.
 4. **Push (local → remote)** — sends local changes since `last_sync_at` in 500-statement batches to avoid timeouts
 5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pushes content once when remote is missing it; pulls when local is missing. Runs after the regular push so metadata rows exist on remote before content is attached.
 6. **Save state** — updates the cursors, increments remote `push_version` if rows were pushed
