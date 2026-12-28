@@ -706,6 +706,31 @@ describe("while the server refuses writes", () => {
   });
 });
 
+it("a device whose note the server refuses is not shown what another has cleared", async () => {
+  const [a, old] = [await addDevice(), await addDevice("old")];
+  const joining = await addDevice("web", { owner: null });
+  await practise(joining, "own");
+  await practise(old, "cleared");
+  await settle(old, a);
+  await clear(a);
+  await a.sync();
+  await old.db.runAsync("UPDATE sync_meta SET value = '' WHERE key = 'last_pushed_at'");
+  await old.sync();
+  await practise(a, "news");
+  await a.sync();
+  expect(onServer()).toEqual(["cleared", "news"]);
+  await setDataOwner(joining.db, "me");
+  network = async (statement, work) => {
+    if (statement.includes("INSERT INTO sync_meta")) throw new LibsqlError("busy", "SQLITE_BUSY");
+    return work();
+  };
+  await joining.sync({ mayFail: true });
+  expect(await sessions(joining)).toEqual(["news", "own"]);
+  network = (_, work) => work();
+  await settle(joining, a);
+  for (const device of [joining, a]) expect(await sessions(device)).toEqual(["news", "own"]);
+});
+
 it("a restored history reaches the others though the server refused only the note of it", async () => {
   const [a, b] = [await addDevice(), await addDevice()];
   await practise(a, "old");
