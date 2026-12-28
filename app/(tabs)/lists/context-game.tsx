@@ -51,6 +51,7 @@ import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import type { CharStatus } from "@/lib/typing-utils";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
+import { useSingleRun } from "@/hooks/useSingleRun";
 import { useAtom } from "jotai";
 import {
   contextPlayAudioAtom,
@@ -272,7 +273,7 @@ export default function ContextGameScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  async function startGame() {
+  const startGame = useSingleRun(async () => {
     if (!dictDb || !listId) return;
     setStartError(null);
 
@@ -319,7 +320,7 @@ export default function ContextGameScreen() {
     roundStartTime.current = Date.now();
     setPhase("playing");
     setTimeout(() => inputRef.current?.focus(), 200);
-  }
+  });
 
   function cancelAdvance() {
     if (advanceTimer.current) {
@@ -633,7 +634,7 @@ export default function ContextGameScreen() {
             wordFilter={wordFilter}
             selectedFilter={selectedFilter}
             onFilterChange={setSelectedFilter}
-            onStart={() => startGame()}
+            onStart={startGame}
             disabled={!canPlay}
           >
             <View className="gap-3 mb-6">

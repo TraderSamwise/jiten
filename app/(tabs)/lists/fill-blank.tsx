@@ -20,6 +20,7 @@ import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
 import { useFillBlankQuestions } from "@/hooks/useFillBlankQuestions";
 import { useWordFilter } from "@/hooks/useWordFilter";
+import { useSingleRun } from "@/hooks/useSingleRun";
 import { playEntryAudio } from "@/lib/audio";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
@@ -128,7 +129,7 @@ export default function FillBlankScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  async function startGame() {
+  const startGame = useSingleRun(async () => {
     if (!dictDb || !listId) return;
     setStartError(null);
 
@@ -182,7 +183,7 @@ export default function FillBlankScreen() {
     setStartTime(Date.now());
     roundStartTime.current = Date.now();
     setPhase("playing");
-  }
+  });
 
   function choose(index: number) {
     // Ref, not state: two taps can land in one render pass, and a double fire
@@ -279,7 +280,7 @@ export default function FillBlankScreen() {
             wordFilter={wordFilter}
             selectedFilter={selectedFilter}
             onFilterChange={setSelectedFilter}
-            onStart={() => startGame()}
+            onStart={startGame}
             disabled={!canPlay}
             minEntries={MIN_FILL_BLANK_WORDS}
           >
