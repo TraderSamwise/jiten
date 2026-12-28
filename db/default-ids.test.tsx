@@ -8,11 +8,16 @@ import React from "react";
 import type Database from "better-sqlite3";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listPins, setPin } from "@/lib/furigana-pins";
+import { singleList } from "@/lib/list-scope";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
+import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb } from "@/test/test-db";
+import { dropSpareCards } from "./missing-cards";
 import { sync } from "./sync-engine";
+import { resetLocalUserData } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 import * as native from "./user-provider.native";
 import * as web from "./user-provider.web";
@@ -23,13 +28,19 @@ vi.mock("@op-engineering/op-sqlite", () => ({
 }));
 vi.mock("expo-sqlite", () => ({
   openDatabaseAsync: async () => {
+    // Every open of the file shares one connection, and a statement takes a while.
     const db = mocks.file as Database.Database;
+    const soon = async <T,>(work: () => T): Promise<T> => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return work();
+    };
     return {
-      execAsync: async (sql: string) => void db.exec(sql),
-      getAllAsync: async (sql: string, params: unknown[] = []) => db.prepare(sql).all(...params),
-      getFirstAsync: async (sql: string, params: unknown[] = []) =>
-        db.prepare(sql).get(...params) ?? null,
-      runAsync: async (sql: string, params: unknown[] = []) => db.prepare(sql).run(...params),
+      execAsync: (sql: string) => soon(() => void db.exec(sql)),
+      getAllAsync: (sql: string, params: unknown[] = []) =>
+        soon(() => db.prepare(sql).all(...params)),
+      getFirstAsync: (sql: string, params: unknown[] = []) =>
+        soon(() => db.prepare(sql).get(...params) ?? null),
+      runAsync: (sql: string, params: unknown[] = []) => soon(() => db.prepare(sql).run(...params)),
     };
   },
 }));
@@ -79,7 +90,7 @@ const addWord = (file: Database.Database, listId: string, entryId: number, posit
 const addCard = (file: Database.Database, id: string, listId: string, reps: number) =>
   insert(file, "srs_cards", {
     ...{ id, entry_id: 1, list_id: listId, due: day(1), stability: 0, difficulty: 0 },
-    ...{ elapsed_days: 0, scheduled_days: 0, reps, lapses: 0, state: 0 },
+    ...{ elapsed_days: 0, scheduled_days: 0, reps, lapses: 0, state: 2 },
     ...{ created_at: day(1), updated_at: day(1) },
   });
 const addBook = (file: Database.Database, id: string, updated: number, more: Row = {}) =>
@@ -106,24 +117,31 @@ describe.each([
   async function launch(
     file: Database.Database,
     whileOpen?: (db: WrappedUserDb) => Promise<unknown>,
+    accounts = ["local"],
   ): Promise<WrappedUserDb | null> {
     mocks.file = file;
     file.pragma("foreign_keys = ON");
     vi.mocked(console.error).mockClear();
-    const screen: { db: WrappedUserDb | null } = { db: null };
+    const screen = { db: null as WrappedUserDb | null, startedInTransaction: false };
     const Screen = () => {
       const db = useUserDb();
-      React.useEffect(() => void (screen.db = db), [db]);
+      React.useEffect(() => {
+        screen.db = db;
+        if (db) screen.startedInTransaction ||= file.inTransaction;
+      }, [db]);
       return null;
     };
-    const view = render(
-      <UserDatabaseProvider userId="local">
+    const app = (userId: string) => (
+      <UserDatabaseProvider userId={userId}>
         <Screen />
-      </UserDatabaseProvider>,
+      </UserDatabaseProvider>
     );
+    const view = render(app(accounts[0]));
+    for (const account of accounts.slice(1)) view.rerender(app(account));
     const failed = () =>
       vi.mocked(console.error).mock.calls.some(([first]) => String(first).includes("Init error"));
     await vi.waitFor(() => expect(screen.db !== null || failed()).toBe(true), 5000);
+    expect(screen.startedInTransaction).toBe(false);
     const opened = screen.db;
     if (opened) await whileOpen?.(opened);
     view.unmount();
@@ -170,17 +188,28 @@ describe.each([
     addList(file, "two", 5, { study_position: 2 });
     for (const list of ["one", "two"]) for (const word of [1, 2]) addWord(file, list, word, word);
     addWord(file, "one", 3, 3);
-    addCard(file, "studied", "one", 4);
-    addCard(file, "new", "two", 0);
+    // A kanji is not known by its entry, which is 0 for all.
+    for (const kanji of ["日", "月"])
+      insert(file, "list_entries", {
+        ...{ id: kanji, list_id: "two", entry_id: 0, kanji_literal: kanji, position: 9 },
+        ...{ added_at: day(1), updated_at: day(1) },
+      });
+    addCard(file, "a", "one", 4);
+    addCard(file, "b", "two", 2);
+    insert(file, "game_scores", {
+      ...{ id: "score", list_id: "two", game_type: "x", game_mode: "x", speed_preset: "x" },
+      ...{ score: 1, matches_made: 1, triples_made: 0, max_combo: 1, accuracy: 1 },
+      ...{ duration_ms: 1, played_at: day(2) },
+    });
     expect(await launch(file)).not.toBeNull();
 
     expect(live(file, "lists", "id, study_position")).toEqual([`${WORDS} 2`]);
-    expect(live(file, "list_entries", "list_id, entry_id")).toEqual([
-      `${WORDS} 1`,
-      `${WORDS} 2`,
-      `${WORDS} 3`,
-    ]);
-    expect(live(file, "srs_cards", "id, list_id")).toEqual([`studied ${WORDS}`]);
+    const words = live(file, "list_entries", "list_id, entry_id, COALESCE(kanji_literal, '')");
+    expect(words.sort()).toEqual(
+      ["0 日", "0 月", "1 ", "2 ", "3 "].map((word) => `${WORDS} ${word}`).sort(),
+    );
+    expect(live(file, "srs_cards", "id, list_id, reps")).toEqual([`a ${WORDS} 4`, `b ${WORDS} 2`]);
+    expect(file.prepare("SELECT list_id FROM game_scores").pluck().get()).toBe(WORDS);
     expect(file.pragma("foreign_key_check")).toEqual([]);
 
     const before = contents(file);
@@ -238,32 +267,131 @@ describe.each([
     expect(live(file, "books")).toEqual([STARTER]);
   });
 
-  it("sends no double to another device, and takes none back", async () => {
-    const server = createSyncServer();
+  it("keeps the words of a list whose double was deleted", async () => {
+    const file = oldDb();
+    addList(file, "one", 9, { deleted_at: day(9) });
+    addList(file, "two", 3);
+    addWord(file, "two", 1, 1);
+    expect(await launch(file)).not.toBeNull();
+    expect(live(file, "lists")).toEqual([WORDS]);
+    expect(live(file, "list_entries", "list_id")).toEqual([WORDS]);
+  });
+
+  it("moves the readings pinned in a starter book along with it", async () => {
+    const file = oldDb();
+    addBook(file, STARTER, 3);
+    addBook(file, "two", 5, { char_offset: 40 });
+    const pins = await launch(file, async (db) => {
+      file.exec("DELETE FROM app_flags");
+      addBook(file, "three", 2);
+      await setPin(db, STARTER, "人", "ひと");
+      await setPin(db, "three", "人", "じん");
+      await setPin(db, "three", "夢", "ゆめ");
+    });
+    expect(pins).not.toBeNull();
+    await launch(file, async (db) => {
+      expect(await listPins(db, STARTER)).toEqual(
+        new Map([
+          ["人", "ひと"],
+          ["夢", "ゆめ"],
+        ]),
+      );
+    });
+  });
+
+  // What another open leaves half done is seen by the app, and its own BEGIN fails.
+  it("is over before the app starts, if the account changes meanwhile", async () => {
+    const file = oldDb();
+    for (let i = 0; i < 20; i++) addList(file, `${i}`, 3, { name: `RTK Lesson ${i}` });
+    expect(await launch(file, undefined, ["one", "two"])).not.toBeNull();
+    expect(live(file, "lists")).toHaveLength(20);
+    expect(live(file, "lists").every((id) => id.startsWith("default-"))).toBe(true);
+    expect(mocks.notifyDbError).not.toHaveBeenCalled();
+  });
+
+  describe("with other devices", () => {
+    let server: ReturnType<typeof createSyncServer>;
+    beforeEach(() => void (server = createSyncServer()));
     const syncs = async (db: WrappedUserDb) => {
       await seedDefaultBookIfNeeded(db);
       expect(await sync(db, connect(server))).toMatchObject({ ok: true });
     };
-    const file = oldDb();
-    file.exec("INSERT INTO app_flags (key, value) VALUES ('default_book_seeded', '1')");
-    addList(file, "one", 3);
-    addList(file, "two", 5);
-    for (const list of ["one", "two"]) addWord(file, list, 1, 1);
-    addCard(file, "a", "one", 4);
-    addCard(file, "b", "two", 2);
-    addBook(file, "one", 5);
-    addBook(file, "two", 3, { char_offset: 40 });
-    const other = oldDb();
+    /** Two of each, as of March. */
+    const doubled = () => {
+      const file = oldDb();
+      file.exec("INSERT INTO app_flags (key, value) VALUES ('default_book_seeded', '1')");
+      addList(file, "one", 3);
+      addList(file, "two", 5);
+      for (const list of ["one", "two"]) addWord(file, list, 1, 1);
+      addCard(file, "a", "one", 4);
+      addCard(file, "b", "two", 2);
+      addBook(file, "one", 5);
+      addBook(file, "two", 3, { char_offset: 40 });
+      return file;
+    };
 
-    await launch(file, syncs);
-    await launch(other, syncs);
-    await launch(file, syncs);
-    for (const each of [file, other]) {
-      expect(live(each, "books", "id, char_offset")).toEqual([`${STARTER} 40`]);
-      expect(live(each, "srs_cards", "id, list_id")).toEqual([`a ${WORDS}`]);
-    }
-    expect(live(file, "lists")).toEqual([WORDS]);
-    expect(live(other, "lists")).toEqual([]);
-    expect(live(file, "list_entries", "entry_id")).toEqual(["1"]);
+    it("sends no double, and takes none back", async () => {
+      const file = doubled();
+      const other = oldDb();
+      await launch(file, syncs);
+      await launch(other, syncs);
+      await launch(file, syncs);
+      for (const each of [file, other]) {
+        expect(live(each, "books", "id, char_offset")).toEqual([`${STARTER} 40`]);
+        // Both have progress, so both stay, and a study session copes with that.
+        expect(live(each, "srs_cards", "id, list_id")).toEqual([`a ${WORDS}`, `b ${WORDS}`]);
+      }
+      expect(server.prepare("SELECT COUNT(*) FROM srs_cards").pluck().get()).toBe(2);
+      expect(live(file, "lists")).toEqual([WORDS]);
+      expect(live(other, "lists")).toEqual([]);
+      expect(live(file, "list_entries", "entry_id")).toEqual(["1"]);
+      await launch(file, (db) => dropSpareCards(db, singleList(WORDS)));
+      expect(live(file, "srs_cards")).toEqual(["a", "b"]);
+    });
+
+    it.each([
+      ["was not read here", {}],
+      ["was read here too", { char_offset: 10 }],
+    ])("undoes nothing done elsewhere since, if the second book %s", async (_what, place) => {
+      const phone = oldDb();
+      phone.exec("INSERT INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')");
+      addBook(phone, STARTER, 5, { char_offset: 7 });
+      addBook(phone, "two", 20, { char_offset: 5000 });
+      addList(phone, WORDS, 3);
+      addCard(phone, "a", WORDS, 4);
+      addCard(phone, "b", WORDS, 30);
+      phone.exec(`UPDATE srs_cards SET updated_at = '${day(20)}' WHERE id = 'b'`);
+      await launch(phone, syncs);
+
+      const stale = doubled();
+      stale.exec("DELETE FROM books");
+      addBook(stale, STARTER, 5, { char_offset: 7 });
+      addBook(stale, "two", 3, place);
+      await launch(stale, syncs);
+      await launch(phone, syncs);
+      for (const each of [phone, stale]) {
+        expect(live(each, "books", "id, char_offset")).toEqual([`${STARTER} 7`, "two 5000"]);
+        expect(live(each, "srs_cards", "id, reps")).toEqual(["a 4", "b 30"]);
+      }
+    });
+
+    it("runs again after a hard sync, and leaves no book without its text", async () => {
+      const file = oldDb();
+      file.exec("INSERT INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')");
+      addBook(file, "two", 5, { char_offset: 40 });
+      await launch(file, async (db) => {
+        await syncs(db);
+        await resetLocalUserData(db);
+        await syncs(db);
+      });
+      expect(live(file, "books", "id, raw_content IS NULL")).toEqual([`${STARTER} 0`, "two 1"]);
+
+      await launch(file, syncs);
+      const starter = `SELECT char_offset, raw_content FROM books WHERE deleted_at IS NULL`;
+      expect(file.prepare(starter).all()).toEqual([
+        { char_offset: 40, raw_content: STARTER_BOOK_CONTENT },
+      ]);
+      expect(live(file, "books")).toEqual([STARTER]);
+    });
   });
 });

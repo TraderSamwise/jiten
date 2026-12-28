@@ -878,7 +878,11 @@ Default/seeded data, and what is meant to stay on the device, is excluded from p
 
 The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it loses to any copy in the cloud, and is not pushed until it is opened (except by the full comparison after a restore, where it still loses).
 
-Built-in lists and the starter book had random ids until March 2026. `giveDefaultsFixedIds()` (`db/default-ids.ts`), the same on every platform, renames them once per install, in one transaction that never stops the launch. Two built-in lists of one name become one: the one used last keeps its settings, and of a word or card in both, one stays. Of two starter books, the one with a reading place gets the fixed id. If the other has a place too, it stays as an ordinary book, which syncs with its text; otherwise it is deleted.
+Built-in lists and the starter book had random ids until March 2026. `giveDefaultsFixedIds()` (`db/default-ids.ts`), the same on every platform, gives them fixed ones, in one transaction that never stops the launch. It runs once, and again after a hard sync, so it must be right for rows from the cloud too.
+
+- **Two built-in lists of one name** become one. The one used last keeps its settings, and a word in both stays once. All cards stay: `dropSpareCards()` drops the spare ones before a study session.
+- **Two starter books** become one, at the place of the one that was read. If both were read, or the one with the fixed id is deleted, the other stays as an ordinary book, which syncs with its text.
+- **Its changes are dated just after the version seen**, not today. What was read on another device since then wins.
 
 #### Column exclusions
 

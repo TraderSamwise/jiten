@@ -145,11 +145,22 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
   };
 }
 
-async function openAndMigrateUserDb(): Promise<OpenUserDb> {
-  await lastClosed;
-  // Proactively ask other windows to release OPFS locks before opening.
-  await ensureLockAvailable();
-  return trackWork(migrateUserDb());
+/** Settles once the last open is over, whether or not it worked. */
+let lastOpened: Promise<void> = Promise.resolve();
+
+/** One at a time: opens share a connection, and must not start inside another's transaction. */
+function openAndMigrateUserDb(): Promise<OpenUserDb> {
+  const opened = lastOpened.then(async () => {
+    await lastClosed;
+    // Proactively ask other windows to release OPFS locks before opening.
+    await ensureLockAvailable();
+    return trackWork(migrateUserDb());
+  });
+  lastOpened = opened.then(
+    () => {},
+    () => {},
+  );
+  return opened;
 }
 
 async function migrateUserDb(): Promise<OpenUserDb> {
