@@ -125,7 +125,7 @@ export default function LibraryScreen() {
 
   async function handleImport() {
     if (!userDb) {
-      alert("Import failed", "The library is still opening. Please try again.");
+      alert("Import failed", "The library is not open. Please try again in a moment.");
       return;
     }
     try {

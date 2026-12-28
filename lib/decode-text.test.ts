@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import Encoding from "encoding-japanese";
 import { describe, expect, it } from "vitest";
 import { decodeText } from "./decode-text";
@@ -29,6 +30,44 @@ describe("decodeText", () => {
   it("reads mostly English text in Shift_JIS", () => {
     const text = "The word is written like this in every edition: 猫\n".repeat(20);
     expect(decodeText(as("SJIS", text))).toBe(text);
+  });
+
+  it.each([
+    "授業はひと通り済んだが",
+    "The word is 二時間前.",
+    "The Japanese word for car is 車.",
+    "自社",
+    "ﾃｽﾄﾉ ﾆｭｰｽ",
+  ])("reads a line of Shift_JIS that is also nearly good in another encoding: %s", (text) => {
+    expect(decodeText(as("SJIS", text))).toBe(text);
+  });
+
+  it("reads any few words of a book in each encoding", () => {
+    const book = readFileSync("test/corpus/bocchan.txt", "utf8").replace(/[\s\0-\x7f]+/g, "");
+    let read = 0;
+    const wrong: string[] = [];
+    for (let at = 0; at + 10 <= book.length; at += 7) {
+      const text = book.slice(at, at + 10);
+      // A few characters of the book are in neither of the older encodings.
+      if (new TextDecoder("euc-jp").decode(as("EUCJP", text)) !== text) continue;
+      read++;
+      if (decodeText(as("SJIS", text)) !== text) wrong.push(`Shift_JIS ${text}`);
+      if (decodeText(as("EUCJP", text)) !== text) wrong.push(`EUC-JP ${text}`);
+      const cut = decodeText(utf8(text).slice(0, -1));
+      if (cut !== `${text.slice(0, -1)}\ufffd`) wrong.push(`cut ${text}`);
+    }
+    expect(read).toBeGreaterThan(5000);
+    expect(wrong).toEqual([]);
+  });
+
+  it("keeps UTF-8 that was damaged before it was saved, or is not Japanese", () => {
+    for (const text of ["I don\ufffdt know", "\ufffd"]) {
+      expect(decodeText(utf8(text))).toBe(text);
+    }
+    const french = "Déjà vu, café à la crème, élève";
+    const damaged = utf8(french);
+    damaged[1] = 0xff;
+    expect(decodeText(damaged).slice(-20)).toBe(french.slice(-20));
   });
 
   it("ends a line at a lone CR", () => {

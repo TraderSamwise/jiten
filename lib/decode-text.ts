@@ -57,16 +57,32 @@ function decode(bytes: Uint8Array): string {
 
   const utf8 = new TextDecoder("utf-8").decode(bytes);
   if (/\x1b\$[@B]/.test(utf8)) return convert(bytes, "JIS");
-  // Text in another encoding has next to nothing that is also good UTF-8, so a few
-  // bad bytes among more good ones are damage.
-  const bad = utf8.match(/\ufffd/g)?.length ?? 0;
-  if (bad === 0) return utf8;
-  const good = (utf8.match(/[^\0-\x7f]/g)?.length ?? 0) - bad;
-  if (good > bad) return utf8;
+  const count = (chars: RegExp) => utf8.match(chars)?.length ?? 0;
+  const bad = count(/\ufffd/g);
+  // The character itself can be in good UTF-8, where text was damaged before.
+  if (bad === 0 || isUtf8(bytes)) return utf8;
+  // Otherwise a few bad bytes among good Japanese are damage. Shift_JIS has next
+  // to no bytes that are Japanese in UTF-8 too, though many that are other letters.
+  if (count(/[\u2010-\u203b\u3000-\u9fff\uff00-\uffef]/g) > bad) return utf8;
 
-  return Encoding.detect(bytes, "EUCJP")
-    ? convert(bytes, "EUCJP")
-    : convert(withKnownCodes(bytes), "SJIS");
+  // A word or two of Shift_JIS can be good EUC-JP, but hardly with kana in it.
+  if (Encoding.detect(bytes, "EUCJP")) {
+    const eucJp = convert(bytes, "EUCJP");
+    if (/[\u3041-\u30fa]/.test(eucJp)) return eucJp;
+  }
+  const sjis = convert(withKnownCodes(bytes), "SJIS");
+  // The accented letters of other languages, with some damage, have no Japanese in either.
+  const letters = count(/[^\0-\x7f\ufffd]/g);
+  return letters > bad && !/[\u3000-\u9fff]/.test(sjis) ? utf8 : sjis;
+}
+
+function isUtf8(bytes: Uint8Array): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
