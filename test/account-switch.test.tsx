@@ -1684,6 +1684,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
             },
           };
         },
+        setActive: async () => {},
         session: { getToken: async () => `a.${btoa(JSON.stringify({ fva: [minutes(), -1] }))}.c` },
       };
       h.checkAccount = () => accountDeletion(clerk).check();
@@ -1823,6 +1824,42 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       };
       await pass(20 * 60_000);
       expect(await inCloud()).toEqual([]);
+    });
+
+    it("does not sync with it either if the emptying may still arrive", async () => {
+      await signIn();
+      setUser(null);
+      await pass(3_000);
+      const requests: ((token: string) => void)[] = [];
+      h.getToken = () => new Promise((resolve) => requests.push(resolve));
+      h.storage.clear();
+      setUser("ann");
+      while (!requests[0]) await pass(1);
+      await pass(1_000);
+      h.getToken = async () => "t";
+      const { db, client } = h.clouds.ann;
+      const before = await rows(h.device);
+      const { migrate } = client;
+      let arrive!: () => Promise<unknown>;
+      client.migrate = async (statements: unknown) => {
+        arrive = () => migrate(statements);
+        throw new TypeError("Network request failed");
+      };
+      const boxes = screen.getAllByRole("checkbox");
+      fireEvent.click(boxes[boxes.length - 1]);
+      await pass(10);
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(4_000);
+      expect(seen()).toContain("Your account was not deleted");
+      client.migrate = migrate;
+      requests.forEach((answer) => answer("t"));
+      await pass(20_000);
+      const arrival = arrive();
+      await pass(1_000);
+      await arrival;
+      expect(await rows(db)).toEqual([]);
+      await pass(6 * 60_000);
+      expect(await rows(db)).toEqual(before);
     });
 
     it("cannot be left before it is over", async () => {

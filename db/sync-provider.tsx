@@ -216,7 +216,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const queuedUnsentRef = useRef(false);
   const tursoRef = useRef<Client | null>(null);
   const [tursoClient, setTursoClient] = useState<Client | null>(null);
-  /** Counts how often the cloud was cleared. */
+  /** Counts how often the cloud was told to remove all, whether or not that is known to work. */
   const clearingsRef = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
@@ -268,7 +268,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     if (tursoRef.current) return tursoRef.current;
     const clearings = clearingsRef.current;
     const client = createTursoClient(userId, await requestToken(), requestToken);
-    // Asked for before the cloud was cleared, it could outlive the account.
+    // Asked for before the pause, it could sync during it, or outlive the account.
     if (clearings !== clearingsRef.current) throw new SyncPausedError();
     tursoRef.current = client;
     setTursoClient(client);
@@ -549,6 +549,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         writeForSure(userDb, async (tx) => {
           await takeNothingAsSent(tx);
           await pauseSync(tx);
+          clearingsRef.current += 1;
           // The cloud lacks everything from now on, whether or not something is changed here.
           retryRef.current ??= { silent: true };
         }),
@@ -557,7 +558,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       throw new Error(reasonOf(err), { cause: err });
     }
     // From here on only an account that still exists gets to the cloud.
-    clearingsRef.current += 1;
     tursoRef.current = null;
     setTursoClient(null);
     await forgetTursoToken(userId);

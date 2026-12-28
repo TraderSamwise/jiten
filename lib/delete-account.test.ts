@@ -144,6 +144,8 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     net.fate = "answered without the client";
     await accountDeletion(clerk).run();
     expect(net.exists).toBe(false);
+    // Or the app would go on showing the account.
+    expect(clerk.user).toBeFalsy();
   });
 
   it("passes a refusal on", async () => {
@@ -188,7 +190,11 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
 
   it("does not ask for it if the session ended before", async () => {
     net.hasSession = false;
-    await expect(accountDeletion(clerk).run()).rejects.toThrow(UnclearAccountError);
+    const failure = await accountDeletion(clerk)
+      .run()
+      .catch((err: Error) => err);
+    expect(failure).toBeInstanceOf(UnclearAccountError);
+    expect((failure as Error).message).toMatch(/no longer in the cloud.*still on this device/);
     expect(wasAsked()).toBe(false);
   });
 

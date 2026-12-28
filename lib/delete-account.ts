@@ -23,6 +23,7 @@ interface ClerkState {
   readonly session?: {
     getToken: (options: { skipCache: boolean }) => Promise<string | null>;
   } | null;
+  setActive: (state: { session: null }) => Promise<void>;
 }
 
 const statusOf = (err: unknown) => (err as { status?: number } | null)?.status ?? 0;
@@ -32,16 +33,12 @@ const isSessionGone = (err: unknown) => [401, 404].includes(statusOf(err));
 const askForToken = async ({ session }: ClerkState) =>
   session ? withLimit(session.getToken({ skipCache: true }), SESSION_LIMIT_MS) : null;
 
-async function requireSession(clerk: ClerkState): Promise<string> {
+async function requireSession(clerk: ClerkState, endedMessage: string): Promise<string> {
   let token: string | null;
   try {
     token = await askForToken(clerk);
   } catch (err) {
-    if (isSessionGone(err))
-      throw new UnclearAccountError(
-        "You are no longer signed in to this account. If you deleted it before, try to sign in: if that is not possible, it is gone.",
-        { cause: err },
-      );
+    if (isSessionGone(err)) throw new UnclearAccountError(endedMessage, { cause: err });
     throw new Error("The sign-in service did not answer.", { cause: err });
   }
   // This is how Clerk says that there is no connection.
@@ -93,7 +90,11 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
     async check() {
       if (!clerk.user?.deleteSelfEnabled) throw new Error("This account cannot be deleted here.");
       // The server refuses then, but only once the cloud is empty.
-      if (isSignInOld(await requireSession(clerk))) throw signInFirst();
+      const token = await requireSession(
+        clerk,
+        "You are no longer signed in to this account. If you deleted it before, try to sign in: if that is not possible, it is gone.",
+      );
+      if (isSignInOld(token)) throw signInFirst();
     },
 
     async run() {
@@ -101,7 +102,10 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
       if (!user) throw new Error("You are not signed in.");
       const signOuts = signOutsSoFar();
       // Or a session that has ended already would look like a deleted account.
-      await requireSession(clerk);
+      await requireSession(
+        clerk,
+        "You are no longer signed in to this account, so it was not deleted now. Your data is no longer in the cloud, but it is still on this device.\n\nPlease sign in again, and it is uploaded again. If that is not possible, the account is gone.",
+      );
       let hasFailed = false;
       try {
         await withLimit(user.delete(), DELETE_LIMIT_MS);
@@ -112,7 +116,14 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
       }
       // Without an error it can have failed too: on a phone, or in a browser that is offline,
       // Clerk says nothing of a request that did not get through.
-      if (!hasFailed && (await isGone(clerk, user.id)) && signOutsSoFar() === signOuts) return;
+      if (!hasFailed && (await isGone(clerk, user.id)) && signOutsSoFar() === signOuts) {
+        // Clerk need not have noticed, and the app would go on showing the account.
+        if (clerk.user)
+          await withLimit(clerk.setActive({ session: null }), SESSION_LIMIT_MS).catch((err) =>
+            console.warn("[Account] Clerk could not end the session:", err),
+          );
+        return;
+      }
       throw new UnclearAccountError(
         "There was no clear answer, so your account may or may not have been deleted. Your data is no longer in the cloud, but it is still on this device.\n\nPlease try again in a few minutes. If you are signed out by then, try to sign in: if that is not possible, the account is gone. If you keep the account, your data is uploaded again.",
       );
