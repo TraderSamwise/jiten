@@ -168,6 +168,8 @@ export default function SearchScreen() {
     searchGenRef.current++;
     if (debounceRef.current) clearTimeout(debounceRef.current);
   }, []);
+  // The flag is shared with a dictionary screen below this one, whose search has ended.
+  useEffect(() => () => setIsSearching(false), [setIsSearching]);
   const router = useRouter();
   const params = useLocalSearchParams<{ q?: string }>();
   const initializedRef = useRef(false);

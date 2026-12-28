@@ -171,6 +171,28 @@ describe.each([
   });
 });
 
+it.each([
+  ["normal", () => store().setQuery("neko"), "word neko"],
+  ["kanji", () => store().setQuery("neko"), "犬"],
+  ["kanji", () => store().setQuery("猫"), "猫"],
+  ["radical", () => store().setSelectedRadicals(["艹"]), "猫"],
+] as const)(
+  "a screen closed during its search in %s mode leaves no spinner on the one below",
+  async (mode, search, result) => {
+    await open(mode);
+    act(search);
+    await settle();
+    const answer = hold();
+    const above = render(<SearchScreen />);
+    await settle();
+    expect(text()).toContain("busy");
+    above.unmount();
+    await answer();
+    expect(text()).toContain(result);
+    expect(text()).not.toContain("busy");
+  },
+);
+
 describe("a search by radicals", () => {
   const radical = (name: string) => fireEvent.click(screen.getByText(name));
 
@@ -251,6 +273,8 @@ describe("a search for a single kanji", () => {
 
   it("opens its page once when the full dictionary arrives", async () => {
     const view = await open("kanji");
+    await type("猫");
+    // An input method can report the same text again.
     await type("猫");
     h.databases = { ...h.databases, dictDb: dictionary() };
     view.rerender(<SearchScreen />);

@@ -52,7 +52,8 @@ export const useSearchStore = create<SearchState>((set) => ({
   counterResults: [],
   selectedRadicals: [],
   openedKanji: null,
-  setQuery: (query) => set({ query, openedKanji: null }),
+  setQuery: (query) =>
+    set((state) => (query === state.query ? state : { query, openedKanji: null })),
   setResults: (results) => set({ results, isSearching: false }),
   setIsSearching: (isSearching) => set({ isSearching }),
   setSelectedGlossGroup: (selectedGlossGroup) => set({ selectedGlossGroup }),
