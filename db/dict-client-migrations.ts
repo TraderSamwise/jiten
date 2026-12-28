@@ -78,11 +78,20 @@ export const CLIENT_DICT_MIGRATIONS: ClientDictMigration[] = [
   },
 ];
 
+async function readFileVersion(db: SQLiteDatabase): Promise<number | null> {
+  const row = await db
+    .getFirstAsync<{ value: string }>("SELECT value FROM dict_meta WHERE key = 'version'")
+    .catch(() => null);
+  return Number(row?.value) || null;
+}
+
 /**
  * Run pending client-side migrations on the dict DB.
  *
  * @param db          expo-sqlite database handle
- * @param fromVersion current version stored in dict_meta (typically DICT_BASE_VERSION)
+ * @param fromVersion version the app has stored for the dictionary. The file's own
+ *                    dict_meta goes first: the full file arrives after the mini one
+ *                    was migrated, and a launch can end before the app's copy is written
  * @param toVersion   target version (typically DICT_VERSION)
  * @returns           the final version reached after applying migrations
  */
@@ -93,17 +102,16 @@ export async function runClientDictMigrations(
   options: { inMemory?: boolean } = {},
 ): Promise<number> {
   const { inMemory = false } = options;
+  let currentVersion = (inMemory ? null : await readFileVersion(db)) ?? fromVersion;
   const pending = CLIENT_DICT_MIGRATIONS.filter(
-    (m) => m.version > fromVersion && m.version <= toVersion,
+    (m) => m.version > currentVersion && m.version <= toVersion,
   ).sort((a, b) => a.version - b.version);
 
-  if (pending.length === 0) return fromVersion;
+  if (pending.length === 0) return currentVersion;
 
   console.log(
-    `[DictMigrate] Applying ${pending.length} client migration(s): v${fromVersion} → v${toVersion}`,
+    `[DictMigrate] Applying ${pending.length} client migration(s): v${currentVersion} → v${toVersion}`,
   );
-
-  let currentVersion = fromVersion;
 
   for (const migration of pending) {
     if (inMemory && !migration.inMemorySafe) {

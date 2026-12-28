@@ -42,7 +42,7 @@ export default function BrowseAozoraScreen() {
   const latestSearch = useRef(0);
 
   useEffect(() => {
-    lookUp(results.map((book) => String(book.bookId)));
+    lookUp(results.map(toRemote));
   }, [results, lookUp]);
 
   const doSearch = useCallback(
