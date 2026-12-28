@@ -19,6 +19,8 @@ export type PracticeMode =
   | "rtk_cloze";
 
 interface PracticeEvent {
+  /** Given by a caller that may have to take the answer back. */
+  id?: string;
   entryId: number;
   kanjiLiteral?: string | null;
   listId?: string | null;
@@ -34,7 +36,7 @@ export async function logPracticeEvent(db: UserDrizzle, event: PracticeEvent): P
   await db
     .insert(practiceEvents)
     .values({
-      id: generateId(),
+      id: event.id ?? generateId(),
       entryId: event.entryId,
       kanjiLiteral: event.kanjiLiteral ?? null,
       listId: event.listId ?? null,
@@ -47,6 +49,11 @@ export async function logPracticeEvent(db: UserDrizzle, event: PracticeEvent): P
       sessionId: event.sessionId ?? null,
     })
     .onConflictDoNothing();
+}
+
+/** Takes back an answer the user changed, so it is not counted beside the new one. */
+export async function deletePracticeEvent(db: UserDrizzle, id: string): Promise<void> {
+  await db.delete(practiceEvents).where(eq(practiceEvents.id, id));
 }
 
 export async function logSessionSummary(
