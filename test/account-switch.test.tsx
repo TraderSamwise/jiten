@@ -1864,23 +1864,52 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     },
   );
 
+  const LIST = "default-jlpt-n5-words";
+  /** Cards of a built-in list, here and in Ann's cloud. Gives what puts one under an old id there. */
+  async function addListCards(ids: string[]) {
+    const { db: cloud } = h.clouds.ann;
+    await h.device.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
+      [LIST],
+    );
+    await cloud.runAsync("PRAGMA foreign_keys = OFF");
+    for (const db of [h.device, cloud])
+      for (const id of ids)
+        await db.runAsync(
+          `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+             scheduled_days, reps, lapses, state, created_at, updated_at)
+           VALUES (?, 1, ?, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
+          [id, LIST],
+        );
+    return (id: string) =>
+      cloud.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [`old ${id}`, id]);
+  }
+
   it.each(["the same", "the next"])(
     "comes to no harm if moving cards in the cloud ends late, with %s account here",
     async (who) => {
       await start(platform);
       setUser("ann");
       await pass(20_000);
-      const { client } = h.clouds.ann;
+      const { db: cloud, client } = h.clouds.ann;
+      const toOldList = await addListCards(["card"]);
+      await toOldList("card");
       await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
-      const { batch } = client;
+      const { migrate } = client;
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
-      client.batch = async (statements: unknown) => (await held, batch(statements));
+      client.migrate = async (statements: unknown) => (await held, migrate(statements));
+      const noted = () =>
+        h.device.getAllAsync("SELECT value FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+      const listInCloud = () =>
+        cloud.getAllAsync("SELECT list_id FROM srs_cards WHERE id = 'card'");
       const before = await rows(h.device);
       replace["the cloud's data"]();
       await pass(12_000);
       expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*connection/i)]);
       expect(await rows(h.device)).toEqual(before);
+      expect(await noted()).toEqual([]);
+      expect(await listInCloud()).toEqual([{ list_id: "old card" }]);
       const user = who === "the same" ? "ann" : "ben";
       if (user === "ben") {
         setUser("ben");
@@ -1889,10 +1918,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       }
       release();
       await pass(2_000);
-      const noted = await h.device.getAllAsync(
-        "SELECT value FROM sync_meta WHERE key = 'cards_moved_in_cloud'",
-      );
-      expect(noted).toHaveLength(user === "ann" ? 1 : 0);
+      expect(await listInCloud()).toEqual([{ list_id: LIST }]);
+      expect(await noted()).toHaveLength(user === "ann" ? 1 : 0);
       replace["the cloud's data"]();
       await pass(20_000);
       expect(h.alerts).toHaveLength(1);
@@ -1906,22 +1933,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     setUser("ann");
     await pass(20_000);
     const { db: cloud, client } = h.clouds.ann;
-    const list = "default-jlpt-n5-words";
-    await h.device.runAsync(
-      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
-      [list],
-    );
-    await cloud.runAsync("PRAGMA foreign_keys = OFF");
-    for (const db of [h.device, cloud])
-      for (const id of ["first", "second"])
-        await db.runAsync(
-          `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
-             scheduled_days, reps, lapses, state, created_at, updated_at)
-           VALUES (?, 1, ?, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
-          [id, list],
-        );
-    const toOldList = (id: string) =>
-      cloud.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [`old ${id}`, id]);
+    const toOldList = await addListCards(["first", "second"]);
     await toOldList("first");
     await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
 
@@ -1949,8 +1961,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
           "SELECT id, list_id FROM srs_cards WHERE id IN ('first', 'second') ORDER BY id",
         ),
       ).toEqual([
-        { id: "first", list_id: list },
-        { id: "second", list_id: list },
+        { id: "first", list_id: LIST },
+        { id: "second", list_id: LIST },
       ]);
   });
 

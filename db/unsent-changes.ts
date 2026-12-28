@@ -19,12 +19,12 @@ const chunks = <T>(items: T[], size = 500): T[][] =>
 const marks = (items: unknown[]) => items.map(() => "?").join(", ");
 
 async function getMeta(db: WrappedUserDb, key: string): Promise<string | undefined> {
-  const query = "SELECT (SELECT value FROM sync_meta WHERE key = ?) AS value";
-  return (await readRow<{ value: string | null }>(db, query, [key])).value ?? undefined;
+  const query = "SELECT value FROM sync_meta WHERE key = ?";
+  return (await db.getFirstAsync<{ value: string }>(query, [key]))?.value;
 }
 
 /** For a query that always gives a row: native gives none for a read that failed. */
-async function readRow<T>(db: WrappedUserDb, query: string, params: string[] = []): Promise<T> {
+async function readRow<T>(db: WrappedUserDb, query: string, params: string[]): Promise<T> {
   const row = await db.getFirstAsync<T>(query, params);
   if (!row) throw new Error("The database could not be read.");
   return row;
@@ -36,7 +36,9 @@ const hasSynced = async (db: WrappedUserDb) =>
 
 /** Whether the server refused rows of this device, which a sync that succeeds leaves out. */
 export async function hasRefusedChanges(db: WrappedUserDb): Promise<boolean> {
-  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
+  const query = "SELECT (SELECT value FROM sync_meta WHERE key = ?) AS value";
+  const { value } = await readRow<{ value: string | null }>(db, query, [REFUSED_KEY]);
+  const refused: string[] = JSON.parse(value ?? "[]");
   return refused.some((row) => row.startsWith("push "));
 }
 
