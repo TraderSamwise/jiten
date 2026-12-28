@@ -8,6 +8,8 @@ import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import { resetLocalUserData, hasLocalData } from "./sync-helpers";
+import { queueUnsentChanges } from "./unsent-changes";
+import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { getLastUser, setLastUser } from "@/lib/last-user";
 import type { Client } from "@libsql/client/web";
@@ -105,6 +107,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const [reconciled, setReconciled] = useState(false);
 
   const syncingRef = useRef(false);
+  const queuedUnsentRef = useRef(false);
   const tursoRef = useRef<Client | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
@@ -338,6 +341,20 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       setSyncLabel("");
 
       try {
+        // Must not stop the sync. The next one tries again, or if the server
+        // refused, the next launch.
+        if (!queuedUnsentRef.current) {
+          try {
+            await queueUnsentChanges(userDb, tursoRef.current);
+            queuedUnsentRef.current = true;
+          } catch (err) {
+            console.warn("[SyncProvider] Queueing unsent changes failed:", err);
+            if (!isNetworkError(err)) {
+              queuedUnsentRef.current = true;
+              captureException(err, { tags: { type: "sync" } });
+            }
+          }
+        }
         let pulledRowsAppliedDuringSync = 0;
         const result = await sync(
           userDb,

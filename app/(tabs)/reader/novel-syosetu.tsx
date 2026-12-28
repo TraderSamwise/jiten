@@ -14,6 +14,7 @@ import {
 } from "@/lib/syosetu-api";
 import { alert } from "@/lib/confirm";
 import { useSync } from "@/db/sync-provider";
+import { capUnsavedBooks, setBookSaved } from "@/lib/saved-books";
 
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
@@ -106,11 +107,7 @@ export default function NovelSyosetuScreen() {
 
       // Evict oldest unsaved books beyond cap
       if (saved === 0) {
-        await userDb.runAsync(
-          `DELETE FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article'
-           AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article' ORDER BY created_at DESC LIMIT 10)`,
-          [],
-        );
+        await capUnsavedBooks(userDb);
       }
 
       triggerSync();
@@ -151,11 +148,7 @@ export default function NovelSyosetuScreen() {
       const status = importMap.get(sourceId);
 
       if (status) {
-        const now = new Date().toISOString();
-        await userDb.runAsync("UPDATE books SET saved = 1, updated_at = ? WHERE id = ?", [
-          now,
-          status.id,
-        ]);
+        await setBookSaved(userDb, status.id, 1);
         triggerSync();
         setImportMap((prev) => new Map(prev).set(sourceId, { ...status, saved: 1 }));
       } else {
@@ -173,11 +166,7 @@ export default function NovelSyosetuScreen() {
       const status = importMap.get(sourceId);
       if (!status) return;
 
-      const now = new Date().toISOString();
-      await userDb.runAsync("UPDATE books SET saved = 0, updated_at = ? WHERE id = ?", [
-        now,
-        status.id,
-      ]);
+      await setBookSaved(userDb, status.id, 0);
       triggerSync();
       setImportMap((prev) => new Map(prev).set(sourceId, { ...status, saved: 0 }));
     },

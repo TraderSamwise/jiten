@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client/web";
+import { cloudFor } from "@/test/local-cloud";
 import { createTestDb } from "@/test/test-db";
 import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
@@ -118,21 +118,6 @@ async function restore(db: TestDb, file: string) {
   const result = await importBackup(db, file);
   expect(result.failed).toEqual([]);
   return result;
-}
-
-function cloudFor(db: TestDb): Client {
-  const execute = async (stmt: string | { sql: string; args?: any[] }) => {
-    const { sql, args = [] } = typeof stmt === "string" ? { sql: stmt } : stmt;
-    if (/^\s*(SELECT|PRAGMA)/i.test(sql)) return { rows: await db.getAllAsync(sql, args) };
-    await db.runAsync(sql, args);
-    return { rows: [] };
-  };
-  const batch = async (stmts: any[]) => {
-    const results = [];
-    for (const stmt of stmts) results.push(await execute(stmt));
-    return results;
-  };
-  return { execute, batch } as unknown as Client;
 }
 
 async function syncOk(db: TestDb, cloud: TestDb) {

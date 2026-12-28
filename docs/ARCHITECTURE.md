@@ -789,7 +789,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 
 **Mutable tables** (lists, list_entries, srs_cards, books, furigana_pins, user_kanji_notes, confusion_pairs): Last-Write-Wins (LWW) based on `updated_at` timestamp. Both pull and push use `INSERT ... ON CONFLICT DO UPDATE SET` — this avoids DELETE+INSERT cycles that break FK cascades and preserves local-only columns (like `raw_content`) that aren't part of the regular sync.
 
-**Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible.
+**Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible. Only `practice_sessions` goes to the cloud. Its cursor column is an expression, the time the session **ended**: syncs run during a session, so a row picked by its start time would already be behind the cursor when it is written.
 
 #### Soft deletes
 
@@ -797,12 +797,14 @@ Mutable tables use `deleted_at IS NOT NULL` to mark deletions. The `deleted_at` 
 
 #### Push filters
 
-Default/seeded data is excluded from push to prevent overwriting other devices' seeds:
+Default/seeded data, and what is meant to stay on the device, is excluded from push:
 
 - `lists`: `is_default = 0` — default kanji/vocab lists are seeded locally
 - `list_entries`: `list_id NOT LIKE 'default-%'` — entries in default lists excluded
+- `lists`, `list_entries`, `srs_cards`: nothing in a `_smart_*` or `_marked_*` list, and no card without a list. Deleting a list sets its cards' `list_id` to NULL, so that is what a finished review session leaves
+- `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local; `setBookSaved()` (`lib/saved-books.ts`) tells them apart by writing `removed_book:<id>` to `sync_meta`, so always go through it. The clean-ups of unsaved books skip a removal until it has been pushed
 
-Note: `books` has no push filter — all books (including default) sync metadata/progress. Content is handled separately via blob sync.
+The starter book is seeded with a 1970 date (`UNTOUCHED_DATE`), so it is not pushed until it is opened, and loses to any copy in the cloud.
 
 #### Column exclusions
 
@@ -816,16 +818,23 @@ Note: `books` has no push filter — all books (including default) sync metadata
 Large columns that should sync once (not on every delta cycle) are configured as `blobCols` on table entries in `MUTABLE_TABLES`. Unlike regular columns, blob columns are synced by presence — pushed when remote is missing the value, pulled when local is missing it.
 
 ```ts
-// Example: sync raw_content only for non-default books
+// Example: push raw_content only for saved non-default books, pull any that is missing
 {
   name: "books",
-  blobCols: { cols: ["raw_content"], filter: "is_default = 0" },
+  blobCols: {
+    cols: ["raw_content"],
+    filter: "is_default = 0 AND (saved = 1 OR raw_content IS NULL)",
+  },
 }
 ```
 
 This keeps progress updates lightweight (no megabytes re-pushed) while ensuring imported book content is available on all devices. The `filter` option restricts which rows participate — default books have content seeded locally so they don't need blob sync.
 
-**Important for new INSERT/UPDATE statements:** Any INSERT into a synced table must set `updated_at` (or the table's `timestampCol`). If `updated_at` is NULL, the row will never sync (`NULL > timestamp` is always false in SQL). Similarly, any UPDATE that modifies synced columns must also update `updated_at`, or the change won't propagate to other devices.
+**Important for new INSERT/UPDATE statements:** Any INSERT into a synced table must set `updated_at` (or the table's `timestampCol`). If `updated_at` is NULL, the row will never sync (`NULL > timestamp` is always false in SQL). Similarly, any UPDATE that modifies synced columns must also update `updated_at`, or the change won't propagate to other devices. The date must be the time of the write: a row that keeps an older one, such as the date in an imported file, is behind the cursor and is never sent.
+
+#### Changes earlier builds never sent (`db/unsent-changes.ts`)
+
+Once per install, before a sync, `queueUnsentChanges()` sends old practice sessions, and dates imported cards and removed books now so that the sync picks them up. It asks the server first: a card is left alone if the server has it or another card for the same word in that list, and a book if it was changed there since. Sessions reach the server, and devices that sync for the first time afterwards, but not devices whose cursor is already past them.
 
 #### Network error detection
 
@@ -847,7 +856,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **Deletions elsewhere.** A deletion this install has not heard of wins the next sync; restoring again afterwards brings the row back. A deleted row carries the content of the device that deleted it, and comes back with that.
 - **Seeded defaults.** A default list or book nobody has touched (`updated_at = created_at`) counts as older than anything, on either side.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
-- **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. If that sync fails, the restore goes ahead.
+- **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. Importing a list does too: both open a transaction, and a connection can hold only one. If that sync fails, the restore goes ahead.
 - **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
 
 ### Sync provider (`db/sync-provider.tsx`)
@@ -857,6 +866,7 @@ Orchestrates when and how sync runs. Exposes `useSync()` hook with:
 - `syncStatus` — `"disabled" | "idle" | "syncing" | "error"`
 - `triggerSync(opts?)` — accepts `{ force?: boolean, silent?: boolean }` or legacy `boolean`
 - `markDirty()` — marks data as changed, persists `sync_dirty` flag to `sync_meta`
+- `withoutSync(task)` — waits for a running sync, then runs `task` with none until it is over. For anything that opens a transaction
 - `isSilentSync` — true when the current sync should not show progress UI
 
 #### Sync trigger rules
@@ -948,6 +958,8 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `remote_schema_version`  | Last applied remote migration version           |
 | `columns_cache`          | Cached `PRAGMA table_info` results (JSON)       |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync  |
+| `removed_book:<id>`      | This book was taken out of the library          |
+| `unsent_changes_queued`  | `queueUnsentChanges()` has run                  |
 
 ### Background downloads and sync ordering
 

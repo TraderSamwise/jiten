@@ -248,40 +248,39 @@ export async function importListToDb(
     name = `${name} (imported)`;
   }
 
-  // Create list
   const hasStudyData = importStudyHistory && (data.studyHistory || data.simpleSrsData);
   const studyPosition = hasStudyData
     ? (data.simpleSrsData?.studyPosition ?? data.studyHistory?.studyPosition ?? 0)
     : 0;
   const configured = hasStudyData ? 1 : 0;
 
-  await userDb.runAsync(
-    `INSERT OR IGNORE INTO lists (id, name, description, flashcard_mode, front_faces, back_faces, study_position, configured, auto_play_audio, new_per_session, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      listId,
-      name,
-      data.list.description,
-      data.list.flashcardMode,
-      // A stranger's file: faces go through the same guard as any other read.
-      JSON.stringify(parseFaces(data.list.frontFaces, ["kanji"])),
-      JSON.stringify(parseFaces(data.list.backFaces, ["english"])),
-      studyPosition,
-      configured,
-      data.list.autoPlayAudio ? 1 : 0,
-      // A shared list carries its pace. A file that predates the column has no
-      // value, and NULL is the meaningful state for that — the settings input
-      // shows a placeholder rather than a number, and the list follows the
-      // default if it ever changes — so it is not resolved to ten here.
-      data.list.newPerSession == null ? null : resolveNewPerSession(data.list.newPerSession),
-      now,
-      now,
-    ],
-  );
-
-  // Wrap all inserts in a single transaction to avoid per-statement journal syncs
+  // One transaction, for speed and so that a failed import leaves nothing.
   await userDb.runAsync("BEGIN");
   try {
+    await userDb.runAsync(
+      `INSERT OR IGNORE INTO lists (id, name, description, flashcard_mode, front_faces, back_faces, study_position, configured, auto_play_audio, new_per_session, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        listId,
+        name,
+        data.list.description,
+        data.list.flashcardMode,
+        // A stranger's file: faces go through the same guard as any other read.
+        JSON.stringify(parseFaces(data.list.frontFaces, ["kanji"])),
+        JSON.stringify(parseFaces(data.list.backFaces, ["english"])),
+        studyPosition,
+        configured,
+        data.list.autoPlayAudio ? 1 : 0,
+        // A shared list carries its pace. A file that predates the column has no
+        // value, and NULL is the meaningful state for that — the settings input
+        // shows a placeholder rather than a number, and the list follows the
+        // default if it ever changes — so it is not resolved to ten here.
+        data.list.newPerSession == null ? null : resolveNewPerSession(data.list.newPerSession),
+        now,
+        now,
+      ],
+    );
+
     // Insert entries
     const totalEntries = data.entries.length;
     for (let i = 0; i < totalEntries; i++) {
@@ -402,7 +401,7 @@ export async function importListToDb(
             card.frontMode,
             card.backMode,
             card.createdAt,
-            card.updatedAt,
+            now, // the file's date is older than the last sync, so it would never be sent
           ],
         );
 
