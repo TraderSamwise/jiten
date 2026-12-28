@@ -139,9 +139,9 @@ vi.mock("@/lib/icons", () => {
 });
 vi.mock("@/components/ui/text", () => ({ Text: h.span }));
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ label, onPress, disabled }: any) => (
+  Button: ({ label, children, onPress, disabled }: any) => (
     <button onClick={onPress} disabled={disabled}>
-      {label}
+      {children ?? label}
     </button>
   ),
 }));
