@@ -398,7 +398,7 @@ describe("what an earlier build left unsent", () => {
     expect(await ids(b, "srs_cards", "reps = 7")).toEqual(await ids(a, "srs_cards"));
   });
 
-  it("imported cards do not join, or replace, those another device has made since", async () => {
+  it("imported cards do not replace those another device has made since", async () => {
     const [a, b, cloud] = [device(), device(), device()];
     const listId = await importedByOldBuild(a, cloud);
     await syncOk(b, cloud);
@@ -411,9 +411,10 @@ describe("what an earlier build left unsent", () => {
     await syncOk(b, cloud);
     await updateAndSync(a, cloud);
     expect(
-      await cloud.getAllAsync("SELECT entry_id, reps FROM srs_cards ORDER BY entry_id"),
+      await cloud.getAllAsync("SELECT entry_id, reps FROM srs_cards ORDER BY entry_id, reps"),
     ).toEqual([
       { entry_id: 1, reps: 1 },
+      { entry_id: 1, reps: 7 },
       { entry_id: 2, reps: 7 },
     ]);
   });

@@ -261,16 +261,6 @@ describe("rows held here that do not take part", () => {
     await compareAfterNews();
     expect(serverIds("srs_cards WHERE list_id = 'l'")).toEqual(["c"]);
   });
-
-  it("include an old imported card for a word that has a newer card", async () => {
-    await createList(a, "l");
-    await createCard(a, "mine", "l");
-    await a.runAsync("UPDATE srs_cards SET updated_at = '2026-01-01T00:00:00.000Z'");
-    await createCard(a, "other", "l");
-    await compareAfterNews();
-    expect(serverIds("srs_cards")).toEqual(["other"]);
-    await expectNoDifference(a);
-  });
 });
 
 describe("rows removed by a migration", () => {

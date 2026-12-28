@@ -50,7 +50,6 @@ interface SyncTable {
   pk: string;
   timestampCol: string;
   pushFilter?: string;
-  neverSent?: string;
   excludeCols?: readonly string[];
 }
 
@@ -248,6 +247,19 @@ async function notHeld(
   });
 }
 
+/**
+ * Whether any row is in a list this device does not have. The built-in lists never
+ * sync, and are made when the Lists tab is first opened, but cards in them do sync.
+ */
+async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> {
+  const wanted = [...new Set(rows.map((row) => row.list_id).filter((id) => id != null))];
+  const { n } = (await db.getFirstAsync<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM lists WHERE id IN (${placeholdersFor(wanted)})`,
+    wanted,
+  ))!;
+  return n < wanted.length;
+}
+
 /** Write the server's rows here, where they are newer, or as new if it `winsTies`. */
 async function applyRows(run: Run, table: SyncTable, rows: Row[], winsTies = false): Promise<void> {
   if (rows.length === 0) return;
@@ -295,9 +307,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[], winsTies = fal
       run.pulled++;
     }
   };
-  // The built-in lists never sync, and are made when the Lists tab is first
-  // opened, but cards in them do sync.
-  await writeTogether(db, write, true);
+  await writeTogether(db, write, await hasUnknownList(db, rows));
 }
 
 /** Ask for rows by key. The server limits the size of an answer, so ask for less if told to. */
@@ -361,20 +371,19 @@ async function rowsToPush(
   since: string,
   keys: string[],
 ): Promise<Outgoing[]> {
-  const { name, pk, timestampCol: at, pushFilter = "1", neverSent = "0" } = table;
+  const { name, pk, timestampCol: at, pushFilter = "1" } = table;
   const cols = columnsOf(run, table);
   if (cols.length === 0) return [];
   const mutable = cols.includes(at);
   const select = `SELECT ${pk} AS _pk, ${at} AS _at, ${cols.join(", ")} FROM ${name}`;
-  const rows = await run.db.getAllAsync<Row>(
-    `${select} WHERE ${at} >= ? AND ${pushFilter} AND NOT (${neverSent})`,
-    [since],
-  );
+  const rows = await run.db.getAllAsync<Row>(`${select} WHERE ${at} >= ? AND ${pushFilter}`, [
+    since,
+  ]);
   for (let i = 0; i < keys.length; i += PUSH_SIZE) {
     const chunk = keys.slice(i, i + PUSH_SIZE);
     rows.push(
       ...(await run.db.getAllAsync<Row>(
-        `${select} WHERE ${pk} IN (${placeholdersFor(chunk)}) AND ${at} < ? AND NOT (${neverSent})`,
+        `${select} WHERE ${pk} IN (${placeholdersFor(chunk)}) AND ${at} < ?`,
         [...chunk, since],
       )),
     );

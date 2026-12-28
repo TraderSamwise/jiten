@@ -30,15 +30,6 @@ export const REMOVED_BOOK = `('${REMOVED_BOOK_KEY}' || id) IN (SELECT key FROM s
 export const UNSENT_REMOVAL = `(${REMOVED_BOOK} AND updated_at >
   COALESCE((SELECT value FROM sync_meta WHERE key = 'last_pushed_at'), ''))`;
 
-/**
- * A card imported with its history that never left this device, for a word that
- * another device has made a card for since. That one stands.
- */
-const OVERTAKEN_CARD = `updated_at < (SELECT created_at FROM lists WHERE id = srs_cards.list_id)
-  AND EXISTS (SELECT 1 FROM srs_cards other WHERE other.list_id = srs_cards.list_id
-    AND other.entry_id = srs_cards.entry_id AND other.kanji_literal IS srs_cards.kanji_literal
-    AND other.id <> srs_cards.id AND other.deleted_at IS NULL)`;
-
 /** Table config for mutable (last-write-wins) tables */
 export const MUTABLE_TABLES = [
   {
@@ -60,7 +51,6 @@ export const MUTABLE_TABLES = [
     // This also drops cards with no list, which is what a deleted review session
     // leaves behind. No screen shows them.
     pushFilter: EPHEMERAL_LIST_ID_FILTER,
-    neverSent: OVERTAKEN_CARD,
   },
   {
     name: "books",

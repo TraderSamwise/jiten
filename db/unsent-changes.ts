@@ -28,9 +28,9 @@ const hasSynced = async (db: WrappedUserDb) =>
   (await getMeta(db, "remote_schema_version")) !== undefined;
 
 /**
- * Whether this device may hold changes the cloud does not have, by the same test
- * the push uses, or rows the server refused. A book's text goes last, so a sync
- * that ended early may lack it.
+ * Whether this device may hold changes the cloud does not have: edits since the
+ * last push that the push would send, or rows the server refused. A book's text
+ * goes last, so a sync that ended early may lack it.
  */
 export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;

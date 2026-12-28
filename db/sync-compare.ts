@@ -82,11 +82,7 @@ const thisDevice = (db: WrappedUserDb): Side => ({
     for (const { sql, args } of statements) answers.push(await db.getAllAsync<Row>(sql, args));
     return answers;
   },
-  takesPart: (name) => {
-    const table = MUTABLE_TABLES.find((t) => t.name === name);
-    const neverSent = table && "neverSent" in table ? table.neverSent : "0";
-    return both(pushable(name), { sql: `NOT (${neverSent})`, args: [] });
-  },
+  takesPart: pushable,
 });
 
 /**

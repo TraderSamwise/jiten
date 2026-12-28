@@ -12,6 +12,8 @@ import { renderHook, act } from "@testing-library/react";
 import { AppState } from "react-native";
 import { createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
+import type { SyncResult } from "./sync-engine";
+import { resetLocalUserData } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 // ---------------------------------------------------------------------------
@@ -526,6 +528,26 @@ describe("SyncProvider", () => {
     renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
     expect(noted).toEqual({ key: "removed_book:book" });
+  });
+
+  it("waits for a running sync before the device's data gives way to the cloud's", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    let finish!: (value: SyncResult) => void;
+    mockSync.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    act(() => void result.current.triggerSync());
+    await settle();
+    vi.mocked(resetLocalUserData).mockClear();
+    act(() => void result.current.syncWithChoice("use-cloud"));
+    await advance(1000);
+    expect(resetLocalUserData).not.toHaveBeenCalled();
+    await act(async () => finish({ ok: true, pulled: 0, pushed: 0 }));
+    for (const ms of [600, 200]) {
+      await advance(ms);
+      await settle();
+    }
+    expect(resetLocalUserData).toHaveBeenCalledOnce();
   });
 
   it("withoutSync waits for a running sync and holds back the next one", async () => {

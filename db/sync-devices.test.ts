@@ -1265,6 +1265,35 @@ describe("a row that one side refuses", () => {
     await expectQuiet();
   });
 
+  it("sends a review of a card in a list not made yet, though the word has two cards", async () => {
+    const [a, b] = devices;
+    for (const id of ["c1", "c2"]) {
+      await a.db.runAsync("PRAGMA foreign_keys = OFF");
+      await a.db.runAsync(
+        `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, 1, 'default-rtk', '', 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
+        [id, now(), now()],
+      );
+    }
+    await syncOn(a);
+    await syncOn(b);
+    await b.db.runAsync("UPDATE srs_cards SET reps = 6, updated_at = ? WHERE id = 'c1'", [now()]);
+    await syncOn(b);
+    expect(onServer("SELECT reps FROM srs_cards WHERE id = 'c1'")).toEqual([{ reps: 6 }]);
+  });
+
+  it("checks parent rows while it writes, unless a list is missing", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "from a");
+    await syncOn(a);
+    const run = b.db.runAsync;
+    const statements: string[] = [];
+    b.db.runAsync = (sql, params) => (statements.push(sql), run(sql, params));
+    await syncOn(b);
+    expect(statements).not.toContain("PRAGMA foreign_keys = OFF");
+  });
+
   it("sends and takes a card whose list is missing on the other side", async () => {
     const [a, b] = devices;
     await a.db.runAsync("PRAGMA foreign_keys = OFF");
