@@ -569,7 +569,11 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
     const id = fixedIds.get(list) ?? newIds.get(list.id) ?? list.id;
     const other = lists.get(id);
     if (other && rank(other) >= rank(list)) continue;
-    lists.set(id, own.has(list) ? { ...list, is_default: 0 } : { ...list, id });
+    // Where another copy of it was made along with others, its words go there, and so does it.
+    lists.set(
+      id,
+      own.has(list) && !newIds.has(list.id) ? { ...list, is_default: 0 } : { ...list, id },
+    );
   }
   const moved = Object.entries(tables).map(([name, rows]) => [
     name,

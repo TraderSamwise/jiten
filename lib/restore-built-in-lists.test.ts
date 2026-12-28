@@ -312,6 +312,20 @@ describe.each([
       }
     });
 
+    test("keeps a list with its words if a copy of it has a damaged date", async () => {
+      const [old, here] = [await device(), await device()];
+      await study(old, 3, T1);
+      await addCard(old, "theirs");
+      const file = withOldIds(await backup(old));
+      const n5 = file.lists.find((row) => row.name === "JLPT N5 Kanji");
+      file.lists.push({ ...n5, study_position: 2, created_at: T1, updated_at: T2 });
+      await restore(here, file);
+      expect(await list(here)).toEqual(studied(2));
+      expect(await words(here)).toEqual(KANJI);
+      expect(await count(here, `srs_cards WHERE list_id = '${N5}'`)).toBe(1);
+      expect(await count(here, "lists WHERE id NOT LIKE 'default-%'")).toBe(0);
+    });
+
     test("leaves the user a list of their own that was only named like one", async () => {
       const here = await device();
       const file = withOldIds(await backup(here));
