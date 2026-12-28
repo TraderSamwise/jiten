@@ -14,6 +14,8 @@ import type Database from "better-sqlite3";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
+vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -34,7 +36,7 @@ function createRemoteDb(): { db: Database.Database; client: Client } {
   return { db, client: connect(db) };
 }
 
-const noop = () => {};
+const ME = { userId: "me" };
 
 async function insertList(
   db: WrappedUserDb,
@@ -136,7 +138,7 @@ describe("sync engine", () => {
       const now = "2025-01-01T00:00:00.000Z";
       await insertList(local, "list-1", "My List", now);
 
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
 
       expect(result.ok).toBe(true);
       expect(result.pushed).toBeGreaterThan(0);
@@ -158,7 +160,7 @@ describe("sync engine", () => {
         updated_at: now,
       });
 
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
 
       expect(result.ok).toBe(true);
       expect(result.pulled).toBeGreaterThan(0);
@@ -176,12 +178,12 @@ describe("sync engine", () => {
       await insertListEntry(local, "entry-1", "shared-list", 100, now);
 
       // Sync local → remote
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Create a second local DB (simulating another device)
       const local2 = createTestDb();
       try {
-        const result = await sync(local2, turso, noop, noop);
+        const result = await sync(local2, turso, ME);
         expect(result.ok).toBe(true);
 
         const list = await local2.getFirstAsync<{ name: string }>(
@@ -214,7 +216,7 @@ describe("sync engine", () => {
         .prepare("INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', '7')")
         .run();
 
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
 
       expect(result.ok).toBe(true);
       expect(result.pulled).toBeGreaterThan(0);
@@ -245,7 +247,7 @@ describe("sync engine", () => {
         updated_at: newer,
       });
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const row = await local.getFirstAsync<{ name: string; study_position: number }>(
         "SELECT name, study_position FROM lists WHERE id = ?",
@@ -272,7 +274,7 @@ describe("sync engine", () => {
         updated_at: older,
       });
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Local should keep its version
       const row = await local.getFirstAsync<{ name: string }>(
@@ -296,7 +298,7 @@ describe("sync engine", () => {
       await insertList(local, "default-jlpt", "JLPT N5", now, { isDefault: true });
       await insertListEntry(local, "de-1", "default-jlpt", 1, now);
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Default list entries should NOT be in remote
       const rows = remoteDb
@@ -310,7 +312,7 @@ describe("sync engine", () => {
       await insertList(local, "my-list", "My List", now);
       await insertListEntry(local, "ue-1", "my-list", 42, now);
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const rows = remoteDb
         .prepare("SELECT * FROM list_entries WHERE list_id = ?")
@@ -324,7 +326,7 @@ describe("sync engine", () => {
       await insertListEntry(local, "se-1", "_smart_my-list", 99, now);
       await insertSrsCard(local, "sc-1", "_smart_my-list", 99, now);
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       expect(
         remoteDb.prepare("SELECT * FROM lists WHERE id = ?").all("_smart_my-list") as any[],
@@ -347,7 +349,7 @@ describe("sync engine", () => {
       await insertListEntry(local, "me-1", "_marked_123", 42, now);
       await insertSrsCard(local, "mc-1", "_marked_123", 42, now);
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       expect(
         remoteDb.prepare("SELECT * FROM lists WHERE id = ?").all("_marked_123") as any[],
@@ -370,7 +372,7 @@ describe("sync engine", () => {
       await insertSrsCard(local, "card-1", "study-list", 1, now);
       await insertReviewLog(local, "log-1", "card-1", 3, now);
 
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
       expect(result.ok).toBe(true);
 
       const rows = remoteDb.prepare("SELECT * FROM review_logs WHERE id = ?").all("log-1") as any[];
@@ -382,7 +384,7 @@ describe("sync engine", () => {
       await insertList(local, "r-list", "List", now);
       await insertPracticeSession(local, "ps-1", "session-1", "r-list", now);
 
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
       expect(result.ok).toBe(true);
 
       const row = remoteDb
@@ -398,7 +400,7 @@ describe("sync engine", () => {
       const t1 = "2025-01-01T00:00:00.000Z";
 
       await insertList(local, "del-list", "To Delete", t1);
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Soft-delete locally — use a timestamp after the current push cursor window
       const t2 = new Date(Date.now() + 60_000).toISOString();
@@ -407,7 +409,7 @@ describe("sync engine", () => {
         t2,
         "del-list",
       ]);
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Remote should have deleted_at set
       const row = remoteDb
@@ -434,7 +436,7 @@ describe("sync engine", () => {
         deleted_at: t2,
       });
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const row = await local.getFirstAsync<{ deleted_at: string | null }>(
         "SELECT deleted_at FROM lists WHERE id = ?",
@@ -448,12 +450,12 @@ describe("sync engine", () => {
 
       // Device A creates a list and syncs
       await insertList(local, "race-list", "Race List", t1);
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Device B (second local) syncs — gets the list
       const local2 = createTestDb();
       try {
-        await sync(local2, turso, noop, noop);
+        await sync(local2, turso, ME);
 
         // Verify Device B has the list
         const before = await local2.getFirstAsync<{ name: string }>(
@@ -469,10 +471,10 @@ describe("sync engine", () => {
           t2,
           "race-list",
         ]);
-        await sync(local, turso, noop, noop);
+        await sync(local, turso, ME);
 
         // Device B syncs — should pick up the deletion
-        await sync(local2, turso, noop, noop);
+        await sync(local2, turso, ME);
 
         const after = await local2.getFirstAsync<{ deleted_at: string | null }>(
           "SELECT deleted_at FROM lists WHERE id = ?",
@@ -498,7 +500,7 @@ describe("sync engine", () => {
         ["book-1\u001f杏子", "book-1", "杏子", "きょうこ", t1, t1],
       );
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const remoteRow = remoteDb
         .prepare("SELECT reading FROM furigana_pins WHERE book_id = ? AND surface = ?")
@@ -507,7 +509,7 @@ describe("sync engine", () => {
 
       const local2 = createTestDb();
       try {
-        await sync(local2, turso, noop, noop);
+        await sync(local2, turso, ME);
         const pulled = await local2.getFirstAsync<{ reading: string }>(
           "SELECT reading FROM furigana_pins WHERE id = ?",
           ["book-1\u001f杏子"],
@@ -519,8 +521,8 @@ describe("sync engine", () => {
           "UPDATE furigana_pins SET deleted_at = ?, updated_at = ? WHERE id = ?",
           [t2, t2, "book-1\u001f杏子"],
         );
-        await sync(local, turso, noop, noop);
-        await sync(local2, turso, noop, noop);
+        await sync(local, turso, ME);
+        await sync(local2, turso, ME);
 
         const after = await local2.getFirstAsync<{ deleted_at: string | null }>(
           "SELECT deleted_at FROM furigana_pins WHERE id = ?",
@@ -550,8 +552,8 @@ describe("sync engine", () => {
           );
         }
 
-        await sync(local, turso, noop, noop);
-        await sync(local2, turso, noop, noop);
+        await sync(local, turso, ME);
+        await sync(local2, turso, ME);
 
         const rows = remoteDb
           .prepare("SELECT reading FROM furigana_pins WHERE book_id = ?")
@@ -570,7 +572,7 @@ describe("sync engine", () => {
       await insertList(local, "v-list", "Versioned", now);
 
       // First sync — pushes and sets versions
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Insert new data in remote without incrementing push_version
       insertRemoteRow(remoteDb, "lists", {
@@ -583,7 +585,7 @@ describe("sync engine", () => {
       });
 
       // Second sync — should skip pull because version unchanged
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
       expect(result.ok).toBe(true);
 
       // sneaky-list should NOT be pulled (version hasn't changed)
@@ -595,7 +597,7 @@ describe("sync engine", () => {
 
     it("pulls when remote version changes", async () => {
       // First sync to establish baseline
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Add data to remote with a timestamp after the initial pull window and increment push_version
       const future = new Date(Date.now() + 60_000).toISOString();
@@ -611,7 +613,7 @@ describe("sync engine", () => {
         .prepare("INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', '999')")
         .run();
 
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
       expect(result.ok).toBe(true);
 
       const row = await local.getFirstAsync<{ name: string }>(
@@ -630,7 +632,7 @@ describe("sync engine", () => {
         ["book-1", "My Book", "<h1>Content</h1>", "Raw content here", now, now],
       );
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const row = remoteDb
         .prepare("SELECT title, html_content, raw_content FROM books WHERE id = ?")
@@ -653,7 +655,7 @@ describe("sync engine", () => {
       );
 
       // Sync — regular push creates book row (without raw_content), then blob sync pushes raw_content
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const row = remoteDb
         .prepare("SELECT raw_content FROM books WHERE id = ?")
@@ -677,7 +679,7 @@ describe("sync engine", () => {
         updated_at: now,
       });
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const row = await local.getFirstAsync<{ raw_content: string }>(
         "SELECT raw_content FROM books WHERE id = ?",
@@ -694,7 +696,7 @@ describe("sync engine", () => {
         ["default-book", "Default", "Default content", now, now],
       );
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       // Default book's raw_content should NOT be pushed
       const row = remoteDb
@@ -725,7 +727,7 @@ describe("sync engine", () => {
         updated_at: t2,
       });
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const row = await local.getFirstAsync<{ title: string; raw_content: string | null }>(
         "SELECT title, raw_content FROM books WHERE id = ?",
@@ -770,7 +772,7 @@ describe("sync engine", () => {
         });
       }
 
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
       expect(result.ok).toBe(true);
 
       // All 600 should be pulled
@@ -801,7 +803,7 @@ describe("sync engine", () => {
         reconnect: () => {},
       };
 
-      const result = await sync(local, failingTurso, noop, noop);
+      const result = await sync(local, failingTurso, ME);
       expect(result.ok).toBe(false);
       expect(result.error).toContain("Connection refused");
     });
@@ -826,7 +828,7 @@ describe("sync engine", () => {
 
   describe("sync meta tracking", () => {
     it("saves independent sync cursors after successful sync", async () => {
-      const result = await sync(local, turso, noop, noop);
+      const result = await sync(local, turso, ME);
       expect(result.ok).toBe(true);
 
       const pulledMeta = await local.getFirstAsync<{ value: string }>(
@@ -853,7 +855,7 @@ describe("sync engine", () => {
       const now = "2025-01-01T00:00:00.000Z";
       await insertList(local, "pv-list", "PV", now);
 
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const row = remoteDb
         .prepare("SELECT value FROM sync_meta WHERE key = 'push_version'")
@@ -862,7 +864,7 @@ describe("sync engine", () => {
     });
 
     it("saves remote schema version after initial sync", async () => {
-      await sync(local, turso, noop, noop);
+      await sync(local, turso, ME);
 
       const meta = await local.getFirstAsync<{ value: string }>(
         "SELECT value FROM sync_meta WHERE key = ?",
@@ -878,14 +880,14 @@ describe("sync engine", () => {
       const t1 = "2025-01-01T00:00:00.000Z";
 
       await insertList(local, "inc-1", "First", t1);
-      const r1 = await sync(local, turso, noop, noop);
+      const r1 = await sync(local, turso, ME);
       expect(r1.ok).toBe(true);
       const firstPush = r1.pushed;
 
       // Add another list after first sync — use future timestamp so it's after last_pushed_at
       const t2 = new Date(Date.now() + 60_000).toISOString();
       await insertList(local, "inc-2", "Second", t2);
-      const r2 = await sync(local, turso, noop, noop);
+      const r2 = await sync(local, turso, ME);
       expect(r2.ok).toBe(true);
       // Should push fewer statements (only the new list, not the first one again)
       expect(r2.pushed).toBeLessThan(firstPush + 5);
@@ -901,16 +903,16 @@ describe("sync engine", () => {
       const t1 = "2025-01-01T00:00:00.000Z";
 
       await insertList(local, "stable-1", "Stable", t1);
-      const first = await sync(local, turso, noop, noop);
+      const first = await sync(local, turso, ME);
       expect(first.ok).toBe(true);
 
-      const second = await sync(local, turso, noop, noop);
+      const second = await sync(local, turso, ME);
       expect(second.ok).toBe(true);
       expect(second.pushed).toBe(0);
 
       const t2 = new Date(Date.now() + 60_000).toISOString();
       await insertList(local, "stable-2", "Fresh", t2);
-      const third = await sync(local, turso, noop, noop);
+      const third = await sync(local, turso, ME);
       expect(third.ok).toBe(true);
       expect(third.pushed).toBeGreaterThan(0);
 

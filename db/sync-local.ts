@@ -7,11 +7,21 @@ export const EPOCH = "1970-01-01T00:00:00.000Z";
 export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
+/** The server's version when this device last knew all it holds, and when it compared. */
+export const COMPARED_VERSION_KEY = "compared_version";
+export const COMPARED_AT_KEY = "compared_at";
+
 /** The mark of the last `writeForSure`. */
 export const STORED_KEY = "last_change_stored";
 /** Something large that `writeForSure` stores for a moment, to see that it can. */
 const ROOM_KEY = "room";
 const ROOM_BYTES = 256 * 1024;
+
+/** Rows asked for at once. A thousand cards are under a tenth of what the server will send. */
+export const PAGE_SIZE = 1000;
+
+export const shifted = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
+export const placeholdersFor = (values: readonly unknown[]) => values.map(() => "?").join(", ");
 
 export async function getSyncMeta(db: WrappedUserDb, key: string): Promise<string | null> {
   const row = await db.getFirstAsync<{ value: string }>(

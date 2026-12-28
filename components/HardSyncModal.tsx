@@ -29,7 +29,7 @@ export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
     setSyncing(true);
     cancelledRef.current = false;
     try {
-      // A sync still running would record as pulled what is wiped here.
+      // A sync still running would record as compared what is wiped here.
       const cleared = await withoutSync(async () => {
         if (cancelledRef.current) return false;
         await resetLocalUserData(userDb);
