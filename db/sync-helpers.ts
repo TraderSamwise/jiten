@@ -140,7 +140,9 @@ async function clearTables(
 ) {
   // Without the seeding flags the defaults are created again
   for (const { name } of [...tables, { name: "app_flags" }])
-    await db.runAsync(`DELETE FROM ${name}${kept[name] ? ` WHERE NOT (${kept[name]})` : ""}`);
+    await db.runAsync(
+      `DELETE FROM ${name}${kept[name] ? ` WHERE (${kept[name]}) IS NOT TRUE` : ""}`,
+    );
   // Nothing that an earlier build failed to send is left either.
   await db.runAsync("DELETE FROM sync_meta WHERE key NOT IN (?, ?)", [
     DATA_OWNER_KEY,

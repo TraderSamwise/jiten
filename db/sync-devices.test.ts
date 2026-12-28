@@ -1282,8 +1282,17 @@ describe("taking everything from the cloud again", () => {
     await syncOn(a);
     await syncOn(b);
     vi.setSystemTime(vi.getRealSystemTime());
-    expect(await repairRatchetedIntervals(a.db)).toBe(3);
+    // Closed before it is noted as done, which the next launch then does.
+    const { runAsync } = a.db;
+    a.db.runAsync = async (sql, params) => {
+      if (sql.includes("INTO app_flags")) throw new Error("closed");
+      return runAsync(sql, params);
+    };
+    await repairRatchetedIntervals(a.db);
+    a.db.runAsync = runAsync;
     pass(86_400_000);
+    expect(await repairRatchetedIntervals(a.db)).toBe(0);
+    expect(await count(a, "srs_cards WHERE simple_interval >= 2")).toBe(4);
     // Back at the floor honestly, which looks like what the repair is for.
     await review(a, "reviewed", 1 / 3);
     await syncOn(a);
@@ -1305,7 +1314,7 @@ describe("taking everything from the cloud again", () => {
 
   it("keeps no repaired card that was never sent", async () => {
     const [a] = devices;
-    vi.setSystemTime(vi.getRealSystemTime() - 60_000);
+    vi.setSystemTime(vi.getRealSystemTime() - 90 * 86_400_000);
     await syncOn(a);
     await createList(a, "l");
     await review(a, "unsent", 1 / 3);
