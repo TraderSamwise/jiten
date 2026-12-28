@@ -43,6 +43,12 @@ describe("sync helper table contracts", () => {
     db.close();
   });
 
+  it("does not take a read that failed for a device without data", async () => {
+    const db = { ...createTestDb(), getFirstAsync: async () => null };
+    await expect(hasLocalData(db)).rejects.toThrow("could not be read");
+    db.close();
+  });
+
   it("does not treat default seeded SRS cards as meaningful local data", async () => {
     const db = createTestDb();
     const now = new Date().toISOString();

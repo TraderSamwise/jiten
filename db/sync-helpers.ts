@@ -120,7 +120,9 @@ export async function hasLocalData(db: WrappedUserDb): Promise<boolean> {
       (SELECT COUNT(*) FROM user_kanji_notes WHERE deleted_at IS NULL) +
       (SELECT COUNT(*) FROM course_progress WHERE deleted_at IS NULL AND crown > 0) as n`,
   );
-  return !!(row && row.n > 0);
+  // Native gives no row for a read that failed.
+  if (!row) throw new Error("The database could not be read.");
+  return row.n > 0;
 }
 
 /** `sync_meta` key for whose data this is. Read and written by db/data-owner.ts. */

@@ -281,6 +281,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const resolveFirstSyncChoice = useCallback(
     async (choice: "use-cloud" | "use-local" | "merge") => {
       if (!userDb) return;
+      setNeedsFirstSyncChoice(false);
       try {
         await changeDataOwner(userDb, userId, async () => {
           if (choice === "use-cloud") {
@@ -298,13 +299,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           // "merge" — just proceed with normal sync (LWW + append)
         });
         if (choice === "use-cloud") await hydrateUserStores(userDb);
-        setNeedsFirstSyncChoice(false);
         setSettledDb(userDb);
       } catch (err) {
         if (!mountedRef.current) return;
         captureException(err, { tags: { type: "first_sync_choice" } });
         const reason = err instanceof Error ? err.message : String(err);
         setSwitchError(`That did not work: ${reason}`);
+        setNeedsFirstSyncChoice(true);
       }
     },
     [userId, userDb],

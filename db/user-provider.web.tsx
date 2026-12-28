@@ -18,6 +18,7 @@ import {
   ensureLockAvailable,
   isDatabaseElsewhere,
   onReleaseRequested,
+  reportRefusedEdit,
   reportRefusedWrite,
   trackTransaction,
   trackWork,
@@ -29,6 +30,10 @@ import {
 // release, giving a busy tab (mid heavy work) more chances to hand off.
 const OPEN_RETRY_LIMIT = 6;
 
+/** A transaction with no statement for this long was given up. */
+const TRANSACTION_PAUSE_LIMIT_MS = 2000;
+const CHECK_EVERY_MS = 20;
+
 export { useUserDb } from "./user-db-context";
 
 interface UserDbState {
@@ -36,6 +41,8 @@ interface UserDbState {
   isReady: boolean;
   error?: string;
 }
+
+const BEGINS = /^\s*BEGIN\b/i;
 
 interface AccountHandle {
   wrapped: WrappedUserDb;
@@ -57,7 +64,9 @@ let lastClosed: Promise<void> = Promise.resolve();
  * import still running cannot write into another account's data.
  */
 function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): AccountHandle {
+  let leaving = false;
   let left = false;
+  let lastStatementAt = 0;
   const running = new Set<Promise<unknown>>();
 
   // A statement after the hand-over must not reach the worker, which would take
@@ -68,7 +77,8 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
     report: boolean,
     statement: () => Promise<T>,
   ): Promise<T> => {
-    if (left) throw new Error("Null connection: the account has changed");
+    if (left || (leaving && BEGINS.test(sql)))
+      throw new Error("Null connection: the account has changed");
     let work: Promise<T> | null = null;
     try {
       if (handedOver()) throw new DatabaseElsewhereError();
@@ -82,32 +92,43 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
       }
       console.error(`[UserDB Web] ${name} FAILED:`, String(err), "\n  SQL:", sql.slice(0, 200));
       if (report && isStorageFullError(err)) reportStorageFull(err, sql);
-      else if (report && !left) notifyDbError(err, sql);
+      else if (report && !leaving) notifyDbError(err, sql);
       throw err;
     } finally {
       if (work) running.delete(work);
+      lastStatementAt = Date.now();
     }
   };
 
   // A transaction is under way until it ends, however long its statements are apart.
   let endTransaction: (() => void) | null = null;
   const followTransaction = (sql: string) => {
-    if (/^\s*BEGIN\b/i.test(sql)) {
+    if (BEGINS.test(sql)) {
       endTransaction = trackTransaction();
     } else if (/^\s*(COMMIT|END|ROLLBACK)\b/i.test(sql)) {
       endTransaction?.();
       endTransaction = null;
+      left = leaving;
     }
   };
 
   const letGo = async () => {
-    // The screens close after this, in the same step, and may save as they do.
-    await null;
+    // A restore ends first, and then the saves that were waiting for it.
+    await wrapped.alone(async () => {});
+    leaving = true;
+    // The screens close after this, in the same step, and what they save is among these.
+    await Promise.allSettled(running);
+    // An edit already reported as saved may be in a sync's transaction, so that ends first.
+    const isUnderWay = () =>
+      running.size > 0 || Date.now() - lastStatementAt < TRANSACTION_PAUSE_LIMIT_MS;
+    while (endTransaction && isUnderWay())
+      await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
     left = true;
     await Promise.allSettled(running);
-    // A transaction cut short must not stay open on the connection. With none
-    // open the rollback fails, which is fine.
-    if (!handedOver()) await db.execAsync("ROLLBACK").catch(() => {});
+    if (endTransaction && !handedOver()) {
+      await db.execAsync("ROLLBACK").catch(() => {});
+      reportRefusedEdit();
+    }
     followTransaction("ROLLBACK");
   };
 
@@ -133,8 +154,9 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
     sync: () => {},
   });
 
+  const wrapped = withTurns(statements(true), statements(false));
   return {
-    wrapped: withTurns(statements(true), statements(false)),
+    wrapped,
     close: () => {
       lastClosed = letGo();
     },

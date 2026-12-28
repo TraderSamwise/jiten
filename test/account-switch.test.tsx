@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
+import { importBackup } from "@/lib/data-backup";
 import { cloudFor } from "@/test/local-cloud";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
@@ -46,6 +47,8 @@ const h = vi.hoisted(() => ({
   /** The real lock between windows, and what another window is heard by. */
   lock: null as any,
   channel: null as any,
+  /** Reads that native ends without a row or a word. */
+  failReads: null as RegExp | null,
   /** The database cannot store a transaction, which native says nothing of. */
   failCommit: false,
   /** How often this window has given its databases up. */
@@ -131,6 +134,7 @@ vi.mock("@op-engineering/op-sqlite", () => ({
         await new Promise((resolve) => setTimeout(resolve, 1));
         if (closed) throw new Error("Null connection");
         if (h.failCommit && sql === "COMMIT") sql = "ROLLBACK";
+        if (h.failReads?.test(sql)) return { rows: [], rowsAffected: 0 };
         return h.driver.executeSync(sql, params);
       },
     };
@@ -369,7 +373,13 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       slow: null,
     });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
-    Object.assign(h, { onLeave: null, handOvers: 0, failCommit: false, dbErrors: [] });
+    Object.assign(h, {
+      onLeave: null,
+      handOvers: 0,
+      failCommit: false,
+      failReads: null,
+      dbErrors: [],
+    });
     random = Math.random;
     if (platform === "native") {
       const raw = createMigratedDb();
@@ -560,6 +570,32 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.dbErrors).toEqual([]);
   });
 
+  it.runIf(platform === "native")("lets nobody in if it cannot read whose data it is", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const before = await rows(h.device);
+    h.failReads = /AS owner/;
+    setUser("ben");
+    await pass(60_000);
+    expect(h.app.db).toBeNull();
+    expect(h.app.sync.lastError).toContain("whose data");
+    expect(await rows(h.device)).toEqual(before);
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+  });
+
+  it("acts once on a first sign-in's choice made twice", async () => {
+    await start(platform);
+    await add(h.device, "ann");
+    setUser("ann");
+    await pass(3_000);
+    h.choice.onChoice("use-cloud");
+    await pass(1);
+    expect(h.choice.visible).toBe(false);
+    await pass(60_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
   it("asks again if the wipe cannot be committed", async () => {
     await start(platform);
     setUser("ann");
@@ -719,6 +755,85 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
+  // Native closes its connection at once, and loses such an edit.
+  it.runIf(platform === "web")(
+    "keeps an edit made while a sync writes what it pulled",
+    async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { db } = h.app;
+      const pull = (async () => {
+        await db.runAsync("BEGIN");
+        for (let i = 0; i < 1_000; i++) await db.runAsync("UPDATE lists SET name = name");
+        await db.runAsync("COMMIT");
+        await db.runAsync("DELETE FROM lists");
+      })();
+      const cut = expect(pull).rejects.toThrow("Null connection");
+      await pass(50);
+      const name = await edit("ann");
+      h.answer = null;
+      setUser("ben");
+      await pass(20_000);
+      await cut;
+      expect(h.questions).toEqual([expect.stringContaining("may not have been uploaded")]);
+      expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+      h.reply!(false);
+      await pass(1_000);
+      setUser("ann");
+      await pass(6 * 60_000);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+      expect(h.alerts).toEqual([]);
+    },
+  );
+
+  it.runIf(platform === "web")(
+    "ends a restore, and saves what waited for it, before the account's handle ends",
+    async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { db, sync } = h.app;
+      const save = "INSERT INTO app_flags (key, value) VALUES (?, 'ann')";
+      const literals = Array.from({ length: 1_000 }, (_, i) => ({
+        literal: `k${i}`,
+        mnemonic: "m",
+      }));
+      const file = JSON.stringify({ version: 1, tables: { user_kanji_notes: literals } });
+      const restoring = sync.withoutSync(() =>
+        db.alone((own: WrappedUserDb) => importBackup(own, file)),
+      );
+      await pass(50);
+      const waiting = db.runAsync(save, ["waiting"]);
+      h.onLeave = (last) => void last.runAsync(save, ["leaving"]);
+      h.answer = null;
+      setUser("ben");
+      await pass(20_000);
+      expect(await restoring).toMatchObject({ totalRows: 1_000, refusedRows: 0 });
+      await waiting;
+      expect(
+        await h.device.getAllAsync("SELECT key FROM app_flags WHERE value = 'ann' ORDER BY key"),
+      ).toEqual([{ key: "leaving" }, { key: "waiting" }]);
+      expect(h.alerts).toEqual([]);
+    },
+  );
+
+  it("begins no transaction once its account is leaving", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db } = h.app;
+    const work = (async () => {
+      await db.runAsync("UPDATE lists SET name = name");
+      await db.runAsync("BEGIN");
+    })();
+    const cut = expect(work).rejects.toThrow("Null connection");
+    setUser(null);
+    await pass(5_000);
+    await cut;
+    expect(h.alerts).toEqual([]);
+  });
+
   it("undoes a transaction the last account had open", async () => {
     await start(platform);
     setUser("ann");
@@ -729,8 +844,10 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await open;
     Object.assign(h, { answer: null });
     setUser("ben");
-    await pass(3_000);
+    await pass(6_000);
     expect(await rows(h.device)).toEqual(before);
+    if (platform === "web")
+      expect(h.alerts).toEqual([expect.stringContaining("may not have been saved")]);
     h.reply!(true);
     await pass(60_000);
     expect(h.app.sync.lastError).toBeNull();
@@ -814,7 +931,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(20);
       await begun;
       setUser(null);
-      await pass(1_000);
+      await pass(5_000);
       useElsewhere();
       await pass(500);
       expect(h.handOvers).toBe(1);
