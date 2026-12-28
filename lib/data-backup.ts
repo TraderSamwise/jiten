@@ -711,9 +711,8 @@ async function restoreTables(
   );
 
   for (const tableName of IMPORT_ORDER) {
-    const pk = PRIMARY_KEYS[tableName] ?? "id";
-    const rows = newestOfEach(tables[tableName] ?? [], pk);
-    if (rows.length === 0) {
+    const rows = tables[tableName];
+    if (!rows || rows.length === 0) {
       result.skipped.push(tableName);
       continue;
     }
@@ -745,6 +744,7 @@ async function restoreTables(
     // `lists` alone emptied `list_entries` and set `srs_cards.list_id` to NULL,
     // leaving the list with no words and its cards orphaned. An upsert touches
     // only the row named.
+    const pk = PRIMARY_KEYS[tableName] ?? "id";
     const upsert = (columns: string[]) => {
       const assignments = columns
         .filter((col) => col !== pk)
@@ -843,7 +843,9 @@ async function restoreTables(
           (await db.getAllAsync<{ id: string }>("SELECT id FROM srs_cards")).map((c) => c.id),
         );
 
-      for (const row of rows) {
+      const wantedRows = newestOfEach(rows, pk);
+      processedRows += rows.length - wantedRows.length;
+      for (const row of wantedRows) {
         processedRows++;
         // A row with no primary key would insert under a NULL one — SQLite
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
@@ -889,7 +891,7 @@ async function restoreTables(
       result.refusedRows += rowErrors.length;
       // Every row failed, so the table did: report it as before, with the
       // first row's error rather than a wrapper around it.
-      if (rowErrors.length === rows.length && rows.length > 0) {
+      if (rowErrors.length === wantedRows.length) {
         result.failed.push({ table: tableName, error: rowErrors[0] });
         continue;
       }
