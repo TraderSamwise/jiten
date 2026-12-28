@@ -472,6 +472,34 @@ describe("a step that is refused at every launch, on native", () => {
     },
   );
 
+  it("lets no card move to a built-in list from the user's own, but from an old one after it", async () => {
+    const server = createSyncServer();
+    const syncs = async (db: WrappedUserDb) => {
+      await setDataOwner(db, "me");
+      expect(await sync(db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
+    };
+    await launch("native", oldUserDb(57), syncs);
+    // The builds of 7 March 2026 sent lists marked as built in, whoever had made them.
+    const at = { is_default: 1, created_at: day(0), updated_at: day(2) };
+    insert(server, "lists", { id: "own", name: "JLPT N5 Words", ...at });
+    insert(server, "lists", { id: "random5", name: "JLPT N5 Kanji", ...at });
+    insert(server, "srs_cards", card("theirs", "random5"));
+
+    const file = oldUserDb(57);
+    fill(file, 57);
+    file.exec("CREATE TABLE never (x CHECK (x > 0)); INSERT INTO never VALUES (1)");
+    const listsOf = (db: Database.Database) =>
+      db
+        .prepare("SELECT list_id FROM srs_cards WHERE id IN ('own-card', 'theirs') ORDER BY id")
+        .pluck()
+        .all();
+    await launch("native", refuseAll(file, /UPDATE lists SET is_default = 0/), syncs);
+    for (const db of [file, server]) expect(listsOf(db)).toEqual(["own", "random5"]);
+    // Now the old built-in lists go, and with them what their ids stood for here.
+    for (let i = 0; i < 2; i++) await launch("native", file, syncs);
+    for (const db of [file, server]) expect(listsOf(db)).toEqual(["own", "default-jlpt-n5-kanji"]);
+  });
+
   it("does not hold up the others, if it is an index", async () => {
     const file = oldUserDb(87);
     fill(file, 87);

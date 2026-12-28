@@ -1,5 +1,5 @@
 import { captureException } from "@/lib/sentry";
-import { COMPARED_VERSION_KEY } from "./sync-local";
+import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY } from "./sync-local";
 import { RefusedWriteError, type WrappedUserDb } from "./user-db";
 import {
   DATE_UNDATED_ROWS,
@@ -12,8 +12,9 @@ const REPAIRED_FLAG = "skipped_steps_repaired";
 
 const isDuplicateColumn = (err: unknown) => String(err).includes("duplicate column");
 
+/** And look again for cards in old lists, as a step can do away with such a list here. */
 const compareAtNextSync = (db: WrappedUserDb) =>
-  db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+  db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [COMPARED_VERSION_KEY, CARDS_MOVED_KEY]);
 
 /** Every table, index and `table.column` the database has. */
 async function readParts(db: WrappedUserDb): Promise<Set<string>> {
