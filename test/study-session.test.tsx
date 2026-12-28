@@ -358,6 +358,23 @@ describe("an answer taken back", () => {
   });
 });
 
+it.each(["srs", "simple_srs"] as const)(
+  "does not ask a word that was removed here and reviewed elsewhere since (%s)",
+  async (mode) => {
+    const bench = await openBench({ mode, words: 3 });
+    await removeEntryFromList(getUserDrizzle(bench.db), 1, LIST);
+    // As a sync brings it.
+    await bench.db.runAsync(
+      `UPDATE srs_cards SET deleted_at = NULL, state = 2, reps = 1, due = '2026-01-01',
+         simple_stage = 1, simple_n = 1, simple_interval = 1 WHERE id = 'card1'`,
+    );
+    await openStudy();
+    expect(shown()).toBe(2);
+    for (let i = 0; i < 2; i++) await press(/^Pass/);
+    expect(await events(bench)).toEqual(["2:1", "3:1"]);
+  },
+);
+
 describe("a card that another screen has dropped", () => {
   /** A sync brings the card another device made for word 1, and the list is opened again. */
   async function dropCard1({ db }: StudyBench, state = 0) {

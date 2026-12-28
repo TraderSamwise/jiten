@@ -14,6 +14,7 @@ import {
   addKanjiToList,
   removeKanjiFromList,
 } from "@/lib/quick-bookmark";
+import { isListShown } from "@/lib/list-scope";
 import { isEphemeralListId } from "@/lib/smart-review";
 import { useSync } from "@/db/sync-provider";
 import type { WordList } from "@/db/types";
@@ -63,7 +64,8 @@ export function BookmarkPopover({
   async function loadData() {
     if (!userDb) return;
     const allLists = await userDb.getAllAsync<WordList>(
-      "SELECT * FROM lists WHERE is_default = 0 AND deleted_at IS NULL ORDER BY name",
+      `SELECT * FROM lists WHERE is_default = 0 AND deleted_at IS NULL AND ${isListShown("lists.id")}
+       ORDER BY name`,
     );
     const memberships = await readMemberships(userDb);
     // Together: a list shown before its tick is a list that a tap adds to twice.

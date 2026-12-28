@@ -496,6 +496,19 @@ describe("the bookmark menu", () => {
     expect(screen.queryByText("Smart Review")).toBeNull();
   });
 
+  it("does not offer a list that was deleted elsewhere and came back without its words", async () => {
+    await addList("gone", "Gone");
+    for (const entry of [1, 2])
+      await h.userDb.runAsync(
+        `INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at, deleted_at)
+         VALUES (?, 'gone', ?, ?, ?, ?)`,
+        [`gone${entry}`, entry, AT, AT, AT],
+      );
+    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+    await screen.findByText("One");
+    expect(screen.queryByText("Gone")).toBeNull();
+  });
+
   it("shows what was stored when a save is refused half way", async () => {
     // Neither the entry's insert nor the reads, only the card's.
     const write = h.userDb.runAsync;
