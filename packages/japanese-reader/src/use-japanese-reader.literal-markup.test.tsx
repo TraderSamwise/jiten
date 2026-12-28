@@ -139,6 +139,11 @@ async function readThrough(
       });
     }
   };
+  await act(async () => {
+    goToPage(1);
+    while (handled.length > 0) await handled.shift();
+  });
+  const afterOneTurn = { end: state.loadedEndChar, text: state.pageEl!.textContent };
   await loadAll();
   const look = () => ({
     text: state.pageEl!.textContent,
@@ -152,6 +157,7 @@ async function readThrough(
     openedAt,
     /** The text at that place, as the page counts to it. */
     openedOn,
+    afterOneTurn,
     saves,
     ...look(),
     atEnd: state.loadedEndChar === state.totalChars,
@@ -260,6 +266,12 @@ describe.each([
     const page = await readThrough(text, "import");
     expect(page.atEnd, "the last slice was loaded").toBe(true);
     expect(page.text).toBe(shown(text));
+  });
+
+  test("says where the next slice really ends", async () => {
+    const { afterOneTurn } = await readThrough(cutAt(SLICE * 2), "import");
+    expect(afterOneTurn.end).toBeGreaterThanOrEqual(SLICE * 2);
+    expect(afterOneTurn.end).toBe(afterOneTurn.text!.length);
   });
 
   /** Far enough on that the slice before the one that opens starts at the cut. */
