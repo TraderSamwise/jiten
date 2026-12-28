@@ -106,6 +106,8 @@ export function MeetFrame({
   // The editor instance the learner dismissed; a new one reopens on its own.
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [keywordDraft, setKeywordDraft] = useState<string | null>(null);
+  // Not `shown`, which may be a keyword that was refused.
+  const [keywordBefore, setKeywordBefore] = useState("");
   const [savingKeyword, setSavingKeyword] = useState(false);
   const [keywordFailed, setKeywordFailed] = useState(false);
   const storingKeyword = useRef<Promise<boolean> | null>(null);
@@ -161,7 +163,7 @@ export function MeetFrame({
   const commitKeyword = () => {
     // With the story being saved, the keyword goes with it.
     if (keywordDraft === null || saving || storingKeyword.current) return;
-    if (keywordDraft.trim() === shown) {
+    if (keywordDraft.trim() === keywordBefore) {
       setKeywordDraft(null);
       setKeywordFailed(false);
       return;
@@ -188,7 +190,10 @@ export function MeetFrame({
         <Text className="text-7xl text-foreground">{frame.literal}</Text>
         {keywordDraft === null ? (
           <Pressable
-            onPress={() => setKeywordDraft(shown)}
+            onPress={() => {
+              setKeywordBefore(shown);
+              setKeywordDraft(shown);
+            }}
             disabled={saving}
             className="active:opacity-70"
           >

@@ -677,6 +677,35 @@ describe("moving on with a keyword still in its field", () => {
     expect(onKeep).toHaveBeenCalledOnce();
   });
 
+  it("writes a refused one again, though the page may show it by now", async () => {
+    const onKeyword = vi.fn().mockRejectedValue(new Error("refused"));
+    const props = { frame, primitives: [], story: "a [tree] stands", generation: nothing };
+    const onKeep = vi.fn();
+    const page = (keyword: string | null) => (
+      <MeetFrame
+        {...props}
+        keyword={keyword}
+        canGenerate
+        onGenerate={() => {}}
+        onSave={() => {}}
+        onKeyword={onKeyword}
+        onKeep={onKeep}
+        onSkip={() => {}}
+      />
+    );
+    const { rerender } = render(page(null));
+    fireEvent.click(screen.getByText("parent"));
+    fireEvent.change(field(), { target: { value: "folks" } });
+    fireEvent.click(screen.getByText("Next frame"));
+    // useKanjiMnemonic() shows it before it is stored, and still does if the read after it fails.
+    rerender(page("folks"));
+    await screen.findByText(/did not save/);
+    await act(async () => void fireEvent.click(screen.getByText("Next frame")));
+    expect(onKeyword).toHaveBeenCalledTimes(2);
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(field().value).toBe("folks");
+  });
+
   it("writes nothing for a keyword that was not changed", () => {
     const onKeyword = vi.fn().mockRejectedValue(new Error("refused"));
     const { onKeep } = open(onKeyword, "parent ");
