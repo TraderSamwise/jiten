@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { aozoraXhtmlToText } from "./aozora-parser";
-import { decodeHtmlEntities, escapeHtmlText, htmlToText } from "./html-text";
+import { decodeHtmlEntities, escapeHtmlText, htmlToText, keepBookMarkup } from "./html-text";
 
 describe("escapeHtmlText", () => {
   it("is undone by decoding, whatever the text spells out", () => {
@@ -32,6 +32,28 @@ describe("htmlToText", () => {
 
   it("does not take an escaped tag for a tag", () => {
     expect(htmlToText("&lt;b&gt;猫&lt;/b&gt;")).toBe("<b>猫</b>");
+  });
+});
+
+describe("keepBookMarkup", () => {
+  it("leaves an Aozora book as it is", () => {
+    const book =
+      '<div class="jisage_2" style="margin-left: 2em"><h4 class="naka-midashi">一</h4></div>\r\n' +
+      "<ruby><rb>親方</rb><rp>（</rp><rt>おやかた</rt><rp>）</rp></ruby>と&amp;<br />\r\n" +
+      '<img src="../../../gaiji/1-94/1-94-50.png" alt="※(「魚＋覃」)" class="gaiji" />' +
+      '<em class="sesame_dot">犬</em><span dir="ltr">12</span>';
+    expect(keepBookMarkup(book)).toBe(book);
+  });
+
+  it("drops other tags and attributes, and keeps the text in them", () => {
+    expect(keepBookMarkup('<a class="x" id="page" href="#">一</a><button>二</button>')).toBe(
+      '<a class="x">一</a>二',
+    );
+    expect(keepBookMarkup("<P title=\"x\" class='y'>一</P><!-- 二 -->三")).toBe("<P>一</P>三");
+  });
+
+  it("escapes a less-than that opens no tag", () => {
+    expect(keepBookMarkup('1 < 2<img alt="a<b" />')).toBe('1 &lt; 2<img alt="a&lt;b" />');
   });
 });
 

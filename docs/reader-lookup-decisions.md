@@ -1828,6 +1828,11 @@ three pages a book opens with stalled. They are now read as text
 (`aozoraXhtmlToText`), decided by where the book came from and not by what it
 looks like, since a tag in an imported file is something the file says.
 
+The same rule decides which books are shown whole, with ruby of their own: only
+an Aozora download, whatever `<ruby>` a file or an article spells out. That
+markup keeps only the tags and attributes that lay out text (`keepBookMarkup`).
+Over 156 such downloads the page's text and its layout are unchanged.
+
 `\r\n` stalled the reader the same way, with no markup in sight: slicing took a
 line break for one character. `parseBookContent` now makes it one.
 
@@ -1851,7 +1856,12 @@ Accepted:
   A gaiji, which was a picture that could not load, is `※`.
 - A place saved in one of those downloads is kept in the first ten pages. Further
   on it counted the tags before the loaded slice, and those are taken out by
-  proportion when the book opens, which is close and not exact.
+  proportion when the book opens. That is close where the tags are spread evenly
+  and was up to five pages out in the worst sampled book.
+- A text file or an article with `<ruby>` tags in it shows the tags, where it
+  used to show the ruby. Nothing the app offers produces one: the file picker
+  asks for plain text, and articles and Syosetu chapters arrive as text. Its
+  saved place is converted to the same character.
 - A place saved in a file with `\r\n` can land a little further on, once: one
   character for each line before the loaded slice, which starts ten pages back.
 

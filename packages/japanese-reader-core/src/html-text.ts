@@ -25,3 +25,29 @@ export function decodeHtmlEntities(html: string): string {
 export function htmlToText(html: string): string {
   return decodeHtmlEntities(html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, ""));
 }
+
+const BOOK_TAGS = new Set(
+  (
+    "a b blockquote br caption dd div dl dt em h1 h2 h3 h4 h5 h6 hr i img li ol p pre rb rp rt " +
+    "ruby small span strong sub sup table tbody td th thead tr u ul"
+  ).split(" "),
+);
+const BOOK_ATTRIBUTES = new Set("alt class colspan dir height rowspan src style width".split(" "));
+
+/** A book's markup with only the tags and attributes that lay out text. No text is dropped. */
+export function keepBookMarkup(html: string): string {
+  return html.replace(
+    /<!--[\s\S]*?-->|<(\/?)([a-z][a-z0-9]*)([^>]*)>?|</gi,
+    (match, slash, name, rest) => {
+      if (match === "<") return "&lt;";
+      if (!name || !BOOK_TAGS.has(name.toLowerCase())) return "";
+      if (slash) return `</${name}>`;
+      let tag = `<${name}`;
+      for (const [, attribute, value] of rest.matchAll(/([a-z-]+)\s*=\s*"([^"]*)"/gi)) {
+        if (!BOOK_ATTRIBUTES.has(attribute.toLowerCase())) continue;
+        tag += ` ${attribute}="${value.replace(/</g, "&lt;")}"`;
+      }
+      return `${tag}${rest.endsWith("/") ? " /" : ""}>`;
+    },
+  );
+}

@@ -97,9 +97,10 @@ async function readThrough(
     fontSize: FONT_SIZE,
     ...saved,
   };
+  const saves: Parameters<ReaderBookSource["saveProgress"]>[0][] = [];
   const bookSource: ReaderBookSource = {
     loadBook: async () => book,
-    saveProgress: async () => {},
+    saveProgress: async (progress) => void saves.push(progress),
   };
   const { result } = renderHook(() =>
     useJapaneseReader({
@@ -134,6 +135,7 @@ async function readThrough(
   }
   return {
     openedAt,
+    saves,
     text: state.pageEl!.textContent,
     paragraphs: [...state.pageEl!.querySelectorAll("p")].map((p) => p.textContent),
     // All but the page's own spacer.
@@ -228,19 +230,21 @@ describe("an Aozora download without ruby", () => {
   });
 
   describe("a place saved when the model counted the tags", () => {
-    const lines = "あ。<br />\r\n".repeat(SLICE * 5);
-    const total = "あ。".length * SLICE * 5;
-    const counted = "あ。<br />".length * SLICE * 5;
-    /** The slice the place was reported from began this far back. */
+    const line = "あ".repeat(39) + "。";
+    const lines = `${line}<br />\r\n`.repeat(468);
+    const total = line.length * 468;
+    const counted = `${line}<br />`.length * 468;
+    /** The slice opened at a place began this far back. */
     const back = (SLICE / 3) * 10;
 
     test.each([
       ["in the first ten pages is kept: no tag came before the slice", back, back],
-      ["further on loses the tags before the slice", counted / 2, (counted / 2 - back) / 4 + back],
+      ["further on loses the tags before the slice", back + 100 * 46, back + 100 * 40],
       ["past the end of the text is the end", counted, total],
     ])("%s", async (_name, charOffset, expected) => {
       const page = await readThrough(lines, "aozora", { charOffset, totalChars: counted });
       expect(page.openedAt).toBe(expected);
+      expect(page.saves[0]).toMatchObject({ charOffset: expected, totalChars: total });
       expect(page.text).not.toBe("");
       expect(page.atEnd).toBe(true);
     });
@@ -254,5 +258,35 @@ describe("an Aozora download without ruby", () => {
   test("the same text in an imported file is shown as written", async () => {
     const page = await readThrough(`一<br />二${REST}`, "import");
     expect(page.text!.slice(0, 8)).toBe("一<br />二");
+  });
+});
+
+describe("a book with ruby tags that is not an Aozora download", () => {
+  const ruby = "<ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>";
+
+  test.each(["import", "article", "syosetu"] as const)(
+    "%s: is shown as written",
+    async (source) => {
+      const page = await readThrough(`${ruby}と猫。${REST}`, source);
+      expect(page.atEnd, "the last slice was loaded").toBe(true);
+      expect(page.text).toBe(`${ruby}と猫。${REST}`);
+      expect(page.elements).toEqual(["P"]);
+    },
+  );
+
+  /** It used to be shown whole, as markup, and its place counted the characters that showed. */
+  test.each([
+    ["with the length the page had reported", 5000],
+    ["with no length", 0],
+  ])("opens at the character it was left on, saved %s", async (_name, totalChars) => {
+    const line = `${ruby}と猫がいた。`;
+    const shown = "犬（）と猫がいた。\n".length;
+    const page = await readThrough(`${line}\r\n`.repeat(400), "import", {
+      charOffset: shown * 150 + "犬（）と".length,
+      totalChars,
+    });
+    const place = line.length * 150 + `${ruby}と`.length;
+    expect(page.openedAt).toBe(place);
+    expect(page.saves[0]).toMatchObject({ charOffset: place, totalChars: line.length * 400 });
   });
 });
