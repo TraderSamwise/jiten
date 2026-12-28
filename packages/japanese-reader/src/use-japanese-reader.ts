@@ -11,6 +11,8 @@ import {
   parseBookContent,
   parseStoredBook,
   plainTextToHtml,
+  RUBY_TAG,
+  shipsOwnRuby,
   sliceContent,
   type TextModel,
 } from "@tradersamwise/jiten-reader-core";
@@ -239,16 +241,6 @@ function buildReaderLoadSequence({
   stages.push("generatingPages");
   if (needsFurigana) stages.push("generatingFurigana");
   return stages;
-}
-
-const RUBY_TAG = /<ruby[\s>]/;
-
-/**
- * Such a book is shown with the ruby it came with, and no dictionary is asked.
- * Only an Aozora download is markup; from anywhere else, a tag is something the text says.
- */
-function shipsOwnRuby(source: ReaderBookSourceKind, rawContent: string): boolean {
-  return source === "aozora" && RUBY_TAG.test(rawContent);
 }
 
 function bookHasSourceFurigana(source: ReaderBookSourceKind, rawContent: string): boolean {

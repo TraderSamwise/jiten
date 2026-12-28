@@ -5,12 +5,7 @@ import type { ReaderBookRecord, ReaderBookSource } from "@tradersamwise/jiten-re
 function readPlace(row: any): Pick<ReaderBookRecord, "charOffset" | "totalChars"> {
   if (row.char_offset || !row.scroll_position || !row.raw_content)
     return { charOffset: row.char_offset ?? 0, totalChars: row.total_chars ?? 0 };
-  // Aozora's own ruby reaches the page as markup, where readings are not counted.
-  const text =
-    row.source === "aozora"
-      ? row.raw_content.replace(/<(rt|rp)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
-      : row.raw_content;
-  const { totalChars } = parseStoredBook(row.source, text);
+  const { totalChars } = parseStoredBook(row.source, row.raw_content);
   return { charOffset: Math.round(row.scroll_position * totalChars), totalChars };
 }
 

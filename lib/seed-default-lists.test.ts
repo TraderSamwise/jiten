@@ -191,6 +191,17 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(await count("list_entries")).toEqual(await count("lists"));
   });
 
+  test("makes each list once when two runs overlap", async () => {
+    const dictDb = {
+      getAllAsync: async () => [{ id: 1, literal: "日" }],
+      getFirstAsync: async () => null,
+    } as unknown as SQLite.SQLiteDatabase;
+    const runs = [seedDefaultListsIfNeeded(db, dictDb), seedDefaultListsIfNeeded(db, dictDb)];
+    expect(await Promise.all(runs)).toEqual([true, false]);
+    const count = (table: string) => db.getFirstAsync(`SELECT COUNT(*) AS n FROM ${table}`);
+    expect(await count("list_entries")).toEqual(await count("lists"));
+  });
+
   test("skips if flags already set", async () => {
     await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('default_lists_seeded_v3', '1')");
     await db.runAsync(

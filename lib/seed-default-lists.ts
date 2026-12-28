@@ -67,7 +67,19 @@ async function haveLists(userDb: WrappedUserDb, defs: { name: string }[]): Promi
   return row !== null;
 }
 
-export async function seedDefaultListsIfNeeded(
+let lastSeeding: Promise<unknown> = Promise.resolve();
+
+/** One at a time: a second run begun in the middle of the first makes every entry again. */
+export function seedDefaultListsIfNeeded(
+  userDb: WrappedUserDb,
+  dictDb: SQLite.SQLiteDatabase,
+): Promise<boolean> {
+  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb));
+  lastSeeding = seeding.catch(() => {});
+  return seeding;
+}
+
+async function seedDefaultLists(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
 ): Promise<boolean> {
