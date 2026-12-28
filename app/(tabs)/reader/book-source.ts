@@ -6,7 +6,6 @@ function parseReaderBookRow(row: any): ReaderBookRecord {
     title: row.title,
     source: row.source ?? "import",
     rawContent: row.raw_content ?? null,
-    scrollPosition: row.scroll_position ?? 0,
     charOffset: row.char_offset ?? 0,
     totalChars: row.total_chars ?? 0,
     fontSize: row.font_size ?? 22,
@@ -29,8 +28,14 @@ export function createJitenReaderBookSource(
     },
     async saveProgress({ bookId, charOffset, totalChars, readComplete }) {
       await userDb.runAsync(
-        "UPDATE books SET char_offset = ?, total_chars = COALESCE(?, total_chars), read_complete = ?, updated_at = ? WHERE id = ?",
-        [charOffset, totalChars ?? null, readComplete ? 1 : 0, new Date().toISOString(), bookId],
+        "UPDATE books SET char_offset = COALESCE(?, char_offset), total_chars = COALESCE(?, total_chars), read_complete = COALESCE(?, read_complete), updated_at = ? WHERE id = ?",
+        [
+          charOffset ?? null,
+          totalChars ?? null,
+          readComplete == null ? null : Number(readComplete),
+          new Date().toISOString(),
+          bookId,
+        ],
       );
       markDirty();
     },

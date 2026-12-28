@@ -1,9 +1,8 @@
 import { state } from "./state";
-import { textWalker, absoluteToNodeOffset } from "./text";
+import { textWalker, absoluteToChar, absoluteToNodeOffset, getAbsText } from "./text";
 
 declare const window: Window & {
   __READER_CONFIG__: {
-    scrollPosition: number;
     targetLocalChar?: number;
     sliceCharOffset?: number;
     totalChars?: number;
@@ -17,6 +16,14 @@ declare const window: Window & {
  */
 export function postSliceReport(report: { type: string; [field: string]: unknown }): void {
   window.ReactNativeWebView.postMessage(JSON.stringify({ ...report, sliceId: state.sliceId }));
+}
+
+/** Run on the next frame, unless other content has come by then: it brings its own place. */
+export function onNextFrame(step: () => void): void {
+  const held = state.sliceId;
+  requestAnimationFrame(function () {
+    if (state.sliceId === held) step();
+  });
 }
 
 /** Ceil that snaps to the nearest integer when within sub-pixel tolerance. */
@@ -43,6 +50,15 @@ export function setupContent(): void {
   raw.remove();
 }
 
+/**
+ * RN gives no end for a book it sends whole. Only the page can count that text
+ * the way it counts positions, so it says how long the book is.
+ */
+export function setLoadedEnd(loadedEndChar = 0): void {
+  state.loadedEndChar = loadedEndChar || getAbsText(0, Infinity).length;
+  if (loadedEndChar === 0) state.totalChars = state.loadedEndChar;
+}
+
 // Responsive sizing
 export function updateSizing(): void {
   const h = document.documentElement.clientHeight - state.controlsH;
@@ -65,7 +81,8 @@ export function paginate(): void {
   // Remove stale spacers before measuring (content changed)
   removeSpacers();
   state.totalPages = Math.max(1, ceilPages(state.pageEl!.scrollWidth, state.columnWidth));
-  state.paginated = true;
+  // Without a width every page is the last one, and the book would be saved as read.
+  state.paginated = state.columnWidth > 0;
   padEndToGrid();
 }
 
@@ -121,7 +138,7 @@ function findRenderedChar(absOffset: number): number {
   const range = document.createRange();
   // Try forward
   for (let delta = 0; delta <= 50; delta++) {
-    const pos = absoluteToNodeOffset(absOffset + delta);
+    const pos = absoluteToChar(absOffset + delta);
     if (!pos) break;
     range.setStart(pos.node, pos.offset);
     range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
@@ -131,7 +148,7 @@ function findRenderedChar(absOffset: number): number {
   // Try backward
   for (let delta = 1; delta <= 50; delta++) {
     if (absOffset - delta < 0) break;
-    const pos = absoluteToNodeOffset(absOffset - delta);
+    const pos = absoluteToChar(absOffset - delta);
     if (!pos) break;
     range.setStart(pos.node, pos.offset);
     range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
@@ -147,10 +164,12 @@ function findRenderedChar(absOffset: number): number {
 // currentPage is derived from scrollLeft for display only.
 export function alignToTargetChar(targetLocalChar: number): void {
   const alignTarget = findRenderedChar(targetLocalChar);
-  const pos = absoluteToNodeOffset(alignTarget);
+  const pos = absoluteToChar(alignTarget);
   if (!pos) {
-    goToPage(1);
-    state.canonicalCharOffset = -1;
+    // The text is shorter than when the place was saved, as pinning a reading can make it.
+    const lastChar = getAbsText(0, Infinity).length - 1;
+    if (lastChar >= 0) alignToTargetChar(lastChar);
+    else goToPage(1);
     return;
   }
 
@@ -165,9 +184,10 @@ export function alignToTargetChar(targetLocalChar: number): void {
   range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
   const charRect = range.getBoundingClientRect();
 
+  // The place asked for stays the place, though it is not a character that shows.
+  state.canonicalCharOffset = state.sliceCharOffset + targetLocalChar;
   if (charRect.width < 1 && charRect.height < 1) {
     goToPage(1);
-    state.canonicalCharOffset = -1;
     return;
   }
 
@@ -181,7 +201,6 @@ export function alignToTargetChar(targetLocalChar: number): void {
   state.pageEl!.scrollLeft = -offset;
   state.currentPage = Math.round(offset / state.columnWidth) + 1;
   state.currentPage = Math.max(1, Math.min(state.currentPage, state.totalPages));
-  state.canonicalCharOffset = state.sliceCharOffset + alignTarget;
   updatePageInfo();
   reportScroll();
 }
@@ -253,7 +272,8 @@ export function measureLastVisibleChar(): number {
 
 // Measure the first visible character on the current page.
 // Returns a 0-based char index within the WebView's current content,
-// or 0 if nothing is measurable.
+// or the one after the text before it when the page is blank, as the last page
+// of a book can be.
 export function measureFirstVisibleChar(): number {
   // Use pageEl (the actual visible column) not contentEl (which includes padding
   // and would pick up chars from adjacent clipped columns).
@@ -261,6 +281,7 @@ export function measureFirstVisibleChar(): number {
 
   const walker = textWalker(state.pageEl!);
   let charCount = 0;
+  let afterEarlierText = 0;
 
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
@@ -290,6 +311,7 @@ export function measureFirstVisibleChar(): number {
     // Entirely to the right of viewport = not yet visible
     if (nodeRect.left > viewRect.right) {
       charCount += len;
+      afterEarlierText = charCount;
       continue;
     }
 
@@ -303,12 +325,13 @@ export function measureFirstVisibleChar(): number {
       if (cx >= viewRect.left && cx <= viewRect.right) {
         return charCount + i;
       }
+      if (cx > viewRect.right) afterEarlierText = charCount + i + 1;
     }
 
     charCount += len;
   }
 
-  return 0;
+  return afterEarlierText;
 }
 
 // Replace content after localCharIndex with new HTML.

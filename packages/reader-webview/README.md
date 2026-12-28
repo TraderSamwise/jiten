@@ -69,6 +69,7 @@ A report can cross on the bridge with a message that changes what it describes, 
 - `reloadContent` gives the page a new `sliceId`, and `ready`, `scroll`, `pageRendered` and `backPrefetchDone` send back the one the page holds. RN ignores a report about a slice it has replaced.
 - Positions on the bridge are global, because a prepend moves local ones within the same slice.
 - `scroll` says where its loaded content ends (`loadedEndChar`), because a forward prefetch moves the end after the page last looked.
+- A book that ships its own ruby is sent whole, with no `loadedEndChar`. The page counts it and reports the length, because only `textWalker()` counts it the way positions are counted (`<rp>` text, line endings as parsed).
 
 ## Text Walker
 

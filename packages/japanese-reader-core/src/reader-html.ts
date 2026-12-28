@@ -3,11 +3,11 @@ import { readerBundle, readerCss } from "@tradersamwise/jiten-reader-webview/bun
 export interface ReaderOptions {
   fontSize: number;
   isDark: boolean;
-  scrollPosition?: number;
   targetLocalChar?: number;
   /** Sent back by the page with every report about the content given here. */
   sliceId?: number;
   sliceCharOffset?: number;
+  /** Left out for a whole book: the page counts its text and reports the length. */
   loadedEndChar?: number;
   totalChars?: number;
   hasFurigana?: boolean;
@@ -28,7 +28,6 @@ export function generateReaderHtml(content: string, options: ReaderOptions): str
   const {
     fontSize,
     isDark,
-    scrollPosition = 0,
     targetLocalChar = 0,
     sliceId = 0,
     sliceCharOffset = 0,
@@ -68,7 +67,7 @@ ${css}</style>
   <span id="page-num"></span>
   <button id="btn-prev" aria-label="Previous page">\u203A</button>
 </div>
-<script>window.__READER_CONFIG__={scrollPosition:${scrollPosition},targetLocalChar:${targetLocalChar},sliceId:${sliceId},sliceCharOffset:${sliceCharOffset},loadedEndChar:${loadedEndChar},totalChars:${totalChars},theme:${JSON.stringify(theme)},pageAnimations:${pageAnimations}}</script>
+<script>window.__READER_CONFIG__={targetLocalChar:${targetLocalChar},sliceId:${sliceId},sliceCharOffset:${sliceCharOffset},loadedEndChar:${loadedEndChar},totalChars:${totalChars},theme:${JSON.stringify(theme)},pageAnimations:${pageAnimations}}</script>
 <script>${readerBundle}</script>
 </body>
 </html>`;

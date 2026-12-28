@@ -175,7 +175,6 @@ export interface Book {
   source: "aozora" | "import" | "syosetu" | "article";
   rawContent: string | null;
   htmlContent: string | null;
-  scrollPosition: number;
   charOffset: number;
   totalChars: number;
   fontSize: number;

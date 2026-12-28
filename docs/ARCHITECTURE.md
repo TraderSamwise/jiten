@@ -276,7 +276,7 @@ Handles format-aware text measurement and slicing for streaming pagination:
 - Injects CSS (theme colors, font size, line height)
 - **Line height must ALWAYS be a whole number of pixels, set explicitly in px units.** Fractional or relative line heights (e.g. `1.5`) cause sub-pixel drift in `columnWidth`/`lineW` calculations, breaking page alignment. Non-furigana: `Math.round(fontSize * 1.5)px`. Furigana: `fontSize * 2px`. This invariant must hold in `reader-html.ts`, `[bookId].tsx` (both `reloadContent` and `setFontSize` messages), and the fallbacks in `pagination.ts`.
 - Embeds content in `<div id="page">`
-- Injects `window.__READER_CONFIG__` with scroll position, slice id and bounds, total chars, theme
+- Injects `window.__READER_CONFIG__` with the character to open at, slice id and bounds, total chars, theme
 - Appends the reader JS bundle
 
 #### Slice-local post-processing invariant
@@ -385,7 +385,7 @@ CREATE TABLE books (
   source_id TEXT,
   raw_content TEXT,                        -- original text (Aozora markup or plain)
   html_content TEXT,                       -- cached parsed HTML (if pre-processed)
-  scroll_position REAL NOT NULL DEFAULT 0, -- 0.0-1.0 percentage
+  scroll_position REAL NOT NULL DEFAULT 0, -- no longer read or written; kept for old backups
   char_offset INTEGER NOT NULL DEFAULT 0,  -- absolute visible char index
   total_chars INTEGER NOT NULL DEFAULT 0,
   font_size INTEGER NOT NULL DEFAULT 22,   -- per-book font size (14-32)
@@ -396,7 +396,7 @@ CREATE TABLE books (
 );
 ```
 
-Reading position is persisted as both a scroll percentage and an absolute char offset. On resume, `alignToTargetChar()` uses the char offset for pixel-accurate restoration regardless of viewport size changes.
+Reading position is persisted as an absolute char offset. On resume, `alignToTargetChar()` uses the char offset for pixel-accurate restoration regardless of viewport size changes.
 
 ### Reader settings (`stores/settings.ts`)
 
