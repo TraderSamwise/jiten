@@ -14,8 +14,7 @@ import { searchDictionary } from "@/db/search";
 import { searchNames, type NameFilter } from "@/db/name-search";
 import { searchCounters } from "@/db/counter-search";
 import {
-  searchKanjiByMeaningAsync,
-  searchKanjiByReadingAsync,
+  searchKanjiAsync,
   searchByRadicalsAsync,
   getAllRadicalsAsync,
   getKanjiAsync,
@@ -35,14 +34,6 @@ function isSingleKanji(input: string): boolean {
   return (
     (c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0xf900 && c <= 0xfaff)
   );
-}
-
-function isAsciiInput(input: string): boolean {
-  for (const ch of input) {
-    const c = ch.codePointAt(0)!;
-    if (c < 0x20 || c > 0x7e) return false;
-  }
-  return true;
 }
 
 // ─── Radical Mode View ───
@@ -229,9 +220,7 @@ export default function SearchScreen() {
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const results = isAsciiInput(trimmed)
-          ? await searchKanjiByMeaningAsync(dictDb, trimmed)
-          : await searchKanjiByReadingAsync(dictDb, trimmed);
+        const results = await searchKanjiAsync(dictDb, trimmed);
         if (gen !== searchGenRef.current) return;
         setKanjiResults(results);
       } catch (err) {

@@ -7,6 +7,7 @@
  */
 
 import type * as SQLite from "expo-sqlite";
+import { toHiragana, toKatakana } from "wanakana";
 import type { KanjiCharacter, StrokePath, SimilarKanji, KanjiPrimitive, Primitive } from "./types";
 
 /** Generic DB interface that works with both better-sqlite3 and expo-sqlite. */
@@ -105,20 +106,6 @@ export function searchByRadicals(db: QueryDB, radicals: string[]): KanjiCharacte
   return rows.map(rowToKanjiCharacter);
 }
 
-/** Full-text search kanji by English meaning. */
-export function searchKanjiByMeaning(db: QueryDB, query: string): KanjiCharacter[] {
-  const rows = db
-    .prepare(
-      `SELECT kc.* FROM kanji_meanings_fts fts
-       JOIN kanji_characters kc ON kc.literal = fts.literal
-       WHERE fts.meanings MATCH ?
-       ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
-       LIMIT 50`,
-    )
-    .all(query) as Record<string, unknown>[];
-  return rows.map(rowToKanjiCharacter);
-}
-
 /** Get kanji with similar English meanings. */
 export function getSimilarByMeaning(
   db: QueryDB,
@@ -167,21 +154,6 @@ export function getAllRadicals(db: QueryDB): string[] {
     radical: string;
   }[];
   return rows.map((r) => r.radical);
-}
-
-/** Search kanji by on'yomi or kun'yomi reading. */
-export function searchKanjiByReading(db: QueryDB, reading: string): KanjiCharacter[] {
-  // Search in both on and kun readings JSON arrays
-  const pattern = `%"${reading}"%`;
-  const rows = db
-    .prepare(
-      `SELECT * FROM kanji_characters
-       WHERE readings_on LIKE ? OR readings_kun LIKE ?
-       ORDER BY frequency_rank IS NULL, frequency_rank
-       LIMIT 50`,
-    )
-    .all(pattern, pattern) as Record<string, unknown>[];
-  return rows.map(rowToKanjiCharacter);
 }
 
 // ─── Async runtime wrappers (expo-sqlite) ───
@@ -240,36 +212,66 @@ export async function searchByRadicalsAsync(
   return rows.map(rowToKanjiCharacter);
 }
 
-/** Full-text search kanji by English meaning (async). */
-export async function searchKanjiByMeaningAsync(
+/** Leaves out the thousands of rare kanji that nothing but the full list has. */
+const IS_LISTED = `(grade IS NOT NULL OR jlpt_level IS NOT NULL OR frequency_rank IS NOT NULL
+  OR heisig_index IS NOT NULL)`;
+
+const KANA = /^[ぁ-ゖァ-ヺー]+$/;
+
+/** Kanji with this meaning, then those with this reading, in kana or in romaji. */
+export async function searchKanjiAsync(
   db: SQLite.SQLiteDatabase,
   query: string,
 ): Promise<KanjiCharacter[]> {
+  const isKana = KANA.test(query);
+  const [byMeaning, byReading] = await Promise.all([
+    isKana ? [] : searchKanjiByMeaning(db, query),
+    searchKanjiByReading(db, query),
+  ]);
+  const found = new Set(byMeaning.map((k) => k.literal));
+  return [...byMeaning, ...byReading.filter((k) => !found.has(k.literal))];
+}
+
+async function searchKanjiByMeaning(
+  db: SQLite.SQLiteDatabase,
+  query: string,
+): Promise<KanjiCharacter[]> {
+  // Each word quoted, or full-text search reads "-", "&" and "(" as its own syntax.
+  const words = query.split(/\s+/).map((word) => `"${word.replace(/"/g, "")}"`);
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT kc.* FROM kanji_meanings_fts fts
      JOIN kanji_characters kc ON kc.literal = fts.literal
-     WHERE fts.meanings MATCH ?
-     AND (kc.grade IS NOT NULL OR kc.jlpt_level IS NOT NULL OR kc.frequency_rank IS NOT NULL OR kc.heisig_index IS NOT NULL)
+     WHERE fts.meanings MATCH ? AND ${IS_LISTED}
      ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
      LIMIT 50`,
-    [query],
+    [words.join(" ")],
   );
   return rows.map(rowToKanjiCharacter);
 }
 
-/** Search kanji by on'yomi or kun'yomi reading (async). */
-export async function searchKanjiByReadingAsync(
+/**
+ * Kanji read as `query`. On-readings are stored in katakana and kun-readings in hiragana,
+ * as "た.べる" with the okurigana after the dot, or "-び" for a suffix: たべる finds 食,
+ * and so does its stem た, below the kanji that た is the whole reading of.
+ */
+async function searchKanjiByReading(
   db: SQLite.SQLiteDatabase,
-  reading: string,
+  query: string,
 ): Promise<KanjiCharacter[]> {
-  const pattern = `%"${reading}"%`;
+  const hiragana = toHiragana(query.toLowerCase());
+  if (!KANA.test(hiragana)) return [];
+
+  const kana = [...new Set([query, hiragana, toKatakana(hiragana)])];
+  const readings = "REPLACE(COALESCE(readings_on, '') || COALESCE(readings_kun, ''), '-', '')";
+  const isWhole = kana.map(() => `INSTR(REPLACE(${readings}, '.', ''), ?)`).join(" OR ");
+  const isStem = kana.map(() => `INSTR(${readings}, ?)`).join(" OR ");
   const rows = await db.getAllAsync<Record<string, unknown>>(
-    `SELECT * FROM kanji_characters
-     WHERE (readings_on LIKE ? OR readings_kun LIKE ?)
-     AND (grade IS NOT NULL OR jlpt_level IS NOT NULL OR frequency_rank IS NOT NULL OR heisig_index IS NOT NULL)
-     ORDER BY frequency_rank IS NULL, frequency_rank
-     LIMIT 50`,
-    [pattern, pattern],
+    `SELECT *, (${isWhole}) AS is_whole FROM kanji_characters
+     WHERE ${IS_LISTED} AND (is_whole OR ${isStem})
+     ORDER BY is_whole DESC, INSTR(readings_on, ?) > 0 DESC, frequency_rank IS NULL, frequency_rank
+     LIMIT 200`,
+    // The last one puts on-readings first for who types katakana.
+    [...kana.map((k) => `"${k}"`), ...kana.map((k) => `"${k}.`), `"${query}"`],
   );
   return rows.map(rowToKanjiCharacter);
 }
