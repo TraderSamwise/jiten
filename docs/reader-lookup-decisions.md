@@ -2174,6 +2174,97 @@ whichever reading JMdict marks common: 勢 いきおい → ぜい, which the
 plus 問 とい → もん and 願 ねがい → がん. The kun test fixes those three and
 娘 together, and leaves 勢, 問 and 願 where they were.
 
+### ～たい, ～ませんでした, ～ましょう, ～ながら: the endings the table lacked
+
+Taken 2026-12-28. Dictionary search reuses this table, and its measurement found
+forms missing from both. Measured on the shipping tap before anything was
+written:
+
+| page               | a tap gave                          | now                             |
+| ------------------ | ----------------------------------- | ------------------------------- |
+| 飲みたい           | 飲む on 飲み, 対 on たい            | 飲む on every character         |
+| 行きたい           | the noun 行き, 対 on たい           | 行く on every character         |
+| 飲みませんでした   | 飲む on 飲みません, 出 on でした    | 飲む on every character         |
+| 食べながら         | 食べる on 食べ, 乍ら on ながら      | 食べる on every character       |
+| いらっしゃいました | いらっしゃい, then 射る on いました | いらっしゃる on every character |
+
+So the first half of a verb mostly resolved already, and the second half answered
+with something unrelated. Generating 7,706 conjugations of 65 common words of
+every class gave the size of it: **～たい existed only for ichidan verbs**, and
+nothing at all undid ～たくなかった, ～たくて, ～たければ, ～ましょう, ～ながら,
+～なきゃ, ～かったら, ～かったり, the い of くださいます and いらっしゃいます, or the
+short causative passive 歌わされる.
+
+**Bocchan alone cannot measure this.** It holds no ～ませんでした and no
+いらっしゃいました. Tatoeba's 249,030 Japanese sentences hold ～たい on a godan verb in
+3,096, ～ましょう in 1,170, ～ながら in 730 and ～ませんでした in 510. The first guard
+below came from the corpus and every other one from those sentences:
+
+- **`TAI`, a type bit.** 尋ねた**くらい** read as 尋ねたく, 一つでたくさん as 出たく.
+  Where the stem plus た is also the past tense (ichidan, する, 来る, す-verbs) the
+  bare ～たく is refused and only ～たくない, ～たくて and the rest get through.
+- **A kana り is refused the bare ～たく too.** より**たくさん** answered 依る and
+  あまりたくさん 余る.
+- **みたい only after a kanji or し**, and not after 生. 子ども**みたい** answered 揉む,
+  ジュースみたい 済む, 高校生みたい 生む.
+- **がしたい and もしたい are する after a particle**, not 臥す and 燃す.
+- **～ながら, ～ましょう, ～なきゃ, ～かったら and the short causative passive are
+  guesses**, so いながら keeps 居ながら, and 知らされる and 遣わされる keep 知らす and
+  遣わす rather than 知る and 使う.
+- **～ませんでした is not a guess**, because すみませんでした, 申し訳ありませんでした
+  and なければなりませんでした are set phrases in ～ません. That took 38 sentences from
+  a fragment to the phrase.
+
+Measured over the whole of Bocchan, 37,411 taps, every changed line read:
+
+- **Word mode: 248 taps change**, 78 distinct. None newly answers and none loses its
+  answer. 240 are the verb where the tap had a fragment (商 on ましょう, 茣蓙 on
+  ございません, 遺体 on もらいたい); the other 8 are the first regression below.
+- **Auto mode: the same 248**, except that く of 考えながら**く**ると goes from 長らく to
+  the name くると. Wrong before and after.
+- **`yarn check:tap-consistency`: 98.1% / 118 pairs, unchanged.**
+- **`yarn sweep:furigana`: 28 of 67,299 surfaces gain a reading**, all correct (云いながら
+  い, 握りたくない にぎ). None is lost and none reads differently. `yarn sweep:render` is
+  identical, because a shorter surface already carried each of those readings.
+- **Counters: none of the 2,728 forms ends in one of these endings.**
+- **`yarn why:highlight` against the proxy list:** 4,419 spans become 4,411. Gone are 沖
+  inside おきましょう, 行/ぎょう inside 行きたく and 射る inside ございません, which was
+  fixture case 36. One new wrong box: a bookmarked 射る on the いながら of 漾いながら,
+  because no dictionary has 漾う.
+
+Over 2,500 Tatoeba sentences picked for holding one of these endings, 4,432 of 42,534
+taps change. 12 go from no answer to one and none the other way.
+
+**The entries that already end this way are safe.** All dictionary spellings up to
+12 characters with one of these endings, tapped at the first, second and last
+character: 15 of 5,314 taps change and none loses its own entry.
+
+**Accepted regressions:**
+
+- **～ておきましょう answers 起きる** where it answered 置く (8 corpus taps). Both are
+  common, the ichidan rule is first, and ～ておきました already answers 起きる.
+- **行けませんでした answers 行けません**, "must not", where it answered 行く (5
+  sentences in Tatoeba, against the 38 above). 行けません on its own already does.
+- **飲みたくてたまらない** loses its た to 飲みたくてた, a casual ～ていた. 寒くてたまらない
+  already does the same.
+- **やりたくなる and くぐりたくなった stay split**, as they were, the price of
+  よりたくさん: 7 Tatoeba sentences against 27.
+- **A noun whose last kanji is also a む-verb**: 音楽みたい answers 楽む, 番組みたい
+  組む, 努力みたい 力む. 497 of 31,886 common noun spellings can do it and, outside 生,
+  Tatoeba has none; the 192 other sentences of that shape are 飲みたい, 住みたい and
+  their kind. Only the text in front of the span could tell, which the table does
+  not see.
+
+**Rejected: ～そう on a verb** (勤まりそう, 続きそう). It moves 43 taps in Bocchan, and
+the ones on そう get worse: そうもない, そうにない and そうだ are
+entries, and 切れそう + もない leaves も answering 喪. A tap on the verb already
+reaches it.
+
+**Left out, still:** ～なくちゃ, ～ん and ～ざる, for the reason given under the
+～ぬ rules. ～すぎる, ～やすい, ～にくい, ～つつ, ～たがる, ～始める, ～ないで, ～てしまう
+and ～てみる are second words with entries of their own, and both halves resolve.
+～まして and ～ましたら work on godan verbs only; Bocchan has them on no other class. The prohibitive ～な is a sentence particle everywhere else.
+
 ## Open
 
 ### Kana-run junk in tap lookup
