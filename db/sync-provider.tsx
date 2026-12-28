@@ -440,7 +440,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const askedAt = new Date().toISOString();
         // Before waiting for any sync, as one has no limit if the cloud never answers.
         await requireCloud();
-        if (isOver()) return;
         if (mayLose) {
           const sent = await doSyncRef.current({ asked: true, compareNow: true });
           if (isOver()) return;
@@ -450,7 +449,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
         // A sync still running would record as compared what is wiped here.
         await withoutSync(async () => {
-          if (isOver()) return;
           // Again, as all of that may have taken long.
           await requireCloud();
           if (isOver()) return;

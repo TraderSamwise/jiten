@@ -1754,6 +1754,20 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
+  it("asks nothing once a hard sync is cancelled, though it could not send", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    failSyncs();
+    replace["a hard sync"]();
+    await pass(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await pass(20_000);
+    expect(h.questions).toEqual([]);
+    expect(h.alerts).toEqual([]);
+  });
+
   it.each(both)("gives up %s if a sync already waits for the cloud without end", async (_, ask) => {
     h.hardSync = true;
     await start(platform);
