@@ -60,7 +60,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
-  return hasRowsDated(db, pushedAt, "9999");
+  return hasRowsDated(db, pushedAt);
 }
 
 /** A time, and what this device had then with a date after it, from a clock that was ahead. */
@@ -102,12 +102,12 @@ async function versionsAfter(db: WrappedUserDb, at: string): Promise<Set<string>
   return new Set(JSON.parse(found) as string[]);
 }
 
-async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Promise<boolean> {
+async function hasRowsDated(db: WrappedUserDb, after: string): Promise<boolean> {
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
     const at = table.timestampCol;
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-    const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ? AND ${at} <= ?${filter}) AS found`;
-    if ((await readRow<{ found: number }>(db, query, [after, until])).found) return true;
+    const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ?${filter}) AS found`;
+    if ((await readRow<{ found: number }>(db, query, [after])).found) return true;
   }
   return false;
 }
