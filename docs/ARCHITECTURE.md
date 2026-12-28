@@ -843,10 +843,11 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 | live              | deleted later              | **comes back** as it was when deleted, dated now so the cloud's deletion loses |
 | live or deleted   | changed later, or the same | left alone, and counted as kept                                                |
 
-- **Dates.** On an install that has synced, a written row is dated now: this device already holds what the cloud holds, and other devices only pull rows newer than their last sync. On one that has not, the row keeps its date, so that newer work in the cloud wins the first sync. A deletion this install has not heard of wins it too; restoring again afterwards brings the row back.
+- **Dates.** Within a minute of a sync, a written row is dated now, because other devices only pull rows newer than their last sync. Otherwise the cloud may hold newer work, so the row keeps its date and the newest version wins the next sync. Either way that sync compares everything. Work another device has not uploaded yet can still lose to a row dated now.
+- **Deletions elsewhere.** A deletion this install has not heard of wins the next sync; restoring again afterwards brings the row back. A deleted row carries the content of the device that deleted it, and comes back with that.
 - **Seeded defaults.** A default list or book nobody has touched (`updated_at = created_at`) counts as older than anything, on either side.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
-- **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once.
+- **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. If that sync fails, the restore goes ahead.
 - **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
 
 ### Sync provider (`db/sync-provider.tsx`)

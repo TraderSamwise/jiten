@@ -356,6 +356,73 @@ describe("a row this device has never had", () => {
   });
 });
 
+describe("a restore long after the last sync, as when offline", () => {
+  const HOUR = 3_600_000;
+
+  it("does not outrank newer work another device has uploaded since", async () => {
+    const [here, other, cloud] = [device(), device(), device()];
+    await add(other, "a");
+    await syncOk(other, cloud);
+    await syncOk(here, cloud);
+    const edit = async (text: string) => {
+      tick();
+      await other.runAsync("UPDATE user_kanji_notes SET mnemonic = ?, updated_at = ?", [
+        text,
+        new Date().toISOString(),
+      ]);
+    };
+    await edit("second");
+    const file = await backupOf(other);
+    await edit("third");
+    await syncOk(other, cloud);
+
+    vi.setSystemTime(Date.now() + HOUR);
+    await restore(here, file);
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+    for (const db of [here, other, cloud]) {
+      expect(await db.getFirstAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual({
+        mnemonic: "third",
+      });
+    }
+  });
+
+  it("does not outrank newer work that earlier syncs failed to bring here", async () => {
+    const [old, here, late, cloud] = [device(), device(), device(), device()];
+    await add(old, "a");
+    const file = await backupOf(old);
+    await syncOk(here, cloud);
+    // Uploaded after that sync but dated before it, so this device never pulls it.
+    await add(late, "a", T1);
+    await late.runAsync("UPDATE user_kanji_notes SET mnemonic = 'newer'");
+    await syncOk(late, cloud);
+    await syncOk(here, cloud);
+
+    vi.setSystemTime(Date.now() + HOUR);
+    await restore(here, file);
+    await syncOk(here, cloud);
+    for (const db of [here, cloud]) {
+      expect(await db.getFirstAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual({
+        mnemonic: "newer",
+      });
+    }
+  });
+
+  it("still reaches the cloud, and uploads what an older build's restore did not", async () => {
+    const [old, here, cloud] = [device(), device(), device()];
+    await add(old, "new");
+    const file = await backupOf(old);
+    await syncOk(here, cloud);
+    await add(here, "stranded");
+    await syncOk(here, cloud);
+    // Dated before the cursors, so that sync left it behind.
+    vi.setSystemTime(Date.now() + HOUR);
+    await restore(here, file);
+    await syncOk(here, cloud);
+    expect(await visible(cloud)).toEqual(all("new", "stranded"));
+  });
+});
+
 describe("the text of a book", () => {
   it("is restored, with where the book came from", async () => {
     const [old, fresh] = [device(), device()];
@@ -417,6 +484,19 @@ describe("the text of a book", () => {
     await add(db, "book");
     await remove(db, "book");
     expect((await attemptBackup(db)).tables.books[0]).not.toHaveProperty("raw_content");
+  });
+
+  it("is reported when it cannot be read and the rest of its row can", async () => {
+    const db = device();
+    await add(db, "book");
+    const { tables, failed } = await attemptBackup({
+      ...db,
+      getFirstAsync: async () => {
+        throw new Error("disk I/O error");
+      },
+    });
+    expect(failed).toEqual([SOME_BOOKS]);
+    expect(tables.books).toHaveLength(1);
   });
 
   it("costs no other book when a damaged database cannot read it", async () => {

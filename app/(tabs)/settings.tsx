@@ -378,6 +378,7 @@ export default function SettingsScreen() {
               variant="outline"
               size="sm"
               label="Hard Sync"
+              disabled={importStatus === "importing"}
               onPress={() => setShowHardSyncModal(true)}
               className="mb-2"
             />
@@ -464,8 +465,8 @@ export default function SettingsScreen() {
                   setImportProgress(0);
                   setImportLabel(syncStatus === "disabled" ? "" : "Syncing first...");
 
-                  // First hear what other devices did, so that nothing newer in
-                  // the cloud is taken for missing here.
+                  // First hear what other devices did. The restore checks for
+                  // itself whether this worked, so its result does not matter.
                   await triggerSync();
                   const result = await withoutSync(() =>
                     importBackup(userDb, content, (pct, label) => {
@@ -557,6 +558,7 @@ export default function SettingsScreen() {
           variant="destructive"
           size="sm"
           label="Delete Data"
+          disabled={importStatus === "importing"}
           onPress={() => setShowDeleteModal(true)}
         />
       </Card>

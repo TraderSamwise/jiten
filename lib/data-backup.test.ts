@@ -480,6 +480,32 @@ describe("a row that will not go in does not take the table with it", () => {
     ]);
   });
 
+  it("keeps the newer of two colliding pairs, under the backup's id", async () => {
+    const db = createTestDb();
+    const pair = {
+      entry_id_a: 1,
+      kanji_literal_a: "漢",
+      entry_id_b: 2,
+      kanji_literal_b: "字",
+      confusion_type: "meaning",
+      last_confused_at: "2026-04-05",
+      created_at: "2026-04-05",
+    };
+    const restorePair = (row: object) =>
+      importBackup(
+        db,
+        JSON.stringify({ version: 1, tables: { confusion_pairs: [{ ...pair, ...row }] } }),
+      );
+    await restorePair({ id: "local", confusion_count: 40, updated_at: "2026-04-07" });
+    const older = { id: "incoming", confusion_count: 1, updated_at: "2026-04-06" };
+    const result = await restorePair({ ...older, deleted_at: "2026-04-06" });
+
+    expect(result).toMatchObject({ failed: [], keptRows: 1 });
+    expect(
+      await db.getAllAsync("SELECT id, confusion_count AS n, deleted_at FROM confusion_pairs"),
+    ).toEqual([{ id: "incoming", n: 40, deleted_at: null }]);
+  });
+
   it("writes the rows it can when one row is unwritable", async () => {
     const db = createTestDb();
     const now = "2026-04-05T00:00:00.000Z";

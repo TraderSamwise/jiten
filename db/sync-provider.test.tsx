@@ -487,6 +487,31 @@ describe("SyncProvider", () => {
     await advance(600);
   });
 
+  // A restore awaits triggerSync() and must neither fail with it nor believe it.
+  it("triggerSync resolves when the sync throws", async () => {
+    mockSync.mockRejectedValue(new Error("Network request failed"));
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    let answer: unknown;
+    await act(async () => void (answer = await result.current.triggerSync()));
+    expect(answer).toMatchObject({ ok: false });
+  });
+
+  it("triggerSync answers ok at once when another sync is still running", async () => {
+    let finishSync: (v: any) => void;
+    mockSync.mockImplementation(() => new Promise((resolve) => (finishSync = resolve)));
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    let answer: unknown;
+    await act(async () => void (answer = await result.current.triggerSync()));
+    expect(answer).toMatchObject({ ok: true, pulled: 0, pushed: 0 });
+    expect(mockSync).toHaveBeenCalledTimes(1);
+
+    await act(async () => finishSync!({ ok: false, error: "failed", pulled: 0, pushed: 0 }));
+    await act(async () => finishSync!({ ok: true, pulled: 0, pushed: 0 }));
+    await advance(600);
+  });
+
   // -------------------------------------------------------------------------
   // Disabled sync (local user)
   // -------------------------------------------------------------------------

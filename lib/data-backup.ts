@@ -98,11 +98,6 @@ export const BACKUP_TABLES: {
 
 // Column names for each table — used for INSERT during import
 /**
- * Where a table in `IMPORT_ORDER` has a primary key that is not `id`. A wrong
- * name makes `ON CONFLICT(pk)` throw, so this list is checked against the
- * schema by `lib/data-backup.test.ts`.
- */
-/**
  * The date of a restored row that has none, which sync would never push. One
  * past the epoch: a first sync pushes `updated_at > epoch`, and any real date in
  * the cloud must outrank it.
@@ -120,6 +115,11 @@ const UNIQUE_KEYS: Record<string, string[]> = {
   ],
 };
 
+/**
+ * Where a table in `IMPORT_ORDER` has a primary key that is not `id`. A wrong
+ * name makes `ON CONFLICT(pk)` throw, so this list is checked against the
+ * schema by `lib/data-backup.test.ts`.
+ */
 export const PRIMARY_KEYS: Record<string, string> = {
   user_kanji_notes: "literal",
 };
@@ -445,13 +445,21 @@ const shift = (iso: string, ms: number) => {
   return Number.isNaN(time) ? iso : new Date(time + ms).toISOString();
 };
 
-/** Whether this install has pulled from the cloud, and so holds what it holds. */
-async function hasSynced(db: WrappedUserDb): Promise<boolean> {
-  try {
-    return !!(await db.getFirstAsync("SELECT 1 FROM sync_meta WHERE key = 'last_pulled_at'"));
-  } catch {
-    return false;
-  }
+/** How well this device knows the cloud: whether it has ever synced, or just did. */
+async function syncState(db: WrappedUserDb, now: string) {
+  const read = async (key: string) => {
+    try {
+      return await db.getFirstAsync<{ value: string }>(
+        "SELECT value FROM sync_meta WHERE key = ?",
+        [key],
+      );
+    } catch {
+      return null;
+    }
+  };
+  const completed = await read("last_sync_completed_at");
+  const age = completed ? Date.parse(now) - Date.parse(completed.value) : Infinity;
+  return { ever: !!(await read("last_pulled_at")), justNow: Math.abs(age) < 60_000 };
 }
 
 /**
@@ -475,8 +483,8 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
     return local.deleted_at != null && wasLive ? "revive" : "keep";
   }
   if (untouched) return row;
-  // The cloud has nothing newer than this device does, and the other devices
-  // only pull rows dated after their last sync.
+  // Just synced, so this device holds whatever newer version the cloud had, and
+  // the other devices only pull rows dated after their last sync.
   if (syncedAt) return { ...row, deleted_at: row.deleted_at ?? null, updated_at: syncedAt };
   // Otherwise the cloud may, so the row keeps its date. An unmarked one is a
   // millisecond early, so that the cloud's copy, which knows, wins the tie.
@@ -512,7 +520,7 @@ export async function importBackup(
   };
   let processedRows = 0;
   const now = new Date().toISOString();
-  const synced = await hasSynced(db);
+  const synced = await syncState(db, now);
 
   for (const tableName of IMPORT_ORDER) {
     const rows = data.tables[tableName];
@@ -549,12 +557,12 @@ export async function importBackup(
     // leaving the list with no words and its cards orphaned. An upsert touches
     // only the row named.
     const pk = PRIMARY_KEYS[tableName] ?? "id";
-    const upsert = (columns: string[], verb: string) => {
+    const upsert = (columns: string[]) => {
       const assignments = columns
         .filter((col) => col !== pk)
         .map((col) => `${col} = excluded.${col}`)
         .join(", ");
-      return `${verb} INTO ${tableName} (${columns.join(", ")})
+      return `INSERT INTO ${tableName} (${columns.join(", ")})
         VALUES (${columns.map(() => "?").join(", ")})
         ON CONFLICT(${pk}) ${assignments ? `DO UPDATE SET ${assignments}` : "DO NOTHING"}`;
     };
@@ -573,7 +581,7 @@ export async function importBackup(
         for (const local of localRows) locals.set(local.pk, local);
       }
 
-      const write = async (row: any, verb = "INSERT") => {
+      const write = async (row: any) => {
         // A named NULL is written as NULL; an upsert does NOT fall back to the
         // column default. So a column the backup never had is left out of the
         // statement entirely, and takes its default.
@@ -583,7 +591,7 @@ export async function importBackup(
           col === "raw_content" ? dated[col] != null : dated[col] !== undefined,
         );
         await db.runAsync(
-          upsert(named, verb),
+          upsert(named),
           named.map((col) => dated[col]),
         );
         written++;
@@ -591,11 +599,11 @@ export async function importBackup(
 
       const restore = async (row: any) => {
         const local = locals.get(row[pk]);
-        const wanted = version ? resolveRow(row, local, synced ? now : null) : row;
+        const wanted = version ? resolveRow(row, local, synced.justNow ? now : null) : row;
         if (wanted !== "keep" && wanted !== "revive") return write(wanted);
 
         if (wanted === "revive") {
-          // As it was when it was deleted, which is no older than the backup.
+          // As it was when it was deleted, to keep what was done after the backup.
           // Dated after the deletion, or the cloud's copy of that would win.
           const deleted = local?.updated_at ?? "";
           await db.runAsync(
@@ -628,19 +636,21 @@ export async function importBackup(
             // This device has the same thing under another id, which the pk's
             // ON CONFLICT cannot absorb. Two ids for it, one here and one in the
             // cloud, fail every later pull, so keep the one the cloud has: this
-            // device's if it has synced, and the backup's if it has not.
+            // device's if it has ever synced, and the backup's if it has not.
             const key = UNIQUE_KEYS[tableName];
             if (!key || !/UNIQUE constraint failed/i.test(String(rowErr))) throw rowErr;
-            if (!synced) {
-              await write(row, "INSERT OR REPLACE");
-              continue;
-            }
             const twin = await db.getFirstAsync<{ pk: unknown }>(
               `SELECT ${pk} AS pk FROM ${tableName} WHERE ${key.map((col) => `${col} IS ?`).join(" AND ")}`,
               key.map((col) => row[col] ?? null),
             );
             if (!twin) throw rowErr;
             await restore({ ...row, [pk]: twin.pk });
+            if (!synced.ever) {
+              await db.runAsync(`UPDATE ${tableName} SET ${pk} = ? WHERE ${pk} = ?`, [
+                row[pk],
+                twin.pk,
+              ]);
+            }
           }
         } catch (rowErr) {
           // One bad row is not the table. Collect it and keep going, so a
@@ -677,6 +687,18 @@ export async function importBackup(
     );
   } catch (err) {
     console.error("[Import] Failed to backfill list_entries.position:", err);
+  }
+
+  // The next sync compares everything, because rows that kept their dates are
+  // older than its cursors and would never be pushed.
+  try {
+    await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
+    await db.runAsync(
+      "UPDATE sync_meta SET value = ? WHERE key IN ('last_pulled_at', 'last_pushed_at')",
+      [new Date(0).toISOString()],
+    );
+  } catch (err) {
+    console.error("[Import] Failed to reset the sync cursors:", err);
   }
 
   onProgress?.(100, "Done");
