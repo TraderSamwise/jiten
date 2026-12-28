@@ -685,6 +685,18 @@ describe.each([
         expect(live(other, "srs_cards", "id, simple_run")).toEqual(["a 3"]);
       });
 
+      it("brings columns that are new to a device, though it was moved since", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, appSyncs);
+        server.exec(`UPDATE srs_cards SET simple_run = 3, updated_at = '${shifted(day(1), 5)}';
+          UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'`);
+        other.exec(`UPDATE srs_cards SET updated_at = '${day(1)}';
+          UPDATE sync_meta SET value = replace(value, ',"simple_run"', '')
+          WHERE key = 'columns_cache'`);
+        await launch(other, appSyncs);
+        expect(live(other, "srs_cards", "id, simple_run")).toEqual(["a 3"]);
+      });
+
       it("leaves the user's own cards alone, and those never studied unsent", async () => {
         const file = older();
         addList(file, "mine", 3, { name: "Mine", is_default: 0 });
