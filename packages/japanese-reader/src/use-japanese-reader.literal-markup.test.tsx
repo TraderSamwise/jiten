@@ -397,11 +397,11 @@ describe("a book with bars before its readings", () => {
   ])("opens where it did if saved before they were counted, %s", async (_name, perLine) => {
     const back = (SLICE / 3) * 10;
     const place = shown.length * 300 + back;
-    const saved = { charOffset: (shown.length - 2) * 300 + back, totalChars: perLine * 400 };
-    const page = await readThrough(lines, "import", saved);
+    const saved = { charOffset: (shown.length - 2) * 300 + back, totalChars: perLine * 900 };
+    const page = await readThrough(line.repeat(900), "import", saved);
     expect(page.openedAt).toBe(place);
-    expect(page.openedOn).toBe(shown.repeat(400).slice(place).slice(0, 5));
-    expect(page.saves[0]).toMatchObject({ charOffset: place, totalChars: shown.length * 400 });
+    expect(page.openedOn).toBe(shown.repeat(900).slice(place).slice(0, 5));
+    expect(page.saves[0]).toMatchObject({ charOffset: place, totalChars: shown.length * 900 });
   });
 });
 
