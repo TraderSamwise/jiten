@@ -42,12 +42,12 @@ export async function setDataOwner(db: WrappedUserDb, userId: string): Promise<v
 export async function changeDataOwner(
   db: WrappedUserDb,
   owner: string | null,
-  clear: () => Promise<void>,
+  clear: (tx: WrappedUserDb) => Promise<void>,
 ): Promise<void> {
-  await writeForSure(db, async () => {
-    await clear();
-    if (owner) await setSyncMeta(db, DATA_OWNER_KEY, owner);
-    else await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
+  await writeForSure(db, async (tx) => {
+    await clear(tx);
+    if (owner) await setSyncMeta(tx, DATA_OWNER_KEY, owner);
+    else await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
   });
   await AsyncStorage.removeItem(OLD_KEY);
 }

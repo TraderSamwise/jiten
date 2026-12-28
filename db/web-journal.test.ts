@@ -175,6 +175,15 @@ describe("with no storage left", () => {
     expect(await reopened(opfs)).toBe("1");
     expect(isInUse(page)).toBe(true);
 
+    // A screen that does not wait for its save, as when a card is rated.
+    const err = Object.assign(new Error("Error code 13: database or disk is full"), {
+      stack: "at workerMessageHandler",
+    });
+    page.reportUnhandled(err);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(page.alerts).toHaveLength(1);
+    expect(isInUse(page)).toBe(true);
+
     opfs.quota = Infinity;
     await study();
     expect(await reopened(opfs)).toBe("2");

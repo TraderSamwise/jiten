@@ -1,4 +1,5 @@
 /** The sync engine's own bookkeeping and transactions on this device's database. */
+import { isClosedUserDbConnectionError, isStorageFullError } from "./db-errors";
 import { generateId } from "./helpers";
 import type { WrappedUserDb } from "./user-db";
 
@@ -50,26 +51,35 @@ export async function writeTogether(
   }
 }
 
+/** The transaction of a `writeForSure` is gone, or there is no room for it. */
+export class NotStoredError extends Error {
+  constructor() {
+    super("The database could not store the change. Check that this device has storage left.");
+    this.name = "NotStoredError";
+  }
+}
+
 /**
  * `writeTogether` for work that must be stored whole or not at all. Native says nothing of
  * a transaction that was undone or not committed, but a mark set first is then gone.
- * After a write is refused, `work` may leave it out and go on only if `mayGoOn` passes.
+ *
+ * `work` has to use the database it is given. Any statement can end the transaction, even
+ * a read that needs room, and what follows would be stored on its own. So the mark is
+ * looked for after each read and each refused write, and without it nothing more is done.
  */
 export async function writeForSure<T>(
   db: WrappedUserDb,
-  work: (mayGoOn: () => Promise<void>) => Promise<T>,
+  work: (tx: WrappedUserDb) => Promise<T>,
 ): Promise<T> {
   const mark = generateId();
-  const notStored = () =>
-    new Error("The database could not store the change. Check that this device has storage left.");
   const checkMark = async () => {
-    if ((await getSyncMeta(db, STORED_KEY)) !== mark) throw notStored();
+    if ((await getSyncMeta(db, STORED_KEY)) !== mark) throw new NotStoredError();
   };
-  let tookRoom = false;
+
   // Native does not say why it refused a write. If there was no room for that one,
   // there is none for this either, now or at the commit, and then nothing is stored.
-  const mayGoOn = async () => {
-    await checkMark();
+  let tookRoom = false;
+  const takeRoom = async () => {
     if (tookRoom) return;
     tookRoom = true;
     await db
@@ -77,14 +87,53 @@ export async function writeForSure<T>(
         ROOM_KEY,
         ROOM_BYTES / 2,
       ])
-      .catch(() => {
-        throw notStored();
+      .catch((err) => {
+        throw isStorageFullError(err) ? err : new NotStoredError();
       });
   };
+
+  let lost: { reason: unknown } | null = null;
+  const orLost = async (check: () => Promise<void>) => {
+    try {
+      await check();
+    } catch (reason) {
+      lost = { reason };
+      throw reason;
+    }
+  };
+  const read = async <R>(statement: () => Promise<R>): Promise<R> => {
+    if (lost) throw lost.reason;
+    try {
+      return await statement();
+    } finally {
+      await orLost(checkMark);
+    }
+  };
+  const tx: WrappedUserDb = {
+    getAllAsync: (sql, params) => read(() => db.getAllAsync(sql, params)),
+    getFirstAsync: (sql, params) => read(() => db.getFirstAsync(sql, params)),
+    runAsync: async (sql, params) => {
+      if (lost) throw lost.reason;
+      try {
+        return await db.runAsync(sql, params);
+      } catch (err) {
+        await orLost(async () => {
+          if (isStorageFullError(err) || isClosedUserDbConnectionError(err)) throw err;
+          await checkMark();
+          await takeRoom();
+        });
+        throw err;
+      }
+    },
+    alone: (more) => more(tx),
+    sync: db.sync,
+  };
+
   let result!: T;
   await writeTogether(db, async () => {
     await setSyncMeta(db, STORED_KEY, mark);
-    result = await work(mayGoOn);
+    result = await work(tx);
+    if (lost) throw lost.reason;
   });
   // A commit that failed can leave the transaction open, with the mark still to be seen in it.
   await db.runAsync("ROLLBACK").catch(() => {});

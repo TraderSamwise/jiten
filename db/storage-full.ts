@@ -10,11 +10,11 @@ const TELL_AGAIN_MS = 5 * 60_000;
 let toldAt = -Infinity;
 
 /** Not the recovery screen, nor a reload: neither makes room, and a reset loses everything. */
-export function reportStorageFull(err: unknown, sql: string) {
+export function reportStorageFull(err: unknown, sql?: string) {
   if (Date.now() - toldAt < TELL_AGAIN_MS) return;
   captureException(err, {
     tags: { type: "database", refused: "true" },
-    extra: { sql: sql.slice(0, 500) },
+    extra: { sql: sql?.slice(0, 500) },
   });
   alert("Storage full", STORAGE_FULL_MESSAGE);
   // After the alert, as time passes while it is open.

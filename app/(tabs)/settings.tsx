@@ -45,7 +45,7 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 
 const HAS_AUTH = !!env.CLERK_PUBLISHABLE_KEY;
 
-function AccountCard() {
+function AccountCard({ isImporting }: { isImporting: boolean }) {
   const { isSignedIn, signOut } = useAuth();
   const { user } = useUser();
   const router = useRouter();
@@ -83,7 +83,14 @@ function AccountCard() {
       <Text className="text-sm text-foreground mb-1">
         {user?.primaryEmailAddress?.emailAddress ?? user?.id ?? "Signed in"}
       </Text>
-      <Button variant="outline" size="sm" label="Sign Out" onPress={() => signOut()} />
+      <Button
+        variant="outline"
+        size="sm"
+        label="Sign Out"
+        // On a phone it closes the database at once, under the restore and what waits for it.
+        disabled={isImporting}
+        onPress={() => signOut()}
+      />
     </Card>
   );
 }
@@ -243,7 +250,7 @@ export default function SettingsScreen() {
         <CardDescription>Japanese-English Dictionary</CardDescription>
       </Card>
 
-      {HAS_AUTH && <AccountCard />}
+      {HAS_AUTH && <AccountCard isImporting={importStatus === "importing"} />}
 
       <Card className="mb-4">
         <CardTitle className="text-base">Theme</CardTitle>

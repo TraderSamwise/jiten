@@ -3,12 +3,12 @@
  * native driver says nothing; test/native-user-db.ts fails in the same way.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createNativeTestDb } from "@/test/native-user-db";
-import { createTestDb } from "@/test/test-db";
+import { createNativeTestDb, likeOpSqlite } from "@/test/native-user-db";
+import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { describeFailedImport, importBackup } from "@/lib/data-backup";
 import { importListToDb, type JitenExportFile } from "@/lib/list-transfer";
 import { changeDataOwner, getDataOwner, setDataOwner } from "./data-owner";
-import type { WrappedUserDb } from "./user-db";
+import { wrapUserDb, type WrappedUserDb } from "./user-db";
 
 const { notifyDbError, captureException } = vi.hoisted(() => ({
   notifyDbError: vi.fn(),
@@ -308,6 +308,81 @@ describe.each([
     await importListToDb(db, file, true);
     expect(await db.getAllAsync("SELECT entry_id FROM srs_cards")).toEqual([{ entry_id: 2 }]);
     expect(await db.getAllAsync("SELECT rating FROM review_logs")).toEqual([{ rating: 3 }]);
+  });
+});
+
+describe("on a phone, where SQLite ends a transaction without a word", () => {
+  const LATER = "2026-02-01T00:00:00.000Z";
+  const pair = (id: string, i: number, at: string) => ({
+    ...{ id, entry_id_a: i, kanji_literal_a: "未", entry_id_b: i + 1, kanji_literal_b: "末" },
+    ...{ confusion_type: "visual_kanji", confusion_count: 1, last_confused_at: at },
+    ...{ created_at: T, updated_at: at },
+  });
+  const row = { created_at: T, updated_at: LATER };
+  const entry = { list_id: "l", entry_id: 1, added_at: T, updated_at: LATER };
+  const backup = JSON.stringify({
+    version: 1,
+    tables: {
+      lists: [{ ...row, id: "l", name: "theirs" }],
+      list_entries: [
+        { ...entry, id: "e" },
+        { ...entry, id: "orphan", list_id: "none" },
+      ],
+      // One this device has, and one it has under another id.
+      confusion_pairs: [pair("p1", 1, LATER), pair("theirs", 2, LATER), pair("p3", 3, LATER)],
+      books: [{ ...row, id: "b", title: "b", raw_content: "本文" }],
+      user_kanji_notes: [{ literal: "未", mnemonic: "m", updated_at: LATER }],
+    },
+  });
+
+  /** A device where the statement of that number undoes the transaction instead. */
+  async function device(failing: number) {
+    const raw = createMigratedDb();
+    const driver = likeOpSqlite(raw);
+    let count = -Infinity;
+    db = {
+      ...wrapUserDb({
+        ...driver,
+        execute: async (sql: string, params?: any[]) => {
+          if (count++ !== failing) return driver.executeSync(sql, params as any);
+          if (raw.inTransaction) raw.exec("ROLLBACK");
+          return { rows: [], rowsAffected: 0 };
+        },
+      } as typeof driver),
+      close: () => raw.close(),
+    };
+    await db.runAsync(LIST);
+    for (const { id, ...rest } of [pair("p1", 1, T), pair("mine", 2, T)]) {
+      const values = Object.values({ id, ...rest });
+      await db.runAsync(
+        `INSERT INTO confusion_pairs (${Object.keys({ id, ...rest })}) VALUES (${values.map(() => "?")})`,
+        values,
+      );
+    }
+    const contents = () =>
+      ["lists", "list_entries", "confusion_pairs", "books", "user_kanji_notes", "sync_meta"].map(
+        (table) => raw.prepare(`SELECT * FROM ${table}`).all(),
+      );
+    const before = contents();
+    count = 0;
+    return { before, contents, statements: () => count };
+  }
+  const restore = () => db.alone((own) => importBackup(own, backup));
+
+  it("restores nothing, whichever statement it ends at", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const whole = await device(Infinity);
+    expect(await restore()).toMatchObject({ totalRows: 7, refusedRows: 1 });
+    // The last three come after the commit: the clean-up, and the look for the mark.
+    const upToCommit = whole.statements() - 3;
+    expect(upToCommit).toBeGreaterThan(30);
+    // The first is BEGIN, which cannot end one.
+    for (let failing = 1; failing < upToCommit; failing++) {
+      db.close();
+      const { before, contents } = await device(failing);
+      await expect(restore(), `statement ${failing}`).rejects.toThrow("could not store");
+      expect(contents(), `statement ${failing}`).toEqual(before);
+    }
   });
 });
 

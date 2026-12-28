@@ -1,6 +1,6 @@
 import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
-import { writeForSure } from "@/db/sync-local";
+import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { LIST_POSITION_RANK } from "@/db/user-migrations";
 import { UNTOUCHED_DATE } from "./seed-default-lists";
@@ -528,8 +528,8 @@ export async function importBackup(
     if (rows?.length) totalRowCount += rows.length;
   }
 
-  const result = await writeForSure(db, (mayGoOn) =>
-    restoreTables(db, data.tables, totalRowCount, mayGoOn, onProgress),
+  const result = await writeForSure(db, (tx) =>
+    restoreTables(tx, data.tables, totalRowCount, onProgress),
   );
   onProgress?.(100, "Done");
   return result;
@@ -547,18 +547,16 @@ export function describeFailedImport(err: unknown): string {
   return `Nothing from the file was imported.\n\n${reason}`;
 }
 
+/** One refused row is left out, but without a database, room or transaction all of it is. */
+const endsRestore = (err: unknown) =>
+  isClosedUserDbConnectionError(err) || isStorageFullError(err) || err instanceof NotStoredError;
+
 async function restoreTables(
   db: WrappedUserDb,
   tables: Record<string, any[]>,
   totalRowCount: number,
-  mayGoOn: () => Promise<void>,
   onProgress?: (percent: number, label: string) => void,
 ): Promise<ImportResult> {
-  /** One refused row is left out, but if the database is gone or full, so is the restore. */
-  const mayGoOnAfter = async (err: unknown) => {
-    if (isClosedUserDbConnectionError(err) || isStorageFullError(err)) throw err;
-    await mayGoOn();
-  };
   const result: ImportResult = {
     succeeded: [],
     failed: [],
@@ -714,7 +712,7 @@ async function restoreTables(
             }
           }
         } catch (rowErr) {
-          await mayGoOnAfter(rowErr);
+          if (endsRestore(rowErr)) throw rowErr;
           // One bad row is not the table. Collect it and keep going, so a
           // truncated or hand-edited file costs that row and not the rest.
           rowErrors.push(String(rowErr));
@@ -736,7 +734,7 @@ async function restoreTables(
       result.totalRows += written;
       result.keptRows += kept;
     } catch (err) {
-      await mayGoOnAfter(err);
+      if (endsRestore(err)) throw err;
       console.error(`[Import] Failed to import ${tableName}:`, err);
       result.failed.push({ table: tableName, error: String(err) });
       result.refusedRows += rows.length;
@@ -751,7 +749,7 @@ async function restoreTables(
       `UPDATE list_entries SET position = ${LIST_POSITION_RANK} WHERE position IS NULL`,
     );
   } catch (err) {
-    await mayGoOnAfter(err);
+    if (endsRestore(err)) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);
   }
 
