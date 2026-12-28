@@ -128,6 +128,83 @@ describe("evaluateTypingInput", () => {
   });
 });
 
+describe("a word with several readings", () => {
+  const sand = { target: "すな", acceptedReadings: ["すな", "いさご", "砂"], isKanaInput: true };
+
+  test("is not wrong while the input is the beginning of any of them", () => {
+    for (const raw of ["い", "いさ", "いさこ"]) {
+      const result = evaluateTypingInput({ ...sand, raw });
+      expect(result).toMatchObject({ isCorrect: false, overrun: false, reading: "いさご" });
+      expect(result.statuses).not.toContain("wrong");
+    }
+    expect(evaluateTypingInput({ ...sand, raw: "いさご" }).isCorrect).toBe(true);
+    expect(evaluateTypingInput({ ...sand, isKanaInput: false, raw: "isago" }).isCorrect).toBe(true);
+  });
+
+  test("is wrong once it is as long as the reading it left, and the beginning of none", () => {
+    expect(evaluateTypingInput({ ...sand, raw: "すい" }).overrun).toBe(true);
+    expect(evaluateTypingInput({ ...sand, raw: "いか" }).overrun).toBe(false);
+    expect(evaluateTypingInput({ ...sand, raw: "いかん" }).overrun).toBe(true);
+  });
+
+  test("waits when a longer one begins with the one typed", () => {
+    const adapter = { target: "アダプター", acceptedReadings: ["アダプター", "アダプタ"] };
+    const at = (raw: string, isKanaInput = false) =>
+      evaluateTypingInput({ ...adapter, raw, isKanaInput });
+    expect(at("adaputa")).toMatchObject({ isCorrect: false, waiting: true, overrun: false });
+    expect(at("adaputa-")).toMatchObject({ isCorrect: true, answer: { rest: "" } });
+    expect(at("アダプタ", true)).toMatchObject({ isCorrect: false, waiting: true });
+    expect(at("アダプター", true).isCorrect).toBe(true);
+    // Something else follows: the next word has begun.
+    expect(at("adaputak")).toMatchObject({ isCorrect: false, waiting: true });
+    expect(at("adaputaka")).toMatchObject({
+      isCorrect: true,
+      answer: { raw: "adaputa", rest: "ka" },
+    });
+  });
+
+  test("does not take the answer of a player on the way to a longer one", () => {
+    const what = { target: "なんぞや", acceptedReadings: ["なんぞや", "なん"], isKanaInput: true };
+    expect(evaluateTypingInput({ ...what, raw: "なん" }).waiting).toBe(true);
+    expect(evaluateTypingInput({ ...what, raw: "なんぞ" })).toMatchObject({
+      isCorrect: false,
+      waiting: false,
+      overrun: false,
+    });
+  });
+});
+
+describe("a last ん typed as a single n", () => {
+  const at = (raw: string) =>
+    evaluateTypingInput({
+      raw,
+      target: "ほん",
+      acceptedReadings: ["ほん", "本"],
+      isKanaInput: false,
+    });
+
+  test("is taken after a pause, or at once when a consonant follows", () => {
+    expect(at("hon")).toMatchObject({ converted: "ほん", waiting: true, isCorrect: false });
+    expect(at("honn")).toMatchObject({ isCorrect: true, answer: { raw: "honn", rest: "" } });
+    expect(at("honk")).toMatchObject({ isCorrect: true, answer: { raw: "hon", rest: "k" } });
+    expect(at("hon ")).toMatchObject({ isCorrect: true, answer: { rest: "" } });
+  });
+
+  test("becomes な with a vowel, as in an input method", () => {
+    expect(at("hona")).toMatchObject({ converted: "ほな", isCorrect: false, overrun: true });
+  });
+
+  test("does not end a word that has more after it", () => {
+    const result = evaluateTypingInput({
+      raw: "ten",
+      target: "てんき",
+      acceptedReadings: ["てんき"],
+      isKanaInput: false,
+    });
+    expect(result).toMatchObject({ waiting: false, isCorrect: false, overrun: false });
+  });
+});
+
 describe("applyFlickPendingOverride", () => {
   test("rewrites only the trailing wrong char", () => {
     const statuses: CharStatus[] = ["correct", "wrong", "untyped"];

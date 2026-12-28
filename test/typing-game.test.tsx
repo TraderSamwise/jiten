@@ -15,10 +15,12 @@ import {
   wait,
   type StudyBench,
 } from "./study-screen";
+import * as search from "@/db/search";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
 
 beforeEach(() => useStudyClock("2026-03-10T10:00:00Z"));
 afterEach(async () => {
+  vi.restoreAllMocks();
   await press("X"); // or the next test would find this game under way
   await leaveStudy();
   vi.useRealTimers();
@@ -71,6 +73,77 @@ describe("the pause after the last word of a page", () => {
     expect(new Set(asked).size).toBe(WORDS);
     expect(await events(bench)).toEqual(asked.map((id) => `${id}:1`));
     expect(await summary(bench)).toEqual([{ total_items: WORDS, correct_count: WORDS }]);
+  });
+});
+
+it("goes on with a page that was left right after its last word", async () => {
+  const bench = await start(30);
+  const first = page();
+  for (const id of first) await type(reading(id));
+  await leaveStudy();
+  await wait(5000);
+  await openScreen(TypingGameScreen);
+  await wait(1500);
+  const second = page();
+  expect([...first, ...second].sort((a, b) => a - b)).toEqual(
+    Array.from({ length: 30 }, (_, i) => i + 1),
+  );
+  for (const id of second) await type(reading(id));
+  expect(has("Done!")).toBe(true);
+  expect(await summary(bench)).toEqual([{ total_items: 30, correct_count: 30 }]);
+});
+
+describe("a reading that could still go on", () => {
+  async function startWithReadings(...readings: string[]) {
+    const getEntries = search.getEntries;
+    vi.spyOn(search, "getEntries").mockImplementation(async (...args) =>
+      (await getEntries(...args)).map((entry) => ({
+        ...entry,
+        kana: readings.map((text) => ({ text, romaji: null, common: true, tags: [] })),
+      })),
+    );
+    return start(3);
+  }
+  const answers = ({ db }: StudyBench) =>
+    db.getAllAsync("SELECT typed_answer, correct, response_ms FROM practice_events ORDER BY rowid");
+
+  it("is taken after a pause, which is not the player's time, or with Enter", async () => {
+    const bench = await startWithReadings("ほん");
+    await wait(1000);
+    await type("hon");
+    expect(await answers(bench)).toEqual([]);
+    await wait(500);
+    expect(await answers(bench)).toEqual([{ typed_answer: "ほん", correct: 1, response_ms: 1000 }]);
+    await type("hon");
+    fireEvent.keyDown(input(), { key: "Enter" });
+    await settle();
+    expect(await answers(bench)).toHaveLength(2);
+    await type("honn");
+    expect(has("Done!")).toBe(true);
+  });
+
+  it("gives what follows it to the next word", async () => {
+    const bench = await startWithReadings("アダプター", "アダプタ");
+    await type("adaputa");
+    await type("adaputaa");
+    expect((input() as HTMLInputElement).value).toBe("a");
+    await type("adaputa-");
+    expect((input() as HTMLInputElement).value).toBe("");
+    expect(await answers(bench)).toMatchObject([
+      { typed_answer: "あだぷた", correct: 1 },
+      { typed_answer: "あだぷたー", correct: 1 },
+    ]);
+  });
+
+  it("does not finish a word the player went back to", async () => {
+    const bench = await startWithReadings("ほん");
+    await type("hon");
+    await wait(500);
+    fireEvent.keyDown(input(), { key: "Backspace" });
+    await settle();
+    await wait(2000);
+    expect((input() as HTMLInputElement).value).toBe("hon");
+    expect(await answers(bench)).toEqual([]);
   });
 });
 

@@ -3,8 +3,20 @@ import type { DictEntry } from "@/db/types";
 
 export type CharStatus = "correct" | "wrong" | "pending" | "untyped";
 
+/**
+ * As an input method does, which also takes "tch" for っch. Katakana is turned into
+ * hiragana first, since wanakana would spell out its long vowels (ター as たあ).
+ */
 export function romajiToKana(raw: string): string {
-  return toHiragana(raw, { IMEMode: true });
+  const typed = raw
+    .replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .replace(/tch/g, "cch");
+  return toHiragana(typed, { IMEMode: true });
+}
+
+/** A last single n becomes ん, as when the player of an input method confirms the word. */
+export function confirmRomaji(raw: string): string {
+  return romajiToKana(raw).replace(/n$/, "ん");
 }
 
 export function norm(s: string): string {

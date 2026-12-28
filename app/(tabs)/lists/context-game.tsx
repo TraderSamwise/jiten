@@ -50,6 +50,7 @@ import { useContainerWidth } from "@/lib/use-container-width";
 import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import type { CharStatus } from "@/lib/typing-utils";
+import { useAnswerPause } from "@/hooks/useAnswerPause";
 import { useAtom } from "jotai";
 import {
   contextPlayAudioAtom,
@@ -123,6 +124,8 @@ export default function ContextGameScreen() {
   const [typedRomaji, setTypedRomaji] = useState("");
   const [typedKana, setTypedKana] = useState("");
   const [statuses, setStatuses] = useState<CharStatus[]>([]);
+  /** The input, while it is a whole reading that could still go on. */
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [answers, setAnswers] = useState<Record<number, RoundAnswer>>({});
   const [startTime, setStartTime] = useState(0);
@@ -315,6 +318,7 @@ export default function ContextGameScreen() {
   /** State half of a move. The gesture animates the deck itself, so it calls this. */
   function applyIndex(index: number) {
     clearGrace();
+    setWaitingFor(null);
     cancelAdvance();
     // Any deliberate move cancels a pending resume, so a push that never happened
     // can't strand the flag and yank the player off a later sentence.
@@ -344,12 +348,13 @@ export default function ContextGameScreen() {
   // An answered sentence can always be moved past, even when it's the newest one.
   const canGoForward = currentIndex < furthestIndex || answeredThisRound;
 
-  function finishRound(raw: string, isCorrect: boolean) {
+  function finishRound(raw: string, isCorrect: boolean, waited = 0) {
     // Ref, not state: two keystrokes can land in one render pass, and a double
     // fire would double-log the answer and skip the next sentence.
     if (!round || answeredRef.current) return;
     answeredRef.current = true;
     clearGrace();
+    setWaitingFor(null);
 
     const answerIndex = currentIndex;
     // Via the ref: the grace timer's closure predates an Enter press that revealed
@@ -387,7 +392,7 @@ export default function ContextGameScreen() {
         practiceMode: "context_game",
         correct: isCorrect,
         assisted: wasAssisted,
-        responseMs: Date.now() - roundStartTime.current,
+        responseMs: Date.now() - waited - roundStartTime.current,
         typedAnswer: evaluation.converted,
         sessionId: sessionIdRef.current,
       }).catch(() => {});
@@ -421,9 +426,10 @@ export default function ContextGameScreen() {
 
     setTypedKana(evaluation.converted);
     setStatuses(evaluation.statuses);
+    setWaitingFor(evaluation.waiting ? raw : null);
 
-    if (evaluation.isCorrect) {
-      finishRound(raw, true);
+    if (evaluation.isCorrect && evaluation.answer) {
+      finishRound(evaluation.answer.raw, true);
       return;
     }
     if (evaluation.overrun) {
@@ -444,6 +450,21 @@ export default function ContextGameScreen() {
     clearGrace();
   }
 
+  /** Takes a whole reading that could go on. False if there is none. */
+  function takeWaitingAnswer(waited = 0): boolean {
+    if (phase !== "playing" || !round || answeredThisRound) return false;
+    const { waiting, answer } = evaluateTypingInput({
+      raw: typedRomaji,
+      target: round.sentence.targetReading,
+      acceptedReadings: [round.sentence.targetReading],
+      isKanaInput: isKanaInput.current,
+    });
+    if (!waiting || !answer) return false;
+    finishRound(answer.raw, true, waited);
+    return true;
+  }
+  useAnswerPause(waitingFor, takeWaitingAnswer);
+
   // Read by the swipe gesture, which is rebuilt only when the values it closes
   // over change, but commits through the current render's state setters.
   const commitIndex = useRef((index: number) => applyIndex(index));
@@ -457,6 +478,7 @@ export default function ContextGameScreen() {
   const pauseTimersRef = useRef(() => {});
   pauseTimersRef.current = () => {
     clearGrace();
+    setWaitingFor(null);
     cancelAdvance();
   };
 
@@ -769,7 +791,7 @@ export default function ContextGameScreen() {
               editable={!answeredThisRound && !!round}
               blurOnSubmit={false}
               onSubmitEditing={() => {
-                if (!round || answeredThisRound) return;
+                if (!round || answeredThisRound || takeWaitingAnswer()) return;
                 if (revealed) finishRound(typedRomaji, false);
                 else setRevealed(true);
               }}

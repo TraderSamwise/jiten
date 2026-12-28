@@ -40,6 +40,7 @@ import { getUserDrizzle } from "@/db/drizzle";
 import { getEntries } from "@/db/search";
 import {
   romajiToKana,
+  confirmRomaji,
   getTargetReading,
   getDisplayText,
   getEnglishGloss,
@@ -48,7 +49,7 @@ import {
   getKanjiColor,
   type CharStatus,
 } from "@/lib/typing-utils";
-import { applyFlickPendingOverride, evaluateTypingInput } from "@/lib/typing-core";
+import { applyFlickPendingOverride, evaluateTypingInput, followedReading } from "@/lib/typing-core";
 import { useAtom } from "jotai";
 import {
   typingFuriganaModeAtom,
@@ -68,6 +69,7 @@ import {
   type RecordedConfusion,
 } from "@/lib/practice-logger";
 import { findReadingConfusion, findMeaningConfusion } from "@/lib/confused-words";
+import { useAnswerPause } from "@/hooks/useAnswerPause";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { useSync } from "@/db/sync-provider";
 import { useAuth } from "@/lib/auth";
@@ -153,7 +155,11 @@ function WordBlock({
   const { entry, completed, correct } = word;
   const previousCompleted = useRef(completed);
   const displayText = getDisplayText(entry);
-  const targetReading = getTargetReading(entry);
+  // Another reading than the first is shown once the player types it
+  const targetReading =
+    isCurrent && !completed
+      ? followedReading(typedKana, getAcceptedReadings(entry), !!flickPending)
+      : getTargetReading(entry);
 
   // Furigana always shows on completion; otherwise depends on mode
   const showFurigana =
@@ -167,7 +173,7 @@ function WordBlock({
 
   // For reserving placeholder height when furigana is hidden
   const pitchForReserve = pitchVisible
-    ? entry.pitchAccents.find((pa) => pa.reading === targetReading)
+    ? entry.pitchAccents.find((pa) => pa.reading === getTargetReading(entry))
     : undefined;
 
   const targetChars = [...targetReading];
@@ -297,7 +303,7 @@ function WordBlock({
           <PitchAccent accent={pitchForReserve} />
         </View>
       ) : (
-        <Text className="text-base text-transparent">{targetReading}</Text>
+        <Text className="text-base text-transparent">{getTargetReading(entry)}</Text>
       )}
 
       {/* Display text — with glow on correct completion */}
@@ -424,6 +430,10 @@ export default function TypingGameScreen() {
   const [flickPendingState, setFlickPendingState] = useState(
     () => initialSnapshot?.flickPendingState ?? false,
   );
+  /** The input, while it is a whole reading that could still go on. */
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  /** Typed after a word was done, so it is the next one's. */
+  const carriedOver = useRef("");
   const inputRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
   const gameRef = useRef<View>(null);
@@ -634,11 +644,12 @@ export default function TypingGameScreen() {
     setTimeout(() => inputRef.current?.focus(), 200);
   }
 
-  async function advanceToNextBatch(prevCompleted: number) {
+  async function advanceToNextBatch(prevCompleted: number, left: () => boolean) {
     wordYPositions.current.clear();
     scrollRef.current?.scrollTo({ y: 0, animated: false });
 
     const batch = await pullNonEmptyBatch();
+    if (left()) return;
     if (batch.length === 0) {
       finishSession(prevCompleted);
       return;
@@ -658,7 +669,7 @@ export default function TypingGameScreen() {
   /** The last word of a page stays current until the next page is up. */
   const isAnswered = words[currentWordIndex]?.completed ?? true;
 
-  function advanceWord(raw: string, isCorrect: boolean) {
+  function advanceWord(raw: string, isCorrect: boolean, rest = "", waited = 0) {
     if (isAnswered) return;
     const wasAssisted = autoFuriganaRevealed;
     answers.current[currentWordIndex] = raw;
@@ -675,9 +686,9 @@ export default function TypingGameScreen() {
     }
 
     // Log practice event
-    const responseMs = Date.now() - wordStartTime.current;
+    const responseMs = Date.now() - waited - wordStartTime.current;
     const currentEntry = words[currentWordIndex].entry;
-    const converted = romajiToKana(raw);
+    const converted = confirmRomaji(raw);
     if (userDb && listId) {
       if (!sessionDirtyRef.current) {
         sessionDirtyRef.current = true;
@@ -740,6 +751,7 @@ export default function TypingGameScreen() {
     // Reset state before advancing so the next word doesn't flash
     setAutoFuriganaRevealed(false);
     setFlickPendingState(false);
+    setWaitingFor(null);
 
     // Play audio for the completed word
     if (playAudioOpt && audioDb) {
@@ -759,12 +771,9 @@ export default function TypingGameScreen() {
     );
 
     if (isBatchEnd) {
-      if (shuffledQueue.current.length > 0) {
-        setTimeout(() => advanceToNextBatch(newCompletedTotal), 1500);
-      } else {
-        finishSession(newCompletedTotal);
-      }
+      if (shuffledQueue.current.length === 0) finishSession(newCompletedTotal);
     } else {
+      carriedOver.current = rest;
       setCurrentWordIndex(nextIndex);
     }
 
@@ -773,7 +782,54 @@ export default function TypingGameScreen() {
     setTimeout(() => inputRef.current?.focus(), 50);
   }
 
+  // ─── Next page ───
+
+  // An effect, so that a page that was left right after its last word goes on when reopened.
+  const isPageDone = phase === "playing" && words.length > 0 && isAnswered;
+  const hasDictionary = dictDb != null;
+  const nextPage = useRef<(left: () => boolean) => void>(() => {});
+  useEffect(() => {
+    nextPage.current = (left) => advanceToNextBatch(completedTotal + words.length, left);
+  });
+  useEffect(() => {
+    if (!isPageDone || !hasDictionary) return;
+    let hasLeft = false;
+    const timer = setTimeout(() => nextPage.current(() => hasLeft), 1500);
+    return () => {
+      hasLeft = true;
+      clearTimeout(timer);
+    };
+  }, [isPageDone, hasDictionary]);
+
   // ─── Handle Typing ───
+
+  function evaluate(raw: string) {
+    const currentEntry = words[currentWordIndex].entry;
+    return evaluateTypingInput({
+      raw,
+      target: getTargetReading(currentEntry),
+      acceptedReadings: getAcceptedReadings(currentEntry),
+      isKanaInput: isKanaInput.current,
+    });
+  }
+
+  /** Takes a whole reading that could go on. False if there is none. */
+  function takeWaitingAnswer(waited = 0): boolean {
+    if (phase !== "playing" || isAnswered) return false;
+    const { waiting, answer } = evaluate(typedRomaji);
+    if (!waiting || !answer) return false;
+    advanceWord(answer.raw, true, answer.rest, waited);
+    return true;
+  }
+  useAnswerPause(waitingFor, takeWaitingAnswer);
+
+  useEffect(() => {
+    const rest = carriedOver.current;
+    carriedOver.current = "";
+    if (rest) handleInput(rest);
+    // Only when a word was done and the next one came up
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentWordIndex]);
 
   function handleInput(raw: string) {
     if (phase !== "playing" || isAnswered) return;
@@ -787,16 +843,12 @@ export default function TypingGameScreen() {
     setTypedRomaji(raw);
 
     const currentEntry = words[currentWordIndex].entry;
-    const target = getTargetReading(currentEntry);
-    const { converted, statuses, flickPending, isCorrect, overrun } = evaluateTypingInput({
-      raw,
-      target,
-      acceptedReadings: getAcceptedReadings(currentEntry),
-      isKanaInput: isKanaInput.current,
-    });
+    const { converted, statuses, flickPending, isCorrect, waiting, answer, overrun } =
+      evaluate(raw);
 
     setTypedKana(converted);
     setFlickPendingState(flickPending);
+    setWaitingFor(waiting ? raw : null);
 
     // Auto-furigana: reveal on mistype (but not if flick-pending)
     if (furiganaMode === "auto" && !autoFuriganaRevealed) {
@@ -805,8 +857,8 @@ export default function TypingGameScreen() {
       }
     }
 
-    if (isCorrect) {
-      advanceWord(raw, true);
+    if (isCorrect && answer) {
+      advanceWord(answer.raw, true, answer.rest);
       return;
     }
 
@@ -870,6 +922,7 @@ export default function TypingGameScreen() {
     setCurrentWordIndex(prevIndex);
     setTypedRomaji(prevRomaji);
     setTypedKana(romajiToKana(prevRomaji));
+    setWaitingFor(null);
   }
 
   // ─── Stats ───
@@ -1052,6 +1105,7 @@ export default function TypingGameScreen() {
               onKeyPress={handleKeyPress}
               blurOnSubmit={false}
               onSubmitEditing={() => {
+                if (takeWaitingAnswer()) return;
                 if (autoFuriganaRevealed) {
                   advanceWord(typedRomaji, false);
                 } else {

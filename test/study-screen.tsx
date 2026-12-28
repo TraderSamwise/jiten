@@ -49,12 +49,15 @@ vi.mock("react-native", async () => {
     Text: ({ children }: Props) => React.createElement("span", null, children),
     Switch: () => null,
     KeyboardAvoidingView: box,
-    TextInput: ({ value, onChangeText, onKeyPress, placeholder }: Props) =>
+    TextInput: ({ value, onChangeText, onKeyPress, onSubmitEditing, placeholder }: Props) =>
       React.createElement("input", {
         value,
         placeholder,
         onChange: (event: Props) => onChangeText?.(event.target.value),
-        onKeyDown: (event: Props) => onKeyPress?.({ nativeEvent: { key: event.key } }),
+        onKeyDown: (event: Props) => {
+          onKeyPress?.({ nativeEvent: { key: event.key } });
+          if (event.key === "Enter") onSubmitEditing?.();
+        },
       }),
     Pressable: ({ children, onPress, onPressIn, onPressOut, disabled }: Props) =>
       React.createElement(

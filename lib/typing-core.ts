@@ -1,15 +1,21 @@
 import {
   compareChars,
+  confirmRomaji,
   hasFlickPending,
   isReadingCompleteFor,
+  norm,
   romajiToKana,
+  toHira,
   type CharStatus,
 } from "./typing-utils";
+
+/** How long a whole reading that could still go on (ほn, アダプタ) waits for more. */
+export const ANSWER_PAUSE_MS = 500;
 
 export interface TypingInputState {
   /** Raw field text — may hold unconverted romaji while an IME syllable is in flight. */
   raw: string;
-  /** Kana the answer is graded and colored against. */
+  /** The reading that is shown, and followed until the input leaves it for another one. */
   target: string;
   /** Every string that counts as correct (readings plus, for dictionary entries, kanji forms). */
   acceptedReadings: string[];
@@ -20,12 +26,19 @@ export interface TypingInputState {
 export interface TypingInputEvaluation {
   /** `raw` run through the IME conversion. */
   converted: string;
-  /** Per-character feedback for `target`, with the flick-pending override applied. */
+  /** The accepted reading that the input follows. */
+  reading: string;
+  /** Per-character feedback for `reading`, with the flick-pending override applied. */
   statuses: CharStatus[];
   /** Last character is a flick intermediate (か on the way to が) — not yet wrong. */
   flickPending: boolean;
+  /** Grade it correct now. */
   isCorrect: boolean;
-  /** Typed at least as many kana as the target without matching — grade it wrong. */
+  /** A whole reading that could still go on: correct if nothing follows for ANSWER_PAUSE_MS. */
+  waiting: boolean;
+  /** The part of `raw` that is a whole reading, and what was typed after it. */
+  answer: { raw: string; rest: string } | null;
+  /** As long as `reading`, and not the beginning of any accepted one — grade it wrong. */
   overrun: boolean;
 }
 
@@ -53,13 +66,40 @@ function countKana(text: string): number {
   }).length;
 }
 
+const plain = (text: string) => toHira(norm(text));
+
+/** The kana in front of a syllable that is still romaji. */
+const settledKana = (converted: string) => converted.replace(/[\x21-\x7e]+$/, "");
+
+/** The reading that agrees longest with what was typed; the first one if several do. */
+export function followedReading(
+  converted: string,
+  readings: string[],
+  isKanaInput: boolean,
+): string {
+  const typed = [...plain(settledKana(converted))];
+  let best = readings[0] ?? "";
+  let bestScore = 0;
+  for (const reading of readings) {
+    const chars = [...plain(reading)];
+    let score = 0;
+    while (score < typed.length && typed[score] === chars[score]) score++;
+    if (isKanaInput && hasFlickPending(converted, reading)) score += 0.5;
+    if (score > bestScore) {
+      best = reading;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 /**
  * Grade one keystroke of kana typing. `overrun` is already exclusive of `isCorrect`,
  * so callers can branch on correct-then-overrun in either order.
  *
- * Correctness is judged only against `acceptedReadings`; `target` drives coloring and
- * length. A caller whose `acceptedReadings` omit `target` would color an answer fully
- * correct and then grade it overrun-wrong, so `target` belongs in that set.
+ * Correctness is judged only against `acceptedReadings`. A caller whose
+ * `acceptedReadings` omit `target` would color an answer fully correct and then grade
+ * it overrun-wrong, so `target` belongs in that set.
  */
 export function evaluateTypingInput({
   raw,
@@ -67,21 +107,57 @@ export function evaluateTypingInput({
   acceptedReadings,
   isKanaInput,
 }: TypingInputState): TypingInputEvaluation {
-  const converted = romajiToKana(raw);
-  const flickPending = isKanaInput && hasFlickPending(converted, target);
+  const isWhole = (text: string) =>
+    isReadingCompleteFor(confirmRomaji(text), acceptedReadings) ||
+    isReadingCompleteFor(text, acceptedReadings);
+  const isBeginning = (kana: string) =>
+    acceptedReadings.some((r) => r.length > kana.length && plain(r).startsWith(plain(kana)));
+  const canGoOn = (text: string) => {
+    const kana = romajiToKana(text);
+    return (
+      kana.endsWith("n") ||
+      isBeginning(kana) ||
+      (isKanaInput && acceptedReadings.some((r) => hasFlickPending(kana, r)))
+    );
+  };
+
+  const whole = isWhole(raw);
+  const converted = whole ? confirmRomaji(raw) : romajiToKana(raw);
+  const onTheWay = isBeginning(settledKana(converted));
+
+  // What follows a whole reading belongs to the next word, unless it leads to a longer one.
+  let answer = whole ? { raw, rest: "" } : null;
+  for (let end = raw.length - 1; end > 0 && !answer; end--) {
+    const head = raw.slice(0, end);
+    if (isWhole(head) && canGoOn(head) && converted.startsWith(confirmRomaji(head))) {
+      answer = { raw: head, rest: raw.slice(end).trim() };
+    }
+  }
+
+  const isCorrect = whole ? !canGoOn(raw) : answer !== null && !onTheWay;
+  const waiting =
+    answer !== null &&
+    !isCorrect &&
+    (whole || settledKana(converted).length <= confirmRomaji(answer.raw).length);
+
+  const readings = [target, ...acceptedReadings];
+  const reading = followedReading(converted, readings, isKanaInput);
+  const flickPending = isKanaInput && readings.some((r) => hasFlickPending(converted, r));
   const statuses = applyFlickPendingOverride(
-    compareChars(converted, target),
+    compareChars(converted, reading),
     converted,
     flickPending,
   );
 
-  const isCorrect =
-    isReadingCompleteFor(converted, acceptedReadings) ||
-    isReadingCompleteFor(raw, acceptedReadings);
-
   // Only ASCII-free kana count — a trailing unconverted "d" in "いd" isn't progress.
-  const targetLen = [...target].length;
-  const overrun = !isCorrect && targetLen > 0 && countKana(converted) >= targetLen && !flickPending;
+  const length = [...reading].length;
+  const overrun =
+    !isCorrect &&
+    !waiting &&
+    !onTheWay &&
+    !flickPending &&
+    length > 0 &&
+    countKana(converted) >= length;
 
-  return { converted, statuses, flickPending, isCorrect, overrun };
+  return { converted, reading, statuses, flickPending, isCorrect, waiting, answer, overrun };
 }
