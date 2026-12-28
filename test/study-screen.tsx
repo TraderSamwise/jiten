@@ -214,14 +214,17 @@ export function useStudyClock(at: string) {
 export async function openBench(options: {
   mode: FlashcardMode;
   words: number;
+  listId?: string;
   list?: Record<string, unknown>;
 }): Promise<StudyBench> {
   const db = createTestDb();
+  const listId = options.listId ?? LIST;
+  h.listId = listId;
   const now = new Date(Date.now() - 86_400_000).toISOString();
   await db.runAsync(
     `INSERT INTO lists (id, name, flashcard_mode, configured, created_at, updated_at)
      VALUES (?, 'List', ?, 1, ?, ?)`,
-    [LIST, options.mode, now, now],
+    [listId, options.mode, now, now],
   );
   for (const [column, value] of Object.entries(options.list ?? {})) {
     await db.runAsync(`UPDATE lists SET ${column} = ?`, [value]);
@@ -230,13 +233,13 @@ export async function openBench(options: {
     await db.runAsync(
       `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [`entry${id}`, LIST, id, now, id - 1, now],
+      [`entry${id}`, listId, id, now, id - 1, now],
     );
     await db.runAsync(
       `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
          scheduled_days, reps, lapses, state, created_at, updated_at)
        VALUES (?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
-      [`card${id}`, id, LIST, now, new Date(Date.parse(now) + id).toISOString(), now],
+      [`card${id}`, id, listId, now, new Date(Date.parse(now) + id).toISOString(), now],
     );
   }
 

@@ -23,6 +23,7 @@ import { isRtkReviewList } from "@/lib/rtk-review";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
 import { loadSimpleQueuePools } from "@/db/simple-queue";
+import { addMissingCards } from "@/db/missing-cards";
 import {
   getFaceText,
   getKanjiFaceText,
@@ -1612,6 +1613,14 @@ function StudyScreen() {
     translateX.value = 0;
 
     try {
+      // A single-list act: under a scope there is no one list to stamp the new
+      // cards with. The cards there are can be studied without it.
+      if (sessionMode !== "add_order" && !scope.multi) {
+        await addMissingCards(userDb, listId).catch((err) =>
+          console.warn("could not add the missing cards:", err),
+        );
+      }
+
       if (sessionMode === "add_order") {
         // Read from the row for the reason `new_per_session` is, below.
         let position = await readStudyPosition();
@@ -1676,31 +1685,6 @@ function StudyScreen() {
         else setSessionPhase("studying");
       } else if (sessionMode === "simple_srs") {
         // Simple SRS mode
-        // Ensure srs_cards exist for all list entries (auto-create if missing)
-        const cardCount = await userDb.getFirstAsync<{ c: number }>(
-          `SELECT COUNT(*) as c FROM srs_cards WHERE ${scope.clause} AND deleted_at IS NULL`,
-          [...scope.args],
-        );
-        // Backfilling is a single-list act: under a scope there is no one list
-        // to stamp the new cards with.
-        if (!scope.multi && (!cardCount || cardCount.c === 0)) {
-          const entryRows = await userDb.getAllAsync<{
-            entry_id: number;
-            kanji_literal: string | null;
-          }>(
-            "SELECT entry_id, kanji_literal FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position ASC, added_at ASC, id ASC",
-            [listId],
-          );
-          const now = new Date().toISOString();
-          for (const row of entryRows) {
-            await userDb.runAsync(
-              `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, front_mode, back_mode, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 'kanji', 'english', ?, ?)`,
-              [generateId(), row.entry_id, row.kanji_literal, listId, now, now, now],
-            );
-          }
-        }
-
         const dueCutoffDays = endOfLogicalDayEpochDays(dayResetHour);
 
         {

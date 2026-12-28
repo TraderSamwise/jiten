@@ -392,3 +392,30 @@ describe("a lookalike added to the review", () => {
     expect((await bench.card(other)).reps).toBe(2);
   });
 });
+
+describe("words of the list that have no card", () => {
+  it.each(["srs", "simple_srs"] as const)("are given one (%s)", async (mode) => {
+    const bench = await openBench({ mode, words: 3 });
+    // As when making them was cut off after the first.
+    await bench.db.runAsync("DELETE FROM srs_cards WHERE id != 'card1'");
+    await openStudy();
+    const asked: (number | null)[] = [];
+    for (let i = 0; i < 3; i++) {
+      asked.push(shown());
+      await press(/^Pass/);
+    }
+    expect(asked).toEqual([1, 2, 3]);
+    await leaveStudy();
+    await openStudy();
+    expect(await bench.cards()).toHaveLength(3);
+  });
+
+  it("are left alone in a lesson of the kanji course, which makes its own", async () => {
+    const listId = "default-rtk-lesson-1";
+    const bench = await openBench({ mode: "simple_srs", words: 3, listId });
+    await bench.db.runAsync("DELETE FROM srs_cards WHERE id != 'card1'");
+    await openStudy();
+    await press(/^Pass/);
+    expect(await bench.cards()).toHaveLength(1);
+  });
+});

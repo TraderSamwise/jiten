@@ -16,6 +16,10 @@ export function lessonListId(unit: number): string {
   return makeDefaultListId(`RTK Lesson ${unit}`);
 }
 
+export function isRtkLessonList(listId: string): boolean {
+  return listId.startsWith(makeDefaultListId("RTK Lesson "));
+}
+
 /**
  * Derived, not random. Two devices crowning the same node offline would
  * otherwise write two rows with different UUIDs, both push (default-list cards
