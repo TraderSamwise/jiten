@@ -784,6 +784,22 @@ Only the worker, OPFS and IndexedDB are modelled there.
 
 `db/web-journal.test.ts` runs the provider on the patched worker itself and cuts its writes off.
 
+### Databases damaged earlier
+
+The journal in memory left databases that are damaged for good. `repairOnce()` (`db/damage.ts`) looks for them as `user.db` is opened on web, before anything is written.
+
+- **What there is.** Of 420 writes cut off at random points, 51 left the database intact, 86 damaged only its indexes, 35 its indexes and unused pages, 211 its tables, and 37 left one that does not open. Most of these open without a message, and answer some queries wrongly.
+- **Repaired without a word:** a database that is intact once `REINDEX` has run and has lost no row. It is one transaction on the on-disk journal, kept only if `integrity_check` then passes, so a repair that is cut off or finds no room changes nothing.
+- **A damaged table** is never repaired. `quick_check` looks at the pages of the tables first: a row can be left in two of them, and filling such a table again would lose the row and the signs of it.
+- **A lost row** shows in the primary key's index, which still names it. `REINDEX` would wipe out that trace, so such a database is not repaired. A row that was being added at the cut can look the same: 10 of the 56 samples with only their indexes damaged go to the recovery screen for that. The other indexes are not asked, as they also hold traces of rows that were only being changed, which are not lost.
+- **Rows held twice.** A row that its index had lost was added again by the next sync or edit. The one changed last stays, with a book's text if only the other had it. If no date tells two different ones apart, the user decides.
+- **Everything else** goes to the recovery screen, for a backup and a reset. "Dismiss" opens the database as it is, if it opens at all, until the page is loaded again.
+- **Once per device.** `PRAGMA application_id = 75` says that a database was found intact or was repaired. A check that fails for another reason, such as no room, lets the app open and is made again at the next start.
+- **`writable_schema`** lets SQLite read a file that is shorter than its first page says. It is on only for the recovery screen's backup, never in a database that the app goes on using.
+- **What it costs.** For 40,000 cards (57 MB, in Node) the check takes 0.7 s, once, and a repair 1.4 s.
+
+`db/damage.test.ts` damages databases in the old way and runs the provider, the recovery screen and sync on them.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
@@ -988,7 +1004,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted.
 - **The app meanwhile.** What the app reads or saves waits until the restore is over, as for any `writeForSure()`, so a screen opened meanwhile loads after it. Sign Out is off meanwhile.
 - **Another window.** A hand-over waits 5 seconds for a restore. A longer one, such as 40,000 cards at about 10 seconds, is undone if the user turns to another window, and both the restore and the saves waiting for it are reported as not done.
-- **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
+- **Damage.** A table that cannot be read whole is read in ever smaller parts, and book texts one at a time. `failed` then has, for example, `some books`, whatever could be read, since nothing tells how many rows there were. Such a file can hold a row twice, of which a restore takes the one changed last, and lacks the rows that are lost.
 
 **Lists doubled by earlier restores.** From October to December 2026 a restore put the words of a file beside those of the built-in lists here. `dropDoubledWords()` (`lib/doubled-words.ts`) leaves one of each whenever Lists is opened, before anything is seeded; the check takes a few milliseconds. No card is touched. The place stays at the word that `study_place` notes. Builds before 28 December 2026 made no note, and the count alone does not say whether it was made before or after the doubling. In a list of words `countInWords()` settles it by the flashcard answers in `practice_events`: a word never answered was not passed. Kanji answers are not logged, so in the kanji and RTK lists, as in any list without such answers, the count stays unless it is beyond the last word. Someone who studied one of those in order while it was doubled skips words, and so does someone who had been through a list of words once and started over. A restore reads the place in a file from a doubled device by the same rule.
 
