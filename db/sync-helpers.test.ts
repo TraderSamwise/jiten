@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import {
   CLOUD_APPEND_TABLES,
+  DATA_CATEGORIES,
+  deleteSelectedData,
   LOCAL_APPEND_TABLES,
   hasLocalData,
   wipeAccountData,
@@ -45,6 +47,43 @@ describe("sync helper table contracts", () => {
     expect(wiped.sort()).toEqual(tables.map((table) => table.name).sort());
     expect(await db.getAllAsync("SELECT key FROM sync_meta")).toEqual([{ key: "data_owner" }]);
     expect(await db.getAllAsync("SELECT key FROM app_flags")).toEqual([]);
+    db.close();
+  });
+
+  it("has every table of the user's in a category of Delete Data", async () => {
+    const db = createTestDb();
+    const cleared = new Set<string>();
+    const watched = {
+      ...db,
+      runAsync: async (sql: string, params?: any[]) => {
+        const table = /^(?:DELETE FROM|UPDATE) (\w+)/.exec(sql)?.[1];
+        if (table) cleared.add(table);
+        return db.runAsync(sql, params);
+      },
+    };
+    await deleteSelectedData(watched, null, new Set(Object.keys(DATA_CATEGORIES)));
+    const tables = await db.getAllAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    );
+    // What the app notes for itself.
+    const own = ["app_flags", "sync_meta"];
+    const missed = tables.map(({ name }) => name).filter((name) => !cleared.has(name));
+    expect(missed.filter((name) => !own.includes(name))).toEqual([]);
+    db.close();
+  });
+
+  it("clears the words marked for review, and asks nothing of the cloud for it", async () => {
+    const db = createTestDb();
+    await db.runAsync(
+      "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('m', 1, '2026-12-01')",
+    );
+    const asked: unknown[] = [];
+    const turso = { execute: async (sql: unknown) => void asked.push(sql) } as never;
+    await deleteSelectedData(db, turso, new Set(["notes"]));
+    expect(await db.getAllAsync("SELECT id FROM review_marks")).toHaveLength(1);
+    await deleteSelectedData(db, turso, new Set(["marks"]));
+    expect(await db.getAllAsync("SELECT id FROM review_marks")).toEqual([]);
+    expect(asked).toEqual([]);
     db.close();
   });
 

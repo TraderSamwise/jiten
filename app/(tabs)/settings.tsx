@@ -18,7 +18,7 @@ import {
   type ThemePreference,
 } from "@/stores/settings";
 import { getVersionString } from "@/lib/version";
-import { useAuth, useUser } from "@/lib/auth";
+import { useAccountDeletion, useAuth, useUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { useSync } from "@/db/sync-provider";
 import { useDatabase } from "@/db/provider";
@@ -105,7 +105,7 @@ export default function SettingsScreen() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showHardSyncModal, setShowHardSyncModal] = useState(false);
   const { isSignedIn } = useAuth();
-  const { user } = useUser();
+  const accountDeletion = useAccountDeletion();
   const { syncStatus, lastError, triggerSync, withoutSync } = useSync();
   const {
     dictDb,
@@ -583,7 +583,7 @@ export default function SettingsScreen() {
         visible={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}
         isSignedIn={!!isSignedIn}
-        deleteAccount={isSignedIn && user ? () => user.delete() : undefined}
+        accountDeletion={accountDeletion}
       />
 
       <View className="items-center pt-4 pb-8 border-t border-border mt-auto">
