@@ -25,6 +25,12 @@ function shouldNotifyDbError(err: unknown, options?: WrapUserDbOptions): boolean
 
 const CHANGES_ROWS = /^\s*(INSERT|REPLACE|UPDATE|DELETE|WITH)\b/i;
 
+/** Needs count_changes. A write that fails has no count, or one it then rolled back. */
+function wasRefused(sql: string, { rows, rowsAffected }: QueryResult): boolean {
+  if (!CHANGES_ROWS.test(sql)) return false;
+  return rows.length === 0 || (Number(Object.values(rows[0])[0]) > 0 && rowsAffected === 0);
+}
+
 /** The driver drops the reason, so this cannot say which constraint it was. */
 function refusedWrite(sql: string): Error {
   const err = new Error("Write refused: a constraint failed, or the database could not store it");
@@ -78,9 +84,7 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
         if (shouldNotifyDbError(err, options)) notifyDbError(err, sql);
         throw err;
       }
-      if (countsChanges && CHANGES_ROWS.test(sql) && result.rows.length === 0) {
-        throw refusedWrite(sql);
-      }
+      if (countsChanges && wasRefused(sql, result)) throw refusedWrite(sql);
       return {
         changes: result.rowsAffected,
         lastInsertRowId: result.insertId ?? 0,

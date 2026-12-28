@@ -59,6 +59,14 @@ describe.each([
     expect(await db.getAllAsync("SELECT list_id FROM list_entries")).toEqual([{ list_id: "l" }]);
   });
 
+  it("raises an error for a write that fails when it is committed", async () => {
+    await db.runAsync(
+      "CREATE TABLE late (list_id TEXT REFERENCES lists(id) DEFERRABLE INITIALLY DEFERRED)",
+    );
+    await expect(db.runAsync("INSERT INTO late VALUES ('none')")).rejects.toThrow(/constraint/i);
+    expect(await db.getAllAsync("SELECT * FROM late")).toEqual([]);
+  });
+
   it("goes on with a transaction after a refusal in it", async () => {
     await db.runAsync("BEGIN");
     await expect(db.runAsync(LIST)).rejects.toThrow();
