@@ -14,7 +14,7 @@ vi.mock("@/lib/env", () => ({ env: { TURSO_ORG: "org" } }));
 /** The token the database takes, and those our own server hands out. */
 const server = { accepts: "", makes: [] as (string | null)[], asked: 0 };
 const sent: string[] = [];
-vi.stubGlobal("fetch", async (input: string | Request) => {
+const answer = async (input: string | Request) => {
   if (typeof input === "string") {
     server.asked++;
     const jwt = server.makes.shift();
@@ -35,6 +35,14 @@ vi.stubGlobal("fetch", async (input: string | Request) => {
   return new Response(JSON.stringify({ baton: null, base_url: null, results }), {
     headers: { "content-type": "application/json" },
   });
+};
+vi.stubGlobal("fetch", answer);
+// The library has a fetch of its own, which would reach the hosted service.
+vi.mock("@libsql/client/web", async (importOriginal) => {
+  const library = await importOriginal<typeof import("@libsql/client/web")>();
+  const createClient: typeof library.createClient = (config) =>
+    library.createClient({ ...config, fetch: config.fetch ?? answer });
+  return { ...library, createClient };
 });
 
 async function open() {
