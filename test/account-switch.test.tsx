@@ -1,0 +1,366 @@
+/**
+ * Accounts taking turns on one device: the real app shell, database providers,
+ * sync provider and engine, with a local database standing in for each server.
+ * Whatever happens, no account may end up with a row made under another.
+ *
+ * @vitest-environment jsdom
+ */
+import React, { useSyncExternalStore } from "react";
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
+import type { WrappedUserDb } from "@/db/user-db";
+import { cloudFor } from "@/test/local-cloud";
+import { createTestDb } from "@/test/test-db";
+
+type TestDb = ReturnType<typeof createTestDb>;
+
+const h = vi.hoisted(() => ({
+  /** The user database provider of the platform under test. */
+  userProvider: null as any,
+  syncProvider: null as any,
+  user: null as string | null,
+  onUser: new Set<() => void>(),
+  device: null as any,
+  clouds: {} as Record<string, any>,
+  delay: async (): Promise<void> => {},
+  questions: [] as string[],
+  answer: true as boolean | null,
+  reply: null as ((yes: boolean) => void) | null,
+  alerts: [] as string[],
+  app: null as any,
+  failClear: false,
+}));
+
+vi.stubGlobal("__DEV__", true);
+const setUser = (user: string | null) => {
+  h.user = user;
+  h.onUser.forEach((tell) => tell());
+};
+
+vi.mock("@/lib/auth", () => {
+  const signOut = async () => setUser(null);
+  return {
+    AuthProvider: ({ children }: any) => children,
+    useAuth: () => {
+      const subscribe = (tell: () => void) => (h.onUser.add(tell), () => h.onUser.delete(tell));
+      const userId = useSyncExternalStore(subscribe, () => h.user);
+      return { isLoaded: true, isSignedIn: !!userId, userId, signOut, getToken: async () => "t" };
+    },
+  };
+});
+vi.mock("@/lib/confirm", () => ({
+  alert: (_title: string, message: string) => h.alerts.push(message),
+  confirm: async (_title: string, message: string) => {
+    h.questions.push(message);
+    return h.answer ?? new Promise<boolean>((resolve) => (h.reply = resolve));
+  },
+}));
+
+// The drivers. Native closes its connection when the account changes, and what
+// still uses it fails. On web every account shares one that stays open.
+const statement = async (sql: string, params: any[] = []) => {
+  if (h.failClear && sql === "DELETE FROM srs_cards") throw new Error("disk full");
+  if (/^\s*(SELECT|PRAGMA \w+$|PRAGMA table_info)/i.test(sql))
+    return { rows: await h.device.getAllAsync(sql, params), rowsAffected: 0 };
+  return { rows: [], rowsAffected: (await h.device.runAsync(sql, params)).changes };
+};
+vi.mock("@op-engineering/op-sqlite", () => ({
+  open: () => {
+    let closed = false;
+    return {
+      close: () => void (closed = true),
+      sync() {},
+      execute: async (sql: string, params?: any[]) => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        if (closed) throw new Error("Null connection");
+        return statement(sql, params);
+      },
+    };
+  },
+}));
+vi.mock("expo-sqlite", () => {
+  const run = async (sql: string, params?: any[]) => {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    return statement(sql, params);
+  };
+  return {
+    openDatabaseAsync: async () => ({
+      execAsync: run,
+      runAsync: async (sql: string, params?: any[]) => ({
+        changes: (await run(sql, params)).rowsAffected,
+        lastInsertRowId: 0,
+      }),
+      getAllAsync: async (sql: string, params?: any[]) => (await run(sql, params)).rows,
+      getFirstAsync: async (sql: string, params?: any[]) =>
+        (await run(sql, params)).rows[0] ?? null,
+    }),
+  };
+});
+vi.mock("@/db/web-lock", () => ({
+  ensureLockAvailable: async () => true,
+  onReleaseRequested: () => () => {},
+}));
+vi.mock("@/db/user-provider", () => ({
+  UserDatabaseProvider: (props: any) => <h.userProvider.UserDatabaseProvider {...props} />,
+  useUserDb: () => h.userProvider.useUserDb(),
+}));
+vi.mock("@/db/turso-client", () => ({
+  isSyncEnabled: () => true,
+  createTursoClient: (user: string) => h.clouds[user].client,
+}));
+vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
+
+const passThrough = ({ children }: any) => children ?? null;
+vi.mock("@/db/provider", () => ({
+  DatabaseProvider: passThrough,
+  useDatabase: () => ({ triggerBackgroundDownloads() {} }),
+}));
+vi.mock("@/components/AssociationBackfill", () => ({
+  // Stands for a screen: it sees what any screen sees.
+  AssociationBackfill: () => {
+    h.app = { sync: h.syncProvider.useSync(), db: h.userProvider.useUserDb() };
+    return null;
+  },
+}));
+vi.mock("@/components/DictDownloadGate", () => ({ DictDownloadGate: passThrough }));
+vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: () => null }));
+vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
+vi.mock("@/components/GlobalErrorHandler", () => ({
+  GlobalErrorHandler: passThrough,
+  notifyDbError() {},
+}));
+vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
+vi.mock("@/components/DbRecoveryScreen", () => ({
+  DbRecoveryScreen: () => null,
+  setRecoverySignedIn() {},
+  setRecoveryDb() {},
+}));
+vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
+vi.mock("@/lib/sentry", () => ({
+  initSentry() {},
+  setSentryUser() {},
+  captureException() {},
+}));
+vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));
+vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+  AppState: { addEventListener: () => ({ remove() {} }) },
+  View: ({ children }: any) => children ?? null,
+}));
+vi.mock("expo-font", () => ({ useFonts: () => [true, null] }));
+vi.mock("expo-splash-screen", () => ({
+  preventAutoHideAsync: async () => {},
+  hideAsync: async () => {},
+}));
+vi.mock("expo-router", () => ({
+  Stack: Object.assign(() => null, { Screen: () => null }),
+  useRouter: () => ({ replace() {} }),
+  useSegments: () => [],
+}));
+vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
+vi.mock("@react-navigation/native", () => ({
+  ThemeProvider: passThrough,
+  DarkTheme: {},
+  DefaultTheme: {},
+}));
+vi.mock("react-native-gesture-handler", () => ({ GestureHandlerRootView: passThrough }));
+vi.mock("react-native-reanimated", () => ({ ReducedMotionConfig: () => null, ReduceMotion: {} }));
+
+const USERS = ["ann", "ben"];
+let clock = 0;
+let random = Math.random;
+const opened: TestDb[] = [];
+const open = () => {
+  const db = createTestDb();
+  opened.push(db);
+  return db;
+};
+
+/** Let time pass, with everything that waits for it. */
+async function pass(ms: number) {
+  let over = false;
+  setTimeout(() => (over = true), ms);
+  while (!over) {
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+    vi.advanceTimersToNextTimer();
+  }
+  for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+const TABLES = {
+  lists: "INSERT INTO lists (id, name, created_at, updated_at) VALUES (?, 'x', ?, ?)",
+  srs_cards: `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+    scheduled_days, reps, lapses, state, created_at, updated_at)
+    SELECT id, id, 1, '', 0, 0, 0, 0, 0, 0, 0, created_at, updated_at FROM lists WHERE id = ?`,
+  books:
+    "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES (?, 'x', 'text', ?, ?)",
+  course_progress: `INSERT INTO course_progress (id, course, unit, node, crown, first_seen_at, updated_at)
+    VALUES (?, 'rtk', 1, 1, 1, ?, ?)`,
+};
+/** One new row of each kind, named after the account that made it. */
+async function add(db: WrappedUserDb, owner: string) {
+  const name = `${owner}-${clock++}`;
+  const now = new Date().toISOString();
+  for (const sql of Object.values(TABLES))
+    await db.runAsync(sql, [name, now, now].slice(0, sql.split("?").length - 1));
+  return name;
+}
+async function rows(db: WrappedUserDb) {
+  const found: string[] = [];
+  for (const table of Object.keys(TABLES)) {
+    const own = table === "lists" || table === "books" ? "WHERE is_default = 0" : "";
+    const ids = await db.getAllAsync<{ id: string }>(`SELECT id FROM ${table} ${own}`);
+    found.push(...ids.map((row) => `${table} ${row.id}`));
+  }
+  return found.sort();
+}
+const inAll = (names: string[]) =>
+  Object.keys(TABLES)
+    .flatMap((table) => names.map((name) => `${table} ${name}`))
+    .sort();
+const foreign = async (db: WrappedUserDb, owner: string) =>
+  (await rows(db)).filter((row) => !row.includes(` ${owner}-`));
+
+/** An edit on screen, waiting for the app's clock as it does. */
+async function edit(owner: string) {
+  const done = add(h.app.db, owner);
+  await pass(10);
+  h.app.sync.markDirty();
+  return done;
+}
+async function start(platform: "web" | "native") {
+  h.userProvider = await (platform === "web"
+    ? vi.importActual("@/db/user-provider.web")
+    : import("@/db/user-provider.native"));
+  h.syncProvider = await import("@/db/sync-provider");
+  const { default: RootLayout } = await import("@/app/_layout");
+  render(<RootLayout />);
+  for (let i = 0; i < 100 && !h.app?.db; i++) await pass(10);
+  expect(h.app.db).toBeTruthy();
+}
+
+describe.each(["web", "native"] as const)("switching accounts on %s", (platform) => {
+  beforeEach(async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+    });
+    for (const level of ["log", "warn", "error"] as const)
+      vi.spyOn(console, level).mockImplementation(() => {});
+    vi.resetModules();
+    window.history.replaceState({ id: "1" }, "");
+    (AsyncStorage as any)._clear();
+    Object.assign(h, { user: null, answer: true, reply: null, failClear: false });
+    Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
+    random = Math.random;
+    h.device = open();
+    await h.device.runAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
+    for (const user of USERS) {
+      const db = open();
+      const cloud: any = cloudFor(db);
+      const slow = (call: string) => async (arg: any) => {
+        await new Promise((resolve) => setTimeout(resolve, 20 + random() * 200));
+        return cloud[call](arg);
+      };
+      const client = Object.fromEntries(Object.keys(cloud).map((call) => [call, slow(call)]));
+      h.clouds[user] = { db, client };
+      await add(db, user);
+    }
+  });
+  afterEach(async () => {
+    cleanup();
+    await pass(5_000);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    opened.splice(0).forEach((db) => db.close());
+  });
+
+  it("clears the first account's rows, having said that some were not uploaded", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const kept = await rows(h.device);
+    expect(kept).toHaveLength(4);
+    await edit("ann");
+    setUser(null);
+    await pass(3_000);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    expect(h.questions).toEqual([expect.stringContaining("may not have been uploaded")]);
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+
+    h.reply!(true);
+    await pass(60_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+    expect(await foreign(h.device, "ben")).toEqual([]);
+    expect(await rows(h.clouds.ann.db)).toEqual(kept);
+  });
+
+  it("does not warn when everything was uploaded", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await edit("ann");
+    await pass(60_000);
+    setUser("ben");
+    await pass(20_000);
+    expect(h.questions).toHaveLength(1);
+    expect(h.questions[0]).not.toContain("uploaded");
+  });
+
+  it("keeps the changes if the user cancels, and uploads them on return", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const name = await edit("ann");
+    h.answer = false;
+    setUser("ben");
+    await pass(20_000);
+    expect(h.user).toBeNull();
+    setUser("ann");
+    await pass(6 * 60_000);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+  });
+
+  it("says so and asks again if the data cannot be cleared", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.failClear = true;
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    h.reply!(true);
+    await pass(3_000);
+    expect(h.alerts).toEqual([expect.stringContaining("disk full")]);
+    expect(h.questions).toHaveLength(2);
+    h.failClear = false;
+    h.reply!(true);
+    await pass(60_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+  });
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])("mixes nothing in a random sequence (%i)", async (seed) => {
+    let state = seed * 7919;
+    random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    const pick = <T,>(items: T[]) => items[Math.floor(random() * items.length)];
+    await start(platform);
+    for (let i = 0; i < 25; i++) {
+      const step = random();
+      if (step < 0.4) setUser(pick([...USERS, null]));
+      // Only an account whose data is on the device can edit it.
+      else if (h.user && h.app.db && (await AsyncStorage.getItem("last_signed_in_user")) === h.user)
+        await edit(h.user);
+      await pass(pick([1, 5, 60, 300, 1_000, 2_500, 35_000]));
+    }
+    if (!h.user) setUser("ann");
+    await pass(6 * 60_000);
+    for (const user of USERS) expect(await foreign(h.clouds[user].db, user)).toEqual([]);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds[h.user!].db));
+  });
+});

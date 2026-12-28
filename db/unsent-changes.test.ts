@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getUserDrizzle } from "@/db/drizzle";
 import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
-import { noteRemovedBooks, queueUnsentChanges } from "@/db/unsent-changes";
+import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
 import { logSessionSummary } from "@/lib/practice-logger";
 import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
@@ -483,5 +483,42 @@ describe("what an earlier build left unsent", () => {
     for (const db of [b, cloud]) {
       expect(await db.getFirstAsync("SELECT char_offset FROM books")).toEqual({ char_offset: 100 });
     }
+  });
+});
+
+describe("hasUnsentChanges", () => {
+  it("is false for a new device with only the starter book, and once all is sent", async () => {
+    const [db, cloud] = [device(), device()];
+    await seedDefaultBookIfNeeded(db);
+    await queueUnsentChanges(db, cloudFor(cloud));
+    expect(await hasUnsentChanges(db)).toBe(false);
+
+    await importListToDb(db, await studiedList(), false);
+    expect(await hasUnsentChanges(db)).toBe(true);
+    pass(1);
+    expect((await sync(db, cloudFor(cloud))).ok).toBe(true);
+    expect(await hasUnsentChanges(db)).toBe(false);
+  });
+
+  it("is true while a sync that failed on a book's text has not been made good", async () => {
+    const [db, cloud] = [device(), device()];
+    await db.runAsync(
+      "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES ('b', 'B', 'text', ?, ?)",
+      [now(), now()],
+    );
+    pass(1);
+    const turso = cloudFor(cloud);
+    const execute = turso.execute;
+    turso.execute = (async (stmt: any) => {
+      if (/SET raw_content/.test(stmt.sql)) throw new Error("Failed to fetch");
+      return execute(stmt);
+    }) as any;
+    expect((await sync(db, turso)).ok).toBe(false);
+    expect(await hasUnsentChanges(db)).toBe(true);
+
+    turso.execute = execute;
+    pass(1);
+    expect((await sync(db, turso)).ok).toBe(true);
+    expect(await hasUnsentChanges(db)).toBe(false);
   });
 });

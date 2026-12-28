@@ -947,6 +947,13 @@ On mount, compares current `userId` against `lastUser` stored in AsyncStorage:
 | First sign-in, has user data | Prompt: use cloud / use local / merge |
 | Different user               | Prompt: wipe local data or sign out   |
 
+All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
+
+- **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database connection, the sync state and every screen below start afresh, and the user's place in the navigation is kept. The screens are mounted once more when the wipe is done, as they had read the old rows.
+- **The last account's sync ends first.** On web the database stays open through a sign-out, and so does a running sync or import. The check waits for `unfinished`, which covers both.
+- **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, and for a sync that ended before the book texts, which go last. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
+- **A wipe that fails says so**, and the question is asked again.
+
 The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
 ### Sync metadata (`sync_meta` table)
