@@ -102,6 +102,8 @@ test("example", async () => {
 
 `createNativeTestDb()` in `test/native-user-db.ts` is the same database behind the native wrapper and a stand-in for op-sqlite that hides errors as the real driver does. Use it for code that depends on a write being refused.
 
+`oldUserDb(release)` in `test/old-user-db.ts` is the database as an older release left it, and `fill()` gives it that release's rows. `db/old-database-upgrade.test.tsx` opens every one of them through the real providers, cuts the upgrade off at each write, and puts an older app back. Add the new migration count to `RELEASES` with each release that adds migrations.
+
 ### Test mocks
 
 | Mock             | Path                              | Purpose                                                         |
@@ -392,7 +394,7 @@ CREATE TABLE books (
   source_id TEXT,
   raw_content TEXT,                        -- original text (Aozora markup or plain)
   html_content TEXT,                       -- cached parsed HTML (if pre-processed)
-  scroll_position REAL NOT NULL DEFAULT 0, -- no longer read or written; kept for old backups
+  scroll_position REAL NOT NULL DEFAULT 0, -- share read, before March 2026; char_offset replaces it once a place is saved
   char_offset INTEGER NOT NULL DEFAULT 0,  -- absolute visible char index
   total_chars INTEGER NOT NULL DEFAULT 0,
   font_size INTEGER NOT NULL DEFAULT 22,   -- per-book font size (14-32)
@@ -428,12 +430,14 @@ Everything from Aozora and Syosetu comes in through `download()` (`lib/download.
 #### Syosetu (`lib/syosetu-api.ts`)
 
 - `searchNovels()` — queries `api.syosetu.com` for web novels by title/author
-- `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0
+- `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0. The dates in the list, in Japanese time, give each chapter `numberedAt` (when a chapter last came in at its number or before it) and `revisedAt`
 - `fetchChapterText()` — scrapes chapter text from novel HTML, with its readings in Aozora's notation
 
 #### Storing a download (`hooks/useDownloadedBooks.ts`, `lib/saved-books.ts`)
 
 Both sites' screens open and save books through `useDownloadedBooks()`. It looks in the database at each tap, since the clean-up of recent books and a sync change what the list shows. `addDownloaded()` keeps one copy per `source_id`, with the place that was reached in it.
+
+A Syosetu chapter is known only by its number, which moves on when the author inserts another before it. So a stored copy counts as the listed chapter only if its title ends the same and it is not older than `numberedAt`; otherwise the chapter is stored as a new book, and the other stays. Not noticed: a chapter that was deleted, if the one now at its number has the same title. A copy older than `revisedAt` still opens, marked in the list, and "Download again" stores the text of today beside it. That is never done unasked, since the place reached belongs to the older text. The age of a copy is its `created_at`, also for a saved book that a sync brought without its text and that got it here, so a revision from before that is marked although the text has it. Noting the time on the device instead does not work: the sync can still write the older text into the row, and the mark would then be missing.
 
 #### Shared articles (`lib/share-extension/`, `ShareExtension.tsx`, `app/import-article.tsx`)
 
@@ -761,7 +765,7 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 - **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
 - **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN`, `COMMIT` or schema change, an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
-- **Migrations** run on the driver directly, before the wrapper, so they behave as they always did.
+- **Migrations** run on the driver directly, before the wrapper, so a migration that is refused on native is counted as done.
 
 ## Cloud Sync
 
@@ -855,6 +859,7 @@ A date says when a row was edited, not when it reached the server, so no record 
 
 The first sync, and the first after an update that adds migrations, reads the columns of every remote table and sends one batch with the `CREATE` statements and only the `ALTER TABLE ... ADD COLUMN` statements whose column is missing. It then reads the tables back. Only if every column this device syncs is there does it write `columns_cache` and `remote_schema_version`; anything else fails the sync, and the next one starts over. After that it costs no request.
 
+- **A backfill leaves `updated_at` alone.** Moved on, the rows of a device that comes back after months would win over every edit made on the others since.
 - **Migrations must be repeatable.** A migration that reaches the server is either `CREATE ... IF NOT EXISTS` or a single `ALTER TABLE t ADD COLUMN c`.
 - **Only shared columns sync.** A column a newer app gave the server, or left in the local database before it was rolled back, is ignored by an older one.
 - **Repair.** Builds before JTN-49 recorded set-up as done even when the network failed. A recorded column list that is short of a local column gives that away. The set-up runs again. For columns that had been left out, the device first sends its values where the server has a default for the same version of the row, and then takes the server's. Those rows move on by one millisecond, so that no real edit loses to them. A compare does the rest.
@@ -1348,7 +1353,7 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 
-3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. Same routes as the Vercel rewrites in `vercel.json`:
+3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app, which passes the path and query on as they are:
 
 | Dev URL                              | Proxied to                    |
 | ------------------------------------ | ----------------------------- |
@@ -1356,7 +1361,9 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 | `localhost:3001/proxy/syosetu-api/*` | `https://api.syosetu.com/*`   |
 | `localhost:3001/proxy/syosetu/*`     | `https://ncode.syosetu.com/*` |
 
-In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by Vercel rewrites.
+In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by the Vercel rewrite; `server/routes/proxy.test.ts` puts every address the app builds through it.
+
+Syosetu answers the production server with a 403 for every page of a novel, whatever headers it sends, so there novels open only in the native app. In development they open, as the proxy runs on your own computer. The search works. The website says so (`NOVELS_REFUSED` in `lib/syosetu-api.ts`).
 
 The API is deployed to Vercel as a single catch-all function (`api/[...route].ts` → `getRequestListener(app.fetch)` on the Node runtime; a `vercel.json` rewrite routes nested `/api/*` paths to it). Native (iOS/Android) doesn't use the local proxy — it calls external APIs directly — and uses the configured `EXPO_PUBLIC_API_BASE_URL` for the backend.
 
@@ -1581,7 +1588,8 @@ Guidelines for client migrations:
 - Keep SQL simple: `ALTER TABLE`, `CREATE INDEX`, `UPDATE` with embedded data, small `INSERT` batches
 - Embed data directly as SQL VALUES for small datasets (<10KB)
 - Each migration runs in a transaction — if it fails, it rolls back and stops
-- On web, the migrated DB is serialized back to IndexedDB automatically
+- Off web they start from the version in the file's own `dict_meta`. The full dictionary is migrated as it is installed, since the version the app stores is the mini one's
+- On web nothing is saved: those marked `inMemorySafe` run again at each launch
 - Test with `yarn test` (migration runner has dedicated vitest coverage)
 
 #### jiten-data public repo

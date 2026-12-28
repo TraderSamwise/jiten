@@ -6,6 +6,16 @@ export const SILENCE_MS = 30_000;
 const STOPPED = "The site stopped answering. Please try again.";
 const LOST = "The connection to the site was lost. Please try again.";
 
+/** A site answered, but not with what was asked for. */
+export class RefusedDownload extends Error {
+  constructor(
+    failure: string,
+    readonly status: number,
+  ) {
+    super(`${failure}: ${status}`);
+  }
+}
+
 /**
  * What is at an address, whole. Every book, chapter and list comes in through here,
  * so that none can wait for ever: Android sets no limit of its own, nor does the web.
@@ -42,7 +52,7 @@ export function download(url: string, failure: string): Promise<Uint8Array> {
     request.onload = () => {
       clearTimeout(silence);
       const { status, response } = request;
-      if (status < 200 || status > 299) reject(new Error(`${failure}: ${status}`));
+      if (status < 200 || status > 299) reject(new RefusedDownload(failure, status));
       else resolve(new Uint8Array(response ?? new ArrayBuffer(0)));
     };
     heard();

@@ -6,7 +6,12 @@ import { Text } from "@/components/ui/text";
 import { Input } from "@/components/ui/input";
 import { LoadFailed } from "@/components/LoadFailed";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
-import { searchNovels, type SyosetuNovel } from "@/lib/syosetu-api";
+import {
+  areNovelsRefused,
+  NOVELS_REFUSED,
+  searchNovels,
+  type SyosetuNovel,
+} from "@/lib/syosetu-api";
 
 // Module-level cache so results survive remounts (back navigation)
 let cachedQuery = "";
@@ -109,6 +114,9 @@ export default function BrowseSyosetuScreen() {
           returnKeyType="search"
           autoFocus
         />
+        {areNovelsRefused ? (
+          <Text className="mt-3 text-sm text-muted-foreground">{NOVELS_REFUSED}</Text>
+        ) : null}
       </View>
 
       <FlashList

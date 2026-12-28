@@ -62,7 +62,7 @@ function NativeRow({ actions, children }: SwipeableRowProps) {
           style={{ backgroundColor: action.color }}
         >
           {action.icon && <action.icon size={20} color="#fff" />}
-          <Text className="mt-1 text-xs font-medium text-white">{action.label}</Text>
+          <Text className="mt-1 text-center text-xs font-medium text-white">{action.label}</Text>
         </Pressable>
       ))}
     </View>

@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
+import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { installDbFile, type Transfer } from "./install-db-file";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
@@ -127,24 +128,26 @@ export async function fetchManifest(): Promise<DictManifest> {
 export async function isDictReady(): Promise<boolean> {
   const version = await getLocalVersion();
   const format = await getLocalFormat();
-  if (version !== null && format !== null && format !== DICT_VERSION) {
-    // Stale format detected — clean up old data automatically
+  // From DICT_BASE_VERSION on, the client migrations bring the installed file up to
+  // date. Clearing it here would shut an offline user out until the next download.
+  if (version !== null && format !== null && version < DICT_BASE_VERSION) {
     await clearStaleWebData(format);
     await AsyncStorage.removeItem(VERSION_KEY);
     await AsyncStorage.removeItem(FORMAT_KEY);
-    // Invalidate full DB so it gets re-downloaded with the new version
-    await AsyncStorage.removeItem(FULL_DB_KEY);
-    if (Platform.OS !== "web") {
-      try {
-        const FileSystem = require("expo-file-system/legacy");
-        const fullPath = `${FileSystem.documentDirectory}SQLite/${FULL_DB_NAME}`;
-        await FileSystem.deleteAsync(fullPath, { idempotent: true });
-        console.log("[DB] Deleted stale full dictionary DB");
-      } catch {}
-    }
+    await dropFullDictionary();
     return false;
   }
-  return version !== null && version >= DICT_VERSION && format === DICT_VERSION;
+  return version !== null && version >= DICT_VERSION;
+}
+
+/** The full file has no version of its own on record, so a new base must not keep an old one. */
+async function dropFullDictionary(): Promise<void> {
+  await clearDictFull();
+  if (Platform.OS === "web") return;
+  const fileSystem = await import("expo-file-system/legacy");
+  await fileSystem
+    .deleteAsync(`${fileSystem.documentDirectory}SQLite/${FULL_DB_NAME}`, { idempotent: true })
+    .catch((err) => console.warn("[DB] Could not delete the old full dictionary:", err));
 }
 
 /** Get the locally stored dict version (for use by provider init). */
@@ -154,8 +157,7 @@ export async function getStoredDictVersion(): Promise<number | null> {
 
 export async function checkForUpdate(manifest: DictManifest): Promise<boolean> {
   const local = await getLocalVersion();
-  const format = await getLocalFormat();
-  return local === null || format !== DICT_VERSION || manifest.version > local;
+  return local === null || manifest.version > local;
 }
 
 /**
@@ -198,8 +200,8 @@ export async function downloadDictionary(
       onProgress,
     });
   }
+  await dropFullDictionary();
   await setLocalVersion(manifest.version);
-  // Note: do NOT set dict-db-full — this is the mini version
 }
 
 export async function downloadFullDictionary(
@@ -219,6 +221,18 @@ export async function downloadFullDictionary(
       filename: FULL_DB_NAME,
       onProgress,
     });
+    await migrateFullDictionary(manifest.version);
+  }
+}
+
+/** The app's stored version is the mini file's, so no later launch would do this. */
+async function migrateFullDictionary(version: number): Promise<void> {
+  const SQLite = await import("expo-sqlite");
+  const db = await SQLite.openDatabaseAsync(FULL_DB_NAME, { useNewConnection: true });
+  try {
+    await runClientDictMigrations(db, version, DICT_VERSION);
+  } finally {
+    await db.closeAsync();
   }
 }
 
