@@ -35,32 +35,6 @@ export async function setSyncMeta(db: WrappedUserDb, key: string, value: string)
   await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [key, value]);
 }
 
-/**
- * Run `work` as one transaction, without checking parent rows if `anyParent`.
- * BEGIN is outside the inner try: it fails (on web) if the app has a transaction
- * open on this connection, and a ROLLBACK would undo the app's work.
- */
-export async function writeTogether(
-  db: WrappedUserDb,
-  work: () => Promise<void>,
-  anyParent = false,
-): Promise<void> {
-  // SQLite ignores this pragma inside a transaction, so it goes around it.
-  if (anyParent) await db.runAsync("PRAGMA foreign_keys = OFF");
-  try {
-    await db.runAsync("BEGIN");
-    try {
-      await work();
-      await db.runAsync("COMMIT");
-    } catch (err) {
-      await db.runAsync("ROLLBACK").catch(() => {});
-      throw err;
-    }
-  } finally {
-    if (anyParent) await db.runAsync("PRAGMA foreign_keys = ON");
-  }
-}
-
 /** The transaction of a `writeForSure` is gone, or there is no room for it. */
 export class NotStoredError extends Error {
   constructor() {
@@ -70,17 +44,32 @@ export class NotStoredError extends Error {
 }
 
 /**
- * `writeTogether` for work that must be stored whole or not at all. Native says nothing of
- * a transaction that was undone or not committed, but a mark set first is then gone.
- *
- * `work` has to use the database it is given. Any statement can end the transaction, even
- * a read that needs room, and what follows would be stored on its own. So the mark is
- * looked for after each read and each refused write, and without it nothing more is done.
+ * Store what `work` writes whole or not at all. The only way to open a transaction, as the
+ * rest of the app has to wait meanwhile: see `alone`, also for what `work` may use.
+ * Rows are written without a look for their parents if `anyParent`.
  */
-export async function writeForSure<T>(
+export function writeForSure<T>(
   db: WrappedUserDb,
   work: (tx: WrappedUserDb) => Promise<T>,
+  { anyParent = false } = {},
 ): Promise<T> {
+  return db.alone(async (own) => {
+    // SQLite ignores this pragma inside a transaction, so it goes around it.
+    if (anyParent) await own.runAsync("PRAGMA foreign_keys = OFF");
+    try {
+      return await transact(own, work);
+    } finally {
+      if (anyParent) await own.runAsync("PRAGMA foreign_keys = ON");
+    }
+  });
+}
+
+/**
+ * Any statement can end the transaction, even a read that needs room, and native says nothing
+ * of that or of a failed commit. What follows would be stored on its own. So a mark set first
+ * is looked for after each read, each refused write and the commit, and without it all stops.
+ */
+async function transact<T>(db: WrappedUserDb, work: (tx: WrappedUserDb) => Promise<T>): Promise<T> {
   const mark = generateId();
   const checkMark = async () => {
     if ((await getSyncMeta(db, STORED_KEY)) !== mark) throw new NotStoredError();
@@ -103,6 +92,9 @@ export async function writeForSure<T>(
   };
 
   let lost: { reason: unknown } | null = null;
+  const stopIfLost = () => {
+    if (lost) throw lost.reason;
+  };
   const orLost = async (check: () => Promise<void>) => {
     try {
       await check();
@@ -112,7 +104,7 @@ export async function writeForSure<T>(
     }
   };
   const read = async <R>(statement: () => Promise<R>): Promise<R> => {
-    if (lost) throw lost.reason;
+    stopIfLost();
     try {
       return await statement();
     } finally {
@@ -123,7 +115,7 @@ export async function writeForSure<T>(
     getAllAsync: (sql, params) => read(() => db.getAllAsync(sql, params)),
     getFirstAsync: (sql, params) => read(() => db.getFirstAsync(sql, params)),
     runAsync: async (sql, params) => {
-      if (lost) throw lost.reason;
+      stopIfLost();
       try {
         return await db.runAsync(sql, params);
       } catch (err) {
@@ -139,14 +131,17 @@ export async function writeForSure<T>(
     sync: db.sync,
   };
 
-  let result!: T;
-  await writeTogether(db, async () => {
+  let result: T;
+  await db.runAsync("BEGIN");
+  try {
     await setSyncMeta(db, STORED_KEY, mark);
     result = await work(tx);
-    if (lost) throw lost.reason;
-  });
-  // A commit that failed can leave the transaction open, with the mark still to be seen in it.
-  await db.runAsync("ROLLBACK").catch(() => {});
+    stopIfLost();
+    await db.runAsync("COMMIT");
+  } finally {
+    // Also after the commit: one that failed can leave the transaction open.
+    await db.runAsync("ROLLBACK").catch(() => {});
+  }
   await checkMark();
   if (tookRoom)
     await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [ROOM_KEY]).catch(() => {});

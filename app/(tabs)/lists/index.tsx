@@ -173,20 +173,16 @@ export default function ListsIndexScreen() {
 
   async function doDeleteList(id: string) {
     if (!userDb) return;
-    // At once, as the deletion waits for a sync under way.
-    removeList(id);
     try {
-      await withoutSync(() => deleteList(userDb, id));
+      await deleteList(userDb, id);
     } catch (err) {
       console.error("deleteList error:", err);
       // Another window has the database: the user is told of that already.
       if (!isElsewhereError(err)) {
         alert("List not deleted", "The list could not be deleted. Nothing was changed.");
       }
-      await loadLists().catch((err) => console.warn("could not load the lists:", err));
       return;
     }
-    // Again, as that sync has loaded the lists.
     removeList(id);
     useListsStore.getState().clearScrollCache(id);
     await useBookmarkStore.getState().load(userDb);

@@ -9,8 +9,6 @@ import { createTestDb } from "./test-db";
 
 const h = vi.hoisted(() => ({
   userDb: null as unknown as WrappedUserDb,
-  /** The sync under way, if any. */
-  syncing: undefined as Promise<void> | undefined,
 }));
 
 vi.mock("react-native", () => {
@@ -79,10 +77,6 @@ vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({
     triggerSync() {},
     markDirty() {},
-    withoutSync: async (task: () => Promise<unknown>) => {
-      await h.syncing;
-      return task();
-    },
   }),
 }));
 
@@ -96,7 +90,6 @@ const isStored = async () =>
 
 beforeEach(async () => {
   h.userDb = createTestDb();
-  h.syncing = undefined;
   alerts.mockClear();
   vi.spyOn(window, "alert").mockImplementation(alerts);
   vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -113,20 +106,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("takes the list off the page at once, and deletes it when no sync is under way", async () => {
-  let endSync!: () => void;
-  h.syncing = new Promise<void>((resolve) => (endSync = resolve));
+it("deletes the list, and takes it off the page", async () => {
   fireEvent.click(screen.getByText("Delete"));
   await settle();
   expect(screen.queryByText("Mine")).toBeNull();
-  expect(await isStored()).toBe(true);
-  endSync();
-  await settle();
   expect(await isStored()).toBe(false);
   expect(alerts).not.toHaveBeenCalled();
 });
 
-it("says that the list could not be deleted, and shows it again", async () => {
+it("says that the list could not be deleted, and keeps it on the page", async () => {
   const run = h.userDb.runAsync;
   h.userDb.runAsync = async (sql, params) => {
     if (sql.startsWith("UPDATE lists")) throw new Error("Refused");
