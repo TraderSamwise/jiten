@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
   failSignOut: false,
   /** Set, the screen is the dialog that deletes data and accounts. */
   hydrated: [] as unknown[],
+  /** What would bring up the recovery screen. */
+  dbErrors: [] as string[],
   /** What a screen saves as it closes. */
   onLeave: null as ((db: any) => void) | null,
   /** What the first sign-in's dialog was given. */
@@ -199,7 +201,7 @@ vi.mock("@/components/SyncChoiceModal", () => ({
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({
   GlobalErrorHandler: passThrough,
-  notifyDbError() {},
+  notifyDbError: (err: Error) => h.dbErrors.push(err.message),
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
 vi.mock("@/components/DbRecoveryScreen", () => ({
@@ -367,7 +369,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       slow: null,
     });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
-    Object.assign(h, { onLeave: null, handOvers: 0, failCommit: false });
+    Object.assign(h, { onLeave: null, handOvers: 0, failCommit: false, dbErrors: [] });
     random = Math.random;
     if (platform === "native") {
       const raw = createMigratedDb();
@@ -532,6 +534,30 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.choice.visible).toBe(false);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     expect(await rows(h.device)).not.toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it("does not warn of changes that the cloud's data has replaced", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const replaced = h.app.sync.syncWithChoice("use-cloud");
+    await pass(20_000);
+    await replaced;
+    setUser("ben");
+    await pass(20_000);
+    expect(h.questions).toEqual([expect.not.stringContaining("uploaded")]);
+  });
+
+  it("keeps the error of a statement that outlives its account from the next one", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.slow = "DELETE FROM nowhere";
+    const failed = expect(h.app.db.runAsync(h.slow)).rejects.toThrow();
+    setUser("ben");
+    await pass(20_000);
+    await failed;
+    expect(h.dbErrors).toEqual([]);
   });
 
   it("asks again if the wipe cannot be committed", async () => {

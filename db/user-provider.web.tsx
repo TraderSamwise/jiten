@@ -42,6 +42,8 @@ interface AccountHandle {
 
 interface OpenUserDb extends AccountHandle {
   raw: SQLite.SQLiteDatabase;
+  /** For the error screen: it takes the place of the whole app, the account's handle included. */
+  forRecovery: WrappedUserDb;
 }
 
 /** Settles once the last account's handle has let go of the connection. */
@@ -97,9 +99,7 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
     await Promise.allSettled(running);
     // A transaction cut short must not stay open on the connection. With none
     // open the rollback fails, which is fine.
-    for (const sql of ["ROLLBACK", "PRAGMA foreign_keys = ON"]) {
-      if (!handedOver()) await db.execAsync(sql).catch(() => {});
-    }
+    if (!handedOver()) await db.execAsync("ROLLBACK").catch(() => {});
     followTransaction("ROLLBACK");
   };
 
@@ -209,7 +209,7 @@ async function migrateUserDb(): Promise<OpenUserDb> {
     console.warn("[UserDB Web] legacy mnemonic migration failed:", String(e)),
   );
 
-  return { raw: db, wrapped, close };
+  return { raw: db, wrapped, close, forRecovery: accountHandle(db, handedOver).wrapped };
 }
 
 export function UserDatabaseProvider({
@@ -242,7 +242,7 @@ export function UserDatabaseProvider({
   const runInit = useCallback(async (attempt = 0, gen = generation.current) => {
     if (gen !== generation.current) return; // superseded before we even started
     try {
-      const { raw, wrapped, close } = await openAndMigrateUserDb();
+      const { raw, wrapped, close, forRecovery } = await openAndMigrateUserDb();
       if (gen !== generation.current) return; // superseded while opening
       rawDbRef.current = raw;
       closeRef.current = close;
@@ -257,7 +257,7 @@ export function UserDatabaseProvider({
         .catch(() => {});
       // Smart-review sub-lists are device-local; sweep idle (>30d) and source-missing.
       cleanupOrphanedSmartLists(wrapped).catch(() => {});
-      setRecoveryDb(wrapped);
+      setRecoveryDb(forRecovery);
       setState({ userDb: wrapped, isReady: true });
       console.log("[UserDB Web] Initialized successfully");
     } catch (err) {
@@ -326,7 +326,6 @@ export function UserDatabaseProvider({
       generation.current += 1; // invalidate any in-flight/scheduled work
       closeRef.current?.();
       closeRef.current = null;
-      setRecoveryDb(null);
       stopReleasing();
       cancelRetry();
       document.removeEventListener("visibilitychange", onVisibility);

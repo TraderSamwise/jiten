@@ -125,6 +125,9 @@ export async function hasLocalData(db: WrappedUserDb): Promise<boolean> {
 /** `sync_meta` key for whose data this is. Read and written by db/data-owner.ts. */
 export const DATA_OWNER_KEY = "data_owner";
 
+/** `sync_meta` key: `queueUnsentChanges` has made up for what earlier builds never sent. */
+export const UNSENT_QUEUED_KEY = "unsent_changes_queued";
+
 /**
  * Wipe all user data rows. Schema stays intact — sync pull repopulates from remote.
  * The owner stays too, so a wipe cut short does not make the rest anyone's.
@@ -134,7 +137,11 @@ export async function resetLocalUserData(db: WrappedUserDb) {
   for (const table of tables) {
     await db.runAsync(`DELETE FROM ${table}`);
   }
-  await db.runAsync("DELETE FROM sync_meta WHERE key != ?", [DATA_OWNER_KEY]);
+  // Nothing that an earlier build failed to send is left either.
+  await db.runAsync("DELETE FROM sync_meta WHERE key NOT IN (?, ?)", [
+    DATA_OWNER_KEY,
+    UNSENT_QUEUED_KEY,
+  ]);
   // Clear seeding flags so defaults re-create for the new user
   await db.runAsync("DELETE FROM app_flags");
 }
