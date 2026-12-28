@@ -874,6 +874,8 @@ Default/seeded data, and what is meant to stay on the device, is excluded from p
 
 The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it loses to any copy in the cloud, and is not pushed until it is opened (except by the full comparison after a restore, where it still loses).
 
+Built-in lists and the starter book had random ids until March 2026. `giveDefaultsFixedIds()` (`db/default-ids.ts`), the same on every platform, renames them once per install, in one transaction that never stops the launch. Two built-in lists of one name become one: the one used last keeps its settings, and of a word or card in both, one stays. Of two starter books, the one with a reading place gets the fixed id. If the other has a place too, it stays as an ordinary book, which syncs with its text; otherwise it is deleted.
+
 #### Column exclusions
 
 `excludeCols` removes columns from the regular delta sync. These columns are never included in push/pull queries:

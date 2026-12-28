@@ -24,7 +24,7 @@ export async function setSyncMeta(db: WrappedUserDb, key: string, value: string)
  * open on this connection, and a ROLLBACK would undo the app's work.
  */
 export async function writeTogether(
-  db: WrappedUserDb,
+  db: { runAsync: (sql: string) => Promise<unknown> },
   work: () => Promise<void>,
   anyParent = false,
 ): Promise<void> {
