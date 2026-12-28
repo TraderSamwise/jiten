@@ -1,13 +1,20 @@
 /**
  * Getting the server's tables ready, and knowing which columns both sides hold.
- *
- * Set-up is recorded as done only after the server has been read back and holds
- * every column this device syncs. A device that recorded it wrongly, as builds
- * before JTN-49 did when the network failed, is found and repaired here.
+ * Set-up is recorded only once the server is read back complete. A device that
+ * recorded it wrongly, as builds before JTN-49 could, is found and catches up.
  */
 import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { CLOUD_APPEND_TABLES, MUTABLE_TABLES } from "./sync-helpers";
+import {
+  EPOCH,
+  getSyncMeta,
+  LAST_PULLED_AT_KEY,
+  LAST_PUSHED_AT_KEY,
+  LAST_SEEN_PUSH_VERSION_KEY,
+  setSyncMeta,
+  writeTogether,
+} from "./sync-local";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 export type TableColumns = Map<string, string[]>;
@@ -24,9 +31,6 @@ export interface ServerSetup {
   changed: boolean;
 }
 
-export const EPOCH = "1970-01-01T00:00:00.000Z";
-export const LAST_PULLED_AT_KEY = "last_pulled_at";
-export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 const SCHEMA_VERSION_KEY = "remote_schema_version";
 const COLUMNS_CACHE_KEY = "columns_cache";
 
@@ -37,18 +41,6 @@ export const BUMP_PUSH_VERSION: InStatement = {
 };
 
 const SYNCED_TABLES = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
-
-export async function getSyncMeta(db: WrappedUserDb, key: string): Promise<string | null> {
-  const row = await db.getFirstAsync<{ value: string }>(
-    "SELECT value FROM sync_meta WHERE key = ?",
-    [key],
-  );
-  return row?.value ?? null;
-}
-
-export async function setSyncMeta(db: WrappedUserDb, key: string, value: string): Promise<void> {
-  await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [key, value]);
-}
 
 // ---------------------------------------------------------------------------
 // What the migrations ask of the server
@@ -163,7 +155,7 @@ function sharedColumns(server: TableColumns, local: Map<string, LocalColumn[]>):
 }
 
 // ---------------------------------------------------------------------------
-// Set-up and repair
+// Set-up and catching up
 // ---------------------------------------------------------------------------
 
 async function setUpServer(
@@ -188,79 +180,109 @@ async function setUpServer(
   return { before, after };
 }
 
+type MutableTable = (typeof MUTABLE_TABLES)[number];
+const CHUNK_SIZE = 500;
+
+/** SQL for "this column holds something other than its default". */
+const isSet = (column: LocalColumn) => `${column.name} IS NOT ${column.dflt_value ?? "NULL"}`;
+
 /**
- * Send the values of columns this device left out while it believed the server
- * did not have them. Only a row still at the version this device last sent is
- * touched, and it moves on by one millisecond: enough to reach other devices as
- * a newer version, and too little to beat an edit any of them made since.
+ * Take the server's values of a column this device has only now begun to sync.
+ * Rows pulled without it hold a default under the same date as the server's, and
+ * their next edit would send that default over the real value.
  */
-async function resendColumns(
+async function fetchColumn(
   db: WrappedUserDb,
   turso: Client,
-  table: (typeof MUTABLE_TABLES)[number],
-  columns: LocalColumn[],
+  { name, pk, timestampCol }: MutableTable,
+  column: LocalColumn,
+): Promise<void> {
+  const { rows } = await turso.execute(
+    `SELECT ${pk} AS pk, ${timestampCol} AS at, ${column.name} AS value FROM ${name} WHERE ${isSet(column)}`,
+  );
+  if (rows.length === 0) return;
+  await writeTogether(db, async () => {
+    for (const { pk: key, at, value } of rows)
+      await db.runAsync(
+        `UPDATE ${name} SET ${column.name} = ? WHERE ${pk} = ? AND ${timestampCol} = ?`,
+        [value, key, at],
+      );
+  });
+}
+
+/**
+ * Send this device's values of a column it wrongly believed the server lacked,
+ * where the server has a default for the same version of the row. The row moves on
+ * by 1 ms: newer to other devices, but too little to beat an edit made since.
+ */
+async function resendColumn(
+  db: WrappedUserDb,
+  turso: Client,
+  table: MutableTable,
+  column: LocalColumn,
 ): Promise<void> {
   const { name, pk, timestampCol } = table;
-  const names = columns.map((column) => column.name);
-  const changed = columns.map((c) => `${c.name} IS NOT ${c.dflt_value ?? "NULL"}`).join(" OR ");
   const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-  const rows = await db.getAllAsync<Record<string, any>>(
-    `SELECT ${[pk, timestampCol, ...names].join(", ")} FROM ${name} WHERE (${changed})${filter}`,
+  const rows = await db.getAllAsync<{ pk: string; at: string; value: any }>(
+    `SELECT ${pk} AS pk, ${timestampCol} AS at, ${column.name} AS value FROM ${name} WHERE ${isSet(column)}${filter}`,
   );
   const moves = rows.flatMap((row) => {
-    const at = Date.parse(row[timestampCol]);
-    return Number.isNaN(at) ? [] : [{ row, next: new Date(at + 1).toISOString() }];
+    const at = Date.parse(row.at);
+    return Number.isNaN(at) ? [] : [{ ...row, next: new Date(at + 1).toISOString() }];
   });
-
-  const assign = names.map((column) => `${column} = ?`).join(", ");
-  const CHUNK_SIZE = 500;
   for (let i = 0; i < moves.length; i += CHUNK_SIZE) {
     const chunk = moves.slice(i, i + CHUNK_SIZE);
-    await turso.batch(
+    const results = await turso.batch(
       [
-        ...chunk.map(({ row, next }) => ({
-          sql: `UPDATE ${name} SET ${assign}, ${timestampCol} = ? WHERE ${pk} = ? AND ${timestampCol} = ?`,
-          args: [...names.map((column) => row[column]), next, row[pk], row[timestampCol]],
+        ...chunk.map((row) => ({
+          sql: `UPDATE ${name} SET ${column.name} = ?, ${timestampCol} = ? WHERE ${pk} = ? AND ${timestampCol} = ? AND NOT (${isSet(column)})`,
+          args: [row.value, row.next, row.pk, row.at],
         })),
         BUMP_PUSH_VERSION,
       ],
       "write",
     );
-    for (const { row, next } of chunk)
-      await db.runAsync(
-        `UPDATE ${name} SET ${timestampCol} = ? WHERE ${pk} = ? AND ${timestampCol} = ?`,
-        [next, row[pk], row[timestampCol]],
-      );
+    const taken = chunk.filter((_, j) => results[j].rowsAffected > 0);
+    await writeTogether(db, async () => {
+      for (const row of taken)
+        await db.runAsync(
+          `UPDATE ${name} SET ${timestampCol} = ? WHERE ${pk} = ? AND ${timestampCol} = ?`,
+          [row.next, row.pk, row.at],
+        );
+    });
   }
 }
 
 /**
- * Make good what was not sent while a wrong record stood.
- *
- * A table this device thought the server lacked was skipped by every sync, while
- * the cursors moved on, so it starts again from the beginning. A single column
- * was only left out of rows that did travel, so those are filled in.
+ * Catch up on what this device did not sync until now, `known` being what it did.
+ * It is new in this release, and others may have filled it already; or an older
+ * build wrongly recorded it as missing, and never sent what was here either.
  */
-async function recover(
+async function catchUp(
   db: WrappedUserDb,
   turso: Client,
   known: TableColumns,
   local: Map<string, LocalColumn[]>,
   version: number,
 ): Promise<void> {
-  const notYetDue = addedAfter(version);
+  const isNew = addedAfter(version);
   const missing = missingFrom(known, local);
 
-  if ([...missing.keys()].some((table) => !known.get(table)?.length && !notYetDue.has(table))) {
+  const skipped = [...missing.keys()].filter((table) => !known.get(table)?.length);
+  if (skipped.length > 0) {
     await setSyncMeta(db, LAST_PULLED_AT_KEY, EPOCH);
-    await setSyncMeta(db, LAST_PUSHED_AT_KEY, EPOCH);
+    // Without this a sync that fails before its pull leaves the next one to skip
+    // it, and to push everything here over newer rows it has not seen.
+    await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [LAST_SEEN_PUSH_VERSION_KEY]);
   }
+  if (skipped.some((table) => !isNew.has(table))) await setSyncMeta(db, LAST_PUSHED_AT_KEY, EPOCH);
+
   for (const table of MUTABLE_TABLES) {
-    if (!known.get(table.name)?.length) continue;
-    const columns = (missing.get(table.name) ?? []).filter(
-      (column) => !notYetDue.has(`${table.name}.${column.name}`),
-    );
-    if (columns.length > 0) await resendColumns(db, turso, table, columns);
+    if (skipped.includes(table.name)) continue;
+    for (const column of missing.get(table.name) ?? []) {
+      await fetchColumn(db, turso, table, column);
+      if (!isNew.has(`${table.name}.${column.name}`)) await resendColumn(db, turso, table, column);
+    }
   }
 }
 
@@ -276,7 +298,7 @@ export async function prepareServer(db: WrappedUserDb, turso: Client): Promise<S
 
   console.log(`[Sync] Setting up the server (${version + 1}→${latest})`);
   const { before, after } = await setUpServer(turso, local);
-  if (version >= 0) await recover(db, turso, cached ?? before, local, version);
+  if (version >= 0) await catchUp(db, turso, cached ?? before, local, version);
 
   const columns = sharedColumns(after, local);
   await setSyncMeta(db, COLUMNS_CACHE_KEY, JSON.stringify(Object.fromEntries(columns)));

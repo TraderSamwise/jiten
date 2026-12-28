@@ -792,15 +792,17 @@ The first sync, and the first after an update that adds migrations, reads the co
 
 - **Migrations must be repeatable.** A migration that reaches the server is either `CREATE ... IF NOT EXISTS` or a single `ALTER TABLE t ADD COLUMN c`.
 - **Only shared columns sync.** A column a newer app gave the server is ignored by an older one.
-- **Repair.** Builds before JTN-49 recorded set-up as done even when the network failed. A recorded column list that is short of a local column gives that away. The set-up runs again, then a table that had been skipped altogether syncs from the beginning, and a column that had been left out is sent for rows still at the version last sent. Those rows move on by one millisecond, which other devices see as newer but which loses to any real edit.
+- **Repair.** Builds before JTN-49 recorded set-up as done even when the network failed. A recorded column list that is short of a local column gives that away. The set-up runs again, then a table that had been skipped altogether syncs from the beginning. For a column that had been left out, the device first takes the server's values, and then sends its own only where the server has a default for the same version of the row. Those rows move on by one millisecond, which other devices see as newer but which loses to any real edit.
+- **New columns and tables.** A device that updates later than another takes the server's values for a new column, and pulls a new table from the beginning, before it sends anything. Rows it had pulled earlier would otherwise carry defaults that its next edit sends over the real values.
 
 #### Rows that cannot simply be written
 
 One row must not stop the others, and on web a failed local statement also reloads the page, so known cases are looked for rather than caught:
 
 - **A card in a list this device does not have.** Built-in lists never sync and are made when the Lists tab is first opened, but cards in them do sync. Such a table is written with foreign keys off; the list turns up later under the same id. Pushes use the client's `migrate()`, which is `batch()` with foreign keys off, because libsql-server enforces them and never has that list.
-- **The same confused kanji pair under two ids.** `idx_confusion_pairs_unique` allows one. The larger count is kept. A pair this device never sent takes the server's id, since an app that cannot settle a pair may hold it. Between two ids the server has had, the smaller wins, so devices settling it at the same moment agree; the larger is deleted only by the push that writes the smaller.
-- **Anything else a constraint refuses** is left out and reported to Sentry once per launch. The cursor moves on and the row is remembered by key (`refused_pull`, `refused_push`). A refused push goes again with the next push that has something else in it, and a refused pull is asked for again with the next pull, so an idle device costs nothing and other devices are not told to pull. More than 20 such rows in one direction fail the sync, because then the fault is not in the rows.
+- **The same confused kanji pair under two ids.** `idx_confusion_pairs_unique` allows one. The larger count is kept. A pair the server does not have takes the server's id, since an app that cannot settle a pair may hold it; the server is asked, because the reply to an earlier push may have been lost. Between two ids the server has, the smaller wins, so devices settling it at the same moment agree. The larger is deleted by the push that writes the smaller, and is kept in `losing_pairs` until that push succeeds. A server set up before March 2026 has the index too and refuses the second id; the next sync then asks for its row by pair.
+- **Anything else a constraint refuses** is left out and reported to Sentry once per launch. The cursor moves on and the row is remembered by key (`refused_pull`, `refused_push`). A refused push goes again with the next push that has something else in it, and a refused pull is asked for again with the next pull, so an idle device costs nothing and other devices are not told to pull. More than 20 newly refused rows in one direction fail the sync, because then the fault is not in the rows.
+- **Refusals are read back, not caught.** The native driver returns a refused local statement as if it had worked, so after each table the pull checks that this device holds what it wrote. For the same reason `BEGIN` inside a transaction the app has open fails the sync on web but not on native.
 
 #### Conflict resolution
 
@@ -966,6 +968,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `columns_cache`          | Columns both sides have, by table (JSON)         |
 | `refused_pull`           | Rows this device could not take, by table (JSON) |
 | `refused_push`           | Rows the server would not take, by table (JSON)  |
+| `losing_pairs`           | Ids to delete with the next push (JSON)          |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync   |
 
 ### Background downloads and sync ordering

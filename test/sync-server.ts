@@ -21,15 +21,14 @@ export function connect(db: Database.Database, offline: () => boolean = () => fa
       typeof statement === "string" ? { sql: statement, args: [] } : statement;
     const prepared = db.prepare(sql);
     if (!prepared.reader) {
-      prepared.run(...(args as unknown[]));
-      return { columns: [], rows: [] };
+      return { columns: [], rows: [], rowsAffected: prepared.run(...(args as unknown[])).changes };
     }
     const columns = prepared.columns().map((column) => column.name);
     const rows = (prepared.all(...(args as unknown[])) as Record<string, unknown>[]).map((raw) => ({
       ...Object.fromEntries(columns.map((column, i) => [i, raw[column]])),
       ...raw,
     }));
-    return { columns, rows };
+    return { columns, rows, rowsAffected: 0 };
   };
 
   const request = async <T>(work: () => T): Promise<T> => {
