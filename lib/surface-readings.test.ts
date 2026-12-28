@@ -3,13 +3,19 @@ import { describe, expect, test } from "vitest";
 import type { DictEntry } from "@/db/types";
 import { surfaceReadings } from "./surface-readings";
 
-const read = (headword: string, kana: string[], surfaceReading: string, hidden: string[] = []) =>
+const read = (
+  headword: string,
+  kana: string[],
+  surfaceReading: string,
+  { hidden = [], partOfSpeech = [] }: { hidden?: string[]; partOfSpeech?: string[] } = {},
+) =>
   surfaceReadings(
     {
       kana: [
         ...kana.map((text) => ({ text, tags: [] as string[] })),
         ...hidden.map((text) => ({ text, tags: ["sk"] })),
       ],
+      senses: [{ partOfSpeech }],
     } as unknown as DictEntry,
     headword,
     surfaceReading,
@@ -35,11 +41,28 @@ describe("surfaceReadings", () => {
     expect(read("持って来る", ["もってくる"], "もってこない")).toEqual(["もってこない"]);
   });
 
+  test("knows the changing stem of 為る", () => {
+    expect(read("為る", ["する"], "しました")).toEqual(["しました"]);
+  });
+
+  test("takes the voiced sound of a counter, and then only that", () => {
+    const counter = { partOfSpeech: ["ctr"] };
+    expect(read("匹", ["ひき"], "びき", counter)).toEqual(["びき"]);
+    expect(read("杯", ["はい"], "ぱい", counter)).toEqual(["ぱい"]);
+    expect(read("匹", ["ひき"], "ひぎ", counter)).toEqual([]);
+    expect(read("羽", ["わ", "ば", "ぱ"], "はね", counter)).toEqual([]);
+    expect(read("気味", ["きみ"], "ぎみ")).toEqual([]);
+  });
+
+  test("keeps the reading of an old spelling, which ends in other kana", () => {
+    expect(read("給ふ", ["たまう"], "たまう")).toEqual(["たまう"]);
+  });
+
   test("is empty for another word with that spelling", () => {
     expect(read("方", ["ほう"], "かた")).toEqual([]);
   });
 
   test("leaves out readings that are only there for the search", () => {
-    expect(read("本", ["ほん"], "ほん", ["もと"])).toEqual(["ほん"]);
+    expect(read("本", ["ほん"], "ほん", { hidden: ["もと"] })).toEqual(["ほん"]);
   });
 });
