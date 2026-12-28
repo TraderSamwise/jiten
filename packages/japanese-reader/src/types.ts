@@ -88,7 +88,6 @@ export interface ReaderBookRecord {
   title: string;
   source: ReaderBookSourceKind;
   rawContent: string | null;
-  scrollPosition: number;
   charOffset: number;
   totalChars: number;
   fontSize: number;

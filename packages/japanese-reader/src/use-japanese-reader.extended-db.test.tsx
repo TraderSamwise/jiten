@@ -236,7 +236,6 @@ describe.each([
       title: "t",
       source: "import",
       rawContent,
-      scrollPosition: 0,
       charOffset,
       totalChars: rawContent.length,
       fontSize: FONT_SIZE,

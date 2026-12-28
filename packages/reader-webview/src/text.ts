@@ -159,6 +159,12 @@ export function absoluteToNodeOffset(absOffset: number): { node: Node; offset: n
   return null;
 }
 
+/** The character at this offset. The offset itself may resolve to the end of the node before. */
+export function absoluteToChar(absOffset: number): { node: Node; offset: number } | null {
+  const end = absoluteToNodeOffset(absOffset + 1);
+  return end && { node: end.node, offset: end.offset - 1 };
+}
+
 export type AbsRangeBounds = {
   left: number;
   right: number;

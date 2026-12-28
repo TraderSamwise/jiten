@@ -9,7 +9,6 @@ export interface ReaderBookSource {
   saveProgress(input: {
     bookId: string;
     charOffset: number;
-    scrollPosition?: number;
     totalChars?: number;
     readComplete?: boolean;
   }): Promise<void>;

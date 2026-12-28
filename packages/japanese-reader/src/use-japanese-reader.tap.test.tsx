@@ -64,7 +64,6 @@ describeWithDb("useJapaneseReader tap lookup", () => {
     title: "t",
     source: "import",
     rawContent: PAGE,
-    scrollPosition: 0,
     charOffset: 0,
     totalChars: PAGE.length,
     fontSize: 18,

@@ -22,7 +22,7 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
     ? 100
     : book.totalChars > 0
       ? Math.round((book.charOffset / book.totalChars) * 100)
-      : Math.round(book.scrollPosition * 100);
+      : 0;
   const lastRead = book.lastReadAt ? new Date(book.lastReadAt).toLocaleDateString() : null;
 
   return (
@@ -65,10 +65,7 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
             <CardDescription className="text-xs capitalize">{book.source}</CardDescription>
           </View>
         )}
-        {(book.charOffset > 0 ||
-          book.scrollPosition > 0 ||
-          book.readComplete ||
-          book.totalChars > 0) && (
+        {(book.readComplete || book.totalChars > 0) && (
           <>
             <View className="flex-1" />
             <View className="rounded-full bg-muted px-2 py-0.5">

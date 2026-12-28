@@ -211,21 +211,21 @@ describe("generateReaderHtml", () => {
 
   // ── Scroll position restore ──
 
-  test("defaults scroll position to 0 (start of book)", () => {
+  test("opens at the start of the book by default", () => {
     const html = generateReaderHtml(sampleContent, {
       fontSize: 22,
       isDark: false,
     });
-    expect(html).toContain("scrollPosition:0,");
+    expect(html).toContain("targetLocalChar:0,");
   });
 
-  test("restores custom scroll position", () => {
+  test("opens at the saved character", () => {
     const html = generateReaderHtml(sampleContent, {
       fontSize: 22,
       isDark: false,
-      scrollPosition: 0.75,
+      targetLocalChar: 750,
     });
-    expect(html).toContain("scrollPosition:0.75,");
+    expect(html).toContain("targetLocalChar:750,");
   });
 
   // ── Page controls ──

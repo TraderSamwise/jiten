@@ -6,7 +6,6 @@ function parseReaderBookRow(row: any): ReaderBookRecord {
     title: row.title,
     source: row.source ?? "import",
     rawContent: row.raw_content ?? null,
-    scrollPosition: row.scroll_position ?? 0,
     charOffset: row.char_offset ?? 0,
     totalChars: row.total_chars ?? 0,
     fontSize: row.font_size ?? 22,

@@ -7,6 +7,7 @@ import {
   measureFirstVisibleChar,
   alignToTargetChar,
   replaceOffscreenContent,
+  setLoadedEnd,
   prependBackSlice,
   expandPageForHighlight,
   contractPageForHighlight,
@@ -124,6 +125,7 @@ export function setupMessageListener(): void {
         // Its remaining steps would scroll the new content to the old offset.
         cancelPageAnimation();
         const charBefore = canonicalOrMFVC();
+        if (msg.fontSize) state.contentEl!.style.fontSize = msg.fontSize + "px";
         if (msg.lineHeight) state.contentEl!.style.lineHeight = String(msg.lineHeight);
         state.pageEl!.classList.toggle("furigana-active", !!msg.hasFurigana);
         state.pageEl!.innerHTML = "";
@@ -132,7 +134,7 @@ export function setupMessageListener(): void {
         while (temp.firstChild) state.pageEl!.appendChild(temp.firstChild);
         state.sliceId = msg.sliceId;
         state.sliceCharOffset = msg.sliceCharOffset;
-        state.loadedEndChar = msg.loadedEndChar;
+        setLoadedEnd(msg.loadedEndChar);
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
         resetBookmarkHighlightState();

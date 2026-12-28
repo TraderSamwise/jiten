@@ -12,7 +12,6 @@ import {
 } from "./pagination";
 
 declare const window: Window & {
-  __READER_CONFIG__: { scrollPosition: number };
   ReactNativeWebView: { postMessage(msg: string): void };
 };
 

@@ -10,6 +10,7 @@ import {
 import { clearHighlight, applyHighlight } from "./highlight";
 import {
   setupContent,
+  setLoadedEnd,
   updateSizing,
   paginate,
   alignToTargetChar,
@@ -26,7 +27,6 @@ import { tappedRun } from "./bookmarks";
 
 declare const window: Window & {
   __READER_CONFIG__: {
-    scrollPosition: number;
     targetLocalChar?: number;
     sliceId: number;
     sliceCharOffset?: number;
@@ -160,7 +160,6 @@ declare const window: Window & {
   // Char-offset config
   state.sliceId = window.__READER_CONFIG__.sliceId;
   state.sliceCharOffset = window.__READER_CONFIG__.sliceCharOffset || 0;
-  state.loadedEndChar = window.__READER_CONFIG__.loadedEndChar || 0;
   state.totalChars = window.__READER_CONFIG__.totalChars || 0;
   state.pageAnimations = window.__READER_CONFIG__.pageAnimations !== false;
   const targetLocalChar = window.__READER_CONFIG__.targetLocalChar || 0;
@@ -173,16 +172,13 @@ declare const window: Window & {
 
   // Initial setup
   setupContent();
+  setLoadedEnd(window.__READER_CONFIG__.loadedEndChar);
   updateSizing();
-  const savedPos = window.__READER_CONFIG__.scrollPosition;
   requestAnimationFrame(function () {
     updateSizing();
     paginate();
     if (targetLocalChar > 0) {
       alignToTargetChar(targetLocalChar);
-    } else if (savedPos > 0 && state.totalPages > 1) {
-      state.currentPage = Math.round(savedPos * (state.totalPages - 1)) + 1;
-      goToPage(state.currentPage);
     } else {
       state.currentPage = 1;
       goToPage(state.currentPage);
