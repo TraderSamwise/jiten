@@ -454,7 +454,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     const openForThisRun = async () => {
       if (superseded()) throw new DatabaseElsewhereError();
       const db = await openDictDb();
-      if (superseded()) throw new DatabaseElsewhereError();
+      if (superseded()) {
+        // The newer run opens its own copy, and on web each is the whole file in memory.
+        if (Platform.OS === "web") await db.closeAsync().catch(() => {});
+        throw new DatabaseElsewhereError();
+      }
       return db;
     };
     try {

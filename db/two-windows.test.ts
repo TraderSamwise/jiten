@@ -4,6 +4,7 @@ import { Origin, bundleApp, type BrowserWindow } from "@/test/browser-windows";
 const ELSEWHERE = "Jiten is open in another window.";
 const NOT_SAVED = "may not have been saved";
 const INSERT = "INSERT INTO app_flags (key, value) VALUES (?, '1')";
+const SAVE_POSITION = "UPDATE books SET char_offset = COALESCE(?, char_offset) WHERE id = 'read'";
 
 let origin: Origin;
 
@@ -302,6 +303,25 @@ describe("one window in view", () => {
 });
 
 describe("work under way at a hand-over", () => {
+  it("includes what a screen saves as it goes away", async () => {
+    const a = await openWindow("A");
+    origin.userFile.exec(
+      "INSERT INTO books (id, title, created_at, updated_at) VALUES ('read', 'A book', '', '')",
+    );
+    a.onLeave((db) => void db.runAsync(SAVE_POSITION, [321]).catch(() => {}));
+    a.hide();
+    const b = await openWindow("B");
+    expectInUse(b);
+    const book = origin.userFile.prepare("SELECT char_offset FROM books WHERE id = 'read'");
+    expect(book.get()).toEqual({ char_offset: 321 });
+
+    b.hide();
+    a.show();
+    await wait(3000);
+    expectInUse(a);
+    expect(a.alerts).toEqual([]);
+  });
+
   it("is finished first", async () => {
     const a = await openWindow("A");
     const batch = writeBatch(a, "row-", 400);
@@ -470,13 +490,58 @@ describe("work under way at a hand-over", () => {
     expectInUse(a);
   });
 
-  it("does not report the sync's own notes as an edit", async () => {
+  it("tells once of a batch that goes on after the databases were closed", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    const batch = (async () => {
+      for (let i = 0; i < 6000; i++) await db.runAsync(INSERT, [`row-${i}`]).catch(() => {});
+    })();
+    await wait(50);
+    a.hide();
+    const b = await origin.open("B");
+    await wait(1000);
+    b.hide();
+    a.show();
+    await wait(20_000);
+    await batch;
+    expect(saved("row-")).toBeLessThan(6000);
+    expectInUse(a);
+    expect(a.alerts).toHaveLength(1);
+  });
+
+  it("closes a page kept for the back button only once", async () => {
+    const a = await openWindow("A");
+    a.hide();
+    const b = await origin.open("B");
+    // While A is closing its databases, with nothing left to wait for.
+    while (!a.isClosing) await wait(1);
+    a.leave();
+    await wait(2000);
+    b.hide();
+    a.comeBack();
+    await wait(3000);
+    expectInUse(a);
+
+    const batch = writeBatch(a, "row-", 400);
+    await wait(50);
+    a.hide();
+    b.show();
+    await wait(6000);
+    await batch;
+    expect(saved("row-")).toBe(400);
+    expectInUse(b);
+  });
+
+  it("does not report the sync's own writes, or a position, as an edit", async () => {
     const a = await openWindow("A");
     const db = a.userDb!;
     await openWindow("B");
     const note = db.runAsync("DELETE FROM sync_meta WHERE key = ?", ["x"]);
     await expect(note).rejects.toThrow();
     await expect(db.runAsync("BEGIN")).rejects.toThrow();
+    const text = db.runAsync("UPDATE books SET raw_content = ? WHERE id = ?", ["text", "x"]);
+    await expect(text).rejects.toThrow();
+    await expect(db.runAsync(SAVE_POSITION, [1])).rejects.toThrow();
     await wait(100);
     expect(a.text).not.toContain(NOT_SAVED);
   });
@@ -493,13 +558,26 @@ it("opens nothing for a window that lost the databases while it was opening them
     a.show();
     await wait(6000);
     expectInUse(a);
-    expect(a.openHandles, `${after} ms`).toBe(4);
+    expect(a.openDatabases, `${after} ms`).toBe(4);
     b.show();
     a.hide();
     await wait(6000);
     expectInUse(b);
     a.crash();
     b.crash();
+  }
+});
+
+it("keeps one copy of the dictionary when a tab is left and shown while it opens", async () => {
+  for (let after = 0; after <= 1200; after += 50) {
+    const a = await origin.open("A");
+    await wait(after);
+    a.hide();
+    a.show();
+    await wait(6000);
+    expectInUse(a);
+    expect(a.openDatabases, `${after} ms`).toBe(4);
+    a.crash();
   }
 });
 

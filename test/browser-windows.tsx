@@ -29,7 +29,10 @@ function App() {
   const userDb = useUserDb();
   useEffect(() => {
     window.app.userDb = userDb;
-    return () => { window.app.userDb = null; };
+    return () => {
+      window.app.userDb = null;
+      if (userDb) window.app.onLeave?.(userDb);
+    };
   }, [userDb]);
   return <div>App</div>;
 }
@@ -187,12 +190,19 @@ class SqliteWorker {
     });
   }
 
-  get openDatabases() {
-    return this.databases.size;
+  /** A file opened twice shares one connection. Each in-memory database has its own. */
+  get connections() {
+    const files = [...this.databases.values()];
+    const inMemory = files.filter((file) => file === ":memory:").length;
+    return inMemory + new Set(files.filter((file) => file !== ":memory:")).size;
   }
 
+  closing = false;
+
   closeVfs() {
+    this.closing = true;
     return this.post(() => {
+      this.closing = false;
       this.databases.clear();
       this.letGo();
     });
@@ -222,6 +232,7 @@ class SqliteWorker {
       }
     };
     return {
+      closeAsync: () => this.post(() => void this.databases.delete(id)),
       execAsync: (source: string) =>
         this.statement(id, (name) => void (name === ":memory:" || sql.exec(source))),
       getAllAsync: (source: string, params: unknown[] = []) =>
@@ -348,12 +359,21 @@ export class BrowserWindow {
     return this.dom.window.document.body.textContent ?? "";
   }
 
-  get openHandles(): number {
-    return this.worker.openDatabases;
+  get openDatabases(): number {
+    return this.worker.connections;
+  }
+
+  get isClosing(): boolean {
+    return this.worker.closing;
   }
 
   get userDb(): WrappedUserDb | null {
     return (this.dom.window as any).app.userDb;
+  }
+
+  /** What a screen does as it unmounts, such as the reader saving the position. */
+  onLeave(save: (db: WrappedUserDb) => void) {
+    (this.dom.window as any).app.onLeave = save;
   }
 
   /** The button with this label, or whose label starts with it. */

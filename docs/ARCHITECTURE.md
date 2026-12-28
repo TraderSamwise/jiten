@@ -723,9 +723,9 @@ over a `BroadcastChannel`.
   (`DictDownloadGate`). It does not take them back by itself while the other is in view.
 - It does take them back when it comes into view, or, if it is in view, a second after the other
   window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
-- Work under way on `user.db`, such as an open transaction, is finished first, for up to 5 seconds.
-  A write that comes after the databases were closed is refused with `DatabaseElsewhereError`, and
-  the user is told.
+- Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is
+  finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
+  with `DatabaseElsewhereError`, and the user is told, once for each time they were closed.
 - Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
   they are leaving.
 - Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the

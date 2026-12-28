@@ -76,7 +76,7 @@ describe("web-lock", () => {
     closeVfs.mockImplementation(async () => void order.push("closed"));
 
     other.claims({ visible: true, at: Date.now() + 1 });
-    await wait(10);
+    await wait(100);
 
     expect(order).toEqual(["cleared", "closed"]);
     expect(other.types()).toEqual(["closing", "released"]);

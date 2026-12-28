@@ -157,8 +157,11 @@ function handOver() {
   // Null out provider refs/state synchronously
   runAll(preReleaseCallbacks);
   runAll(listeners);
+  // The screens that go away now may save as they do, as the reader does.
+  lastWorkAt = Date.now();
   closing ??= closeDatabases().finally(() => {
     closing = null;
+    freezing = false;
     post({ type: "released" });
   });
 }
@@ -182,7 +185,6 @@ async function closeDatabases() {
       setTimeout(resolve, WORK_PAUSE_MS);
     });
   }
-  freezing = false;
   closes += 1;
   // An edit that was reported as saved goes with the transaction it landed in.
   if (transactions > 0) reportRefusedEdit();
@@ -334,15 +336,28 @@ export function subscribeToHandOver(cb: () => void): () => void {
 export const isDatabaseElsewhere = () => elsewhere;
 export const wasEditRefused = () => editRefused;
 
-/** The sync's notes, a rebuildable index, and a batch that never began: its caller reports that. */
-const NOT_AN_EDIT = /\b(sync_meta|primitive_note_assoc)\b|^\s*(BEGIN|ROLLBACK|PRAGMA)\b/i;
+const NOT_AN_EDIT = [
+  // The sync's notes and a rebuildable index.
+  /\b(sync_meta|primitive_note_assoc)\b/i,
+  // A batch that never began: its caller reports that.
+  /^\s*(BEGIN|ROLLBACK|PRAGMA)\b/i,
+  // A text the sync downloaded, and downloads again.
+  /^\s*UPDATE books SET raw_content = \? WHERE id = \?\s*$/i,
+  // Where the reader was: nothing the user could check or do again.
+  /^\s*UPDATE books SET char_offset\b/i,
+];
+
+let alertedForClose = 0;
 
 export function reportRefusedWrite(sql: string) {
-  if (!NOT_AN_EDIT.test(sql)) reportRefusedEdit();
+  if (!NOT_AN_EDIT.some((kind) => kind.test(sql))) reportRefusedEdit();
 }
 
 function reportRefusedEdit() {
   if (!elsewhere) {
+    // An import goes on to its next row, thousands of times.
+    if (alertedForClose === closes) return;
+    alertedForClose = closes;
     alert("Change not saved", EDIT_REFUSED_MESSAGE);
     return;
   }

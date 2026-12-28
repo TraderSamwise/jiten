@@ -1,5 +1,6 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import { LIST_POSITION_RANK } from "@/db/user-migrations";
+import { DatabaseElsewhereError } from "@/db/web-lock";
 import { UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
@@ -663,6 +664,8 @@ export async function importBackup(
             }
           }
         } catch (rowErr) {
+          // No row after this one can go in either.
+          if (rowErr instanceof DatabaseElsewhereError) throw rowErr;
           // One bad row is not the table. Collect it and keep going, so a
           // truncated or hand-edited file costs that row and not the rest.
           rowErrors.push(String(rowErr));
