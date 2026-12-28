@@ -23,12 +23,14 @@ import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
+import { runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
+import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { isElsewhereError } from "@/db/web-lock";
 import { useSync } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
@@ -96,9 +98,11 @@ export default function ListsIndexScreen() {
     async (choice: "merge" | "use-cloud" | "use-local") => {
       setShowSyncChoice(false);
       setRefreshing(true);
-      await syncWithChoice(choice);
-      await loadLists();
-      await useBookmarkStore.getState().load(userDb!);
+      await runSyncChoice(async () => {
+        await syncWithChoice(choice);
+        await loadLists();
+        await useBookmarkStore.getState().load(userDb!);
+      });
       setRefreshing(false);
     },
     [syncWithChoice, userDb],
@@ -256,9 +260,15 @@ export default function ListsIndexScreen() {
           importListToDb(userDb, data, importStudy, setImporting),
         );
 
-        // Refresh stores
-        await loadLists();
-        await useBookmarkStore.getState().load(userDb);
+        // The list is stored, so what fails from here on is not the import.
+        try {
+          await loadLists();
+          await useBookmarkStore.getState().load(userDb);
+        } catch (err) {
+          console.warn("could not load the lists after an import:", err);
+          // Its account has left, and the next one has no such list to be shown.
+          if (isClosedUserDbConnectionError(err)) return;
+        }
         triggerSync();
 
         router.push(`/lists/${newListId}`);
@@ -266,7 +276,9 @@ export default function ListsIndexScreen() {
         setImporting(null);
       }
     } catch (err) {
-      alert("Import Error", String(err instanceof Error ? err.message : err));
+      if (isClosedUserDbConnectionError(err) && !isElsewhereError(err)) {
+        alert("List not imported", "The account changed before the import began.");
+      } else alert("Import Error", String(err instanceof Error ? err.message : err));
     }
   }
 
