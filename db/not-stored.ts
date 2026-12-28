@@ -1,3 +1,5 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 /**
  * Downloads that arrived whole and could not be stored in this browser. Each further try
  * costs as many bytes, so there is a second only if the first failed for a reason that may
@@ -62,3 +64,13 @@ export function noteStored(file: string) {
 }
 
 export const forgetNotStored = () => sessionStorage.removeItem(KEY);
+
+const FULL_KEY = "downloads-no-room";
+
+/** On a phone. True the first time it has no room, until there was room for everything again. */
+export async function isNewlyFull(isFull: boolean): Promise<boolean> {
+  const wasFull = (await AsyncStorage.getItem(FULL_KEY)) !== null;
+  if (isFull && !wasFull) await AsyncStorage.setItem(FULL_KEY, "true");
+  if (!isFull && wasFull) await AsyncStorage.removeItem(FULL_KEY);
+  return isFull && !wasFull;
+}

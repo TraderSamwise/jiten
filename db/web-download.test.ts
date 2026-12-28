@@ -12,7 +12,8 @@ beforeEach(() => {
   Platform.OS = "web";
   openStore.mockClear();
   vi.stubGlobal("indexedDB", { open: openStore });
-  vi.stubGlobal("fetch", async () => new Response(new Uint8Array([1])));
+  const empty = "SQLite format 3\0".padEnd(100, "\0");
+  vi.stubGlobal("fetch", async () => new Response(empty));
 });
 afterEach(() => {
   Platform.OS = os;

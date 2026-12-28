@@ -21,7 +21,7 @@ import { getVersionString } from "@/lib/version";
 import { useAccountDeletion, useAuth, useUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { useSync } from "@/db/sync-provider";
-import { deleteDownloadedData } from "@/db/dict-download";
+import { deleteDownloadedData, getAudioVersion } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { HardSyncModal } from "@/components/HardSyncModal";
@@ -141,21 +141,23 @@ export default function SettingsScreen() {
   useEffect(() => {
     let cancelled = false;
 
-    AsyncStorage.multiGet([
-      "dict-db-version",
-      "dict-db-format",
-      "dict-db-full",
-      "dict-audio-version",
-      "ext-db-version",
-      "strokes-db-version",
-    ]).then((entries) => {
+    Promise.all([
+      AsyncStorage.multiGet([
+        "dict-db-version",
+        "dict-db-format",
+        "dict-db-full",
+        "ext-db-version",
+        "strokes-db-version",
+      ]),
+      getAudioVersion(),
+    ]).then(([entries, audioVersion]) => {
       if (cancelled) return;
       const values = Object.fromEntries(entries);
       setDownloadDebug({
         dictVersion: values["dict-db-version"] ?? null,
         dictFormat: values["dict-db-format"] ?? null,
         fullDict: values["dict-db-full"] === "true",
-        audioVersion: values["dict-audio-version"] ?? null,
+        audioVersion: audioVersion === null ? null : String(audioVersion),
         extendedVersion: values["ext-db-version"] ?? null,
         strokesVersion: values["strokes-db-version"] ?? null,
       });

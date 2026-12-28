@@ -9,6 +9,8 @@ import Database from "better-sqlite3";
 export const device = {
   root: "",
   onWifi: true,
+  /** The bytes that still fit on it. */
+  free: Infinity,
   /** What the server has, by the name of the file. */
   served: {} as Record<string, Buffer>,
   downloads: [] as string[],
@@ -21,11 +23,21 @@ export const device = {
 
 const local = (uri: string) => fileURLToPath(uri);
 export const fileSystem = {
+  EncodingType: { Base64: "base64" },
   get documentDirectory() {
     return `${pathToFileURL(device.root).href}/`;
   },
   makeDirectoryAsync: async (uri: string) => void fs.mkdirSync(local(uri), { recursive: true }),
-  getInfoAsync: async (uri: string) => ({ exists: fs.existsSync(local(uri)) }),
+  getInfoAsync: async (uri: string) => {
+    const file = fs.statSync(local(uri), { throwIfNoEntry: false });
+    return file ? { exists: true, size: file.size } : { exists: false };
+  },
+  readAsStringAsync: async (uri: string, { position = 0, length = 0 }) =>
+    fs
+      .readFileSync(local(uri))
+      .subarray(position, position + length)
+      .toString("base64"),
+  getFreeDiskStorageAsync: async () => device.free,
   // Unlinks, as both platforms do, so a file that is open goes too.
   deleteAsync: async (uri: string, { idempotent = false } = {}) => {
     if (device.undeletable && uri.endsWith(device.undeletable)) throw new Error("not deletable");
@@ -33,14 +45,23 @@ export const fileSystem = {
   },
   moveAsync: async ({ from, to }: { from: string; to: string }) =>
     fs.renameSync(local(from), local(to)),
-  createDownloadResumable: (url: string, uri: string) => ({
-    async downloadAsync() {
+  createDownloadResumable: (url: string, uri: string) => {
+    let pause = () => {};
+    const paused = new Promise<null>((resolve) => (pause = () => resolve(null)));
+    const download = async () => {
+      const bytes = device.served[path.basename(url)];
       device.downloads.push(path.basename(url));
       await device.whileDownloading();
-      fs.writeFileSync(local(uri), device.served[path.basename(url)]);
+      if (bytes.length > device.free) throw new Error("write failed: ENOSPC");
+      fs.writeFileSync(local(uri), bytes);
       return { status: 200 };
-    },
-  }),
+    };
+    return {
+      downloadAsync: () => Promise.race([paused, download()]),
+      savable: () => ({ url, fileUri: uri, options: {} }),
+      pauseAsync: async () => pause(),
+    };
+  },
 };
 
 const wrap = (raw: Database.Database) => ({

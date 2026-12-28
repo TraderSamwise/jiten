@@ -1,8 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AppState, Platform } from "react-native";
+import { Platform } from "react-native";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
-import { deleteDbFile, installDbFile, openDbFile, type Transfer } from "./install-db-file";
+import {
+  deleteDbFile,
+  installDbFile,
+  NotWholeError,
+  openDbFile,
+  requireWholeDatabase,
+} from "./install-db-file";
 import { forgetNotStored, NotStoredError } from "./not-stored";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
 
@@ -57,13 +63,19 @@ const FORMAT_KEY = "dict-db-format";
 const FULL_DB_KEY = "dict-db-full";
 const DB_NAME = "dictionary.db";
 const FULL_DB_NAME = "dictionary-full.db";
-const AUDIO_VERSION_KEY = "dict-audio-version";
+const AUDIO_VERSION_KEY = "audio-db-version";
+/** Earlier builds kept DICT_VERSION here: up to 25, all of them for the audio published as 23. */
+const OLD_AUDIO_VERSION_KEY = "dict-audio-version";
+const OLD_AUDIO_PUBLISHED = 23;
 const AUDIO_DB_NAME = "dictionary-audio.db";
 
 import { env } from "@/lib/env";
 
 async function getLocalVersion(): Promise<number | null> {
   const v = await AsyncStorage.getItem(VERSION_KEY);
+  if (Platform.OS !== "web" && !(await isDictFull()) && !(await nativeDbFileExists(DB_NAME))) {
+    return null;
+  }
   return v ? parseInt(v, 10) : null;
 }
 
@@ -79,7 +91,7 @@ export async function setLocalVersion(version: number): Promise<void> {
 
 export async function isDictFull(): Promise<boolean> {
   const v = await AsyncStorage.getItem(FULL_DB_KEY);
-  return v === "true";
+  return v === "true" && (Platform.OS === "web" || (await nativeDbFileExists(FULL_DB_NAME)));
 }
 
 export async function setDictFull(): Promise<void> {
@@ -158,6 +170,7 @@ export async function deleteDownloadedData(): Promise<void> {
     FORMAT_KEY,
     FULL_DB_KEY,
     AUDIO_VERSION_KEY,
+    OLD_AUDIO_VERSION_KEY,
     EXT_VERSION_KEY,
     STROKES_VERSION_KEY,
   ]);
@@ -221,6 +234,7 @@ export async function downloadDictionary(
     await installDbFile({
       label: "Dictionary",
       url: downloadUrl,
+      sizeBytes: downloadSize,
       filename: DB_NAME,
       onProgress,
     });
@@ -240,9 +254,12 @@ export async function downloadFullDictionary(
   } else {
     // Native: download to a separate file so we can open it without closing
     // the mini DB (closeAsync on an in-use DB causes native SIGSEGV)
+    // One that was lost is still marked, and the new one counts only once it is migrated.
+    await clearDictFull();
     await installDbFile({
       label: "Full dictionary",
       url: manifest.url,
+      sizeBytes: manifest.sizeBytes,
       filename: FULL_DB_NAME,
       onProgress,
     });
@@ -364,6 +381,7 @@ async function storeDbBytes(parts: Uint8Array[], keyPrefix: string = IDB_KEY): P
       data.set(part, offset);
       offset += part.byteLength;
     }
+    requireWholeDatabase(data, data.byteLength);
     const numChunks = Math.ceil(data.byteLength / CHUNK_SIZE);
     console.log(`[DB] Storing ${data.byteLength} bytes (${keyPrefix}) in ${numChunks} chunks...`);
 
@@ -382,7 +400,7 @@ async function storeDbBytes(parts: Uint8Array[], keyPrefix: string = IDB_KEY): P
       }
     });
   } catch (err) {
-    throw new NotStoredError(err);
+    throw err instanceof NotWholeError ? err : new NotStoredError(err);
   }
 }
 
@@ -503,11 +521,12 @@ async function webDbBytesExist(keyPrefix: string = IDB_KEY): Promise<boolean> {
   }
 }
 
+/** Not if it is empty, as SQLite leaves one that it was to open and did not find. */
 async function nativeDbFileExists(filename: string): Promise<boolean> {
-  const FileSystem = require("expo-file-system/legacy");
+  const FileSystem = await import("expo-file-system/legacy");
   const path = `${FileSystem.documentDirectory}SQLite/${filename}`;
   const info = await FileSystem.getInfoAsync(path);
-  return !!info.exists;
+  return info.exists && info.size > 0;
 }
 
 async function hasStoredDbPayload(
@@ -522,19 +541,23 @@ async function hasStoredDbPayload(
 
 // ─── Audio DB support ───
 
-export async function isAudioReady(): Promise<boolean> {
+export async function getAudioVersion(): Promise<number | null> {
   const v = await AsyncStorage.getItem(AUDIO_VERSION_KEY);
-  if (v === null || parseInt(v, 10) !== DICT_VERSION) return false;
+  if (v !== null) return parseInt(v, 10);
+  const old = await AsyncStorage.getItem(OLD_AUDIO_VERSION_KEY);
+  return old === null ? null : Math.min(parseInt(old, 10), OLD_AUDIO_PUBLISHED);
+}
+
+export async function isAudioReady(version: number): Promise<boolean> {
+  const installed = await getAudioVersion();
+  if (installed === null || installed < version) return false;
   return hasStoredDbPayload("dictionary-audio", AUDIO_DB_NAME);
 }
 
 export async function hasInstalledAudioDb(): Promise<boolean> {
-  const v = await AsyncStorage.getItem(AUDIO_VERSION_KEY);
-  if (v === null) return false;
+  if ((await getAudioVersion()) === null) return false;
   return hasStoredDbPayload("dictionary-audio", AUDIO_DB_NAME);
 }
-
-const AUDIO_RESUME_KEY = "audio-download-resume";
 
 export async function downloadAudio(
   manifest: DictManifest,
@@ -567,74 +590,14 @@ export async function downloadAudio(
     await installDbFile({
       label: "Audio",
       url: audioUrl,
+      sizeBytes: manifest.audioSizeBytes,
       filename: AUDIO_DB_NAME,
       onProgress,
-      transfer: transferAudio,
     });
-    await AsyncStorage.removeItem(AUDIO_RESUME_KEY);
   }
 
-  await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(DICT_VERSION));
+  await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(manifest.version));
 }
-
-/**
- * Stops when the app leaves the foreground. What it saves then is not a state native
- * can resume from, so the next transfer starts over.
- */
-const transferAudio: Transfer = async (FileSystem, audioUrl, path, onData) => {
-  let lastSavedProgress = 0;
-
-  const progressCallback: typeof onData = (dp) => {
-    onData(dp);
-    lastSavedProgress = dp.totalBytesWritten / dp.totalBytesExpectedToWrite;
-  };
-
-  // Try to resume from saved state
-  const savedState = await AsyncStorage.getItem(AUDIO_RESUME_KEY);
-  let download: any;
-  let result: any;
-
-  if (savedState) {
-    try {
-      const resumeData = JSON.parse(savedState);
-      console.log("[DB] Resuming audio download from saved state...");
-      download = new FileSystem.DownloadResumable(audioUrl, path, {}, progressCallback, resumeData);
-      result = await download.resumeAsync();
-    } catch (err) {
-      console.warn("[DB] Audio resume failed, starting fresh:", err);
-      // Clear stale resume data and start fresh
-      await AsyncStorage.removeItem(AUDIO_RESUME_KEY);
-      download = null;
-      result = null;
-    }
-  }
-
-  if (!result) {
-    download = FileSystem.createDownloadResumable(audioUrl, path, {}, progressCallback);
-
-    // Save state when app goes to background so we can resume later
-    const subscription = AppState.addEventListener("change", async (state: string) => {
-      if (state === "background" || state === "inactive") {
-        try {
-          const savable = download.savable();
-          await AsyncStorage.setItem(AUDIO_RESUME_KEY, JSON.stringify(savable));
-          console.log(`[DB] Audio download state saved at ${Math.round(lastSavedProgress * 100)}%`);
-          await download.pauseAsync();
-        } catch {
-          // Already completed or not started — ignore
-        }
-      }
-    });
-
-    try {
-      result = await download.downloadAsync();
-    } finally {
-      subscription.remove();
-    }
-  }
-
-  return result;
-};
 
 /** Load audio DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
 export async function loadWebAudioDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
@@ -683,7 +646,13 @@ export async function downloadExtendedDb(
 
     await storeDbBytes(chunks, "dictionary-extended");
   } else {
-    await installDbFile({ label: "Extended DB", url, filename: EXT_DB_NAME, onProgress });
+    await installDbFile({
+      label: "Extended data",
+      url,
+      sizeBytes,
+      filename: EXT_DB_NAME,
+      onProgress,
+    });
   }
 }
 
@@ -738,7 +707,13 @@ export async function downloadStrokesDb(
 
     await storeDbBytes(chunks, "dictionary-strokes");
   } else {
-    await installDbFile({ label: "Strokes DB", url, filename: STROKES_DB_NAME, onProgress });
+    await installDbFile({
+      label: "Stroke data",
+      url,
+      sizeBytes,
+      filename: STROKES_DB_NAME,
+      onProgress,
+    });
   }
 }
 
