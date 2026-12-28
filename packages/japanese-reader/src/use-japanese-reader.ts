@@ -1360,9 +1360,7 @@ export function useJapaneseReader({
           setBook(nextBook);
           fontSizeRef.current = nextBook.fontSize;
           setFontSize(nextBook.fontSize);
-          lastPersistedCharOffsetRef.current = nextBook.charOffset;
-          lastPersistedReadCompleteRef.current = !!nextBook.readComplete;
-          pendingReadCompleteRef.current = !!nextBook.readComplete;
+          // What was last saved stays as it was: a position synced in since is not this page's.
           return;
         }
 

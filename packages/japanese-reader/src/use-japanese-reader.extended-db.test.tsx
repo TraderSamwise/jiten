@@ -317,6 +317,8 @@ describe.each([
       start,
       posted,
       saved,
+      /** The stored row, which sync can change while the book is open. */
+      row: book,
       heldSlice: () => ({ ...page! }),
       /** The document is destroyed; the one that replaces it has yet to boot. */
       terminate: () => {
@@ -1015,6 +1017,17 @@ describe.each([
       await act(() => reader.hook.result.current.jumpToPercent(0));
       expect(await reader.close()).toBe(0);
     });
+
+    test.each([0, OPENED_AT])(
+      "a position synced in while the book is open at %i is not overwritten by leaving",
+      async (openedAt) => {
+        const reader = await open(shipped, LONG_BOOK, openedAt);
+        await reader.send({ type: "scroll", charOffset: openedAt });
+        Object.assign(reader.row, { charOffset: JUMPED_TO, readComplete: true });
+        await reader.swap(other);
+        expect(await reader.close()).toBeUndefined();
+      },
+    );
 
     test("opening and leaving a book with its own ruby keeps the place it had", async () => {
       const reader = await open(shipped, "<p><ruby>杏子<rt>あんず</rt></ruby>は帰った。</p>", 4);
