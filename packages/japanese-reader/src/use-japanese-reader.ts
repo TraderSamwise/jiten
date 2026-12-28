@@ -1,9 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions } from "react-native";
 import {
-  aozoraXhtmlToText,
   calcCharsPerPage,
-  type BookFormat,
   generateReaderHtml,
   getReaderProgressFlushMode,
   hasAozoraMarkup,
@@ -11,9 +9,9 @@ import {
   isBookFinished,
   parseAozoraToHtml,
   parseBookContent,
+  parseStoredBook,
   plainTextToHtml,
   sliceContent,
-  stripAozoraBoilerplate,
   type TextModel,
 } from "@tradersamwise/jiten-reader-core";
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
@@ -1491,11 +1489,8 @@ export function useJapaneseReader({
           openDocument(bootSlice, readerHtml);
         } else {
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
-          const text = nextBook.source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
-          const isAozora = hasAozoraMarkup(text);
-          const stripped = isAozora ? stripAozoraBoilerplate(text) : text;
-          const format: BookFormat = isAozora ? "aozora" : "plain";
-          const model = parseBookContent(stripped, format);
+          const model = parseStoredBook(nextBook.source, rawContent);
+          const isAozora = model.format === "aozora";
 
           const screen = Dimensions.get("window");
           const hasFuri = hasFuriganaActive(

@@ -1,3 +1,5 @@
+import { aozoraXhtmlToText, hasAozoraMarkup, stripAozoraBoilerplate } from "./aozora-parser";
+
 export type BookFormat = "aozora" | "plain" | "html";
 
 export interface TextModel {
@@ -130,6 +132,14 @@ export function parseBookContent(text: string, format: BookFormat = "html"): Tex
   }
 
   return { rawText, totalChars, format };
+}
+
+/** The text of a book as it is stored, in the form its places are counted in. */
+export function parseStoredBook(source: string, rawContent: string): TextModel {
+  const text = source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
+  return hasAozoraMarkup(text)
+    ? parseBookContent(stripAozoraBoilerplate(text), "aozora")
+    : parseBookContent(text, "plain");
 }
 
 /**

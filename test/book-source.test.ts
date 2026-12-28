@@ -28,4 +28,17 @@ describe("saving progress in a book", () => {
     await source().saveProgress({ bookId: "b1", charOffset: 0, readComplete: false });
     expect(await source().loadBook("b1")).toMatchObject({ charOffset: 0, readComplete: false });
   });
+
+  it("opens a book last read before March 2026 where it was left", async () => {
+    const text = "一二三四五\n六七八九十";
+    await db.runAsync(
+      "UPDATE books SET raw_content = ?, char_offset = 0, read_complete = 0, scroll_position = 0.6",
+      [text],
+    );
+    expect(await source().loadBook("b1")).toMatchObject({ charOffset: 6, totalChars: 10 });
+
+    // The start is a place too, and the old one must not come back over it.
+    await source().saveProgress({ bookId: "b1", charOffset: 0, totalChars: 10 });
+    expect(await source().loadBook("b1")).toMatchObject({ charOffset: 0, totalChars: 10 });
+  });
 });
