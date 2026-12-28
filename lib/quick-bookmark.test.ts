@@ -11,6 +11,7 @@ import {
   getKanjiListIds,
 } from "./quick-bookmark";
 import { generateId } from "@/db/helpers";
+import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -252,7 +253,7 @@ describe("the screen and the database agree", () => {
     expect(shown().lists).toEqual(["one"]);
   });
 
-  test("after quick taps on several words, with some writes refused and bookmarks reloading", async () => {
+  test("after quick taps on several words, with some writes refused and the stores reloading", async () => {
     let seed = 5;
     const random = (n: number) => {
       seed = (seed * 1103515245 + 12345) & 0x7fffffff;
@@ -270,8 +271,10 @@ describe("the screen and the database agree", () => {
     for (let round = 0; round < 250; round++) {
       await rawDb.runAsync("DELETE FROM list_entries");
       await rawDb.runAsync("DELETE FROM srs_cards");
-      await useBookmarkStore.getState().load(rawDb);
-      await useListsStore.getState().load(rawDb);
+      await addEntryToList(db, 1, "one");
+      // As the app starts: nothing read yet, and taps do not wait for it.
+      useBookmarkStore.setState({ bookmarkedIds: new Set(), listIdsByKey: new Map() });
+      useListsStore.setState({ lists: [] });
       const slow =
         <R>(run: (sql: string, params?: unknown[]) => Promise<R>) =>
         async (sql: string, params?: unknown[]) => {
@@ -284,14 +287,15 @@ describe("the screen and the database agree", () => {
         runAsync: slow(rawDb.runAsync),
         getAllAsync: slow(rawDb.getAllAsync),
       } as WrappedUserDb;
-      const taps: Promise<unknown>[] = [];
+      const taps: Promise<unknown>[] = [hydrateUserStores(slowDb)];
+      for (let wait = random(12); wait > 0; wait--) await tick();
       for (let tap = 2 + random(7); tap > 0; tap--) {
         const word = words[random(3)];
         const list = ["one", "two"][random(2)];
         const held = useBookmarkStore.getState().listIdsByKey.get(word.key)?.has(list);
         const write = held ? word.remove : word.add;
         taps.push(write(getUserDrizzle(slowDb), word.id as never, list).catch(() => {}));
-        if (random(3) === 0) taps.push(useBookmarkStore.getState().load(slowDb));
+        if (random(3) === 0) taps.push(hydrateUserStores(slowDb));
         if (random(2)) await tick();
       }
       await Promise.all(taps);
@@ -308,6 +312,25 @@ describe("the screen and the database agree", () => {
         expect(list.entryCount).toBe(rows.filter((r) => r.list === list.id).length);
       }
     }
+  });
+
+  test("when the bookmarks are read during a save that takes long, which they do not wait for", async () => {
+    await createList("one", "One");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const slow = getUserDrizzle({
+      ...rawDb,
+      getAllAsync: async (sql, params) => {
+        await held;
+        return rawDb.getAllAsync(sql, params);
+      },
+    });
+    const saving = addEntryToList(slow, 1001, "one");
+    await useBookmarkStore.getState().load(rawDb);
+    expect(shown().lists).toEqual(["one"]);
+    release();
+    await saving;
+    expect(shown().lists).toEqual(["one"]);
   });
 
   test("a review session's own list does not make a word look saved", async () => {

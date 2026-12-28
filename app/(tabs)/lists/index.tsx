@@ -20,7 +20,7 @@ import { Pencil, Trash2, ChevronDown, BarChart3 } from "@/lib/icons";
 import { confirm, alert } from "@/lib/confirm";
 import { useUserDb } from "@/db/user-provider";
 import { useDatabase } from "@/db/provider";
-import { useListsStore, parseListRow } from "@/stores/lists";
+import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { createList } from "@/lib/create-list";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
@@ -30,7 +30,6 @@ import { softDelete } from "@/db/sync-helpers";
 import { useSync } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
-import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
 
 export default function ListsIndexScreen() {
   const router = useRouter();
@@ -38,7 +37,6 @@ export default function ListsIndexScreen() {
   const { dictDb } = useDatabase();
   const lists = useListsStore((s) => s.lists);
   const listsLoaded = useListsStore((s) => s.listsLoaded);
-  const setLists = useListsStore((s) => s.setLists);
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
   const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
@@ -137,58 +135,7 @@ export default function ListsIndexScreen() {
   }, [userDb, dictDb]);
 
   async function loadLists() {
-    if (!userDb) return;
-    // Filter out _smart_% / _marked_% ephemeral lists — they're surfaced from
-    // their entry-point screens, not the main index. Matches stores/lists.ts.
-    const rows = await userDb.getAllAsync<WordList & { entryCount: number }>(
-      `SELECT l.*, COUNT(le.id) as entryCount
-       FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
-       WHERE l.deleted_at IS NULL
-         AND l.id NOT LIKE '\\_smart\\_%' ESCAPE '\\'
-         AND l.id NOT LIKE '\\_marked\\_%' ESCAPE '\\'
-         AND l.id <> '${RTK_REVIEW_LIST_ID}'
-       GROUP BY l.id ORDER BY l.created_at DESC`,
-    );
-
-    // Fetch SRS progress counts per list (handles both FSRS and simple_srs modes)
-    type SrsProgress = { list_id: string; total: number; learned: number; learning: number };
-    const srsRows = await userDb.getAllAsync<SrsProgress>(
-      `SELECT list_id,
-        COUNT(*) as total,
-        SUM(CASE WHEN state = 2 OR simple_stage = 1 THEN 1 ELSE 0 END) as learned,
-        SUM(CASE WHEN state IN (1, 3) OR simple_stage = 0 THEN 1 ELSE 0 END) as learning
-       FROM srs_cards
-       WHERE deleted_at IS NULL
-       GROUP BY list_id`,
-    );
-    const srsMap = new Map<string, SrsProgress>(srsRows.map((r: SrsProgress) => [r.list_id, r]));
-
-    setLists(
-      rows.map((row: WordList & { entryCount: number }) => {
-        const parsed = parseListRow(row);
-        const srs = srsMap.get(parsed.id);
-        if (srs) {
-          // Has SRS cards — use SRS counts
-          parsed.studyProgress = {
-            learned: srs.learned,
-            learning: srs.learning,
-            unlearned: (parsed.entryCount ?? 0) - srs.learned - srs.learning,
-          };
-        } else if (
-          parsed.configured &&
-          parsed.flashcardMode === "add_order" &&
-          parsed.studyPosition > 0
-        ) {
-          // Add-order mode with progress — derive from study_position
-          parsed.studyProgress = {
-            learned: parsed.studyPosition,
-            learning: 0,
-            unlearned: (parsed.entryCount ?? 0) - parsed.studyPosition,
-          };
-        }
-        return parsed;
-      }),
-    );
+    if (userDb) await useListsStore.getState().load(userDb);
   }
 
   async function handleCreateList() {

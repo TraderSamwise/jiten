@@ -1,6 +1,12 @@
-import { and, eq, isNull, max } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, max } from "drizzle-orm";
 import { createNewCard } from "@/stores/srs";
-import { bookmarkChangeEnded, bookmarkChangeStarted, useBookmarkStore } from "@/stores/bookmarks";
+import {
+  changesUnderWay,
+  noteBookmarkChange,
+  readBetweenChanges,
+  type BookmarkChange,
+} from "@/stores/bookmark-changes";
+import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
 import { listEntries, lists, srsCards } from "@/db/schema";
 import { generateId, notDeleted, withSoftDelete } from "@/db/helpers";
@@ -35,11 +41,11 @@ export function setLastQuickActionKanjiLiteral(literal: string | null) {
  * underneath is several statements — a MAX(position), two INSERTs, and on the
  * way out two UPDATEs. Waiting for them is what made saving a word feel slow.
  * So the stores move first, and `changeBookmark` corrects them if the write
- * does not land; nothing here swallows the error.
+ * does not land; nothing here swallows the error. False if it was shown already.
  */
-function showBookmarkNow(key: string, listId: string, added: boolean): void {
+function showBookmarkNow({ key, listId, added }: BookmarkChange): boolean {
   const held = useBookmarkStore.getState().listIdsByKey.get(key)?.has(listId) ?? false;
-  if (held === added) return;
+  if (held === added) return false;
 
   const lists = useListsStore.getState();
   const before = lists.lists.find((list) => list.id === listId)?.entryCount;
@@ -50,26 +56,7 @@ function showBookmarkNow(key: string, listId: string, added: boolean): void {
   }
   if (added) useBookmarkStore.getState().add(key, listId);
   else useBookmarkStore.getState().remove(key, listId);
-}
-
-/**
- * How many writes are in flight for each key.
- *
- * Reconciling against the database is only safe when nothing else is still
- * moving: tap-remove from one list and tap-add to another, and the first
- * write's reconcile would read the database before the second's insert
- * landed and delete a membership the user had just asked for.
- */
-const writesInFlight = new Map<string, number>();
-
-function beginWrite(key: string): void {
-  writesInFlight.set(key, (writesInFlight.get(key) ?? 0) + 1);
-}
-
-function endWrite(key: string): void {
-  const left = (writesInFlight.get(key) ?? 1) - 1;
-  if (left > 0) writesInFlight.set(key, left);
-  else writesInFlight.delete(key);
+  return true;
 }
 
 /** The latest write to each word of each list, done or under way. */
@@ -110,9 +97,8 @@ async function nextListPosition(db: UserDrizzle, listId: string): Promise<number
 export async function addEntryToList(db: UserDrizzle, entryId: number, listId: string) {
   const now = new Date().toISOString();
   await changeBookmark(
-    `e:${entryId}`,
-    listId,
-    true,
+    db,
+    { key: `e:${entryId}`, listId, added: true },
     () => writeToList(db, { entryId, kanjiLiteral: null }, listId, now),
     () => getEntryListIds(db, entryId),
   );
@@ -184,9 +170,8 @@ async function writeToList(
 
 export async function removeEntryFromList(db: UserDrizzle, entryId: number, listId: string) {
   await changeBookmark(
-    `e:${entryId}`,
-    listId,
-    false,
+    db,
+    { key: `e:${entryId}`, listId, added: false },
     () => unwriteEntryFromList(db, entryId, listId),
     () => getEntryListIds(db, entryId),
   );
@@ -218,41 +203,76 @@ async function unwriteEntryFromList(db: UserDrizzle, entryId: number, listId: st
 /**
  * Put the store's idea of which lists hold a key back onto the database's.
  *
- * Skipped while another write for the same key is still in flight, because
- * the database cannot yet be telling the truth about it.
+ * Reconciling against the database is only safe when nothing else is still
+ * moving: tap-remove from one list and tap-add to another, and the first
+ * write's reconcile would read the database before the second's insert
+ * landed and delete a membership the user had just asked for.
  */
 async function reconcileBookmark(key: string, readListIds: () => Promise<string[]>): Promise<void> {
   const listIds = await readListIds();
-  if (writesInFlight.has(key)) return;
-  const held = useBookmarkStore.getState().listIdsByKey.get(key) ?? [];
-  for (const listId of new Set([...held, ...listIds])) {
-    showBookmarkNow(key, listId, listIds.includes(listId));
-  }
+  if (changesUnderWay.some((change) => change.key === key)) return;
+  const { listIdsByKey, add, remove } = useBookmarkStore.getState();
+  const held = listIdsByKey.get(key) ?? new Set<string>();
+  for (const listId of listIds) if (!held.has(listId)) add(key, listId);
+  for (const listId of held) if (!listIds.includes(listId)) remove(key, listId);
+}
+
+/** Lists whose count on screen was only moved by one, and not yet read again. */
+const listsToCount = new Set<string>();
+
+/** Left to the last change under way, as the counts are not final before that. */
+async function countLists(db: UserDrizzle): Promise<void> {
+  if (changesUnderWay.length > 0) return;
+  const listIds = [...listsToCount];
+  await readBetweenChanges(
+    () =>
+      db
+        .select({ listId: listEntries.listId, entryCount: count() })
+        .from(listEntries)
+        .where(and(inArray(listEntries.listId, listIds), notDeleted(listEntries.deletedAt)))
+        .groupBy(listEntries.listId),
+    (rows) => {
+      if (changesUnderWay.length > 0) return;
+      for (const listId of listIds) {
+        const entryCount = rows.find((row) => row.listId === listId)?.entryCount ?? 0;
+        useListsStore.getState().updateList(listId, { entryCount });
+        listsToCount.delete(listId);
+      }
+    },
+  );
 }
 
 /** Shows the change, writes it, and then shows what the database holds. */
 async function changeBookmark(
-  key: string,
-  listId: string,
-  added: boolean,
+  db: UserDrizzle,
+  change: BookmarkChange,
   write: () => Promise<void>,
   readListIds: () => Promise<string[]>,
 ): Promise<void> {
-  showBookmarkNow(key, listId, added);
-  bookmarkChangeStarted();
-  beginWrite(key);
+  const { key, listId, added } = change;
+  const shown = showBookmarkNow(change);
+  listsToCount.add(listId);
+  changesUnderWay.push(change);
   try {
-    try {
-      await writeInTurn(key, listId, write).finally(() => endWrite(key));
-    } catch (err) {
-      // The entry and its card are two statements, so the entry may be stored all
-      // the same. If that cannot be read either, it most likely is not.
-      await reconcileBookmark(key, readListIds).catch(() => showBookmarkNow(key, listId, !added));
-      throw err;
-    }
-    await reconcileBookmark(key, readListIds);
-  } finally {
-    bookmarkChangeEnded();
+    await writeInTurn(key, listId, write);
+  } catch (err) {
+    end();
+    // The entry and its card are two statements, so the entry may be stored all
+    // the same. If that cannot be read either, it most likely is not.
+    await reconcileBookmark(key, readListIds).catch(() => {
+      if (shown) showBookmarkNow({ key, listId, added: !added });
+    });
+    await countLists(db).catch(() => {});
+    throw err;
+  }
+  end();
+  // Stored, whether or not this can be read. The database wrapper reports it if not.
+  await reconcileBookmark(key, readListIds).catch(() => {});
+  await countLists(db).catch(() => {});
+
+  function end() {
+    changesUnderWay.splice(changesUnderWay.indexOf(change), 1);
+    noteBookmarkChange();
   }
 }
 
@@ -280,9 +300,8 @@ export async function getEntryListIds(db: UserDrizzle, entryId: number): Promise
 export async function addKanjiToList(db: UserDrizzle, kanjiLiteral: string, listId: string) {
   const now = new Date().toISOString();
   await changeBookmark(
-    `k:${kanjiLiteral}`,
-    listId,
-    true,
+    db,
+    { key: `k:${kanjiLiteral}`, listId, added: true },
     () => writeToList(db, { entryId: 0, kanjiLiteral }, listId, now),
     () => getKanjiListIds(db, kanjiLiteral),
   );
@@ -290,9 +309,8 @@ export async function addKanjiToList(db: UserDrizzle, kanjiLiteral: string, list
 
 export async function removeKanjiFromList(db: UserDrizzle, kanjiLiteral: string, listId: string) {
   await changeBookmark(
-    `k:${kanjiLiteral}`,
-    listId,
-    false,
+    db,
+    { key: `k:${kanjiLiteral}`, listId, added: false },
     () => unwriteKanjiFromList(db, kanjiLiteral, listId),
     () => getKanjiListIds(db, kanjiLiteral),
   );

@@ -3,6 +3,7 @@ import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList, ListItem } from "@/db/types";
 import { parseFaces } from "@/lib/card-faces";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
+import { readBetweenChanges } from "@/stores/bookmark-changes";
 import type { SortMode } from "@/stores/list-sort";
 
 type ListEntryRow = { entry_id: number; kanji_literal: string | null };
@@ -30,6 +31,8 @@ interface ListsState {
   getScrollCache: (listId: string) => ListScrollCache | undefined;
   clearScrollCache: (listId: string) => void;
 }
+
+type SrsProgress = { list_id: string; total: number; learned: number; learning: number };
 
 export function parseListRow(row: any): WordList {
   const rawFront = row.frontFaces ?? row.front_faces;
@@ -64,56 +67,61 @@ export function parseListRow(row: any): WordList {
 export const useListsStore = create<ListsState>((set, get) => ({
   lists: [],
   listsLoaded: false,
-  load: async (userDb) => {
-    // _smart_% (smart-review sub-lists) and _marked_% (marked-for-review temp
-    // lists) are device-local ephemeral state surfaced only from their
-    // entry-point screens; they never appear in the main list index.
-    const rows = await userDb.getAllAsync<WordList & { entryCount: number }>(
-      `SELECT l.*, COUNT(le.id) as entryCount
+  load: (userDb) =>
+    readBetweenChanges(
+      async () => {
+        // _smart_% (smart-review sub-lists) and _marked_% (marked-for-review temp
+        // lists) are device-local ephemeral state surfaced only from their
+        // entry-point screens; they never appear in the main list index.
+        const rows = await userDb.getAllAsync<WordList & { entryCount: number }>(
+          `SELECT l.*, COUNT(le.id) as entryCount
        FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
        WHERE l.deleted_at IS NULL
          AND l.id NOT LIKE '\\_smart\\_%' ESCAPE '\\'
          AND l.id NOT LIKE '\\_marked\\_%' ESCAPE '\\'
          AND l.id <> '${RTK_REVIEW_LIST_ID}'
        GROUP BY l.id ORDER BY l.created_at DESC`,
-    );
-    type SrsProgress = { list_id: string; total: number; learned: number; learning: number };
-    const srsRows = await userDb.getAllAsync<SrsProgress>(
-      `SELECT list_id,
+        );
+        const srsRows = await userDb.getAllAsync<SrsProgress>(
+          `SELECT list_id,
         COUNT(*) as total,
         SUM(CASE WHEN state = 2 OR simple_stage = 1 THEN 1 ELSE 0 END) as learned,
         SUM(CASE WHEN state IN (1, 3) OR simple_stage = 0 THEN 1 ELSE 0 END) as learning
        FROM srs_cards
        WHERE deleted_at IS NULL
        GROUP BY list_id`,
-    );
-    const srsMap = new Map<string, SrsProgress>(srsRows.map((r) => [r.list_id, r]));
-    set({
-      lists: rows.map((row) => {
-        const parsed = parseListRow(row);
-        const srs = srsMap.get(parsed.id);
-        if (srs) {
-          parsed.studyProgress = {
-            learned: srs.learned,
-            learning: srs.learning,
-            unlearned: (parsed.entryCount ?? 0) - srs.learned - srs.learning,
-          };
-        } else if (
-          parsed.configured &&
-          parsed.flashcardMode === "add_order" &&
-          parsed.studyPosition > 0
-        ) {
-          parsed.studyProgress = {
-            learned: parsed.studyPosition,
-            learning: 0,
-            unlearned: (parsed.entryCount ?? 0) - parsed.studyPosition,
-          };
-        }
-        return parsed;
-      }),
-      listsLoaded: true,
-    });
-  },
+        );
+        return { rows, srsRows };
+      },
+      ({ rows, srsRows }) => {
+        const srsMap = new Map<string, SrsProgress>(srsRows.map((r) => [r.list_id, r]));
+        set({
+          lists: rows.map((row) => {
+            const parsed = parseListRow(row);
+            const srs = srsMap.get(parsed.id);
+            if (srs) {
+              parsed.studyProgress = {
+                learned: srs.learned,
+                learning: srs.learning,
+                unlearned: (parsed.entryCount ?? 0) - srs.learned - srs.learning,
+              };
+            } else if (
+              parsed.configured &&
+              parsed.flashcardMode === "add_order" &&
+              parsed.studyPosition > 0
+            ) {
+              parsed.studyProgress = {
+                learned: parsed.studyPosition,
+                learning: 0,
+                unlearned: (parsed.entryCount ?? 0) - parsed.studyPosition,
+              };
+            }
+            return parsed;
+          }),
+          listsLoaded: true,
+        });
+      },
+    ),
   setLists: (lists) => set({ lists, listsLoaded: true }),
   addList: (list) => set((state) => ({ lists: [...state.lists, list] })),
   removeList: (id) => set((state) => ({ lists: state.lists.filter((l) => l.id !== id) })),
