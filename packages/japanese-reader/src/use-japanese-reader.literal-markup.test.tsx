@@ -376,6 +376,35 @@ describe("an Aozora download without ruby", () => {
   });
 });
 
+/** JTN-72: the page shows every bar but the one before a word with a reading. */
+describe("a book with bars before its readings", () => {
+  const line = "犬|猫と|鳥と｜山猫《やまねこ》がいた。\n";
+  const shown = "犬|猫と|鳥と山猫がいた。";
+  const lines = line.repeat(400);
+
+  test("is read to its end, and opens at the place it was left at", async () => {
+    const page = await readThrough(lines, "import");
+    expect(page.atEnd).toBe(true);
+    expect(page.text).toBe(shown.repeat(400));
+    const place = shown.length * 300 + shown.indexOf("鳥");
+    expect((await page.lookAfterJumpTo(place)).at).toBe("鳥と山猫が");
+  });
+
+  test("opens at the same character if it was saved before they were counted", async () => {
+    const uncounted = shown.replaceAll("|", "");
+    const saved = {
+      charOffset: uncounted.length * 300 + uncounted.indexOf("山"),
+      totalChars: uncounted.length * 400,
+    };
+    const page = await readThrough(lines, "import", saved);
+    expect(page.openedOn).toBe("山猫がいた");
+    expect(page.saves[0]).toMatchObject({
+      charOffset: shown.length * 300 + shown.indexOf("山"),
+      totalChars: shown.length * 400,
+    });
+  });
+});
+
 test.each([0, REST.length])(
   "a place past the end of the text is the end, saved with the total %i",
   async (totalChars) => {

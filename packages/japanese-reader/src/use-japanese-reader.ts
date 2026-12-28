@@ -10,6 +10,7 @@ import {
   parseAozoraToHtml,
   parseBookContent,
   parseStoredBook,
+  placeBeforeBarsCounted,
   plainTextToHtml,
   RUBY_TAG,
   shipsOwnRuby,
@@ -259,6 +260,8 @@ function placeInModel(
 ): number {
   const { source, charOffset, totalChars } = book;
   if (totalChars === model.totalChars) return Math.min(charOffset, model.totalChars);
+  const withBars = placeBeforeBarsCounted(model, charOffset, totalChars);
+  if (withBars !== null) return withBars;
   if (source !== "aozora" && RUBY_TAG.test(rawContent)) {
     // It was shown as markup, so its tags and readings were not counted.
     const markup = parseBookContent(rawContent.replace(/\r\n/g, "\n"), "html");

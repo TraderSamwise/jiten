@@ -274,6 +274,7 @@ Converts Aozora Bunko markup to HTML:
 Handles format-aware text measurement and slicing for streaming pagination:
 
 - `parseBookContent()` → `TextModel` with total visible char count
+- In Aozora text, readings, notes and the `｜` before a word with a reading are not counted. Any other bar is on the page and counts. `placeBeforeBarsCounted()` converts a place saved before JTN-72, when none was counted if a 《 followed in its line
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping
 - `calcCharsPerPage()` estimates viewport capacity from font size and furigana toggle

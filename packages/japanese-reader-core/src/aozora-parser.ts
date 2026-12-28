@@ -47,6 +47,10 @@ export function aozoraXhtmlToText(xhtml: string): string {
   return htmlToText(xhtml.replace(/<img\b[^>]*\bclass="gaiji"[^>]*>/gi, "※"));
 }
 
+/** A bar marks where a word with a reading starts only if no other bar is between them. */
+export const BAR_WITH_READING = /[｜|]([^｜|《]+)《([^》]+)》/;
+const BARS_WITH_READING = new RegExp(BAR_WITH_READING, "g");
+
 /**
  * What a reading with no ｜ belongs to: a run of kanji, where ※ is one that the
  * note after it describes. Not kana, Latin letters or 〇: outside Aozora, 《》 after
@@ -93,7 +97,7 @@ export function parseAozoraToHtml(rawText: string, { strip = true } = {}): strin
     // Before any markup of ours goes in: the notation uses none of these characters.
     let processed = emphasise(escapeHtmlText(line));
 
-    processed = processed.replace(/[｜|]([^｜|《]+)《([^》]+)》/g, "<ruby>$1<rt>$2</rt></ruby>");
+    processed = processed.replace(BARS_WITH_READING, "<ruby>$1<rt>$2</rt></ruby>");
     processed = processed.replace(WORD_WITH_READING, "<ruby>$1<rt>$2</rt></ruby>");
     processed = processed.replace(
       /［＃(\d+)字下げ］/g,
