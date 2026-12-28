@@ -721,6 +721,42 @@ describe("DatabaseProvider", () => {
         });
       });
 
+      it("is opened with its retries if the download ends before the user's return has begun to", async () => {
+        const { result } = await loseWhileDownloading();
+        await act(async () => arrive());
+        await waitFor(() => expect(storing).toBe(true));
+        let answer = () => {};
+        dictDownloadMocks.fetchManifest.mockImplementationOnce(
+          () => new Promise((resolve) => (answer = () => resolve(manifest))),
+        );
+        let fail = () => {};
+        dictDownloadMocks.loadWebDictDb.mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              fail = () => reject(new Error("createSyncAccessHandle"));
+            }),
+        );
+        await returnToTab();
+        await act(async () => store());
+        await waitFor(() => expect(dictDownloadMocks.loadWebDictDb).toHaveBeenCalledTimes(2));
+        await act(async () => answer());
+        await act(async () => fail());
+        await waitFor(() => expect(finishOpens.length).toBeGreaterThan(1));
+        await act(async () => finishOpens[1]());
+        expect(result.current.dictDb).toBe(opened[1]);
+      });
+
+      it("is opened on a return if the open after a first download failed", async () => {
+        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(new Error("no memory"));
+        const { result } = await downloadFirst();
+        await act(async () => store());
+        await waitFor(() => expect(result.current.downloadStatus.state).toBe("error"));
+        await returnToTab();
+        await waitFor(() => expect(finishOpens).toHaveLength(1));
+        await act(async () => finishOpens[0]());
+        expect(result.current.dictDb).toBe(opened[0]);
+      });
+
       it("opens the audio once if nothing failed in the run that went on", async () => {
         dictDownloadMocks.fetchManifest.mockResolvedValue({
           ...manifest,

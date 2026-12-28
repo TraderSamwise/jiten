@@ -185,6 +185,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const strokesDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   /** The open of the installed file. Cleared when that file is replaced or its handle closed. */
   const extendedOpenRef = useRef<Promise<SQLite.SQLiteDatabase> | null>(null);
+  const runInitRef = useRef(() => {});
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
 
@@ -335,16 +336,14 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // fresh in-memory copy on web). The old mini handle is never closed
           // to avoid native SIGSEGV from closeAsync during in-flight queries.
           // It leaks ~32MB for this session only; next launch opens one DB.
-          // Whoever has opened it since the full one was stored, or will, has that one.
-          if (dictOpenRef.current === openedMini && !isDatabaseElsewhere()) {
-            const opening = claimDictOpen();
-            try {
-              const newDb = await openClaimedDict(opening);
-              dictDbRef.current = newDb;
-              setDictDb(newDb);
-            } finally {
-              releaseDictOpen(opening);
-            }
+          // Whoever has opened it since the full one was stored has that one.
+          if (openedMini && dictOpenRef.current === openedMini) {
+            const newDb = await openClaimedDict(openedMini);
+            dictDbRef.current = newDb;
+            setDictDb(newDb);
+          } else if (!dictOpenRef.current && !isDatabaseElsewhere()) {
+            // Its open was given up, which only a start makes good in full.
+            runInitRef.current();
           }
 
           updateBgItem("full-dict", { state: "ready", progress: 1 });
@@ -435,14 +434,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       }
       return failed;
     },
-    [
-      claimDictOpen,
-      ensureExtendedDb,
-      openClaimedDict,
-      openedOldDict,
-      releaseDictOpen,
-      updateBgItem,
-    ],
+    [ensureExtendedDb, openClaimedDict, openedOldDict, updateBgItem],
   );
 
   const initInstalledOptionalData = useCallback(async () => {
@@ -778,6 +770,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const takeDatabaseHere = useCallback(() => void takeAndReopen(), [takeAndReopen]);
 
   useEffect(() => {
+    runInitRef.current = runInit;
     runInit();
 
     if (Platform.OS !== "web") {
