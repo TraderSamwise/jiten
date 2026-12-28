@@ -39,8 +39,13 @@ export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
         return true;
       });
       if (!cleared) return;
-      await triggerSync();
+      const result = await triggerSync(true);
       onClose();
+      if (!result.ok)
+        alert(
+          "Not Downloaded Yet",
+          `This device was cleared, but the download failed: ${result.error} It is tried again while the app is open.`,
+        );
     } catch (err) {
       alert("Hard Sync Failed", String(err));
     } finally {

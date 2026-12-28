@@ -26,7 +26,7 @@ const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 
 vi.mock("./sync-engine", () => ({
   sync: (...args: any[]) => mockSync(...args),
-  isNetworkError: () => false,
+  isNetworkError: (err: unknown) => /Failed to fetch/.test(String(err)),
 }));
 
 const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }));
@@ -609,19 +609,49 @@ describe("SyncProvider", () => {
     expect(reportStorageFull).toHaveBeenCalledWith(error);
   });
 
-  it("triggerSync answers ok at once when another sync is still running", async () => {
+  it("triggerSync answers for the sync that had to wait for the one still running", async () => {
     let finishSync: (v: any) => void;
     mockSync.mockImplementation(() => new Promise((resolve) => (finishSync = resolve)));
     const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
-    let answer: unknown;
-    await act(async () => void (answer = await result.current.triggerSync()));
-    expect(answer).toMatchObject({ ok: true, pulled: 0, pushed: 0 });
+    const answers: SyncResult[] = [];
+    await act(async () => {
+      for (let i = 0; i < 2; i++)
+        void result.current.triggerSync().then((answer) => answers.push(answer));
+    });
     expect(mockSync).toHaveBeenCalledTimes(1);
 
-    await act(async () => finishSync!({ ok: false, error: "failed", pulled: 0, pushed: 0 }));
     await act(async () => finishSync!({ ok: true, pulled: 0, pushed: 0 }));
     await advance(600);
+    expect(mockSync).toHaveBeenCalledTimes(2);
+    expect(answers).toEqual([]);
+    await act(async () => finishSync!({ ok: false, error: "failed", pulled: 0, pushed: 0 }));
+    expect(answers.map((answer) => answer.error)).toEqual(["failed", "failed"]);
+  });
+
+  it("compares at once in one more try only, as it reads the whole library", async () => {
+    mockSync.mockResolvedValue({ ok: false, error: "Failed to fetch", pulled: 0, pushed: 0 });
+    renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    for (let i = 0; i < 3; i++) await advance(SYNC_INTERVAL_MS);
+    const background = mockSync.mock.calls.map(([, , options]) => options.background);
+    expect(background).toEqual([false, false, true, true]);
+  });
+
+  it("tells the user who asked, though the app asked for the same sync later", async () => {
+    let finishSync: (v: any) => void;
+    mockSync.mockImplementation(() => new Promise((resolve) => (finishSync = resolve)));
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await act(async () => {
+      void result.current.triggerSync(true);
+      void result.current.triggerSync();
+    });
+    await act(async () => finishSync!({ ok: true, pulled: 0, pushed: 0 }));
+    await advance(600);
+    await act(async () => finishSync!({ ok: false, error: "Failed to fetch" }));
+    expect(result.current.syncStatus).toBe("error");
+    expect(result.current.lastError).toContain("connection");
   });
 
   // -------------------------------------------------------------------------
