@@ -1,5 +1,5 @@
 import { htmlToText, rubyToNotation } from "@tradersamwise/jiten-reader-core";
-import { proxyUrl } from "./proxy";
+import { download } from "./download";
 
 export interface SyosetuNovel {
   ncode: string;
@@ -22,6 +22,10 @@ export interface SyosetuTocSection {
   chapters: SyosetuChapter[];
 }
 
+async function downloadText(url: string, failure: string): Promise<string> {
+  return new TextDecoder("utf-8").decode(await download(url, failure));
+}
+
 export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
   const params = new URLSearchParams({
     word: query,
@@ -30,10 +34,8 @@ export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
     of: "t-n-w-s-ga-l-e",
   });
 
-  const resp = await fetch(proxyUrl(`https://api.syosetu.com/novelapi/api/?${params}`));
-  if (!resp.ok) throw new Error(`Syosetu API error: ${resp.status}`);
-
-  const data = await resp.json();
+  const url = `https://api.syosetu.com/novelapi/api/?${params}`;
+  const data = JSON.parse(await downloadText(url, "Syosetu API error"));
 
   // First element is the metadata (allcount), rest are novels
   if (!Array.isArray(data) || data.length < 2) return [];
@@ -51,10 +53,7 @@ export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
 }
 
 async function fetchPage(path: string, name: string): Promise<string> {
-  const resp = await fetch(proxyUrl(`https://ncode.syosetu.com/${path}`));
-  if (!resp.ok) throw new Error(`Failed to fetch ${name}: ${resp.status}`);
-
-  const html = await resp.text();
+  const html = await downloadText(`https://ncode.syosetu.com/${path}`, `Failed to fetch ${name}`);
   if (!/<\/html\s*>/i.test(html)) throw new Error("The download was cut off. Please try again.");
   return html;
 }
