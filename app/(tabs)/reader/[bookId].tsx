@@ -67,6 +67,7 @@ import { ReaderView } from "@tradersamwise/jiten-reader-react-native/reader-view
 import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
 import { confirm } from "@/lib/confirm";
+import { setBookSaved } from "@/lib/saved-books";
 
 const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
@@ -747,12 +748,7 @@ export default function BookReaderScreen() {
   const handleToggleSaved = useCallback(async () => {
     if (!userDb || !book) return;
     const newSaved = book.saved === 1 ? 0 : 1;
-    const now = new Date().toISOString();
-    await userDb.runAsync("UPDATE books SET saved = ?, updated_at = ? WHERE id = ?", [
-      newSaved,
-      now,
-      book.id,
-    ]);
+    await setBookSaved(userDb, book.id, newSaved);
     patchBook({ saved: newSaved });
     triggerSync();
   }, [book, patchBook, triggerSync, userDb]);

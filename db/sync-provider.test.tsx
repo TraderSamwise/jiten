@@ -17,6 +17,7 @@ import type { WrappedUserDb } from "./user-db";
 // Mocks — must be before SyncProvider import
 // ---------------------------------------------------------------------------
 
+const mockExecute = vi.fn();
 const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 
 vi.mock("./sync-engine", () => ({
@@ -25,7 +26,7 @@ vi.mock("./sync-engine", () => ({
 }));
 
 vi.mock("./turso-client", () => ({
-  createTursoClient: () => ({ execute: vi.fn(), batch: vi.fn() }),
+  createTursoClient: () => ({ execute: mockExecute, batch: vi.fn() }),
   isSyncEnabled: () => true,
 }));
 
@@ -60,7 +61,8 @@ vi.mock("@/lib/last-user", () => ({
   setLastUser: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("./sync-helpers", () => ({
+vi.mock("./sync-helpers", async (original) => ({
+  ...(await original<typeof import("./sync-helpers")>()),
   resetLocalUserData: vi.fn().mockResolvedValue(undefined),
   hasLocalData: vi.fn().mockResolvedValue(false),
 }));
@@ -450,6 +452,24 @@ describe("SyncProvider", () => {
     // Wait for progress bar delay
     await advance(600);
     await settle();
+  });
+
+  it("notes a book another device removed as soon as the sync has pulled it", async () => {
+    await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('remote_schema_version', '1')");
+    mockExecute.mockResolvedValue({ rows: [{ id: "book" }] });
+    let noted: unknown;
+    mockSync.mockImplementation(async (...args: any[]) => {
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, saved, created_at, updated_at)
+         VALUES ('book', 'book', 'import', 0, '2026', '2026')`,
+      );
+      await args[4](1);
+      noted = await db.getFirstAsync("SELECT key FROM sync_meta WHERE key LIKE 'removed_book:%'");
+      return { ok: true, pulled: 1, pushed: 0 };
+    });
+    renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(noted).toEqual({ key: "removed_book:book" });
   });
 
   it("withoutSync waits for a running sync and holds back the next one", async () => {

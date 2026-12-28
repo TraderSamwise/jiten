@@ -45,7 +45,7 @@ export default function ListsIndexScreen() {
   const addList = useListsStore((s) => s.addList);
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
-  const { triggerSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
+  const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
   const [showCreate, setShowCreate] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
@@ -316,7 +316,9 @@ export default function ListsIndexScreen() {
 
       setImporting(0);
       try {
-        const newListId = await importListToDb(userDb, data, importStudy, setImporting);
+        const newListId = await withoutSync(() =>
+          importListToDb(userDb, data, importStudy, setImporting),
+        );
 
         // Refresh stores
         await loadLists();

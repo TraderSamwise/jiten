@@ -7,6 +7,12 @@ const FLAG_KEY = "default_lists_seeded_v3";
 const VOCAB_FLAG_KEY = "default_vocab_lists_seeded_v2";
 const BOOK_FLAG_KEY = "default_book_seeded";
 
+/**
+ * The `updated_at` of a starter book nobody has opened: older than any copy in
+ * the cloud, which may have the reader's place in it.
+ */
+export const UNTOUCHED_DATE = "1970-01-01T00:00:00.000Z";
+
 interface KanjiListDef {
   name: string;
   column: "jlpt_level" | "grade";
@@ -164,7 +170,7 @@ export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<vo
     `INSERT INTO books (id, title, author, source, aozora_id, source_id, raw_content, is_default, created_at, updated_at)
      VALUES (?, ?, ?, 'aozora', ?, ?, ?, 1, ?, ?)
      ON CONFLICT(id) DO UPDATE SET raw_content = COALESCE(raw_content, excluded.raw_content)`,
-    [id, "夢十夜", "夏目漱石", 799, "799", STARTER_BOOK_CONTENT, now, now],
+    [id, "夢十夜", "夏目漱石", 799, "799", STARTER_BOOK_CONTENT, now, UNTOUCHED_DATE],
   );
 
   await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [

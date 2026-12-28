@@ -18,6 +18,18 @@ const EPHEMERAL_LIST_FILTER =
 const EPHEMERAL_LIST_ID_FILTER =
   "list_id NOT LIKE '\\_smart\\_%' ESCAPE '\\' AND list_id NOT LIKE '\\_marked\\_%' ESCAPE '\\'";
 
+/**
+ * `sync_meta` key prefix for a book that was taken out of the library, here or
+ * on another device. The cloud has to hear what becomes of it, but not of books
+ * only previewed, and both have saved = 0.
+ */
+export const REMOVED_BOOK_KEY = "removed_book:";
+export const REMOVED_BOOK = `('${REMOVED_BOOK_KEY}' || id) IN (SELECT key FROM sync_meta)`;
+
+/** A removal the cloud has not heard of yet. Dropping the row would lose it. */
+export const UNSENT_REMOVAL = `(${REMOVED_BOOK} AND updated_at >
+  COALESCE((SELECT value FROM sync_meta WHERE key = 'last_pushed_at'), ''))`;
+
 /** Table config for mutable (last-write-wins) tables */
 export const MUTABLE_TABLES = [
   {
@@ -36,19 +48,25 @@ export const MUTABLE_TABLES = [
     name: "srs_cards",
     pk: "id",
     timestampCol: "updated_at",
-    pushFilter: `(list_id IS NULL OR ${EPHEMERAL_LIST_ID_FILTER})`,
+    // This also drops cards with no list, which is what a deleted review session
+    // leaves behind. No screen shows them.
+    pushFilter: EPHEMERAL_LIST_ID_FILTER,
   },
   {
     name: "books",
     pk: "id",
     timestampCol: "updated_at",
-    pushFilter: "saved = 1",
+    pushFilter: `(saved = 1 OR ${REMOVED_BOOK})`,
     excludeCols: ["html_content", "raw_content"],
-    // Synced once (push if remote missing, pull if local missing) — not on every delta cycle
-    blobCols: { cols: ["raw_content"], filter: "is_default = 0 AND saved = 1" },
+    // Synced once (push if remote missing, pull if local missing) — not on every delta cycle.
+    // An unsaved book with no text came from the cloud, and is listed as recent.
+    blobCols: {
+      cols: ["raw_content"],
+      filter: `is_default = 0 AND (saved = 1 OR raw_content IS NULL OR ${REMOVED_BOOK})`,
+    },
   },
   { name: "user_kanji_notes", pk: "literal", timestampCol: "updated_at" },
-  // Deliberately unfiltered. `books` pushes only saved = 1, and a filter of
+  // Deliberately unfiltered. `books` pushes no previews, and a filter of
   // "book_id IN (SELECT id FROM books WHERE saved = 1)" would strand every pin
   // made before a book was saved: nothing bumps a pin's updated_at when the
   // book's flag flips, so it would never push again. A pin on an unsaved book
@@ -62,11 +80,22 @@ export const MUTABLE_TABLES = [
   // app_flags removed — only contains local seeding flags, not user data
 ] as const;
 
-/** Append-only tables kept locally and included in backup/export. */
+/**
+ * When a practice session ended, which is when its row was written. By its start
+ * it would look older than any sync made during it, and never be sent. A clock
+ * set back during the session makes the duration negative.
+ */
+const SESSION_ENDED_AT =
+  "strftime('%Y-%m-%dT%H:%M:%fZ', started_at, '+' || (MAX(duration_ms, 0) / 1000.0) || ' seconds')";
+
+/**
+ * Append-only tables kept locally and included in backup/export. `timestampCol`
+ * is only ever compared with a sync cursor, so it can be an expression.
+ */
 export const LOCAL_APPEND_TABLES = [
   { name: "review_logs", pk: "id", timestampCol: "reviewed_at" },
   { name: "practice_events", pk: "id", timestampCol: "reviewed_at" },
-  { name: "practice_sessions", pk: "id", timestampCol: "started_at" },
+  { name: "practice_sessions", pk: "id", timestampCol: SESSION_ENDED_AT },
   { name: "confusion_events", pk: "id", timestampCol: "confused_at" },
   { name: "game_scores", pk: "id", timestampCol: "played_at" },
 ] as const;

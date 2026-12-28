@@ -8,13 +8,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client/web";
+import { cloudFor } from "@/test/local-cloud";
 import { createTestDb } from "@/test/test-db";
 import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { attemptBackup, importBackup, SOME_BOOKS } from "./data-backup";
-import { seedDefaultBookIfNeeded } from "./seed-default-lists";
+import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "./seed-default-lists";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -118,21 +118,6 @@ async function restore(db: TestDb, file: string) {
   const result = await importBackup(db, file);
   expect(result.failed).toEqual([]);
   return result;
-}
-
-function cloudFor(db: TestDb): Client {
-  const execute = async (stmt: string | { sql: string; args?: any[] }) => {
-    const { sql, args = [] } = typeof stmt === "string" ? { sql: stmt } : stmt;
-    if (/^\s*(SELECT|PRAGMA)/i.test(sql)) return { rows: await db.getAllAsync(sql, args) };
-    await db.runAsync(sql, args);
-    return { rows: [] };
-  };
-  const batch = async (stmts: any[]) => {
-    const results = [];
-    for (const stmt of stmts) results.push(await execute(stmt));
-    return results;
-  };
-  return { execute, batch } as unknown as Client;
 }
 
 async function syncOk(db: TestDb, cloud: TestDb) {
@@ -299,8 +284,8 @@ describe("defaults every install seeds for itself", () => {
     await seedDefaultBookIfNeeded(old);
     await syncOk(here, cloud);
     await restore(here, await backupOf(old));
-    expect(await here.getFirstAsync("SELECT updated_at = created_at AS same FROM books")).toEqual({
-      same: 1,
+    expect(await here.getFirstAsync("SELECT updated_at FROM books")).toEqual({
+      updated_at: UNTOUCHED_DATE,
     });
   });
 
