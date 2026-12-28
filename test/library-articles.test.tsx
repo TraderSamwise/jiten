@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+
+/** The articles in the library, on each platform: the real screen, cards and database. */
+import React, { useEffect } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createStore, Provider } from "jotai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNativeTestDb } from "@/test/native-user-db";
+
+const h = vi.hoisted(() => ({
+  db: null as any,
+  os: "web",
+  push: vi.fn(),
+  openURL: vi.fn(),
+  sync: { triggerSync: vi.fn(), isDirty: false, syncStatus: "disabled", lastSyncAt: "" },
+}));
+
+type Box = { children?: React.ReactNode };
+vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return h.os;
+    },
+  },
+  View: ({ children }: Box) => <div>{children}</div>,
+  Pressable: ({ children, onPress }: any) => <button onClick={onPress}>{children}</button>,
+  Image: () => null,
+  ActivityIndicator: () => null,
+  RefreshControl: () => null,
+  SectionList: ({ sections, renderItem, ListEmptyComponent }: any) => {
+    const items = sections.flatMap((section: any) => section.data);
+    if (items.length === 0) return ListEmptyComponent;
+    return items.map((item: any) => (
+      <div key={item.id} data-testid={item.id}>
+        {renderItem({ item })}
+      </div>
+    ));
+  },
+  Linking: { openURL: h.openURL },
+}));
+vi.mock("expo-document-picker", () => ({}));
+vi.mock("expo-router", () => ({ useRouter: () => ({ push: h.push }) }));
+vi.mock("@react-navigation/native", () => ({
+  useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
+}));
+vi.mock("@/components/ui/text", () => ({ Text: ({ children }: Box) => <span>{children}</span> }));
+vi.mock("@/components/ui/button", () => ({ Button: ({ label }: any) => <i>{label}</i> }));
+vi.mock("@/components/ProgressBar", () => ({ ProgressBar: () => null }));
+vi.mock("@/components/SwipeableRow", () => ({
+  SwipeableRow: ({ children, actions }: any) => (
+    <div>
+      {children}
+      {actions.map(({ label, onPress }: any) => (
+        <button key={label} onClick={onPress}>
+          {label}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
+vi.mock("@/lib/icons", () => ({ Trash2: null, ExternalLink: null, Bookmark: null }));
+vi.mock("@/lib/confirm", () => ({ alert: vi.fn(), confirm: async () => true }));
+vi.mock("@/lib/seed-default-lists", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  seedDefaultBookIfNeeded: async () => {},
+}));
+vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
+vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
+
+import LibraryScreen from "@/app/(tabs)/reader/index";
+
+const add = (id: string, source: string, saved = 1) => {
+  const now = new Date().toISOString();
+  return h.db.runAsync(
+    `INSERT INTO books (id, title, source, source_url, raw_content, saved, created_at, updated_at)
+     VALUES (?, ?, ?, ?, '本文', ?, ?, ?)`,
+    [id, `題 ${id}`, source, source === "article" ? "https://example.com/" : null, saved, now, now],
+  );
+};
+const library = (store = createStore()) => (
+  <Provider store={store}>
+    <LibraryScreen />
+  </Provider>
+);
+const tap = (id: string, label: string) =>
+  fireEvent.click(
+    [...screen.getByTestId(id).querySelectorAll("button")].find((button) =>
+      button.textContent!.includes(label),
+    )!,
+  );
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  h.db = createNativeTestDb();
+  h.sync = { ...h.sync, lastSyncAt: "" };
+});
+afterEach(() => {
+  cleanup();
+  h.db.close();
+  vi.restoreAllMocks();
+});
+
+describe.each(["web", "android", "ios"])("on %s", (os) => {
+  beforeEach(() => {
+    h.os = os;
+  });
+
+  it("opens, saves and deletes an article", async () => {
+    await add("book", "import");
+    await add("shared", "article", 0);
+    render(library());
+    fireEvent.click(await screen.findByText("Articles"));
+    expect(screen.queryByTestId("book")).toBeNull();
+
+    tap("shared", "題 shared");
+    expect(h.push).toHaveBeenCalledWith("/reader/shared");
+    tap("shared", "Open");
+    expect(h.openURL).toHaveBeenCalledWith("https://example.com/");
+
+    tap("shared", "Save");
+    const row = () => h.db.getFirstAsync("SELECT saved, deleted_at FROM books WHERE id = 'shared'");
+    await waitFor(async () => expect(await row()).toMatchObject({ saved: 1 }));
+    tap("shared", "Delete");
+    await waitFor(async () => expect((await row()).deleted_at).not.toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("shared")).toBeNull());
+    expect(h.sync.triggerSync).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows an article that a sync brings", async () => {
+    await add("book", "import");
+    const store = createStore();
+    const view = render(library(store));
+    await screen.findByTestId("book");
+    await add("synced", "article");
+    h.sync = { ...h.sync, lastSyncAt: "2026-12-28" };
+    view.rerender(library(store));
+    fireEvent.click(await screen.findByText("Articles"));
+    expect(screen.getByTestId("synced")).toBeTruthy();
+  });
+});
+
+describe.each(["web", "android"])("without articles on %s", (os) => {
+  beforeEach(() => {
+    h.os = os;
+  });
+
+  it("has only the books, also after the last article is deleted", async () => {
+    await add("book", "import");
+    await add("last", "article");
+    render(library());
+    fireEvent.click(await screen.findByText("Articles"));
+    tap("last", "Delete");
+    await screen.findByTestId("book");
+    expect(screen.queryByText("Articles")).toBeNull();
+    expect(screen.getByText("Import")).toBeTruthy();
+  });
+});
+
+it("keeps the switch on an iPhone that has no articles", async () => {
+  h.os = "ios";
+  render(library());
+  fireEvent.click(await screen.findByText("Articles"));
+  expect(screen.getByText(/No articles yet/)).toBeTruthy();
+});

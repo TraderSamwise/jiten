@@ -16,7 +16,7 @@ import {
 } from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
 import { logSessionSummary } from "@/lib/practice-logger";
-import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { capUnsaved, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
 import { makeDefaultListId, seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { cloudFor } from "@/test/local-cloud";
 import { createTestDb } from "@/test/test-db";
@@ -215,13 +215,13 @@ describe("removing a saved book", () => {
     await setBookSaved(a, "book", 0);
     for (let i = 0; i < 10; i++) await addBook(a, `preview${i}`, 0);
     await dropStaleUnsaved(a, now());
-    await capUnsavedBooks(a);
+    await capUnsaved(a, "books");
     await syncOk(a, cloud);
     await syncOk(b, cloud);
     expect(await library(b)).toEqual([]);
 
     // Once it has been sent, it is an old unsaved book like any other.
-    await capUnsavedBooks(a);
+    await capUnsaved(a, "books");
     expect(await ids(a, "books", "id = 'book'")).toEqual([]);
   });
 

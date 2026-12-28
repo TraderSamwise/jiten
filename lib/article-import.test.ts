@@ -1,22 +1,18 @@
 import { describe, test, expect, beforeEach, afterAll } from "vitest";
 import { createTestDb } from "@/test/test-db";
-import { getUserDrizzle } from "@/db/drizzle";
-import type { UserDrizzle } from "@/db/drizzle";
 import { importArticle } from "./article-import";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { ArticleData } from "./article-import";
 
-let rawDb: WrappedUserDb & { close: () => void };
-let db: UserDrizzle;
+let db: WrappedUserDb & { close: () => void };
 
 beforeEach(() => {
-  if (rawDb) rawDb.close();
-  rawDb = createTestDb();
-  db = getUserDrizzle(rawDb);
+  if (db) db.close();
+  db = createTestDb();
 });
 
 afterAll(() => {
-  if (rawDb) rawDb.close();
+  if (db) db.close();
 });
 
 function makeArticle(overrides: Partial<ArticleData> = {}): ArticleData {
@@ -39,7 +35,7 @@ describe("importArticle", () => {
     expect(id).toBeTruthy();
     expect(typeof id).toBe("string");
 
-    const row = await rawDb.getFirstAsync<{ title: string; source: string; saved: number }>(
+    const row = await db.getFirstAsync<{ title: string; source: string; saved: number }>(
       "SELECT title, source, saved FROM books WHERE id = ?",
       [id],
     );
@@ -62,7 +58,7 @@ describe("importArticle", () => {
       }),
     );
 
-    const row = await rawDb.getFirstAsync<{
+    const row = await db.getFirstAsync<{
       title: string;
       author: string;
       source_url: string;
@@ -82,10 +78,9 @@ describe("importArticle", () => {
   test("uses 'Untitled Article' when title is empty", async () => {
     const id = await importArticle(db, makeArticle({ title: "" }));
 
-    const row = await rawDb.getFirstAsync<{ title: string }>(
-      "SELECT title FROM books WHERE id = ?",
-      [id],
-    );
+    const row = await db.getFirstAsync<{ title: string }>("SELECT title FROM books WHERE id = ?", [
+      id,
+    ]);
     expect(row?.title).toBe("Untitled Article");
   });
 
@@ -97,13 +92,42 @@ describe("importArticle", () => {
   });
 });
 
+describe("the picture of an article", () => {
+  test.each([
+    ["/img/ogp.png", "https://example.com/img/ogp.png"],
+    ["//cdn.example.com/ogp.png", "https://cdn.example.com/ogp.png"],
+    ["ogp.png?w=1&h=2", "https://example.com/news/ogp.png?w=1&h=2"],
+    ["https://cdn.example.com/ogp.png", "https://cdn.example.com/ogp.png"],
+    ["https://", null],
+    ["", null],
+  ])("%s has the address %s", async (imageUrl, address) => {
+    const url = "https://example.com/news/1?page=2";
+    const id = await importArticle(db, makeArticle({ url, imageUrl }));
+    expect(await db.getFirstAsync("SELECT image_url FROM books WHERE id = ?", [id])).toEqual({
+      image_url: address,
+    });
+  });
+
+  test("needs no address of the article if it is whole itself", async () => {
+    for (const [imageUrl, address] of [
+      ["https://example.com/ogp.png", "https://example.com/ogp.png"],
+      ["/ogp.png", null],
+    ] as const) {
+      const id = await importArticle(db, makeArticle({ url: "", imageUrl, content: imageUrl }));
+      expect(await db.getFirstAsync("SELECT image_url FROM books WHERE id = ?", [id])).toEqual({
+        image_url: address,
+      });
+    }
+  });
+});
+
 describe("the same page again", () => {
   const count = async () =>
-    (await rawDb.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM books"))?.n;
+    (await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM books"))?.n;
 
   test("opens the copy that is here, at the place it was left", async () => {
     const id = await importArticle(db, makeArticle());
-    await rawDb.runAsync(
+    await db.runAsync(
       "UPDATE books SET char_offset = 7, created_at = '2025-01-01', updated_at = '2025-01-02' WHERE id = ?",
       [id],
     );
@@ -112,10 +136,9 @@ describe("the same page again", () => {
 
     // It is a recent article again, so ten more would have to come to push it out.
     for (let i = 0; i < 9; i++) await importArticle(db, makeArticle({ url: `https://e.com/${i}` }));
-    const row = await rawDb.getFirstAsync(
-      "SELECT char_offset, updated_at FROM books WHERE id = ?",
-      [id],
-    );
+    const row = await db.getFirstAsync("SELECT char_offset, updated_at FROM books WHERE id = ?", [
+      id,
+    ]);
     // Not an edit, which would win over what another device did with it since.
     expect(row).toEqual({ char_offset: 7, updated_at: "2025-01-02" });
   });
@@ -123,7 +146,7 @@ describe("the same page again", () => {
   test("keeps both when its text has changed, and a new one after a deletion", async () => {
     const id = await importArticle(db, makeArticle());
     expect(await importArticle(db, makeArticle({ content: "New text" }))).not.toBe(id);
-    await rawDb.runAsync("UPDATE books SET deleted_at = '2026-01-01' WHERE id = ?", [id]);
+    await db.runAsync("UPDATE books SET deleted_at = '2026-01-01' WHERE id = ?", [id]);
     expect(await importArticle(db, makeArticle())).not.toBe(id);
     expect(await count()).toBe(3);
   });
@@ -138,7 +161,7 @@ describe("eviction of old unsaved articles", () => {
       await importArticle(db, makeArticle({ url: `https://example.com/${i}` }));
     }
 
-    const rows = await rawDb.getAllAsync<{ id: string }>(
+    const rows = await db.getAllAsync<{ id: string }>(
       "SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source = 'article'",
     );
     expect(rows).toHaveLength(10);
@@ -148,7 +171,7 @@ describe("eviction of old unsaved articles", () => {
     // Insert articles with known timestamps by inserting directly
     for (let i = 0; i < 12; i++) {
       const ts = new Date(2025, 0, i + 1).toISOString();
-      await rawDb.runAsync(
+      await db.runAsync(
         `INSERT INTO books (id, title, author, source, source_url, raw_content, saved, created_at, updated_at) VALUES (?, ?, '', 'article', ?, 'content', 0, ?, ?)`,
         [`art-${i}`, `Article ${i}`, `https://example.com/${i}`, ts, ts],
       );
@@ -157,7 +180,7 @@ describe("eviction of old unsaved articles", () => {
     // Importing one more triggers eviction
     await importArticle(db, makeArticle({ url: "https://example.com/new" }));
 
-    const rows = await rawDb.getAllAsync<{ id: string }>(
+    const rows = await db.getAllAsync<{ id: string }>(
       "SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source = 'article' ORDER BY created_at ASC",
     );
     expect(rows).toHaveLength(10);
@@ -168,10 +191,32 @@ describe("eviction of old unsaved articles", () => {
     expect(ids).not.toContain("art-2");
   });
 
+  test("keeps the one that was read last, with its place, however old it is", async () => {
+    const read = await importArticle(db, makeArticle());
+    await db.runAsync(
+      "UPDATE books SET created_at = '2025-01-01', last_read_at = '2025-03-01', char_offset = 7 WHERE id = ?",
+      [read],
+    );
+    for (let i = 0; i < 10; i++) {
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, raw_content, saved, created_at, updated_at)
+         VALUES (?, ?, 'article', '', 0, '2025-02-01', '2025-02-01')`,
+        [`art-${i}`, `Article ${i}`],
+      );
+    }
+    const shared = await importArticle(db, makeArticle({ url: "https://example.com/new" }));
+    const rows = await db.getAllAsync<{ id: string; char_offset: number }>(
+      "SELECT id, char_offset FROM books",
+    );
+    expect(rows).toHaveLength(10);
+    expect(rows).toContainEqual({ id: read, char_offset: 7 });
+    expect(rows.map(({ id }) => id)).toContain(shared);
+  });
+
   test("does not evict saved articles", async () => {
     // Mark one as saved
     const ts = new Date(2025, 0, 1).toISOString();
-    await rawDb.runAsync(
+    await db.runAsync(
       `INSERT INTO books (id, title, author, source, source_url, raw_content, saved, created_at, updated_at) VALUES (?, ?, '', 'article', ?, 'content', 1, ?, ?)`,
       ["saved-art", "Saved Article", "https://example.com/saved", ts, ts],
     );
@@ -182,7 +227,7 @@ describe("eviction of old unsaved articles", () => {
     }
 
     // Saved article should still exist
-    const saved = await rawDb.getFirstAsync<{ id: string }>(
+    const saved = await db.getFirstAsync<{ id: string }>(
       "SELECT id FROM books WHERE id = 'saved-art'",
     );
     expect(saved).toBeTruthy();

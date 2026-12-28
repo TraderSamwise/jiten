@@ -19,6 +19,7 @@ import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
 import { getEntryPracticeStats } from "@/lib/practice-stats";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { importArticle } from "@/lib/article-import";
 import { addDownloaded, setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
@@ -247,6 +248,30 @@ describe("two devices, one account", () => {
     await setBookSaved(a.db, "b", 0);
     await settle();
     expect(await count(b, "books WHERE saved = 1")).toBe(0);
+  });
+
+  it("brings a saved article with its text, and removes it everywhere", async () => {
+    const [a, b] = devices;
+    const id = await importArticle(a.db, {
+      title: "記事",
+      content: "本文。",
+      url: "https://example.com/news/1",
+      byline: "",
+      imageUrl: "/ogp.png",
+    });
+    await settle();
+    // Until it is saved it is only on the device it was shared on.
+    expect(await count(b, "books")).toBe(0);
+
+    await setBookSaved(a.db, id, 1);
+    await settle();
+    expect(await b.db.getAllAsync("SELECT id, source, saved, raw_content FROM books")).toEqual([
+      { id, source: "article", saved: 1, raw_content: "本文。" },
+    ]);
+
+    await softDelete(b.db, "books", "id = ?", [id]);
+    await settle();
+    expect(await count(a, "books WHERE deleted_at IS NULL")).toBe(0);
   });
 
   /** Lets `device` give up the first request that matches, and returns what makes it arrive. */
