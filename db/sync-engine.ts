@@ -21,6 +21,7 @@ import {
   placeholdersFor,
   setSyncMeta,
   shifted,
+  STORED_KEY,
   writeForSure,
 } from "./sync-local";
 import { BUMP_IF_CHANGED, MARK_CHANGES, prepareServer, type TableColumns } from "./sync-schema";
@@ -626,7 +627,7 @@ interface Found extends Difference {
   /** When it began, and the server's version then. */
   at: string;
   version: number;
-  /** What was stored under COMPARED_AT_KEY after it. */
+  /** The `markOf` this device after it. */
   mark: string;
   /** Rows of `pull` that this device refused. */
   refused: Set<string>;
@@ -635,13 +636,23 @@ interface Found extends Difference {
 const lastFound = new LastFound<Found>();
 
 /**
+ * Changes with all that makes an earlier compare useless. A restore and a hard sync clear
+ * COMPARED_AT_KEY. Without that, as on a device that has no room, it goes by STORED_KEY,
+ * which both change.
+ */
+async function markOf(db: WrappedUserDb): Promise<string> {
+  const version = await getSyncMeta(db, COMPARED_VERSION_KEY);
+  const at = await getSyncMeta(db, COMPARED_AT_KEY);
+  return JSON.stringify([version, at ?? { stored: await getSyncMeta(db, STORED_KEY) }]);
+}
+
+/**
  * What a sync that then failed found shortly before, to go on with instead of a new compare.
- * What was edited since goes by its date. A restore changes more than that, and so does a hard
- * sync: both clear COMPARED_AT_KEY.
+ * What was edited since goes by its date.
  */
 async function foundBefore(db: WrappedUserDb, turso: Client): Promise<Found | null> {
   const last = lastFound.recent(turso);
-  return last && (await getSyncMeta(db, COMPARED_AT_KEY)) === last.mark ? last : null;
+  return last && (await markOf(db)) === last.mark ? last : null;
 }
 
 async function findDifference(
@@ -651,12 +662,34 @@ async function findDifference(
   version: number,
 ): Promise<Found> {
   const difference = await compare(db, turso);
-  // A device without room keeps the mark it has, and can still send.
+  // A device without room keeps the date it has, and can still send.
   await setSyncMeta(db, COMPARED_AT_KEY, at).catch(() => {});
-  const mark = await getSyncMeta(db, COMPARED_AT_KEY);
-  const found = { ...difference, at, version, mark: mark ?? "", refused: new Set<string>() };
-  if (mark !== null) lastFound.keep(turso, found);
-  return found;
+  const mark = await markOf(db);
+  return lastFound.keep(turso, { ...difference, at, version, mark, refused: new Set() });
+}
+
+const isClockSetBack = async (db: WrappedUserDb) =>
+  !!(await db.getFirstAsync("SELECT 1 FROM sync_meta WHERE key IN (?, ?) AND value > ?", [
+    LAST_PUSHED_AT_KEY,
+    COMPARED_AT_KEY,
+    new Date().toISOString(),
+  ]));
+
+/**
+ * Have a sync compare if the clock was set back, as what is edited then looks as if it had been
+ * sent. For before a try asks for anything: once one gets through the clock may have caught up.
+ */
+export async function noteClockSetBack(db: WrappedUserDb): Promise<void> {
+  if (!(await isClockSetBack(db))) return;
+  // Nor is an earlier compare to be gone on with, but one made since the clock was set back is.
+  // Without room for this a sync still sees it, if it gets through in time.
+  await db
+    .runAsync("DELETE FROM sync_meta WHERE key = ? OR (key = ? AND value > ?)", [
+      COMPARED_VERSION_KEY,
+      COMPARED_AT_KEY,
+      new Date().toISOString(),
+    ])
+    .catch(() => {});
 }
 
 /** Whether to compare now, given that the server is at `version`. */
@@ -669,8 +702,7 @@ async function isCompareDue(
   // Restoring a backup clears the older record.
   if (compared === null || (await getSyncMeta(db, LAST_SEEN_PUSH_VERSION_KEY)) === null)
     return true;
-  // The clock was set back, so what was edited since looks as if it had been sent.
-  if (((await getSyncMeta(db, LAST_PUSHED_AT_KEY)) ?? "") > new Date().toISOString()) return true;
+  if (await isClockSetBack(db)) return true;
   if (Number(compared) === version) return false;
   return !background || !isRecent((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "");
 }

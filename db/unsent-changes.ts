@@ -53,12 +53,14 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;
   const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
   if (pushedAt > completedAt) return true;
+  // The clock was set back, so what was edited since looks as if it had been sent.
+  if (pushedAt > new Date().toISOString()) return true;
   if (await hasRefusedChanges(db)) return true;
   if (await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
-  return hasRowsDated(db, pushedAt, "9999");
+  return hasRowsDated(db, pushedAt);
 }
 
 /** A time, and what this device had then with a date after it, from a clock that was ahead. */
@@ -100,12 +102,12 @@ async function versionsAfter(db: WrappedUserDb, at: string): Promise<Set<string>
   return new Set(JSON.parse(found) as string[]);
 }
 
-async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Promise<boolean> {
+async function hasRowsDated(db: WrappedUserDb, after: string): Promise<boolean> {
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
     const at = table.timestampCol;
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-    const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ? AND ${at} <= ?${filter}) AS found`;
-    if ((await readRow<{ found: number }>(db, query, [after, until])).found) return true;
+    const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ?${filter}) AS found`;
+    if ((await readRow<{ found: number }>(db, query, [after])).found) return true;
   }
   return false;
 }

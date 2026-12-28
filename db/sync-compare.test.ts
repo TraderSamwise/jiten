@@ -24,8 +24,13 @@ import {
 } from "@/lib/smart-review";
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
-import { REFUSED_KEY, sync } from "./sync-engine";
-import { COMPARED_AT_KEY, COMPARED_VERSION_KEY, LAST_SEEN_PUSH_VERSION_KEY } from "./sync-local";
+import { noteClockSetBack, REFUSED_KEY, sync } from "./sync-engine";
+import {
+  COMPARED_AT_KEY,
+  COMPARED_VERSION_KEY,
+  LAST_SEEN_PUSH_VERSION_KEY,
+  STORED_KEY,
+} from "./sync-local";
 import {
   DATA_CATEGORIES,
   DATA_OWNER_KEY,
@@ -34,6 +39,7 @@ import {
   resetLocalUserData,
 } from "./sync-helpers";
 import { noteRemovedBooks } from "./unsent-changes";
+import type { WrappedUserDb } from "./user-db";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
@@ -258,11 +264,20 @@ describe("a server that refuses writes", () => {
     };
     return turso;
   }
-  const trySync = async (background = true) => {
-    const { ok } = await sync(a, app, { userId: "me", background });
+  /** As SyncProvider does it. */
+  const trySync = async (background = true, db: WrappedUserDb = a) => {
+    await noteClockSetBack(db);
+    const { ok } = await sync(db, app, { userId: "me", background });
     pass(MINUTE / 2);
     return ok;
   };
+  /** This device while it has no room for anything more. */
+  const full = () =>
+    withStatements(a, () => ({
+      runAsync: async () => {
+        throw new Error("database or disk is full");
+      },
+    }));
   const note = (db: TestDb, literal: string, mnemonic: string) =>
     db.runAsync(
       `INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES (?, ?, ?)
@@ -429,6 +444,74 @@ describe("a server that refuses writes", () => {
     await expectSame();
   });
 
+  describe("gets what was edited after a clock that was fast was set right", () => {
+    beforeEach(async () => {
+      pass(8 * MINUTE);
+      expect(await trySync()).toBe(true);
+      pass(-8 * MINUTE);
+      compares = 0;
+    });
+
+    it("if a sync could only be tried before it caught up", async () => {
+      await note(a, "六", "edited");
+      refuses = true;
+      expect(await trySync()).toBe(false);
+      pass(20 * MINUTE);
+      refuses = false;
+      expect(await trySync()).toBe(true);
+      await expectSame();
+    });
+
+    it("and compares once in ten minutes while the server refuses writes", async () => {
+      refuses = true;
+      for (let i = 0; i < 15; i++) {
+        await note(a, "六七八"[i % 3], `edit ${i}`);
+        expect(await trySync()).toBe(false);
+      }
+      expect(compares).toBe(1);
+      refuses = false;
+      expect(await trySync()).toBe(true);
+      await expectSame();
+    });
+
+    it("on a device that is full itself, which compares once", async () => {
+      await note(a, "六", "edited");
+      for (let i = 0; i < 10; i++) expect(await trySync(true, full())).toBe(false);
+      expect(compares).toBe(1);
+      await expectSame();
+    });
+
+    it("and does not compare again once it got through", async () => {
+      for (let i = 0; i < 5; i++) {
+        await note(a, "六", `edit ${i}`);
+        expect(await trySync()).toBe(true);
+        await expectSame();
+      }
+      expect(compares).toBe(1);
+    });
+  });
+
+  it.each(Object.keys(reasons) as (keyof typeof reasons)[])(
+    "gets an edit made offline once the clock was set back after the compare for %s",
+    async (reason) => {
+      await reasons[reason]();
+      refuses = true;
+      expect(await trySync()).toBe(false);
+      pass(-30 * MINUTE);
+      await note(a, "六", "edited");
+      const { execute } = app;
+      app.execute = async () => {
+        throw new Error("Network request failed");
+      };
+      expect(await trySync()).toBe(false);
+      app.execute = execute;
+      pass(34 * MINUTE);
+      refuses = false;
+      expect(await trySync()).toBe(true);
+      await expectSame();
+    },
+  );
+
   describe("goes on where it was cut off", () => {
     const many = (n: number) =>
       Array.from({ length: n }, (_, i) => String.fromCharCode(0x5000 + i));
@@ -511,18 +594,48 @@ describe("a server that refuses writes", () => {
 
   it("is not compared with at every try of a device that is full itself", async () => {
     await reasons["news from another device"]();
-    const full = withStatements(a, () => ({
-      runAsync: async () => {
-        throw new Error("database or disk is full");
-      },
-    }));
-    for (let i = 0; i < 19; i++) {
-      expect((await sync(full, app, { userId: "me", background: true })).ok).toBe(false);
-      pass(MINUTE / 2);
-    }
+    for (let i = 0; i < 19; i++) expect(await trySync(true, full())).toBe(false);
     expect(compares).toBe(1);
     expect(await trySync()).toBe(true);
     await expectSame();
+  });
+
+  describe("and a device that is full and has no date of a compare", () => {
+    const forget = (...keys: string[]) =>
+      a.runAsync(`DELETE FROM sync_meta WHERE key IN (${keys.map(() => "?")})`, keys);
+    const missing = {
+      "since an update": () => forget(COMPARED_AT_KEY, COMPARED_VERSION_KEY),
+      "since an update, nor stored anything whole yet": () =>
+        forget(COMPARED_AT_KEY, COMPARED_VERSION_KEY, STORED_KEY),
+      "since a restore": () => importBackup(a, file({ 三: "restored", 四: "restored" })),
+    };
+
+    it.each(Object.entries(missing))("is not compared with at every try %s", async (_, lose) => {
+      await lose();
+      for (let i = 0; i < 19; i++) expect(await trySync(true, full())).toBe(false);
+      expect(compares).toBe(1);
+      await expectSame();
+      expect(await trySync()).toBe(true);
+      await expectSame();
+    });
+
+    it.each(Object.entries(missing))("gets what is restored after that %s", async (_, lose) => {
+      await lose();
+      expect(await trySync(true, full())).toBe(false);
+      await importBackup(a, file({ 百: "late", 千: "late" }));
+      expect(await trySync(true, full())).toBe(false);
+      expect(compares).toBe(2);
+      await expectSame();
+    });
+
+    it.each(Object.entries(missing))("gives all back after a hard sync %s", async (_, lose) => {
+      await lose();
+      expect(await trySync(true, full())).toBe(false);
+      await resetLocalUserData(a);
+      expect(await trySync()).toBe(true);
+      await expectSame();
+      expect(await ids(a, "(SELECT literal AS id FROM user_kanji_notes)")).toContain("一");
+    });
   });
 
   it("still gets what a device without room for a note of it has", async () => {

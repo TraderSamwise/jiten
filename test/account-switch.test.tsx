@@ -517,6 +517,82 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.questions[0]).not.toContain("uploaded");
   });
 
+  describe("with a clock that was fast at the last push and is set right", () => {
+    const AHEAD = 20 * 60_000;
+    const setClock = (ms: number) => vi.setSystemTime(Date.now() + ms);
+    beforeEach(async () => {
+      h.hardSync = true;
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      setClock(AHEAD);
+      h.app.sync.markDirty();
+      await pass(60_000);
+      setClock(-AHEAD);
+    });
+
+    it.each([
+      ["with a connection", false],
+      ["that never had a connection", true],
+    ])("sends what was edited offline by an app %s", async (_, isNew) => {
+      // The server is asked about it before the sync itself begins.
+      await h.device.runAsync(TABLES.books, ["ann-preview", "2026-01-01", "2026-01-01"]);
+      await h.device.runAsync("UPDATE books SET saved = 0 WHERE id = 'ann-preview'");
+      if (isNew) {
+        setUser(null);
+        await pass(100);
+        h.storage.clear();
+      }
+      h.offline = true;
+      if (isNew) setUser("ann");
+      await pass(1_000);
+      const name = await edit("ann");
+      await pass(60_000);
+      setClock(AHEAD);
+      h.offline = false;
+      await pass(60_000);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    });
+
+    it("warns before a switch that no sync came before, and only then", async () => {
+      await edit("ann");
+      setUser("ben");
+      await pass(20_000);
+      expect(h.questions).toEqual([expect.stringContaining("may not have been uploaded")]);
+      expect(await foreign(h.device, "ben")).toEqual([]);
+      setUser("ann");
+      await pass(20_000);
+      expect(h.questions[1]).not.toContain("uploaded");
+      expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    });
+
+    it("does not warn before a switch once a sync got through", async () => {
+      const name = await edit("ann");
+      await pass(60_000);
+      setUser("ben");
+      await pass(20_000);
+      expect(h.questions).toHaveLength(1);
+      expect(h.questions[0]).not.toContain("uploaded");
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    });
+
+    it.each([0, AHEAD])("sends it before a hard sync (%i ms later)", async (later) => {
+      h.offline = later > 0;
+      const name = await edit("ann");
+      if (later) await pass(60_000);
+      setClock(later);
+      h.offline = false;
+      for (let i = 1; i <= 2; i++) {
+        fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }));
+        await pass(20_000);
+        expect(h.closed).toBe(i);
+      }
+      expect([h.alerts, h.questions]).toEqual([[], []]);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+      expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    });
+  });
+
   it("keeps the changes if the user cancels, and uploads them on return", async () => {
     await start(platform);
     setUser("ann");
@@ -1052,6 +1128,29 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await h.device.getAllAsync("SELECT key FROM app_flags WHERE key = 'edit'")).toEqual([
       { key: "edit" },
     ]);
+  });
+
+  it("asks for no token once its account has left, though a sync still waits to begin", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    setUser(null);
+    await pass(100);
+    h.storage.clear();
+    h.offline = true;
+    setUser("ann");
+    await pass(3_000);
+    h.offline = false;
+    const working = writeForSure(h.app.db, async (tx) => {
+      for (let i = 0; i < 300; i++) await tx.runAsync("UPDATE lists SET name = name");
+    });
+    void h.app.sync.triggerSync(true);
+    await pass(10);
+    h.answer = null;
+    setUser("ben");
+    await pass(20_000);
+    await working;
+    expect([...h.storage.keys()].filter((key) => key.includes("ann"))).toEqual([]);
   });
 
   it("says why the next account waits for a large import of the last one", async () => {
