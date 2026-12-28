@@ -10,6 +10,7 @@ import {
 import { REFUSED_KEY } from "./sync-engine";
 import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
+import { isUpToDate } from "./user-migrations";
 
 const chunks = <T>(items: T[], size = 500): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
@@ -32,6 +33,7 @@ const hasSynced = async (db: WrappedUserDb) =>
  * goes last, so a sync that ended early may lack it.
  */
 export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
+  if (!(await isUpToDate(db))) return true;
   const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;
   const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
   if (pushedAt > completedAt) return true;

@@ -16,7 +16,7 @@ import {
   shifted,
   writeForSure,
 } from "./sync-local";
-import { USER_DB_MIGRATIONS } from "./user-migrations";
+import { partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 
 export type TableColumns = Map<string, string[]>;
 type LocalColumns = Map<string, LocalColumn[]>;
@@ -93,13 +93,7 @@ function setupStatements(columns: TableColumns): InStatement[] {
  * device recorded at `version` was right not to expect any of it on the server.
  */
 function addedAfter(version: number): Set<string> {
-  return new Set(
-    USER_DB_MIGRATIONS.slice(version + 1).flatMap((sql) => {
-      const added = addedColumn(sql);
-      if (added) return `${added.table}.${added.column}`;
-      return /^\s*CREATE TABLE IF NOT EXISTS (\w+)/i.exec(sql)?.[1] ?? [];
-    }),
-  );
+  return new Set(USER_DB_MIGRATIONS.slice(version + 1).flatMap((sql) => partAddedBy(sql) ?? []));
 }
 
 // ---------------------------------------------------------------------------
