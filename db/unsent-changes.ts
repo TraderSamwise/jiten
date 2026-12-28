@@ -36,6 +36,8 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
   if (pushedAt > completedAt) return true;
   if (((await getMeta(db, REFUSED_PUSH_KEY)) ?? "{}") !== "{}") return true;
+  // What earlier builds never sent looks old, and only `queueUnsentChanges` can tell.
+  if ((await hasSynced(db)) && !(await getMeta(db, DONE_KEY))) return true;
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
     const query = `SELECT 1 FROM ${table.name} WHERE ${table.timestampCol} > ?${filter} LIMIT 1`;

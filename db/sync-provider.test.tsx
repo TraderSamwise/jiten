@@ -119,9 +119,7 @@ describe("SyncProvider", () => {
     (AppState as any)._reset();
   });
 
-  afterEach(async () => {
-    // A sync still showing its full bar would hold up the next test's account check.
-    await advance(500);
+  afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     db.close();
@@ -444,7 +442,6 @@ describe("SyncProvider", () => {
     expect(row?.value).toBe("1");
 
     // Resolve the in-progress sync so the queued one can run
-    mockSync.mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
     await act(async () => {
       resolveSync!({ ok: true, pulled: 0, pushed: 0 });
     });

@@ -5,10 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
-import { DATA_CATEGORIES, deleteSelectedData } from "@/db/sync-helpers";
+import { DATA_CATEGORIES, deleteSelectedData, resetLocalUserData } from "@/db/sync-helpers";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { confirm, alert } from "@/lib/confirm";
-import { clearDataOwner } from "@/db/data-owner";
+import { clearDataOwner, getDataOwner, setDataOwner } from "@/db/data-owner";
 
 const CATEGORY_KEYS = Object.keys(DATA_CATEGORIES);
 
@@ -26,7 +26,7 @@ export function DeleteDataModal({
   deleteAccount,
 }: DeleteDataModalProps) {
   const userDb = useUserDb();
-  const { tursoClient, triggerSync } = useSync();
+  const { tursoClient, triggerSync, withoutSync } = useSync();
   const [selected, setSelected] = useState<Set<string>>(new Set(CATEGORY_KEYS));
   const [deleteAcc, setDeleteAcc] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -81,8 +81,20 @@ export function DeleteDataModal({
         if (selected.size < CATEGORY_KEYS.length) {
           await deleteSelectedData(userDb, tursoClient, new Set(CATEGORY_KEYS));
         }
-        await clearDataOwner(userDb);
-        await deleteAccount!();
+        await withoutSync(async () => {
+          // Deleted rows and sync cursors must not be left for the next account either.
+          const owner = await getDataOwner(userDb);
+          await resetLocalUserData(userDb);
+          await clearDataOwner(userDb);
+          try {
+            await deleteAccount!();
+          } catch (err) {
+            // Still signed in: what the cloud has comes back with the next sync.
+            if (owner) await setDataOwner(userDb, owner);
+            triggerSync();
+            throw err;
+          }
+        });
       }
 
       onClose();

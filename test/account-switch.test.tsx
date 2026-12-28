@@ -6,7 +6,7 @@
  * @vitest-environment jsdom
  */
 import React, { useSyncExternalStore } from "react";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
@@ -32,6 +32,10 @@ const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   app: null as any,
   failClear: false,
+  failSignOut: false,
+  /** Set, the screen is the dialog that deletes data and accounts. */
+  deleteAccount: null as (() => Promise<void>) | null,
+  DeleteDataModal: null as any,
 }));
 
 vi.stubGlobal("__DEV__", true);
@@ -41,7 +45,10 @@ const setUser = (user: string | null) => {
 };
 
 vi.mock("@/lib/auth", () => {
-  const signOut = async () => setUser(null);
+  const signOut = async () => {
+    if (h.failSignOut) throw new Error("no answer from the server");
+    setUser(null);
+  };
   return {
     AuthProvider: ({ children }: any) => children,
     useAuth: () => {
@@ -78,7 +85,10 @@ vi.mock("@op-engineering/op-sqlite", () => ({
   open: () => {
     let closed = false;
     return {
-      close: () => void (closed = true),
+      close: () => {
+        closed = true;
+        void h.device.runAsync("ROLLBACK").catch(() => {});
+      },
       sync() {},
       execute: async (sql: string, params?: any[]) => {
         await new Promise((resolve) => setTimeout(resolve, 1));
@@ -129,7 +139,10 @@ vi.mock("@/components/AssociationBackfill", () => ({
   // Stands for a screen: it sees what any screen sees.
   AssociationBackfill: () => {
     h.app = { sync: h.syncProvider.useSync(), db: h.userProvider.useUserDb() };
-    return null;
+    if (!h.deleteAccount) return null;
+    return (
+      <h.DeleteDataModal visible isSignedIn onClose={() => {}} deleteAccount={h.deleteAccount} />
+    );
   },
 }));
 vi.mock("@/components/DictDownloadGate", () => ({ DictDownloadGate: passThrough }));
@@ -157,6 +170,16 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   AppState: { addEventListener: () => ({ remove() {} }) },
   View: ({ children }: any) => children ?? null,
+  Modal: ({ children }: any) => children,
+  Pressable: ({ children }: any) => children,
+  Switch: ({ value, onValueChange }: any) => (
+    <input type="checkbox" checked={value} onChange={() => onValueChange(!value)} />
+  ),
+}));
+vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => children ?? null }));
+vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
 }));
 vi.mock("expo-font", () => ({ useFonts: () => [true, null] }));
 vi.mock("expo-splash-screen", () => ({
@@ -246,10 +269,20 @@ async function start(platform: "web" | "native") {
   h.syncProvider = await import("@/db/sync-provider");
   // The web provider loads this lazily, and loading takes real time, not the fake clock's.
   await import("@/db/web-lock");
+  h.DeleteDataModal = (await import("@/components/DeleteDataModal")).DeleteDataModal;
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
-  for (let i = 0; i < 100 && !h.app?.db; i++) await pass(10);
-  expect(h.app.db).toBeTruthy();
+  for (let i = 0; i < 100 && !h.app?.db && !h.questions.length; i++) await pass(10);
+  expect(h.app.db || h.questions.length).toBeTruthy();
+}
+/** Delete the account in the app's dialog, with the first kind of data left unticked. */
+async function deleteAccount() {
+  const boxes = screen.getAllByRole("checkbox");
+  fireEvent.click(boxes[1]);
+  fireEvent.click(boxes[boxes.length - 1]);
+  await pass(10);
+  fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+  await pass(20_000);
 }
 
 describe.each(["web", "native"] as const)("switching accounts on %s", (platform) => {
@@ -262,7 +295,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     vi.resetModules();
     window.history.replaceState({ id: "1" }, "");
     h.storage.clear();
-    Object.assign(h, { user: null, answer: true, reply: null, failClear: false });
+    Object.assign(h, { user: null, answer: true, reply: null });
+    Object.assign(h, { failClear: false, failSignOut: false, deleteAccount: null });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
     random = Math.random;
     h.device = open();
@@ -383,6 +417,129 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.clouds.ann.db)).toEqual(before);
   });
 
+  it("asks at once, and shows the next account nothing before it answers", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await edit("ann");
+    h.clouds.ann.client.batch = h.clouds.ann.client.execute = () => new Promise(() => {});
+    void h.app.sync.triggerSync();
+    await pass(1_000);
+    h.answer = null;
+    setUser("ben");
+    for (let i = 0; i < 40; i++) {
+      await pass(25);
+      expect(h.app.db).toBeNull();
+    }
+    expect(h.questions).toHaveLength(1);
+    h.reply!(true);
+    await pass(60_000);
+    expect(h.app.db).toBeTruthy();
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+  });
+
+  it("stops an import of the last account that is still to begin", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db, sync } = h.app;
+    const restore = (async () => {
+      await sync.triggerSync();
+      await sync.withoutSync(async () => {
+        for (let i = 0; i < 200; i++) await add(db, "ann");
+      });
+    })().catch((err) => err);
+    await pass(5);
+    setUser("ben");
+    await pass(6 * 60_000);
+    expect(String(await restore)).toContain("Null connection");
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+  });
+
+  it("undoes a transaction the last account had open", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const before = await rows(h.device);
+    const open = h.app.db.runAsync("BEGIN").then(() => add(h.app.db, "ann"));
+    await pass(20);
+    await open;
+    Object.assign(h, { answer: null });
+    setUser("ben");
+    await pass(3_000);
+    expect(await rows(h.device)).toEqual(before);
+    h.reply!(true);
+    await pass(60_000);
+    expect(h.app.sync.lastError).toBeNull();
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+  });
+
+  it("leaves nothing of a deleted account to the next one", async () => {
+    h.deleteAccount = async () => setUser(null);
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await edit("ann");
+    await deleteAccount();
+    expect(h.user).toBeNull();
+    expect(await rows(h.device)).toEqual([]);
+    setUser("ben");
+    await pass(60_000);
+    expect(h.questions).toHaveLength(1);
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+  });
+
+  it("goes on syncing an account that could not be deleted", async () => {
+    h.deleteAccount = async () => {
+      throw new Error("offline");
+    };
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await deleteAccount();
+    expect(h.alerts).toEqual([expect.stringContaining("offline")]);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    const name = await edit("ann");
+    await pass(60_000);
+    expect(h.app.sync.lastError).toBeNull();
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("asks again if declining cannot sign out", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    Object.assign(h, { answer: null, failSignOut: true });
+    setUser("ben");
+    await pass(3_000);
+    h.reply!(false);
+    await pass(3_000);
+    expect(h.alerts).toEqual(["no answer from the server"]);
+    expect(h.questions).toHaveLength(2);
+    expect(h.app.db).toBeNull();
+  });
+
+  it("does not record the next account as owner if the last one returns during the wipe", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    h.reply!(true);
+    await pass(3);
+    h.answer = true;
+    setUser("ann");
+    await pass(3_000);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    await edit("ann");
+    await pass(60_000);
+    expect(h.app.sync.lastError).toBeNull();
+  });
+
   it.each([1, 2, 3, 4, 5, 6, 7, 8])("mixes nothing in a random sequence (%i)", async (seed) => {
     let state = seed * 7919;
     random = () => (state = (state * 48271) % 2147483647) / 2147483647;
@@ -391,8 +548,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     for (let i = 0; i < 25; i++) {
       const step = random();
       if (step < 0.4) setUser(pick([...USERS, null]));
-      // Only an account whose data is on the device can edit it.
-      else if (h.user && h.app.db && (await getDataOwner(h.device)) === h.user) await edit(h.user);
+      else if (h.user && h.app.db) await edit(h.user);
       await pass(pick([1, 5, 60, 300, 1_000, 2_500, 35_000]));
     }
     if (!h.user) setUser("ann");

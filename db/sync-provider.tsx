@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useCallback, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { useUserDb } from "./user-provider";
+import { UserDbContext } from "./user-db-context";
 import { isClosedUserDbConnectionError } from "./db-errors";
 import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
@@ -43,16 +44,6 @@ const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
 const LAST_PULLED_AT_KEY = "last_pulled_at";
 const LAST_PUSHED_AT_KEY = "last_pushed_at";
 const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
-
-/** Settles once no sync or import, of this account or an earlier one, is still writing. */
-let unfinished: Promise<void> = Promise.resolve();
-
-function beginWork(): () => void {
-  let end!: () => void;
-  const work = new Promise<void>((resolve) => (end = resolve));
-  unfinished = Promise.all([unfinished, work]).then(() => {});
-  return end;
-}
 
 /** Pure decision: should the sync loop fire on this tick? */
 export function shouldSyncOnTick(tick: number, isDirty: boolean, forceEveryN: number): boolean {
@@ -123,9 +114,11 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const [needsReconciliation, setNeedsReconciliation] = useState(false);
   const [unsentChanges, setUnsentChanges] = useState(false);
   const [accountChecks, setAccountChecks] = useState(0);
-  const [dataVersion, setDataVersion] = useState(0);
   const [needsFirstSyncChoice, setNeedsFirstSyncChoice] = useState(false);
-  const [reconciled, setReconciled] = useState(false);
+  // The database found to hold this account's data. Until then the screens get none:
+  // what they showed and wrote could be another account's.
+  const [settledDb, setSettledDb] = useState<typeof userDb>(null);
+  const reconciled = !!userDb && settledDb === userDb;
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -218,36 +211,21 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     let cancelled = false;
     (async () => {
       const currentDb = userDb;
-      // On web all accounts share one connection, so the last account's sync, which
-      // goes on after signing out, would write its rows after they were cleared.
-      await unfinished;
-      let owner: string | null;
-      try {
-        owner = await getDataOwner(currentDb);
-      } catch (err) {
-        if (cancelled || userDbRef.current !== currentDb) return;
-        throw err;
-      }
+      const owner = await getDataOwner(currentDb);
       if (cancelled || userDbRef.current !== currentDb) return;
 
       if (owner === userId) {
         // Same user — proceed
-        setReconciled(true);
+        setSettledDb(currentDb);
       } else if (!owner) {
         // First sign-in — check for local data
-        let localData = false;
-        try {
-          localData = await hasLocalData(currentDb);
-        } catch (err) {
-          if (isClosedUserDbConnectionError(err)) return;
-          throw err;
-        }
+        const localData = await hasLocalData(currentDb);
         if (cancelled || userDbRef.current !== currentDb) return;
         if (localData) {
           setNeedsFirstSyncChoice(true);
         } else {
           await setDataOwner(currentDb, userId);
-          setReconciled(true);
+          setSettledDb(currentDb);
         }
       } else {
         // Different user — need reconciliation
@@ -256,7 +234,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         setUnsentChanges(unsent);
         setNeedsReconciliation(true);
       }
-    })();
+    })().catch((err) => {
+      if (cancelled || isClosedUserDbConnectionError(err)) return;
+      captureException(err, { tags: { type: "account_switch" } });
+      setSyncStatus("error");
+      setLastError(err instanceof Error ? err.message : String(err));
+    });
 
     return () => {
       cancelled = true;
@@ -268,26 +251,25 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       // The session can end while the question is on screen.
       if (!mountedRef.current) return;
       setNeedsReconciliation(false);
-      if (!proceed) {
-        onSignOut?.();
-        return;
-      }
       try {
+        if (!proceed) {
+          await onSignOut?.();
+          return;
+        }
         // Not the database of the render that asked: it may be closed by now.
         const db = userDbRef.current;
         if (!db) throw new Error("The database is not open.");
         await resetLocalUserData(db);
         await setDataOwner(db, userId);
         await hydrateUserStores(db);
-        setDataVersion((n) => n + 1);
-        setReconciled(true);
+        setSettledDb(db);
       } catch (err) {
         if (!mountedRef.current) return;
         captureException(err, { tags: { type: "account_switch" } });
         const reason = err instanceof Error ? err.message : String(err);
         alert(
-          "Could not switch accounts",
-          `The other account's data could not be cleared. ${reason}`,
+          proceed ? "Could not switch accounts" : "Could not sign out",
+          proceed ? `The other account's data could not be cleared. ${reason}` : reason,
         );
         setAccountChecks((n) => n + 1);
       }
@@ -314,7 +296,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       // "merge" — just proceed with normal sync (LWW + append)
       await setDataOwner(userDb, userId);
       setNeedsFirstSyncChoice(false);
-      setReconciled(true);
+      setSettledDb(userDb);
     },
     [userId, userDb],
   );
@@ -393,7 +375,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (!force && isOfflineRef.current) return noopResult;
 
       syncingRef.current = true;
-      const endWork = beginWork();
       setIsSilentSync(silent);
       setSyncStatus("syncing");
       setSyncProgress(0);
@@ -468,7 +449,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
         return { ok: false, error: msg, pulled: 0, pushed: 0 };
       } finally {
-        endWork();
         syncingRef.current = false;
         setIsSilentSync(false);
         // Drain queued sync request if any
@@ -485,13 +465,11 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   // Run a task that rewrites the tables with no sync before it is over. A sync
   // asked for meanwhile is queued, as it is behind another sync.
   const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
-    const endWork = beginWork();
     while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
     syncingRef.current = true;
     try {
       return await task();
     } finally {
-      endWork();
       syncingRef.current = false;
       const pending = pendingSyncRef.current;
       pendingSyncRef.current = null;
@@ -597,8 +575,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         resolveFirstSyncChoice,
       }}
     >
-      {/* Remounted once the data is replaced: open screens still show the old rows. */}
-      <React.Fragment key={dataVersion}>{children}</React.Fragment>
+      <UserDbContext.Provider value={isRealUser && !reconciled ? null : userDb}>
+        {children}
+      </UserDbContext.Provider>
     </SyncContext.Provider>
   );
 }

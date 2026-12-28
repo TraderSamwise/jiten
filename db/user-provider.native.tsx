@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { open } from "@op-engineering/op-sqlite";
 import type { DB } from "@op-engineering/op-sqlite";
 import { wrapUserDb, type WrappedUserDb } from "./user-db";
+import { UserDbContext } from "./user-db-context";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
@@ -10,19 +11,11 @@ import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { captureException } from "@/lib/sentry";
 import { setRecoveryDb } from "@/components/DbRecoveryScreen";
 
-interface UserDbContextType {
+export { useUserDb } from "./user-db-context";
+
+interface UserDbState {
   userDb: WrappedUserDb | null;
   isReady: boolean;
-}
-
-const UserDbContext = createContext<UserDbContextType>({
-  userDb: null,
-  isReady: false,
-});
-
-export function useUserDb(): WrappedUserDb | null {
-  const { userDb } = useContext(UserDbContext);
-  return userDb;
 }
 
 export function UserDatabaseProvider({
@@ -32,7 +25,7 @@ export function UserDatabaseProvider({
   userId: string;
   children: React.ReactNode;
 }) {
-  const [state, setState] = useState<UserDbContextType>({
+  const [state, setState] = useState<UserDbState>({
     userDb: null,
     isReady: false,
   });
@@ -161,5 +154,5 @@ export function UserDatabaseProvider({
     };
   }, [userId]);
 
-  return <UserDbContext.Provider value={state}>{children}</UserDbContext.Provider>;
+  return <UserDbContext.Provider value={state.userDb}>{children}</UserDbContext.Provider>;
 }

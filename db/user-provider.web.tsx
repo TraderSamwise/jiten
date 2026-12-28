@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "./user-db";
+import { UserDbContext } from "./user-db-context";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
@@ -17,26 +18,73 @@ import { classifyOpenError } from "./db-errors";
 const OPEN_RETRY_LIMIT = 6;
 const WEB_REACQUIRE_AFTER_RELEASE_MS = 1000;
 
-interface UserDbContextType {
+export { useUserDb } from "./user-db-context";
+
+interface UserDbState {
   userDb: WrappedUserDb | null;
   isReady: boolean;
   error?: string;
 }
 
-const UserDbContext = createContext<UserDbContextType>({
-  userDb: null,
-  isReady: false,
-});
+/** Settles once the last account's handle has let go of the connection. */
+let lastClosed: Promise<void> = Promise.resolve();
 
-export function useUserDb(): WrappedUserDb | null {
-  const { userDb } = useContext(UserDbContext);
-  return userDb;
+/**
+ * One account's use of the connection, which stays open for the next one. Once
+ * closed it fails as a closed native connection does, so that a sync or an import
+ * still running cannot write into another account's data.
+ */
+function accountHandle(db: SQLite.SQLiteDatabase): { wrapped: WrappedUserDb; close: () => void } {
+  let closed = false;
+  const running = new Set<Promise<unknown>>();
+
+  async function run<T>(name: string, sql: string, call: () => Promise<T>): Promise<T> {
+    if (closed) throw new Error("Null connection");
+    const result = call();
+    running.add(result);
+    try {
+      return await result;
+    } catch (err) {
+      console.error(`[UserDB Web] ${name} FAILED:`, String(err), "\n  SQL:", sql.slice(0, 200));
+      if (!closed) notifyDbError(err, sql);
+      throw err;
+    } finally {
+      running.delete(result);
+    }
+  }
+
+  return {
+    wrapped: {
+      getAllAsync: <T,>(sql: string, params?: any[]) =>
+        run("getAllAsync", sql, () => db.getAllAsync<T>(sql, params ?? [])),
+      getFirstAsync: <T,>(sql: string, params?: any[]) =>
+        run("getFirstAsync", sql, () => db.getFirstAsync<T>(sql, params ?? [])),
+      runAsync: (sql: string, params?: any[]) =>
+        run("runAsync", sql, async () => {
+          const { changes, lastInsertRowId } = await db.runAsync(sql, params ?? []);
+          return { changes, lastInsertRowId };
+        }),
+      sync: () => {},
+    },
+    close: () => {
+      closed = true;
+      lastClosed = (async () => {
+        await Promise.allSettled(running);
+        // A transaction cut short must not stay open on the connection. With none
+        // open the rollback fails, which is fine.
+        await db.execAsync("ROLLBACK").catch(() => {});
+        await db.execAsync("PRAGMA foreign_keys = ON").catch(() => {});
+      })();
+    },
+  };
 }
 
 async function openAndMigrateUserDb(): Promise<{
   raw: SQLite.SQLiteDatabase;
   wrapped: WrappedUserDb;
+  close: () => void;
 }> {
+  await lastClosed;
   // Proactively ask other tabs to release OPFS locks before opening.
   // Shares the same promise as provider.tsx so only one request is sent.
   const { ensureLockAvailable } = await import("./web-lock");
@@ -62,53 +110,7 @@ async function openAndMigrateUserDb(): Promise<{
     await db.execAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
   }
 
-  const wrapped: WrappedUserDb = {
-    getAllAsync: async <T,>(sql: string, params?: any[]): Promise<T[]> => {
-      try {
-        return await db.getAllAsync<T>(sql, params ?? []);
-      } catch (err) {
-        console.error(
-          "[UserDB Web] getAllAsync FAILED:",
-          String(err),
-          "\n  SQL:",
-          sql.slice(0, 200),
-        );
-        notifyDbError(err, sql);
-        throw err;
-      }
-    },
-
-    getFirstAsync: async <T,>(sql: string, params?: any[]): Promise<T | null> => {
-      try {
-        return await db.getFirstAsync<T>(sql, params ?? []);
-      } catch (err) {
-        console.error(
-          "[UserDB Web] getFirstAsync FAILED:",
-          String(err),
-          "\n  SQL:",
-          sql.slice(0, 200),
-        );
-        notifyDbError(err, sql);
-        throw err;
-      }
-    },
-
-    runAsync: async (sql: string, params?: any[]) => {
-      try {
-        const result = await db.runAsync(sql, params ?? []);
-        return {
-          changes: result.changes,
-          lastInsertRowId: result.lastInsertRowId,
-        };
-      } catch (err) {
-        console.error("[UserDB Web] runAsync FAILED:", String(err), "\n  SQL:", sql.slice(0, 200));
-        notifyDbError(err, sql);
-        throw err;
-      }
-    },
-
-    sync: () => {},
-  };
+  const { wrapped, close } = accountHandle(db);
 
   // Once per device, flag-keyed rather than `user_version`-keyed — see
   // db/simple-repair.ts for why it is neither a migration nor per-launch. The
@@ -162,7 +164,7 @@ async function openAndMigrateUserDb(): Promise<{
     console.warn("[UserDB Web] legacy mnemonic migration failed:", String(e)),
   );
 
-  return { raw: db, wrapped };
+  return { raw: db, wrapped, close };
 }
 
 export function UserDatabaseProvider({
@@ -172,11 +174,12 @@ export function UserDatabaseProvider({
   userId: string;
   children: React.ReactNode;
 }) {
-  const [state, setState] = useState<UserDbContextType>({
+  const [state, setState] = useState<UserDbState>({
     userDb: null,
     isReady: false,
   });
   const rawDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
+  const closeRef = useRef<() => void>(() => {});
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reacquireTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped whenever a fresh init lifecycle starts (mount, userId change,
@@ -202,9 +205,10 @@ export function UserDatabaseProvider({
   const runInit = useCallback(async (attempt = 0, gen = generation.current) => {
     if (gen !== generation.current) return; // superseded before we even started
     try {
-      const { raw, wrapped } = await openAndMigrateUserDb();
+      const { raw, wrapped, close } = await openAndMigrateUserDb();
       if (gen !== generation.current) return; // superseded while opening
       rawDbRef.current = raw;
+      closeRef.current = close;
       // Cleanup old temporary marked-for-review lists (>24h old) and old review marks (>90 days)
       wrapped
         .runAsync(
@@ -297,6 +301,8 @@ export function UserDatabaseProvider({
 
     return () => {
       generation.current += 1; // invalidate any in-flight/scheduled work
+      closeRef.current();
+      setRecoveryDb(null);
       unsubscribe?.();
       cancelRetry();
       cancelReacquire();
@@ -313,5 +319,5 @@ export function UserDatabaseProvider({
     );
   }
 
-  return <UserDbContext.Provider value={state}>{children}</UserDbContext.Provider>;
+  return <UserDbContext.Provider value={state.userDb}>{children}</UserDbContext.Provider>;
 }

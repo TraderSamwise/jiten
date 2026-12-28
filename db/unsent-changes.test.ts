@@ -509,6 +509,7 @@ describe("hasUnsentChanges", () => {
     );
     pass(1);
     const turso = cloudFor(cloud);
+    await queueUnsentChanges(db, turso);
     const execute = turso.execute;
     turso.execute = (async (stmt: any) => {
       if (/SET raw_content/.test(stmt.sql)) throw new Error("Failed to fetch");
@@ -520,6 +521,15 @@ describe("hasUnsentChanges", () => {
     turso.execute = execute;
     pass(1);
     expect((await sync(db, turso)).ok).toBe(true);
+    expect(await hasUnsentChanges(db)).toBe(false);
+  });
+
+  it("is true until what an earlier build left unsent has been queued", async () => {
+    const [db, cloud] = [device(), device()];
+    const turso = cloudFor(cloud);
+    expect((await sync(db, turso)).ok).toBe(true);
+    expect(await hasUnsentChanges(db)).toBe(true);
+    await queueUnsentChanges(db, turso);
     expect(await hasUnsentChanges(db)).toBe(false);
   });
 
