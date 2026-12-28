@@ -168,7 +168,7 @@ export async function startWorker(opfs: Opfs) {
       const all: unknown[][] = [firstRowValues, ...(await send("getAll", ids))];
       return all.map((row) => Object.fromEntries(names.map((name, i) => [name, row[i]]))) as T;
     } finally {
-      await send("finalize", ids).catch(() => {});
+      await send("finalize", ids);
     }
   };
   const getAll = <T>(source: string, params: unknown[] = []) =>

@@ -774,6 +774,9 @@ over a `BroadcastChannel`.
 - Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
   handles. Without it, one failed open or one late query locks every window out until a reload.
   `db/sqlite-worker.test.ts` runs the patched worker itself.
+- Our patch also leaves the reason of a failed statement as SQLite gives it. expo-sqlite threw
+  `Error finalizing statement` in its place, so a full disk or a damaged file was not told from
+  any other error.
 
 `db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
 Only the worker, OPFS and IndexedDB are modelled there.

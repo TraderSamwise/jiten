@@ -41,6 +41,16 @@ describe("the patched SQLite worker", () => {
     expect(b.handles()).toBe(opfs.files.size);
   });
 
+  it("says why a statement failed, and still does away with it", async () => {
+    const a = await startWorker(opfs);
+    await a.open();
+    await a.execAsync("CREATE TABLE t (x UNIQUE); INSERT INTO t VALUES (1)");
+    await expect(a.runAsync("INSERT INTO t VALUES (1)")).rejects.toThrow("UNIQUE constraint");
+    await expect(a.runAsync("ROLLBACK")).rejects.toThrow("no transaction is active");
+    // SQLite refuses to close a database that has a statement left.
+    await a.send("close", { nativeDatabaseId: 1 });
+  });
+
   it("does not take the handles back for a late statement", async () => {
     const a = await startWorker(opfs);
     await a.open();
