@@ -2,7 +2,15 @@
 
 /** What the list page, the bookmark menu and the kanji page show, against a real user database. */
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WrappedUserDb } from "@/db/user-db";
 import { createTestDb } from "./test-db";
@@ -174,6 +182,8 @@ vi.mock("@/db/kanji-search", () => {
 import ListDetailScreen from "@/app/(tabs)/lists/[id]";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { useQuickBookmark, useQuickBookmarkKanji } from "@/hooks/useQuickBookmark";
+import { setLastUsedListId } from "@/lib/quick-bookmark";
 import { useListsStore } from "@/stores/lists";
 
 const AT = "2026-01-01T00:00:00.000Z";
@@ -329,6 +339,18 @@ describe("the bookmark menu", () => {
     ]);
     expect(screen.getAllByText("N5")).toHaveLength(1);
   });
+});
+
+it.each([
+  ["word", () => useQuickBookmark(7, false)],
+  ["kanji", () => useQuickBookmarkKanji("食", false)],
+])("a %s saved with one tap is sent with the next sync", async (_what, useBookmark) => {
+  await useListsStore.getState().load(h.userDb);
+  setLastUsedListId("one");
+  const { result } = renderHook(useBookmark);
+  await act(() => result.current.handlePress());
+  expect(await h.userDb.getAllAsync("SELECT id FROM list_entries")).toHaveLength(1);
+  expect(h.markDirty).toHaveBeenCalled();
 });
 
 describe("the kanji page", () => {
