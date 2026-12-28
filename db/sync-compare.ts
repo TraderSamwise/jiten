@@ -221,6 +221,15 @@ export async function compare(db: WrappedUserDb, turso: Client): Promise<Differe
   return byRow(db, sides, list);
 }
 
+/** Of these words, those that the server has in a list of the user's own. */
+async function inOwnLists(there: Side, words: string[]): Promise<Set<string>> {
+  if (words.length === 0) return new Set();
+  const sql = `SELECT id FROM list_entries WHERE id IN (SELECT value FROM json_each(?))
+    AND list_id IN (SELECT id FROM lists WHERE is_default = 0)`;
+  const [rows] = await there.ask([{ sql, args: [JSON.stringify(words)] }]);
+  return new Set(rows.map((row) => String(row.id)));
+}
+
 /** List the rows of each scope on both sides, and sort them by who has the newer. */
 async function byRow(
   db: WrappedUserDb,
@@ -280,22 +289,23 @@ async function byRow(
       for (const row of rows) if (row.at != null) ours.set(String(row.pk), String(row.at));
     }
     const heldOut = new Set(alone);
-    // The words of a built-in list can be in the cloud under its old id, and are better here.
-    const givesWay = !appendOnly && name !== "list_entries";
-    const pull = [...theirs].filter(([key, at]) => {
-      const held = ours.get(key);
-      return held === undefined || held < at || (held === at && heldOut.has(key) && givesWay);
+    const isWord = name === "list_entries";
+    const newer = [...theirs.keys()].filter((key) => {
+      const [held, at] = [ours.get(key), theirs.get(key)!];
+      return held === undefined || held < at || (held === at && heldOut.has(key) && !isWord);
     });
+    // The words of a built-in list can be in the cloud under its old id, and are better here,
+    // whatever their date: a repair or a restore can leave them the older ones.
+    const builtInHere = isWord ? newer.filter((key) => heldOut.has(key) && ours.has(key)) : [];
+    const own = await inOwnLists(there, builtInHere);
+    const stay = new Set(builtInHere.filter((key) => !own.has(key)));
+    const pull = newer.filter((key) => !stay.has(key));
     const push = appendOnly
       ? []
       : [...ours].filter(
           ([key, at]) => !heldOut.has(key) && (!theirs.has(key) || at > theirs.get(key)!),
         );
-    if (pull.length > 0)
-      difference.pull.set(
-        name,
-        pull.map(([key]) => key),
-      );
+    if (pull.length > 0) difference.pull.set(name, pull);
     if (push.length > 0)
       difference.push.set(
         name,
