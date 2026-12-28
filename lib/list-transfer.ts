@@ -1,3 +1,4 @@
+import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { CardFace, FlashcardMode } from "@/db/types";
 import { parseFaces } from "./card-faces";
@@ -346,9 +347,8 @@ export async function importListToDb(
   const configured = hasStudyData ? 1 : 0;
 
   // One transaction, for speed and so that a failed import leaves nothing.
-  await userDb.runAsync("BEGIN");
-  try {
-    await userDb.runAsync(
+  await writeForSure(userDb, async (tx) => {
+    await tx.runAsync(
       `INSERT OR IGNORE INTO lists (id, name, description, flashcard_mode, front_faces, back_faces, study_position, configured, auto_play_audio, new_per_session,
          confusion_detection, voice_mode, typing_mode, mnemonic_cloze, disable_flip_animation,
          disable_swipe_animation, learning_steps, relearning_steps, created_at, updated_at)
@@ -387,12 +387,12 @@ export async function importListToDb(
     for (let i = 0; i < totalEntries; i++) {
       const entry = data.entries[i];
       if (isKanjiEntry(entry)) {
-        await userDb.runAsync(
+        await tx.runAsync(
           "INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, kanji_literal, added_at, position, updated_at) VALUES (?, ?, 0, ?, ?, ?, ?)",
           [generateId(), listId, entry.kanjiLiteral, entry.addedAt, i, now],
         );
       } else {
-        await userDb.runAsync(
+        await tx.runAsync(
           "INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, position, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
           [generateId(), listId, entry.entryId, entry.addedAt, i, now],
         );
@@ -408,7 +408,7 @@ export async function importListToDb(
         const cardId = generateId();
         const kanjiLiteral = "kanjiLiteral" in card ? ((card as any).kanjiLiteral ?? null) : null;
         const entryId = kanjiLiteral != null ? 0 : card.entryId;
-        await userDb.runAsync(
+        await tx.runAsync(
           `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, front_mode, back_mode, simple_stage, simple_n, simple_interval, simple_relearning, simple_run, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -443,7 +443,7 @@ export async function importListToDb(
         if (!srsEntryKeys.has(entryKey(entry))) {
           const kanjiLiteral = isKanjiEntry(entry) ? entry.kanjiLiteral : null;
           const entryId = isKanjiEntry(entry) ? 0 : entry.entryId;
-          await userDb.runAsync(
+          await tx.runAsync(
             `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, front_mode, back_mode, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
@@ -475,7 +475,7 @@ export async function importListToDb(
         const cardId = generateId();
         const kanjiLiteral = card.kanjiLiteral ?? null;
         const entryId = kanjiLiteral != null ? 0 : card.entryId;
-        const { changes } = await userDb.runAsync(
+        const { changes } = await tx.runAsync(
           `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, last_review, learning_steps, front_mode, back_mode, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -503,7 +503,7 @@ export async function importListToDb(
         if (changes === 0) continue;
 
         for (const log of card.reviewLogs ?? []) {
-          await userDb.runAsync(
+          await tx.runAsync(
             `INSERT OR IGNORE INTO review_logs (id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
@@ -522,13 +522,8 @@ export async function importListToDb(
         }
       }
     }
-
-    onProgress?.(1);
-    await userDb.runAsync("COMMIT");
-  } catch (e) {
-    await userDb.runAsync("ROLLBACK");
-    throw e;
-  }
+  });
+  onProgress?.(1);
 
   return listId;
 }
