@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { day, fill, insert, oldUserDb, RELEASES, type Platform } from "@/test/old-user-db";
 import { connect, createSyncServer } from "@/test/sync-server";
+import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
@@ -349,7 +350,8 @@ it("does not undo what other devices did while this one was away", async () => {
       });
   }
   const syncs = async (db: WrappedUserDb) => {
-    expect(await sync(db, connect(server))).toMatchObject({ ok: true });
+    await setDataOwner(db, "me");
+    expect(await sync(db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
   };
   await launch("native", phone, syncs);
   await launch("native", phone, async (db) => {
