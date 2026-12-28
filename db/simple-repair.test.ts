@@ -331,6 +331,22 @@ describe("the repair runs once per device", () => {
     expect(await repairRatchetedIntervals(db)).toBe(-1);
   });
 
+  it("lifts nothing if it is cut off before it is noted", async () => {
+    const db = await deck();
+    const cutOff: typeof db = {
+      ...db,
+      runAsync: async (sql, params) => {
+        if (/INTO app_flags/.test(sql)) throw new Error("closed");
+        return db.runAsync(sql, params);
+      },
+    };
+    expect(await repairRatchetedIntervals(cutOff)).toBe(0);
+    expect(await db.getFirstAsync("SELECT simple_interval FROM srs_cards")).toEqual({
+      simple_interval: 0.3333,
+    });
+    expect(await repairRatchetedIntervals(db)).toBe(1);
+  });
+
   it("leaves the flag unwritten when it fails, so the next launch retries", async () => {
     const broken = {
       getFirstAsync: async () => null,

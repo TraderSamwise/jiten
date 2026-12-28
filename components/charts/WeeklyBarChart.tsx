@@ -2,27 +2,26 @@ import React from "react";
 import { View } from "react-native";
 import { Text } from "@/components/ui/text";
 import Svg, { Rect } from "react-native-svg";
+import { shiftDay } from "@/lib/day-boundary";
 
 interface WeeklyBarChartProps {
+  /** The logical day it is now, which the last bar shows. */
+  today: string;
   data: { day: string; reviews: number; correct: number }[];
 }
 
-export function WeeklyBarChart({ data }: WeeklyBarChartProps) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+export function WeeklyBarChart({ today, data }: WeeklyBarChartProps) {
   const dataMap = new Map(data.map((d) => [d.day, d]));
 
   const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   const days: { day: string; label: string; reviews: number; correct: number }[] = [];
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const dayStr = d.toISOString().slice(0, 10);
+    const dayStr = shiftDay(today, -i);
     const entry = dataMap.get(dayStr);
     days.push({
       day: dayStr,
-      label: dayLabels[d.getDay()],
+      label: dayLabels[new Date(`${dayStr}T00:00:00Z`).getUTCDay()],
       reviews: entry?.reviews ?? 0,
       correct: entry?.correct ?? 0,
     });

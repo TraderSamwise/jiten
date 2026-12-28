@@ -573,6 +573,27 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.alerts).toEqual([]);
   });
 
+  it("clears nothing if a hard sync is cancelled while it waits", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    void h.app.sync.triggerSync();
+    await pass(200);
+    fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }));
+    await pass(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // The sync has most likely read what to send by now, so only this device has it.
+    const name = await edit("ann");
+    await h.device.runAsync("CREATE TABLE wiped (id)");
+    await h.device.runAsync(
+      "CREATE TRIGGER wipe AFTER DELETE ON lists BEGIN INSERT INTO wiped VALUES (OLD.id); END",
+    );
+    await pass(20_000);
+    expect(await h.device.getAllAsync("SELECT id FROM wiped")).toEqual([]);
+    expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
   it("does not warn of changes that the cloud's data has replaced", async () => {
     await start(platform);
     setUser("ann");

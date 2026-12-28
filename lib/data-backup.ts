@@ -1,6 +1,6 @@
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import type { WrappedUserDb } from "@/db/user-db";
-import { LIST_POSITION_RANK } from "@/db/user-migrations";
+import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
@@ -42,10 +42,8 @@ export const BACKUP_TABLES: {
   },
   {
     name: "review_logs",
-    // After a hard sync some may be of cards that the cloud never had. They
-    // could not be restored.
     query:
-      "SELECT id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at FROM review_logs WHERE card_id IN (SELECT id FROM srs_cards)",
+      "SELECT id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at FROM review_logs",
   },
   {
     name: "practice_events",
@@ -650,12 +648,24 @@ export async function importBackup(
         }
       };
 
+      // Until a hard sync's cards are back, a backup can hold reviews without one.
+      // Refused by the database, they would bring up the recovery screen.
+      const cards =
+        tableName === "review_logs" &&
+        new Set(
+          (await db.getAllAsync<{ id: string }>("SELECT id FROM srs_cards")).map((c) => c.id),
+        );
+
       for (const row of rows) {
         processedRows++;
         // A row with no primary key would insert under a NULL one — SQLite
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
         // on it. Skip it rather than write it.
         if (row[pk] == null) continue;
+        if (cards && !cards.has(row.card_id)) {
+          rowErrors.push(`No card for review ${row.id}`);
+          continue;
+        }
         try {
           try {
             await restore(row);
@@ -713,9 +723,7 @@ export async function importBackup(
   // Pre-feature backups have no position — assign one deterministically so
   // restored entries keep their added_at order instead of piling at the top.
   try {
-    await db.runAsync(
-      `UPDATE list_entries SET position = ${LIST_POSITION_RANK} WHERE position IS NULL`,
-    );
+    await db.runAsync(BACKFILL_LIST_POSITIONS);
   } catch (err) {
     if (isClosedUserDbConnectionError(err)) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);

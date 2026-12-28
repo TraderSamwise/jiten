@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Modal, Pressable, Platform, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -17,16 +17,26 @@ export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
   const userDb = useUserDb();
   const { triggerSync, withoutSync } = useSync();
   const [syncing, setSyncing] = useState(false);
+  const cancelledRef = useRef(false);
+
+  function cancel() {
+    cancelledRef.current = true;
+    onClose();
+  }
 
   async function handleHardSync() {
     if (!userDb) return;
     setSyncing(true);
+    cancelledRef.current = false;
     try {
       // A sync still running would record as pulled what is wiped here.
-      await withoutSync(async () => {
+      const cleared = await withoutSync(async () => {
+        if (cancelledRef.current) return false;
         await resetLocalUserData(userDb);
         await hydrateUserStores(userDb);
+        return true;
       });
+      if (!cleared) return;
       await triggerSync();
       onClose();
     } catch (err) {
@@ -37,8 +47,8 @@ export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable className="flex-1 justify-center px-6 bg-black/50" onPress={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={cancel}>
+      <Pressable className="flex-1 justify-center px-6 bg-black/50" onPress={cancel}>
         <Pressable onPress={() => {}}>
           <View
             className="rounded-2xl border border-border bg-background p-5"
@@ -57,7 +67,7 @@ export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
             </Text>
 
             <View className="flex-row gap-2">
-              <Button className="flex-1" variant="outline" label="Cancel" onPress={onClose} />
+              <Button className="flex-1" variant="outline" label="Cancel" onPress={cancel} />
               <Button
                 className="flex-1"
                 variant="destructive"

@@ -141,6 +141,46 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
   });
 });
 
+describe("the same file again", () => {
+  const importAgain = async (file: Uint8Array) => {
+    cleanup();
+    h.push.mockClear();
+    await importFile(file);
+    return h.push.mock.lastCall![0];
+  };
+
+  it("opens the book that is here, at the place it was left", async () => {
+    await importFile(utf8(TEXT));
+    const [{ id }] = await books();
+    await h.db.runAsync("UPDATE books SET char_offset = 7");
+    // In another encoding it is still the same text.
+    expect(await importAgain(as("SJIS"))).toBe(`/reader/${id}`);
+    expect(await h.db.getAllAsync("SELECT id, char_offset, saved FROM books")).toEqual([
+      { id, char_offset: 7, saved: 1 },
+    ]);
+  });
+
+  it("puts a book back that was taken out of the library", async () => {
+    await importFile(utf8(TEXT));
+    const [{ id }] = await books();
+    await h.db.runAsync("UPDATE books SET saved = 0");
+    expect(await importAgain(utf8(TEXT))).toBe(`/reader/${id}`);
+    expect(await h.db.getAllAsync("SELECT id, saved FROM books")).toEqual([{ id, saved: 1 }]);
+  });
+
+  it("adds a book when the text or the name is another, or the first was deleted", async () => {
+    await importFile(utf8(TEXT));
+    await importAgain(utf8(TEXT + "続き。"));
+    expect(await books()).toHaveLength(2);
+    h.pick.mockResolvedValue({ canceled: false, assets: [{ uri: "file:x", name: "犬.txt" }] });
+    await importAgain(utf8(TEXT));
+    expect(await books()).toHaveLength(3);
+    await h.db.runAsync("UPDATE books SET deleted_at = '2026-01-01' WHERE title = '犬'");
+    await importAgain(utf8(TEXT));
+    expect(await books()).toHaveLength(4);
+  });
+});
+
 it("says so when the library is not open, and does not stay busy", async () => {
   h.db.close();
   h.db = null;

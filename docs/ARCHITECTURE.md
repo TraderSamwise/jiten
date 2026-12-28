@@ -102,6 +102,8 @@ test("example", async () => {
 
 `createNativeTestDb()` in `test/native-user-db.ts` is the same database behind the native wrapper and a stand-in for op-sqlite that hides errors as the real driver does. Use it for code that depends on a write being refused.
 
+`oldUserDb(release)` in `test/old-user-db.ts` is the database as an older release left it, and `fill()` gives it that release's rows. `db/old-database-upgrade.test.tsx` opens every one of them through the real providers, cuts the upgrade off at each write, and puts an older app back. Add the new migration count to `RELEASES` with each release that adds migrations.
+
 ### Test mocks
 
 | Mock             | Path                              | Purpose                                                         |
@@ -153,6 +155,8 @@ act(() => {
 ```
 
 **Mocking heavy providers:** SyncProvider imports ~10 modules. Mock them all with `vi.mock()` before the import. Use `let mockUserDb` + `createTestDb()` for the real SQLite database (enables testing actual DB reads/writes in the provider). See `sync-provider.test.tsx` for the full mock setup.
+
+**The study screen:** `test/study-screen.tsx` renders `app/(tabs)/lists/study.tsx` itself on a local database: `openBench()` makes a list, `openStudy()` opens it, `tap()`, `flip()` and `wait()` act on it, and `shown()` says which word is in view. `test/study-random.test.tsx` studies at random with it and compares the cards, the review log and the statistics with a plain record of the answers. Raise its `SEEDS` after a change to the screen.
 
 **Platform-specific module resolution:** `user-provider` has `.native.tsx` and `.web.tsx` variants with no bare `.ts` file. Vitest can't resolve the bare import, so an alias is added in `vitest.config.ts` pointing to the web variant.
 
@@ -390,7 +394,7 @@ CREATE TABLE books (
   source_id TEXT,
   raw_content TEXT,                        -- original text (Aozora markup or plain)
   html_content TEXT,                       -- cached parsed HTML (if pre-processed)
-  scroll_position REAL NOT NULL DEFAULT 0, -- no longer read or written; kept for old backups
+  scroll_position REAL NOT NULL DEFAULT 0, -- share read, before March 2026; char_offset replaces it once a place is saved
   char_offset INTEGER NOT NULL DEFAULT 0,  -- absolute visible char index
   total_chars INTEGER NOT NULL DEFAULT 0,
   font_size INTEGER NOT NULL DEFAULT 22,   -- per-book font size (14-32)
@@ -413,6 +417,8 @@ Persisted via Jotai atoms → AsyncStorage:
 Font size is per-book (stored in `books` table). Furigana levels and page animations are global.
 
 ### Book discovery
+
+Everything from Aozora and Syosetu comes in through `download()` (`lib/download.ts`). It gives up when a site has sent nothing for 30 seconds, not after a set time in all, so a slow download that still comes in is left alone. It listens for progress with an XMLHttpRequest, since `fetch` on iOS and Android does not report any. On web the proxy passes each part on as it arrives, so keep it streaming; there `maxDuration` in `vercel.json` ends any download after 60 seconds. A list that could not be loaded shows `LoadFailed` with a button to try again.
 
 #### Aozora Bunko (`lib/aozora-api.ts`)
 
@@ -441,7 +447,7 @@ Both sites' screens open and save books through `useDownloadedBooks()`. It looks
 
 - Uses `DocumentPicker` (native) or file input (web) for `.txt` files
 - Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused
-- Saved as `raw_content` with `source: 'import'`
+- Saved as `raw_content` with `source: 'import'`. A file with the same name and text as a book already here opens that one (`addImported()` in `lib/saved-books.ts`)
 
 #### Personal ebook OCR import
 
@@ -757,7 +763,7 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 - **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
 - **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN`, `COMMIT` or schema change, an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
-- **Migrations** run on the driver directly, before the wrapper, so they behave as they always did.
+- **Migrations** run on the driver directly, before the wrapper, so a migration that is refused on native is counted as done.
 
 ## Cloud Sync
 
@@ -839,6 +845,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 
 The first sync, and the first after an update that adds migrations, reads the columns of every remote table and sends one batch with the `CREATE` statements and only the `ALTER TABLE ... ADD COLUMN` statements whose column is missing. It then reads the tables back. Only if every column this device syncs is there does it write `columns_cache` and `remote_schema_version`; anything else fails the sync, and the next one starts over. After that it costs no request.
 
+- **A backfill leaves `updated_at` alone.** Moved on, the rows of a device that comes back after months would win over every edit made on the others since.
 - **Migrations must be repeatable.** A migration that reaches the server is either `CREATE ... IF NOT EXISTS` or a single `ALTER TABLE t ADD COLUMN c`.
 - **Only shared columns sync.** A column a newer app gave the server, or left in the local database before it was rolled back, is ignored by an older one.
 - **Repair.** Builds before JTN-49 recorded set-up as done even when the network failed. A recorded column list that is short of a local column gives that away. The set-up runs again, then a table that had been skipped altogether syncs from the beginning. For columns that had been left out, the device first sends its values where the server has a default for the same version of the row, and then takes the result. Those rows move on by one millisecond, so that no real edit loses to them. New devices get the values, and so do devices repaired later; one that already holds the row does not, since its cursor is past that date.
@@ -1132,7 +1139,7 @@ Available in Settings > Data when signed in. `resetLocalUserData()` wipes the lo
 
 - **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner and the note that nothing of an earlier build is unsent). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
 - **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe.
-- **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a backup leaves them out. The first sign-in's "Use Cloud Data" clears the history too (`wipeLocalData()`), as nobody knows whose it is.
+- **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history too (`wipeLocalData()`), as nobody knows whose it is.
 - **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next mount replaces the words of the default lists and creates what is missing, which mends a damaged one.
 - **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them.
 
@@ -1333,7 +1340,7 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 
-3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. Same routes as the Vercel rewrites in `vercel.json`:
+3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app, which passes the path and query on as they are:
 
 | Dev URL                              | Proxied to                    |
 | ------------------------------------ | ----------------------------- |
@@ -1341,7 +1348,9 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 | `localhost:3001/proxy/syosetu-api/*` | `https://api.syosetu.com/*`   |
 | `localhost:3001/proxy/syosetu/*`     | `https://ncode.syosetu.com/*` |
 
-In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by Vercel rewrites.
+In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by the Vercel rewrite; `server/routes/proxy.test.ts` puts every address the app builds through it.
+
+Syosetu answers the production server with a 403 for every page of a novel, whatever headers it sends, so there novels open only in the native app. In development they open, as the proxy runs on your own computer. The search works. The website says so (`NOVELS_REFUSED` in `lib/syosetu-api.ts`).
 
 The API is deployed to Vercel as a single catch-all function (`api/[...route].ts` → `getRequestListener(app.fetch)` on the Node runtime; a `vercel.json` rewrite routes nested `/api/*` paths to it). Native (iOS/Android) doesn't use the local proxy — it calls external APIs directly — and uses the configured `EXPO_PUBLIC_API_BASE_URL` for the backend.
 
@@ -1355,7 +1364,7 @@ The app uses a configurable "day reset hour" (default 3am, range 0–6) to defin
 - **Stats and streaks** — daily activity, streaks, and heatmap data bin by logical day.
 - **Review marks** — marks are deduplicated per logical day.
 
-The cutoff is timezone-agnostic: it uses local time, so traveling across timezones shifts it naturally.
+All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 
 Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Reset Time".
 
@@ -1365,7 +1374,8 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | ------------------------------------- | ---------------------- | ----------------------------------------------------- |
 | `endOfLogicalDayEpochDays(resetHour)` | `stores/simple-srs.ts` | Due cutoff for Simple SRS queries (epoch days)        |
 | `endOfLogicalDayISO(resetHour)`       | `stores/simple-srs.ts` | Due cutoff for FSRS queries (ISO string)              |
-| `getDayStart(date, resetHour)`        | `lib/day-boundary.ts`  | Start of logical day                                  |
+| `getDayLabel(date, resetHour)`        | `lib/day-boundary.ts`  | Logical day of a time, as a label                     |
+| `shiftDay(day, delta)`                | `lib/day-boundary.ts`  | The day so many days later or earlier                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
 
@@ -1412,6 +1422,9 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     due at once; `DueCardsSection` applies the same cap to its "due today" count
   - When active deque drops below 10 pending cards, pulls more from due pool first, then new pool
   - This naturally introduces new cards as the deque thins out
+- **One answer at a time**: taps go through `answer()`, which drops a second one while the first is being stored, and tells the learner if it could not be. Going back and rating again takes back every later answer: the card, its review log, its practice event and its timer
+- **Reloading the queue** mid-session (a setting saved, statistics cleared, the next batch) goes through `reloadQueue()`, an effect, so that it sees the settings just saved
+- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens. Another device may have made one too, or a sync may still be bringing it. So until it is studied such a card is dated 1970: it is not sent, and it gives way to any other card for the word. `dropSpareCards()` does that before every SRS session, for any card without progress. Two cards with progress both stay: devices choosing between them could each delete the other's
 - **Re-queue**: failed/learning cards push to back of the active deque (~10 cards away, not 300+)
 - Graduated cards (stage 1) pass in 1 correct answer → recalculate interval, removed from session
 - New/learning cards (stage 0) need 3 correct in a row to graduate, counted in
@@ -1562,7 +1575,8 @@ Guidelines for client migrations:
 - Keep SQL simple: `ALTER TABLE`, `CREATE INDEX`, `UPDATE` with embedded data, small `INSERT` batches
 - Embed data directly as SQL VALUES for small datasets (<10KB)
 - Each migration runs in a transaction — if it fails, it rolls back and stops
-- On web, the migrated DB is serialized back to IndexedDB automatically
+- Off web they start from the version in the file's own `dict_meta`. The full dictionary is migrated as it is installed, since the version the app stores is the mini one's
+- On web nothing is saved: those marked `inMemorySafe` run again at each launch
 - Test with `yarn test` (migration runner has dedicated vitest coverage)
 
 #### jiten-data public repo

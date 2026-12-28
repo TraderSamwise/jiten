@@ -56,8 +56,9 @@ export function makeDefaultListId(name: string): string {
 }
 
 /**
- * Take the words out of these lists. The list itself stays, with its settings and
- * the user's place, unless it has an id from before they were fixed.
+ * Take the words out of these lists. The list itself stays, with its settings, its
+ * cards and the user's place, unless its id is from before they were fixed. One
+ * the user deleted is made anew, without the place.
  */
 async function clearDefaultLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<void> {
   const lists = await userDb.getAllAsync<{ id: string; name: string }>(
@@ -66,12 +67,40 @@ async function clearDefaultLists(userDb: WrappedUserDb, defs: { name: string }[]
   );
   for (const { id, name } of lists) {
     await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [id]);
-    if (id !== makeDefaultListId(name))
-      await userDb.runAsync("DELETE FROM lists WHERE id = ?", [id]);
+    await userDb.runAsync(
+      id === makeDefaultListId(name)
+        ? "UPDATE lists SET deleted_at = NULL, study_position = 0 WHERE id = ? AND deleted_at IS NOT NULL"
+        : "DELETE FROM lists WHERE id = ?",
+      [id],
+    );
   }
 }
 
-export async function seedDefaultListsIfNeeded(
+/**
+ * Builds of early March 2026 deleted the built-in lists at every launch and kept
+ * the flag that says they were made. A list the user deleted still has its row.
+ */
+async function haveLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<boolean> {
+  const row = await userDb.getFirstAsync(
+    `SELECT 1 FROM lists WHERE is_default = 1 AND name IN (${defs.map(() => "?").join(",")}) LIMIT 1`,
+    defs.map((def) => def.name),
+  );
+  return row !== null;
+}
+
+let lastSeeding: Promise<unknown> = Promise.resolve();
+
+/** One at a time: a second run begun in the middle of the first makes every entry again. */
+export function seedDefaultListsIfNeeded(
+  userDb: WrappedUserDb,
+  dictDb: SQLite.SQLiteDatabase,
+): Promise<boolean> {
+  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb));
+  lastSeeding = seeding.catch(() => {});
+  return seeding;
+}
+
+async function seedDefaultLists(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
 ): Promise<boolean> {
@@ -82,7 +111,9 @@ export async function seedDefaultListsIfNeeded(
     "SELECT value FROM app_flags WHERE key = ?",
     [FLAG_KEY],
   );
-  if (!kanjiFlag) {
+  if (!kanjiFlag || !(await haveLists(userDb, KANJI_LIST_DEFS))) {
+    // Cut short with the flag set, the lists made so far would pass for all of them.
+    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [FLAG_KEY]);
     // JLPT levels changed in v18
     await clearDefaultLists(userDb, KANJI_LIST_DEFS);
     await seedKanjiLists(userDb, dictDb);
@@ -90,7 +121,8 @@ export async function seedDefaultListsIfNeeded(
       FLAG_KEY,
       "1",
     ]);
-    seeded = true;
+    // With no such kanji in the dictionary there is nothing to remake.
+    seeded = !kanjiFlag || (await haveLists(userDb, KANJI_LIST_DEFS));
   }
 
   // Seed vocab lists (separate flag so existing users also get them)
@@ -98,7 +130,8 @@ export async function seedDefaultListsIfNeeded(
     "SELECT value FROM app_flags WHERE key = ?",
     [VOCAB_FLAG_KEY],
   );
-  if (!vocabFlag) {
+  if (!vocabFlag || !(await haveLists(userDb, VOCAB_LIST_DEFS))) {
+    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [VOCAB_FLAG_KEY]);
     // JLPT levels changed in v19
     await clearDefaultLists(userDb, VOCAB_LIST_DEFS);
     await seedVocabLists(userDb, dictDb);
@@ -106,7 +139,7 @@ export async function seedDefaultListsIfNeeded(
       VOCAB_FLAG_KEY,
       "1",
     ]);
-    seeded = true;
+    seeded ||= !vocabFlag || (await haveLists(userDb, VOCAB_LIST_DEFS));
   }
 
   // Seed RTK lesson lists (separate flag)

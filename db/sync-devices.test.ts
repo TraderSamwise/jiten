@@ -24,6 +24,7 @@ import { awardCrown } from "./rtk-progress";
 import { repairRatchetedIntervals } from "./simple-repair";
 import {
   CLOUD_APPEND_TABLES,
+  deleteSelectedData,
   LOCAL_APPEND_TABLES,
   MUTABLE_TABLES,
   resetLocalUserData,
@@ -1186,15 +1187,35 @@ describe("taking everything from the cloud again", () => {
     expect(await a.db.getAllAsync("PRAGMA foreign_key_check")).toEqual([]);
   });
 
+  const dict = {
+    getFirstAsync: async () => ({}),
+    getAllAsync: async (sql: string) =>
+      sql.includes("FROM entries")
+        ? [{ id: 1 }, { id: 2 }]
+        : [{ literal: "日" }, { literal: "月" }],
+  } as unknown as Parameters<typeof seedDefaultListsIfNeeded>[1];
+
+  it("makes the default lists anew once the user has deleted all lists", async () => {
+    const [a] = devices;
+    await seedDefaultListsIfNeeded(a.db, dict);
+    const all = await count(a, "lists");
+    const id = "default-jlpt-n5-kanji";
+    await a.db.runAsync("UPDATE lists SET study_position = 1 WHERE id = ?", [id]);
+    await a.db.runAsync(
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', ?, 1, '', 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
+      [id, now(), now()],
+    );
+    await deleteSelectedData(a.db, null, new Set(["lists"]));
+    expect(await seedDefaultListsIfNeeded(a.db, dict)).toBe(true);
+    expect(await count(a, "lists WHERE deleted_at IS NULL AND study_position = 0")).toBe(all);
+    expect(await count(a, "list_entries WHERE deleted_at IS NULL")).toBe(all * 2);
+    expect(await count(a, `srs_cards WHERE list_id = '${id}'`)).toBe(1);
+  });
+
   it("keeps the place and settings in default lists, and restores their words", async () => {
     const [a] = devices;
-    const dict = {
-      getFirstAsync: async () => ({}),
-      getAllAsync: async (sql: string) =>
-        sql.includes("FROM entries")
-          ? [{ id: 1 }, { id: 2 }]
-          : [{ literal: "日" }, { literal: "月" }],
-    } as unknown as Parameters<typeof seedDefaultListsIfNeeded>[1];
     const launch = () => seedDefaultListsIfNeeded(a.db, dict);
     const ids = ["default-jlpt-n5-kanji", "default-jlpt-n5-words", "default-rtk-lesson-1"];
     const lists = () =>
@@ -1237,32 +1258,34 @@ describe("taking everything from the cloud again", () => {
     expect(await count(a, "list_entries")).toBe(all * 2);
   });
 
-  it("leaves repaired intervals as they are, and repairs no card again", async () => {
-    const [a, b] = devices;
-    const review = (id: string, interval: number) =>
-      a.db.runAsync(
-        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+  /** An answer to a simple-SRS card that has been through a lot. */
+  const review = ({ db }: Device, id: string, interval: number) =>
+    db.runAsync(
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
            scheduled_days, reps, lapses, state, simple_stage, simple_n, simple_interval,
            created_at, updated_at)
          VALUES (?, 'l', 1, '', 0, 0, 0, 0, 15, 3, 0, 1, julianday(?) - 2451910.5 + ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET simple_n = excluded.simple_n,
            simple_interval = excluded.simple_interval, updated_at = excluded.updated_at`,
-        [id, now(), interval, interval, now(), now()],
-      );
+      [id, now(), interval, interval, now(), now()],
+    );
+
+  it("leaves repaired intervals as they are, and repairs no card again", async () => {
+    const [a, b] = devices;
     const cards = () =>
       a.db.getAllAsync<Row>("SELECT id, simple_n, simple_interval FROM srs_cards ORDER BY id");
     // SQLite's own clock is the real one, and the repair reads it.
     vi.setSystemTime(vi.getRealSystemTime() - 90 * 86_400_000);
     await createList(a, "l");
     for (const id of ["climbing", "ratcheted", "reviewed", "reviewed elsewhere"])
-      await review(id, id === "climbing" ? 5 : 1 / 3);
+      await review(a, id, id === "climbing" ? 5 : 1 / 3);
     await syncOn(a);
     await syncOn(b);
     vi.setSystemTime(vi.getRealSystemTime());
     expect(await repairRatchetedIntervals(a.db)).toBe(3);
     pass(86_400_000);
     // Back at the floor honestly, which looks like what the repair is for.
-    await review("reviewed", 1 / 3);
+    await review(a, "reviewed", 1 / 3);
     await syncOn(a);
     const before = await cards();
     await b.db.runAsync(
@@ -1278,5 +1301,17 @@ describe("taking everything from the cloud again", () => {
     const after = await cards();
     expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
     expect(after[3].simple_interval).toBe(9);
+  });
+
+  it("keeps no repaired card that was never sent", async () => {
+    const [a] = devices;
+    vi.setSystemTime(vi.getRealSystemTime() - 60_000);
+    await syncOn(a);
+    await createList(a, "l");
+    await review(a, "unsent", 1 / 3);
+    vi.setSystemTime(vi.getRealSystemTime());
+    expect(await repairRatchetedIntervals(a.db)).toBe(1);
+    await resetLocalUserData(a.db);
+    expect(await count(a, "srs_cards")).toBe(0);
   });
 });
