@@ -7,9 +7,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Origin, type BrowserWindow } from "@/test/browser-windows";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 import { connect, createSyncServer } from "@/test/sync-server";
+import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { nextSequentialCards } from "@/lib/study-place";
+import { mergeWordsAddedTwice } from "./added-twice";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { setDataOwner } from "./data-owner";
 import { getUserDrizzle } from "./drizzle";
@@ -185,7 +187,11 @@ async function unopenable() {
 const KEY_INDEX = { sqlite_autoindex_list_entries_1: "id" };
 
 /** Makes these indexes, each given with its column, lose some words of lists. */
-async function loseWords(worker: SqliteWorker, ids: string[], indexes: Record<string, string>) {
+async function loseWords(
+  worker: Pick<SqliteWorker, "execAsync" | "getAllAsync">,
+  ids: string[],
+  indexes: Record<string, string>,
+) {
   const lost = ids.map((id) => `'${id}'`).join(", ");
   for (const [index, column] of Object.entries(indexes)) {
     await worker.execAsync(
@@ -704,38 +710,205 @@ describe("the cloud, after damage here", () => {
     // Each is as it was, or as the write that was cut off had already dated it.
     expect(cards.every((card) => [T, LATER].includes(card.updated_at))).toBe(true);
   }, 60_000);
+});
 
-  it("gets no deletion for a word that a dismissed one holds twice under one id", async () => {
+describe("the merge of words added twice, in a damaged database that was dismissed", () => {
+  const ADD = `INSERT OR IGNORE INTO list_entries
+    (id, list_id, entry_id, added_at, position, updated_at, deleted_at)`;
+  const wordOf = (id: string) => Math.min(Number(id[1]), 4);
+
+  /**
+   * Entries w1 to w5, the last two of one word, here and in the cloud. Two indexes lose some,
+   * and those of `again` are then stored a second time. Returns the entries left in the cloud.
+   */
+  async function syncDamaged(
+    lost: { byId: string[]; byDate: string[] },
+    again: string[],
+    change?: (cloud: Database.Database) => void,
+  ) {
     const server = new Database(cloud);
     const opfs = intact.copy();
     const before = await openApp(opfs);
-    // The last word was added twice, by two devices, and is to become one.
-    const words = [1, 2, 3, 4, 5].map(
-      (i) => `('w${i}', 'l', ${Math.min(i, 4)}, '${T}', ${i}, '${T}')`,
+    const entries = ["w1", "w2", "w3", "w4", "w5"].map(
+      (id) => `('${id}', 'l', ${wordOf(id)}, '${T}', ${id[1]}, '${T}', NULL)`,
     );
-    const add =
-      "INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)";
-    server.exec(`${add} VALUES ${words.join(", ")}`);
-    await before.userDb!.runAsync(`${add} VALUES ${words.join(", ")}`);
+    server.exec(`${ADD} VALUES ${entries.join(", ")}`);
+    await before.userDb!.runAsync(`${ADD} VALUES ${entries.join(", ")}`);
     before.crash();
+    change?.(server);
     await onWorker(opfs, async (worker) => {
       await worker.execAsync("PRAGMA application_id = 0");
-      const lost = ["w1", "w2", "w5"];
-      await loseWords(worker, lost, { ...KEY_INDEX, idx_list_entries_updated: "updated_at" });
-      // As a sync stored them again, in other places.
-      for (const id of lost)
-        await worker.execAsync(
-          `${add} VALUES ('${id}', 'l', ${Math.min(Number(id[1]), 4)}, '${T}', 9, '${T}')`,
-        );
+      await loseWords(worker, lost.byId, KEY_INDEX);
+      await loseWords(worker, lost.byDate, { idx_list_entries_updated: "updated_at" });
+      for (const values of again) await worker.execAsync(`${ADD} VALUES ${values}`);
     });
 
     const page = await openApp(opfs, true);
     page.press("Dismiss");
     await vi.waitFor(() => expect(page.userDb).not.toBeNull());
-    expect(await idsIn(page.userDb!, "list_entries")).toHaveLength(8);
+    expect(await idsIn(page.userDb!, "list_entries")).toHaveLength(5 + again.length);
+    await page.userDb!.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('x', 'new', ?)",
+      [new Date().toISOString()],
+    );
     server.exec("UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'");
-    for (let i = 0; i < 2; i++) await sync(page.userDb!, connect(server), { userId: USER });
+    for (let i = 0; i < 2; i++) await syncWith(page.userDb!, server);
+    expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").pluck().all()).toEqual(["new"]);
     const live = "SELECT id FROM list_entries WHERE deleted_at IS NULL ORDER BY id";
-    expect(server.prepare(live).pluck().all()).toEqual(["w1", "w2", "w3", "w5"]);
+    return server.prepare(live).pluck().all();
+  }
+  /** As a sync stores an entry again, in another place. No repair can tell which is newer. */
+  const secondCopy = (id: string) => `('${id}', 'l', ${wordOf(id)}, '${T}', 9, '${T}', NULL)`;
+
+  it("leaves out an entry held twice under one id, also beside a real double", async () => {
+    const lost = ["w1", "w2", "w5"];
+    const live = await syncDamaged({ byId: lost, byDate: lost }, lost.map(secondCopy));
+    expect(live).toEqual(["w1", "w2", "w3", "w4", "w5"]);
   }, 60_000);
+
+  it("keeps a word whose other entry is held both as it was and removed", async () => {
+    const removed = `('w5', 'l', 4, '${T}', 5, '${LATER}', '${LATER}')`;
+    const lost = ["w1", "w5"];
+    const again = [secondCopy("w1"), removed];
+    const live = await syncDamaged({ byId: lost, byDate: lost }, again, (server) =>
+      server.exec(
+        `UPDATE list_entries SET deleted_at = '${LATER}', updated_at = '${LATER}' WHERE id = 'w5'`,
+      ),
+    );
+    expect(live).toEqual(["w1", "w2", "w3", "w4"]);
+  }, 60_000);
+
+  it("does not stop the sync if an index has lost one of the two", async () => {
+    const live = await syncDamaged({ byId: ["w1"], byDate: ["w1", "w5"] }, [secondCopy("w1")]);
+    expect(live).toEqual(["w1", "w2", "w3", "w4", "w5"]);
+  }, 60_000);
+
+  describe("on a file of its own", () => {
+    /** A list with a word that is there as entry a and, further on, as entry b. */
+    function wordTwice() {
+      const file = createMigratedDb().unsafeMode();
+      file.exec(`
+        INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'l', '${T}', '${T}');
+        INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, added_at, position, updated_at)
+          VALUES ('a', 'l', 0, 'x', '${T}', 1, '${T}'), ('b', 'l', 0, 'x', '${T}', 2, '${T}')`);
+      return file;
+    }
+    const asWorker = (file: Database.Database) =>
+      ({
+        execAsync: async (sql) => void file.exec(sql),
+        getAllAsync: async (sql) => file.prepare(sql).all(),
+      }) as Pick<SqliteWorker, "execAsync" | "getAllAsync">;
+    const live = (file: Database.Database) =>
+      file
+        .prepare("SELECT id FROM list_entries NOT INDEXED WHERE deleted_at IS NULL ORDER BY id")
+        .pluck()
+        .all();
+
+    it("does not drop the one it keeps if an index names that twice", async () => {
+      const file = wordTwice();
+      const rootOf = (name: string) =>
+        file.prepare("SELECT rootpage FROM sqlite_master WHERE name = ?").pluck().get(name);
+      // An index is stored like a table without row ids, whose last column names the row.
+      file.exec(`
+        CREATE TABLE part (kanji_literal, nth, place, PRIMARY KEY (kanji_literal, nth, place)) WITHOUT ROWID;
+        INSERT INTO part SELECT 'x', nth, e.rowid FROM list_entries e, (SELECT 1 AS nth UNION SELECT 2)
+          WHERE id = 'b' OR nth = 1`);
+      const [index, part] = [rootOf("idx_list_entries_kanji"), rootOf("part")];
+      file.exec(`
+        PRAGMA writable_schema = ON;
+        UPDATE sqlite_master SET rootpage = ${part} WHERE name = 'idx_list_entries_kanji';
+        UPDATE sqlite_master SET rootpage = ${index} WHERE name = 'part';
+        PRAGMA writable_schema = RESET; DROP TABLE part`);
+      expect((await mergeWordsAddedTwice(createTestDb(file))).sort()).toEqual(["a", "b"]);
+      expect(live(file)).toEqual(["b"]);
+    });
+
+    it("drops none if the one to keep cannot be found by its id", async () => {
+      const file = wordTwice();
+      await loseWords(asWorker(file), ["b"], {
+        ...KEY_INDEX,
+        idx_list_entries_updated: "updated_at",
+      });
+      expect(await mergeWordsAddedTwice(createTestDb(file))).toEqual([]);
+      expect(live(file)).toEqual(["a", "b"]);
+    });
+
+    /** Adds entries of list `list`, each given as its id and its word. */
+    const addTo = (file: Database.Database, list: string, entries: [string, number][]) =>
+      file.exec(
+        `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+         VALUES ${entries.map(([id, word]) => `('${id}', '${list}', ${word}, '${T}', 3, '${T}')`).join(", ")}`,
+      );
+
+    it("makes one of a word in the user's list, whatever is wrong in a built-in one", async () => {
+      const file = wordTwice();
+      // The cloud can have a built-in list under such an old id.
+      file.exec(`INSERT INTO lists (id, name, is_default, created_at, updated_at)
+        VALUES ('old', 'RTK Lesson 1', 1, '${T}', '${T}')`);
+      const own: [string, number][] = [
+        ["c", 1],
+        ["d", 1],
+      ];
+      const builtIn: [string, number][] = [
+        ["e", 0],
+        ["f", 0],
+        ["g", 1],
+        ["h", 1],
+      ];
+      addTo(file, "l", own);
+      addTo(file, "old", builtIn);
+      // SQLite refuses a change of f. The entries d and h are there twice under one id.
+      await loseWords(asWorker(file), ["d", "h"], KEY_INDEX);
+      await loseWords(asWorker(file), ["d", "f", "h"], { idx_list_entries_updated: "updated_at" });
+      addTo(file, "l", [["d", 1]]);
+      addTo(file, "old", [["h", 1]]);
+
+      expect((await mergeWordsAddedTwice(createTestDb(file))).sort()).toEqual(["a", "b"]);
+      expect(live(file)).toEqual(["b", "c", "d", "d", "e", "f", "g", "h", "h"]);
+    });
+
+    it("undoes the words it had made one of if SQLite refuses a later one", async () => {
+      const file = wordTwice();
+      addTo(file, "l", [
+        ["c", 1],
+        ["d", 1],
+      ]);
+      await loseWords(asWorker(file), ["d"], { idx_list_entries_updated: "updated_at" });
+      const entries = () => file.prepare("SELECT * FROM list_entries NOT INDEXED").all();
+      const before = entries();
+      expect(await mergeWordsAddedTwice(createTestDb(file))).toEqual([]);
+      expect(entries()).toEqual(before);
+    });
+
+    it.each([
+      "sqlite_autoindex_list_entries_1",
+      "idx_list_entries_list",
+      "idx_list_entries_list_position",
+      "idx_list_entries_kanji",
+      "idx_list_entries_updated",
+    ])("does not fail if %s cannot be read", async (index) => {
+      const file = wordTwice();
+      const root = file.prepare("SELECT rootpage FROM sqlite_master WHERE name = ?").pluck();
+      const page = root.get(index) as number;
+      const bytes = file.serialize();
+      const pageSize = bytes.readUInt16BE(16);
+      bytes.fill(0, (page - 1) * pageSize, page * pageSize);
+      const damaged = new Database(bytes);
+      await mergeWordsAddedTwice(createTestDb(damaged));
+      expect(live(damaged)).toContain("b");
+    });
+
+    it("is left out also if the free pages are damaged", async () => {
+      const file = wordTwice();
+      file.exec(`CREATE TABLE part (x); ${numbers(200)} INSERT INTO part SELECT zeroblob(3000) FROM n;
+        DROP TABLE part`);
+      await loseWords(asWorker(file), ["b"], { idx_list_entries_updated: "updated_at" });
+      const bytes = file.serialize();
+      const [pageSize, firstFree] = [bytes.readUInt16BE(16), bytes.readUInt32BE(32)];
+      bytes.fill(0xff, (firstFree - 1) * pageSize + 8, firstFree * pageSize);
+      const damaged = new Database(bytes);
+      expect(await mergeWordsAddedTwice(createTestDb(damaged))).toEqual([]);
+      expect(live(damaged)).toEqual(["a", "b"]);
+    });
+  });
 });
