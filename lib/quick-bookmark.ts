@@ -6,6 +6,7 @@ import { listEntries, lists, srsCards } from "@/db/schema";
 import { generateId, notDeleted, withSoftDelete } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
 import { startsEdit } from "@/db/web-lock";
+import { removeInPlace } from "@/lib/study-place";
 
 // ---------------------------------------------------------------------------
 // Session state (resets on app restart, shared across components)
@@ -218,16 +219,18 @@ export async function removeEntryFromList(db: UserDrizzle, entryId: number, list
 }
 
 async function unwriteEntryFromList(db: UserDrizzle, entryId: number, listId: string) {
-  await db
-    .update(listEntries)
-    .set(withSoftDelete())
-    .where(
-      and(
-        eq(listEntries.listId, listId),
-        eq(listEntries.entryId, entryId),
-        isNull(listEntries.kanjiLiteral),
+  await removeInPlace(db, listId, () =>
+    db
+      .update(listEntries)
+      .set(withSoftDelete())
+      .where(
+        and(
+          eq(listEntries.listId, listId),
+          eq(listEntries.entryId, entryId),
+          isNull(listEntries.kanjiLiteral),
+        ),
       ),
-    );
+  );
   await db
     .update(srsCards)
     .set(withSoftDelete())
@@ -310,10 +313,12 @@ export async function removeKanjiFromList(db: UserDrizzle, kanjiLiteral: string,
 }
 
 async function unwriteKanjiFromList(db: UserDrizzle, kanjiLiteral: string, listId: string) {
-  await db
-    .update(listEntries)
-    .set(withSoftDelete())
-    .where(and(eq(listEntries.listId, listId), eq(listEntries.kanjiLiteral, kanjiLiteral)));
+  await removeInPlace(db, listId, () =>
+    db
+      .update(listEntries)
+      .set(withSoftDelete())
+      .where(and(eq(listEntries.listId, listId), eq(listEntries.kanjiLiteral, kanjiLiteral))),
+  );
   await db
     .update(srsCards)
     .set(withSoftDelete())

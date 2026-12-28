@@ -38,6 +38,8 @@ import {
 import { sortRowsByDictKey } from "@/lib/list-sort-keys";
 import { ExportListModal } from "@/components/ExportListModal";
 import { softDelete } from "@/db/sync-helpers";
+import { getUserDrizzle } from "@/db/drizzle";
+import { removeInPlace } from "@/lib/study-place";
 import { countNewWords } from "@/db/missing-cards";
 import { useSync } from "@/db/sync-provider";
 import { listItemKey } from "@/db/types";
@@ -459,18 +461,22 @@ export default function ListDetailScreen() {
 
     if (item.kind === "kanji") {
       const literal = item.kanji.literal;
-      await softDelete(userDb, "list_entries", "list_id = ? AND kanji_literal = ?", [id, literal]);
+      await removeInPlace(getUserDrizzle(userDb), id, () =>
+        softDelete(userDb, "list_entries", "list_id = ? AND kanji_literal = ?", [id, literal]),
+      );
       await softDelete(userDb, "srs_cards", "list_id = ? AND kanji_literal = ?", [id, literal]);
       // The store knows which lists hold it, so it decides whether this was
       // the last one — no second count query on the way out.
       useBookmarkStore.getState().remove(`k:${literal}`, id);
     } else {
       const entryId = item.entry.id;
-      await softDelete(
-        userDb,
-        "list_entries",
-        "list_id = ? AND entry_id = ? AND kanji_literal IS NULL",
-        [id, entryId],
+      await removeInPlace(getUserDrizzle(userDb), id, () =>
+        softDelete(
+          userDb,
+          "list_entries",
+          "list_id = ? AND entry_id = ? AND kanji_literal IS NULL",
+          [id, entryId],
+        ),
       );
       await softDelete(
         userDb,

@@ -215,6 +215,7 @@ describe("the store moves before the database does", () => {
       update: () => {
         throw new Error("database is locked");
       },
+      values: db.values.bind(db),
     } as unknown as UserDrizzle;
 
     await expect(removeEntryFromList(broken, 1001, "my-list")).rejects.toThrow(
