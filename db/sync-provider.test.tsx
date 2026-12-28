@@ -595,19 +595,24 @@ describe("SyncProvider", () => {
     expect(answer).toMatchObject({ ok: false });
   });
 
-  it("triggerSync answers ok at once when another sync is still running", async () => {
+  it("triggerSync answers for the sync that had to wait for the one still running", async () => {
     let finishSync: (v: any) => void;
     mockSync.mockImplementation(() => new Promise((resolve) => (finishSync = resolve)));
     const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
-    let answer: unknown;
-    await act(async () => void (answer = await result.current.triggerSync()));
-    expect(answer).toMatchObject({ ok: true, pulled: 0, pushed: 0 });
+    const answers: SyncResult[] = [];
+    await act(async () => {
+      for (let i = 0; i < 2; i++)
+        void result.current.triggerSync().then((answer) => answers.push(answer));
+    });
     expect(mockSync).toHaveBeenCalledTimes(1);
 
-    await act(async () => finishSync!({ ok: false, error: "failed", pulled: 0, pushed: 0 }));
     await act(async () => finishSync!({ ok: true, pulled: 0, pushed: 0 }));
     await advance(600);
+    expect(mockSync).toHaveBeenCalledTimes(2);
+    expect(answers).toEqual([]);
+    await act(async () => finishSync!({ ok: false, error: "failed", pulled: 0, pushed: 0 }));
+    expect(answers.map((answer) => answer.error)).toEqual(["failed", "failed"]);
   });
 
   // -------------------------------------------------------------------------

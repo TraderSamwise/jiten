@@ -53,6 +53,10 @@ const h = vi.hoisted(() => ({
   failCommit: false,
   /** How often this window has given its databases up. */
   handOvers: 0,
+  /** Nothing outside the device answers. */
+  offline: false,
+  /** What the server answers a request for a token with. */
+  tokenStatus: 200,
   /** A statement the browser's database takes long over. */
   slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
@@ -74,6 +78,14 @@ vi.stubGlobal(
     postMessage() {}
   },
 );
+const reach = () => {
+  if (h.offline) throw new TypeError("Network request failed");
+};
+vi.stubGlobal("fetch", async () => {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  reach();
+  return new Response(JSON.stringify({ jwt: "token" }), { status: h.tokenStatus });
+});
 vi.stubGlobal("__expoSqliteCloseVFS", async () => {
   h.handOvers += 1;
   await h.device.runAsync("ROLLBACK").catch(() => {});
@@ -176,7 +188,6 @@ vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => true,
   createTursoClient: (user: string) => h.clouds[user].client,
 }));
-vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
 
 const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
 vi.mock("@/db/provider", () => ({
@@ -377,6 +388,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       hardSync: false,
       hydrated: [],
       slow: null,
+      offline: false,
+      tokenStatus: 200,
     });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
     Object.assign(h, {
@@ -399,6 +412,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       const cloud: any = cloudFor(db);
       const slow = (call: string) => async (arg: any) => {
         await new Promise((resolve) => setTimeout(resolve, 20 + random() * 200));
+        reach();
         return cloud[call](arg);
       };
       const client = Object.fromEntries(Object.keys(cloud).map((call) => [call, slow(call)]));
@@ -1019,6 +1033,94 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(h.app.sync.lastError).toBeNull();
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("syncs a new account on a device whose last one was deleted", async () => {
+    h.deleteAccount = async () => setUser(null);
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await deleteAccount();
+    // Its database is made after the sign-up, and is empty.
+    const { db } = h.clouds.ben;
+    await db.runAsync("PRAGMA foreign_keys = OFF");
+    for (const { name } of await db.getAllAsync(
+      "SELECT name FROM sqlite_master WHERE type = 'table'",
+    ))
+      await db.runAsync(`DROP TABLE ${name}`);
+    h.tokenStatus = 500;
+    setUser("ben");
+    await pass(10_000);
+    const name = await edit("ben");
+    h.tokenStatus = 200;
+    await pass(60_000);
+    expect(h.app.sync.lastError).toBeNull();
+    expect(await rows(db)).toEqual(inAll([name]));
+  });
+
+  it.each([
+    ["the device is offline", { offline: true }, null],
+    ["the server fails", { tokenStatus: 500 }, expect.stringContaining("500")],
+  ])("syncs by itself after a sign-in while %s", async (_, trouble, error) => {
+    Object.assign(h, trouble);
+    await start(platform);
+    setUser("ann");
+    await pass(10_000);
+    expect(h.app.sync.lastError).toEqual(error);
+    expect(h.app.sync.isDirty).toBe(false);
+    Object.assign(h, { offline: false, tokenStatus: 200 });
+    await pass(40_000);
+    expect(h.app.sync.lastError).toBeNull();
+    expect(await rows(h.device)).toHaveLength(Object.keys(TABLES).length);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("says that there is no connection if the user asks for a sync", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.offline = true;
+    void h.app.sync.triggerSync(true);
+    await pass(1_000);
+    expect(h.app.sync).toMatchObject({
+      syncStatus: "error",
+      lastError: expect.stringContaining("connection"),
+    });
+    h.offline = false;
+    await pass(40_000);
+    expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null });
+  });
+
+  it("goes on by itself when the connection is back, and says nothing meanwhile", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.offline = true;
+    const name = await edit("ann");
+    await pass(100_000);
+    expect(h.app.sync.lastError).toBeNull();
+    h.offline = false;
+    await pass(40_000);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each([
+    ["", () => {}],
+    [", also with another sync asked for", () => void h.app.sync.triggerSync()],
+  ])("says that a hard sync could not download anything%s", async (_, alsoAsk) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.offline = true;
+    fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }));
+    await pass(5);
+    alsoAsk();
+    await pass(20_000);
+    expect(h.alerts).toEqual([expect.stringMatching(/connection/)]);
+    h.offline = false;
+    await pass(40_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 

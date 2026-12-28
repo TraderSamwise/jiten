@@ -32,16 +32,13 @@ export function BackgroundDownloadBanner() {
     (item) => item.state === "downloading" || item.state === "importing",
   );
 
-  // Show error state briefly when sync fails (from syncing or directly from init)
+  // Show error state briefly when sync fails, or until the next sync starts
   const [showError, setShowError] = useState(false);
-  const prevSyncStatus = useRef(syncStatus);
   useEffect(() => {
-    if (syncStatus === "error" && prevSyncStatus.current !== "error") {
-      setShowError(true);
-      const timer = setTimeout(() => setShowError(false), 15_000);
-      return () => clearTimeout(timer);
-    }
-    prevSyncStatus.current = syncStatus;
+    setShowError(syncStatus === "error");
+    if (syncStatus !== "error") return;
+    const timer = setTimeout(() => setShowError(false), 15_000);
+    return () => clearTimeout(timer);
   }, [syncStatus]);
 
   // Show "signed out" notice for users whose session expired

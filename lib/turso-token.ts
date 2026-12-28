@@ -3,13 +3,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 /**
  * Get a scoped Turso auth token for the given user.
  * Returns a cached token from AsyncStorage if available,
- * otherwise fetches a new one from the server endpoint.
+ * otherwise fetches a new one from the server endpoint. Throws if there is none.
  */
 export async function getTursoToken(
   userId: string,
   getClerkToken: () => Promise<string | null>,
   apiBaseUrl: string,
-): Promise<string | null> {
+): Promise<string> {
   const cacheKey = `turso_token_${userId}`;
 
   // Check cache first
@@ -18,27 +18,20 @@ export async function getTursoToken(
 
   // Get Clerk session token to authenticate with our API
   const clerkToken = await getClerkToken();
-  if (!clerkToken) return null;
+  if (!clerkToken) throw new Error("Your sign-in could not be confirmed.");
 
-  try {
-    const response = await fetch(`${apiBaseUrl}/api/turso-token`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${clerkToken}`,
-      },
-    });
+  const response = await fetch(`${apiBaseUrl}/api/turso-token`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${clerkToken}`,
+    },
+  });
+  const jwt = response.ok ? (await response.json()).jwt : null;
+  if (!jwt) throw new Error(`The server gave no access to your data (${response.status}).`);
 
-    if (!response.ok) return null;
-
-    const data = await response.json();
-    if (!data.jwt) return null;
-
-    // Cache the token
-    await AsyncStorage.setItem(cacheKey, data.jwt);
-    return data.jwt;
-  } catch {
-    return null;
-  }
+  // Cache the token
+  await AsyncStorage.setItem(cacheKey, jwt);
+  return jwt;
 }
 
 /** Remove the cached Turso token for a user. */
