@@ -385,6 +385,12 @@ describe("searchDictionary on other ways to write a word", () => {
       { ...noun("たべる", "taberu", "to eat", "食べる"), pos: ["v1", "vt"] },
       { ...noun("たかい", "takai", "high", "高い"), pos: ["adj-i"] },
       { ...noun("しずか", "shizuka", "quiet", "静か"), pos: ["adj-na"] },
+      noun("おおさか", "oosaka", "Osaka", "大阪"),
+      noun("コーヒー", "koohii", "coffee"),
+      { ...noun("しぬ", "shinu", "to die", "ﾀﾋぬ"), pos: ["v5n", "vi"] },
+      noun("オビワンケノービ", "obiwankenoobi", "Obi-Wan Kenobi", "オビ＝ワン・ケノービ"),
+      { ...noun("ただす", "tadasu", "to correct", "正す"), pos: ["v5s", "vt"] },
+      { ...noun("ただしい", "tadashii", "right", "正しい"), pos: ["adj-i"] },
     ];
     words.forEach((word, i) => addWord(raw, 4000000 + i, word));
   });
@@ -407,6 +413,12 @@ describe("searchDictionary on other ways to write a word", () => {
     ["食べる。", "食べる"],
     ["「食べる」", "食べる"],
     ["tōkyō", "東京"],
+    ["Ōsaka", "大阪"],
+    ["kōhī", "コーヒー"],
+    ["ﾀﾋぬ", "ﾀﾋぬ"],
+    ["ﾀﾋね", "ﾀﾋぬ"],
+    ["オビ＝ワン", "オビ＝ワン・ケノービ"],
+    ["【食べる】", "食べる"],
     ["café", "カフェ"],
     ["don't", "な"],
     ["don’t", "な"],
@@ -433,8 +445,43 @@ describe("searchDictionary on other ways to write a word", () => {
     expect(await search("ky")).toEqual(["今日"]);
   });
 
+  test("正しすぎる can be 正しい and 正す", async () => {
+    expect((await search("正しすぎる")).sort()).toEqual(["正しい", "正す"].sort());
+  });
+
+  test("a headword in full width does not cut the English list short", async () => {
+    const extra = ["ＴＶ", "画面", "消す"];
+    extra.forEach((kanji, i) => {
+      const word = { kanji, kana: `あ${i}`, romaji: `a${i}`, pos: ["n"] };
+      addWord(raw, 4000200 + i, { ...word, glosses: [i ? `screen of a TV-like thing` : "x"] });
+    });
+    expect((await search("TV")).sort()).toEqual([...extra].sort());
+  });
+
+  test("shows the same meaning for full-width as for plain letters", async () => {
+    addWord(raw, 4000300, {
+      kanji: "丸",
+      kana: "まる",
+      romaji: "maru",
+      pos: ["n"],
+      glosses: ["yen", "circle"],
+    });
+    for (const query of ["circ", "ｃｉｒｃ"]) {
+      const { englishMatches } = await searchDictionary(db, query);
+      expect(englishMatches?.[0].matchedGloss).toBe("circle");
+    }
+  });
+
   test("a sign on its own and a very long paste find nothing", async () => {
-    for (const query of ["。", "'", "%", "ki".repeat(5000), "きの".repeat(5000)]) {
+    for (const query of [
+      "。",
+      "'",
+      "%",
+      "ki".repeat(5000),
+      "きの".repeat(5000),
+      "\0",
+      "\ufdfa".repeat(200),
+    ]) {
       expect(await search(query)).toEqual([]);
     }
   });

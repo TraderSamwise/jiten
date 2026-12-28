@@ -72,7 +72,9 @@ export async function searchCounters(
   query: string,
   limit: number = 20,
 ): Promise<CounterEntry[]> {
-  const trimmed = normalizeQuery(query).replace(/[%_]/g, "");
+  const trimmed = normalizeQuery(query)
+    .replace(/[%_]/g, "")
+    .replace(/^(\d+)\s+/, "$1");
   if (!trimmed) return [];
 
   try {
