@@ -10,6 +10,7 @@ import { wrapUserDb } from "./user-db";
 
 function createRejectingDb(error: Error) {
   return {
+    executeSync: () => ({ rows: [{ count_changes: 1 }], rowsAffected: 0 }),
     execute: vi.fn().mockRejectedValue(error),
     sync: vi.fn(),
   } as any;

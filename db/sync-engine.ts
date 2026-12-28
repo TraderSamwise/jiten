@@ -225,7 +225,7 @@ const valuesOf = (row: Row, cols: string[]) => cols.map((c) => row[c] ?? null);
 
 /**
  * The rows, of those just written, that are not here after all. Looking is the only
- * way to know: the native driver returns a refused statement as if it had worked.
+ * way to know: OR IGNORE skips such a row as quietly as one that is newer here.
  */
 async function notHeld(
   db: WrappedUserDb,

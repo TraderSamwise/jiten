@@ -100,6 +100,8 @@ test("example", async () => {
 });
 ```
 
+`createNativeTestDb()` in `test/native-user-db.ts` is the same database behind the native wrapper and a stand-in for op-sqlite that hides errors as the real driver does. Use it for code that depends on a write being refused.
+
 ### Test mocks
 
 | Mock             | Path                              | Purpose                                                         |
@@ -710,6 +712,16 @@ style={Platform.OS === "web" ? { maxWidth: 500, width: "100%", alignSelf: "cente
 | `components/CustomHeaderScreen.tsx` | `useWebBackdrop`, `CustomHeaderScreen`, `HeaderPlaceholder`, `NavigatingOverlay` |
 | `lib/use-container-width.ts`        | `useContainerWidth()` — capped width hook                                        |
 
+## Refused writes
+
+On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
+
+`wrapUserDb()` (`db/user-db.ts`) sets `PRAGMA count_changes`, with which every accepted write returns one row, the number of rows it changed, even if that is 0. `runAsync()` throws if a write returns none, or if the row counts changes and the driver none, which is a write that failed as it was committed. The error says "constraint" but not which one, since the driver drops the reason, and it goes to Sentry rather than the recovery screen.
+
+- **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
+- **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN`, `COMMIT` or schema change, an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
+- **Migrations** run on the driver directly, before the wrapper, so they behave as they always did.
+
 ## Cloud Sync
 
 The app syncs user data (lists, flashcards, books, review history, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
@@ -813,8 +825,8 @@ One row must not stop the others, and on web a failed local statement also reloa
 
 - **A card in a list this device does not have.** Built-in lists never sync and are made when the Lists tab is first opened, but cards in them do sync. Such a table is written with foreign keys off; the list turns up later under the same id. Pushes use the client's `migrate()`, which is `batch()` with foreign keys off, because libsql-server enforces them and never has that list.
 - **The same confused kanji pair under two ids.** `idx_confusion_pairs_unique` allows one. The larger count is kept. A pair the server does not have takes the server's id, since an app that cannot settle a pair may hold it; the server is asked, because the reply to an earlier push may have been lost. Between two ids the server has, the smaller wins, so devices settling it at the same moment agree. The larger is deleted by the push that writes the smaller, and is kept in `losing_pairs` until that push succeeds. A server set up before March 2026 has the index too and refuses the second id; the push then asks for its row by pair.
-- **Anything else a constraint refuses** is left out and reported to Sentry once per launch. `INSERT OR IGNORE ... ON CONFLICT DO UPDATE` skips a new row that breaks a rule, but fails on an update that does, so that is caught, and on the server the batch goes again without it. The row is remembered by version (`refused_rows`) and tried again at the next compare, since it still differs. It does not raise `push_version`, so devices do not wake each other over it. More than 20 newly refused rows fail the sync, because then the fault is not in the rows.
-- **Refusals are read back.** The native driver returns a refused local statement as if it had worked, so after each page the pull checks that this device holds what it wrote. For the same reason `BEGIN` inside a transaction the app has open fails the sync on web but not on native.
+- **Anything else a constraint refuses** is left out and reported to Sentry, by the sync once per launch and by the database wrapper each time. `INSERT OR IGNORE ... ON CONFLICT DO UPDATE` skips a new row that breaks a rule, but fails on an update that does, so that is caught, and on the server the batch goes again without it. The row is remembered by version (`refused_rows`) and tried again at the next compare, since it still differs. It does not raise `push_version`, so devices do not wake each other over it. More than 20 newly refused rows fail the sync, because then the fault is not in the rows.
+- **Refusals are read back.** A new row that `OR IGNORE` skips looks like one this device has in a newer version: no error and nothing changed. So after each page the pull checks that this device holds what it wrote. `BEGIN` inside a transaction the app has open fails the sync on web but not on native, whose driver hides that error; see [Refused writes](#refused-writes).
 
 #### Conflict resolution
 

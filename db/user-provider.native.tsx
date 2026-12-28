@@ -73,35 +73,48 @@ export function UserDatabaseProvider({
         // Disable FKs during migration — UPDATE on PK internally does DELETE+INSERT
         // which triggers CASCADE and destroys the FK references we just updated.
         await db.execute("PRAGMA foreign_keys = OFF");
-        const defaults = await wrapped.getAllAsync<{ id: string; name: string }>(
-          "SELECT id, name FROM lists WHERE is_default = 1",
-        );
-        for (const list of defaults) {
-          const newId = makeDefaultListId(list.name);
-          if (list.id === newId) continue;
-          await wrapped.runAsync("UPDATE list_entries SET list_id = ? WHERE list_id = ?", [
-            newId,
-            list.id,
-          ]);
-          await wrapped.runAsync("UPDATE srs_cards SET list_id = ? WHERE list_id = ?", [
-            newId,
-            list.id,
-          ]);
-          await wrapped.runAsync("UPDATE lists SET id = ? WHERE id = ?", [newId, list.id]);
+        try {
+          const defaults = await wrapped.getAllAsync<{ id: string; name: string }>(
+            "SELECT id, name FROM lists WHERE is_default = 1",
+          );
+          for (const list of defaults) {
+            const newId = makeDefaultListId(list.name);
+            if (list.id === newId) continue;
+            await wrapped.runAsync("UPDATE list_entries SET list_id = ? WHERE list_id = ?", [
+              newId,
+              list.id,
+            ]);
+            await wrapped.runAsync("UPDATE srs_cards SET list_id = ? WHERE list_id = ?", [
+              newId,
+              list.id,
+            ]);
+            // Of two defaults with one name, the second keeps its own id.
+            await wrapped.runAsync("UPDATE OR IGNORE lists SET id = ? WHERE id = ?", [
+              newId,
+              list.id,
+            ]);
+          }
+          // Also migrate default books
+          const defaultBooks = await wrapped.getAllAsync<{ id: string; title: string }>(
+            "SELECT id, title FROM books WHERE is_default = 1",
+          );
+          for (const book of defaultBooks) {
+            const newId = makeDefaultListId("yume-juuya");
+            if (book.id === newId) continue;
+            await wrapped.runAsync("UPDATE OR IGNORE books SET id = ? WHERE id = ?", [
+              newId,
+              book.id,
+            ]);
+          }
+          await wrapped.runAsync(
+            "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
+          );
+        } catch (err) {
+          // Not worth the launch: the flag is written last, so the next one tries again.
+          console.warn("[UserDB Native] default id migration failed:", String(err));
+        } finally {
+          await db.execute("PRAGMA foreign_keys = ON");
         }
-        // Also migrate default books
-        const defaultBooks = await wrapped.getAllAsync<{ id: string; title: string }>(
-          "SELECT id, title FROM books WHERE is_default = 1",
-        );
-        for (const book of defaultBooks) {
-          const newId = makeDefaultListId("yume-juuya");
-          if (book.id === newId) continue;
-          await wrapped.runAsync("UPDATE books SET id = ? WHERE id = ?", [newId, book.id]);
-        }
-        await wrapped.runAsync(
-          "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
-        );
-        await db.execute("PRAGMA foreign_keys = ON");
       }
 
       // One-time conversion of legacy mnemonic markup (**x**/*x*) to the new grammar.

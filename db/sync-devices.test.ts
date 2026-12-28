@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import type { Client } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
+import { createNativeTestDb } from "@/test/native-user-db";
 import { oldSync } from "@/test/old-app";
 import { createTestDb } from "@/test/test-db";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
@@ -24,6 +25,7 @@ import { awardCrown } from "./rtk-progress";
 import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "./sync-helpers";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 type Row = Record<string, unknown>;
@@ -32,8 +34,9 @@ type Sync = (
   turso: Client,
   options?: Omit<SyncOptions, "userId">,
 ) => Promise<SyncResult>;
+type TestDb = ReturnType<typeof createTestDb>;
 interface Device {
-  db: ReturnType<typeof createTestDb>;
+  db: TestDb;
   sync: Sync;
   old?: boolean;
 }
@@ -50,12 +53,12 @@ const TABLES = {
 let server: Database.Database;
 let devices: Device[];
 
-async function addDevice(): Promise<Device> {
+async function addDevice(open: () => TestDb = createTestDb): Promise<Device> {
   // The engine keeps a column cache in a module global, and each device has its own.
   vi.resetModules();
   const { sync } = await import("./sync-engine");
   const device: Device = {
-    db: createTestDb(),
+    db: open(),
     sync: (db, turso, options) => sync(db, turso, { userId: "me", ...options }),
   };
   await setDataOwner(device.db, "me");
@@ -247,18 +250,6 @@ const LATEST = USER_DB_MIGRATIONS.length - 1;
 const onServer = (sql: string) => server.prepare(sql).all() as Row[];
 const setMeta = ({ db }: Device, key: string, value: string) =>
   db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [key, value]);
-
-/** As the native driver does, return a statement the database refused as if it had worked. */
-function returnRefusals({ db }: Device) {
-  const run = db.runAsync;
-  db.runAsync = async (sql, params) => {
-    try {
-      return await run(sql, params);
-    } catch {
-      return { changes: 1, lastInsertRowId: 0 };
-    }
-  };
-}
 
 /** What a build before JTN-49 wrote down after setting up the server, whether or not it had. */
 async function recordSetUp(device: Device, version: number, known: (table: string) => string[]) {
@@ -1105,11 +1096,11 @@ describe("a row that cannot simply be written", () => {
   });
 
   it.each([
-    ["throws", () => {}],
-    ["says nothing, as on native", returnRefusals],
-  ])("takes the rest when this device refuses one and the driver %s", async (_, driver) => {
-    const [a, b] = devices;
-    driver(b);
+    ["web", createTestDb],
+    ["native", createNativeTestDb],
+  ])("takes the rest when this device refuses one on %s", async (_, open) => {
+    devices.pop()!.db.close();
+    const [a, b] = [devices[0], await addDevice(open)];
     await b.db.runAsync("CREATE UNIQUE INDEX one_name ON lists(name)");
     await createList(b, "same");
     await b.db.runAsync("UPDATE lists SET id = 'mine', updated_at = ''");
@@ -1232,14 +1223,14 @@ describe("a row that one side refuses", () => {
   });
 
   it.each([
-    ["throws", () => {}],
-    ["says nothing, as on native", returnRefusals],
-  ])("takes the rest when an update is refused here and the driver %s", async (_, driver) => {
-    const [a, b] = devices;
+    ["web", createTestDb],
+    ["native", createNativeTestDb],
+  ])("takes the rest when an update is refused here on %s", async (_, open) => {
+    devices.pop()!.db.close();
+    const [a, b] = [devices[0], await addDevice(open)];
     await clashingEdit();
     await syncOn(a);
     await b.db.runAsync("CREATE UNIQUE INDEX one_name ON lists(name)");
-    driver(b);
     expect((await syncOn(b)).ok).toBe(true);
     expect(await noteOn(b, "水")).toBe("after it");
     expect(await b.db.getAllAsync("SELECT name FROM lists WHERE id = 'x'")).toEqual([
