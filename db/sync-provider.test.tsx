@@ -30,6 +30,7 @@ const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 vi.mock("./sync-engine", () => ({
   sync: (...args: any[]) => mockSync(...args),
   isNetworkError: (err: unknown) => /Failed to fetch/.test(String(err)),
+  noteClockSetBack: async () => {},
 }));
 
 const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }));
