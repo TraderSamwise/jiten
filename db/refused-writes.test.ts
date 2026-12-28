@@ -162,7 +162,7 @@ describe.each([
         list_entries: some(300, (i) => ({ id: `e${i}`, list_id: "l", entry_id: i, added_at: T })),
       },
     });
-    const restore = (file = backup) => db.alone((own) => importBackup(own, file));
+    const restore = (file = backup) => importBackup(db, file);
     /** Every row of every table. */
     const contents = async () => {
       const all: Record<string, unknown[]> = {};
@@ -258,9 +258,9 @@ describe.each([
       "CREATE TABLE late (list_id TEXT REFERENCES lists(id) DEFERRABLE INITIALLY DEFERRED)",
     );
     await expect(
-      changeDataOwner(db, "second", async () => {
-        await db.runAsync("INSERT INTO late VALUES ('l')");
-        await db.runAsync("UPDATE late SET list_id = 'none'");
+      changeDataOwner(db, "second", async (tx) => {
+        await tx.runAsync("INSERT INTO late VALUES ('l')");
+        await tx.runAsync("UPDATE late SET list_id = 'none'");
       }),
     ).rejects.toThrow(/constraint|could not store/i);
     expect(await getDataOwner(db)).toBe("first");
@@ -370,8 +370,7 @@ describe("on a phone, where SQLite ends a transaction without a word", () => {
     count = 0;
     return { before, contents, statements: () => count };
   }
-  const restore = (onProgress?: () => void) =>
-    db.alone((own) => importBackup(own, backup, onProgress));
+  const restore = (onProgress?: () => void) => importBackup(db, backup, onProgress);
   /** By another screen. It finds no room, and that ends a transaction too. */
   const SCREEN = "SELECT COUNT(*) FROM lists";
 

@@ -15,7 +15,7 @@ import {
   placeholdersFor,
   setSyncMeta,
   shifted,
-  writeTogether,
+  writeForSure,
 } from "./sync-local";
 import {
   BUMP_IF_CHANGED,
@@ -61,6 +61,8 @@ export const COMPARE_INTERVAL_MS = 10 * 60_000;
 /** Past this many newly refused rows the fault is not in the rows, and the user is told. */
 const MAX_REFUSED_ROWS = 20;
 const PUSH_SIZE = 500;
+/** Rows stored in one transaction. What the app saves meanwhile waits for it to end. */
+const WRITE_SIZE = 200;
 /** How long before it is written a row may be dated, as when many are written at once. */
 const LATE_WRITE_MS = 5 * 60_000;
 /** SQLite allows an expression a depth of 1000, and each pair adds to it. */
@@ -278,36 +280,44 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
   const pairs = name === "confusion_pairs";
   const onServer = pairs ? await pairIdsOnServer(db, run.turso, rows) : new Set<string>();
 
-  const write = async () => {
+  const write = async (tx: WrappedUserDb, part: Row[]) => {
     const written: Row[] = [];
     const twoIds: Row[] = [];
-    for (const row of rows) {
+    for (const row of part) {
       const key = String(row[pk]);
-      if (pairs && (await findSamePair(db, row))) {
+      if (pairs && (await findSamePair(tx, row))) {
         twoIds.push(row);
         continue;
       }
       written.push(row);
       if (mutable) run.known.set(nameOf(table, key), String(row[at]));
       try {
-        run.pulled += (await db.runAsync(insert, valuesOf(row, cols))).changes;
+        run.pulled += (await tx.runAsync(insert, valuesOf(row, cols))).changes;
         // OR IGNORE skips a new row that breaks a rule, but not an update that does.
       } catch (err) {
         if (!isConstraintError(err)) throw err;
       }
     }
-    for (const row of await notHeld(db, table, mutable, written))
+    for (const row of await notHeld(tx, table, mutable, written))
       refuse(run, "pull", table, String(row[pk]), String(row[at] ?? ""));
     // Settling moves a row on, so the server's own copy of it has to go first.
     for (const row of twoIds) {
-      const local = await findSamePair(db, row);
+      const local = await findSamePair(tx, row);
       if (!local) continue;
-      await settlePair(db, local, row, cols, onServer);
+      await settlePair(tx, local, row, cols, onServer);
       run.known.set(nameOf(table, String(row.id)), String(row[at]));
       run.pulled++;
     }
   };
-  await writeTogether(db, write, await hasUnknownList(db, rows));
+  const size = pairs ? rows.length : WRITE_SIZE;
+  for (let i = 0; i < rows.length; i += size) {
+    const part = rows.slice(i, i + size);
+    // Looked up in the same turn, as the app can remove a list between two.
+    await db.alone(async (own) => {
+      const anyParent = await hasUnknownList(own, part);
+      await writeForSure(own, (tx) => write(tx, part), { anyParent });
+    });
+  }
 }
 
 /** Ask for rows by key. The server limits the size of an answer, so ask for less if told to. */
@@ -600,10 +610,6 @@ export async function sync(
     onLabel?.("Preparing...");
     const t0 = Date.now();
     const log = (message: string) => console.log(`[Sync] ${Date.now() - t0}ms ${message}`);
-
-    // writeTogether cannot turn this back on if a transaction of the app's had
-    // started by then, so an earlier sync may have left it off.
-    await localDb.runAsync("PRAGMA foreign_keys = ON");
 
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);

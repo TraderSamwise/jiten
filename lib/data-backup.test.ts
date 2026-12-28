@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import { DatabaseElsewhereError } from "@/db/web-lock";
 import {
   attemptBackup,
@@ -150,17 +150,16 @@ describe("data backup", () => {
       const backup = await attemptBackup(sourceDb);
       const json = JSON.stringify({ version: 1, tables: backup.tables });
 
-      const failingDb = {
-        ...targetDb,
-        runAsync: async (sql: string, params?: any[]) => {
+      const failingDb = withStatements(targetDb, (own) => ({
+        runAsync: async (sql, params) => {
           // Matches whatever statement shape the restore uses; it is an upsert
           // now, because `INSERT OR REPLACE` deletes the row and cascades.
           if (/INTO lists\b/.test(sql)) {
             throw new Error("lists import failed");
           }
-          return targetDb.runAsync(sql, params);
+          return own.runAsync(sql, params);
         },
-      };
+      }));
 
       const result = await importBackup(failingDb, json, (percent, label) => {
         progress.push({ percent, label });
@@ -194,22 +193,6 @@ describe("data backup", () => {
  * migrate — precisely when they may not exist.
  */
 describe("backup across a schema change", () => {
-  /** A `WrappedUserDb`-shaped wrapper over better-sqlite3. */
-  function wrap(db: Database.Database) {
-    return {
-      getAllAsync: async <T>(sql: string, args: unknown[] = []) =>
-        db.prepare(sql).all(...(args as unknown[])) as T[],
-      getFirstAsync: async <T>(sql: string, args: unknown[] = []) =>
-        (db.prepare(sql).get(...(args as unknown[])) ?? null) as T | null,
-      runAsync: async (sql: string, args: unknown[] = []) => {
-        db.prepare(sql).run(...(args as unknown[]));
-      },
-      execAsync: async (sql: string) => {
-        db.exec(sql);
-      },
-    } as unknown as Parameters<typeof importBackup>[0];
-  }
-
   /** The `lists` table as it was before `new_per_session` existed. */
   function olderDb(): Database.Database {
     const db = new Database(":memory:");
@@ -236,7 +219,7 @@ describe("backup across a schema change", () => {
         ],
       },
     });
-    const result = await importBackup(wrap(db), backup);
+    const result = await importBackup(createTestDb(db), backup);
     expect(result.failed).toEqual([]);
     expect(result.succeeded).toContain("lists");
     expect(db.prepare("SELECT name FROM lists WHERE id = 'l1'").get()).toEqual({ name: "Core 8k" });
@@ -252,7 +235,7 @@ describe("backup across a schema change", () => {
       version: 1,
       tables: { lists: [{ id: "l1", name: "Core 8k", created_at: "x", updated_at: "y" }] },
     });
-    await importBackup(wrap(db), backup);
+    await importBackup(createTestDb(db), backup);
     expect(db.prepare("SELECT new_per_session FROM lists WHERE id = 'l1'").get()).toEqual({
       new_per_session: 10,
     });
@@ -262,7 +245,7 @@ describe("backup across a schema change", () => {
     const db = olderDb();
     db.prepare("INSERT INTO lists (id, name) VALUES ('l1', 'Core 8k')").run();
     // BACKUP_TABLES names `new_per_session`, which this database lacks.
-    const result = await attemptBackup(wrap(db) as never);
+    const result = await attemptBackup(createTestDb(db));
     expect(result.failed).not.toContain("lists");
     expect(result.tables.lists).toHaveLength(1);
     expect((result.tables.lists[0] as { name: string }).name).toBe("Core 8k");
@@ -272,7 +255,7 @@ describe("backup across a schema change", () => {
     const db = new Database(":memory:");
     db.exec("CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, raw_content TEXT)");
     db.prepare("INSERT INTO books VALUES ('b', 'Botchan', '親譲り')").run();
-    const wrapped = wrap(db);
+    const wrapped = createTestDb(db);
     const queries: string[] = [];
     const { tables, failed } = await attemptBackup({
       ...wrapped,
@@ -467,13 +450,12 @@ describe("a restore whose account leaves before it is done", () => {
       ...{ id, name: id, is_default: 0, study_position: 0 },
       ...{ created_at: at, updated_at: at },
     }));
-    const leaving = {
-      ...db,
-      runAsync: async (sql: string, params?: any[]) => {
+    const leaving = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
         if (params?.includes("b")) throw new Error("Null connection");
-        return db.runAsync(sql, params);
+        return own.runAsync(sql, params);
       },
-    };
+    }));
 
     await expect(
       importBackup(leaving, JSON.stringify({ version: 1, tables: { lists: rows } })),
@@ -599,13 +581,12 @@ describe("a row that will not go in does not take the table with it", () => {
   it("fails when another window takes the databases half way", async () => {
     const db = createTestDb();
     let left = 1;
-    const cutOff = {
-      ...db,
-      runAsync: async (sql: string, params?: any[]) => {
+    const cutOff = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
         if (left-- <= 0) throw new DatabaseElsewhereError();
-        return db.runAsync(sql, params);
+        return own.runAsync(sql, params);
       },
-    };
+    }));
     const lists = ["a", "b", "c"].map((id) => ({
       id,
       name: id,
@@ -621,13 +602,12 @@ describe("a row that will not go in does not take the table with it", () => {
     ["before every entry has a position", "SET position"],
   ])("fails when the databases go %s", async (_, statement) => {
     const db = createTestDb();
-    const cutOff = {
-      ...db,
-      runAsync: async (sql: string, params?: any[]) => {
+    const cutOff = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
         if (sql.includes(statement)) throw new DatabaseElsewhereError();
-        return db.runAsync(sql, params);
+        return own.runAsync(sql, params);
       },
-    };
+    }));
     const backup = JSON.stringify({ version: 1, tables: { lists: [] } });
     await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
   });

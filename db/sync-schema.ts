@@ -14,7 +14,7 @@ import {
   PAGE_SIZE,
   setSyncMeta,
   shifted,
-  writeTogether,
+  writeForSure,
 } from "./sync-local";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
@@ -270,16 +270,16 @@ async function fetchColumns(
       sql: `SELECT ${pk} AS pk, ${at} AS at${selectWithSet(columns)} FROM ${name} WHERE (${columns.map(isSet).join(" OR ")}) AND ${pk} > ? ORDER BY ${pk} LIMIT ${PAGE_SIZE}`,
       args: [after],
     });
-    const write = async () => {
+    const write = async (tx: WrappedUserDb) => {
       for (const row of rows) {
         const theirs = setValues(row, columns);
-        await db.runAsync(
+        await tx.runAsync(
           `UPDATE ${name} SET ${theirs.map(({ column }) => `${column.name} = ?`).join(", ")} WHERE ${pk} = ? AND ${at} = ?`,
           [...theirs.map(({ value }) => value), row.pk, row.at],
         );
       }
     };
-    if (rows.length > 0) await writeTogether(db, write);
+    if (rows.length > 0) await writeForSure(db, write);
     if (rows.length < PAGE_SIZE) return;
     after = String(rows[rows.length - 1].pk);
   }

@@ -9,7 +9,7 @@ import React from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cloudFor } from "@/test/local-cloud";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 
 const dbs = vi.hoisted(() => ({ user: null as any, cloud: null as any }));
 vi.mock("@/db/turso-client", () => ({
@@ -62,20 +62,21 @@ afterEach(() => {
 
 /** Hold the first sync inside its transaction until released. */
 function holdSync() {
-  const run = dbs.user.runAsync;
   let release!: () => void;
   const writing = vi.fn();
   const held = new Promise<void>((resolve) => (release = resolve));
   let first = true;
-  dbs.user.runAsync = async (sql: string, params?: any[]) => {
-    const result = await run(sql, params);
-    if (first && sql === "BEGIN") {
-      first = false;
-      writing();
-      await held;
-    }
-    return result;
-  };
+  dbs.user = withStatements(dbs.user, (db) => ({
+    runAsync: async (sql, params) => {
+      const result = await db.runAsync(sql, params);
+      if (first && sql === "BEGIN") {
+        first = false;
+        writing();
+        await held;
+      }
+      return result;
+    },
+  }));
   return { writing, release };
 }
 
