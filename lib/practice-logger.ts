@@ -171,8 +171,8 @@ export async function recordConfusion(
       .onConflictDoNothing();
   }
 
-  // Also log timestamped event
-  // The pair is stored, and whoever takes the answer back has to know of it.
+  // The pair is stored, and whoever takes the answer back has to know of it even if
+  // the timestamped event is refused.
   const eventId = await logConfusionEvent(db, a, b, confusionType, now, listId, practiceMode).catch(
     (err) => {
       console.warn("could not log the confusion:", err);

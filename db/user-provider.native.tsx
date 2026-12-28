@@ -3,6 +3,7 @@ import { open } from "@op-engineering/op-sqlite";
 import type { DB } from "@op-engineering/op-sqlite";
 import { wrapUserDb, type WrappedUserDb } from "./user-db";
 import { UserDbContext } from "./user-db-context";
+import { waitForLastAccount } from "./last-account";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
@@ -40,7 +41,7 @@ export function UserDatabaseProvider({
     const live = { current: true };
 
     async function init() {
-      await lastClosed;
+      await waitForLastAccount(lastClosed);
       if (cancelled) return;
       console.log("[UserDB Native] Opening user.db...");
       db = open({ name: "user.db" });
