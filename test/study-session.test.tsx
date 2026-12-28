@@ -8,6 +8,8 @@ import {
   flip,
   has,
   lackWords,
+  onMarkDirty,
+  onNoteClock,
   key,
   leaveStudy,
   look,
@@ -119,6 +121,56 @@ describe("two quick taps on a rating", () => {
     await settle();
     expect(shown()).toBe(2);
     expect(await position(bench)).toBe(1);
+  });
+});
+
+// An answer dated by a slow clock looks as if it had been sent, once the clock is right again.
+describe("the clock is looked at once an answer is stored", () => {
+  /** How many answers the cards hold each time. */
+  const watch = (bench: StudyBench) => {
+    const stored: Promise<number>[] = [];
+    onNoteClock(() =>
+      stored.push(bench.cards().then((cards) => cards.reduce((sum, { reps }) => sum + reps, 0))),
+    );
+    return () => Promise.all(stored);
+  };
+
+  it.each(["srs", "simple_srs"] as const)(
+    "each time, also one changed later (%s)",
+    async (mode) => {
+      const bench = await openBench({ mode, words: 5 });
+      await openStudy();
+      const stored = watch(bench);
+      for (let i = 0; i < 3; i++) await press(/^Pass/);
+      expect(await stored()).toEqual([1, 2, 3]);
+      await back(2);
+      await press(/^Fail/);
+      // Both later ones are undone, and one is answered anew.
+      expect(await stored()).toEqual([1, 2, 3, 2]);
+    },
+  );
+
+  it("each time in a list studied in order", async () => {
+    const bench = await openBench({ mode: "add_order", words: 5 });
+    await openStudy();
+    const places: Promise<number>[] = [];
+    onNoteClock(() => places.push(position(bench)));
+    await press(/^Pass/);
+    await press(/^Pass/);
+    expect(await Promise.all(places)).toEqual([1, 2]);
+  });
+
+  it("though only the undoing worked", async () => {
+    const bench = await openBench({ mode: "simple_srs", words: 5 });
+    await openStudy();
+    const stored = watch(bench);
+    await press(/^Pass/);
+    await press(/^Pass/);
+    await back(1);
+    bench.refuse((sql) => sql.includes("reps = reps + 1"));
+    await press(/^Fail/);
+    expect(alerts).toHaveBeenCalledTimes(1);
+    expect(await stored()).toEqual([1, 2, 1]);
   });
 });
 
@@ -728,6 +780,18 @@ describe("the place in a sequential list", () => {
     expect(shown()).toBe(1);
     expect(await position(bench)).toBe(0);
     expect(await reopen()).toEqual([1]);
+  });
+
+  it("tells the sync when it starts over as it is opened, and only then", async () => {
+    const bench = await openBench({ mode: "add_order", words: 2, list: { study_position: 2 } });
+    const places: Promise<number>[] = [];
+    onMarkDirty(() => places.push(position(bench)));
+    await openStudy();
+    expect(await Promise.all(places)).toEqual([0]);
+    await leaveStudy();
+    onMarkDirty(() => places.push(position(bench)));
+    await openStudy();
+    expect(places).toHaveLength(1);
   });
 
   it("starts over when the statistics are cleared", async () => {

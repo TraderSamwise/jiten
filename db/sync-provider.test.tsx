@@ -27,12 +27,12 @@ import type { WrappedUserDb } from "./user-db";
 const mockExecute = vi.fn();
 const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 
-const mockClockCheck = vi.fn(async () => {});
+const mockClockCheck = vi.fn(async (..._: unknown[]) => {});
 
 vi.mock("./sync-engine", () => ({
   sync: (...args: any[]) => mockSync(...args),
   isNetworkError: (err: unknown) => /Failed to fetch/.test(String(err)),
-  noteClockSetBack: () => mockClockCheck(),
+  noteClockSetBack: (...args: unknown[]) => mockClockCheck(...args),
 }));
 
 const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }));
@@ -674,7 +674,8 @@ describe("SyncProvider", () => {
     await settle();
     await advance(600);
     mockSync.mockClear();
-    mockClockCheck.mockRejectedValueOnce(new Error("disk I/O error"));
+    // For the change that it notes, and for the sync.
+    for (let i = 0; i < 2; i++) mockClockCheck.mockRejectedValueOnce(new Error("disk I/O error"));
     let answer: SyncResult | undefined;
     await act(async () => void result.current.triggerSync(true).then((r) => (answer = r)));
     await settle();
@@ -687,12 +688,29 @@ describe("SyncProvider", () => {
     expect(result.current).toMatchObject({ syncStatus: "idle", lastError: null });
   });
 
+  it("checks the clock for this account's server, at a change and before a sync", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    const client = vi.mocked(createTursoClient).mock.results.at(-1)!.value;
+    mockClockCheck.mockClear();
+    act(() => result.current.markDirty());
+    expect(mockClockCheck.mock.calls).toEqual([[db, client]]);
+    await advance(SYNC_INTERVAL_MS);
+    expect(mockClockCheck.mock.calls).toEqual([
+      [db, client],
+      [db, client],
+    ]);
+    expect(mockClockCheck.mock.lastCall![1]).toBe(client);
+  });
+
   it("answers all who wait for a sync if the account leaves before it begins", async () => {
     const { result, unmount } = renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
     await advance(600);
     mockSync.mockClear();
     let finishCheck!: () => void;
+    mockClockCheck.mockResolvedValueOnce();
     mockClockCheck.mockImplementationOnce(() => new Promise((resolve) => (finishCheck = resolve)));
     let answers = 0;
     await act(async () => {
@@ -704,6 +722,54 @@ describe("SyncProvider", () => {
     await settle();
     expect(answers).toBe(2);
     expect(mockSync).not.toHaveBeenCalled();
+  });
+
+  describe("the sync before the device is cleared", () => {
+    const optionsOfLast = () => mockSync.mock.calls.at(-1)![2];
+
+    it("is a thorough one, though it waits together with another", async () => {
+      const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+      await settle();
+      await advance(600);
+      let finishSync!: (v: SyncResult) => void;
+      mockSync.mockImplementationOnce(() => new Promise((resolve) => (finishSync = resolve)));
+      await act(async () => void result.current.triggerSync());
+      await settle();
+      expect(optionsOfLast().beforeClearing).toBe(false);
+      mockSync.mockImplementationOnce(() => new Promise(() => {}));
+      await act(async () => void result.current.replaceWithCloud({ mayLose: async () => false }));
+      await settle();
+      await act(async () => void result.current.triggerSync());
+      const calls = mockSync.mock.calls.length;
+      await act(async () => finishSync({ ok: true, pulled: 0, pushed: 0 }));
+      await advance(600);
+      expect(mockSync).toHaveBeenCalledTimes(calls + 1);
+      expect(optionsOfLast().beforeClearing).toBe(true);
+    });
+
+    it("is a thorough one, though other work began before it", async () => {
+      const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+      await settle();
+      await advance(600);
+      const calls = mockSync.mock.calls.length;
+      let finishCheck!: () => void;
+      let finishWork!: () => void;
+      mockClockCheck.mockImplementationOnce(
+        () => new Promise((resolve) => (finishCheck = resolve)),
+      );
+      mockSync.mockImplementationOnce(() => new Promise(() => {}));
+      await act(async () => void result.current.replaceWithCloud({ mayLose: async () => false }));
+      await settle();
+      const work = () => new Promise<void>((resolve) => (finishWork = resolve));
+      await act(async () => void result.current.withoutSync(work));
+      await act(async () => finishCheck());
+      await settle();
+      expect(mockSync).toHaveBeenCalledTimes(calls);
+      await act(async () => finishWork());
+      await advance(600);
+      expect(mockSync).toHaveBeenCalledTimes(calls + 1);
+      expect(optionsOfLast().beforeClearing).toBe(true);
+    });
   });
 
   it("compares at once in one more try only, as it reads the whole library", async () => {

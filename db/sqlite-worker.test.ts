@@ -76,6 +76,21 @@ describe("the patched SQLite worker", () => {
     expect(await count(b)).toBe(1);
   });
 
+  it("leaves the other databases alone when there is no memory for one more", async () => {
+    const a = await startWorker(opfs);
+    await a.open();
+    await a.execAsync("CREATE TABLE t (x); INSERT INTO t VALUES (1)");
+    // Says that it is larger than what is left of the 2 GB, but has only 4 MB to copy.
+    const image = { byteLength: 2_147_000_000, length: 4_000_000 };
+    const open = { nativeDatabaseId: 2, databasePath: ":memory:", options: {} };
+    await expect(a.send("open", { ...open, serializedData: image })).rejects.toThrow(
+      "out of memory",
+    );
+
+    await a.execAsync("INSERT INTO t VALUES (2)");
+    expect(await count(a)).toBe(2);
+  });
+
   it("does not count what a trigger changes, by which the app tells if a row was written", async () => {
     const db = await startWorker(opfs);
     await db.open();

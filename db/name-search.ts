@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { toHiragana } from "wanakana";
+import { toHiragana, toKatakana } from "wanakana";
+import { hasNameFreqColumn } from "@tradersamwise/jiten-reader-react-native";
 import type { NameEntry } from "./types";
 
 export type NameFilter = "all" | "person" | "place";
@@ -20,6 +21,8 @@ function hasJapanese(input: string): boolean {
   return false;
 }
 
+const KANA = /^[ぁ-ゖァ-ヺー]+$/;
+
 let fts5Available: boolean | null = null;
 
 /**
@@ -37,12 +40,13 @@ export async function searchNames(
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  const categoryClause = filter !== "all" ? " AND category = ?" : "";
+  // The + keeps SQLite off the index on category, which is slower than any of the others.
+  const categoryClause = filter !== "all" ? " AND +category = ?" : "";
   const categoryParam = filter !== "all" ? [filter] : [];
 
   try {
     if (hasJapanese(trimmed)) {
-      return await searchJapanese(extDb, trimmed, limit, categoryClause, categoryParam);
+      return await searchByPrefix(extDb, trimmed, limit, categoryClause, categoryParam);
     } else {
       return await searchEnglishRomaji(extDb, trimmed, limit, categoryClause, categoryParam);
     }
@@ -52,8 +56,18 @@ export async function searchNames(
   }
 }
 
-/** Japanese input: prefix match on kanji and kana using B-tree indexes. */
-async function searchJapanese(
+/** Sorts after every other character, so it ends the range of the names with one prefix. */
+const LAST_CHARACTER = "\u{10FFFF}";
+
+/**
+ * Names that begin with `input` in kanji or in kana. Whole names come first: in the script
+ * they were typed in, by how many people have them, and then in the other script. マリア has
+ * no count, so for まりあ it comes before the many spellings that have none either.
+ *
+ * The counts say little about two spellings that are close (see data/README.md), but in
+ * a list that only moves a row, and without them 鈴木 is not among the first thirty すずき.
+ */
+async function searchByPrefix(
   extDb: SQLiteDatabase,
   input: string,
   limit: number,
@@ -61,23 +75,30 @@ async function searchJapanese(
   categoryParam: string[],
 ): Promise<NameEntry[]> {
   const hiragana = toHiragana(input);
+  const katakana = toKatakana(input);
+  const kana = [...new Set([input, hiragana, katakana])];
+  const sources = [["kanji", input], ...kana.map((text) => ["kana", text])];
+  const hasCounts = await hasNameFreqColumn(extDb);
+  const byFrequency = hasCounts ? "name_freq IS NULL, name_freq DESC," : "";
+  const uncounted = hasCounts && input !== katakana ? "name_freq IS NULL" : "0";
   const rows = await extDb.getAllAsync<NameRow>(
     `SELECT id, kanji, kana, name_type, translation FROM names
-     WHERE (kanji LIKE ? OR kana LIKE ?)${categoryClause}
+     WHERE (${sources.map(([column]) => `${column} >= ? AND ${column} < ?`).join(" OR ")})
+     ${categoryClause}
      ORDER BY CASE
-       WHEN kanji = ? OR kana = ? THEN 0
-       WHEN kanji LIKE ? OR kana LIKE ? THEN 1
-       ELSE 2
-     END, LENGTH(kana) ASC
+         WHEN kanji = ? OR kana = ? THEN CASE WHEN ${uncounted} THEN 2 ELSE 0 END
+         WHEN kana IN (?, ?) THEN 1
+         ELSE 3
+       END,
+       ${byFrequency} LENGTH(kana), id
      LIMIT ?`,
     [
-      `${input}%`,
-      `${hiragana}%`,
+      ...sources.flatMap(([, text]) => [text, text + LAST_CHARACTER]),
       ...categoryParam,
       input,
+      input,
       hiragana,
-      `${input}%`,
-      `${hiragana}%`,
+      katakana,
       limit,
     ],
   );
@@ -98,27 +119,12 @@ async function searchEnglishRomaji(
   categoryParam: string[],
 ): Promise<NameEntry[]> {
   const hiragana = toHiragana(input.toLowerCase());
-  const seen = new Set<number>();
-  const results: NameEntry[] = [];
 
   // 1. Romaji→kana prefix match (fast, uses B-tree index)
-  if (hiragana && hiragana !== input.toLowerCase()) {
-    const kanaRows = await extDb.getAllAsync<NameRow>(
-      `SELECT id, kanji, kana, name_type, translation FROM names
-       WHERE kana LIKE ?${categoryClause}
-       ORDER BY CASE
-         WHEN kana = ? THEN 0
-         WHEN kana LIKE ? THEN 1
-         ELSE 2
-       END, LENGTH(kana) ASC
-       LIMIT ?`,
-      [`${hiragana}%`, ...categoryParam, hiragana, `${hiragana}%`, limit],
-    );
-    for (const row of kanaRows) {
-      seen.add(row.id);
-      results.push(toNameEntry(row));
-    }
-  }
+  const results = KANA.test(hiragana)
+    ? await searchByPrefix(extDb, hiragana, limit, categoryClause, categoryParam)
+    : [];
+  const seen = new Set(results.map((name) => name.id));
 
   // 2. Translation search — FTS5 with LIKE fallback
   const remaining = limit - results.length;
@@ -176,12 +182,8 @@ async function searchTranslationFts(
   categoryClause: string,
   categoryParam: string[],
 ): Promise<NameRow[]> {
-  // Escape FTS5 special characters and build query
-  const escaped = input.replace(/['"*()^]/g, "");
-  if (!escaped) return [];
-
-  // Try prefix match first for partial words
-  const ftsQuery = `"${escaped}"*`;
+  // In quotes everything is text: Shin'ichirou is the words "shin" and "ichirou".
+  const ftsQuery = `"${input.replace(/"/g, "")}"*`;
 
   return extDb.getAllAsync<NameRow>(
     `SELECT n.id, n.kanji, n.kana, n.name_type, n.translation

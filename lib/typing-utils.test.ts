@@ -56,6 +56,14 @@ describe("romajiToKana", () => {
     expect(romajiToKana("suk")).toBe("すk");
   });
 
+  test("takes tch for っch", () => {
+    expect(romajiToKana("etchi")).toBe("えっち");
+  });
+
+  test("keeps the long vowels of katakana", () => {
+    expect(romajiToKana("アダプター")).toBe("あだぷたー");
+  });
+
   test("double consonant: stays ASCII until mora completes", () => {
     // Incomplete double consonant stays as ASCII in IME mode
     expect(romajiToKana("kk")).toBe("kk");

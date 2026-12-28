@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest";
+import type { DictEntry } from "@/db/types";
+import { createInitialState, pauseGame, resumeGame, spawnWave, tick } from "./engine";
+import { evaluateSwipe } from "./matcher";
+import type { BubbleKind, GameState } from "./types";
+
+const KINDS: BubbleKind[][] = [
+  ["kanji", "reading", "meaning"],
+  ["kanji", "reading"],
+  ["kanji", "meaning"],
+  ["reading", "meaning"],
+];
+const SPEEDS = ["easy", "normal", "hard"] as const;
+const MODES = ["timed", "survival", "zen"] as const;
+
+const word = (id: number, over: { kanji?: string | null; kana?: string; gloss?: string } = {}) =>
+  ({
+    id,
+    kanji: over.kanji === null ? [] : [{ text: over.kanji ?? `漢${id}` }],
+    kana: [{ text: over.kana ?? `かな${id}` }],
+    senses: [{ glosses: [{ lang: "eng", text: over.gloss ?? `meaning ${id}` }] }],
+  }) as unknown as DictEntry;
+
+const words = (count: number) => Array.from({ length: count }, (_, i) => word(i + 1));
+
+function game(
+  entries: DictEntry[],
+  kinds: BubbleKind[] = KINDS[0],
+  speed: (typeof SPEEDS)[number] = "hard",
+  mode: (typeof MODES)[number] = "zen",
+): GameState {
+  const state = createInitialState(mode, 90, entries, 390, 650, speed, new Set(kinds));
+  // A wave that looks for words without end fails here instead of hanging the run.
+  let queue = state.entryQueue;
+  let looks = 0;
+  Object.defineProperty(state, "entryQueue", {
+    get: () => {
+      if (++looks > 100_000) throw new Error("spawnWave does not end");
+      return queue;
+    },
+    set: (next) => (queue = next),
+  });
+  return state;
+}
+
+const wordsIn = (bubbles: { entryId: number }[]) => new Set(bubbles.map((b) => b.entryId)).size;
+
+describe("waves on short lists", () => {
+  it("fills what the list allows, for every length, speed, mode and choice of kinds", () => {
+    for (const speed of SPEEDS)
+      for (const mode of MODES)
+        for (const kinds of KINDS)
+          for (let count = 3; count <= 12; count++) {
+            const state = game(words(count), kinds, speed, mode);
+            const seen = new Set<number>();
+            for (state.wave = 1; state.wave <= 12; state.wave++) {
+              const wave = spawnWave(state, 0);
+              expect(wave).toHaveLength(wordsIn(wave) * kinds.length);
+              expect(wordsIn(wave)).toBeGreaterThanOrEqual(2);
+              expect(wordsIn(wave)).toBeLessThanOrEqual(count);
+              wave.forEach((b) => seen.add(b.entryId));
+              state.activeEntryIds.clear();
+            }
+            expect(seen.size).toBe(count);
+          }
+  });
+
+  it("adds only words that are not on the field, and none when all of them are", () => {
+    for (const speed of SPEEDS)
+      for (const kinds of KINDS)
+        for (let count = 3; count <= 12; count++) {
+          const state = game(words(count), kinds, speed);
+          for (state.wave = 1; state.wave <= 12; state.wave++) {
+            state.bubbles.push(...spawnWave(state, 0));
+          }
+          expect(state.bubbles).toHaveLength(count * kinds.length);
+          expect(wordsIn(state.bubbles)).toBe(count);
+        }
+  });
+
+  it("goes on, wave after wave, when nothing is matched", () => {
+    const state = game(words(3), KINDS[1]);
+    state.bubbles = spawnWave(state, 0);
+    let waves = 1;
+    for (let now = 0; now < 200_000; now += 100) {
+      const { needsNewWave, gameOver } = tick(state, now, 100);
+      expect(gameOver).toBe(false);
+      if (!needsNewWave) continue;
+      state.wave++;
+      state.bubbles = spawnWave(state, now);
+      expect(state.bubbles).toHaveLength(6);
+      waves++;
+    }
+    expect(waves).toBeGreaterThan(10);
+  });
+});
+
+describe("bubbles that look the same", () => {
+  it("never belong to two words on the field", () => {
+    const alike = [
+      word(1, { kanji: "方", kana: "かた" }),
+      word(2, { kanji: "方", kana: "ほう" }),
+      word(3, { kanji: "橋", kana: "はし" }),
+      word(4, { kanji: "箸", kana: "はし" }),
+      word(5, { gloss: "to look after someone" }),
+      word(6, { gloss: "to look after somebody" }),
+    ];
+    for (let round = 0; round < 50; round++) {
+      const state = game(alike);
+      const seen = new Set<number>();
+      for (state.wave = 1; state.wave <= 12; state.wave++) {
+        state.bubbles = spawnWave(state, 0);
+        state.bubbles.forEach((b) => seen.add(b.entryId));
+        const texts = state.bubbles.map((b) => b.text);
+        expect(new Set(texts).size).toBe(texts.length);
+        state.activeEntryIds.clear();
+      }
+      expect(seen.size).toBe(6);
+    }
+  });
+});
+
+describe("a swipe", () => {
+  const swipe = (...picked: [entry: number, kinds: number][]) => {
+    const state = game(words(3));
+    state.bubbles = spawnWave(state, 0);
+    return evaluateSwipe(
+      picked.flatMap(([entry, kinds]) =>
+        state.bubbles.filter((b) => b.entryId === entry).slice(0, kinds),
+      ),
+      0,
+      0,
+    );
+  };
+
+  it("through every bubble is wrong", () => {
+    expect(swipe([1, 3], [2, 3], [3, 3])).toEqual({ match: null, isInvalid: true });
+    expect(swipe([1, 3], [2, 2])).toEqual({ match: null, isInvalid: true });
+  });
+
+  it("may touch single bubbles of other words on its way", () => {
+    expect(swipe([1, 3], [2, 1], [3, 1]).match).toMatchObject({ type: "triple", entryId: 1 });
+    expect(swipe([2, 2], [1, 1]).match).toMatchObject({ type: "pair", entryId: 2 });
+  });
+});
+
+describe("a pause", () => {
+  it("of the player outlasts leaving the app and coming back", () => {
+    const state = game(words(3));
+    state.startedAt = 0;
+    state.bubbles = spawnWave(state, 0);
+    const spawnedAt = state.bubbles.map((b) => b.spawnedAt);
+    pauseGame(state, "player", 1000);
+    pauseGame(state, "app", 2000);
+    expect(resumeGame(state, 5000, "app")).toBe(false);
+    expect(tick(state, 60_000, 16).expired).toEqual([]);
+    expect(resumeGame(state, 61_000)).toBe(true);
+    expect(state.startedAt).toBe(60_000);
+    expect(state.bubbles.map((b) => b.spawnedAt)).toEqual(spawnedAt.map((at) => at + 60_000));
+  });
+
+  it("of the app ends when the player comes back", () => {
+    const state = game(words(3));
+    pauseGame(state, "app", 1000);
+    expect(resumeGame(state, 5000, "app")).toBe(true);
+    expect(resumeGame(state, 9000, "app")).toBe(false);
+  });
+});
