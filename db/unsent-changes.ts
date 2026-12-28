@@ -37,7 +37,6 @@ export async function queueUnsentChanges(db: WrappedUserDb, turso: Client): Prom
   );
   if (await hasSynced(db)) {
     await sendSessions(db, turso, (await getMeta(db, "last_pushed_at")) ?? "");
-    await queueImportedCards(db, turso);
     await queueRemovedBooks(db, turso);
   }
   await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, '1')", [DONE_KEY]);
@@ -60,36 +59,6 @@ async function sendSessions(db: WrappedUserDb, turso: Client, pushedAt: string) 
       })),
       "write",
     );
-  }
-}
-
-/** Imported cards kept the date in the file, so they are older than their own list. */
-async function queueImportedCards(db: WrappedUserDb, turso: Client) {
-  const cards = await db.getAllAsync<{ id: string; list_id: string; item: string }>(
-    `SELECT c.id, c.list_id, COALESCE(c.kanji_literal, c.entry_id) AS item
-     FROM srs_cards c JOIN lists l ON l.id = c.list_id
-     WHERE c.updated_at < l.created_at AND c.deleted_at IS NULL
-       AND l.deleted_at IS NULL AND l.is_default = 0
-       AND EXISTS (SELECT 1 FROM list_entries e WHERE e.list_id = c.list_id
-         AND e.entry_id = c.entry_id AND e.kanji_literal IS c.kanji_literal
-         AND e.deleted_at IS NULL)`,
-  );
-  // Studying the list on another device made it cards of its own. Those stand.
-  const there = new Set<string>();
-  for (const chunk of chunks([...new Set(cards.map((card) => card.list_id))])) {
-    const { rows } = await turso.execute({
-      sql: `SELECT list_id, COALESCE(kanji_literal, entry_id) AS item FROM srs_cards
-            WHERE list_id IN (${marks(chunk)})`,
-      args: chunk,
-    });
-    for (const row of rows) there.add(`${row.list_id} ${row.item}`);
-  }
-  const unsent = cards.filter((card) => !there.has(`${card.list_id} ${card.item}`));
-  for (const chunk of chunks(unsent)) {
-    await db.runAsync(`UPDATE srs_cards SET updated_at = ? WHERE id IN (${marks(chunk)})`, [
-      new Date().toISOString(),
-      ...chunk.map((card) => card.id),
-    ]);
   }
 }
 

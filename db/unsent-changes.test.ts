@@ -352,6 +352,8 @@ describe("cards of a marked-for-review session", () => {
 /** What the app does at the first sync after the update. */
 async function updateAndSync(db: TestDb, cloud: TestDb) {
   pass(1);
+  // That build knew nothing of comparing.
+  await db.runAsync("DELETE FROM sync_meta WHERE key LIKE 'compared%'");
   await queueUnsentChanges(db, cloudFor(cloud));
   await syncOk(db, cloud);
 }
