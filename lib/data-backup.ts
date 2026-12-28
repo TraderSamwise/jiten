@@ -1,5 +1,7 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import { LIST_POSITION_RANK } from "@/db/user-migrations";
+import { DatabaseElsewhereError } from "@/db/web-lock";
+import { UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
   tables: Record<string, any[]>;
@@ -12,7 +14,12 @@ export interface ImportResult {
   failed: { table: string; error: string }[];
   skipped: string[];
   totalRows: number;
+  /** Rows left alone because this device holds the same or a newer version. */
+  keptRows: number;
 }
+
+/** What `failed` says when some books, or their texts, could not be read. */
+export const SOME_BOOKS = "some books";
 
 export const BACKUP_TABLES: {
   name: string;
@@ -21,17 +28,17 @@ export const BACKUP_TABLES: {
   {
     name: "lists",
     query:
-      "SELECT id, name, description, flashcard_mode, front_faces, back_faces, study_position, configured, auto_play_audio, confusion_detection, voice_mode, typing_mode, disable_flip_animation, disable_swipe_animation, is_default, learning_steps, relearning_steps, mnemonic_cloze, new_per_session, created_at, updated_at FROM lists",
+      "SELECT id, name, description, flashcard_mode, front_faces, back_faces, study_position, configured, auto_play_audio, confusion_detection, voice_mode, typing_mode, disable_flip_animation, disable_swipe_animation, is_default, learning_steps, relearning_steps, mnemonic_cloze, new_per_session, created_at, updated_at, deleted_at FROM lists",
   },
   {
     name: "list_entries",
     query:
-      "SELECT id, list_id, entry_id, kanji_literal, added_at, position, updated_at FROM list_entries",
+      "SELECT id, list_id, entry_id, kanji_literal, added_at, position, updated_at, deleted_at FROM list_entries",
   },
   {
     name: "srs_cards",
     query:
-      "SELECT id, entry_id, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, last_review, front_mode, back_mode, simple_stage, simple_n, simple_interval, simple_relearning, simple_run, last_confusion_check, kanji_literal, learning_steps, created_at, updated_at FROM srs_cards",
+      "SELECT id, entry_id, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, last_review, front_mode, back_mode, simple_stage, simple_n, simple_interval, simple_relearning, simple_run, last_confusion_check, kanji_literal, learning_steps, created_at, updated_at, deleted_at FROM srs_cards",
   },
   {
     name: "review_logs",
@@ -55,8 +62,9 @@ export const BACKUP_TABLES: {
   },
   {
     name: "books",
+    // `raw_content` is read separately, one book at a time — see readBookTexts.
     query:
-      "SELECT id, title, author, source, scroll_position, char_offset, total_chars, font_size, last_read_at, is_default, saved, read_complete, created_at, updated_at FROM books",
+      "SELECT id, title, author, aozora_id, source, source_id, source_url, image_url, scroll_position, char_offset, total_chars, font_size, last_read_at, is_default, saved, read_complete, created_at, updated_at, deleted_at FROM books",
   },
   {
     name: "furigana_pins",
@@ -67,7 +75,7 @@ export const BACKUP_TABLES: {
     name: "user_kanji_notes",
     // `updated_at` or a restored mnemonic is invisible to the push, which
     // selects `WHERE updated_at > ?`.
-    query: "SELECT literal, mnemonic, keyword, updated_at FROM user_kanji_notes",
+    query: "SELECT literal, mnemonic, keyword, updated_at, deleted_at FROM user_kanji_notes",
   },
   {
     name: "practice_sessions",
@@ -84,26 +92,36 @@ export const BACKUP_TABLES: {
     query:
       "SELECT id, course, unit, node, crown, first_seen_at, cracked_at, updated_at, deleted_at FROM course_progress",
   },
+  {
+    name: "review_marks",
+    query: "SELECT id, entry_id, kanji_literal, list_id, marked_at FROM review_marks",
+  },
 ];
 
 // Column names for each table — used for INSERT during import
+/**
+ * The date of a restored row that has none, which sync would never push. One
+ * past the epoch: a first sync pushes `updated_at > epoch`, and any real date in
+ * the cloud must outrank it.
+ */
+const UNKNOWN_DATE = new Date(1).toISOString();
+
+/** Unique indexes besides the primary key: two ids can name the same thing. */
+const UNIQUE_KEYS: Record<string, string[]> = {
+  confusion_pairs: [
+    "entry_id_a",
+    "kanji_literal_a",
+    "entry_id_b",
+    "kanji_literal_b",
+    "confusion_type",
+  ],
+};
+
 /**
  * Where a table in `IMPORT_ORDER` has a primary key that is not `id`. A wrong
  * name makes `ON CONFLICT(pk)` throw, so this list is checked against the
  * schema by `lib/data-backup.test.ts`.
  */
-/**
- * Columns a restore must supply if the backup did not, because the schema makes
- * them NOT NULL with no default. Checked against `PRAGMA table_info` by
- * `lib/data-backup.test.ts`.
- */
-const REQUIRED_TIMESTAMPS: Record<string, string[]> = {
-  user_kanji_notes: ["updated_at"],
-};
-
-/** When a restore stands in for a timestamp a backup never had. */
-const RESTORE_TIMESTAMP = new Date(0).toISOString();
-
 export const PRIMARY_KEYS: Record<string, string> = {
   user_kanji_notes: "literal",
 };
@@ -131,6 +149,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "new_per_session",
     "created_at",
     "updated_at",
+    "deleted_at",
   ],
   list_entries: [
     "id",
@@ -140,6 +159,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "added_at",
     "position",
     "updated_at",
+    "deleted_at",
   ],
   srs_cards: [
     "id",
@@ -166,6 +186,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "learning_steps",
     "created_at",
     "updated_at",
+    "deleted_at",
   ],
   review_logs: [
     "id",
@@ -220,7 +241,12 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "id",
     "title",
     "author",
+    "aozora_id",
     "source",
+    "source_id",
+    "source_url",
+    "image_url",
+    "raw_content",
     "scroll_position",
     "char_offset",
     "total_chars",
@@ -231,9 +257,10 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "read_complete",
     "created_at",
     "updated_at",
+    "deleted_at",
   ],
   furigana_pins: ["id", "book_id", "surface", "reading", "created_at", "updated_at", "deleted_at"],
-  user_kanji_notes: ["literal", "mnemonic", "keyword", "updated_at"],
+  user_kanji_notes: ["literal", "mnemonic", "keyword", "updated_at", "deleted_at"],
   practice_sessions: [
     "id",
     "session_id",
@@ -269,6 +296,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "updated_at",
     "deleted_at",
   ],
+  review_marks: ["id", "entry_id", "kanji_literal", "list_id", "marked_at"],
 };
 
 // Import order matters for FK constraints
@@ -286,6 +314,7 @@ export const IMPORT_ORDER = [
   "practice_sessions",
   "game_scores",
   "course_progress",
+  "review_marks",
 ];
 
 /** The columns a table actually has, or null if it cannot be read at all. */
@@ -302,14 +331,67 @@ export async function existingColumns(
   }
 }
 
+const isDamage = (err: unknown) => /malformed/i.test(String(err));
+
+/**
+ * The books of a damaged database, one query each, or null if not even their ids
+ * can be read. A book's text is stored in the middle of its row, so one bad page
+ * of one text fails a query over the whole table.
+ */
+async function rescueBooks(db: WrappedUserDb, query: string) {
+  try {
+    const ids = await db.getAllAsync<{ id: string }>("SELECT id FROM books");
+    const rows: any[] = [];
+    for (const { id } of ids) {
+      try {
+        const row = await db.getFirstAsync<any>(`${query} WHERE id = ?`, [id]);
+        if (row) rows.push(row);
+      } catch (err) {
+        console.error(`[Recovery] Failed to back up book ${id}:`, err);
+      }
+    }
+    return rows.length > 0 ? { rows, complete: rows.length === ids.length } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Add each live book's text to its row, and say whether all of them were read. */
+async function readBookTexts(db: WrappedUserDb, books: any[]): Promise<boolean> {
+  let complete = true;
+  for (const book of books) {
+    if (book.deleted_at != null) continue;
+    try {
+      const row = await db.getFirstAsync<{ raw_content: string | null }>(
+        "SELECT raw_content FROM books WHERE id = ?",
+        [book.id],
+      );
+      book.raw_content = row?.raw_content;
+    } catch (err) {
+      console.error(`[Recovery] Failed to back up the text of book ${book.id}:`, err);
+      complete = false;
+    }
+  }
+  return complete;
+}
+
 export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
   const result: BackupResult = { tables: {}, succeeded: [], failed: [] };
+  let allBooks = true;
   for (const table of BACKUP_TABLES) {
     try {
       const rows = await db.getAllAsync<any>(table.query);
       result.tables[table.name] = rows;
       result.succeeded.push(table.name);
     } catch (err) {
+      const rescued =
+        table.name === "books" && isDamage(err) ? await rescueBooks(db, table.query) : null;
+      if (rescued) {
+        result.tables.books = rescued.rows;
+        result.succeeded.push("books");
+        allBooks = rescued.complete;
+        continue;
+      }
       // This runs on a database that failed to open or migrate, which is
       // exactly when a column the query names may not exist yet. Falling back
       // to the columns the table really has rescues the rows instead of
@@ -324,7 +406,7 @@ export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
         : null;
       const wanted = TABLE_COLUMNS[table.name];
       if (cols && wanted) {
-        const usable = wanted.filter((col) => cols.has(col));
+        const usable = wanted.filter((col) => cols.has(col) && col !== "raw_content");
         try {
           const rows = await db.getAllAsync<any>(`SELECT ${usable.join(", ")} FROM ${table.name}`);
           result.tables[table.name] = rows;
@@ -338,7 +420,85 @@ export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
       result.failed.push(table.name);
     }
   }
+  if (result.tables.books) {
+    const allTexts = await readBookTexts(db, result.tables.books);
+    if (!allBooks || !allTexts) result.failed.push(SOME_BOOKS);
+  }
   return result;
+}
+
+/** What this device holds for a row a backup also has. */
+interface LocalVersion {
+  updated_at: string | null;
+  deleted_at: string | null;
+  /** A default this install seeded and nobody has touched; its date means nothing. */
+  untouched: number;
+}
+
+/** The SELECT list for `LocalVersion`, or null for a table that is append-only. */
+function versionColumns(present: Set<string> | null): string | null {
+  if (!present?.has("updated_at") || !present.has("deleted_at")) return null;
+  const untouched = present.has("is_default")
+    ? `is_default = 1 AND updated_at IN (created_at, '${UNTOUCHED_DATE}')`
+    : "0";
+  return `updated_at, deleted_at, ${untouched} AS untouched`;
+}
+
+const shift = (iso: string, ms: number) => {
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? iso : new Date(time + ms).toISOString();
+};
+
+/** How well this device knows the cloud: whether it has ever synced, or just did. */
+async function syncState(db: WrappedUserDb, now: string) {
+  const read = async (key: string) => {
+    try {
+      return await db.getFirstAsync<{ value: string }>(
+        "SELECT value FROM sync_meta WHERE key = ?",
+        [key],
+      );
+    } catch {
+      return null;
+    }
+  };
+  const completed = await read("last_sync_completed_at");
+  const age = completed ? Date.parse(now) - Date.parse(completed.value) : Infinity;
+  return {
+    ever: !!(await read("last_pulled_at")),
+    justNow: Math.abs(age) < 60_000,
+    pushedAt: (await read("last_pushed_at"))?.value ?? "",
+  };
+}
+
+/**
+ * What to do with a backed-up row: the row to write, `revive` this device's own
+ * deleted copy, or `keep` this device's as it is.
+ *
+ * The newest version wins, as in sync, except that a row live in the backup and
+ * deleted here since comes back: that is what a restore is for.
+ */
+function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string | null) {
+  // Backups from before `deleted_at` was exported cannot say which of their rows
+  // were already deleted.
+  const unmarked = row.deleted_at === undefined;
+  const untouched = !!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at);
+  const theirs: string = untouched ? "" : (row.updated_at ?? "");
+  const ours = local && !local.untouched ? (local.updated_at ?? "") : "";
+
+  if (local && ours >= theirs) {
+    // At the same date it is the same version, so an unmarked row was deleted.
+    const wasLive = row.deleted_at == null && !(unmarked && ours === theirs);
+    return local.deleted_at != null && wasLive ? "revive" : "keep";
+  }
+  if (untouched) return row;
+  // Just synced, so this device holds whatever newer version the cloud had, and
+  // the other devices only pull rows dated after their last sync.
+  if (syncedAt) return { ...row, deleted_at: row.deleted_at ?? null, updated_at: syncedAt };
+  // Otherwise the cloud may, so the row keeps its date. An unmarked one is a
+  // millisecond early, so that the cloud's copy, which knows, wins the tie.
+  return unmarked && row.updated_at
+    ? { ...row, deleted_at: null, updated_at: shift(row.updated_at, -1) }
+    : row;
 }
 
 export async function importBackup(
@@ -359,8 +519,16 @@ export async function importBackup(
     if (rows?.length) totalRowCount += rows.length;
   }
 
-  const result: ImportResult = { succeeded: [], failed: [], skipped: [], totalRows: 0 };
+  const result: ImportResult = {
+    succeeded: [],
+    failed: [],
+    skipped: [],
+    totalRows: 0,
+    keptRows: 0,
+  };
   let processedRows = 0;
+  const now = new Date().toISOString();
+  const synced = await syncState(db, now);
 
   for (const tableName of IMPORT_ORDER) {
     const rows = data.tables[tableName];
@@ -408,54 +576,101 @@ export async function importBackup(
     };
 
     try {
-      const sql = upsert(cols);
       const rowErrors: string[] = [];
+      let kept = 0;
+      let written = 0;
 
-      for (const row of rows) {
-        // A row with no primary key would insert under a NULL one — SQLite
-        // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
-        // on it. Skip it rather than write it.
-        if (row[pk] == null) {
-          processedRows++;
-          continue;
-        }
+      const version = versionColumns(present);
+      const locals = new Map<unknown, LocalVersion>();
+      if (version) {
+        const localRows = await db.getAllAsync<LocalVersion & { pk: unknown }>(
+          `SELECT ${pk} AS pk, ${version} FROM ${tableName}`,
+        );
+        for (const local of localRows) locals.set(local.pk, local);
+      }
+
+      const write = async (row: any) => {
         // A named NULL is written as NULL; an upsert does NOT fall back to the
         // column default. So a column the backup never had is left out of the
         // statement entirely, and takes its default.
-        const named = cols.filter((col) => row[col] !== undefined);
-        const values: unknown[] = named.map((col) => row[col] ?? null);
+        const dated = row.updated_at == null ? { ...row, updated_at: UNKNOWN_DATE } : row;
+        // So is a text the backup has none of, or it would blank the one here.
+        const named = cols.filter((col) =>
+          col === "raw_content" ? dated[col] != null : dated[col] !== undefined,
+        );
+        await db.runAsync(
+          upsert(named),
+          named.map((col) => dated[col]),
+        );
+        written++;
+      };
 
-        // A timestamp a backup never carried is metadata, not the user's data,
-        // and the schema requires it: `user_kanji_notes.updated_at` is NOT NULL
-        // with no default, so every mnemonic in a pre-feature backup failed on
-        // it. Supplying one restores the row; leaving it out loses the lot.
-        for (const col of REQUIRED_TIMESTAMPS[tableName] ?? []) {
-          if (cols.includes(col) && row[col] === undefined) {
-            named.push(col);
-            values.push(RESTORE_TIMESTAMP);
-          }
+      const restore = async (row: any) => {
+        const local = locals.get(row[pk]);
+        const wanted = version ? resolveRow(row, local, synced.justNow ? now : null) : row;
+        if (wanted !== "keep" && wanted !== "revive") return write(wanted);
+
+        if (wanted === "revive") {
+          // As it was when it was deleted, to keep what was done after the backup.
+          // Dated after the deletion, or the cloud's copy of that would win; and
+          // now, for the devices that have pulled it. If none can have, one of
+          // them may have changed the row since, and that should win.
+          const deleted = local?.updated_at ?? "";
+          const shared = synced.justNow || deleted <= synced.pushedAt;
+          await db.runAsync(
+            `UPDATE ${tableName} SET deleted_at = NULL, updated_at = ? WHERE ${pk} = ?`,
+            [shared && deleted < now ? now : shift(deleted, 1), row[pk]],
+          );
+          written++;
+        } else {
+          kept++;
         }
-        try {
-          await db.runAsync(named.length === cols.length ? sql : upsert(named), values);
-        } catch (rowErr) {
-          // A table can carry a unique index besides its primary key —
-          // `confusion_pairs` does — and a row that collides on it raises an
-          // error the pk's ON CONFLICT cannot absorb. Replacing that one row is
-          // safe (nothing references it); aborting the table was not, because a
-          // single colliding pair used to cost every row after it.
-          if (/UNIQUE constraint failed/i.test(String(rowErr))) {
-            await db.runAsync(
-              `INSERT OR REPLACE INTO ${tableName} (${named.join(", ")})
-               VALUES (${named.map(() => "?").join(", ")})`,
-              values,
-            );
-          } else {
-            // One bad row is not the table. Collect it and keep going, so a
-            // truncated or hand-edited file costs that row and not the rest.
-            rowErrors.push(String(rowErr));
-          }
+        // A text never changes once imported, so one missing here is filled in.
+        if (tableName === "books" && row.raw_content != null) {
+          await db.runAsync(
+            "UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL",
+            [row.raw_content, row.id],
+          );
         }
+      };
+
+      for (const row of rows) {
         processedRows++;
+        // A row with no primary key would insert under a NULL one — SQLite
+        // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
+        // on it. Skip it rather than write it.
+        if (row[pk] == null) continue;
+        try {
+          try {
+            await restore(row);
+          } catch (rowErr) {
+            // This device has the same thing under another id, which the pk's
+            // ON CONFLICT cannot absorb. Two ids for it, one here and one in the
+            // cloud, fail every later pull, so keep the one the cloud has: this
+            // device's if it has ever synced, and the backup's if it has not.
+            const key = UNIQUE_KEYS[tableName];
+            // The native error does not name the constraint; finding a twin does.
+            if (!key || !/constraint/i.test(String(rowErr))) throw rowErr;
+            const twin = await db.getFirstAsync<{ pk: unknown }>(
+              `SELECT ${pk} AS pk FROM ${tableName} WHERE ${key.map((col) => `${col} IS ?`).join(" AND ")}`,
+              key.map((col) => row[col] ?? null),
+            );
+            if (!twin) throw rowErr;
+            await restore({ ...row, [pk]: twin.pk });
+            if (!synced.ever) {
+              await db.runAsync(`UPDATE ${tableName} SET ${pk} = ? WHERE ${pk} = ?`, [
+                row[pk],
+                twin.pk,
+              ]);
+            }
+          }
+        } catch (rowErr) {
+          // No row after this one can go in either.
+          if (rowErr instanceof DatabaseElsewhereError) throw rowErr;
+          // One bad row is not the table. Collect it and keep going, so a
+          // truncated or hand-edited file costs that row and not the rest.
+          rowErrors.push(String(rowErr));
+        }
       }
 
       // Every row failed, so the table did: report it as before, with the
@@ -469,7 +684,8 @@ export async function importBackup(
       }
 
       result.succeeded.push(tableName);
-      result.totalRows += rows.length;
+      result.totalRows += written;
+      result.keptRows += kept;
     } catch (err) {
       console.error(`[Import] Failed to import ${tableName}:`, err);
       result.failed.push({ table: tableName, error: String(err) });
@@ -484,7 +700,21 @@ export async function importBackup(
       `UPDATE list_entries SET position = ${LIST_POSITION_RANK} WHERE position IS NULL`,
     );
   } catch (err) {
+    if (err instanceof DatabaseElsewhereError) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);
+  }
+
+  // The next sync compares everything, because rows that kept their dates are
+  // older than its cursors and would never be pushed.
+  try {
+    await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
+    await db.runAsync(
+      // Before even the epoch, which older builds gave to notes with no date.
+      "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
+    );
+  } catch (err) {
+    if (err instanceof DatabaseElsewhereError) throw err;
+    console.error("[Import] Failed to reset the sync cursors:", err);
   }
 
   onProgress?.(100, "Done");

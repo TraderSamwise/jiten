@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { books } from "@/db/schema";
 import { generateId } from "@/db/helpers";
+import { UNSENT_REMOVAL } from "@/db/sync-helpers";
 import type { UserDrizzle } from "@/db/drizzle";
 
 export interface ArticleData {
@@ -41,6 +42,7 @@ export async function importArticle(db: UserDrizzle, article: ArticleData): Prom
   // Evict oldest unsaved articles beyond the cap
   await db.run(
     sql`DELETE FROM books WHERE saved = 0 AND deleted_at IS NULL AND source = 'article'
+     AND NOT ${sql.raw(UNSENT_REMOVAL)}
      AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source = 'article' ORDER BY created_at DESC LIMIT ${MAX_UNSAVED})`,
   );
 

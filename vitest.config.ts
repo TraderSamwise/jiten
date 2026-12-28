@@ -35,9 +35,11 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // More specific than the "@/" prefix below, so it must come first. user-provider
-      // is platform-specific (.native.tsx / .web.tsx) — resolve to web for tests.
+      // More specific than the "@/" prefix below, so these must come first. They are
+      // platform-specific (.native / .web) — resolve to web for tests.
       "@/db/user-provider": path.resolve(__dirname, "db/user-provider.web.tsx"),
+      "@/lib/confirm": path.resolve(__dirname, "lib/confirm.web.ts"),
+      "@/lib/file-transfer": path.resolve(__dirname, "lib/file-transfer.web.ts"),
       "@/": path.resolve(__dirname, "") + "/",
       "@tradersamwise/jiten-reader-react-native": path.resolve(
         __dirname,
@@ -63,7 +65,6 @@ export default defineConfig({
         "test/__mocks__/async-storage.ts",
       ),
       "@/lib/env": path.resolve(__dirname, "test/__mocks__/env.ts"),
-      "@/lib/confirm": path.resolve(__dirname, "lib/confirm.web.ts"),
       "@sentry/react-native": path.resolve(__dirname, "test/__mocks__/sentry.ts"),
       // user-provider has platform-specific files (.native.tsx / .web.tsx) — use web for tests
       "./user-provider": path.resolve(__dirname, "db/user-provider.web.tsx"),

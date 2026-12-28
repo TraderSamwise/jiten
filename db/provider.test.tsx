@@ -46,6 +46,9 @@ const extendedDbMocks = vi.hoisted(() => ({
   openExtendedDb: vi.fn(),
 }));
 
+const platform = vi.hoisted(() => ({ OS: "web" }));
+const app = vi.hoisted(() => ({ changesTo: (_state: string) => {} }));
+
 const webLockMocks = vi.hoisted(() => ({ release: () => {} }));
 
 vi.mock("expo-sqlite", () => ({
@@ -56,15 +59,21 @@ vi.mock("react-native", async () => {
   const actual = await vi.importActual<typeof import("react-native")>("react-native");
   return {
     ...actual,
-    Platform: { ...actual.Platform, OS: "web" },
+    Platform: platform,
+    AppState: {
+      addEventListener: (_event: string, listener: (state: string) => void) => {
+        app.changesTo = listener;
+        return { remove() {} };
+      },
+    },
   };
 });
 
 vi.mock("./dict-download", () => dictDownloadMocks);
 vi.mock("./extended-download", () => extendedDownloadMocks);
 vi.mock("./extended-db", () => extendedDbMocks);
-vi.mock("./web-lock", () => ({
-  ensureLockAvailable: vi.fn(async () => true),
+vi.mock("./web-lock", async (importActual) => ({
+  ...(await importActual<typeof import("./web-lock")>()),
   onReleaseRequested: (callback: () => void) => {
     webLockMocks.release = callback;
     return () => {};
@@ -77,7 +86,10 @@ vi.mock("@/lib/native-guard", () => ({
   isNativeModuleAvailable: vi.fn(() => false),
 }));
 
+import * as SQLite from "expo-sqlite";
 import { DatabaseProvider, useDatabase } from "./provider";
+import { runClientDictMigrations } from "./dict-client-migrations";
+import { DICT_VERSION } from "./dict-version";
 
 function createWrapper() {
   return function Wrapper({ children }: { children: React.ReactNode }) {
@@ -130,6 +142,27 @@ describe("DatabaseProvider", () => {
     expect(dictDownloadMocks.hasInstalledAudioDb).toHaveBeenCalledOnce();
     expect(dictDownloadMocks.hasInstalledStrokesDb).toHaveBeenCalledOnce();
     expect(extendedDownloadMocks.hasInstalledExtendedDb).toHaveBeenCalledOnce();
+  });
+
+  it("goes on with the first start on native when the app becomes active meanwhile", async () => {
+    platform.OS = "ios";
+    try {
+      const db = { name: "native" } as unknown as SQLite.SQLiteDatabase;
+      vi.mocked(SQLite.openDatabaseAsync).mockResolvedValue(db);
+      const fetches: (() => void)[] = [];
+      dictDownloadMocks.fetchManifest.mockImplementation(
+        () => new Promise((_, reject) => fetches.push(() => reject(new Error("offline")))),
+      );
+      const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(fetches).toHaveLength(1));
+      act(() => app.changesTo("active"));
+      await waitFor(() => expect(fetches).toHaveLength(2));
+
+      fetches[0]();
+      await waitFor(() => expect(result.current.dictDb).toBe(db));
+    } finally {
+      platform.OS = "web";
+    }
   });
 
   it("opens locally installed optional DBs even when manifest fetch succeeds", async () => {
@@ -341,6 +374,46 @@ describe("DatabaseProvider", () => {
       await returnToTab();
       await waitFor(() => expect(finishOpens).toHaveLength(3));
       await act(async () => finishOpens[1]());
+    });
+
+    it("is not the copy whose migration was cut short by another window", async () => {
+      dictDownloadMocks.isDictReady.mockResolvedValue(false);
+      dictDownloadMocks.getStoredDictVersion.mockResolvedValue(1);
+      dictDownloadMocks.setLocalVersion.mockResolvedValue(undefined);
+      const migrated: (() => void)[] = [];
+      vi.mocked(runClientDictMigrations).mockImplementation(
+        () => new Promise((resolve) => migrated.push(() => resolve(DICT_VERSION))),
+      );
+      const { result } = await mountOpening();
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(migrated).toHaveLength(1));
+      act(() => webLockMocks.release());
+      await returnToTab();
+      await waitFor(() => expect(finishOpens).toHaveLength(2));
+
+      await act(async () => migrated[0]());
+      expect(result.current.dictDb).toBeNull();
+      await act(async () => finishOpens[1]());
+      await waitFor(() => expect(migrated).toHaveLength(2));
+      await act(async () => migrated[1]());
+      expect(result.current.dictDb).not.toBeNull();
+      expect(result.current.downloadStatus.state).toBe("ready");
+    });
+
+    it("shows no error for an open that failed because another window took it", async () => {
+      let fail = () => {};
+      dictDownloadMocks.loadWebDictDb.mockImplementationOnce(
+        () => new Promise((_, reject) => (fail = () => reject(new Error("Database not found")))),
+      );
+      const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(dictDownloadMocks.loadWebDictDb).toHaveBeenCalledOnce());
+      act(() => webLockMocks.release());
+      await returnToTab();
+      await waitFor(() => expect(finishOpens).toHaveLength(1));
+      await act(async () => fail());
+      expect(result.current.downloadStatus.state).not.toBe("error");
+      await act(async () => finishOpens[0]());
+      expect(result.current.dictDb).not.toBeNull();
     });
 
     it("is opened again when another tab took it while the optional data was opening", async () => {

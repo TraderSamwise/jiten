@@ -17,6 +17,7 @@ import type { WrappedUserDb } from "./user-db";
 // Mocks — must be before SyncProvider import
 // ---------------------------------------------------------------------------
 
+const mockExecute = vi.fn();
 const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 
 vi.mock("./sync-engine", () => ({
@@ -25,7 +26,7 @@ vi.mock("./sync-engine", () => ({
 }));
 
 vi.mock("./turso-client", () => ({
-  createTursoClient: () => ({ execute: vi.fn(), batch: vi.fn() }),
+  createTursoClient: () => ({ execute: mockExecute, batch: vi.fn() }),
   isSyncEnabled: () => true,
 }));
 
@@ -60,7 +61,8 @@ vi.mock("@/lib/last-user", () => ({
   setLastUser: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("./sync-helpers", () => ({
+vi.mock("./sync-helpers", async (original) => ({
+  ...(await original<typeof import("./sync-helpers")>()),
   resetLocalUserData: vi.fn().mockResolvedValue(undefined),
   hasLocalData: vi.fn().mockResolvedValue(false),
 }));
@@ -450,6 +452,84 @@ describe("SyncProvider", () => {
     // Wait for progress bar delay
     await advance(600);
     await settle();
+  });
+
+  it("notes a book another device removed as soon as the sync has pulled it", async () => {
+    await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('remote_schema_version', '1')");
+    mockExecute.mockResolvedValue({ rows: [{ id: "book" }] });
+    let noted: unknown;
+    mockSync.mockImplementation(async (...args: any[]) => {
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, saved, created_at, updated_at)
+         VALUES ('book', 'book', 'import', 0, '2026', '2026')`,
+      );
+      await args[4](1);
+      noted = await db.getFirstAsync("SELECT key FROM sync_meta WHERE key LIKE 'removed_book:%'");
+      return { ok: true, pulled: 1, pushed: 0 };
+    });
+    renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(noted).toEqual({ key: "removed_book:book" });
+  });
+
+  it("withoutSync waits for a running sync and holds back the next one", async () => {
+    let finishSync: (v: any) => void;
+    mockSync.mockImplementation(() => new Promise((resolve) => (finishSync = resolve)));
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(mockSync).toHaveBeenCalledTimes(1);
+
+    let finishTask: () => void;
+    const task = vi.fn(() => new Promise<void>((resolve) => (finishTask = resolve)));
+    let done: Promise<void>;
+    act(() => void (done = result.current.withoutSync(task)));
+    await advance(300);
+    expect(task).not.toHaveBeenCalled();
+
+    // The sync still holds its progress bar for a moment, then the task's poll.
+    await act(async () => finishSync!({ ok: true, pulled: 0, pushed: 0 }));
+    await advance(600);
+    await settle();
+    await advance(200);
+    await settle();
+    expect(task).toHaveBeenCalledTimes(1);
+
+    await act(async () => void result.current.triggerSync());
+    await advance(1000);
+    expect(mockSync).toHaveBeenCalledTimes(1);
+
+    finishTask!();
+    await act(async () => done!);
+    await settle();
+    expect(mockSync).toHaveBeenCalledTimes(2);
+
+    await act(async () => finishSync!({ ok: true, pulled: 0, pushed: 0 }));
+    await advance(600);
+  });
+
+  // A restore awaits triggerSync() and must neither fail with it nor believe it.
+  it("triggerSync resolves when the sync throws", async () => {
+    mockSync.mockRejectedValue(new Error("Network request failed"));
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    let answer: unknown;
+    await act(async () => void (answer = await result.current.triggerSync()));
+    expect(answer).toMatchObject({ ok: false });
+  });
+
+  it("triggerSync answers ok at once when another sync is still running", async () => {
+    let finishSync: (v: any) => void;
+    mockSync.mockImplementation(() => new Promise((resolve) => (finishSync = resolve)));
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    let answer: unknown;
+    await act(async () => void (answer = await result.current.triggerSync()));
+    expect(answer).toMatchObject({ ok: true, pulled: 0, pushed: 0 });
+    expect(mockSync).toHaveBeenCalledTimes(1);
+
+    await act(async () => finishSync!({ ok: false, error: "failed", pulled: 0, pushed: 0 }));
+    await act(async () => finishSync!({ ok: true, pulled: 0, pushed: 0 }));
+    await advance(600);
   });
 
   // -------------------------------------------------------------------------

@@ -100,6 +100,8 @@ test("example", async () => {
 });
 ```
 
+`createNativeTestDb()` in `test/native-user-db.ts` is the same database behind the native wrapper and a stand-in for op-sqlite that hides errors as the real driver does. Use it for code that depends on a write being refused.
+
 ### Test mocks
 
 | Mock             | Path                              | Purpose                                                         |
@@ -253,8 +255,8 @@ pass to hook, by design.
 
 Converts Aozora Bunko markup to HTML:
 
-- Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`
-- Bouten (emphasis dots): `［＃「text」に傍点］` → `<em class="bouten">text</em>`
+- Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`. Without `｜` the reading belongs to the run of kanji before it (`々` and a described `※［＃…］` included)
+- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`
 - Strips header/footer boilerplate, heading annotations, indent markers
 - Halfwidth punctuation → fullwidth (for vertical text consistency)
 - `hasAozoraMarkup()` detects format; `plainTextToHtml()` wraps plain text in `<p>` tags
@@ -710,6 +712,42 @@ style={Platform.OS === "web" ? { maxWidth: 500, width: "100%", alignSelf: "cente
 | `components/CustomHeaderScreen.tsx` | `useWebBackdrop`, `CustomHeaderScreen`, `HeaderPlaceholder`, `NavigatingOverlay` |
 | `lib/use-container-width.ts`        | `useContainerWidth()` — capped width hook                                        |
 
+## Several Windows On Web
+
+The browser lets one window at a time open the databases: the SQLite worker holds exclusive OPFS
+handles, for the dictionary as well as for `user.db`. `db/web-lock.ts` decides which window that is,
+over a `BroadcastChannel`.
+
+- A window claims the databases when it first opens them, when it comes into view, and when the user
+  taps "Use Jiten here". The latest claim wins, except that a window out of view never takes them
+  from one in view.
+- The window that loses them closes them and shows "Jiten is open in another window"
+  (`DictDownloadGate`). It does not take them back by itself while the other is in view.
+- It does take them back when it comes into view, or, if it is in view, a second after the other
+  window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
+- Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is
+  finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
+  with `DatabaseElsewhereError`, and the user is told, once for a run of them. A refused read is not
+  reported, as screens read for themselves, so wrap the read that an edit starts with in `startsEdit()`.
+- Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
+  they are leaving.
+- Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
+  handles. Without it, one failed open or one late query locks every window out until a reload.
+  `db/sqlite-worker.test.ts` runs the patched worker itself.
+
+`db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
+Only the worker, OPFS and IndexedDB are modelled there.
+
+## Refused writes
+
+On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
+
+`wrapUserDb()` (`db/user-db.ts`) sets `PRAGMA count_changes`, with which every accepted write returns one row, the number of rows it changed, even if that is 0. `runAsync()` throws if a write returns none, or if the row counts changes and the driver none, which is a write that failed as it was committed. The error says "constraint" but not which one, since the driver drops the reason, and it goes to Sentry rather than the recovery screen.
+
+- **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
+- **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN`, `COMMIT` or schema change, an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
+- **Migrations** run on the driver directly, before the wrapper, so they behave as they always did.
+
 ## Cloud Sync
 
 The app syncs user data (lists, flashcards, books, review history, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
@@ -777,19 +815,38 @@ Runtime app code should read these through `lib/env.ts`. That file is the typed 
 
 The `sync()` function runs a full bidirectional sync cycle:
 
-1. **Ensure remote schema** — applies pending user DB migrations to the remote Turso database (tracked via `remote_schema_version` in `sync_meta`)
-2. **Cache column metadata** — fetches `PRAGMA table_info()` for all tables, caches in `sync_meta.columns_cache` to avoid repeated discovery
-3. **Version check** — compares remote `push_version` counter against `last_seen_push_version`. If unchanged and no schema change, skips pull entirely
-4. **Pull (remote → local)** — fetches rows where `updated_at > last_sync_at`, applies using conflict resolution strategy per table type. LWW lookups are chunked (500 PKs per query) to stay within SQLite's parameter limit. Each table's inserts are wrapped in a transaction for performance.
-5. **Push (local → remote)** — sends local changes since `last_sync_at` in 500-statement batches to avoid timeouts
-6. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pushes content once when remote is missing it; pulls when local is missing. Runs after the regular push so metadata rows exist on remote before content is attached.
-7. **Save state** — updates `last_sync_at`, increments remote `push_version` if rows were pushed
+1. **Ready the server** (`db/sync-schema.ts`) — brings the remote tables up to date and works out which columns both sides have. See [Setting up the server](#setting-up-the-server)
+2. **Version check** — compares remote `push_version` counter against `last_seen_push_version`. If unchanged and no schema change, skips pull entirely
+3. **Pull (remote → local)** — fetches rows where `updated_at > last_sync_at`, applies using conflict resolution strategy per table type. LWW lookups are chunked (500 PKs per query) to stay within SQLite's parameter limit. Each table's inserts are wrapped in a transaction for performance.
+4. **Push (local → remote)** — sends local changes since `last_sync_at` in 500-statement batches to avoid timeouts
+5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pushes content once when remote is missing it; pulls when local is missing. Runs after the regular push so metadata rows exist on remote before content is attached.
+6. **Save state** — updates the cursors, increments remote `push_version` if rows were pushed
+
+`db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
+
+#### Setting up the server
+
+The first sync, and the first after an update that adds migrations, reads the columns of every remote table and sends one batch with the `CREATE` statements and only the `ALTER TABLE ... ADD COLUMN` statements whose column is missing. It then reads the tables back. Only if every column this device syncs is there does it write `columns_cache` and `remote_schema_version`; anything else fails the sync, and the next one starts over. After that it costs no request.
+
+- **Migrations must be repeatable.** A migration that reaches the server is either `CREATE ... IF NOT EXISTS` or a single `ALTER TABLE t ADD COLUMN c`.
+- **Only shared columns sync.** A column a newer app gave the server, or left in the local database before it was rolled back, is ignored by an older one.
+- **Repair.** Builds before JTN-49 recorded set-up as done even when the network failed. A recorded column list that is short of a local column gives that away. The set-up runs again, then a table that had been skipped altogether syncs from the beginning. For columns that had been left out, the device first sends its values where the server has a default for the same version of the row, and then takes the result. Those rows move on by one millisecond, so that no real edit loses to them. New devices get the values, and so do devices repaired later; one that already holds the row does not, since its cursor is past that date.
+- **New columns and tables.** A device that updates later than another takes the server's values for a new column, and pulls a new table from the beginning, before it sends anything. Rows it had pulled earlier would otherwise carry defaults that its next edit sends over the real values.
+
+#### Rows that cannot simply be written
+
+One row must not stop the others, and on web a failed local statement also reloads the page, so known cases are looked for rather than caught:
+
+- **A card in a list this device does not have.** Built-in lists never sync and are made when the Lists tab is first opened, but cards in them do sync. Such a table is written with foreign keys off; the list turns up later under the same id. Pushes use the client's `migrate()`, which is `batch()` with foreign keys off, because libsql-server enforces them and never has that list.
+- **The same confused kanji pair under two ids.** `idx_confusion_pairs_unique` allows one. The larger count is kept. A pair the server does not have takes the server's id, since an app that cannot settle a pair may hold it; the server is asked, because the reply to an earlier push may have been lost. Between two ids the server has, the smaller wins, so devices settling it at the same moment agree. The larger is deleted by the push that writes the smaller, and is kept in `losing_pairs` until that push succeeds. A server set up before March 2026 has the index too and refuses the second id; the next sync then asks for its row by pair.
+- **Anything else a constraint refuses** is left out and reported to Sentry, by the sync once per launch and by the database wrapper each time. The cursor moves on and the row is remembered by key (`refused_pull`, `refused_push`). A refused push goes again with the next push that has something else in it, and a refused pull is asked for again with the next pull, so an idle device costs nothing and other devices are not told to pull. More than 20 newly refused rows other than pairs in one direction fail the sync, because then the fault is not in the rows.
+- **Refusals are read back.** After each table the pull checks that this device holds what it wrote, whatever the driver said. `BEGIN` inside a transaction the app has open fails the sync on web but not on native, whose driver hides that error; see [Refused writes](#refused-writes).
 
 #### Conflict resolution
 
-**Mutable tables** (lists, list_entries, srs_cards, books, furigana_pins, user_kanji_notes, confusion_pairs): Last-Write-Wins (LWW) based on `updated_at` timestamp. Both pull and push use `INSERT ... ON CONFLICT DO UPDATE SET` — this avoids DELETE+INSERT cycles that break FK cascades and preserves local-only columns (like `raw_content`) that aren't part of the regular sync.
+**Mutable tables** (lists, list_entries, srs_cards, books, furigana_pins, user_kanji_notes, confusion_pairs): Last-Write-Wins (LWW) based on `updated_at` timestamp. Both pull and push use `INSERT ... ON CONFLICT DO UPDATE SET`, and the push only replaces an older version — this avoids DELETE+INSERT cycles that break FK cascades and preserves local-only columns (like `raw_content`) that aren't part of the regular sync.
 
-**Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible.
+**Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible. Only `practice_sessions` goes to the cloud. Its cursor column is an expression, the time the session **ended**: syncs run during a session, so a row picked by its start time would already be behind the cursor when it is written.
 
 #### Soft deletes
 
@@ -797,12 +854,14 @@ Mutable tables use `deleted_at IS NOT NULL` to mark deletions. The `deleted_at` 
 
 #### Push filters
 
-Default/seeded data is excluded from push to prevent overwriting other devices' seeds:
+Default/seeded data, and what is meant to stay on the device, is excluded from push:
 
 - `lists`: `is_default = 0` — default kanji/vocab lists are seeded locally
 - `list_entries`: `list_id NOT LIKE 'default-%'` — entries in default lists excluded
+- `lists`, `list_entries`, `srs_cards`: nothing in a `_smart_*` or `_marked_*` list, and no card without a list. Deleting a list sets its cards' `list_id` to NULL, so that is what a finished review session leaves
+- `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local. A `removed_book:<id>` row in `sync_meta` tells them apart: `setBookSaved()` (`lib/saved-books.ts`) writes it, so always go through it, and before every sync, and once it has pulled, `noteRemovedBooks()` (`db/unsent-changes.ts`) writes it for any other unsaved book the server has, which another device removed. The clean-ups of unsaved books skip a removal until it has been pushed
 
-Note: `books` has no push filter — all books (including default) sync metadata/progress. Content is handled separately via blob sync.
+The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it loses to any copy in the cloud, and is not pushed until it is opened (except by the full comparison after a restore, where it still loses).
 
 #### Column exclusions
 
@@ -816,20 +875,46 @@ Note: `books` has no push filter — all books (including default) sync metadata
 Large columns that should sync once (not on every delta cycle) are configured as `blobCols` on table entries in `MUTABLE_TABLES`. Unlike regular columns, blob columns are synced by presence — pushed when remote is missing the value, pulled when local is missing it.
 
 ```ts
-// Example: sync raw_content only for non-default books
+// Example: push raw_content for non-default books the cloud has a row for, pull any that is missing
 {
   name: "books",
-  blobCols: { cols: ["raw_content"], filter: "is_default = 0" },
+  blobCols: {
+    cols: ["raw_content"],
+    filter: `is_default = 0 AND (saved = 1 OR raw_content IS NULL OR ${REMOVED_BOOK})`,
+  },
 }
 ```
 
 This keeps progress updates lightweight (no megabytes re-pushed) while ensuring imported book content is available on all devices. The `filter` option restricts which rows participate — default books have content seeded locally so they don't need blob sync.
 
-**Important for new INSERT/UPDATE statements:** Any INSERT into a synced table must set `updated_at` (or the table's `timestampCol`). If `updated_at` is NULL, the row will never sync (`NULL > timestamp` is always false in SQL). Similarly, any UPDATE that modifies synced columns must also update `updated_at`, or the change won't propagate to other devices.
+**Important for new INSERT/UPDATE statements:** Any INSERT into a synced table must set `updated_at` (or the table's `timestampCol`). If `updated_at` is NULL, the row will never sync (`NULL > timestamp` is always false in SQL). Similarly, any UPDATE that modifies synced columns must also update `updated_at`, or the change won't propagate to other devices. The date must be the time of the write: a row that keeps an older one, such as the date in an imported file, is behind the cursor and is never sent.
+
+#### Changes earlier builds never sent (`db/unsent-changes.ts`)
+
+Once per install, before a sync, `queueUnsentChanges()` sends old practice sessions, and dates imported cards and removed books now so that the sync picks them up. It asks the server first: a card is left alone if the server has it or another card for the same word in that list, and a book if it was changed there since. Sessions reach the server, and devices that sync for the first time afterwards, but not devices whose cursor is already past them.
 
 #### Network error detection
 
 `isNetworkError(err)` classifies fetch failures (CORS, DNS, connectivity) separately from application errors (auth, schema). Network errors trigger silent retry; application errors show an error banner.
+
+### Backup and restore (`lib/data-backup.ts`)
+
+Settings exports the user tables to one JSON file and restores it; the recovery screen exports the same file from a database that may be damaged. `lib/data-backup.test.ts` fails when a schema column is neither backed up nor listed there with a reason.
+
+A restore merges by the sync rule, newest `updated_at` wins, with one exception:
+
+| Row in the backup | Row on this device         | After the restore                                                          |
+| ----------------- | -------------------------- | -------------------------------------------------------------------------- |
+| live or deleted   | absent or older            | as in the backup                                                           |
+| live              | deleted later              | **comes back** as it was when deleted, dated so the cloud's deletion loses |
+| live or deleted   | changed later, or the same | left alone, and counted as kept                                            |
+
+- **Dates.** Within a minute of a sync, a written row is dated now, because other devices only pull rows newer than their last sync. Otherwise the cloud may hold newer work, so the row keeps its date and the newest version wins the next sync; a deleted row that comes back is still dated now if its deletion had been uploaded, and just after the deletion if not. Either way that sync compares everything. Work uploaded in that minute, or not uploaded yet, can still lose to a row dated now; so can, after an offline restore, a change made on a device that had not heard of the deletion. A row not dated now may not reach devices that have already synced past its date.
+- **Deletions elsewhere.** A deletion this install has not heard of wins the next sync; restoring again afterwards brings the row back. A deleted row carries the content of the device that deleted it, and comes back with that.
+- **Seeded defaults.** A default list or book nobody has touched (`updated_at` is `created_at` or `UNTOUCHED_DATE`) counts as older than anything, on either side.
+- **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
+- **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. Importing a list does too: both open a transaction, and a connection can hold only one. If that sync fails, the restore goes ahead.
+- **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
 
 ### Sync provider (`db/sync-provider.tsx`)
 
@@ -838,6 +923,7 @@ Orchestrates when and how sync runs. Exposes `useSync()` hook with:
 - `syncStatus` — `"disabled" | "idle" | "syncing" | "error"`
 - `triggerSync(opts?)` — accepts `{ force?: boolean, silent?: boolean }` or legacy `boolean`
 - `markDirty()` — marks data as changed, persists `sync_dirty` flag to `sync_meta`
+- `withoutSync(task)` — waits for a running sync, then runs `task` with none until it is over. For anything that opens a transaction
 - `isSilentSync` — true when the current sync should not show progress UI
 
 #### Sync trigger rules
@@ -922,13 +1008,18 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 
 ### Sync metadata (`sync_meta` table)
 
-| Key                      | Purpose                                         |
-| ------------------------ | ----------------------------------------------- |
-| `last_sync_at`           | ISO timestamp of last successful sync           |
-| `last_seen_push_version` | Remote version counter (skip pull if unchanged) |
-| `remote_schema_version`  | Last applied remote migration version           |
-| `columns_cache`          | Cached `PRAGMA table_info` results (JSON)       |
-| `sync_dirty`             | `"1"` if unsaved changes exist since last sync  |
+| Key                      | Purpose                                          |
+| ------------------------ | ------------------------------------------------ |
+| `last_sync_at`           | ISO timestamp of last successful sync            |
+| `last_seen_push_version` | Remote version counter (skip pull if unchanged)  |
+| `remote_schema_version`  | Last remote migration confirmed on the server    |
+| `columns_cache`          | Columns both sides have, by table (JSON)         |
+| `refused_pull`           | Rows this device could not take, by table (JSON) |
+| `refused_push`           | Rows the server would not take, by table (JSON)  |
+| `losing_pairs`           | Ids to delete with the next push (JSON)          |
+| `sync_dirty`             | `"1"` if unsaved changes exist since last sync   |
+| `removed_book:<id>`      | Taken out of the library, here or elsewhere      |
+| `unsent_changes_queued`  | `queueUnsentChanges()` has run                   |
 
 ### Background downloads and sync ordering
 

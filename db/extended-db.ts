@@ -17,8 +17,6 @@ const EXT_DB_NAME = "dictionary-extended.db";
  */
 export async function openExtendedDb(): Promise<SQLite.SQLiteDatabase> {
   if (Platform.OS === "web") {
-    const { ensureLockAvailable } = await import("./web-lock");
-    await ensureLockAvailable();
     const db = await loadWebExtendedDb();
     if (!db) throw new Error("Extended data missing");
     return db;

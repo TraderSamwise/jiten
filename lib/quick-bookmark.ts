@@ -5,6 +5,7 @@ import { useListsStore } from "@/stores/lists";
 import { listEntries, lists, srsCards } from "@/db/schema";
 import { generateId, notDeleted, withSoftDelete } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
+import { startsEdit } from "@/db/web-lock";
 
 // ---------------------------------------------------------------------------
 // Session state (resets on app restart, shared across components)
@@ -80,10 +81,12 @@ function endWrite(key: string): void {
 
 /** Next append position for a list (MAX(position) + 1, or 0 for an empty list). */
 async function nextListPosition(db: UserDrizzle, listId: string): Promise<number> {
-  const [row] = await db
-    .select({ maxPos: max(listEntries.position) })
-    .from(listEntries)
-    .where(eq(listEntries.listId, listId));
+  const [row] = await startsEdit(
+    db
+      .select({ maxPos: max(listEntries.position) })
+      .from(listEntries)
+      .where(eq(listEntries.listId, listId)),
+  );
   return (row?.maxPos ?? -1) + 1;
 }
 
