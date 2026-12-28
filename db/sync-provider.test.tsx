@@ -27,12 +27,12 @@ import type { WrappedUserDb } from "./user-db";
 const mockExecute = vi.fn();
 const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 
-const mockClockCheck = vi.fn(async () => {});
+const mockClockCheck = vi.fn(async (..._: unknown[]) => {});
 
 vi.mock("./sync-engine", () => ({
   sync: (...args: any[]) => mockSync(...args),
   isNetworkError: (err: unknown) => /Failed to fetch/.test(String(err)),
-  noteClockSetBack: () => mockClockCheck(),
+  noteClockSetBack: (...args: unknown[]) => mockClockCheck(...args),
 }));
 
 const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }));
@@ -686,6 +686,22 @@ describe("SyncProvider", () => {
     await advance(600);
     expect(mockSync).toHaveBeenCalledTimes(1);
     expect(result.current).toMatchObject({ syncStatus: "idle", lastError: null });
+  });
+
+  it("checks the clock for this account's server, at a change and before a sync", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    const client = vi.mocked(createTursoClient).mock.results.at(-1)!.value;
+    mockClockCheck.mockClear();
+    act(() => result.current.markDirty());
+    expect(mockClockCheck.mock.calls).toEqual([[db, client]]);
+    await advance(SYNC_INTERVAL_MS);
+    expect(mockClockCheck.mock.calls).toEqual([
+      [db, client],
+      [db, client],
+    ]);
+    expect(mockClockCheck.mock.lastCall![1]).toBe(client);
   });
 
   it("answers all who wait for a sync if the account leaves before it begins", async () => {
