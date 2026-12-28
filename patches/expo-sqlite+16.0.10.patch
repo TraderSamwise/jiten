@@ -142,7 +142,7 @@ index 2f88888..7380bfe 100644
        const result = f(db, schema, ptr, size, size, flags);
        return check(fname, result, db);
 diff --git a/node_modules/expo-sqlite/web/worker.ts b/node_modules/expo-sqlite/web/worker.ts
-index deaf721..dbacccf 100644
+index deaf721..99b8192 100644
 --- a/node_modules/expo-sqlite/web/worker.ts
 +++ b/node_modules/expo-sqlite/web/worker.ts
 @@ -61,7 +61,25 @@ const sessionIdMap = new Map<number, SessionEntity>();
@@ -226,20 +226,22 @@ index deaf721..dbacccf 100644
      default: {
        throw new Error(`Unknown message type: ${type}`);
      }
-@@ -297,9 +346,9 @@ async function finalize(nativeDatabaseId: number, nativeStatementId: number): Pr
+@@ -297,8 +346,12 @@ async function finalize(nativeDatabaseId: number, nativeStatementId: number): Pr
    if (!stmt) throw new Error(`Statement not found - nativeStatementId[${nativeStatementId}]`);
  
    statementIdMap.delete(nativeStatementId);
 -  if ((await sqlite3.finalize(stmt.pointer)) !== SQLITE_OK) {
 -    throw new Error('Error finalizing statement');
--  }
-+  // jiten patch: this only gives the error of the statement's last step again, which was
-+  // thrown then. Thrown here too it would take the place of that one, and hide the reason.
-+  await sqlite3.finalize(stmt.pointer);
++  // jiten patch: a reset ends the statement as finalizing it does, and fails for the same
++  // error: one of the last step, or of the commit that ends it. But it says what the error is.
++  try {
++    await sqlite3.reset(stmt.pointer);
++  } finally {
++    await sqlite3.finalize(stmt.pointer);
+   }
  }
  
- async function getAllRows(
-@@ -772,7 +821,23 @@ async function maybeFinalizeAllStatements(nativeDatabaseId: number) {
+@@ -772,7 +825,23 @@ async function maybeFinalizeAllStatements(nativeDatabaseId: number) {
    if (error) throw error;
  }
  

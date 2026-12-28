@@ -43,12 +43,24 @@ describe("the patched SQLite worker", () => {
 
   it("says why a statement failed, and still does away with it", async () => {
     const a = await startWorker(opfs);
-    await a.open();
+    const options = { finalizeUnusedStatementsBeforeClosing: false };
+    await a.send("open", { nativeDatabaseId: 1, databasePath: "user.db", options });
     await a.execAsync("CREATE TABLE t (x UNIQUE); INSERT INTO t VALUES (1)");
     await expect(a.runAsync("INSERT INTO t VALUES (1)")).rejects.toThrow("UNIQUE constraint");
     await expect(a.runAsync("ROLLBACK")).rejects.toThrow("no transaction is active");
     // SQLite refuses to close a database that has a statement left.
     await a.send("close", { nativeDatabaseId: 1 });
+  });
+
+  it("says so when a statement fails only as it ends", async () => {
+    const a = await startWorker(opfs);
+    await a.open();
+    await a.execAsync(`PRAGMA foreign_keys = ON; CREATE TABLE p (id INTEGER PRIMARY KEY);
+      CREATE TABLE t (x REFERENCES p (id) DEFERRABLE INITIALLY DEFERRED)`);
+    // It stops at the row that it returns, and is committed when it is done away with.
+    const insert = a.runAsync("INSERT INTO t VALUES (1) RETURNING rowid");
+    await expect(insert).rejects.toThrow("FOREIGN KEY constraint");
+    expect(await count(a)).toBe(0);
   });
 
   it("does not take the handles back for a late statement", async () => {
