@@ -955,7 +955,7 @@ Once per install, before a sync, `queueUnsentChanges()` sends old practice sessi
 
 #### Network error detection
 
-`isNetworkError(err)` classifies fetch failures (CORS, DNS, connectivity) separately from application errors (auth, schema). Network errors are tried again silently, unless the user asked for the sync; application errors show an error banner.
+`isNetworkError(err)` classifies fetch failures (CORS, DNS, connectivity) separately from application errors (auth, schema). Network errors are tried again silently, unless the user asked for the sync; application errors show an error banner (see "Offline resilience").
 
 ### Backup and restore (`lib/data-backup.ts`)
 
@@ -1034,7 +1034,7 @@ The sync system follows these rules exactly:
 
 #### Silent sync
 
-Loop and background syncs pass `silent: true` to suppress the progress banner. Foreground return, imports, deletes, and manual syncs show the progress UI. Errors always show regardless of the silent flag.
+Loop and background syncs pass `silent: true` to suppress the progress banner. Foreground return, imports, deletes, and manual syncs show the progress UI. An error shows regardless of the silent flag, but the loop does not repeat one that was already announced (see "Offline resilience").
 
 #### Sync queue
 
@@ -1051,7 +1051,10 @@ The queue drains in the `finally` block after the current sync completes.
 A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
 
 - No connection: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
-- Anything else: the error banner, until the next sync starts
+- No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
+- Anything else: the error banner, for 15 seconds
+
+A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the reason under Sync Now until a sync gets through.
 
 No external dependencies (NetInfo, exponential backoff). Nothing remembers being offline: each tick finds out for itself.
 

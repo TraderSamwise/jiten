@@ -106,7 +106,7 @@ export default function SettingsScreen() {
   const [showHardSyncModal, setShowHardSyncModal] = useState(false);
   const { isSignedIn } = useAuth();
   const { user } = useUser();
-  const { syncStatus, triggerSync, withoutSync } = useSync();
+  const { syncStatus, lastError, triggerSync, withoutSync } = useSync();
   const {
     dictDb,
     audioDb,
@@ -386,6 +386,9 @@ export default function SettingsScreen() {
               disabled={syncStatus === "syncing"}
               className="mb-2"
             />
+            {lastError && (
+              <Text className="mb-2 text-sm text-destructive">Last sync failed: {lastError}</Text>
+            )}
             <Button
               variant="outline"
               size="sm"

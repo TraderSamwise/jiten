@@ -192,7 +192,7 @@ vi.mock("@/db/turso-client", () => ({
 const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
 vi.mock("@/db/provider", () => ({
   DatabaseProvider: passThrough,
-  useDatabase: () => ({ triggerBackgroundDownloads() {} }),
+  useDatabase: () => ({ triggerBackgroundDownloads() {}, backgroundStatus: [] }),
 }));
 vi.mock("@/components/AssociationBackfill", () => ({
   // Stands for a screen: it sees what any screen sees.
@@ -214,7 +214,6 @@ vi.mock("@/components/DictDownloadGate", () => ({
     return useSyncExternalStore(subscribeToHandOver, isDatabaseElsewhere) ? null : children;
   },
 }));
-vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: () => null }));
 vi.mock("@/components/SyncChoiceModal", () => ({
   SyncChoiceModal: (props: any) => ((h.choice = props), null),
 }));
@@ -253,6 +252,7 @@ vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
 vi.mock("@/components/ui/button", () => ({
   Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
 }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-font", () => ({ useFonts: () => [true, null] }));
 vi.mock("expo-splash-screen", () => ({
   preventAutoHideAsync: async () => {},
@@ -291,6 +291,18 @@ async function pass(ms: number) {
     vi.advanceTimersToNextTimer();
   }
   for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Let time pass, and tell how often the banner came up to say that a sync failed. */
+async function announced(seconds: number) {
+  let times = 0;
+  for (let shown = false; seconds > 0; seconds--) {
+    await pass(1_000);
+    const shows = !!screen.queryByText(/Sync failed/);
+    if (shows && !shown) times += 1;
+    shown = shows;
+  }
+  return times;
 }
 
 const TABLES = {
@@ -1076,6 +1088,51 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 
+  it("announces once that the server gives no access, and again if asked", async () => {
+    await start(platform);
+    h.tokenStatus = 500;
+    setUser("ann");
+    expect(await announced(120)).toBe(1);
+    expect(h.app.sync.lastError).toContain("500");
+    void h.app.sync.triggerSync(true);
+    expect(await announced(14)).toBe(1);
+    expect(screen.queryByText(/Sync failed.*500/)).toBeTruthy();
+    expect(await announced(60)).toBe(1);
+    h.tokenStatus = 200;
+    await pass(40_000);
+    expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null });
+  });
+
+  it("does not report the wait for a new account's database as a failure", async () => {
+    await start(platform);
+    h.tokenStatus = 500;
+    setUser("ann");
+    expect(await announced(10)).toBe(0);
+    expect(h.app.sync.lastError).toContain("500");
+    h.tokenStatus = 200;
+    expect(await announced(40)).toBe(0);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    expect(h.app.sync.lastError).toBeNull();
+  });
+
+  it("announces once that a sync fails on the server, though the loop goes on trying", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { client } = h.clouds.ann;
+    const works = { ...client };
+    for (const call of Object.keys(client))
+      client[call] = async () => {
+        throw new Error("the server is out of order");
+      };
+    await edit("ann");
+    expect(await announced(150)).toBe(1);
+    expect(h.app.sync.lastError).toContain("out of order");
+    Object.assign(client, works);
+    expect(await announced(40)).toBe(0);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
   it("says that there is no connection if the user asks for a sync", async () => {
     await start(platform);
     setUser("ann");
@@ -1098,7 +1155,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     h.offline = true;
     const name = await edit("ann");
-    await pass(100_000);
+    expect(await announced(100)).toBe(0);
     expect(h.app.sync.lastError).toBeNull();
     h.offline = false;
     await pass(40_000);

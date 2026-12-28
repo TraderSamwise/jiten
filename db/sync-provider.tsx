@@ -157,6 +157,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const changesRef = useRef(0);
   /** A sync that did not get through, to be tried again at the next tick. */
   const retryRef = useRef<SyncRequest | null>(null);
+  /** The last failure, so that the loop does not announce it again at every tick. */
+  const failureRef = useRef<{ error: string; told: boolean } | null>(null);
   const lastSyncCompletedRef = useRef(0);
   const [isDirtyState, setIsDirtyState] = useState(false);
   const [isSilentSync, setIsSilentSync] = useState(false);
@@ -438,13 +440,18 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const offline = isNetworkError(err);
         const reason = err instanceof Error ? err.message : String(err);
         const error = offline ? "There is no connection to the cloud." : reason;
-        // Tried again soon without a word, unless the user is waiting for it.
         if (offline || !tursoRef.current) retryRef.current = { silent: true, compareNow };
-        if (offline && !asked) setSyncStatus("idle");
-        else {
-          setSyncStatus("error");
+        const before = failureRef.current?.error === error ? failureRef.current : null;
+        // No access is announced only if it lasts: a new account's database takes a moment.
+        const worthTelling = before ? !before.told || !silent : !!tursoRef.current;
+        const tell = asked || (!offline && worthTelling);
+        if (asked || !offline) {
+          failureRef.current = { error, told: tell || !!before?.told };
           setLastError(error);
         }
+        setSyncStatus(tell ? "error" : "idle");
+        // The next try takes the banner away, so it must not come at once.
+        if (tell && mountedRef.current) resetInterval();
         return { ok: false, error, pulled: 0, pushed: 0 };
       };
 
@@ -488,6 +495,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           // Let the progress bar fill to 100% before hiding
           await new Promise((r) => setTimeout(r, 500));
           setSyncStatus("idle");
+          failureRef.current = null;
           setLastError(null);
           setLastSyncAt(new Date().toISOString());
           lastSyncCompletedRef.current = Date.now();
