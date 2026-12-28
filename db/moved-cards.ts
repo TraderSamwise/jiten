@@ -1,7 +1,7 @@
 import type { Client } from "@libsql/client/web";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { CARDS_MOVED_KEY, getSyncMeta, NEXT_VERSION, setSyncMeta } from "./sync-local";
-import { BUMP_IF_CHANGED, MARK_CHANGES } from "./sync-schema";
+import { BUMP_IF_CHANGED, MARK_CHANGES, prepareServer } from "./sync-schema";
 import type { WrappedUserDb } from "./user-db";
 
 /**
@@ -16,6 +16,8 @@ import type { WrappedUserDb } from "./user-db";
 export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null): Promise<void> {
   if (await getSyncMeta(db, CARDS_MOVED_KEY)) return;
   if (!turso) throw new Error("There is no connection to the cloud.");
+  // Before a hard sync, no sync may have done so yet. It asks for nothing once it is done.
+  await prepareServer(db, turso);
   const inOldList = `list_id NOT LIKE 'default-%'
     AND list_id NOT IN (SELECT id FROM lists WHERE is_default IS NOT 1)`;
   const [{ rows: lists }, { rows: cards }, { rows: sessions }] = await turso.batch(
