@@ -122,7 +122,8 @@ export function barsNotCounted(model: TextModel, start = Infinity): number {
     for (let i = 0; i < line.length; ) {
       if (i === blankEnd && start >= counted && start < counted + line.length - i) {
         // Any other note there is, for a place right before it, not blank.
-        const notes = line.slice(lastCounted, i).replace(NOTES_ON_WORD_BEFORE, "");
+        const between = line.slice(lastCounted, i);
+        const notes = between.slice(afterNotes(between, 0));
         if (start > counted || notes === "") return missedBefore;
       }
       if (line[i] === "《") {
@@ -321,13 +322,25 @@ function visibleCharToRawIndex(
  * What is said of the word before: its reading, with what may stand between them,
  * and any note that quotes it. None of it is counted.
  */
-const NOTES_ON_WORD_BEFORE = /^(?:［＃「[^］]*］|(?:［＃[^］]*］)*《[^》]*》)+/;
+const NOTES_ON_WORD_BEFORE = /(?:［＃「[^］]*］|(?:［＃[^］]*］)*《[^》]*》)+/y;
+
+/** Where what is said of the word before `at` ends. A copy of the line's rest would be slow. */
+function afterNotes(line: string, at: number): number {
+  NOTES_ON_WORD_BEFORE.lastIndex = at;
+  return NOTES_ON_WORD_BEFORE.test(line) ? NOTES_ON_WORD_BEFORE.lastIndex : at;
+}
 
 /** A longer paragraph is loaded in parts, of whole sentences if none is longer still. */
 const LONGEST_WHOLE = 1000;
 
-/** The end of a sentence, but for one that a bracket still closes. Or notation, to pass over. */
-const SENTENCE_END = /《[^》]*》|［＃[^］]*］|[。！？!?]+(?![。！？!?」』）)])/g;
+/** Where a sentence may end, with the brackets that close there. Or notation, to pass over. */
+const STOPS = /[｜|][^｜|《]+《[^》]+》|《[^》]*》?|［＃[^］]*］?|[。！？!?」』）)】〉”〟]+/g;
+
+/** 「行くよ。」と云った。 has one sentence, and 「行くよ」「待て」 has two. */
+function endsSentence(stop: string, next: string | undefined): boolean {
+  if (/^[｜|《［]/.test(stop)) return false;
+  return /[。！？!?]$/.test(stop) || (/[」』]$/.test(stop) && (next === "「" || next === "『"));
+}
 
 /**
  * The paragraph or else the sentence that a cut at `at` would break. The page gives each
@@ -343,15 +356,14 @@ function textBrokenByCut(
   if (count(line) <= longest) return [0, line.length];
   let from = 0;
   let to = line.length;
-  for (const { 0: found, index } of line.matchAll(SENTENCE_END)) {
-    if (found[0] === "《" || found[0] === "［") continue;
-    const end = index + found.length;
-    const withNotes = end + (NOTES_ON_WORD_BEFORE.exec(line.slice(end))?.[0].length ?? 0);
-    if (withNotes >= at) {
-      to = withNotes;
+  for (const { 0: stop, index } of line.matchAll(STOPS)) {
+    if (!endsSentence(stop, line[index + stop.length])) continue;
+    const end = afterNotes(line, index + stop.length);
+    if (end >= at) {
+      to = end;
       break;
     }
-    from = withNotes;
+    from = end;
   }
   return at < to && count(line.slice(from, to)) <= longest ? [from, to] : null;
 }
@@ -401,7 +413,7 @@ function cutAt(
   if (index > lineStart) {
     const rest = line.slice(index - lineStart);
     if (count(rest) === 0) index += rest.length;
-    else if (format === "aozora") index += NOTES_ON_WORD_BEFORE.exec(rest)?.[0].length ?? 0;
+    else if (format === "aozora") index = lineStart + afterNotes(line, index - lineStart);
   }
   const broken =
     brokenByCut(line, index - lineStart, format) ??

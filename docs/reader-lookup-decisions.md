@@ -1930,8 +1930,9 @@ a wrong reading: 冷 | たい was read ひや, 自 | 分 じ.
 
 `sliceContent` now takes in a paragraph of up to 1,000 characters whole. A longer
 one, as in a book stored as a single line, is cut after a sentence, and after the
-sentence's own reading or note. A sentence of more than 1,000 characters is cut
-where the budget ends, as before. The rule for the edges is the same as above: a
+sentence's own reading or note. 「行くよ。」と云った。 is one sentence, and talk without
+anything between ends at 」「. A sentence of more than 1,000 characters is cut where the
+budget ends, as before. The rule for the edges is the same as above: a
 start only moves back, an end only moves on. Slices are cut when they are loaded
 and never stored, so a book already on a device gains from this as well, and no
 saved place, mark or pin has moved.
@@ -1957,6 +1958,10 @@ Accepted:
   cut. Joining the halves is work for the page, not for the cut.
 - A slice is up to about 1,000 characters longer at either end. Rendering takes
   about 110 ms more for each 1,000 characters, and 135 ms for a slice of 516.
+- Cutting a very long line reads its sentences from the start. In Hermes on a
+  computer, near the end of a line of 300,000 characters, that takes 150 ms where it
+  took 10. Copy nothing in that loop: Hermes copies what `slice` returns, V8 does not,
+  and one such copy per sentence took 5 s there and could not be seen under Node.
 
 ### A reading or a note belongs to the word before it
 

@@ -192,6 +192,18 @@ describe("a part of a book", () => {
     }
   });
 
+  test.each([
+    ["runs of stops", "「行くか！？」と「止せ！！」と云う。", /^「行くか.*と云う。$/],
+    ["other brackets", "“行くよ。”と彼は云う。", /^“.*と彼は云う。$/],
+    ["nothing but talk", "「行くよと彼は云うのだ。」", /^「.*」$/],
+    ["a note after each sentence", "彼が云う。［＃「云う。」に傍点］", /^彼.*傍点］$/],
+    ["a stop inside a ruby group", "｜あ。い《あい》う。", /^｜あ.*う。$/],
+  ])("ends where a sentence does in %s", (_what, sentence, whole) => {
+    const parts = partsOf(sentence.repeat(600), "aozora", 497);
+    expect(parts.length).toBeGreaterThan(3);
+    for (const part of parts) expect(part).toMatch(whole);
+  });
+
   test("ends anywhere in a paragraph without sentences", () => {
     const parts = partsOf("鳥".repeat(5000), "plain", 500);
     expect(parts.map((part) => part.length)).toEqual(Array(10).fill(500));
