@@ -1913,18 +1913,63 @@ A saved place was opened at every second or third character of those text files.
 characters out, because the slice they opened in began at a bad cut, and now
 open nearer: exactly at their place unless notation below comes in between.
 
-Not fixed, because the ways to do it change what a book shows or what its saved
-places mean:
+Not fixed there: notation the page itself showed differently from how it is
+counted. Most of it is the next entry. What is left:
 
-- `※［＃…］《みは》`, a reading on a character that is only described, is shown
-  as text. The model does not count it. So is a reading after kana with no `｜`.
-  The starter book has two, 9 characters in all, and up to that many characters
-  of the book are skipped where the slice holding them ends. Rendering it as ruby
-  on the `※` would make the page agree with the model.
-- `［＃「つうや」に傍点］` shows the word a second time.
 - A line with text and `［＃改ページ］` shows only the page break, and the model
   counts its text, so the page comes up short there. None of the sampled books
   uses that note.
+
+### A reading or a note belongs to the word before it
+
+2026-12-28, JTN-45. The model skips every `《…》` and `［＃…］`. The page showed some
+of them as text, and skipped as many characters of the book at the end of the
+slice they were in. In 50 Aozora text files chosen at random, 646,787 characters:
+
+- **Emphasis**, `つうや［＃「つうや」に傍点］`: 251, and the word was shown twice. The
+  dots now go on the word before the note. In every one, that is the word it quotes.
+- **`々`**, `人々《ひとびと》`: 85. It was not among the kanji a reading looks for. Nor
+  were `〆〇仝ヶ` and the rare kanji outside the basic plane.
+- **A described character**, `※［＃…］《みは》`: 28. `※` now counts as a kanji.
+- **Latin letters**, `Ｘ《エッキス》`: 2.
+
+The entry above first called the second and last of these "a reading after kana".
+There was no such reading in the 50.
+
+|                                         | starter book | 50 text files |
+| --------------------------------------- | ------------ | ------------- |
+| lines the page and the model differ on  | 2 → 0        | 299 → 0       |
+| characters skipped, read from the start | 9 → 0        | 1,251 → 0     |
+| cuts that do not match                  | 151 → 0      | 18,559 → 0    |
+| of                                      | 3,999        | 140,444       |
+
+Against the ruby in Aozora's own XHTML of the same works, 43 of 44 books are now
+the same, from 21. The other has two editor's marks, `ママ`, that are not readings.
+Three places in the starter book look different: its two described characters
+have their readings over them, and `※枕《かじまくら》` has it over both characters.
+`yarn sweep:render`: 0 of 100 chunks changed.
+
+The model counts as it did, so a saved place still means the same character. A
+place saved further on in the same slice as one of these had counted what the
+page showed. Reading each book from the start and saving at up to 1,500 places:
+
+- 41% used to open off the text they were saved on, by up to 57 characters. Now
+  15% do, by up to 25.
+- 7% open further off than they did, by up to 20 characters, most of them places
+  that used to open exactly. A place saved from now on opens exactly.
+
+Accepted:
+
+- With all furigana off, the reading of a described character is hidden like any
+  other, and `※` says nothing by itself. The reading used to show, as text.
+- A cut inside an emphasised word leaves the word without its dots. So does ruby
+  between the word and its note, which none of the 50 has.
+
+Not fixed: `《…》` after kana or punctuation. The page shows it and the model does
+not count it, so the page still skips there. By Aozora's rules it is a reading
+after kana, but in web novels and other imported text it is a name in brackets,
+`彼は《スキル》を使う`, and as ruby that would vanish with furigana off. Agreeing
+would take counting it in the model, which moves the places saved after it.
 
 ## Rejected
 
