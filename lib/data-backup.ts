@@ -531,6 +531,9 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
     : row;
 }
 
+/** Whether something in a table of a file is a row at all. A damaged file can hold anything. */
+const isRow = (row: unknown) => typeof row === "object" && row !== null && !Array.isArray(row);
+
 /**
  * The rows of a file with the ids that built-in lists have had since March 2026; before, they
  * were random. As in `unmarkOwnLists`, one not made along with others is the user's own.
@@ -555,7 +558,11 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
     [list.deleted_at == null, list.updated_at !== list.created_at, list.updated_at].join();
   const lists = new Map<unknown, any>();
   for (const list of tables.lists) {
-    const id = fixedIds.get(list?.id) ?? list?.id;
+    if (!isRow(list)) {
+      lists.set(Symbol(), list); // to be counted later
+      continue;
+    }
+    const id = fixedIds.get(list.id) ?? list.id;
     const other = lists.get(id);
     if (other && rank(other) >= rank(list)) continue;
     lists.set(id, own.has(id) ? { ...list, is_default: 0 } : { ...list, id });
@@ -637,7 +644,7 @@ export async function importBackup(
   let totalRowCount = 0;
   for (const tableName of IMPORT_ORDER) {
     const rows = tables[tableName];
-    if (rows?.length) totalRowCount += rows.length;
+    if (Array.isArray(rows)) totalRowCount += rows.length;
   }
 
   const result = await writeForSure(db, (tx) =>
@@ -670,7 +677,8 @@ const endsRestore = (err: unknown) =>
 function newestOfEach(rows: any[], pk: string): any[] {
   const newest = new Map<unknown, any>();
   for (const row of rows) {
-    const id = row?.[pk] ?? Symbol("a damaged row, which costs only itself");
+    // One without a key costs only itself.
+    const id = row?.[pk] ?? Symbol();
     const other = newest.get(id);
     if (!other) {
       newest.set(id, row);
@@ -843,10 +851,15 @@ async function restoreTables(
           (await db.getAllAsync<{ id: string }>("SELECT id FROM srs_cards")).map((c) => c.id),
         );
 
+      if (!Array.isArray(rows)) throw new Error("This is not a list of rows");
       const wantedRows = newestOfEach(rows, pk);
       processedRows += rows.length - wantedRows.length;
       for (const row of wantedRows) {
         processedRows++;
+        if (!isRow(row)) {
+          rowErrors.push("This is not a row");
+          continue;
+        }
         // A row with no primary key would insert under a NULL one — SQLite
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
         // on it. Skip it rather than write it.
@@ -906,8 +919,9 @@ async function restoreTables(
       if (endsRestore(err)) throw err;
       console.error(`[Import] Failed to import ${tableName}:`, err);
       result.failed.push({ table: tableName, error: String(err) });
-      result.refusedRows += rows.length;
-      processedRows += rows.length;
+      const count = Array.isArray(rows) ? rows.length : 0;
+      result.refusedRows += count;
+      processedRows += count;
     }
   }
 

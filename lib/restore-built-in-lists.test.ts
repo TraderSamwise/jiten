@@ -265,6 +265,22 @@ describe.each([
       expect(result.succeeded).toContain("lists");
     });
 
+    test("counts each thing that is no row, and restores all the rest", async () => {
+      const [old, here] = [await device(), await device()];
+      await study(old, 3, T1);
+      await addCard(old, "theirs");
+      const file = withOldIds(await backup(old));
+      const noRows = [null, 7, "x", ["a"]];
+      for (const table of ["lists", "list_entries", "srs_cards"])
+        file[table].splice(1, 0, ...noRows);
+      const result = await importBackup(here, JSON.stringify({ version: 1, tables: file }));
+      expect(result.failed).toEqual([]);
+      expect(result.refusedRows).toBe(3 * noRows.length);
+      expect(await list(here)).toEqual(studied(3));
+      expect(await words(here)).toEqual(KANJI);
+      expect(await count(here, `srs_cards WHERE list_id = '${N5}'`)).toBe(1);
+    });
+
     test("leaves the user a list of their own that was only named like one", async () => {
       const here = await device();
       const file = withOldIds(await backup(here));

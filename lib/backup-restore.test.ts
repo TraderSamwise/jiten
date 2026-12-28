@@ -665,3 +665,40 @@ describe("the text of a book", () => {
     }
   });
 });
+
+describe("something in a file that is no row", () => {
+  const NO_ROWS = [null, 7, "x", true, [], ["a"], [{ id: "a" }]];
+  const contents = (db: TestDb) =>
+    Promise.all(TABLES.map((table) => db.getAllAsync(`SELECT * FROM ${table} ORDER BY 1`)));
+
+  it.each(NO_ROWS.map((value) => [JSON.stringify(value), value]))(
+    "costs nothing else in its table (%s)",
+    async (_name, value) => {
+      const from = device();
+      await add(from, "a");
+      await add(from, "b");
+      const file = JSON.parse(await backupOf(from));
+      const [clean, here] = [device(), device()];
+      const whole = await importBackup(clean, JSON.stringify(file));
+      for (const table of TABLES) file.tables[table].splice(1, 0, value);
+
+      const result = await importBackup(here, JSON.stringify(file));
+      expect(result).toEqual({ ...whole, refusedRows: TABLES.length });
+      expect(await contents(here)).toEqual(await contents(clean));
+    },
+  );
+
+  it("is counted each time, and fails a table that has nothing else", async () => {
+    const from = device();
+    await add(from, "a");
+    const file = JSON.parse(await backupOf(from));
+    file.tables.lists.push(...NO_ROWS);
+    file.tables.srs_cards = NO_ROWS;
+    file.tables.books = { not: "rows" };
+    const here = device();
+    const result = await importBackup(here, JSON.stringify(file));
+    expect(result.refusedRows).toBe(2 * NO_ROWS.length);
+    expect(result.failed.map(({ table }) => table).sort()).toEqual(["books", "srs_cards"]);
+    expect(await visible(here)).toEqual({ ...all("a"), srs_cards: [], books: [] });
+  });
+});
