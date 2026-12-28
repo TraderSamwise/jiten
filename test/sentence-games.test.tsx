@@ -21,7 +21,7 @@ const batch = vi.hoisted(() => {
     {
       entry: { id: 1 },
       sentence: { targetReading: "な" },
-      readings: ["な", "に"],
+      readings: ["な", "に", "にほん"],
       options: [{ surface: "right" }, { surface: "wrong" }],
       answerIndex: 0,
     },
@@ -41,7 +41,9 @@ vi.mock("@/hooks/useContextSentences", () => ({
 }));
 vi.mock("@/hooks/useFillBlankQuestions", () => ({ useFillBlankQuestions: batch }));
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
-vi.mock("@/components/context-game/SentenceView", () => ({ SentenceView: () => null }));
+vi.mock("@/components/context-game/SentenceView", () => ({
+  SentenceView: ({ reading }: { reading: string }) => `shows ${reading}`,
+}));
 vi.mock("@/components/fill-blank/BlankSentence", () => ({ BlankSentence: () => null }));
 
 import ContextGameScreen from "@/app/(tabs)/lists/context-game";
@@ -72,8 +74,20 @@ it("the context game takes every reading of the word", async () => {
   const { db } = await openBench({ mode: "srs", words: 4 });
   await openScreen(ContextGameScreen);
   await press("Start");
+  expect(document.body.textContent).toContain("shows な");
   await typeAnswer("に");
+  expect(document.body.textContent).toContain("shows に");
   await wait(2_000);
+  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
+});
+
+it("the context game takes another reading after a pause as well", async () => {
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  await typeAnswer("nihon");
+  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([]);
+  await wait(500);
   expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
 });
 

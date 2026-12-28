@@ -92,6 +92,7 @@ interface RoundAnswer {
   assisted: boolean;
   typedRomaji: string;
   typedKana: string;
+  reading: string;
   statuses: CharStatus[];
 }
 
@@ -124,6 +125,8 @@ export default function ContextGameScreen() {
   const [typedRomaji, setTypedRomaji] = useState("");
   const [typedKana, setTypedKana] = useState("");
   const [statuses, setStatuses] = useState<CharStatus[]>([]);
+  /** The reading the input follows; before that, the sentence's own is shown. */
+  const [followed, setFollowed] = useState<string | null>(null);
   /** The input, while it is a whole reading that could still go on. */
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -286,6 +289,7 @@ export default function ContextGameScreen() {
     setTypedRomaji("");
     setTypedKana("");
     setStatuses([]);
+    setFollowed(null);
     setRevealed(false);
     setAnswers({});
     answeredRef.current = false;
@@ -337,6 +341,7 @@ export default function ContextGameScreen() {
       setTypedRomaji("");
       setTypedKana("");
       setStatuses([]);
+      setFollowed(null);
       setRevealed(false);
       latestRaw.current = "";
     }
@@ -384,6 +389,7 @@ export default function ContextGameScreen() {
         assisted: wasAssisted,
         typedRomaji: raw,
         typedKana: evaluation.converted,
+        reading: evaluation.reading,
         statuses: evaluation.statuses,
       },
     }));
@@ -433,6 +439,7 @@ export default function ContextGameScreen() {
 
     setTypedKana(evaluation.converted);
     setStatuses(evaluation.statuses);
+    setFollowed(evaluation.reading);
     setWaitingFor(evaluation.waiting ? raw : null);
 
     if (evaluation.isCorrect && evaluation.answer) {
@@ -463,7 +470,7 @@ export default function ContextGameScreen() {
     const { waiting, answer } = evaluateTypingInput({
       raw: typedRomaji,
       target: round.sentence.targetReading,
-      acceptedReadings: [round.sentence.targetReading],
+      acceptedReadings: round.readings,
       isKanaInput: isKanaInput.current,
     });
     if (!waiting || !answer) return false;
@@ -748,6 +755,11 @@ export default function ContextGameScreen() {
                           {item ? (
                             <SentenceView
                               sentence={item.sentence}
+                              reading={
+                                answer?.reading ??
+                                (isCurrent ? followed : null) ??
+                                item.sentence.targetReading
+                              }
                               statuses={answer?.statuses ?? (isCurrent ? statuses : [])}
                               revealed={answer !== null || (isCurrent && revealed)}
                               completed={answer !== null}
