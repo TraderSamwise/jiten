@@ -1,6 +1,6 @@
 import type { Client } from "@libsql/client/web";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
-import { REMOVED_BOOK_KEY } from "./sync-helpers";
+import { REMOVED_BOOK, REMOVED_BOOK_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 const DONE_KEY = "unsent_changes_queued";
@@ -11,6 +11,15 @@ const chunks = <T>(items: T[], size = 500): T[][] =>
   );
 const marks = (items: unknown[]) => items.map(() => "?").join(", ");
 
+async function getMeta(db: WrappedUserDb, key: string): Promise<string | undefined> {
+  const query = "SELECT value FROM sync_meta WHERE key = ?";
+  return (await db.getFirstAsync<{ value: string }>(query, [key]))?.value;
+}
+
+/** The first sync writes this before it asks for anything. Until then the server may be empty. */
+const hasSynced = async (db: WrappedUserDb) =>
+  (await getMeta(db, "remote_schema_version")) !== undefined;
+
 /**
  * Once per install, before a sync: make up for what earlier builds never sent,
  * and for the starter book they would send though nobody had opened it.
@@ -19,21 +28,15 @@ const marks = (items: unknown[]) => items.map(() => "?").join(", ");
  * to lose. If this fails it can simply run again.
  */
 export async function queueUnsentChanges(db: WrappedUserDb, turso: Client): Promise<void> {
-  const meta = async (key: string) =>
-    (await db.getFirstAsync<{ value: string }>("SELECT value FROM sync_meta WHERE key = ?", [key]))
-      ?.value;
-  if (await meta(DONE_KEY)) return;
+  if (await getMeta(db, DONE_KEY)) return;
 
   await db.runAsync(
-    `UPDATE books SET created_at = ?, updated_at = ?
+    `UPDATE books SET updated_at = ?
      WHERE is_default = 1 AND updated_at = created_at AND saved = 1 AND deleted_at IS NULL`,
-    [UNTOUCHED_DATE, UNTOUCHED_DATE],
+    [UNTOUCHED_DATE],
   );
-
-  // Before a first upload nothing is behind the cursor, and the server may have no tables.
-  const pushedAt = await meta("last_pushed_at");
-  if (pushedAt !== undefined) {
-    await sendSessions(db, turso, pushedAt);
+  if (await hasSynced(db)) {
+    await sendSessions(db, turso, (await getMeta(db, "last_pushed_at")) ?? "");
     await queueImportedCards(db, turso);
     await queueRemovedBooks(db, turso);
   }
@@ -90,7 +93,31 @@ async function queueImportedCards(db: WrappedUserDb, turso: Client) {
   }
 }
 
-/** A removed book looks like a preview here, except that the server has it. */
+/**
+ * Before every sync: note which unsaved books the server has. Those were removed
+ * on some device, and are not previews, so what is done with them here is sent.
+ */
+export async function noteRemovedBooks(db: WrappedUserDb, turso: Client): Promise<void> {
+  if (!(await hasSynced(db))) return;
+  const books = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM books WHERE saved = 0 AND NOT ${REMOVED_BOOK} AND (deleted_at IS NULL OR
+       updated_at > COALESCE((SELECT value FROM sync_meta WHERE key = 'last_pushed_at'), ''))`,
+  );
+  for (const chunk of chunks(books.map((book) => book.id))) {
+    const { rows } = await turso.execute({
+      sql: `SELECT id FROM books WHERE id IN (${marks(chunk)})`,
+      args: chunk,
+    });
+    for (const row of rows) await noteRemoved(db, String(row.id));
+  }
+}
+
+const noteRemoved = (db: WrappedUserDb, id: string) =>
+  db.runAsync("INSERT OR IGNORE INTO sync_meta (key, value) VALUES (?, '1')", [
+    REMOVED_BOOK_KEY + id,
+  ]);
+
+/** Earlier builds noted no removals, and sent none. */
 async function queueRemovedBooks(db: WrappedUserDb, turso: Client) {
   const books = await db.getAllAsync<{ id: string; updated_at: string }>(
     "SELECT id, updated_at FROM books WHERE saved = 0",
@@ -103,9 +130,7 @@ async function queueRemovedBooks(db: WrappedUserDb, turso: Client) {
     });
     for (const row of rows) {
       const id = String(row.id);
-      await db.runAsync("INSERT OR IGNORE INTO sync_meta (key, value) VALUES (?, '1')", [
-        REMOVED_BOOK_KEY + id,
-      ]);
+      await noteRemoved(db, id);
       // Read or saved elsewhere since: that is the newer wish.
       const newerThere = String(row.updated_at) > removedAt.get(id)!;
       if (!Number(row.saved) || row.deleted_at != null || newerThere) continue;

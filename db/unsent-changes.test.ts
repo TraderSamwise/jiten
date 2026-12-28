@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getUserDrizzle } from "@/db/drizzle";
 import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
-import { queueUnsentChanges } from "@/db/unsent-changes";
+import { noteRemovedBooks, queueUnsentChanges } from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
 import { logSessionSummary } from "@/lib/practice-logger";
 import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
@@ -41,10 +41,15 @@ afterEach(() => {
   while (open.length) open.pop()!.close();
 });
 
-async function syncOk(db: TestDb, cloud: TestDb) {
+async function oldSyncOk(db: TestDb, cloud: TestDb) {
   pass(1);
   expect(await sync(db, cloudFor(cloud))).toMatchObject({ ok: true });
   pass(1);
+}
+/** As SyncProvider does it. */
+async function syncOk(db: TestDb, cloud: TestDb) {
+  await noteRemovedBooks(db, cloudFor(cloud));
+  await oldSyncOk(db, cloud);
 }
 
 async function ids(db: TestDb, table: string, where = "1") {
@@ -84,6 +89,16 @@ describe("practice sessions", () => {
     // Sent once, not on every sync after it.
     pass(30);
     expect(await sync(a, cloudFor(cloud))).toMatchObject({ pushed: 0 });
+  });
+
+  it("are sent when the clock was set back during the session", async () => {
+    const [a, cloud] = [device(), device()];
+    const startedAt = now();
+    vi.setSystemTime(Date.now() - 5000);
+    await finish(a, "s1", startedAt);
+    pass(30);
+    await syncOk(a, cloud);
+    expect(await ids(cloud, "practice_sessions")).toHaveLength(1);
   });
 });
 
@@ -213,6 +228,43 @@ describe("removing a saved book", () => {
       raw_content: "bookの本文",
     });
   });
+
+  it("lets the other device delete it for both", async () => {
+    const [a, b, cloud] = [device(), device(), device()];
+    await addBook(a, "book", 1);
+    await syncOk(a, cloud);
+    await setBookSaved(a, "book", 0);
+    await syncOk(a, cloud);
+    await syncOk(b, cloud);
+    await softDelete(b, "books", "id = ?", ["book"]);
+    await syncOk(b, cloud);
+    await syncOk(a, cloud);
+    for (const db of [a, cloud]) expect(await ids(db, "books", "deleted_at IS NULL")).toEqual([]);
+  });
+
+  // A first upload that failed, or "use this device's copy", leaves no push cursor.
+  it("is sent when nothing says this device has uploaded", async () => {
+    const [a, b, cloud] = [device(), device(), device()];
+    await addBook(a, "book", 1, OLD);
+    await syncOk(a, cloud);
+    await syncOk(b, cloud);
+    await b.runAsync("DELETE FROM sync_meta WHERE key = 'last_pushed_at'");
+    await setBookSaved(b, "book", 0);
+    await dropStaleUnsaved(b, now());
+    await syncOk(b, cloud);
+    await syncOk(a, cloud);
+    expect(await library(a)).toEqual([]);
+  });
+
+  it("sends the text of a book saved and removed between two syncs", async () => {
+    const [a, b, cloud] = [device(), device(), device()];
+    await syncOk(a, cloud);
+    await addBook(a, "book", 1);
+    await setBookSaved(a, "book", 0);
+    await syncOk(a, cloud);
+    await syncOk(b, cloud);
+    expect(await ids(b, "books", "raw_content = 'bookの本文'")).toEqual(["book"]);
+  });
 });
 
 it("a book that was only previewed stays on its device", async () => {
@@ -247,6 +299,15 @@ describe("the starter book", () => {
     await syncOk(b, cloud);
     await syncOk(a, cloud);
     expect(await place(a)).toEqual({ char_offset: 200 });
+  });
+
+  it("is not cleared as an old book when it is taken out of the library", async () => {
+    const a = device();
+    await seedDefaultBookIfNeeded(a);
+    pass(1);
+    await setBookSaved(a, STARTER, 0);
+    await dropStaleUnsaved(a, new Date(Date.now() - 30 * 86400000).toISOString());
+    expect(await ids(a, "books")).toEqual([STARTER]);
   });
 });
 
@@ -355,7 +416,7 @@ describe("what an earlier build left unsent", () => {
     await a.runAsync("UPDATE books SET saved = 0, updated_at = ?", [now()]);
     await softDelete(a, "books", "id = 'deleted'", []);
     await addBook(a, "preview", 0);
-    await syncOk(a, cloud);
+    await oldSyncOk(a, cloud);
     expect(await library(cloud)).toEqual(["deleted", "removed", "reread"].sort());
   }
 
@@ -369,6 +430,14 @@ describe("what an earlier build left unsent", () => {
     await updateAndSync(b, cloud);
     for (const db of [a, b, cloud]) expect(await library(db)).toEqual(["reread"]);
     expect(await ids(cloud, "books")).not.toContain("preview");
+  });
+
+  it("removed books are found after this device's copy was chosen", async () => {
+    const [a, b, cloud] = [device(), device(), device()];
+    await removedByOldBuild(a, b, cloud);
+    await a.runAsync("DELETE FROM sync_meta WHERE key = 'last_pushed_at'");
+    await updateAndSync(a, cloud);
+    expect(await library(cloud)).toEqual([]);
   });
 
   it("a starter book nobody has opened does not reset the place in it", async () => {

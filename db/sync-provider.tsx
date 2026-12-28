@@ -8,7 +8,7 @@ import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import { resetLocalUserData, hasLocalData } from "./sync-helpers";
-import { queueUnsentChanges } from "./unsent-changes";
+import { noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { getLastUser, setLastUser } from "@/lib/last-user";
@@ -341,20 +341,16 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       setSyncLabel("");
 
       try {
-        // Must not stop the sync. The next one tries again, or if the server
-        // refused, the next launch.
-        if (!queuedUnsentRef.current) {
-          try {
-            await queueUnsentChanges(userDb, tursoRef.current);
-            queuedUnsentRef.current = true;
-          } catch (err) {
-            console.warn("[SyncProvider] Queueing unsent changes failed:", err);
-            if (!isNetworkError(err)) {
-              queuedUnsentRef.current = true;
-              captureException(err, { tags: { type: "sync" } });
-            }
-          }
+        try {
+          if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, tursoRef.current);
+          await noteRemovedBooks(userDb, tursoRef.current);
+        } catch (err) {
+          if (isNetworkError(err)) throw err;
+          // Anything else must not stop the sync, which may be what repairs it.
+          console.warn("[SyncProvider] Preparing the sync failed:", err);
+          captureException(err, { tags: { type: "sync" } });
         }
+        queuedUnsentRef.current = true;
         let pulledRowsAppliedDuringSync = 0;
         const result = await sync(
           userDb,

@@ -8,8 +8,8 @@ const VOCAB_FLAG_KEY = "default_vocab_lists_seeded_v2";
 const BOOK_FLAG_KEY = "default_book_seeded";
 
 /**
- * The date of a starter book nobody has opened. Sync sends nothing this old, and
- * any copy in the cloud, with the reader's place in it, is newer.
+ * The `updated_at` of a starter book nobody has opened: older than any copy in
+ * the cloud, which may have the reader's place in it.
  */
 export const UNTOUCHED_DATE = "1970-01-01T00:00:00.000Z";
 
@@ -161,6 +161,7 @@ export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<vo
   );
   if (flag) return;
 
+  const now = new Date().toISOString();
   const id = makeDefaultListId("yume-juuya");
 
   // The row can be here first, from a backup or the cloud, and neither is sure
@@ -169,7 +170,7 @@ export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<vo
     `INSERT INTO books (id, title, author, source, aozora_id, source_id, raw_content, is_default, created_at, updated_at)
      VALUES (?, ?, ?, 'aozora', ?, ?, ?, 1, ?, ?)
      ON CONFLICT(id) DO UPDATE SET raw_content = COALESCE(raw_content, excluded.raw_content)`,
-    [id, "夢十夜", "夏目漱石", 799, "799", STARTER_BOOK_CONTENT, UNTOUCHED_DATE, UNTOUCHED_DATE],
+    [id, "夢十夜", "夏目漱石", 799, "799", STARTER_BOOK_CONTENT, now, UNTOUCHED_DATE],
   );
 
   await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [

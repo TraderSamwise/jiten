@@ -4,6 +4,7 @@
  *
  * @vitest-environment jsdom
  */
+import { readFileSync } from "node:fs";
 import React from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -103,6 +104,12 @@ it("waits for the sync, and both finish", async () => {
     { entry_id: 1 },
   ]);
   unmount();
+});
+
+// As in study-wiring.test.ts: no test renders the screen, so its call is checked here.
+it("is how the Lists screen imports", () => {
+  const screen = readFileSync("app/(tabs)/lists/index.tsx", "utf8");
+  expect(screen).toMatch(/await withoutSync\(\(\) =>\s*importListToDb\(/);
 });
 
 it("leaves no empty list behind if it cannot start", async () => {

@@ -802,9 +802,9 @@ Default/seeded data, and what is meant to stay on the device, is excluded from p
 - `lists`: `is_default = 0` — default kanji/vocab lists are seeded locally
 - `list_entries`: `list_id NOT LIKE 'default-%'` — entries in default lists excluded
 - `lists`, `list_entries`, `srs_cards`: nothing in a `_smart_*` or `_marked_*` list, and no card without a list. Deleting a list sets its cards' `list_id` to NULL, so that is what a finished review session leaves
-- `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local; `setBookSaved()` (`lib/saved-books.ts`) tells them apart by writing `removed_book:<id>` to `sync_meta`, so always go through it. The clean-ups of unsaved books skip a removal until it has been pushed
+- `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local. A `removed_book:<id>` row in `sync_meta` tells them apart: `setBookSaved()` (`lib/saved-books.ts`) writes it, so always go through it, and before every sync `noteRemovedBooks()` (`db/unsent-changes.ts`) writes it for any other unsaved book the server has, which another device removed. The clean-ups of unsaved books skip a removal until it has been pushed
 
-The starter book is seeded with a 1970 date (`UNTOUCHED_DATE`), so it is not pushed until it is opened, and loses to any copy in the cloud.
+The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it loses to any copy in the cloud, and is not pushed until it is opened (except by the full comparison after a restore, where it still loses).
 
 #### Column exclusions
 
@@ -818,12 +818,12 @@ The starter book is seeded with a 1970 date (`UNTOUCHED_DATE`), so it is not pus
 Large columns that should sync once (not on every delta cycle) are configured as `blobCols` on table entries in `MUTABLE_TABLES`. Unlike regular columns, blob columns are synced by presence — pushed when remote is missing the value, pulled when local is missing it.
 
 ```ts
-// Example: push raw_content only for saved non-default books, pull any that is missing
+// Example: push raw_content for non-default books the cloud has a row for, pull any that is missing
 {
   name: "books",
   blobCols: {
     cols: ["raw_content"],
-    filter: "is_default = 0 AND (saved = 1 OR raw_content IS NULL)",
+    filter: `is_default = 0 AND (saved = 1 OR raw_content IS NULL OR ${REMOVED_BOOK})`,
   },
 }
 ```
@@ -854,7 +854,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 
 - **Dates.** Within a minute of a sync, a written row is dated now, because other devices only pull rows newer than their last sync. Otherwise the cloud may hold newer work, so the row keeps its date and the newest version wins the next sync; a deleted row that comes back is still dated now if its deletion had been uploaded, and just after the deletion if not. Either way that sync compares everything. Work uploaded in that minute, or not uploaded yet, can still lose to a row dated now; so can, after an offline restore, a change made on a device that had not heard of the deletion. A row not dated now may not reach devices that have already synced past its date.
 - **Deletions elsewhere.** A deletion this install has not heard of wins the next sync; restoring again afterwards brings the row back. A deleted row carries the content of the device that deleted it, and comes back with that.
-- **Seeded defaults.** A default list or book nobody has touched (`updated_at = created_at`) counts as older than anything, on either side.
+- **Seeded defaults.** A default list or book nobody has touched (`updated_at` is `created_at` or `UNTOUCHED_DATE`) counts as older than anything, on either side.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
 - **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. Importing a list does too: both open a transaction, and a connection can hold only one. If that sync fails, the restore goes ahead.
 - **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
@@ -958,7 +958,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `remote_schema_version`  | Last applied remote migration version           |
 | `columns_cache`          | Cached `PRAGMA table_info` results (JSON)       |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync  |
-| `removed_book:<id>`      | This book was taken out of the library          |
+| `removed_book:<id>`      | Taken out of the library, here or elsewhere     |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                  |
 
 ### Background downloads and sync ordering

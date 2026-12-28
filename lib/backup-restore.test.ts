@@ -14,7 +14,7 @@ import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { attemptBackup, importBackup, SOME_BOOKS } from "./data-backup";
-import { seedDefaultBookIfNeeded } from "./seed-default-lists";
+import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "./seed-default-lists";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -284,8 +284,8 @@ describe("defaults every install seeds for itself", () => {
     await seedDefaultBookIfNeeded(old);
     await syncOk(here, cloud);
     await restore(here, await backupOf(old));
-    expect(await here.getFirstAsync("SELECT updated_at = created_at AS same FROM books")).toEqual({
-      same: 1,
+    expect(await here.getFirstAsync("SELECT updated_at FROM books")).toEqual({
+      updated_at: UNTOUCHED_DATE,
     });
   });
 

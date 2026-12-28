@@ -19,12 +19,12 @@ const EPHEMERAL_LIST_ID_FILTER =
   "list_id NOT LIKE '\\_smart\\_%' ESCAPE '\\' AND list_id NOT LIKE '\\_marked\\_%' ESCAPE '\\'";
 
 /**
- * `sync_meta` key prefix for a book taken out of the library after it may have
- * been uploaded. The cloud has to hear of that, but not of books only previewed,
- * and both have saved = 0.
+ * `sync_meta` key prefix for a book that was taken out of the library, here or
+ * on another device. The cloud has to hear what becomes of it, but not of books
+ * only previewed, and both have saved = 0.
  */
 export const REMOVED_BOOK_KEY = "removed_book:";
-const REMOVED_BOOK = `('${REMOVED_BOOK_KEY}' || id) IN (SELECT key FROM sync_meta)`;
+export const REMOVED_BOOK = `('${REMOVED_BOOK_KEY}' || id) IN (SELECT key FROM sync_meta)`;
 
 /** A removal the cloud has not heard of yet. Dropping the row would lose it. */
 export const UNSENT_REMOVAL = `(${REMOVED_BOOK} AND updated_at >
@@ -62,7 +62,7 @@ export const MUTABLE_TABLES = [
     // An unsaved book with no text came from the cloud, and is listed as recent.
     blobCols: {
       cols: ["raw_content"],
-      filter: "is_default = 0 AND (saved = 1 OR raw_content IS NULL)",
+      filter: `is_default = 0 AND (saved = 1 OR raw_content IS NULL OR ${REMOVED_BOOK})`,
     },
   },
   { name: "user_kanji_notes", pk: "literal", timestampCol: "updated_at" },
@@ -82,10 +82,11 @@ export const MUTABLE_TABLES = [
 
 /**
  * When a practice session ended, which is when its row was written. By its start
- * it would look older than any sync made during it, and never be sent.
+ * it would look older than any sync made during it, and never be sent. A clock
+ * set back during the session makes the duration negative.
  */
 const SESSION_ENDED_AT =
-  "strftime('%Y-%m-%dT%H:%M:%fZ', started_at, '+' || (duration_ms / 1000.0) || ' seconds')";
+  "strftime('%Y-%m-%dT%H:%M:%fZ', started_at, '+' || (MAX(duration_ms, 0) / 1000.0) || ' seconds')";
 
 /**
  * Append-only tables kept locally and included in backup/export. `timestampCol`
