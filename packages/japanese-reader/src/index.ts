@@ -10,6 +10,7 @@ export {
 export type { BookmarkMatch, BookmarkRunPlacements, BookmarkSurfaceProvenance } from "./bookmarks";
 export { deinflect, posTagsToTypeMask } from "./deinflect";
 export type { DeinflectCandidate } from "./deinflect";
+export { hasNameFreqColumn } from "./ext-columns";
 export { lookupExactJapaneseMany } from "./lookup-db";
 export {
   applyFuriganaToHtml,
