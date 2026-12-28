@@ -7,7 +7,9 @@
 import React, { useEffect } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Client } from "@libsql/client/web";
 import { dropStaleUnsaved } from "@/lib/saved-books";
+import { connect, createSyncServer } from "@/test/sync-server";
 import { stubXhr } from "@/test/xhr-over-fetch";
 import { createNativeTestDb } from "@/test/native-user-db";
 
@@ -19,6 +21,8 @@ const h = vi.hoisted(() => {
     push: vi.fn(),
     alert: vi.fn(),
     triggerSync: vi.fn(),
+    /** The connection to the cloud, which is there once an account is signed in. */
+    cloud: null as Client | null,
   };
 });
 
@@ -78,7 +82,9 @@ vi.mock("@/lib/icons", () => ({ Download: null, RefreshCw: null, Trash2: null })
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
-vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ triggerSync: h.triggerSync }) }));
+vi.mock("@/db/sync-provider", () => ({
+  useSync: () => ({ triggerSync: h.triggerSync, tursoClient: h.cloud }),
+}));
 const router = { push: h.push, setParams: () => {} };
 vi.mock("expo-router", () => ({
   useRouter: () => router,
@@ -136,6 +142,7 @@ async function openNovel(chapters = 12) {
 beforeEach(() => {
   vi.clearAllMocks();
   h.db = createNativeTestDb();
+  h.cloud = null;
   h.params = { ncode: "n1", title: "山", writer: "川" };
   held = new Map();
   hold = () => false;
@@ -454,6 +461,156 @@ describe("a chapter that is not as it was when it was downloaded", () => {
     await openList([{ title: "山" }, { title: "川&amp;&lt;海&gt;" }]);
     expect((await read("川&<海>")).id).toBe(old.id);
     expect(await books()).toHaveLength(1);
+  });
+
+  describe("that a sync brought without its text", () => {
+    const JANUARY = "2026-01-01T00:00:00.000Z";
+    let server: ReturnType<typeof createSyncServer>;
+    let offline: boolean;
+    let asked: number;
+    beforeEach(async () => {
+      server = createSyncServer();
+      server.exec("CREATE TABLE books (id TEXT PRIMARY KEY, raw_content TEXT)");
+      server.exec("INSERT INTO books VALUES ('other', '川の話、前の版')");
+      offline = false;
+      asked = 0;
+      h.cloud = connect(server, () => (asked++, offline));
+      await h.db.runAsync(
+        `INSERT INTO books (id, title, source, source_id, saved, char_offset, created_at, updated_at)
+         VALUES ('other', '山 — 川', 'syosetu', 'n1/2', 1, 3, ?, ?)`,
+        [JANUARY, JANUARY],
+      );
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      server.close();
+    });
+    const list = [{ title: "山" }, { title: "川" }];
+    const revised = [{ title: "山" }, { title: "川", revised: "2026/02/01 09:00" }];
+    const isSiteAsked = () => vi.mocked(fetch).mock.calls.some(([url]) => url === `${SITE}2/`);
+    /** The cloud answers when what this returns is called. */
+    function holdCloud() {
+      let answer = () => {};
+      const { execute } = h.cloud!;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      h.cloud!.execute = (async (statement: string) => {
+        await held;
+        return execute(statement);
+      }) as Client["execute"];
+      return () => act(async () => answer());
+    }
+
+    it("gets the one the cloud has, to which the place in it belongs", async () => {
+      await openList(list, "、今の版");
+      expect(await read("川")).toMatchObject({
+        id: "other",
+        raw_content: "川の話、前の版",
+        char_offset: 3,
+        saved: 1,
+        updated_at: JANUARY,
+      });
+      expect(await books()).toHaveLength(1);
+      expect(isSiteAsked()).toBe(false);
+      await read("川");
+      expect(asked).toBe(1);
+    });
+
+    it("gets the site's if the cloud has none", async () => {
+      server.exec("UPDATE books SET raw_content = NULL");
+      await openList(list);
+      expect(await read("川")).toMatchObject({ id: "other", raw_content: "川の話" });
+    });
+
+    it("gets the site's at once if there is no connection to the cloud", async () => {
+      offline = true;
+      await openList(list);
+      const from = Date.now();
+      expect(await read("川")).toMatchObject({ id: "other", raw_content: "川の話" });
+      expect(Date.now() - from).toBeLessThan(5_000);
+      expect(asked).toBe(1);
+    });
+
+    it("gets the site's after ten seconds if the cloud is silent, and keeps it", async () => {
+      await openList(list);
+      const answer = holdCloud();
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+      fireEvent.click(card("川"));
+      await waitFor(() => expect(card("川").textContent).toContain("busy"));
+      await act(() => vi.advanceTimersByTimeAsync(8_000));
+      expect(isSiteAsked()).toBe(false);
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      await waitFor(() => expect(h.push).toHaveBeenCalledWith("/reader/other"));
+      await answer();
+      await settle();
+      expect(await books()).toEqual([
+        expect.objectContaining({ id: "other", raw_content: "川の話" }),
+      ]);
+    });
+
+    it("keeps the one that a sync brings while the cloud is asked", async () => {
+      await openList(list);
+      const answer = holdCloud();
+      fireEvent.click(card("川"));
+      await waitFor(() => expect(card("川").textContent).toContain("busy"));
+      await h.db.runAsync("UPDATE books SET raw_content = 'from the sync'");
+      await answer();
+      await waitFor(() => expect(h.push).toHaveBeenCalledWith("/reader/other"));
+      expect(await books()).toEqual([
+        expect.objectContaining({ raw_content: "from the sync", created_at: JANUARY }),
+      ]);
+      expect(isSiteAsked()).toBe(false);
+    });
+
+    it("does not open over the screen the user went on to", async () => {
+      await openList(list);
+      const answer = holdCloud();
+      fireEvent.click(card("川"));
+      await waitFor(() => expect(card("川").textContent).toContain("busy"));
+      cleanup();
+      await answer();
+      await waitFor(async () =>
+        expect((await books())[0]).toMatchObject({ raw_content: "川の話、前の版" }),
+      );
+      await settle();
+      expect(h.push).not.toHaveBeenCalled();
+    });
+
+    it.each([1, 0])("is marked if it was revised since, with saved = %s", async (saved) => {
+      await h.db.runAsync("UPDATE books SET saved = ?", [saved]);
+      await openList(revised, "、今の版");
+      expect(await read("川")).toMatchObject({ raw_content: "川の話、前の版", saved });
+      await waitFor(() => expect(card("川").textContent).toContain(REVISED));
+      press("川", "Download again");
+      await waitFor(async () => expect(await books()).toHaveLength(2));
+      expect(await read("川")).toMatchObject({ raw_content: "川の話、今の版" });
+    });
+
+    it("is not dropped by the clean-up if it is an old recent one", async () => {
+      await h.db.runAsync("UPDATE books SET saved = 0");
+      await openList(list);
+      await read("川");
+      await dropStaleUnsaved(h.db, "2026-03-01");
+      expect(await books()).toHaveLength(1);
+      expect(card("川").textContent).not.toContain(REVISED);
+    });
+
+    it("is put in the library if it is imported", async () => {
+      await h.db.runAsync("UPDATE books SET saved = 0");
+      await openList(list);
+      press("川", "Import");
+      await waitFor(async () =>
+        expect(await books()).toEqual([
+          expect.objectContaining({ id: "other", raw_content: "川の話、前の版", saved: 1 }),
+        ]),
+      );
+    });
+
+    it("does not ask the cloud for a chapter that is new here", async () => {
+      await openList(list);
+      await read("山");
+      expect(asked).toBe(0);
+    });
   });
 
   it("is offered again when the author revises it once more", async () => {

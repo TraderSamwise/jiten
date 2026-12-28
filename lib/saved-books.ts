@@ -3,6 +3,7 @@ import { REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
 import type { WrappedUserDb } from "@/db/user-db";
+import { withLimit } from "@/lib/with-limit";
 
 export type DownloadSource = "aozora" | "syosetu";
 
@@ -84,6 +85,58 @@ export async function findDownloaded(
   return copies;
 }
 
+/** The copy to use from now on, in the library if it is to be `saved`. */
+async function takeStored(
+  db: WrappedUserDb,
+  source: DownloadSource,
+  book: SiteBook,
+  saved: 0 | 1,
+): Promise<LibraryCopy | undefined> {
+  const copy = (await startsEdit(findDownloaded(db, source, [book]))).get(book.sourceId);
+  if (!copy || copy.saved >= saved) return copy;
+  await setBookSaved(db, copy.id, saved);
+  return { ...copy, saved };
+}
+
+/** How long a tap waits for the cloud before the site is asked. */
+const CLOUD_LIMIT_MS = 10_000;
+
+/**
+ * Give a copy that a sync brought without its text the one the cloud has, which `textOf` gets
+ * by its id. The place in it belongs to that text, and the site's can be another by now.
+ */
+export async function addFromCloud(
+  db: WrappedUserDb,
+  source: DownloadSource,
+  book: SiteBook,
+  saved: 0 | 1,
+  textOf: (id: string) => Promise<string | null>,
+): Promise<LibraryCopy | undefined> {
+  const copies = (await startsEdit(findStored(db, source, [book.sourceId]))).filter((stored) =>
+    isCopyOf(stored, book),
+  );
+  if (copies.some((copy) => copy.hasText)) return;
+  const search = async () => {
+    for (const { id } of copies.reverse()) {
+      const text = await textOf(id);
+      if (text) return { id, text };
+    }
+  };
+  const found = await withLimit(search(), CLOUD_LIMIT_MS).catch((err) =>
+    console.warn("[Reader] The cloud gave no text:", err),
+  );
+  if (!found) return;
+  await db.runAsync(
+    // As a recent book of today, or the next clean-up would drop it. But the text is as old as
+    // the copy, so one that was revised since keeps its date, by which it is marked.
+    `UPDATE books SET raw_content = ?, created_at =
+       CASE WHEN saved = 0 AND created_at >= ? THEN MAX(created_at, ?) ELSE created_at END
+     WHERE id = ? AND raw_content IS NULL`,
+    [found.text, book.revisedAt ?? "", new Date().toISOString(), found.id],
+  );
+  return takeStored(db, source, book, saved);
+}
+
 /** Store a download, unless a copy came while it was on its way. Returns the copy to use. */
 export async function addDownloaded(
   db: WrappedUserDb,
@@ -130,12 +183,8 @@ export async function addDownloaded(
       ...others,
     ],
   );
-  const copy = (await startsEdit(findDownloaded(db, source, [book]))).get(sourceId);
+  const copy = await takeStored(db, source, book, saved);
   if (!copy) throw new Error("The book could not be stored.");
-  if (saved && !copy.saved) {
-    await setBookSaved(db, copy.id, 1);
-    return { ...copy, saved };
-  }
   // Only for one more book. Its own older copies are not what has to make room for it.
   if (!saved && copy.id === id) await capUnsavedBooks(db, [id, ...others]);
   return copy;

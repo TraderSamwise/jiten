@@ -1,12 +1,14 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
+import { fetchText } from "@/db/sync-engine";
 import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
 import { startsEdit } from "@/db/web-lock";
 import { alert } from "@/lib/confirm";
 import {
   addDownloaded,
+  addFromCloud,
   findDownloaded,
   setBookSaved,
   type DownloadedBook,
@@ -14,6 +16,8 @@ import {
   type LibraryCopy,
   type SiteBook,
 } from "@/lib/saved-books";
+
+const BOOK_TEXT = { name: "books", pk: "id", col: "raw_content" };
 
 export interface RemoteBook extends Omit<DownloadedBook, "source" | "rawContent"> {
   download: () => Promise<string>;
@@ -27,7 +31,7 @@ export interface RemoteBook extends Omit<DownloadedBook, "source" | "rawContent"
 export function useDownloadedBooks(source: DownloadSource) {
   const userDb = useUserDb();
   const router = useRouter();
-  const { triggerSync } = useSync();
+  const { triggerSync, tursoClient } = useSync();
   const [copies, setCopies] = useState<Map<string, LibraryCopy>>(new Map());
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(new Set());
   /** The book to open once it is here: the last one tapped, while this screen is in view. */
@@ -67,8 +71,10 @@ export function useDownloadedBooks(source: DownloadSource) {
       if (!userDb) throw new Error("The library is not open.");
       setDownloading((prev) => new Set(prev).add(book.sourceId));
       try {
-        const rawContent = await download();
-        const copy = await addDownloaded(userDb, { ...book, source, rawContent }, saved);
+        const textOf = (id: string) => fetchText(tursoClient!, BOOK_TEXT, id);
+        const copy =
+          (tursoClient && (await addFromCloud(userDb, source, book, saved, textOf))) ||
+          (await addDownloaded(userDb, { ...book, source, rawContent: await download() }, saved));
         triggerSync();
         return copy;
       } finally {
@@ -76,7 +82,7 @@ export function useDownloadedBooks(source: DownloadSource) {
         setDownloading((prev) => new Set([...prev].filter((id) => id !== book.sourceId)));
       }
     },
-    [userDb, source, triggerSync, lookUp],
+    [userDb, source, tursoClient, triggerSync, lookUp],
   );
 
   /** Read a book, downloaded as a preview if it is not in the library. */
