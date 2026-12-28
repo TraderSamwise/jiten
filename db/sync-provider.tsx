@@ -262,7 +262,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         // Not the database of the render that asked: it may be closed by now.
         const db = userDbRef.current;
         if (!db) throw new Error("The database is not open.");
-        await changeDataOwner(db, userId, () => wipeAccountData(db));
+        await changeDataOwner(db, userId, wipeAccountData);
         await hydrateUserStores(db);
         setSettledDb(db);
       } catch (err) {
@@ -283,13 +283,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (!userDb) return;
       setNeedsFirstSyncChoice(false);
       try {
-        await changeDataOwner(userDb, userId, async () => {
+        await changeDataOwner(userDb, userId, async (tx) => {
           if (choice === "use-cloud") {
             // Wipe local, pull from cloud
-            await wipeLocalData(userDb);
+            await wipeLocalData(tx);
           } else if (choice === "use-local") {
             // Reset sync cursors so canonical state pushes fresh without keeping stale windows
-            await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
+            await tx.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
               LAST_PULLED_AT_KEY,
               LAST_PUSHED_AT_KEY,
               LAST_SEEN_PUSH_VERSION_KEY,

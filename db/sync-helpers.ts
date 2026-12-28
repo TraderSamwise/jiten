@@ -1,5 +1,5 @@
 import { REPAIRED_HERE, REPAIR_FLAG } from "./simple-repair";
-import { writeTogether } from "./sync-local";
+import { STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
 /** Soft-delete a row: set deleted_at and updated_at */
@@ -144,8 +144,9 @@ async function clearTables(
       `DELETE FROM ${name}${kept[name] ? ` WHERE (${kept[name]}) IS NOT TRUE` : ""}`,
     );
   // Nothing that an earlier build failed to send is left either.
-  await db.runAsync("DELETE FROM sync_meta WHERE key NOT IN (?, ?)", [
+  await db.runAsync("DELETE FROM sync_meta WHERE key NOT IN (?, ?, ?)", [
     DATA_OWNER_KEY,
+    STORED_KEY,
     UNSENT_QUEUED_KEY,
   ]);
 }
@@ -165,14 +166,20 @@ const ONLY_HERE = {
 /**
  * Have the next sync fetch everything again. In one transaction, or an app closed
  * halfway would never fetch what is gone. What the cloud has no copy of stays, and
- * reviews wait for their cards to come back.
+ * reviews wait for their cards to come back. What the app saves meanwhile waits too.
  */
 export const resetLocalUserData = (db: WrappedUserDb) =>
-  writeTogether(
-    db,
-    () => clearTables(db, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE),
-    true,
-  );
+  db.alone(async (own) => {
+    // SQLite ignores this pragma inside a transaction, so it goes around it.
+    await own.runAsync("PRAGMA foreign_keys = OFF");
+    try {
+      await writeForSure(own, (tx) =>
+        clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE),
+      );
+    } finally {
+      await own.runAsync("PRAGMA foreign_keys = ON");
+    }
+  });
 
 /** Clear data that is not known to be the account's. For `changeDataOwner`. */
 export const wipeLocalData = (db: WrappedUserDb) =>

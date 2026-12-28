@@ -13,10 +13,28 @@ index 717c987..fff9b57 100644
 +  await invokeWorkerAsync(getWorker(), 'closeVFS' as any, {});
 +};
 diff --git a/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js b/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
-index cbb68f3..12bbf9c 100644
+index cbb68f3..a2dbfb3 100644
 --- a/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
 +++ b/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
-@@ -53,7 +53,13 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -24,6 +24,17 @@ const PERSISTENT_FILE_TYPES =
+ 
+ const DEFAULT_CAPACITY = 6;
+ 
++// jiten patch: an exception, as for a full disk, would unwind SQLite half way through
++// a write. As a result code it makes SQLite undo the transaction and report it.
++function attempt(work, failed) {
++  try {
++    return work();
++  } catch (e) {
++    console.error(e.message);
++    return e.name === 'QuotaExceededError' ? VFS.SQLITE_FULL : failed;
++  }
++}
++
+ /**
+  * This VFS uses the updated Access Handle API with all synchronous methods
+  * on FileSystemSyncAccessHandle (instead of just read and write). It will
+@@ -53,7 +64,13 @@ export class AccessHandlePoolVFS extends FacadeVFS {
  
    static async create(name, module) {
      const vfs = new AccessHandlePoolVFS(name, module);
@@ -31,7 +49,67 @@ index cbb68f3..12bbf9c 100644
      return vfs;
    }
  
-@@ -299,7 +305,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -141,9 +158,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+    * @returns {number}
+    */
+   jWrite(fileId, pData, iOffset) {
+-    const file = this.#mapIdToFile.get(fileId);
+-    const nBytes = file.accessHandle.write(pData.subarray(), { at: HEADER_OFFSET_DATA + iOffset });
+-    return nBytes === pData.byteLength ? VFS.SQLITE_OK : VFS.SQLITE_IOERR;
++    return attempt(() => {
++      const file = this.#mapIdToFile.get(fileId);
++      const nBytes = file.accessHandle.write(pData.subarray(), { at: HEADER_OFFSET_DATA + iOffset });
++      return nBytes === pData.byteLength ? VFS.SQLITE_OK : VFS.SQLITE_IOERR;
++    }, VFS.SQLITE_IOERR_WRITE);
+   }
+ 
+   /**
+@@ -152,9 +171,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+    * @returns {number}
+    */
+   jTruncate(fileId, iSize) {
+-    const file = this.#mapIdToFile.get(fileId);
+-    file.accessHandle.truncate(HEADER_OFFSET_DATA + iSize);
+-    return VFS.SQLITE_OK;
++    return attempt(() => {
++      const file = this.#mapIdToFile.get(fileId);
++      file.accessHandle.truncate(HEADER_OFFSET_DATA + iSize);
++      return VFS.SQLITE_OK;
++    }, VFS.SQLITE_IOERR_TRUNCATE);
+   }
+ 
+   /**
+@@ -163,9 +184,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+    * @returns {number}
+    */
+   jSync(fileId, flags) {
+-    const file = this.#mapIdToFile.get(fileId);
+-    file.accessHandle.flush();
+-    return VFS.SQLITE_OK;
++    return attempt(() => {
++      const file = this.#mapIdToFile.get(fileId);
++      file.accessHandle.flush();
++      return VFS.SQLITE_OK;
++    }, VFS.SQLITE_IOERR_FSYNC);
+   }
+ 
+   /**
+@@ -206,9 +229,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+    * @returns {number}
+    */
+   jDelete(zName, syncDir) {
+-    const path = this.#getPath(zName);
+-    this.#deletePath(path);
+-    return VFS.SQLITE_OK;
++    return attempt(() => {
++      const path = this.#getPath(zName);
++      this.#deletePath(path);
++      return VFS.SQLITE_OK;
++    }, VFS.SQLITE_IOERR_DELETE);
+   }
+ 
+   async close() {
+@@ -299,7 +324,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
      }
  
      // Open access handles in parallel, separating associated and unassociated.
@@ -41,7 +119,7 @@ index cbb68f3..12bbf9c 100644
        files.map(async ([name, handle]) => {
          const accessHandle = await handle.createSyncAccessHandle();
          this.#mapAccessHandleToName.set(accessHandle, name);
-@@ -311,6 +318,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -311,6 +337,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
          }
        })
      );

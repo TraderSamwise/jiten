@@ -30,6 +30,7 @@ import {
   resetLocalUserData,
   softDelete,
 } from "./sync-helpers";
+import type { WrappedUserDb } from "./user-db";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
@@ -1144,25 +1145,48 @@ describe("taking everything from the cloud again", () => {
     return tables.filter((_, i) => counts[i] === 0);
   };
 
+  /** A hard sync, with the app starting `save` once its transaction is open. */
+  async function resetWhile({ db }: Device, save: () => Promise<unknown>) {
+    let saving: Promise<unknown> | undefined;
+    const watched = (inner: WrappedUserDb): WrappedUserDb => ({
+      ...inner,
+      runAsync: async (sql, params) => {
+        const result = await inner.runAsync(sql, params);
+        if (sql === "BEGIN") saving = save();
+        return result;
+      },
+      alone: (work) => inner.alone((own) => work(watched(own))),
+    });
+    try {
+      await resetLocalUserData(watched(db));
+    } finally {
+      await saving;
+    }
+  }
+
   it("gets it all back wherever the app is closed on the way", async () => {
     const [a] = devices;
     await fill(a);
     await syncOn(a);
     const run = a.db.runAsync;
     const lost: string[] = [];
-    let closed = true;
-    for (let n = 0; closed; n++) {
+    let n = 0;
+    for (let closed = true; closed; n++) {
       let writes = 0;
-      a.db.runAsync = async (sql, params) => {
-        if (writes++ >= n) throw new Error("closed");
-        return run(sql, params);
+      const closing: WrappedUserDb = {
+        ...a.db,
+        runAsync: async (sql, params) => {
+          if (writes++ >= n) throw new Error("closed");
+          return run(sql, params);
+        },
+        alone: (work) => work(closing),
       };
-      closed = await resetLocalUserData(a.db).then(
+      closed = await resetLocalUserData(closing).then(
         () => false,
         () => true,
       );
-      a.db.runAsync = run;
       await run("ROLLBACK").catch(() => {});
+      await run("PRAGMA foreign_keys = ON");
       expect((await syncOn(a)).ok).toBe(true);
       const missing = await empty(a, SYNCED);
       if (missing.length) lost.push(`${n} writes: ${missing}`);
@@ -1171,6 +1195,24 @@ describe("taking everything from the cloud again", () => {
       await syncOn(a);
     }
     expect(lost).toEqual([]);
+    expect(n).toBeGreaterThan(SYNCED.length);
+  });
+
+  it("neither loses nor undoes what the app saves meanwhile", async () => {
+    const [a] = devices;
+    const save = (key: string) =>
+      a.db.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, 'x')", [key]);
+    const saved = () =>
+      a.db.getAllAsync<Row>("SELECT key FROM sync_meta WHERE key LIKE 'saved%' ORDER BY key");
+
+    await resetWhile(a, () => save("saved_1"));
+    expect(await saved()).toEqual([{ key: "saved_1" }]);
+    await a.db.runAsync(
+      "CREATE TRIGGER refuse BEFORE DELETE ON sync_meta BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    await expect(resetWhile(a, () => save("saved_2"))).rejects.toThrow("refused");
+    await a.db.runAsync("DROP TRIGGER refuse");
+    expect(await saved()).toEqual([{ key: "saved_1" }, { key: "saved_2" }]);
   });
 
   it("keeps the history that only this device has", async () => {

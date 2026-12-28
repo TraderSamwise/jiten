@@ -3,9 +3,9 @@ import { View, SectionList, ActivityIndicator } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { LoadFailed } from "@/components/LoadFailed";
-import { PressableCard, CardTitle } from "@/components/ui/card";
+import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
 import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
-import { Download, Trash2 } from "@/lib/icons";
+import { Download, RefreshCw, Trash2 } from "@/lib/icons";
 import { useDownloadedBooks, type RemoteBook } from "@/hooks/useDownloadedBooks";
 import {
   fetchTableOfContents,
@@ -20,16 +20,12 @@ export default function NovelSyosetuScreen() {
     title: string;
     writer: string;
   }>();
-  const { copies, downloading, lookUp, open, save } = useDownloadedBooks("syosetu");
+  const { copies, downloading, lookUp, open, downloadAgain, save } = useDownloadedBooks("syosetu");
 
   const [sections, setSections] = useState<SyosetuTocSection[]>([]);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    lookUp(sections.flatMap((section) => section.chapters.map((c) => `${ncode}/${c.number}`)));
-  }, [sections, ncode, lookUp]);
 
   useEffect(() => {
     if (!ncode) return;
@@ -62,6 +58,9 @@ export default function NovelSyosetuScreen() {
     (chapter: SyosetuChapter): RemoteBook => ({
       sourceId: `${ncode}/${chapter.number}`,
       title: chapter.number === 0 ? title : `${title} — ${chapter.title}`,
+      titleEnd: chapter.number === 0 ? "" : ` — ${chapter.title}`,
+      numberedAt: chapter.numberedAt,
+      revisedAt: chapter.revisedAt,
       author: writer ?? "",
       download: async () => {
         const text = await fetchChapterText(ncode, chapter.number);
@@ -72,6 +71,10 @@ export default function NovelSyosetuScreen() {
     [ncode, title, writer],
   );
 
+  useEffect(() => {
+    lookUp(sections.flatMap((section) => section.chapters.map(toRemote)));
+  }, [sections, toRemote, lookUp]);
+
   const sectionListData = sections.map((section) => ({
     title: section.volumeTitle,
     data: section.chapters,
@@ -81,7 +84,8 @@ export default function NovelSyosetuScreen() {
     ({ item }: { item: SyosetuChapter }) => {
       const book = toRemote(item);
       const isDownloading = downloading.has(book.sourceId);
-      const isSaved = copies.get(book.sourceId)?.saved === 1;
+      const copy = copies.get(book.sourceId);
+      const isSaved = copy?.saved === 1;
 
       const actions: SwipeAction[] = isSaved
         ? [{ label: "Remove", icon: Trash2, color: "#ef4444", onPress: () => save(book, 0) }]
@@ -93,6 +97,14 @@ export default function NovelSyosetuScreen() {
               onPress: () => save(book, 1),
             },
           ];
+      if (copy?.isOutdated) {
+        actions.unshift({
+          label: "Download again",
+          icon: RefreshCw,
+          color: "#3b82f6",
+          onPress: () => downloadAgain(book),
+        });
+      }
 
       return (
         <SwipeableRow actions={actions}>
@@ -107,6 +119,9 @@ export default function NovelSyosetuScreen() {
                 <CardTitle numberOfLines={2} className="text-base">
                   {item.title}
                 </CardTitle>
+                {copy?.isOutdated && (
+                  <CardDescription>Revised since you downloaded it</CardDescription>
+                )}
               </View>
               {isDownloading && <ActivityIndicator className="ml-2" />}
             </View>
@@ -114,7 +129,7 @@ export default function NovelSyosetuScreen() {
         </SwipeableRow>
       );
     },
-    [downloading, copies, toRemote, open, save],
+    [downloading, copies, toRemote, open, downloadAgain, save],
   );
 
   const renderSectionHeader = useCallback(({ section }: { section: { title: string | null } }) => {

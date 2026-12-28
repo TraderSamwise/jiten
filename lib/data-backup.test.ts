@@ -26,7 +26,8 @@ describe("data backup", () => {
       ...other,
       runAsync: (sql: string, params?: any[]) =>
         other.runAsync(sql, params).catch((err) => {
-          refused.push(sql);
+          // `writeForSure` always ends with one, mostly with nothing to undo.
+          if (sql !== "ROLLBACK") refused.push(sql);
           throw err;
         }),
     };
@@ -212,6 +213,7 @@ describe("backup across a schema change", () => {
   /** The `lists` table as it was before `new_per_session` existed. */
   function olderDb(): Database.Database {
     const db = new Database(":memory:");
+    db.exec("CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT)");
     db.exec(`CREATE TABLE lists (
       id TEXT PRIMARY KEY, name TEXT, description TEXT,
       flashcard_mode TEXT DEFAULT 'add_order', front_faces TEXT, back_faces TEXT,
@@ -242,6 +244,7 @@ describe("backup across a schema change", () => {
 
   it("takes the column default for a column an older backup never had", async () => {
     const db = new Database(":memory:");
+    db.exec("CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT)");
     db.exec(`CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT,
       new_per_session INTEGER DEFAULT 10, created_at TEXT, updated_at TEXT)`);
     // No `new_per_session` key at all, the way a pre-feature backup looks.
@@ -456,7 +459,7 @@ describe("restoring one table does not take its neighbours with it", () => {
 });
 
 describe("a restore whose account leaves before it is done", () => {
-  it("fails, and leaves what it wrote to be sent", async () => {
+  it("fails, and leaves the database as it was", async () => {
     const db = createTestDb();
     const at = "2026-04-05T00:00:00.000Z";
     await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', ?)", [at]);
@@ -475,8 +478,8 @@ describe("a restore whose account leaves before it is done", () => {
     await expect(
       importBackup(leaving, JSON.stringify({ version: 1, tables: { lists: rows } })),
     ).rejects.toThrow("Null connection");
-    expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: "a" }]);
-    expect(await db.getAllAsync("SELECT value FROM sync_meta")).toEqual([{ value: "" }]);
+    expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([]);
+    expect(await db.getAllAsync("SELECT value FROM sync_meta")).toEqual([{ value: at }]);
     db.close();
   });
 });
