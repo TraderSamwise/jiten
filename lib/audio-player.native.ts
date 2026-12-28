@@ -1,7 +1,7 @@
 import { isNativeModuleAvailable } from "@/lib/native-guard";
 
 interface Sound {
-  player: { play: () => void; remove: () => void };
+  player: { play: () => void; remove: () => void; release: () => void };
   uri: string;
 }
 
@@ -29,6 +29,8 @@ export async function playSound(audio: ArrayBuffer, isWanted: () => boolean): Pr
       const { player, uri: played } = current;
       current = null;
       player.remove();
+      // Without this it plays on until the garbage collector finds it.
+      player.release();
       removeFile(played);
     }
     current = { player: createAudioPlayer(uri), uri };

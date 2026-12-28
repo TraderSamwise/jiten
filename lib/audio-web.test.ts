@@ -36,11 +36,8 @@ class FakeAudio {
     this.isAllowed ||= inClick;
     this.end();
   }
-  pause() {
-    this.end();
-  }
-  removeAttribute() {
-    this.url = "";
+  get paused() {
+    return !this.sounding && !this.failWaiting;
   }
   async play() {
     this.isAllowed ||= inClick;
@@ -70,10 +67,10 @@ const db = {
   },
 } as unknown as SQLiteDatabase;
 let play: (id: number) => Promise<boolean>;
-function click<T>(work: () => T): T {
+function click<T>(work: () => T, event: Event = new MouseEvent("click", { bubbles: true })): T {
   inClick = true;
   try {
-    document.body.click();
+    document.body.dispatchEvent(event);
     return work();
   } finally {
     inClick = false;
@@ -118,6 +115,23 @@ it("plays a word without a tap of its own, once there was one", async () => {
   click(() => {});
   await wait(5);
   expect(await play(2)).toBe(true);
+  expect(sounding()).toHaveLength(1);
+});
+
+it("plays for someone who only uses the keyboard", async () => {
+  // Not every key counts for a browser.
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  const key = new KeyboardEvent("keydown", { key: " ", bubbles: true });
+  expect(await click(() => play(2), key)).toBe(true);
+});
+
+it("goes on with a word at the first click, if the browser let it play before", async () => {
+  elements[0].isAllowed = true;
+  const word = play(2);
+  await wait(8);
+  click(() => {});
+  expect(await word).toBe(true);
+  click(() => {});
   expect(sounding()).toHaveLength(1);
 });
 

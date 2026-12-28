@@ -178,7 +178,7 @@ Polymorphic modules use Metro/webpack's platform extension resolution (`.web.ts`
 | `components/ReaderView.{web,native}.tsx` | WebView reader component                                                                                              |
 | `lib/audio-player.{web,native}.ts`       | Plays a word's MP3 for `playEntryAudio()` (`lib/audio.ts`), which drops all but the last one asked for                |
 
-On web one audio element plays every sound, and it is loaded in the first click on the page. Safari may only let an element play outside a click if it was used in one before, and by the time a word is read from the database its click is over. `expo-audio` is for native only: on web it drops the promise of `play()`, so a sound that has to give way to the next would bring up the error screen.
+On web one audio element plays every sound, and it is loaded in each click or key press until a sound has played. Safari may only let an element play outside a click if it was used in one before, and by the time a word is read from the database its click is over. `expo-audio` is for native only: on web it drops the promise of `play()`, so a sound that has to give way to the next would bring up the error screen. On native a player only ends with `release()`: after `remove()` alone it plays on.
 
 ### ESLint enforcement
 

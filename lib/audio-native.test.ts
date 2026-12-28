@@ -22,7 +22,9 @@ const fakes: Record<string, unknown> = {
           h.sounding.add(uri);
           h.most = Math.max(h.most, h.sounding.size);
         },
-        remove: () => void h.sounding.delete(uri),
+        // This alone lets it play on, on iOS and Android.
+        remove() {},
+        release: () => void h.sounding.delete(uri),
       };
     },
   },

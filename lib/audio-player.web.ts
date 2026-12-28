@@ -1,9 +1,17 @@
 /**
- * One element for every sound. Safari lets an element play without a click of its own only if it
- * was loaded in one before. By the time a word is read from the database its click is over.
+ * One element for every sound. Safari lets an element play without a click or key of its own only
+ * if it was loaded in one before. By the time a word is read from the database its click is over.
  */
 const element = new Audio();
-document.addEventListener("click", () => element.load(), { capture: true, once: true });
+let hasPlayed = false;
+for (const event of ["click", "keydown"])
+  document.addEventListener(
+    event,
+    () => {
+      if (!hasPlayed && element.paused) element.load();
+    },
+    { capture: true },
+  );
 
 let currentUrl: string | null = null;
 
@@ -14,5 +22,6 @@ export async function playSound(audio: BlobPart): Promise<boolean> {
   // Ends the one before, whose `play()` fails if it had not begun yet.
   element.src = currentUrl;
   await element.play();
+  hasPlayed = true;
   return true;
 }
