@@ -13,7 +13,6 @@ const h = vi.hoisted(() => ({
     extendedDb: null,
     isReady: true,
   },
-  isFull: true,
 }));
 
 vi.mock("react-native", () => {
@@ -76,7 +75,6 @@ vi.mock("@/hooks/useQuickBookmark", () => {
 vi.mock("@/hooks/useKanjiMnemonic", () => ({ useKanjiMnemonic: () => ({ loaded: true }) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => null }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => ({}) }));
-vi.mock("@/db/dict-download", () => ({ isDictFull: async () => h.isFull }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
 vi.mock("@tradersamwise/jiten-reader-react-native", async (original) => ({
   ...(await original<object>()),
@@ -157,7 +155,6 @@ beforeEach(() => {
     INSERT INTO primitives (id, keyword) VALUES (7, 'water');
   `);
   answer = Promise.resolve();
-  h.isFull = true;
   h.databases = { ...h.databases, dictDb: adapter(dict), strokesDb: null };
 });
 afterEach(() => {
@@ -179,7 +176,8 @@ describe("a word page", () => {
   });
 
   it("says that the full dictionary will have an entry that the small one lacks", async () => {
-    h.isFull = false;
+    addWord(2, ["犬"]);
+    dict.exec("UPDATE entries SET common = 1");
     const view = await open(<WordDetail entryId={1} />);
     expect(text()).toBe("This entry will be available after the full dictionary downloads.");
 
@@ -193,6 +191,7 @@ describe("a word page", () => {
   it.each([1, 0, NaN])(
     "says that there is no entry %s once the full dictionary is in",
     async (id) => {
+      addWord(2, ["犬"]);
       await open(<WordDetail entryId={id} />);
       expect(text()).toBe("This entry is not in the dictionary.");
     },
@@ -201,6 +200,20 @@ describe("a word page", () => {
   it("says that an entry could not be loaded", async () => {
     dict.exec("DROP TABLE entries");
     await open(<WordDetail entryId={1} />);
+    expect(text()).toBe("This entry could not be loaded.");
+  });
+
+  it("keeps a word on the screen when reading it again fails", async () => {
+    addWord(1, ["猫"]);
+    const view = await open(<WordDetail entryId={1} />);
+    dict.exec("DROP TABLE entries");
+    h.databases = { ...h.databases, dictDb: adapter(dict) };
+    view.rerender(<WordDetail entryId={1} />);
+    await settle();
+    expect(text()).toContain("猫");
+
+    view.rerender(<WordDetail entryId={2} />);
+    await settle();
     expect(text()).toBe("This entry could not be loaded.");
   });
 
@@ -249,6 +262,46 @@ describe("a kanji page", () => {
     addWord(2, ["永遠"]);
     await open(<KanjiDetail literal="永" />);
     expect(cards()).toEqual(["永遠よみ2"]);
+  });
+
+  it.each([
+    ["with details", "轉", ["転送", ["轉送", "sK"]], "轉送 for 転送"],
+    [
+      "without details",
+      "內",
+      [
+        ["內緒", "sK"],
+        ["国内", "oK"],
+      ],
+      "內緒 for 国内",
+    ],
+    ["of a word in kana", "听", [["听", "sK"]], "听 for よみ1"],
+  ] as [string, string, (string | [string, ...string[]])[], string][])(
+    "says that a kanji %s is only in spellings for searching",
+    async (_case, literal, spellings, pair) => {
+      if (literal !== "內") addKanji(literal);
+      addWord(1, spellings, 2);
+      addWord(2, ["他", [`${literal}他`, "sK"]], 1);
+      await open(<KanjiDetail literal={literal} />);
+      expect(cards()).toEqual([]);
+      expect(text()).toContain(
+        `The dictionary has it only in spellings for searching, such as ${pair}.`,
+      );
+    },
+  );
+
+  it("does not say so while only the small dictionary is there, or if a word has it", async () => {
+    addKanji("轉");
+    addWord(1, ["転送", ["轉送", "sK"]]);
+    dict.exec("UPDATE entries SET common = 1");
+    const view = await open(<KanjiDetail literal="轉" />);
+    expect(text()).not.toContain("spellings for searching");
+    view.unmount();
+
+    addWord(2, ["轉"]);
+    await open(<KanjiDetail literal="轉" />);
+    expect(cards()).toEqual(["轉よみ2"]);
+    expect(text()).not.toContain("spellings for searching");
   });
 
   it("says how many words and kanji there are if it does not show them all", async () => {
