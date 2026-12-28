@@ -11,6 +11,8 @@ interface Search {
   lists: Row[];
   cards: Row[];
   sessions: Row[];
+  /** Nothing of it is left to move, but the device had no room to note that. */
+  isDone?: boolean;
 }
 const lastSearch = new LastFound<Search>();
 
@@ -66,7 +68,16 @@ export async function moveCardsInCloud(
   if (!turso) throw new Error("There is no connection to the cloud.");
   // Before a hard sync, no sync may have done so yet. It asks for nothing once it is done.
   await prepareServer(db, turso);
-  const before = background ? lastSearch.recent(turso) : null;
+  let before = background ? lastSearch.recent(turso) : null;
+  if (before?.isDone) {
+    try {
+      // Is there room again? The cloud may have got more since, so the note is still no.
+      await setSyncMeta(db, CARDS_MOVED_KEY, "");
+    } catch {
+      return;
+    }
+    before = null;
+  }
   const found = before ?? (await search(turso));
   const { lists, cards, sessions } = found;
   // Past the indexes, of which damage may have left one that cannot be read or has lost a row.
@@ -111,12 +122,12 @@ export async function moveCardsInCloud(
   }
   // The cloud may have got more since that search. If this sync can move cards now, it looks
   // before it takes any. Only a new search says that all is done.
-  if (before) return moves.length > 0 ? moveCardsInCloud(db, turso) : undefined;
+  lastSearch.forget(turso);
+  if (before) return moveCardsInCloud(db, turso);
   try {
     await setSyncMeta(db, CARDS_MOVED_KEY, "1");
-    lastSearch.forget(turso);
   } catch {
-    // A device without room can still send. The next tries have nothing to move.
-    lastSearch.keep(turso, { ...found, cards: [], sessions: [] });
+    // A device without room can still send.
+    lastSearch.keep(turso, { ...found, isDone: true });
   }
 }
