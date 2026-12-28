@@ -172,6 +172,34 @@ describe("DatabaseProvider", () => {
     }
   });
 
+  it("shows an update on native though the old dictionary was opened during its download", async () => {
+    platform.OS = "ios";
+    try {
+      // With no full one to download, which would be opened in any case.
+      dictDownloadMocks.fetchManifest.mockResolvedValueOnce({ version: DICT_VERSION });
+      dictDownloadMocks.checkForUpdate.mockResolvedValue(true);
+      dictDownloadMocks.isDictFull.mockResolvedValue(false);
+      let installed = { name: "old" };
+      vi.mocked(SQLite.openDatabaseAsync).mockImplementation(
+        async (file) => (file === "dictionary.db" ? installed : { name: file }) as never,
+      );
+      let arrive = () => {};
+      dictDownloadMocks.downloadDictionary.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (arrive = resolve)),
+      );
+      const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.downloadStatus.state).toBe("needs-download"));
+      act(() => void result.current.startDownload());
+      act(() => app.changesTo("active"));
+      await waitFor(() => expect(result.current.dictDb).toBe(installed));
+      installed = { name: "updated" };
+      await act(async () => arrive());
+      await waitFor(() => expect(result.current.dictDb).toBe(installed));
+    } finally {
+      platform.OS = "web";
+    }
+  });
+
   it("opens locally installed optional DBs even when manifest fetch succeeds", async () => {
     dictDownloadMocks.fetchManifest.mockResolvedValue({
       version: 23,
@@ -457,6 +485,35 @@ describe("DatabaseProvider", () => {
       expect(result.current.downloadStatus.state).not.toBe("error");
     });
 
+    it("tries a failed download again once the run it was in has ended", async () => {
+      dictDownloadMocks.isDictFull.mockResolvedValue(false);
+      dictDownloadMocks.isAudioReady.mockResolvedValue(false);
+      dictDownloadMocks.fetchManifest.mockResolvedValue({
+        version: 23,
+        url: "https://example.com/dict.db",
+        audioUrl: "https://example.com/audio.db",
+      });
+      dictDownloadMocks.downloadFullDictionary.mockRejectedValueOnce(new Error("offline"));
+      let endAudio = () => {};
+      dictDownloadMocks.downloadAudio.mockImplementationOnce(
+        () => new Promise((_, reject) => (endAudio = () => reject(new Error("offline")))),
+      );
+      const { result } = await mountOpening();
+      act(() => result.current.triggerBackgroundDownloads());
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(dictDownloadMocks.downloadAudio).toHaveBeenCalledOnce());
+
+      act(() => webLockMocks.release());
+      act(() => result.current.takeDatabaseHere());
+      await waitFor(() => expect(finishOpens).toHaveLength(2));
+      await act(async () => finishOpens[1]());
+      expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledOnce();
+      await act(async () => endAudio());
+      await waitFor(() =>
+        expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledTimes(2),
+      );
+    });
+
     it("goes on with a download that another window cut off", async () => {
       dictDownloadMocks.isDictFull.mockResolvedValue(false);
       dictDownloadMocks.fetchManifest.mockResolvedValue({
@@ -485,22 +542,35 @@ describe("DatabaseProvider", () => {
       expect(result.current.dictDb).not.toBeNull();
     });
 
-    it("is opened again on a return if an open never ended, and once if it ends after all", async () => {
-      const { result } = await mountOpening();
-      const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 20_000);
+    it("is not opened again after a page was frozen while it was opening", async () => {
+      await mountOpening();
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 600_000);
       await returnToTab();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
       expect(finishOpens).toHaveLength(1);
-      now.mockReturnValue(Date.now() + 20_000);
-      await returnToTab();
-      await waitFor(() => expect(finishOpens).toHaveLength(2));
+    });
 
-      await act(async () => finishOpens[0]());
-      expect(result.current.dictDb).toBeNull();
-      expect(opened[0].closeAsync).toHaveBeenCalledOnce();
-      await act(async () => finishOpens[1]());
-      expect(result.current.dictDb).toBe(opened[1]);
-      expect(opened[1].closeAsync).not.toHaveBeenCalled();
-      expect(result.current.downloadStatus.state).toBe("ready");
+    it("is opened again on a return if an open never ended, and once if it ends after all", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      try {
+        const { result } = await mountOpening();
+        await act(() => vi.advanceTimersByTimeAsync(20_000));
+        await returnToTab();
+        expect(finishOpens).toHaveLength(1);
+        await act(() => vi.advanceTimersByTimeAsync(11_000));
+        await returnToTab();
+        await waitFor(() => expect(finishOpens).toHaveLength(2));
+
+        await act(async () => finishOpens[0]());
+        expect(result.current.dictDb).toBeNull();
+        expect(opened[0].closeAsync).toHaveBeenCalledOnce();
+        await act(async () => finishOpens[1]());
+        expect(result.current.dictDb).toBe(opened[1]);
+        expect(opened[1].closeAsync).not.toHaveBeenCalled();
+        expect(result.current.downloadStatus.state).toBe("ready");
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     describe("while a downloaded one is put in its place", () => {
