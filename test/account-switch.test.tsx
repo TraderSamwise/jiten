@@ -573,16 +573,98 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(3_000);
     expect(h.choice.visible).toBe(true);
     await refuse("INSERT ON sync_meta");
-    h.choice.onChoice("use-local");
+    h.choice.onChoice("merge");
     await pass(3_000);
     expect(h.choice.visible).toBe(true);
     expect(h.choice.description).toMatch(/disk full|Write refused/);
     expect(h.app.db).toBeNull();
     await accept();
-    h.choice.onChoice("use-local");
+    h.choice.onChoice("merge");
     await pass(60_000);
     expect(h.choice.visible).toBe(false);
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each(["merge", "use-cloud"])(
+    "keeps the data and asks again if the session ends before %s is chosen",
+    async (choice) => {
+      await start(platform);
+      const name = await add(h.device, "ann");
+      setUser("ann");
+      await pass(3_000);
+      const { onChoice } = h.choice;
+      setUser(null);
+      await pass(3_000);
+      expect(h.choice.visible).toBe(false);
+      onChoice(choice);
+      await pass(3_000);
+      expect(await getDataOwner(h.device)).toBeNull();
+      setUser("ann");
+      await pass(3_000);
+      expect(h.choice.visible).toBe(true);
+      expect(h.questions).toEqual([]);
+      expect(await rows(h.device)).toEqual(inAll([name]));
+    },
+  );
+
+  it.each(["storage", "database"])(
+    "does not take data made signed out for another account's, if the %s says so",
+    async (place) => {
+      if (place === "storage") h.storage.set("last_signed_in_user", "local");
+      else await setDataOwner(h.device, "local");
+      await start(platform);
+      const name = await add(h.device, "ann");
+      setUser("ann");
+      await pass(3_000);
+      expect(h.questions).toEqual([]);
+      h.choice.onChoice("merge");
+      await pass(60_000);
+      expect(await getDataOwner(h.device)).toBe("ann");
+      expect(h.storage.has("last_signed_in_user")).toBe(false);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    },
+  );
+
+  // Builds before JTN-54 noted this too if the session ended at the question of another account.
+  it.each([
+    [
+      "marks",
+      "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('ann', 1, datetime('now'))",
+    ],
+    [
+      "progress in built-in lists",
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('ann', 'default-x', 1, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
+    ],
+  ])(
+    "asks before it gives %s to the next account, if nobody knows whose they are",
+    async (_, add) => {
+      await setDataOwner(h.device, "local");
+      await h.device.runAsync(
+        "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES ('default-x', 'x', 1, '', '')",
+      );
+      await h.device.runAsync(add);
+      await start(platform);
+      setUser("ben");
+      await pass(3_000);
+      expect(h.choice.visible).toBe(true);
+      h.choice.onChoice("use-cloud");
+      await pass(20_000);
+      expect(await getDataOwner(h.device)).toBe("ben");
+      expect(await marks()).toEqual([]);
+      for (const db of [h.device, h.clouds.ben.db])
+        expect(await db.getAllAsync("SELECT id FROM srs_cards WHERE id = 'ann'")).toEqual([]);
+    },
+  );
+
+  it("asks nothing of the first account on an empty device, whatever was noted", async () => {
+    await setDataOwner(h.device, "local");
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    expect(h.choice.visible).toBe(false);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 
   it("replaces the local data with the cloud's whole or not at all", async () => {
@@ -600,6 +682,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(h.choice.visible).toBe(false);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    expect(await marks()).toEqual([]);
     expect(await rows(h.device)).not.toEqual(expect.arrayContaining(inAll([name])));
   });
 
@@ -685,8 +768,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   });
 
   it.each([
-    ["Use Cloud Data", "Use Local Data"],
-    ["Use Local Data", "Use Cloud Data"],
+    ["Use Cloud Data", "Merge"],
+    ["Merge", "Use Cloud Data"],
   ])("acts once on a first sign-in's choice tapped twice (%s, %s)", async (first, second) => {
     await start(platform);
     const name = await add(h.device, "ann");
@@ -700,7 +783,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     const isKept = (await rows(h.device)).includes(`lists ${name}`);
-    expect(isKept).toBe(first === "Use Local Data");
+    expect(isKept).toBe(first === "Merge");
     expect(h.alerts).toEqual([]);
   });
 

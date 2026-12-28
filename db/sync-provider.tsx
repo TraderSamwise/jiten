@@ -9,12 +9,21 @@ import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
-import { changeDataOwner, getDataOwner, requireOwner, setDataOwner } from "./data-owner";
-import { resetLocalUserData, wipeAccountData, wipeLocalData, hasLocalData } from "./sync-helpers";
+import {
+  changeDataOwner,
+  getDataOwner,
+  mayBeAnothers,
+  requireOwner,
+  setDataOwner,
+} from "./data-owner";
+import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import type { Client } from "@libsql/client/web";
+
+/** What becomes of this device's data when the cloud has some too. */
+export type SyncChoice = "merge" | "use-cloud";
 
 interface SyncContextType {
   syncStatus: "disabled" | "idle" | "syncing" | "error";
@@ -26,7 +35,7 @@ interface SyncContextType {
   triggerSync: (compareNow?: boolean) => Promise<SyncResult>;
   markDirty: () => void;
   isDirty: boolean;
-  syncWithChoice: (choice: "merge" | "use-cloud" | "use-local") => Promise<void>;
+  syncWithChoice: (choice: SyncChoice) => Promise<void>;
   /**
    * Clear this device and download everything again. `mayClear` has the last word, once the
    * cloud has answered. Throws if the cloud does not, or if the download fails.
@@ -42,7 +51,7 @@ interface SyncContextType {
   switchError: string | null;
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
-  resolveFirstSyncChoice: (choice: "use-cloud" | "use-local" | "merge") => void;
+  resolveFirstSyncChoice: (choice: SyncChoice) => void;
 }
 
 interface SyncRequest {
@@ -73,9 +82,6 @@ export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
 const CONNECT_LIMIT_MS = 10_000; // Clerk alone can go on trying for minutes
 export const FORCE_SYNC_EVERY_N = 10; // Every Nth tick, sync unconditionally (10 × 30s = 5 min)
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
-const LAST_PULLED_AT_KEY = "last_pulled_at";
-const LAST_PUSHED_AT_KEY = "last_pushed_at";
-const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
 
 /** Pure decision: should the sync loop fire on this tick? */
 export function shouldSyncOnTick(tick: number, isDirty: boolean, forceEveryN: number): boolean {
@@ -195,18 +201,26 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
 
+  /** Also asked for during a sync, if the server refuses the token in use. */
+  const requestToken = useCallback(
+    (refused?: string): Promise<string> => {
+      const limit = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Network request timed out")), CONNECT_LIMIT_MS),
+      );
+      // A token that comes too late is stored, and the next sync finds it.
+      const token = getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!, refused);
+      return Promise.race([token, limit]);
+    },
+    [userId],
+  );
+
   /** The account's database in the cloud. Each sync asks for a token until it has one. */
   const connect = useCallback(async (): Promise<Client> => {
     if (tursoRef.current) return tursoRef.current;
-    const limit = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("Network request timed out")), CONNECT_LIMIT_MS),
-    );
-    // A token that comes too late is stored, and the next sync finds it.
-    const token = getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!);
-    tursoRef.current = createTursoClient(userId, await Promise.race([token, limit]));
+    tursoRef.current = createTursoClient(userId, await requestToken(), requestToken);
     setTursoClient(tursoRef.current);
     return tursoRef.current;
-  }, [userId]);
+  }, [userId, requestToken]);
 
   /** Throws unless the cloud answers this account now. For before anything is cleared. */
   const requireCloud = useCallback(async () => {
@@ -278,7 +292,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         setSettledDb(currentDb);
       } else if (!owner) {
         // First sign-in — check for local data
-        const localData = await hasLocalData(currentDb);
+        const localData = (await hasLocalData(currentDb)) || (await mayBeAnothers(currentDb));
         if (cancelled || userDbRef.current !== currentDb) return;
         if (localData) {
           setNeedsFirstSyncChoice(true);
@@ -344,24 +358,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   );
 
   const resolveFirstSyncChoice = useCallback(
-    async (choice: "use-cloud" | "use-local" | "merge") => {
+    async (choice: SyncChoice) => {
       if (!userDb) return;
       setNeedsFirstSyncChoice(false);
       try {
         if (choice === "use-cloud") await requireCloud();
         await changeDataOwner(userDb, userId, async (tx) => {
-          if (choice === "use-cloud") {
-            // Wipe local, pull from cloud
-            await wipeLocalData(tx);
-          } else if (choice === "use-local") {
-            // Reset sync cursors so canonical state pushes fresh without keeping stale windows
-            await tx.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
-              LAST_PULLED_AT_KEY,
-              LAST_PUSHED_AT_KEY,
-              LAST_SEEN_PUSH_VERSION_KEY,
-              LAST_SYNC_COMPLETED_AT_KEY,
-            ]);
-          }
+          // Wipe local, pull from cloud
+          if (choice === "use-cloud") await wipeAccountData(tx);
           // "merge" — just proceed with normal sync (LWW + append)
         });
         if (choice === "use-cloud") await hydrateUserStores(userDb);
@@ -427,19 +431,10 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   );
 
   const syncWithChoice = useCallback(
-    async (choice: "merge" | "use-cloud" | "use-local") => {
+    async (choice: SyncChoice) => {
       if (!userDb) return;
       if (choice === "use-cloud") return replaceWithCloud();
-      if (choice === "use-local") {
-        // Reset sync cursors so everything pushes fresh
-        await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
-          LAST_PULLED_AT_KEY,
-          LAST_PUSHED_AT_KEY,
-          LAST_SEEN_PUSH_VERSION_KEY,
-          LAST_SYNC_COMPLETED_AT_KEY,
-        ]);
-      }
-      // Trigger a visible sync
+      // "merge" — trigger a visible sync
       await doSyncRef.current({ asked: true, compareNow: true });
     },
     [userDb, replaceWithCloud],

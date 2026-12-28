@@ -251,7 +251,7 @@ it("says only once that the storage is full", async () => {
     reportStorageFull(err); // as the database does for a write of the app's own
     throw err;
   };
-  await act(async () => h.choose!("use-local"));
+  await act(async () => h.choose!("merge"));
   await settle();
   expect(alerts).toHaveBeenCalledOnce();
 });
