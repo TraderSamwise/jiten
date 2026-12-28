@@ -40,6 +40,7 @@ The reader uses `writing-mode: vertical-rl` — text flows top-to-bottom within 
 
 - **Column width**: `Math.floor(contentWidth / lineWidth) * lineWidth` where `lineWidth = fontSize * 1.5`. Snapped to whole lines so page boundaries never cut through text.
 - **Page navigation**: `scrollLeft = -((page - 1) * columnWidth)`. Negative because vertical-rl content overflows leftward.
+- **End padding**: `#end-spacer` fills the last page, so that it can be scrolled to. The lines end where it starts. `scrollWidth` does not say where that is, because `.furigana-active p` is moved past the last line by a transform, and the padding lies under that.
 - **No CSS columns**: This is NOT a CSS multi-column layout. It's a single block of vertical-rl content with horizontal overflow, paginated by JS-controlled scroll position.
 
 ## Content Virtualization

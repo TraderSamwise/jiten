@@ -7,11 +7,17 @@ import { vi } from "vitest";
 export const LINE_WIDTH = 20;
 export const PAGE_WIDTH = LINE_WIDTH * 5;
 const PAGE_HEIGHT = 70;
+const OVERHANG = 3;
 
 /** Set `charsPerLine` to fix what the font size would otherwise decide. */
 export const layout = {
   charsPerLine: null as number | null,
   contentWidth: PAGE_WIDTH,
+  /**
+   * How far what is drawn sticks out past the last line, as paragraphs moved to
+   * make room for furigana do. Padding after them lies under it at first.
+   */
+  overhang: OVERHANG,
   /** Nothing has a box, as in a frame that is not displayed. */
   hidden: false,
 };
@@ -28,7 +34,9 @@ interface Layout {
   charsPerLine: number | null;
   lineWidth: number;
   pageWidth: number;
-  scrollWidth: number;
+  /** Where the last line ends, and what is after it starts. */
+  linesEnd: number;
+  endPad: number;
   /** How far before the first line the content starts. */
   beginPad: number;
 }
@@ -67,15 +75,26 @@ export function layOut(): Layout {
   const lineWidth = styleOf("content", "lineHeight") || LINE_WIDTH;
   const pageWidth = styleOf("page", "width") || PAGE_WIDTH;
   const beginPad = styleOf("begin-spacer", "width");
-  const contentWidth = beginPad + (line + 1) * lineWidth + styleOf("end-spacer", "width");
   return (laidOut = {
     lines,
     charsPerLine: layout.charsPerLine,
     lineWidth,
     pageWidth,
-    scrollWidth: Math.max(pageWidth, contentWidth),
+    linesEnd: beginPad + (line + 1) * lineWidth,
+    endPad: styleOf("end-spacer", "width"),
     beginPad,
   });
+}
+
+function scrollWidthOf({ pageWidth, linesEnd, endPad }: Layout): number {
+  return Math.max(pageWidth, linesEnd + layout.overhang, linesEnd + endPad);
+}
+
+function rectOfElement(this: Element): DOMRect {
+  if (layout.hidden) return new DOMRect();
+  const { pageWidth, linesEnd, endPad } = layOut();
+  if (this.id !== "end-spacer") return new DOMRect(0, 0, pageWidth, 100);
+  return new DOMRect(pageWidth - linesEnd - page().scrollLeft - endPad, 0, endPad, 100);
 }
 
 function rectOfLines(first: number, last: number, height: number): DOMRect {
@@ -119,6 +138,7 @@ export const shownText = () => textBetween(1, layOut().pageWidth);
 export function installLayout(): void {
   layout.charsPerLine = null;
   layout.contentWidth = PAGE_WIDTH;
+  layout.overhang = OVERHANG;
   layout.hidden = false;
   laidOut = null;
   changes?.disconnect();
@@ -130,20 +150,17 @@ export function installLayout(): void {
     attributeFilter: ["style"],
   });
   Range.prototype.getBoundingClientRect = rangeRect;
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() =>
-    layout.hidden ? new DOMRect() : new DOMRect(0, 0, layOut().pageWidth, 100),
-  );
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(rectOfElement);
   vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
     return this.id === "content" && !layout.hidden ? layout.contentWidth : 0;
   });
   vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(() =>
-    layout.hidden ? 0 : layOut().scrollWidth,
+    layout.hidden ? 0 : scrollWidthOf(layOut()),
   );
   const scrolled = new WeakMap<Element, number>();
   // A browser keeps this within the content, also when the content shrinks.
   const clamp = (left: number) => {
-    const { pageWidth, scrollWidth } = layOut();
-    return Math.min(0, Math.max(left, pageWidth - scrollWidth));
+    return Math.min(0, Math.max(left, layOut().pageWidth - scrollWidthOf(layOut())));
   };
   vi.spyOn(Element.prototype, "scrollLeft", "get").mockImplementation(function (this: Element) {
     const left = clamp(scrolled.get(this) ?? 0);

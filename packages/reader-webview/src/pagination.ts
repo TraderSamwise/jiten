@@ -74,6 +74,11 @@ function getContentW(): number {
   );
 }
 
+function getLineW(): number {
+  const cs = getComputedStyle(state.contentEl!);
+  return parseFloat(cs.lineHeight) || Math.round(parseFloat(cs.fontSize) * 1.5);
+}
+
 // Move raw content into #page and remove #raw staging element.
 export function setupContent(): void {
   const raw = document.getElementById("raw")!;
@@ -100,23 +105,20 @@ export function updateSizing(): void {
   if (w > 0) state.contentEl!.style.width = w + "px";
 }
 
-// Count total pages from natural vertical-rl overflow.
-// In vertical-rl, text creates columns that overflow leftward;
-// scrollWidth reflects the full content width.
+// Size the page to whole lines and count the pages.
+// In vertical-rl, text creates columns that overflow leftward.
 export function paginate(): void {
   const cW = getContentW();
-  const fontSize = parseFloat(getComputedStyle(state.contentEl!).fontSize);
-  const lineW =
-    parseFloat(getComputedStyle(state.contentEl!).lineHeight) || Math.round(fontSize * 1.5);
+  const lineW = getLineW();
   // Snap page width to whole lines so page boundaries never cut through text
   state.columnWidth = Math.floor(cW / lineW) * lineW;
   state.pageEl!.style.width = state.columnWidth + "px";
   // Remove stale spacers before measuring (content changed)
-  removeSpacers();
-  state.totalPages = Math.max(1, ceilPages(state.pageEl!.scrollWidth, state.columnWidth));
+  document.getElementById("end-spacer")?.remove();
+  document.getElementById("begin-spacer")?.remove();
+  fitPagesToContent();
   // Without a width every page is the last one, and the book would be saved as read.
   state.paginated = state.columnWidth > 0;
-  padEndToGrid();
 }
 
 // ---------------------------------------------------------------------------
@@ -124,29 +126,50 @@ export function paginate(): void {
 // grid never produces partial-page scrolls at either end.
 // ---------------------------------------------------------------------------
 
-function removeSpacers(): void {
-  document.getElementById("end-spacer")?.remove();
-  document.getElementById("begin-spacer")?.remove();
-}
-
-/** How wide the content is, without the padding after it. */
-function contentWidth(): number {
-  const padding = parseFloat(document.getElementById("end-spacer")?.style.width ?? "") || 0;
-  return state.pageEl!.scrollWidth - padding;
-}
-
-/** Pad the END (left side in vertical-rl) so the last page is reachable. */
-function padEndToGrid(): void {
-  const missing = Math.max(0, state.totalPages * state.columnWidth - contentWidth());
+/** The spacer after the content. It is there, if with no width, to say where that ends. */
+function endSpacer(): HTMLElement {
   let spacer = document.getElementById("end-spacer");
   if (!spacer) {
-    if (missing === 0) return;
     spacer = document.createElement("div");
     spacer.id = "end-spacer";
     spacer.style.minHeight = "1px";
     state.pageEl!.appendChild(spacer);
   }
-  spacer.style.width = missing + "px";
+  return spacer;
+}
+
+/**
+ * How far the lines go: to where the padding starts. `scrollWidth` also has what
+ * sticks out past the last line, as paragraphs moved to make room for furigana do,
+ * and the padding lies under that instead of coming after it.
+ */
+function linesWidth(): number {
+  const { right } = state.pageEl!.getBoundingClientRect();
+  return right - endSpacer().getBoundingClientRect().right - state.pageEl!.scrollLeft;
+}
+
+/** Text past the last line, where a book gives a block less width than its lines take. */
+let runOutWidth = 0;
+
+/** How wide the content is, without the padding after it. */
+function contentWidth(): number {
+  return linesWidth() + runOutWidth;
+}
+
+/** Count the pages, and pad the END (left side in vertical-rl) so the last is reachable. */
+function fitPagesToContent(): void {
+  const scrollLeft = state.pageEl!.scrollLeft;
+  const spacer = endSpacer();
+  spacer.style.width = "0px";
+  state.pageEl!.appendChild(spacer); // Content may have been added after it.
+  const lines = linesWidth();
+  const past = state.pageEl!.scrollWidth - lines;
+  // Less than a line is not text to turn to.
+  runOutWidth = past >= getLineW() ? past : 0;
+  state.totalPages = Math.max(1, ceilPages(contentWidth(), state.columnWidth));
+  spacer.style.width = Math.max(0, state.totalPages * state.columnWidth - lines) + "px";
+  // Without the padding the page may have been scrolled back. Setting it stops a smooth scroll.
+  if (state.pageEl!.scrollLeft !== scrollLeft) state.pageEl!.scrollLeft = scrollLeft;
 }
 
 /** Pad the BEGINNING (right side in vertical-rl) so the first page aligns
@@ -164,9 +187,8 @@ function padBeginToGrid(deficit: number): void {
   // Compensate scroll so the visible content doesn't jump
   state.pageEl!.scrollLeft -= deficit;
   // Recalculate pagination with the new spacer
-  state.totalPages = Math.max(1, ceilPages(contentWidth(), state.columnWidth));
+  fitPagesToContent();
   state.paginated = true;
-  padEndToGrid(); // end spacer might need updating too
 }
 
 // Find the nearest char to absOffset that has a non-zero bounding rect.
@@ -230,10 +252,9 @@ export function alignToTargetChar(targetLocalChar: number): void {
 
   const pageRect = state.pageEl!.getBoundingClientRect();
   const D = pageRect.right - charRect.right;
-  const fontSize = parseFloat(getComputedStyle(state.contentEl!).fontSize);
-  const lineW =
-    parseFloat(getComputedStyle(state.contentEl!).lineHeight) || Math.round(fontSize * 1.5);
-  const offset = Math.floor(D / lineW) * lineW;
+  const lineW = getLineW();
+  // What sticks out past the last line can be scrolled to as well.
+  const offset = Math.min(Math.floor(D / lineW) * lineW, lastOffset());
 
   state.pageEl!.scrollLeft = -offset;
   state.currentPage = Math.round(offset / state.columnWidth) + 1;
@@ -391,11 +412,9 @@ export function replaceOffscreenContent(localCharIndex: number, newHtml: string)
     state.pageEl!.appendChild(temp.firstChild);
   }
 
-  // Recalculate pagination (remove end spacer first so scrollWidth is accurate)
-  document.getElementById("end-spacer")?.remove();
-  state.totalPages = Math.max(1, ceilPages(state.pageEl!.scrollWidth, state.columnWidth));
+  // Recalculate pagination
+  fitPagesToContent();
   state.paginated = true;
-  padEndToGrid();
   updatePageInfo();
 }
 
@@ -408,10 +427,13 @@ function updatePageInfo(): void {
   state.btnPrev!.disabled = state.currentPage <= 1;
 }
 
+function lastOffset(): number {
+  return (state.totalPages - 1) * state.columnWidth;
+}
+
 /** Pages need not start on the grid, so the last page number can come before the end. */
 function isAtLastOffset(): boolean {
-  const lastOffset = (state.totalPages - 1) * state.columnWidth;
-  return -state.pageEl!.scrollLeft >= lastOffset - 1;
+  return -state.pageEl!.scrollLeft >= lastOffset() - 1;
 }
 
 /** Whether nothing of the content is still to come. The padding after it is not content. */
@@ -529,9 +551,7 @@ export function prevPage(): void {
 // During drag-select near left edge: scroll forward to reveal next column.
 // Uses actual scrollLeft as base, stores pre-shift position.
 export function expandPageForHighlight(): boolean {
-  const fontSize = parseFloat(getComputedStyle(state.contentEl!).fontSize);
-  const lineW =
-    parseFloat(getComputedStyle(state.contentEl!).lineHeight) || Math.round(fontSize * 1.5);
+  const lineW = getLineW();
   const cW = state.columnWidth;
   const maxScroll = (state.totalPages - 1) * cW;
   if (Date.now() - state.lastShiftTime < 200) return false;
@@ -550,9 +570,7 @@ export function expandPageForHighlight(): boolean {
 
 // During drag-select near right edge: scroll backward to reveal previous column.
 export function contractPageForHighlight(): boolean {
-  const fontSize = parseFloat(getComputedStyle(state.contentEl!).fontSize);
-  const lineW =
-    parseFloat(getComputedStyle(state.contentEl!).lineHeight) || Math.round(fontSize * 1.5);
+  const lineW = getLineW();
   const cW = state.columnWidth;
   if (Date.now() - state.lastShiftTime < 200) return false;
   if (state.shiftOffset <= -cW) return false;
@@ -631,9 +649,9 @@ export function prependBackSlice(html: string, charCount?: number): void {
   // Read before the spacers go: the page moves back by what padded the beginning.
   const beginPad = parseFloat(document.getElementById("begin-spacer")?.style.width ?? "") || 0;
   const prevScrollLeft = Math.min(0, state.pageEl!.scrollLeft + beginPad);
-  // Remove spacers before measuring — they'll be re-added after
-  removeSpacers();
-  const prevScrollWidth = state.pageEl!.scrollWidth;
+  // The padding at the end stays: without it the last page could not be scrolled to.
+  document.getElementById("begin-spacer")?.remove();
+  const prevWidth = linesWidth();
 
   // Prepend HTML to #page
   const temp = document.createElement("div");
@@ -643,7 +661,7 @@ export function prependBackSlice(html: string, charCount?: number): void {
   state.pageEl!.insertBefore(frag, state.pageEl!.firstChild);
 
   // Compensate scrollLeft for the added width
-  const newContentWidth = state.pageEl!.scrollWidth - prevScrollWidth;
+  const newContentWidth = linesWidth() - prevWidth;
   state.pageEl!.scrollLeft = prevScrollLeft - newContentWidth;
 
   // Update slice tracking
@@ -651,9 +669,8 @@ export function prependBackSlice(html: string, charCount?: number): void {
   state.totalPrependWidth += newContentWidth;
 
   // Recalculate pagination
-  state.totalPages = Math.max(1, ceilPages(state.pageEl!.scrollWidth, state.columnWidth));
+  fitPagesToContent();
   state.paginated = true;
-  padEndToGrid();
   state.currentPage = Math.round(-state.pageEl!.scrollLeft / state.columnWidth) + 1;
   state.currentPage = Math.max(1, Math.min(state.currentPage, state.totalPages));
   updatePageInfo();
