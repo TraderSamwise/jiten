@@ -55,7 +55,7 @@ export function SyncButton({ onSyncComplete }: SyncButtonProps) {
       setShowSyncChoice(true);
       return;
     }
-    await triggerSync();
+    await triggerSync(true);
     await onSyncComplete?.();
   }, [syncStatus, isSyncing, isDirty, triggerSync, onSyncComplete]);
 

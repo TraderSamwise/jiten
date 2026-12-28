@@ -54,6 +54,8 @@ export function wordEndingAtCursor(text: string, cursor: number): Span | null {
   while (start > 0 && WORD_CHAR.test(text[start - 1])) start--;
   const word = text.slice(start, cursor);
   if (!/[A-Za-z]/.test(word)) return null;
+  // A backslash before it would escape the `[` of the ref, and show the markup.
+  if (isEscaped(text, start)) return null;
   return { start, end: cursor, text: word };
 }
 
@@ -91,7 +93,7 @@ export function wrapAsRef(
   span: Span,
   target: string | null,
 ): { text: string; cursor: number } {
-  if (span.start < 0 || span.end > text.length || span.start >= span.end) {
+  if (span.start >= span.end || text.slice(span.start, span.end) !== span.text) {
     return { text, cursor: Math.min(span.end, text.length) };
   }
   const ref = buildRef(span.text, target);

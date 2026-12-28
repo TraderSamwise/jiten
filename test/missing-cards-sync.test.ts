@@ -3,6 +3,7 @@ import type { InStatement } from "@libsql/client/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import { addMissingCards, dropSpareCards } from "@/db/missing-cards";
+import { setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
 import { singleList } from "@/lib/list-scope";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
@@ -33,6 +34,7 @@ async function addDevice(): Promise<Device> {
   vi.resetModules(); // the engine caches the server's columns per device
   const { sync } = await import("@/db/sync-engine");
   const db = createTestDb();
+  await setDataOwner(db, "me");
   await db.runAsync(
     "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'N5', 1, '', '')",
     [DEFAULT],
@@ -54,7 +56,7 @@ async function addDevice(): Promise<Device> {
         if (/^SELECT .* FROM srs_cards /.test(sql)) await atCards?.();
         return execute(statement);
       }) as typeof client.execute;
-      const result = await sync(db, client);
+      const result = await sync(db, client, { userId: "me" });
       later();
       return result;
     },
@@ -341,12 +343,8 @@ it.each(
     }
   }
 
-  // The engine misses rows that are sent late (JTN-47), so ask for all of them.
   for (let round = 0; round < 2; round++) {
     for (const device of devices) {
-      await device.db.runAsync(
-        "DELETE FROM sync_meta WHERE key IN ('last_pulled_at', 'last_seen_push_version')",
-      );
       await device.sync();
       await open(device, listId);
     }

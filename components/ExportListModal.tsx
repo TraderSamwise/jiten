@@ -3,7 +3,7 @@ import { Modal, Pressable, Platform, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { useUserDb } from "@/db/user-provider";
-import { buildListExport } from "@/lib/list-transfer";
+import { buildListExport, listExportFilename } from "@/lib/list-transfer";
 import { saveAndShareFile } from "@/lib/file-transfer";
 import { alert } from "@/lib/confirm";
 
@@ -25,8 +25,7 @@ export function ExportListModal({ visible, onClose, listId, listName }: ExportLi
     try {
       const data = await buildListExport(userDb, listId, includeStudy);
       const json = JSON.stringify(data, null, 2);
-      const filename = `${listName.replace(/[^a-zA-Z0-9_\-\u3000-\u9fff\u4e00-\u9faf]/g, "_")}.jiten`;
-      await saveAndShareFile(filename, json, "application/json");
+      await saveAndShareFile(listExportFilename(listName), json, "application/json");
       onClose();
     } catch (err) {
       alert("Export Error", String(err));

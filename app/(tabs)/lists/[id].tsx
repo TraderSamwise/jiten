@@ -23,6 +23,7 @@ import { GamesModal } from "@/components/GamesModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { Trash2, EllipsisVertical, Check } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
+import { getUserDrizzle } from "@/db/drizzle";
 import { useDatabase } from "@/db/provider";
 import { getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
@@ -37,7 +38,7 @@ import {
 } from "@/stores/list-sort";
 import { sortRowsByDictKey } from "@/lib/list-sort-keys";
 import { ExportListModal } from "@/components/ExportListModal";
-import { softDelete } from "@/db/sync-helpers";
+import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { countNewWords } from "@/db/missing-cards";
 import { useSync } from "@/db/sync-provider";
 import { listItemKey } from "@/db/types";
@@ -77,6 +78,13 @@ async function resolvePageItems(dictDb: any, rows: ListEntryRow[]): Promise<List
   return items;
 }
 
+function sameRows(a: ListEntryRow[], b: ListEntryRow[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((r, i) => r.entry_id === b[i].entry_id && r.kanji_literal === b[i].kanji_literal)
+  );
+}
+
 export default function ListDetailScreen() {
   const { id, q } = useLocalSearchParams<{ id: string; q?: string }>();
   const navigation = useNavigation();
@@ -84,6 +92,9 @@ export default function ListDetailScreen() {
   const tabRouter = useTabRouter();
   const userDb = useUserDb();
   const { dictDb } = useDatabase();
+  // For the callbacks kept from an earlier render: the full dictionary replaces the small one.
+  const dictDbRef = useRef(dictDb);
+  dictDbRef.current = dictDb;
   const [items, setItems] = useState<ListItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const allRowsRef = useRef<ListEntryRow[]>([]);
@@ -101,10 +112,14 @@ export default function ListDetailScreen() {
   const [newCount, setNewCount] = useState(0);
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  /** Bumped by whatever makes the results of a search under way outdated. */
+  const searchGenRef = useRef(0);
   const [searchResults, setSearchResults] = useState<ListItem[] | null>(null);
   const [searching, setSearching] = useState(false);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { lastSyncAt } = useSync();
+  const { lastSyncAt, markDirty } = useSync();
   const list = useListsStore((s) => s.lists.find((l) => l.id === id));
   const restoredOffsetRef = useRef<number | null>(null);
   const [sortMode, setSortMode] = useListSortMode(id);
@@ -116,6 +131,8 @@ export default function ListDetailScreen() {
   const sortModeRef = useRef(sortMode);
   sortModeRef.current = sortMode;
   const loadGenRef = useRef(0);
+  /** Whether allRowsRef and items are of this list and this dictionary. */
+  const isShownRef = useRef(false);
 
   // Load list from DB if not in store (e.g. direct navigation / refresh)
 
@@ -180,15 +197,16 @@ export default function ListDetailScreen() {
   useEffect(() => {
     if (prevSyncAt.current === lastSyncAt) return;
     prevSyncAt.current = lastSyncAt;
-    if (lastSyncAt && items.length > 0) {
-      loadEntriesFresh(true);
-    }
+    if (lastSyncAt) loadEntriesFresh(true);
   }, [lastSyncAt]);
 
+  // A word can be removed or added on the page it was opened from here.
   useFocusEffect(
     useCallback(() => {
       setStudyLoading(false);
-    }, []),
+      if (isShownRef.current) loadEntriesFresh(true);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [userDb, dictDb, id]),
   );
 
   // Web only: restore scroll position from cache after hydration
@@ -233,34 +251,28 @@ export default function ListDetailScreen() {
     // Claim the latest generation so any in-flight loadEntriesFresh becomes stale
     // and can't clobber this load's committed state.
     ++loadGenRef.current;
+    isShownRef.current = false;
 
     // Web only: try to restore from scroll cache (only if it was cached under the
     // current sort — otherwise fall through to a fresh sorted load).
     if (Platform.OS === "web") {
       const cached = useListsStore.getState().getScrollCache(id);
-      if (cached && cached.items.length > 0 && cached.sortMode === sortModeRef.current) {
+      if (
+        cached &&
+        cached.items.length > 0 &&
+        cached.sortMode === sortModeRef.current &&
+        cached.dictDb === dictDb
+      ) {
         allRowsRef.current = cached.allRows;
         loadedCountRef.current = cached.loadedCount;
-        setTotalCount(cached.totalCount);
+        isShownRef.current = true;
+        setTotalCount(cached.allRows.length);
         setHasKanji(cached.allRows.some((r) => r.kanji_literal != null));
         setItems(cached.items);
         restoredOffsetRef.current = cached.scrollOffset;
         setLoading(false);
 
-        // Background staleness check
-        userDb
-          .getFirstAsync<{
-            count: number;
-          }>(
-            "SELECT COUNT(*) as count FROM list_entries WHERE list_id = ? AND deleted_at IS NULL",
-            [id],
-          )
-          .then((row) => {
-            if (row && row.count !== cached.totalCount) {
-              useListsStore.getState().clearScrollCache(id);
-              loadEntriesFresh();
-            }
-          });
+        loadEntriesFresh(true);
         return;
       }
     }
@@ -268,7 +280,12 @@ export default function ListDetailScreen() {
     await loadEntriesFresh();
   }
 
+  /**
+   * `silent` keeps the spinner away and as many rows on screen as there were. It
+   * reads every row, as a sync can change one without giving it a newer date.
+   */
   async function loadEntriesFresh(silent = false) {
+    const dictDb = dictDbRef.current;
     if (!userDb || !dictDb || !id) return;
     const gen = ++loadGenRef.current;
     const mode = sortModeRef.current;
@@ -291,11 +308,17 @@ export default function ListDetailScreen() {
       if (gen !== loadGenRef.current) return;
     }
 
-    setHasKanji(kanjiPresent);
-    allRowsRef.current = rows;
-    setTotalCount(rows.length);
+    if (silent && isShownRef.current && sameRows(rows, allRowsRef.current)) {
+      setLoading(false);
+      return;
+    }
 
     if (rows.length === 0) {
+      setHasKanji(false);
+      allRowsRef.current = rows;
+      setTotalCount(0);
+      setSearchResults((prev) => prev && []);
+      isShownRef.current = true;
       setItems([]);
       loadedCountRef.current = 0;
       setLoading(false);
@@ -306,26 +329,36 @@ export default function ListDetailScreen() {
     }
 
     // Step 2: Load only the first page of full entry details
-    const firstPage = rows.slice(0, PAGE_SIZE);
+    const firstPage = rows.slice(
+      0,
+      silent ? Math.max(PAGE_SIZE, loadedCountRef.current) : PAGE_SIZE,
+    );
     const resolved = await resolvePageItems(dictDb, firstPage);
     if (gen !== loadGenRef.current) return;
-    loadedCountRef.current = PAGE_SIZE;
+    setHasKanji(kanjiPresent);
+    allRowsRef.current = rows;
+    setTotalCount(rows.length);
+    isShownRef.current = true;
+    loadedCountRef.current = firstPage.length;
     setItems(resolved);
     setLoading(false);
+    if (searchRef.current.trim()) runSearch(searchRef.current);
 
     if (Platform.OS === "web") {
-      useListsStore.getState().setScrollCache(id, {
-        scrollOffset: 0,
+      const { getScrollCache, setScrollCache } = useListsStore.getState();
+      setScrollCache(id, {
+        scrollOffset: silent ? (getScrollCache(id)?.scrollOffset ?? 0) : 0,
         items: resolved,
         allRows: rows,
-        loadedCount: PAGE_SIZE,
-        totalCount: rows.length,
+        loadedCount: firstPage.length,
         sortMode: mode,
+        dictDb,
       });
     }
   }
 
   const loadMore = useCallback(async () => {
+    const dictDb = dictDbRef.current;
     if (!dictDb || loadingMoreRef.current) return;
     const rows = allRowsRef.current;
     const loaded = loadedCountRef.current;
@@ -335,16 +368,19 @@ export default function ListDetailScreen() {
     setLoadingMore(true);
     const nextPage = rows.slice(loaded, loaded + PAGE_SIZE);
     const resolved = await resolvePageItems(dictDb, nextPage);
-    const newLoaded = loaded + PAGE_SIZE;
-    loadedCountRef.current = newLoaded;
-    setItems((prev) => [...prev, ...resolved]);
     setLoadingMore(false);
     loadingMoreRef.current = false;
-  }, [dictDb, id]);
+    // The rows changed meanwhile, so the next page is another one.
+    if (allRowsRef.current !== rows) return loadMore();
+    loadedCountRef.current += nextPage.length;
+    setItems((prev) => [...prev, ...resolved]);
+  }, []);
 
   // Search within list — debounced, queries dict DB then intersects with list entries
   const runSearch = useCallback(
     async (query: string) => {
+      const gen = ++searchGenRef.current;
+      const dictDb = dictDbRef.current;
       if (!dictDb || !userDb || !id) return;
       const trimmed = query.trim();
       if (!trimmed) {
@@ -394,6 +430,7 @@ export default function ListDetailScreen() {
             }))
           : [];
 
+      if (gen !== searchGenRef.current) return;
       setSearchResults([...kanjiItems, ...wordItems]);
       setSearching(false);
     },
@@ -403,6 +440,7 @@ export default function ListDetailScreen() {
   // Trigger search on query change
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    ++searchGenRef.current;
     const trimmed = search.trim();
     if (!trimmed) {
       setSearchResults(null);
@@ -456,48 +494,34 @@ export default function ListDetailScreen() {
 
   async function handleRemoveItem(item: ListItem) {
     if (!userDb) return;
-
-    if (item.kind === "kanji") {
-      const literal = item.kanji.literal;
-      await softDelete(userDb, "list_entries", "list_id = ? AND kanji_literal = ?", [id, literal]);
-      await softDelete(userDb, "srs_cards", "list_id = ? AND kanji_literal = ?", [id, literal]);
-      // The store knows which lists hold it, so it decides whether this was
-      // the last one — no second count query on the way out.
-      useBookmarkStore.getState().remove(`k:${literal}`, id);
-    } else {
-      const entryId = item.entry.id;
-      await softDelete(
-        userDb,
-        "list_entries",
-        "list_id = ? AND entry_id = ? AND kanji_literal IS NULL",
-        [id, entryId],
-      );
-      await softDelete(
-        userDb,
-        "srs_cards",
-        "list_id = ? AND entry_id = ? AND kanji_literal IS NULL",
-        [id, entryId],
-      );
-      useBookmarkStore.getState().remove(`e:${entryId}`, id);
-    }
-
-    // Update local state
-    const key = listItemKey(item);
-    setItems((prev) => prev.filter((i) => listItemKey(i) !== key));
-    setTotalCount((prev) => prev - 1);
-    allRowsRef.current = allRowsRef.current.filter((r) =>
+    const isItem = (r: ListEntryRow) =>
       item.kind === "kanji"
-        ? r.kanji_literal !== item.kanji.literal
-        : r.entry_id !== item.entry.id || r.kanji_literal != null,
-    );
+        ? r.kanji_literal === item.kanji.literal
+        : r.entry_id === item.entry.id && r.kanji_literal == null;
+    if (!allRowsRef.current.some(isItem)) return;
 
-    // Update entry count in lists store
-    const currentList = useListsStore.getState().lists.find((l) => l.id === id);
-    if (currentList) {
-      useListsStore.getState().updateList(id!, {
-        entryCount: (currentList.entryCount ?? 1) - 1,
-      });
+    const db = getUserDrizzle(userDb);
+    try {
+      if (item.kind === "kanji") await removeKanjiFromList(db, item.kanji.literal, id);
+      else await removeEntryFromList(db, item.entry.id, id);
+    } finally {
+      markDirty();
+      // A load already under way may have read the word, so another replaces it.
+      loadEntriesFresh(true);
     }
+
+    // A second tap may have got here first.
+    const rows = allRowsRef.current;
+    const rest = rows.filter((r) => !isItem(r));
+    if (rest.length === rows.length) return;
+    // The next page starts where the rows on screen end, now one earlier.
+    loadedCountRef.current -= rows.slice(0, loadedCountRef.current).filter(isItem).length;
+    allRowsRef.current = rest;
+    setTotalCount(rest.length);
+    const others = (i: ListItem) => listItemKey(i) !== listItemKey(item);
+    setItems((prev) => prev.filter(others));
+    setSearchResults((prev) => prev && prev.filter(others));
+    if (searchRef.current.trim()) runSearch(searchRef.current);
   }
 
   const renderItem = useCallback(

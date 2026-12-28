@@ -25,7 +25,12 @@ import { useDatabase } from "@/db/provider";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { HardSyncModal } from "@/components/HardSyncModal";
 import { useUserDb } from "@/db/user-provider";
-import { attemptBackup, importBackup, type ImportResult } from "@/lib/data-backup";
+import {
+  attemptBackup,
+  describeFailedImport,
+  importBackup,
+  type ImportResult,
+} from "@/lib/data-backup";
 import { saveAndShareFile } from "@/lib/file-transfer";
 import { ProgressBar } from "@/components/ProgressBar";
 import * as SQLite from "expo-sqlite";
@@ -40,7 +45,7 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 
 const HAS_AUTH = !!env.CLERK_PUBLISHABLE_KEY;
 
-function AccountCard() {
+function AccountCard({ isImporting }: { isImporting: boolean }) {
   const { isSignedIn, signOut } = useAuth();
   const { user } = useUser();
   const router = useRouter();
@@ -78,7 +83,14 @@ function AccountCard() {
       <Text className="text-sm text-foreground mb-1">
         {user?.primaryEmailAddress?.emailAddress ?? user?.id ?? "Signed in"}
       </Text>
-      <Button variant="outline" size="sm" label="Sign Out" onPress={() => signOut()} />
+      <Button
+        variant="outline"
+        size="sm"
+        label="Sign Out"
+        // On a phone it closes the database at once, under the restore and what waits for it.
+        disabled={isImporting}
+        onPress={() => signOut()}
+      />
     </Card>
   );
 }
@@ -238,7 +250,7 @@ export default function SettingsScreen() {
         <CardDescription>Japanese-English Dictionary</CardDescription>
       </Card>
 
-      {HAS_AUTH && <AccountCard />}
+      {HAS_AUTH && <AccountCard isImporting={importStatus === "importing"} />}
 
       <Card className="mb-4">
         <CardTitle className="text-base">Theme</CardTitle>
@@ -370,7 +382,7 @@ export default function SettingsScreen() {
               variant="outline"
               size="sm"
               label={syncStatus === "syncing" ? "Syncing..." : "Sync Now"}
-              onPress={() => triggerSync()}
+              onPress={() => triggerSync(true)}
               disabled={syncStatus === "syncing"}
               className="mb-2"
             />
@@ -467,28 +479,28 @@ export default function SettingsScreen() {
 
                   // First hear what other devices did. The restore checks for
                   // itself whether this worked, so its result does not matter.
-                  await triggerSync();
+                  await triggerSync(true);
                   const result = await withoutSync(() =>
-                    importBackup(userDb, content, (pct, label) => {
-                      setImportProgress(pct);
-                      setImportLabel(label);
-                    }),
+                    userDb.alone((db) =>
+                      importBackup(db, content, (pct, label) => {
+                        setImportProgress(pct);
+                        setImportLabel(label);
+                      }),
+                    ),
                   );
                   setImportResult(result);
                   setImportStatus("done");
                   triggerSync();
-                  if (result.failed.length > 0) {
+                  if (result.refusedRows > 0) {
+                    const failed = result.failed.map((f) => f.table).join(", ");
                     alert(
                       "Partial import",
-                      `Imported ${result.succeeded.length} tables (${result.totalRows} rows).\nFailed: ${result.failed.map((f) => f.table).join(", ")}`,
+                      `Imported ${result.succeeded.length} tables (${result.totalRows} rows).\nLeft out, as the database refused them: ${result.refusedRows} rows${failed && `\nFailed: ${failed}`}`,
                     );
                   }
                 } catch (err) {
                   setImportStatus("error");
-                  alert(
-                    "Import failed",
-                    err instanceof Error ? err.message : "Invalid backup file.",
-                  );
+                  alert("Import failed", describeFailedImport(err));
                   setTimeout(() => setImportStatus("idle"), 2000);
                 }
               }}

@@ -10,7 +10,9 @@ import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
-import { classifyOpenError } from "./db-errors";
+import { classifyOpenError, isStorageFullError } from "./db-errors";
+import { withTurns } from "./save-turns";
+import { reportStorageFull, STORAGE_FULL_MESSAGE } from "./storage-full";
 import {
   DatabaseElsewhereError,
   ensureLockAvailable,
@@ -69,7 +71,12 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
 
   // A statement after the hand-over must not reach the worker, which would take
   // the database back for it. Nor is it a database error to recover from.
-  const run = async <T,>(name: string, sql: string, statement: () => Promise<T>): Promise<T> => {
+  const run = async <T,>(
+    name: string,
+    sql: string,
+    report: boolean,
+    statement: () => Promise<T>,
+  ): Promise<T> => {
     if (left || (leaving && BEGINS.test(sql)))
       throw new Error("Null connection: the account has changed");
     let work: Promise<T> | null = null;
@@ -84,7 +91,8 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
         throw handedOver() ? new DatabaseElsewhereError() : err;
       }
       console.error(`[UserDB Web] ${name} FAILED:`, String(err), "\n  SQL:", sql.slice(0, 200));
-      if (!leaving) notifyDbError(err, sql);
+      if (report && isStorageFullError(err)) reportStorageFull(err, sql);
+      else if (report && !leaving) notifyDbError(err, sql);
       throw err;
     } finally {
       if (work) running.delete(work);
@@ -105,6 +113,8 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
   };
 
   const letGo = async () => {
+    // A restore ends first, and then the saves that were waiting for it.
+    await wrapped.noTurn();
     leaving = true;
     // The screens close after this, in the same step, and what they save is among these.
     await Promise.allSettled(running);
@@ -122,23 +132,31 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
     followTransaction("ROLLBACK");
   };
 
+  const statements = (report: boolean) => ({
+    getAllAsync: <T,>(sql: string, params?: any[]) =>
+      run("getAllAsync", sql, report, () => db.getAllAsync<T>(sql, params ?? [])),
+
+    getFirstAsync: <T,>(sql: string, params?: any[]) =>
+      run("getFirstAsync", sql, report, () => db.getFirstAsync<T>(sql, params ?? [])),
+
+    runAsync: (sql: string, params?: any[]) =>
+      run("runAsync", sql, report, async () => {
+        const { changes, lastInsertRowId } = await db.runAsync(sql, params ?? []).catch((err) => {
+          // SQLite undoes a transaction itself if it cannot store it. That is no error, as on native.
+          if (/no transaction is active/i.test(String(err)) && /^\s*ROLLBACK\b/i.test(sql))
+            return { changes: 0, lastInsertRowId: 0 };
+          throw err;
+        });
+        followTransaction(sql);
+        return { changes, lastInsertRowId };
+      }),
+
+    sync: () => {},
+  });
+
+  const wrapped = withTurns(statements(true), statements(false));
   return {
-    wrapped: {
-      getAllAsync: <T,>(sql: string, params?: any[]) =>
-        run("getAllAsync", sql, () => db.getAllAsync<T>(sql, params ?? [])),
-
-      getFirstAsync: <T,>(sql: string, params?: any[]) =>
-        run("getFirstAsync", sql, () => db.getFirstAsync<T>(sql, params ?? [])),
-
-      runAsync: (sql: string, params?: any[]) =>
-        run("runAsync", sql, async () => {
-          const { changes, lastInsertRowId } = await db.runAsync(sql, params ?? []);
-          followTransaction(sql);
-          return { changes, lastInsertRowId };
-        }),
-
-      sync: () => {},
-    },
+    wrapped,
     close: () => {
       lastClosed = letGo();
     },
@@ -166,7 +184,9 @@ function openAndMigrateUserDb(): Promise<OpenUserDb> {
 async function migrateUserDb(): Promise<OpenUserDb> {
   const handedOver = watchClose();
   const db = await SQLite.openDatabaseAsync("user.db");
-  await db.execAsync("PRAGMA journal_mode = MEMORY");
+  // On disk: a journal in memory is lost with the page, and leaves what it was writing
+  // damaged for good. See "The journal of user.db on web" in docs/ARCHITECTURE.md.
+  await db.execAsync("PRAGMA journal_mode = TRUNCATE");
   await db.execAsync("PRAGMA temp_store = MEMORY");
   await db.execAsync("PRAGMA foreign_keys = ON");
 
@@ -279,7 +299,12 @@ export function UserDatabaseProvider({
         isReady: true,
         // A lock that never released stays silent (waits for release/visibility);
         // a persistent I/O or fatal error surfaces the recovery screen.
-        error: kind === "lock" ? "opfs-lock" : String(err),
+        error:
+          kind === "lock"
+            ? "opfs-lock"
+            : isStorageFullError(err)
+              ? STORAGE_FULL_MESSAGE
+              : String(err),
       });
     }
   }, []);

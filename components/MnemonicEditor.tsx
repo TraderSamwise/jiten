@@ -26,6 +26,8 @@ interface Props {
   onSave: (text: string) => void;
   onCancel: () => void;
   autoFocus?: boolean;
+  /** Being stored, which can take as long as a restore. What is typed then would be lost. */
+  saving?: boolean;
 }
 
 /**
@@ -41,6 +43,7 @@ export function MnemonicEditor({
   onSave,
   onCancel,
   autoFocus,
+  saving = false,
 }: Props) {
   const [text, setText] = useState(initialValue);
   const [cursor, setCursor] = useState(initialValue.length);
@@ -62,7 +65,7 @@ export function MnemonicEditor({
     skipBlurSave.current = false;
     inputRef.current?.focus();
     // A stale span makes the transform a no-op; don't yank the cursor in that case.
-    if (result.text === text) return;
+    if (saving || result.text === text) return;
     setForcedSelection({ start: result.cursor, end: result.cursor });
     setText(result.text);
     setCursor(result.cursor);
@@ -182,6 +185,7 @@ export function MnemonicEditor({
         className="text-base text-foreground bg-secondary/50 rounded-lg p-3 min-h-[80px]"
         value={text}
         onChangeText={setText}
+        editable={!saving}
         selection={forcedSelection}
         onSelectionChange={onSelectionChange}
         onKeyPress={onKeyPress}
@@ -200,14 +204,19 @@ export function MnemonicEditor({
       )}
 
       <View className="mt-1 flex-row justify-end gap-2">
-        <Pressable onPress={onCancel} className="rounded-lg px-4 py-2 active:opacity-70">
+        <Pressable
+          onPress={onCancel}
+          disabled={saving}
+          className="rounded-lg px-4 py-2 active:opacity-70"
+        >
           <Text className="text-sm font-medium text-muted-foreground">Cancel</Text>
         </Pressable>
         <Pressable
           onPress={() => onSave(text)}
+          disabled={saving}
           className="rounded-lg bg-blue-500 px-4 py-2 active:opacity-70"
         >
-          <Text className="text-sm font-medium text-white">Save</Text>
+          <Text className="text-sm font-medium text-white">{saving ? "Saving..." : "Save"}</Text>
         </Pressable>
       </View>
     </View>

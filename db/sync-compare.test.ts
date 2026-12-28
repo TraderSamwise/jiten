@@ -1,0 +1,462 @@
+/**
+ * A compare looks at every row, so whatever a device or the server lacks on
+ * purpose has to be known to it. These run the app's own code that removes rows.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type Database from "better-sqlite3";
+import type * as SQLite from "expo-sqlite";
+import { connect, createSyncServer } from "@/test/sync-server";
+import { createTestDb } from "@/test/test-db";
+import { importArticle } from "@/lib/article-import";
+import { logSessionSummary } from "@/lib/practice-logger";
+import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import {
+  seedDefaultBookIfNeeded,
+  seedDefaultListsIfNeeded,
+  UNTOUCHED_DATE,
+} from "@/lib/seed-default-lists";
+import {
+  cleanupOrphanedSmartLists,
+  getOrCreateSmartList,
+  insertEphemeralList,
+} from "@/lib/smart-review";
+import { getUserDrizzle } from "./drizzle";
+import { compare } from "./sync-compare";
+import { sync } from "./sync-engine";
+import {
+  DATA_CATEGORIES,
+  deleteSelectedData,
+  MUTABLE_TABLES,
+  resetLocalUserData,
+} from "./sync-helpers";
+import { noteRemovedBooks } from "./unsent-changes";
+import { USER_DB_MIGRATIONS } from "./user-migrations";
+
+vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
+
+type TestDb = ReturnType<typeof createTestDb>;
+type Row = Record<string, unknown>;
+
+let server: Database.Database;
+let a: TestDb;
+let b: TestDb;
+const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+const now = () => new Date().toISOString();
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2027, 0, 1) });
+  for (const level of ["log", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+  server = createSyncServer();
+  [a, b] = [createTestDb(), createTestDb()];
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  for (const db of [a, b, server]) db.close();
+});
+
+/** As SyncProvider does it, when the user asks for a sync. */
+async function syncOn(db: TestDb) {
+  pass(1000);
+  const turso = connect(server);
+  await noteRemovedBooks(db, turso);
+  const onPullApplied = () => noteRemovedBooks(db, turso);
+  expect(await sync(db, turso, { userId: "me", onPullApplied })).toMatchObject({ ok: true });
+  pass(1000);
+}
+
+const ids = async (db: TestDb, from: string) =>
+  (await db.getAllAsync<{ id: string }>(`SELECT id FROM ${from} ORDER BY id`)).map((r) => r.id);
+const serverIds = (from: string) =>
+  (server.prepare(`SELECT id FROM ${from} ORDER BY id`).all() as { id: string }[]).map((r) => r.id);
+
+/** Another device changes something, and both sync until neither has any news. */
+async function compareAfterNews() {
+  await b.runAsync(
+    `INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('水', 'm', ?)
+     ON CONFLICT(literal) DO UPDATE SET updated_at = excluded.updated_at`,
+    [now()],
+  );
+  for (const db of [b, a, b, a]) await syncOn(db);
+}
+
+/** Both sides hold the same, as far as a compare is concerned. */
+async function expectNoDifference(db: TestDb) {
+  const { pull, push } = await compare(db, connect(server));
+  expect([...pull, ...push]).toEqual([]);
+}
+
+async function createList(db: TestDb, id: string, isDefault = 0) {
+  await db.runAsync(
+    "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    [id, id, isDefault, now(), now()],
+  );
+}
+async function createEntry(db: TestDb, id: string, listId: string) {
+  await db.runAsync(
+    "INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at) VALUES (?, ?, 1, ?, ?)",
+    [id, listId, now(), now()],
+  );
+}
+async function createCard(db: TestDb, id: string, listId: string) {
+  await db.runAsync(
+    `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+       scheduled_days, reps, lapses, state, created_at, updated_at)
+     VALUES (?, 1, ?, ?, 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
+    [id, listId, now(), now(), now()],
+  );
+}
+async function createBook(db: TestDb, id: string, saved: 0 | 1, source = "aozora") {
+  await db.runAsync(
+    `INSERT INTO books (id, title, author, source, raw_content, saved, created_at, updated_at)
+     VALUES (?, ?, '', ?, 'text', ?, ?, ?)`,
+    [id, id, source, saved, now(), now()],
+  );
+  pass(1000);
+}
+const logSession = (db: TestDb, sessionId: string) =>
+  logSessionSummary(getUserDrizzle(db), {
+    sessionId,
+    listId: "l",
+    practiceMode: "flashcard",
+    startedAt: now(),
+    durationMs: 0,
+    totalItems: 1,
+    correctCount: 1,
+  });
+
+describe("rows of one day that are not the same rows", () => {
+  /** Notes by key and time of day, on this device and on the server. */
+  async function differing(here: [string, string][], there: [string, string][]) {
+    await syncOn(a);
+    const insert =
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES (?, 'm', ?)";
+    for (const [key, time] of here) await a.runAsync(insert, [key, `2027-01-01T${time}Z`]);
+    for (const [key, time] of there) server.prepare(insert).run(key, `2027-01-01T${time}Z`);
+    const { pull, push } = await compare(a, connect(server));
+    return [push.get("user_kanji_notes")?.sort(), pull.get("user_kanji_notes")?.sort()];
+  }
+
+  it("are found though their times add up to the same", async () => {
+    const here: [string, string][] = [
+      ["1-zzzz", "00:00:10.000"],
+      ["3-zzzz", "00:00:14.400"],
+    ];
+    const there: [string, string][] = [
+      ["2-zzzz", "00:00:12.200"],
+      ["4-zzzz", "00:00:12.200"],
+    ];
+    expect(await differing(here, there)).toEqual([
+      ["1-zzzz", "3-zzzz"],
+      ["2-zzzz", "4-zzzz"],
+    ]);
+  });
+
+  it("are found though their times are the same", async () => {
+    expect(await differing([["1azz", "00:00:10.000"]], [["1bzz", "00:00:10.000"]])).toEqual([
+      ["1azz"],
+      ["1bzz"],
+    ]);
+  });
+
+  it("are found though the times of two have changed places", async () => {
+    const at = ["00:00:10.000", "00:00:12.000"];
+    const [here, there] = [at, [...at].reverse()].map((times) =>
+      ["x", "y"].map((key, i): [string, string] => [key, times[i]]),
+    );
+    expect(await differing(here, there)).toEqual([["y"], ["x"]]);
+  });
+});
+
+describe("books dropped to make room", () => {
+  const names = (n: number) =>
+    Array.from({ length: n }, (_, i) => `b${String(i).padStart(2, "0")}`);
+
+  /** Twelve books of `source` that were in the library and were taken out of it. */
+  async function removedBooks(source: string) {
+    for (const id of names(12)) await createBook(a, id, 1, source);
+    await syncOn(a);
+    await syncOn(b);
+    for (const id of names(12)) await setBookSaved(a, id, 0);
+    await syncOn(a);
+    expect(serverIds("books WHERE saved = 0")).toHaveLength(12);
+  }
+
+  it.each([
+    ["the cap on unsaved books", "aozora", () => capUnsavedBooks(a), 10],
+    ["their age", "aozora", () => dropStaleUnsaved(a, now()), 0],
+    [
+      "a new article",
+      "article",
+      () =>
+        importArticle(getUserDrizzle(a), {
+          title: "new",
+          content: "c",
+          url: "https://example.com/new",
+        } as never),
+      9,
+    ],
+  ])("do not come back, dropped for %s", async (_, source, drop, left) => {
+    await removedBooks(source);
+    await drop();
+    const kept = await ids(a, "books WHERE id LIKE 'b%'");
+    expect(kept).toHaveLength(left);
+    await compareAfterNews();
+    expect(await ids(a, "books WHERE id LIKE 'b%'")).toEqual(kept);
+    await expectNoDifference(a);
+  });
+
+  it("come back once another device puts them in its library again", async () => {
+    await removedBooks("aozora");
+    await capUnsavedBooks(a);
+    await syncOn(b);
+    await setBookSaved(b, "b00", 1);
+    await compareAfterNews();
+    expect(await ids(a, "books WHERE saved = 1")).toEqual(["b00"]);
+  });
+
+  it("were never sent if they were only previews", async () => {
+    await syncOn(a);
+    for (const id of names(12)) await createBook(a, id, 0);
+    await compareAfterNews();
+    await capUnsavedBooks(a);
+    await compareAfterNews();
+    expect(serverIds("books")).toEqual([]);
+    expect(await ids(a, "books")).toHaveLength(10);
+    await expectNoDifference(a);
+  });
+});
+
+describe("lists that stay on the device", () => {
+  const dictionary = {
+    getAllAsync: async (sql: string, [level]: number[]) =>
+      level !== 5 ? [] : /FROM entries/.test(sql) ? [{ id: 1 }, { id: 2 }] : [{ literal: "人" }],
+    getFirstAsync: async () => ({}),
+  } as unknown as SQLite.SQLiteDatabase;
+
+  it("are not sent, or missed, when the built-in ones are made anew", async () => {
+    await seedDefaultListsIfNeeded(a, dictionary);
+    const builtIn = await ids(a, "lists");
+    await createCard(a, "card", "default-jlpt-n5-words");
+    await syncOn(a);
+    await syncOn(b);
+
+    await a.runAsync("DELETE FROM app_flags");
+    await seedDefaultListsIfNeeded(a, dictionary);
+    const entriesAnew = await ids(a, "list_entries");
+    // The list was deleted under the card, which costs it its place in the list.
+    expect(await ids(a, "srs_cards WHERE list_id IS NULL")).toEqual(["card"]);
+    await compareAfterNews();
+    expect(await ids(a, "lists")).toEqual(builtIn);
+    expect(await ids(a, "list_entries")).toEqual(entriesAnew);
+    expect(serverIds("lists")).toEqual([]);
+    expect(serverIds("list_entries")).toEqual([]);
+    // The server still had it, and gives it back.
+    expect(await ids(a, "srs_cards WHERE list_id = 'default-jlpt-n5-words'")).toEqual(["card"]);
+    await expectNoDifference(a);
+  });
+
+  it("are not sent when a smart review is made, made again and cleaned up", async () => {
+    await createList(a, "l");
+    await createEntry(a, "e", "l");
+    await a.runAsync(
+      "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('m', 1, 'l', ?)",
+      [now()],
+    );
+    await syncOn(a);
+    const all = async () =>
+      (await Promise.all(["lists", "list_entries", "srs_cards"].map((t) => ids(a, t)))).flat();
+    const plain = await all();
+    for (let i = 0; i < 2; i++)
+      await getOrCreateSmartList(a, { id: "l", name: "l" } as never, 7, 4);
+    expect((await all()).length).toBeGreaterThan(plain.length);
+    await compareAfterNews();
+    expect(["lists", "list_entries", "srs_cards"].flatMap(serverIds)).toEqual(plain);
+
+    await a.runAsync("UPDATE lists SET updated_at = '2020' WHERE id LIKE '\\_smart%' ESCAPE '\\'");
+    await cleanupOrphanedSmartLists(a);
+    await compareAfterNews();
+    expect(await all()).toEqual(plain);
+    expect(["lists", "list_entries", "srs_cards"].flatMap(serverIds)).toEqual(plain);
+    await expectNoDifference(a);
+  });
+
+  it("are not sent when marked words are reviewed and their list is dropped", async () => {
+    await insertEphemeralList(a, "_marked_1", "Marked", undefined, now());
+    await createEntry(a, "e", "_marked_1");
+    await createCard(a, "c", "_marked_1");
+    await compareAfterNews();
+    // Both user providers, once it is a day old. Its card stays, without a list.
+    await a.runAsync("DELETE FROM lists WHERE id LIKE '_marked_%'");
+    await compareAfterNews();
+    expect(["lists", "list_entries", "srs_cards"].flatMap(serverIds)).toEqual([]);
+    expect(await ids(a, "lists")).toEqual([]);
+    await expectNoDifference(a);
+  });
+});
+
+describe("rows held here that do not take part", () => {
+  it("include the starter book until it is opened", async () => {
+    await seedDefaultBookIfNeeded(a);
+    await compareAfterNews();
+    expect(serverIds("books")).toEqual([]);
+    await expectNoDifference(a);
+  });
+
+  it("include a card dated 1970 until it is studied, in a list of any kind", async () => {
+    await createList(a, "own");
+    await createList(a, "default-l", 1);
+    for (const list of ["own", "default-l"]) await createCard(a, `in-${list}`, list);
+    await a.runAsync("UPDATE srs_cards SET updated_at = ?", [UNTOUCHED_DATE]);
+    await compareAfterNews();
+    expect(serverIds("srs_cards")).toEqual([]);
+    await expectNoDifference(a);
+    // Restored by an old build, say: with progress it is the learner's own.
+    await a.runAsync("UPDATE srs_cards SET state = 2 WHERE id = 'in-own'");
+    await compareAfterNews();
+    expect(serverIds("srs_cards")).toEqual(["in-own"]);
+    await a.runAsync("UPDATE srs_cards SET reps = 1, updated_at = ?", [now()]);
+    await syncOn(a);
+    expect(serverIds("srs_cards")).toEqual(["in-default-l", "in-own"]);
+  });
+
+  it("are neither sent nor asked for if the server has an older version", async () => {
+    await createList(a, "l");
+    await createCard(a, "c", "l");
+    await syncOn(a);
+    await a.runAsync("UPDATE srs_cards SET list_id = NULL, updated_at = ?", [now()]);
+    await expectNoDifference(a);
+    await compareAfterNews();
+    expect(serverIds("srs_cards WHERE list_id = 'l'")).toEqual(["c"]);
+  });
+});
+
+describe("rows removed by a migration", () => {
+  const position = (sql: RegExp) => USER_DB_MIGRATIONS.findIndex((s) => sql.test(s));
+
+  it("are all known to these tests", () => {
+    expect(USER_DB_MIGRATIONS.filter((sql) => /^\s*DELETE/i.test(sql))).toEqual([
+      "DELETE FROM srs_cards WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1)",
+      "DELETE FROM lists WHERE is_default = 1",
+      expect.stringContaining("DELETE FROM app_flags"),
+      "DELETE FROM list_entries WHERE list_id NOT IN (SELECT id FROM lists)",
+    ]);
+  });
+
+  it("were never on a server if they went before there was sync", () => {
+    expect(position(/DELETE FROM lists/)).toBeLessThan(position(/TABLE IF NOT EXISTS sync_meta/));
+  });
+
+  it("do not come back as entries of a list that is gone", async () => {
+    await syncOn(a);
+    server.pragma("foreign_keys = OFF");
+    server.exec(
+      "INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at) VALUES ('e', 'gone', 1, '2026', '2026')",
+    );
+    await compareAfterNews();
+    expect(await ids(a, "list_entries")).toEqual([]);
+    await expectNoDifference(a);
+  });
+});
+
+it.each([1, 2, 5, 12])("a wipe cut short at statement %i is made good by a sync", async (at) => {
+  await createList(a, "l");
+  await createCard(a, "c", "l");
+  await createBook(a, "b", 1);
+  await syncOn(a);
+  const run = a.runAsync;
+  let n = 0;
+  a.runAsync = (sql, params) => (++n > at ? Promise.reject(new Error("closed")) : run(sql, params));
+  await expect(resetLocalUserData(a)).rejects.toThrow("closed");
+  a.runAsync = run;
+  await syncOn(a);
+  for (const [table, id] of [
+    ["lists", "l"],
+    ["srs_cards", "c"],
+    ["books", "b"],
+  ])
+    expect(await ids(a, table)).toEqual([id]);
+});
+
+describe("Delete Data", () => {
+  const live = async (db: TestDb) => {
+    const found: string[] = [];
+    for (const { name } of MUTABLE_TABLES)
+      if (await db.getFirstAsync(`SELECT 1 FROM ${name} WHERE deleted_at IS NULL`))
+        found.push(name);
+    if (await db.getFirstAsync("SELECT 1 FROM practice_sessions")) found.push("practice_sessions");
+    return found;
+  };
+  const onServer = () => {
+    const db = { getFirstAsync: async (sql: string) => server.prepare(sql).get() };
+    return live(db as unknown as TestDb);
+  };
+
+  /** One row in every table, on both devices. */
+  async function fill() {
+    await createList(a, "l");
+    await createEntry(a, "e", "l");
+    await createCard(a, "c", "l");
+    await createBook(a, "b", 1);
+    await logSession(a, "s");
+    for (const [table, columns, values] of [
+      ["user_kanji_notes", "literal, mnemonic, updated_at", "'火', 'm', ?"],
+      [
+        "furigana_pins",
+        "id, book_id, surface, reading, created_at, updated_at",
+        "'p', 'b', '火', 'ひ', '', ?",
+      ],
+      [
+        "confusion_pairs",
+        "id, entry_id_a, entry_id_b, confusion_type, confusion_count, last_confused_at, created_at, updated_at",
+        "'q', 1, 2, 'meaning', 1, '', '', ?",
+      ],
+      ["course_progress", "id, course, unit, node, crown, updated_at", "'r', 'rtk', 1, 1, 1, ?"],
+    ])
+      await a.runAsync(`INSERT INTO ${table} (${columns}) VALUES (${values})`, [now()]);
+    await syncOn(a);
+    await syncOn(b);
+    expect(await live(b)).toHaveLength(MUTABLE_TABLES.length + 1);
+  }
+  const everything = new Set(Object.keys(DATA_CATEGORIES));
+
+  it("is not undone by a device that was offline and still holds everything", async () => {
+    await fill();
+    pass(24 * 3_600_000);
+    await deleteSelectedData(a, connect(server), everything);
+    await syncOn(a);
+    pass(24 * 3_600_000);
+    await syncOn(b);
+    for (let i = 0; i < 2; i++) await compareAfterNews();
+    // Only the note that compareAfterNews writes.
+    expect(await live(a)).toEqual(["user_kanji_notes"]);
+    expect(await onServer()).toEqual(["user_kanji_notes"]);
+    // Sessions have no deleted state, so the other device keeps its own.
+    expect(await live(b)).toEqual(["user_kanji_notes", "practice_sessions"]);
+    await expectNoDifference(a);
+  });
+
+  it("is undone only by what the other device did since, or had not sent", async () => {
+    await fill();
+    await logSession(b, "unsent");
+    await deleteSelectedData(a, connect(server), everything);
+    await syncOn(a);
+    pass(1000);
+    await b.runAsync("UPDATE lists SET name = 'edited since', updated_at = ?", [now()]);
+    await syncOn(b);
+    await syncOn(a);
+    expect(await live(a)).toEqual(["lists", "practice_sessions"]);
+    expect(await a.getAllAsync<Row>("SELECT session_id FROM practice_sessions")).toEqual([
+      { session_id: "unsent" },
+    ]);
+  });
+
+  it("made offline is sent later, except for practice sessions, which come back", async () => {
+    await fill();
+    await deleteSelectedData(a, null, everything);
+    await compareAfterNews();
+    expect(await live(a)).toEqual(["user_kanji_notes", "practice_sessions"]);
+    expect(await live(b)).toEqual(["user_kanji_notes", "practice_sessions"]);
+  });
+});

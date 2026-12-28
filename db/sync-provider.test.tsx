@@ -12,6 +12,8 @@ import { renderHook, act } from "@testing-library/react";
 import { AppState } from "react-native";
 import { createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
+import type { SyncResult } from "./sync-engine";
+import { resetLocalUserData } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 // ---------------------------------------------------------------------------
@@ -267,6 +269,65 @@ describe("SyncProvider", () => {
     expect(row).toBeNull();
   });
 
+  it("stays dirty when something changes while a sync runs", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    let finish!: (result: unknown) => void;
+    mockSync.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    act(() => result.current.markDirty());
+    await advance(SYNC_INTERVAL_MS);
+    act(() => result.current.markDirty());
+    finish({ ok: true, pulled: 0, pushed: 1 });
+    await settle();
+    await advance(600);
+    expect(result.current.isDirty).toBe(true);
+    const flag = "SELECT value FROM sync_meta WHERE key = 'sync_dirty'";
+    expect(await db.getFirstAsync(flag)).toEqual({ value: "1" });
+
+    mockSync.mockClear();
+    await advance(SYNC_INTERVAL_MS + 600);
+    expect(mockSync).toHaveBeenCalledTimes(1);
+    expect(result.current.isDirty).toBe(false);
+    expect(await db.getFirstAsync(flag)).toBeNull();
+  });
+
+  it("compares at once when opened or asked, and leaves it to the engine otherwise", async () => {
+    const inBackground = () => mockSync.mock.calls.map((args) => args[2].background);
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    expect(inBackground()).toEqual([false]);
+
+    mockSync.mockClear();
+    act(() => result.current.markDirty());
+    await advance(SYNC_INTERVAL_MS + 600);
+    for (const asked of [undefined, true]) {
+      await act(async () => {
+        void result.current.triggerSync(asked);
+      });
+      await advance(600);
+    }
+    expect(inBackground()).toEqual([true, true, false]);
+    expect(mockSync.mock.calls[0][2].userId).toBe("test-user");
+  });
+
+  it("asks the server nothing if the data is another account's by then", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    mockSync.mockClear();
+    mockExecute.mockClear();
+    await setDataOwner(db, "someone-else");
+    await act(async () => {
+      void result.current.triggerSync(true);
+    });
+    await advance(600);
+    expect(mockSync).not.toHaveBeenCalled();
+    expect(mockExecute).not.toHaveBeenCalled();
+    expect(result.current.lastError).toMatch(/another account/);
+  });
+
   // -------------------------------------------------------------------------
   // Foreground / background
   // -------------------------------------------------------------------------
@@ -460,13 +521,33 @@ describe("SyncProvider", () => {
         `INSERT INTO books (id, title, source, saved, created_at, updated_at)
          VALUES ('book', 'book', 'import', 0, '2026', '2026')`,
       );
-      await args[4](1);
+      await args[2].onPullApplied(1);
       noted = await db.getFirstAsync("SELECT key FROM sync_meta WHERE key LIKE 'removed_book:%'");
       return { ok: true, pulled: 1, pushed: 0 };
     });
     renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
     expect(noted).toEqual({ key: "removed_book:book" });
+  });
+
+  it("waits for a running sync before the device's data gives way to the cloud's", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    let finish!: (value: SyncResult) => void;
+    mockSync.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    act(() => void result.current.triggerSync());
+    await settle();
+    vi.mocked(resetLocalUserData).mockClear();
+    act(() => void result.current.syncWithChoice("use-cloud"));
+    await advance(1000);
+    expect(resetLocalUserData).not.toHaveBeenCalled();
+    await act(async () => finish({ ok: true, pulled: 0, pushed: 0 }));
+    for (const ms of [600, 200]) {
+      await advance(ms);
+      await settle();
+    }
+    expect(resetLocalUserData).toHaveBeenCalledOnce();
   });
 
   it("withoutSync waits for a running sync and holds back the next one", async () => {
