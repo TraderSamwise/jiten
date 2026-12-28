@@ -34,7 +34,7 @@ SplashScreen.preventAutoHideAsync();
 initSentry();
 
 function ReconciliationCheck() {
-  const { needsReconciliation, resolveReconciliation } = useSync();
+  const { needsReconciliation, hasUnsentChanges, resolveReconciliation } = useSync();
   const prompted = useRef(false);
 
   useEffect(() => {
@@ -43,12 +43,14 @@ function ReconciliationCheck() {
 
     confirm(
       "Different account",
-      "This device has data from a different account. Signing in will replace local data with your cloud data. Continue?",
+      hasUnsentChanges
+        ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync. Continue?"
+        : "This device has data from a different account. Signing in will replace local data with your cloud data. Continue?",
     ).then((proceed) => {
       resolveReconciliation(proceed);
       prompted.current = false;
     });
-  }, [needsReconciliation, resolveReconciliation]);
+  }, [needsReconciliation, hasUnsentChanges, resolveReconciliation]);
 
   return null;
 }
@@ -105,7 +107,8 @@ function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <DatabaseProvider>
       <DictDownloadGate>
-        <UserDatabaseProvider userId={effectiveUserId}>
+        {/* Everything below holds one account's data, so none of it outlives the account. */}
+        <UserDatabaseProvider key={effectiveUserId} userId={effectiveUserId}>
           <SyncProvider userId={effectiveUserId} onSignOut={signOut} getToken={getToken}>
             <ReconciliationCheck />
             <FirstSyncCheck />

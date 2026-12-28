@@ -8,7 +8,8 @@ import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import { resetLocalUserData, hasLocalData } from "./sync-helpers";
-import { noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
+import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
+import { alert } from "@/lib/confirm";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { getLastUser, setLastUser } from "@/lib/last-user";
@@ -28,6 +29,8 @@ interface SyncContextType {
   isSilentSync: boolean;
   tursoClient: Client | null;
   needsReconciliation: boolean;
+  /** With `needsReconciliation`: the other account may have changes the cloud lacks. */
+  hasUnsentChanges: boolean;
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
   resolveFirstSyncChoice: (choice: "use-cloud" | "use-local" | "merge") => void;
@@ -40,6 +43,16 @@ const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
 const LAST_PULLED_AT_KEY = "last_pulled_at";
 const LAST_PUSHED_AT_KEY = "last_pushed_at";
 const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
+
+/** Settles once no sync or import, of this account or an earlier one, is still writing. */
+let unfinished: Promise<void> = Promise.resolve();
+
+function beginWork(): () => void {
+  let end!: () => void;
+  const work = new Promise<void>((resolve) => (end = resolve));
+  unfinished = Promise.all([unfinished, work]).then(() => {});
+  return end;
+}
 
 /** Pure decision: should the sync loop fire on this tick? */
 export function shouldSyncOnTick(tick: number, isDirty: boolean, forceEveryN: number): boolean {
@@ -74,6 +87,7 @@ const SyncContext = createContext<SyncContextType>({
   isSilentSync: false,
   tursoClient: null,
   needsReconciliation: false,
+  hasUnsentChanges: false,
   resolveReconciliation: () => {},
   needsFirstSyncChoice: false,
   resolveFirstSyncChoice: () => {},
@@ -90,6 +104,10 @@ interface SyncProviderProps {
   children: React.ReactNode;
 }
 
+/**
+ * Holds one account's sync state. Mount it with a `key` per account: whether the
+ * device's data is this account's must never carry over to the next one.
+ */
 export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProviderProps) {
   const userDb = useUserDb();
   const userDbRef = useRef(userDb);
@@ -103,8 +121,19 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const [syncLabel, setSyncLabel] = useState("");
   const [lastError, setLastError] = useState<string | null>(null);
   const [needsReconciliation, setNeedsReconciliation] = useState(false);
+  const [unsentChanges, setUnsentChanges] = useState(false);
+  const [accountChecks, setAccountChecks] = useState(0);
+  const [dataVersion, setDataVersion] = useState(0);
   const [needsFirstSyncChoice, setNeedsFirstSyncChoice] = useState(false);
   const [reconciled, setReconciled] = useState(false);
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const syncingRef = useRef(false);
   const queuedUnsentRef = useRef(false);
@@ -189,6 +218,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     let cancelled = false;
     (async () => {
       const currentDb = userDb;
+      // On web all accounts share one connection, so the last account's sync, which
+      // goes on after signing out, would write its rows after they were cleared.
+      await unfinished;
       const lastUser = await getLastUser();
       if (cancelled || userDbRef.current !== currentDb) return;
 
@@ -213,6 +245,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
       } else {
         // Different user — need reconciliation
+        const unsent = await hasUnsentChanges(currentDb).catch(() => true);
+        if (cancelled || userDbRef.current !== currentDb) return;
+        setUnsentChanges(unsent);
         setNeedsReconciliation(true);
       }
     })();
@@ -220,22 +255,38 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     return () => {
       cancelled = true;
     };
-  }, [userId, isRealUser, userDb]);
+  }, [userId, isRealUser, userDb, accountChecks]);
 
   const resolveReconciliation = useCallback(
     async (proceed: boolean) => {
-      if (proceed && userDb) {
-        await resetLocalUserData(userDb);
-        await setLastUser(userId);
-        await hydrateUserStores(userDb);
-        setNeedsReconciliation(false);
-        setReconciled(true);
-      } else {
-        setNeedsReconciliation(false);
+      // The session can end while the question is on screen.
+      if (!mountedRef.current) return;
+      setNeedsReconciliation(false);
+      if (!proceed) {
         onSignOut?.();
+        return;
+      }
+      try {
+        // Not the database of the render that asked: it may be closed by now.
+        const db = userDbRef.current;
+        if (!db) throw new Error("The database is not open.");
+        await resetLocalUserData(db);
+        await setLastUser(userId);
+        await hydrateUserStores(db);
+        setDataVersion((n) => n + 1);
+        setReconciled(true);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        captureException(err, { tags: { type: "account_switch" } });
+        const reason = err instanceof Error ? err.message : String(err);
+        alert(
+          "Could not switch accounts",
+          `The other account's data could not be cleared. ${reason}`,
+        );
+        setAccountChecks((n) => n + 1);
       }
     },
-    [userId, userDb, onSignOut],
+    [userId, onSignOut],
   );
 
   const resolveFirstSyncChoice = useCallback(
@@ -336,6 +387,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (!force && isOfflineRef.current) return noopResult;
 
       syncingRef.current = true;
+      const endWork = beginWork();
       setIsSilentSync(silent);
       setSyncStatus("syncing");
       setSyncProgress(0);
@@ -380,7 +432,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           setLastSyncAt(new Date().toISOString());
           lastSyncCompletedRef.current = Date.now();
           // Reset the periodic interval so 1min countdown starts fresh
-          resetInterval();
+          if (mountedRef.current) resetInterval();
           // Blob pulls happen later in the sync cycle, so do one final reload only if
           // more rows were pulled after the initial download-phase refresh.
           if (result.pulled > pulledRowsAppliedDuringSync) {
@@ -408,6 +460,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
         return { ok: false, error: msg, pulled: 0, pushed: 0 };
       } finally {
+        endWork();
         syncingRef.current = false;
         setIsSilentSync(false);
         // Drain queued sync request if any
@@ -424,11 +477,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   // Run a task that rewrites the tables with no sync before it is over. A sync
   // asked for meanwhile is queued, as it is behind another sync.
   const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
+    const endWork = beginWork();
     while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
     syncingRef.current = true;
     try {
       return await task();
     } finally {
+      endWork();
       syncingRef.current = false;
       const pending = pendingSyncRef.current;
       pendingSyncRef.current = null;
@@ -528,12 +583,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         isSilentSync,
         tursoClient: tursoRef.current,
         needsReconciliation,
+        hasUnsentChanges: unsentChanges,
         resolveReconciliation,
         needsFirstSyncChoice,
         resolveFirstSyncChoice,
       }}
     >
-      {children}
+      {/* Remounted once the data is replaced: open screens still show the old rows. */}
+      <React.Fragment key={dataVersion}>{children}</React.Fragment>
     </SyncContext.Provider>
   );
 }
