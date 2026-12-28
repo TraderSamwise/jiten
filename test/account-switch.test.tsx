@@ -1636,6 +1636,22 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.closed).toBe(1);
   });
 
+  it("asks before a hard sync loses what is changed while it sends the rest", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.answer = false;
+    for (let wait = 0; wait <= 2_000; wait += 200) {
+      replace["a hard sync"]();
+      await pass(wait);
+      const name = await edit("ann");
+      await pass(8_000);
+      expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+    }
+    expect(h.questions.length).toBeGreaterThan(0);
+  });
+
   it("asks before a hard sync loses a row that the server refused", async () => {
     h.hardSync = true;
     await start(platform);

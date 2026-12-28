@@ -465,7 +465,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       }
       if (!cleared) return;
       const { ok, error } = await doSyncRef.current({ asked: true, compareNow: true });
-      if (ok || !mountedRef.current || isClosedUserDbConnectionError(error)) return;
+      if (ok || !mountedRef.current) return;
       retryRef.current ??= { silent: true };
       throw new Error(
         `This device was cleared, but the download failed: ${error} It is tried again while the app is open.`,
