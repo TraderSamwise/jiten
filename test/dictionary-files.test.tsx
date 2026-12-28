@@ -306,7 +306,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     expect((await labels()).strokes).toBe("old strokes");
     device.served[FILES.strokes] = whole;
     await comeBack();
-    expect((await labels()).strokes).toBe("new strokes");
+    await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
   });
 
   it("offers the dictionary again after an error page came in its place", async () => {
@@ -340,7 +340,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await dictDb!.getFirstAsync("SELECT glyph_origin FROM kanji_characters");
       act(() => shown.current.triggerBackgroundDownloads());
       await waitFor(() => expect(jobs()["full-dict"]).toBe("ready"));
-      expect((await labels()).dict).toBe("new full");
+      await waitFor(async () => expect((await labels()).dict).toBe("new full"));
     });
 
     it("downloads the small one if that is lost as well", async () => {
@@ -391,7 +391,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
 
       device.free = Infinity;
       await comeBack();
-      expect((await labels()).audio).toBe("new audio");
+      await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
       expect(device.alerts).toHaveLength(1);
     });
 
@@ -424,7 +424,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       start();
       await settle();
       await comeBack();
-      expect(device.alerts).toHaveLength(2);
+      await waitFor(() => expect(device.alerts).toHaveLength(2));
     });
   });
 
@@ -719,7 +719,7 @@ describe("in a browser", () => {
     expect(device.alerts).toEqual([]);
     device.served[FILES.strokes] = whole;
     await returnToTab();
-    expect((await labels()).strokes).toBe("new strokes");
+    await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
   });
 
   it("keeps the other files when the dictionary is too old", async () => {
