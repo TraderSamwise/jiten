@@ -15,6 +15,7 @@ import { day, fill, insert, oldUserDb, RELEASES, type Platform } from "@/test/ol
 import { connect, createSyncServer } from "@/test/sync-server";
 import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
+import { shifted } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 import * as native from "./user-provider.native";
@@ -155,8 +156,16 @@ function expected(table: string, row: Row, release: number): Row | null {
   if (row.id === "own" && row.is_default) return { ...row, is_default: 0 };
   if (String(row.id) === "random") return { ...row, id: "default-yume-juuya" };
   const level = /^random(\d)$/.exec(String(table === "lists" ? row.id : row.list_id))?.[1];
-  if (level)
-    return { ...row, [table === "lists" ? "id" : "list_id"]: `default-jlpt-n${level}-kanji` };
+  if (level) {
+    const fixed = {
+      ...row,
+      [table === "lists" ? "id" : "list_id"]: `default-jlpt-n${level}-kanji`,
+    };
+    // The cloud has to hear of a card that moves.
+    return table === "srs_cards"
+      ? { ...fixed, updated_at: shifted(`${row.updated_at}`, 1) }
+      : fixed;
+  }
   return row;
 }
 

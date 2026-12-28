@@ -7,7 +7,7 @@ import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
 import { getUserDrizzle } from "./drizzle";
 import { generateId } from "./helpers";
-import { writeForSure } from "./sync-local";
+import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isDatabaseElsewhere } from "./web-lock";
 
@@ -15,7 +15,7 @@ import { isDatabaseElsewhere } from "./web-lock";
  * Just after the version seen here. A device back after months must not win over what was
  * read on another since, which dating its changes today would do.
  */
-const NEXT_VERSION =
+export const NEXT_VERSION =
   "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)";
 
 /**
@@ -53,9 +53,28 @@ export async function giveDefaultsFixedIds(db: WrappedUserDb): Promise<void> {
 }
 
 const OF_A_LIST = [
-  ...["list_entries", "srs_cards", "review_marks", "game_scores"],
+  ...["list_entries", "review_marks", "game_scores"],
   ...["practice_events", "practice_sessions", "confusion_events"],
 ];
+
+/**
+ * The cloud and other devices have to hear of it, or the cards are in no list there. So the
+ * next sync compares, as the new dates are old too, once `moveCardsInCloud` has moved those
+ * reviewed elsewhere since. Cards dated as untouched were never sent.
+ */
+async function moveCards(db: WrappedUserDb, from: string, to: string) {
+  const { changes } = await db.runAsync(
+    `UPDATE srs_cards SET list_id = ?,
+       updated_at = CASE updated_at WHEN '${UNTOUCHED_DATE}' THEN updated_at ELSE ${NEXT_VERSION} END
+     WHERE list_id = ?`,
+    [to, from],
+  );
+  if (changes > 0)
+    await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [
+      COMPARED_VERSION_KEY,
+      CARDS_MOVED_KEY,
+    ]);
+}
 
 /** All cards stay, as they do sync: `dropSpareCards`, before a study session, drops spare ones. */
 async function fixLists(db: WrappedUserDb) {
@@ -87,6 +106,7 @@ async function fixLists(db: WrappedUserDb) {
     }
     for (const id of [first, ...others]) {
       if (id === fixedId) continue;
+      await moveCards(db, id, fixedId);
       for (const table of OF_A_LIST)
         await db.runAsync(`UPDATE ${table} SET list_id = ? WHERE list_id = ?`, [fixedId, id]);
     }

@@ -18,8 +18,10 @@ import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb } from "@/test/test-db";
 import { getUserDrizzle } from "./drizzle";
 import { dropSpareCards } from "./missing-cards";
+import { moveCardsInCloud } from "./moved-cards";
 import { sync } from "./sync-engine";
 import { DATA_OWNER_KEY, resetLocalUserData } from "./sync-helpers";
+import { queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as native from "./user-provider.native";
 import * as web from "./user-provider.web";
@@ -474,6 +476,146 @@ describe.each([
         expect(live(each, "srs_cards", "id, reps")).toEqual(["a 4", "b 30"]);
       }
       expect(live(stale, "books", BOOK)).toEqual([`${STARTER} 7 1`, `two ${place} 1`]);
+    });
+
+    describe("the cards of a list that got its fixed id", () => {
+      const FLAGS = `INSERT OR REPLACE INTO app_flags (key, value)
+        VALUES ('default_ids_migrated', '1'), ('default_book_seeded', '1')`;
+      /** As a build of 7 March 2026 left it: random ids, and the lists were not sent. */
+      const older = () => {
+        const file = oldDb();
+        file.exec(FLAGS);
+        addList(file, "one", 3);
+        addWord(file, "one", 1, 1);
+        addCard(file, "a", "one", 4);
+        return file;
+      };
+      /** As builds from then until JTN-87 did it, which kept the date of the cards. */
+      const movedBefore = (file: Database.Database) => {
+        file.pragma("foreign_keys = OFF");
+        for (const table of ["list_entries", "srs_cards"])
+          file.exec(`UPDATE ${table} SET list_id = '${WORDS}' WHERE list_id = 'one'`);
+        file.exec(`UPDATE lists SET id = '${WORDS}' WHERE id = 'one'`);
+      };
+      const updates = (file: Database.Database) =>
+        file.exec("DELETE FROM app_flags WHERE key = 'default_ids_migrated'");
+      const review = (file: Database.Database, reps: number) =>
+        file.exec(
+          `UPDATE srs_cards SET reps = ${reps}, updated_at = '${new Date().toISOString()}'`,
+        );
+      /** As SyncProvider does it. */
+      const appSyncs = async (db: WrappedUserDb) => {
+        await queueUnsentChanges(db, connect(server));
+        await onlySyncs(db);
+      };
+      const appHardSyncs = async (db: WrappedUserDb) => {
+        await appSyncs(db);
+        await resetLocalUserData(db);
+        await onlySyncs(db);
+      };
+      const cards = (file: Database.Database) => live(file, "srs_cards", "id, list_id, reps");
+
+      it("is known to the cloud and to other devices", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, appSyncs);
+        expect(cards(server)).toEqual(["a one 4"]);
+        updates(file);
+        for (const each of [file, other]) await launch(each, appSyncs);
+        for (const each of [server, file, other]) expect(cards(each)).toEqual([`a ${WORDS} 4`]);
+        await launch(file, appHardSyncs);
+        expect(cards(file)).toEqual([`a ${WORDS} 4`]);
+      });
+
+      it("keeps a later review from a device that knows the list by its old id", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other, file]) await launch(each, appSyncs);
+        review(other, 9);
+        await launch(other, onlySyncs);
+        updates(file);
+        for (const each of [file, other]) await launch(each, appSyncs);
+        for (const each of [server, file, other]) expect(cards(each)).toEqual([`a ${WORDS} 9`]);
+      });
+
+      it.each([
+        ["on the device that moved them", (file: Database.Database) => movedBefore(file), 4],
+        [
+          "and a later review from a device that has not",
+          (file: Database.Database, other: Database.Database) => {
+            movedBefore(file);
+            review(other, 9);
+          },
+          9,
+        ],
+        [
+          "and a later review on the device that has",
+          (file: Database.Database) => {
+            movedBefore(file);
+            review(file, 7);
+          },
+          7,
+        ],
+      ])("is mended where an earlier build kept it to itself: %s", async (_what, change, reps) => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, onlySyncs);
+        change(file, other);
+        await launch(other, onlySyncs);
+        for (const each of [file, other]) await launch(each, appSyncs);
+        for (const each of [server, file, other])
+          expect(cards(each)).toEqual([`a ${WORDS} ${reps}`]);
+        await launch(file, appHardSyncs);
+        expect(cards(file)).toEqual([`a ${WORDS} ${reps}`]);
+      });
+
+      it("is found by the list that the first builds sent, on a device that has no other hint", async () => {
+        const [file, other] = [older(), oldDb()];
+        insert(file, "practice_sessions", {
+          ...{ id: "s", session_id: "s", list_id: "one", practice_mode: "x", started_at: day(4) },
+          ...{ duration_ms: 1, total_items: 1, correct_count: 1 },
+        });
+        await launch(file, onlySyncs);
+        addList(server, "one", 3);
+        other.exec(FLAGS);
+        for (let i = 0; i < 2; i++) await launch(other, appSyncs);
+        for (const each of [server, other]) expect(cards(each)).toEqual([`a ${WORDS} 4`]);
+        expect(server.prepare("SELECT list_id FROM practice_sessions").pluck().all()).toEqual([
+          WORDS,
+        ]);
+      });
+
+      it("leaves the user's own cards alone, and those never studied unsent", async () => {
+        const file = older();
+        addList(file, "mine", 3, { name: "Mine", is_default: 0 });
+        addList(file, "gone", 3, { name: "Gone", is_default: 0, deleted_at: day(4) });
+        for (const list of ["mine", "gone"]) addCard(file, `of ${list}`, list, 4);
+        addCard(file, "new", "one", 0);
+        file.exec(`UPDATE srs_cards SET state = 0, updated_at = '${UNTOUCHED_DATE}'
+          WHERE id = 'new'`);
+        await launch(file, appSyncs);
+        updates(file);
+        await launch(file, appSyncs);
+        expect(cards(server)).toEqual([`a ${WORDS} 4`, "of gone gone 4", "of mine mine 4"]);
+        const dates = "SELECT id, updated_at FROM srs_cards WHERE id != 'a' ORDER BY id";
+        expect(file.prepare(dates).raw().all()).toEqual([
+          ["new", UNTOUCHED_DATE],
+          ["of gone", day(1)],
+          ["of mine", day(1)],
+        ]);
+      });
+
+      it("asks the cloud once", async () => {
+        const file = older();
+        movedBefore(file);
+        await launch(file, appSyncs);
+        const cloud = connect(server);
+        const migrate = vi.spyOn(cloud, "migrate");
+        await launch(file, async (db) => {
+          await moveCardsInCloud(db, cloud);
+          const execute = vi.spyOn(cloud, "execute");
+          await moveCardsInCloud(db, cloud);
+          expect(execute).not.toHaveBeenCalled();
+        });
+        expect(migrate).not.toHaveBeenCalled();
+      });
     });
 
     /** Without a look at the library until the next launch. */

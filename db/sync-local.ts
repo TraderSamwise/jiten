@@ -10,6 +10,8 @@ export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
 /** The server's version when this device last knew all it holds, and when it compared. */
 export const COMPARED_VERSION_KEY = "compared_version";
 export const COMPARED_AT_KEY = "compared_at";
+/** `moveCardsInCloud` has looked for cards that the cloud has under an old list id. */
+export const CARDS_MOVED_KEY = "cards_moved_in_cloud";
 
 /** The mark of the last `writeForSure`. */
 export const STORED_KEY = "last_change_stored";

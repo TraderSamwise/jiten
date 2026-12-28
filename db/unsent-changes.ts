@@ -7,6 +7,7 @@ import {
   REMOVED_BOOK_KEY,
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
+import { moveCardsInCloud } from "./moved-cards";
 import { REFUSED_KEY } from "./sync-engine";
 import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -56,6 +57,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
  * to lose. If this fails it can simply run again.
  */
 export async function queueUnsentChanges(db: WrappedUserDb, turso: Client): Promise<void> {
+  if (await hasSynced(db)) await moveCardsInCloud(db, turso);
   if (await getMeta(db, UNSENT_QUEUED_KEY)) return;
 
   await db.runAsync(
