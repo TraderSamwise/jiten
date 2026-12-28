@@ -11,11 +11,12 @@ interface Word {
   newest: string;
 }
 
+// By id, as a damaged database can hold one entry twice. Making one of that would delete it.
 const readWordsAddedTwice = (db: WrappedUserDb) =>
   db.getAllAsync<Word>(
     `SELECT list_id, entry_id, kanji_literal, MAX(updated_at) AS newest
      FROM list_entries WHERE deleted_at IS NULL AND ${FILTER}
-     GROUP BY list_id, entry_id, COALESCE(kanji_literal, '') HAVING COUNT(*) > 1`,
+     GROUP BY list_id, entry_id, COALESCE(kanji_literal, '') HAVING MIN(id) < MAX(id)`,
   );
 
 const after = (date: string, ms: number) =>
@@ -41,7 +42,7 @@ export async function mergeWordsAddedTwice(db: WrappedUserDb): Promise<string[]>
       const rows = await tx.getAllAsync<{ id: string }>(
         `SELECT id FROM list_entries
          WHERE list_id = ? AND entry_id = ? AND kanji_literal IS ? AND deleted_at IS NULL
-         ORDER BY COALESCE(position, -1) DESC, added_at DESC, id DESC`,
+         GROUP BY id ORDER BY MAX(COALESCE(position, -1)) DESC, MAX(added_at) DESC, id DESC`,
         [list_id, entry_id, kanji_literal],
       );
       const [kept, ...dropped] = rows.map((row) => row.id);
