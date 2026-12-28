@@ -1,3 +1,5 @@
+import { shouldHide } from "@/lib/tags";
+
 /**
  * One entry often holds several spellings — 長い and 永い are the same word —
  * and the header shows the first. That is wrong when the reader is looking at
@@ -26,6 +28,14 @@ export function displayKanjiForSurface(
     }
   }
   return bestShared > 0 ? best : first;
+}
+
+/** The spelling that a list of the words with a kanji shows, since the first can lack it, as 国内 lacks 內. */
+export function spellingWithKanji(
+  kanjiForms: readonly { text: string; tags: string[] }[],
+  literal: string,
+): string | undefined {
+  return kanjiForms.find((form) => form.text.includes(literal) && !shouldHide(form.tags))?.text;
 }
 
 function sharedPrefixLength(a: string, b: string): number {

@@ -45,6 +45,7 @@ import { getWordsForKanjiAsync } from "@/db/search";
 import { EntryCard } from "@/components/EntryCard";
 import { StrokeOrderDiagram } from "@/components/StrokeOrderDiagram";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
+import { spellingWithKanji } from "@/lib/entry-surface";
 import { japaneseFontStyle } from "@/lib/japanese-font";
 import type {
   KanjiCharacter,
@@ -58,7 +59,14 @@ interface KanjiDetailProps {
   literal: string;
 }
 
+/** Says so if a list stops short, since nothing else would. */
+function listTitle(title: string, shown: number, total: number): string {
+  return shown < total ? `${title} · first ${shown} of ${total}` : title;
+}
+
 const NOT_SAVED = "That did not save. Try again.";
+/** A few old forms in the spellings of words, such as 屛, are in no kanji list we have. */
+const NO_DETAILS = "The dictionary has no details on this kanji.";
 
 export function KanjiDetail({ literal }: KanjiDetailProps) {
   const { dictDb, strokesDb, isReady } = useDatabase();
@@ -67,13 +75,17 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const setSearchMode = useSearchStore((s) => s.setSearchMode);
   const setSelectedRadicals = useSearchStore((s) => s.setSelectedRadicals);
   const [kanji, setKanji] = useState<KanjiCharacter | null>(null);
+  /** Why there is no kanji to show, once that is known. */
+  const [absence, setAbsence] = useState<string | null>(null);
   const [similar, setSimilar] = useState<SimilarKanji[]>([]);
   const [similarMeaning, setSimilarMeaning] = useState<KanjiCharacter[]>([]);
   const [radicals, setRadicals] = useState<string[]>([]);
   const [strokePaths, setStrokePaths] = useState<StrokePath[]>([]);
   const [primitives, setPrimitives] = useState<KanjiPrimitive[]>([]);
   const [words, setWords] = useState<DictEntry[]>([]);
+  const [wordTotal, setWordTotal] = useState(0);
   const [usedIn, setUsedIn] = useState<KanjiCharacter[]>([]);
+  const [usedInTotal, setUsedInTotal] = useState(0);
   const [componentKanji, setComponentKanji] = useState<Map<string, KanjiCharacter>>(new Map());
   const [componentUserKeywords, setComponentUserKeywords] = useState<Map<string, string>>(
     new Map(),
@@ -170,8 +182,14 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
 
     const task = InteractionManager.runAfterInteractions(() => {
       getKanjiAsync(dictDb, literal)
-        .then(setKanji)
-        .catch(() => {});
+        .then((found) => {
+          setKanji(found);
+          setAbsence(found ? null : NO_DETAILS);
+        })
+        .catch((err) => {
+          console.warn("[KanjiDetail] could not load the kanji", err);
+          setAbsence("This kanji could not be loaded.");
+        });
       getSimilarKanjiAsync(dictDb, literal)
         .then(setSimilar)
         .catch(() => {});
@@ -182,10 +200,16 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         .then(setRadicals)
         .catch(() => {});
       getWordsForKanjiAsync(dictDb, literal)
-        .then(setWords)
+        .then((found) => {
+          setWords(found.words);
+          setWordTotal(found.total);
+        })
         .catch(() => {});
       getKanjiUsingRadicalAsync(dictDb, literal)
-        .then((results) => setUsedIn(results.filter((k) => k.literal !== literal)))
+        .then((found) => {
+          setUsedIn(found.kanji);
+          setUsedInTotal(found.total);
+        })
         .catch(() => {});
     });
     return () => task.cancel();
@@ -266,6 +290,31 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       Linking.openURL("https://apps.apple.com/us/app/remembering-the-kanji/id424471278");
     });
   };
+
+  const wordList = words.length > 0 && (
+    <View className="mb-6">
+      <Text className="text-sm font-medium text-muted-foreground mb-2">
+        {listTitle("Words", words.length, wordTotal)}
+      </Text>
+      {words.map((entry) => (
+        <EntryCard key={entry.id} entry={entry} surface={spellingWithKanji(entry.kanji, literal)} />
+      ))}
+    </View>
+  );
+
+  if (!kanji && absence) {
+    return (
+      <ScrollView className="flex-1 bg-background" contentContainerStyle={{ padding: 16 }}>
+        <View className="items-center mb-6">
+          <Text className="text-7xl text-foreground leading-tight" style={japaneseFontStyle(72)}>
+            {literal}
+          </Text>
+          <Text className="mt-2 text-center text-muted-foreground">{absence}</Text>
+        </View>
+        {wordList}
+      </ScrollView>
+    );
+  }
 
   if (!kanji) {
     return (
@@ -658,7 +707,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             fadeHeight={30}
             header={
               <Text className="text-sm font-medium text-muted-foreground mb-2">
-                Used as Component in
+                {listTitle("Used as Component in", usedIn.length, usedInTotal)}
               </Text>
             }
           >
@@ -681,14 +730,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       )}
 
       {/* Words */}
-      {words.length > 0 && (
-        <View className="mb-6">
-          <Text className="text-sm font-medium text-muted-foreground mb-2">Words</Text>
-          {words.map((entry) => (
-            <EntryCard key={entry.id} entry={entry} />
-          ))}
-        </View>
-      )}
+      {wordList}
 
       {Platform.OS === "ios" && (
         <View className="mb-6">
