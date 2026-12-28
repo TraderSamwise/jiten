@@ -582,49 +582,107 @@ describe("while the story is being saved", () => {
 
 describe("moving on with a keyword still in its field", () => {
   const field = () => screen.getByLabelText<HTMLInputElement>("keyword");
-  function open(onKeyword: (keyword: string) => Promise<void>) {
-    const onKeep = vi.fn();
-    render(
+  function open(onKeyword: (keyword: string) => Promise<void>, typed = "folks") {
+    const [onKeep, onSave] = [vi.fn(), vi.fn()];
+    const page = (generation: GenerationState) => (
       <MeetFrame
         frame={frame}
         primitives={[]}
         keyword={null}
         story="a [tree] stands"
-        generation={nothing}
+        generation={generation}
         canGenerate
         onGenerate={() => {}}
-        onSave={() => {}}
+        onSave={onSave}
         onKeyword={onKeyword}
         onKeep={onKeep}
         onSkip={() => {}}
-      />,
+      />
     );
+    const { rerender } = render(page(nothing));
     fireEvent.click(screen.getByText("parent"));
-    fireEvent.change(field(), { target: { value: "folks" } });
-    return onKeep;
+    fireEvent.change(field(), { target: { value: typed } });
+    return { onKeep, onSave, generated: (g: GenerationState) => rerender(page(g)) };
+  }
+  /** A keyword that waits, as it does while a backup is restored. */
+  function waiting() {
+    let stored!: () => void;
+    const onKeyword = vi.fn(() => new Promise<void>((resolve) => (stored = resolve)));
+    return { onKeyword, store: () => act(async () => stored()) };
   }
 
   it("stores it first, and moves on once", async () => {
-    let stored!: () => void;
-    const onKeyword = vi.fn(() => new Promise<void>((resolve) => (stored = resolve)));
-    const onKeep = open(onKeyword);
+    const { onKeyword, store } = waiting();
+    const { onKeep } = open(onKeyword);
     // In a browser the click ends the editing first, on a phone it does not.
     fireEvent.blur(field());
     fireEvent.click(screen.getByText("Saving..."));
     fireEvent.click(screen.getByText("Saving..."));
     expect(onKeep).not.toHaveBeenCalled();
-    await act(async () => stored());
+    await store();
     expect(onKeep).toHaveBeenCalledOnce();
     expect(onKeyword).toHaveBeenCalledExactlyOnceWith("folks");
   });
 
   it("stays while it is refused", async () => {
-    const onKeep = open(vi.fn().mockRejectedValueOnce(new Error("refused")));
+    const { onKeep } = open(vi.fn().mockRejectedValueOnce(new Error("refused")));
     fireEvent.click(screen.getByText("Next frame"));
     await screen.findByText(/did not save/);
     expect(onKeep).not.toHaveBeenCalled();
     expect(field().value).toBe("folks");
     await act(async () => void fireEvent.click(screen.getByText("Next frame")));
     expect(onKeep).toHaveBeenCalledOnce();
+  });
+
+  it("stays when the learner opens the editor before it is stored", async () => {
+    const { onKeyword, store } = waiting();
+    const { onKeep, onSave } = open(onKeyword);
+    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Edit it"));
+    // Saving moves on by itself, so a second move would skip a frame.
+    fireEvent.click(screen.getByText("Save"));
+    await store();
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(editor()).toContain("a [tree] stands");
+  });
+
+  it("stays when a story is asked for, or arrives, before it is stored", async () => {
+    const story = { literal: "親", story: "the needle", attempt: 1, loading: false, message: null };
+    const asked = waiting();
+    const first = open(asked.onKeyword);
+    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Generate"));
+    await asked.store();
+    expect(first.onKeep).not.toHaveBeenCalled();
+    cleanup();
+
+    const arrived = waiting();
+    const second = open(arrived.onKeyword);
+    fireEvent.click(screen.getByText("Next frame"));
+    second.generated(story);
+    await arrived.store();
+    expect(second.onKeep).not.toHaveBeenCalled();
+    expect(editor()).toContain("the needle");
+  });
+
+  it("moves on once when the learner closes the editor and asks again", async () => {
+    const { onKeyword, store } = waiting();
+    const { onKeep } = open(onKeyword);
+    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Edit it"));
+    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(screen.getByText("Saving..."));
+    await store();
+    expect(onKeep).toHaveBeenCalledOnce();
+  });
+
+  it("writes nothing for a keyword that was not changed", () => {
+    const onKeyword = vi.fn().mockRejectedValue(new Error("refused"));
+    const { onKeep } = open(onKeyword, "parent ");
+    fireEvent.click(screen.getByText("Next frame"));
+    expect(onKeep).toHaveBeenCalledOnce();
+    expect(onKeyword).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("keyword")).toBeNull();
   });
 });

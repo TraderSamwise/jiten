@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 
 import { MnemonicEditor } from "@/components/MnemonicEditor";
@@ -135,6 +135,10 @@ export function MeetFrame({
   // editor while waiting is worse than the spinner. A regenerate keeps the
   // editor because the hook keeps the story it already has.
   const editing = (opened > 0 || generated) && dismissed !== editorKey;
+  // A move that still waits for the keyword would take the open editor with it.
+  useEffect(() => {
+    if (editing) leaving.current = false;
+  }, [editing]);
 
   // Commits on blur as well as submit, like the kanji page: tapping away must
   // not discard what was typed. The field holds the only copy until it is stored.
@@ -156,8 +160,13 @@ export function MeetFrame({
   };
   const commitKeyword = () => {
     // With the story being saved, the keyword goes with it.
-    if (keywordDraft === null || saving) return;
-    storingKeyword.current ??= storeKeyword(keywordDraft);
+    if (keywordDraft === null || saving || storingKeyword.current) return;
+    if (keywordDraft.trim() === shown) {
+      setKeywordDraft(null);
+      setKeywordFailed(false);
+      return;
+    }
+    storingKeyword.current = storeKeyword(keywordDraft);
   };
   /** On a phone the tap that moves on leaves the focus in the keyword field. */
   const leave = async (moveOn: () => void) => {
@@ -166,8 +175,10 @@ export function MeetFrame({
     // Two taps would skip the next frame.
     if (leaving.current) return;
     leaving.current = true;
-    if (await storingKeyword.current) moveOn();
-    else leaving.current = false;
+    const stored = await storingKeyword.current;
+    const stillLeaving = leaving.current;
+    leaving.current = false;
+    if (stored && stillLeaving) moveOn();
   };
 
   return (
@@ -285,6 +296,7 @@ export function MeetFrame({
                 setDismissed(null);
                 // Nothing is being typed, so the story has nothing to spare.
                 setOpened(0);
+                leaving.current = false;
                 onGenerate(false);
               }}
             />
