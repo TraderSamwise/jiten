@@ -9,6 +9,9 @@ export const STORAGE_FULL_MESSAGE =
 const TELL_AGAIN_MS = 5 * 60_000;
 let toldAt = -Infinity;
 
+/** So that who asked for the work behind it is told once, not twice. */
+export const wasStorageFullTold = (since: number) => toldAt >= since;
+
 /** Not the recovery screen, nor a reload: neither makes room, and a reset loses everything. */
 export function reportStorageFull(err: unknown, sql?: string) {
   if (Date.now() - toldAt < TELL_AGAIN_MS) return;

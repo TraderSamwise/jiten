@@ -12,6 +12,7 @@ import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { classifyOpenError, isDamageError, isStorageFullError } from "./db-errors";
+import { waitForLastAccount } from "./last-account";
 import { withTurns } from "./save-turns";
 import { reportStorageFull, STORAGE_FULL_MESSAGE } from "./storage-full";
 import {
@@ -169,7 +170,7 @@ let lastOpened: Promise<void> = Promise.resolve();
 /** One at a time: opens share a connection, and must not start inside another's transaction. */
 function openAndMigrateUserDb(): Promise<OpenUserDb> {
   const opened = lastOpened.then(async () => {
-    await lastClosed;
+    await waitForLastAccount(lastClosed);
     // Proactively ask other windows to release OPFS locks before opening.
     await ensureLockAvailable();
     return trackWork(openUserDb());
