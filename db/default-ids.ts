@@ -19,19 +19,19 @@ interface Db {
  * Just after the version seen here. A device back after months must not win over what was
  * read on another since, which dating its changes today would do.
  */
-const NEXT_VERSION = (at: string) =>
-  `COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', ${at}, '+0.001 seconds'), ${at})`;
+const NEXT_VERSION =
+  "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)";
 
 const drop = (db: Db, table: string, where: string, params: any[]) =>
   db.runAsync(
-    `UPDATE ${table} SET deleted_at = ?, updated_at = ${NEXT_VERSION("updated_at")}
+    `UPDATE ${table} SET deleted_at = ?, updated_at = ${NEXT_VERSION}
      WHERE deleted_at IS NULL AND ${where}`,
     [new Date().toISOString(), ...params],
   );
 
 /**
  * Gives the built-in lists and the starter book, which used to get random ids, their
- * fixed ones. Two made under one name become one. Runs once, and again after a hard
+ * fixed ones, and does away with doubles. Runs once, and again after a hard
  * sync, which clears the flag: the rows may have come from the cloud.
  *
  * It is all done or not at all, and never stops the launch. The flag is part of it,
@@ -116,6 +116,10 @@ async function dropDoubles(db: Db, listId: string, doubles: string[]) {
   );
 }
 
+/**
+ * A reading place never moves from one id to another: a device that knows both would then
+ * lose one of the two places. So of two books, only one that nobody has touched is dropped.
+ */
 async function fixStarterBook(db: Db) {
   const fixedId = makeDefaultListId("yume-juuya");
   // Books come from the cloud without a text if they are built in. This one is known.
@@ -124,63 +128,41 @@ async function fixStarterBook(db: Db) {
      WHERE is_default = 1 AND raw_content IS NULL AND deleted_at IS NULL`,
     [STARTER_BOOK_CONTENT],
   );
-  // A row that has the fixed id already keeps it, as other devices know it by that.
   // Builds before March 2026 noted the place in `scroll_position`.
-  const books = await db.getAllAsync<{ id: string; live: number; wasRead: number }>(
-    `SELECT id, deleted_at IS NULL AS live, char_offset > 0 OR scroll_position > 0 AS wasRead
+  const [starter, ...others] = await db.getAllAsync<{
+    id: string;
+    live: number;
+    saved: number;
+    used: number;
+  }>(
+    `SELECT id, saved, deleted_at IS NULL AS live, char_offset > 0 OR scroll_position > 0
+       OR id IN (SELECT book_id FROM furigana_pins WHERE deleted_at IS NULL) AS used
      FROM books WHERE is_default = 1
-     ORDER BY id = ? DESC, live DESC, wasRead DESC, updated_at DESC, id`,
+     ORDER BY id = ? DESC, live DESC, used, updated_at DESC, id`,
     [fixedId],
   );
-  const [kept, ...others] = books;
-  if (!kept) return;
-  if (kept.id !== fixedId) {
-    await copyPins(db, kept.id, fixedId);
-    await db.runAsync("UPDATE books SET id = ? WHERE id = ?", [fixedId, kept.id]);
-    // The cloud may have it under the old id, and would bring it back beside this one.
+  if (!starter) return;
+  if (starter.id !== fixedId) {
+    // A pin's id is made from its book's.
     await db.runAsync(
-      `INSERT INTO books (id, title, is_default, created_at, updated_at, deleted_at)
-       SELECT ?, title, 1, created_at, ${NEXT_VERSION("updated_at")}, ? FROM books
-       WHERE id = ? AND EXISTS (SELECT 1 FROM sync_meta WHERE key = 'remote_schema_version')`,
-      [kept.id, new Date().toISOString(), fixedId],
+      `INSERT OR IGNORE INTO furigana_pins
+         (id, book_id, surface, reading, created_at, updated_at, deleted_at)
+       SELECT ? || surface, ?, surface, reading, created_at, updated_at, deleted_at
+       FROM furigana_pins WHERE book_id = ?`,
+      [pinId(fixedId, ""), fixedId, starter.id],
     );
+    await db.runAsync("UPDATE books SET id = ? WHERE id = ?", [fixedId, starter.id]);
   }
   for (const other of others) {
     if (!other.live) continue;
-    // Deleted, or at another place: then this one stays, as an ordinary book of the user's.
-    if (!kept.live || (kept.wasRead && other.wasRead)) {
-      await db.runAsync(
-        `UPDATE books SET is_default = 0, updated_at = ${NEXT_VERSION("updated_at")} WHERE id = ?`,
-        [other.id],
-      );
+    if (!other.used && starter.live && starter.saved >= other.saved) {
+      await drop(db, "books", "id = ?", [other.id]);
       continue;
     }
-    if (other.wasRead) {
-      await takePlace(db, other.id, fixedId);
-      kept.wasRead = 1;
-    }
-    await copyPins(db, other.id, fixedId);
-    await drop(db, "books", "id = ?", [other.id]);
+    // From now on an ordinary book of the user's, which syncs with its text.
+    await db.runAsync(
+      `UPDATE books SET is_default = 0, updated_at = ${NEXT_VERSION} WHERE id = ?`,
+      [other.id],
+    );
   }
 }
-
-const takePlace = (db: Db, from: string, to: string) =>
-  db.runAsync(
-    `UPDATE books SET
-       (char_offset, total_chars, scroll_position, read_complete, last_read_at, updated_at) =
-       (SELECT it.char_offset, it.total_chars, it.scroll_position, it.read_complete,
-          it.last_read_at, ${NEXT_VERSION("MAX(it.updated_at, books.updated_at)")}
-        FROM books AS it WHERE it.id = ?)
-     WHERE id = ?`,
-    [from, to],
-  );
-
-/** A pin's id is made from its book's. Where both books have one, the pin there stays. */
-const copyPins = (db: Db, from: string, to: string) =>
-  db.runAsync(
-    `INSERT OR IGNORE INTO furigana_pins
-       (id, book_id, surface, reading, created_at, updated_at, deleted_at)
-     SELECT ? || surface, ?, surface, reading, created_at, updated_at, deleted_at
-     FROM furigana_pins WHERE book_id = ?`,
-    [pinId(to, ""), to, from],
-  );

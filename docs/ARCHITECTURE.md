@@ -881,7 +881,7 @@ The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it lo
 Built-in lists and the starter book had random ids until March 2026. `giveDefaultsFixedIds()` (`db/default-ids.ts`), the same on every platform, gives them fixed ones, in one transaction that never stops the launch. It runs once, and again after a hard sync, so it must be right for rows from the cloud too.
 
 - **Two built-in lists of one name** become one. The one used last keeps its settings, and a word in both stays once. All cards stay: `dropSpareCards()` drops the spare ones before a study session.
-- **Two starter books** become one, at the place of the one that was read. If both were read, or the one with the fixed id is deleted, the other stays as an ordinary book, which syncs with its text.
+- **Two starter books**: one gets the fixed id. The other is dropped if it has no reading place and no pinned readings. Otherwise it stays under its own id as an ordinary book, which syncs with its text. A place never moves between ids, or two devices that know both would lose one.
 - **Its changes are dated just after the version seen**, not today. What was read on another device since then wins.
 
 #### Column exclusions

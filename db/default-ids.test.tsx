@@ -148,12 +148,16 @@ describe.each([
     return opened;
   }
 
-  it("opens with two starter books, and keeps the one that was read", async () => {
+  it("opens with two starter books, and drops the one nobody has touched", async () => {
     const file = oldDb();
     addBook(file, "one", 5);
-    addBook(file, "two", 3, { char_offset: 40 });
+    addBook(file, "two", 3);
+    addBook(file, "read", 2, { char_offset: 40 });
     expect(await launch(file)).not.toBeNull();
-    expect(live(file, "books", "id, char_offset, is_default")).toEqual([`${STARTER} 40 1`]);
+    expect(live(file, "books", "id, char_offset, is_default")).toEqual([
+      `${STARTER} 0 1`,
+      "read 40 0",
+    ]);
 
     const before = contents(file);
     expect(await launch(file)).not.toBeNull();
@@ -196,6 +200,12 @@ describe.each([
       });
     addCard(file, "a", "one", 4);
     addCard(file, "b", "two", 2);
+    insert(file, "review_marks", {
+      id: "m",
+      entry_id: 1,
+      list_id: "one",
+      marked_at: new Date().toISOString(),
+    });
     insert(file, "game_scores", {
       ...{ id: "score", list_id: "two", game_type: "x", game_mode: "x", speed_preset: "x" },
       ...{ score: 1, matches_made: 1, triples_made: 0, max_combo: 1, accuracy: 1 },
@@ -209,7 +219,8 @@ describe.each([
       ["0 日", "0 月", "1 ", "2 ", "3 "].map((word) => `${WORDS} ${word}`).sort(),
     );
     expect(live(file, "srs_cards", "id, list_id, reps")).toEqual([`a ${WORDS} 4`, `b ${WORDS} 2`]);
-    expect(file.prepare("SELECT list_id FROM game_scores").pluck().get()).toBe(WORDS);
+    for (const table of ["game_scores", "review_marks"])
+      expect(file.prepare(`SELECT list_id FROM ${table}`).pluck().all()).toEqual([WORDS]);
     expect(file.pragma("foreign_key_check")).toEqual([]);
 
     const before = contents(file);
@@ -235,7 +246,7 @@ describe.each([
 
     expect(live(file, "lists", "id, study_position")).toEqual([`${WORDS} 2`]);
     expect(live(file, "list_entries", "entry_id, position")).toEqual(["1 1", "2 2"]);
-    expect(live(file, "books", "id, char_offset")).toEqual([`${STARTER} 40`]);
+    expect(live(file, "books", "id, char_offset")).toEqual([`${STARTER} 0`, "two 40"]);
   });
 
   it.each([
@@ -277,26 +288,35 @@ describe.each([
     expect(live(file, "list_entries", "list_id")).toEqual([WORDS]);
   });
 
-  it("moves the readings pinned in a starter book along with it", async () => {
+  it("keeps the readings pinned in a starter book, under its new id or its own", async () => {
     const file = oldDb();
-    addBook(file, STARTER, 3);
-    addBook(file, "two", 5, { char_offset: 40 });
-    const pins = await launch(file, async (db) => {
-      file.exec("DELETE FROM app_flags");
-      addBook(file, "three", 2);
-      await setPin(db, STARTER, "人", "ひと");
-      await setPin(db, "three", "人", "じん");
-      await setPin(db, "three", "夢", "ゆめ");
-    });
-    expect(pins).not.toBeNull();
+    addBook(file, "one", 5);
     await launch(file, async (db) => {
-      expect(await listPins(db, STARTER)).toEqual(
-        new Map([
-          ["人", "ひと"],
-          ["夢", "ゆめ"],
-        ]),
-      );
+      file.exec(`DELETE FROM app_flags; UPDATE books SET id = 'one'`);
+      await setPin(db, "one", "人", "ひと");
     });
+    await launch(file, async (db) => {
+      expect(await listPins(db, STARTER)).toEqual(new Map([["人", "ひと"]]));
+      file.exec("DELETE FROM app_flags");
+      addBook(file, "two", 6);
+      await setPin(db, "two", "人", "じん");
+    });
+    await launch(file, async (db) => {
+      expect(live(file, "books")).toEqual([STARTER, "two"]);
+      expect(await listPins(db, STARTER)).toEqual(new Map([["人", "ひと"]]));
+      expect(await listPins(db, "two")).toEqual(new Map([["人", "じん"]]));
+    });
+  });
+
+  it.each([
+    ["taken out of the library", { saved: 0 }],
+    ["deleted", { deleted_at: day(9) }],
+  ])("keeps the second starter book if the first was %s", async (_what, first) => {
+    const file = oldDb();
+    addBook(file, STARTER, 9, first);
+    addBook(file, "two", 3);
+    expect(await launch(file)).not.toBeNull();
+    expect(live(file, "books", "id, saved, is_default")).toContain("two 1 0");
   });
 
   // What another open leaves half done is seen by the app, and its own BEGIN fails.
@@ -310,6 +330,7 @@ describe.each([
   });
 
   describe("with other devices", () => {
+    const BOOK = "id, char_offset, raw_content IS NOT NULL";
     let server: ReturnType<typeof createSyncServer>;
     beforeEach(() => void (server = createSyncServer()));
     const syncs = async (db: WrappedUserDb) => {
@@ -337,7 +358,7 @@ describe.each([
       await launch(other, syncs);
       await launch(file, syncs);
       for (const each of [file, other]) {
-        expect(live(each, "books", "id, char_offset")).toEqual([`${STARTER} 40`]);
+        expect(live(each, "books", BOOK)).toEqual([`${STARTER} 0 1`, "two 40 1"]);
         // Both have progress, so both stay, and a study session copes with that.
         expect(live(each, "srs_cards", "id, list_id")).toEqual([`a ${WORDS}`, `b ${WORDS}`]);
       }
@@ -350,12 +371,13 @@ describe.each([
     });
 
     it.each([
-      ["was not read here", {}],
-      ["was read here too", { char_offset: 10 }],
-    ])("undoes nothing done elsewhere since, if the second book %s", async (_what, place) => {
+      ["was not read here", { char_offset: 0 }, 5000],
+      ["was read here too", { char_offset: 10 }, 5000],
+      ["was read last here", { char_offset: 6000, updated_at: day(25) }, 6000],
+    ])("undoes nothing done elsewhere since, if the second book %s", async (_what, here, place) => {
       const phone = oldDb();
       phone.exec("INSERT INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')");
-      addBook(phone, STARTER, 5, { char_offset: 7 });
+      addBook(phone, STARTER, 8, { char_offset: 7 });
       addBook(phone, "two", 20, { char_offset: 5000 });
       addList(phone, WORDS, 3);
       addCard(phone, "a", WORDS, 4);
@@ -365,12 +387,11 @@ describe.each([
 
       const stale = doubled();
       stale.exec("DELETE FROM books");
-      addBook(stale, STARTER, 5, { char_offset: 7 });
-      addBook(stale, "two", 3, place);
-      await launch(stale, syncs);
-      await launch(phone, syncs);
-      for (const each of [phone, stale]) {
-        expect(live(each, "books", "id, char_offset")).toEqual([`${STARTER} 7`, "two 5000"]);
+      addBook(stale, STARTER, 5);
+      addBook(stale, "two", 3, here);
+      for (const each of [stale, phone, stale]) await launch(each, syncs);
+      for (const each of [server, stale]) {
+        expect(live(each, "books", BOOK)).toEqual([`${STARTER} 7 1`, `two ${place} 1`]);
         expect(live(each, "srs_cards", "id, reps")).toEqual(["a 4", "b 30"]);
       }
     });
@@ -384,14 +405,13 @@ describe.each([
         await resetLocalUserData(db);
         await syncs(db);
       });
-      expect(live(file, "books", "id, raw_content IS NULL")).toEqual([`${STARTER} 0`, "two 1"]);
+      expect(live(file, "books", BOOK)).toEqual([`${STARTER} 0 1`, "two 40 0"]);
 
       await launch(file, syncs);
-      const starter = `SELECT char_offset, raw_content FROM books WHERE deleted_at IS NULL`;
-      expect(file.prepare(starter).all()).toEqual([
-        { char_offset: 40, raw_content: STARTER_BOOK_CONTENT },
-      ]);
-      expect(live(file, "books")).toEqual([STARTER]);
+      expect(live(file, "books", BOOK)).toEqual([`${STARTER} 0 1`, "two 40 1"]);
+      expect(file.prepare("SELECT raw_content FROM books WHERE id = 'two'").pluck().get()).toBe(
+        STARTER_BOOK_CONTENT,
+      );
     });
   });
 });
