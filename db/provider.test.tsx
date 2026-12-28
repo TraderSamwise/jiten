@@ -795,6 +795,93 @@ describe("DatabaseProvider", () => {
     });
   });
 
+  /** On web each open is a whole copy, 198 MB for the audio, in a memory of 2 GB. */
+  describe("the audio and the stroke data on returning to the app", () => {
+    const manifest = {
+      version: DICT_VERSION,
+      audioUrl: "https://example.com/audio.db",
+      strokes: { version: 3, sizeBytes: 1, url: "https://example.com/strokes.db" },
+    };
+
+    beforeEach(() => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      dictDownloadMocks.fetchManifest.mockResolvedValue(manifest);
+      dictDownloadMocks.isDictFull.mockResolvedValue(true);
+      dictDownloadMocks.isAudioReady.mockResolvedValue(true);
+      dictDownloadMocks.isStrokesReady.mockResolvedValue(true);
+      dictDownloadMocks.loadWebAudioDb.mockImplementation(async () => ({ name: "audio" }));
+      dictDownloadMocks.openStrokesDb.mockImplementation(async () => ({ name: "strokes" }));
+    });
+    afterEach(() => void vi.restoreAllMocks());
+
+    const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    async function returnToTab() {
+      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+      await pause();
+    }
+    async function start() {
+      const hook = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(hook.result.current.strokesDb).not.toBeNull());
+      act(() => hook.result.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(hook.result.current.optionalDataSource.strokes).toBe("manifest"));
+      await pause();
+      return hook;
+    }
+
+    it("are not opened again", async () => {
+      const { result } = await start();
+      const { audioDb, strokesDb } = result.current;
+      for (let i = 0; i < 3; i++) await returnToTab();
+      expect(dictDownloadMocks.loadWebAudioDb).toHaveBeenCalledOnce();
+      expect(dictDownloadMocks.openStrokesDb).toHaveBeenCalledOnce();
+      expect(result.current.audioDb).toBe(audioDb);
+      expect(result.current.strokesDb).toBe(strokesDb);
+      expect(result.current.optionalDataSource).toMatchObject({
+        audio: "manifest",
+        strokes: "manifest",
+      });
+    });
+
+    it("are opened again if that failed", async () => {
+      dictDownloadMocks.loadWebAudioDb.mockRejectedValueOnce(new Error("no memory"));
+      dictDownloadMocks.loadWebAudioDb.mockRejectedValueOnce(new Error("no memory"));
+      const { result } = await start();
+      expect(result.current.audioDb).toBeNull();
+      await returnToTab();
+      expect(result.current.audioDb).toEqual({ name: "audio" });
+    });
+
+    it("are opened from the file that a download has just put in place", async () => {
+      dictDownloadMocks.isAudioReady.mockResolvedValue(false);
+      dictDownloadMocks.isStrokesReady.mockResolvedValue(false);
+      dictDownloadMocks.downloadAudio.mockImplementation(async () => {
+        dictDownloadMocks.isAudioReady.mockResolvedValue(true);
+        dictDownloadMocks.loadWebAudioDb.mockImplementation(async () => ({ name: "new audio" }));
+      });
+      dictDownloadMocks.downloadStrokesDb.mockImplementation(async () => {
+        dictDownloadMocks.isStrokesReady.mockResolvedValue(true);
+        dictDownloadMocks.openStrokesDb.mockImplementation(async () => ({ name: "new strokes" }));
+      });
+      const { result } = await start();
+      expect(result.current.audioDb).toEqual({ name: "new audio" });
+      expect(result.current.strokesDb).toEqual({ name: "new strokes" });
+    });
+
+    it("are opened again after another window had the databases", async () => {
+      const { result } = await start();
+      const { audioDb, strokesDb } = result.current;
+      act(() => webLockMocks.release());
+      expect(result.current.audioDb).toBeNull();
+      await returnToTab();
+      await waitFor(() => expect(result.current.strokesDb).not.toBeNull());
+      await pause();
+      expect(result.current.audioDb).not.toBe(audioDb);
+      expect(result.current.strokesDb).not.toBe(strokesDb);
+      expect(dictDownloadMocks.loadWebAudioDb).toHaveBeenCalledTimes(2);
+      expect(dictDownloadMocks.openStrokesDb).toHaveBeenCalledTimes(2);
+    });
+  });
+
   /** The reader resolves the open page again for every new handle. */
   describe("the extended DB on returning to the app", () => {
     const manifest = {

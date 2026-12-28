@@ -465,9 +465,22 @@ export async function loadWebDictDb(): Promise<import("expo-sqlite").SQLiteDatab
   return openStoredWebDb(IDB_KEY, "dict");
 }
 
-async function webDbBytesExist(key?: string): Promise<boolean> {
-  const data = await loadDbBytes(key);
-  return !!data && data.byteLength > 0;
+/** Without reading them, as this is asked on every return to the tab. */
+async function webDbBytesExist(keyPrefix: string = IDB_KEY): Promise<boolean> {
+  const db = await openIdb();
+  const read = <T>(key: string) =>
+    new Promise<T | undefined>((resolve, reject) => {
+      const req = db.transaction(IDB_STORE, "readonly").objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  try {
+    const meta = await read<{ totalBytes: number }>(`${keyPrefix}:meta`);
+    // Before files were stored in chunks they had no such record.
+    return meta ? meta.totalBytes > 0 : !!(await read<Uint8Array>(keyPrefix))?.byteLength;
+  } finally {
+    db.close();
+  }
 }
 
 async function nativeDbFileExists(filename: string): Promise<boolean> {
