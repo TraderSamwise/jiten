@@ -529,17 +529,57 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(3_000);
     expect(h.choice.visible).toBe(true);
     await refuse("INSERT ON sync_meta");
-    h.choice.onChoice("use-local");
+    h.choice.onChoice("merge");
     await pass(3_000);
     expect(h.choice.visible).toBe(true);
     expect(h.choice.description).toMatch(/disk full|Write refused/);
     expect(h.app.db).toBeNull();
     await accept();
-    h.choice.onChoice("use-local");
+    h.choice.onChoice("merge");
     await pass(60_000);
     expect(h.choice.visible).toBe(false);
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
+
+  it.each(["merge", "use-cloud"])(
+    "keeps the data and asks again if the session ends before %s is chosen",
+    async (choice) => {
+      await start(platform);
+      const name = await add(h.device, "ann");
+      setUser("ann");
+      await pass(3_000);
+      const { onChoice } = h.choice;
+      setUser(null);
+      await pass(3_000);
+      expect(h.choice.visible).toBe(false);
+      onChoice(choice);
+      await pass(3_000);
+      expect(await getDataOwner(h.device)).toBeNull();
+      setUser("ann");
+      await pass(3_000);
+      expect(h.choice.visible).toBe(true);
+      expect(h.questions).toEqual([]);
+      expect(await rows(h.device)).toEqual(inAll([name]));
+    },
+  );
+
+  it.each(["storage", "database"])(
+    "does not take data made signed out for another account's, if the %s says so",
+    async (place) => {
+      if (place === "storage") h.storage.set("last_signed_in_user", "local");
+      else await setDataOwner(h.device, "local");
+      await start(platform);
+      const name = await add(h.device, "ann");
+      setUser("ann");
+      await pass(3_000);
+      expect(h.questions).toEqual([]);
+      h.choice.onChoice("merge");
+      await pass(60_000);
+      expect(await getDataOwner(h.device)).toBe("ann");
+      expect(h.storage.has("last_signed_in_user")).toBe(false);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    },
+  );
 
   it("replaces the local data with the cloud's whole or not at all", async () => {
     await start(platform);
@@ -556,6 +596,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(h.choice.visible).toBe(false);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    expect(await marks()).toEqual([]);
     expect(await rows(h.device)).not.toEqual(expect.arrayContaining(inAll([name])));
   });
 

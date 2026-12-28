@@ -16,15 +16,39 @@ function hashUserId(userId: string): string {
   return Math.abs(hash).toString(36);
 }
 
-export function createTursoClient(userId: string, authToken: string): Client {
+/** `renewToken` is asked for another token if the server refuses the one in use. */
+export function createTursoClient(
+  userId: string,
+  authToken: string,
+  renewToken: (refused: string) => Promise<string | null>,
+): Client {
   const org = env.TURSO_ORG;
   if (!org) {
     throw new Error("Turso env var not configured (TURSO_ORG)");
   }
   const dbName = hashUserId(userId);
+  let token = authToken;
+  let mayRenew = true;
+  const send = (request: Request) => {
+    request.headers.set("Authorization", `Bearer ${token}`);
+    return fetch(request);
+  };
   return createClient({
     url: `libsql://${dbName}-${org}.turso.io`,
     authToken,
+    fetch: async (request: Request) => {
+      const again = request.clone();
+      const sent = token;
+      const response = await send(request);
+      if (response.status !== 401 || !mayRenew) return response;
+      const renewed = await renewToken(sent);
+      if (!renewed) return response;
+      token = renewed;
+      const answer = await send(again);
+      // A server that refuses a new token too would refuse any number of them.
+      mayRenew = answer.status !== 401;
+      return answer;
+    },
   });
 }
 

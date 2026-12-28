@@ -11,6 +11,9 @@ import type { WrappedUserDb } from "./user-db";
 /** Where builds before JTN-54 kept it. */
 const OLD_KEY = "last_signed_in_user";
 
+/** What those builds noted if the session ended before the user had chosen. It is no account. */
+const SIGNED_OUT = "local";
+
 /** One row whether or not there is an owner, as native gives none for a read that failed. */
 async function readOwner(db: WrappedUserDb): Promise<string | null> {
   const row = await db.getFirstAsync<{ owner: string | null }>(
@@ -23,8 +26,9 @@ async function readOwner(db: WrappedUserDb): Promise<string | null> {
 
 export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
   const owner = await readOwner(db);
-  if (owner) return owner;
+  if (owner && owner !== SIGNED_OUT) return owner;
   const old = await AsyncStorage.getItem(OLD_KEY);
+  if (old === SIGNED_OUT) return null;
   // If the database cannot store it, it stays where it is. Its owner still gets in.
   if (old)
     await setDataOwner(db, old).catch((err) =>

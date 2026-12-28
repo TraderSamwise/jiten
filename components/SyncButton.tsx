@@ -9,7 +9,7 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import { RefreshCw } from "@/lib/icons";
-import { useSync } from "@/db/sync-provider";
+import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 
 interface SyncButtonProps {
@@ -60,7 +60,7 @@ export function SyncButton({ onSyncComplete }: SyncButtonProps) {
   }, [syncStatus, isSyncing, isDirty, triggerSync, onSyncComplete]);
 
   const handleSyncChoice = useCallback(
-    async (choice: "merge" | "use-cloud" | "use-local") => {
+    async (choice: SyncChoice) => {
       setShowSyncChoice(false);
       await syncWithChoice(choice);
       await onSyncComplete?.();

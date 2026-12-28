@@ -2,19 +2,20 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 /**
  * Get a scoped Turso auth token for the given user.
- * Returns a cached token from AsyncStorage if available,
+ * Returns a cached token from AsyncStorage if available and not `refused`,
  * otherwise fetches a new one from the server endpoint.
  */
 export async function getTursoToken(
   userId: string,
   getClerkToken: () => Promise<string | null>,
   apiBaseUrl: string,
+  refused?: string,
 ): Promise<string | null> {
   const cacheKey = `turso_token_${userId}`;
 
   // Check cache first
   const cached = await AsyncStorage.getItem(cacheKey);
-  if (cached) return cached;
+  if (cached && cached !== refused) return cached;
 
   // Get Clerk session token to authenticate with our API
   const clerkToken = await getClerkToken();
@@ -39,9 +40,4 @@ export async function getTursoToken(
   } catch {
     return null;
   }
-}
-
-/** Remove the cached Turso token for a user. */
-export async function clearTursoToken(userId: string): Promise<void> {
-  await AsyncStorage.removeItem(`turso_token_${userId}`);
 }

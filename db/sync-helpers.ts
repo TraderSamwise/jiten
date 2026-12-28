@@ -183,20 +183,16 @@ export const resetLocalUserData = (db: WrappedUserDb) =>
     { anyParent: true },
   );
 
-/** Clear data that is not known to be the account's. For `changeDataOwner`. */
-export const wipeLocalData = (db: WrappedUserDb) =>
-  clearTables(db, [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]);
-
 /** Of one account, but never sent: a refresh from the cloud must not lose them. */
 const DEVICE_ONLY_TABLES = ["review_marks", "primitive_note_assoc"];
 
 /**
- * Leave nothing of the account the data belongs to, but for the note of whose it is.
+ * Leave nothing of whoever the data belongs to, but for the note of whose it is.
  * For `changeDataOwner`, which makes it all or nothing.
  */
 export async function wipeAccountData(db: WrappedUserDb) {
   for (const table of DEVICE_ONLY_TABLES) await db.runAsync(`DELETE FROM ${table}`);
-  await wipeLocalData(db);
+  await clearTables(db, [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]);
 }
 
 /** Maps user-facing category keys to their underlying tables */

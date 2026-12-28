@@ -1,0 +1,83 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { getTursoToken } from "@/lib/turso-token";
+import { createTursoClient } from "./turso-client";
+
+const storage = vi.hoisted(() => new Map<string, string>());
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: {
+    getItem: async (key: string) => storage.get(key) ?? null,
+    setItem: async (key: string, value: string) => void storage.set(key, value),
+  },
+}));
+vi.mock("@/lib/env", () => ({ env: { TURSO_ORG: "org" } }));
+
+/** The token the database takes, and those our own server hands out. */
+const server = { accepts: "", makes: [] as (string | null)[], asked: 0 };
+const sent: string[] = [];
+vi.stubGlobal("fetch", async (input: string | Request) => {
+  if (typeof input === "string") {
+    server.asked++;
+    const jwt = server.makes.shift();
+    return new Response(JSON.stringify({ jwt }), { status: jwt ? 200 : 500 });
+  }
+  const { requests } = JSON.parse(await input.text());
+  sent.push(...requests.flatMap((request: any) => request.stmt?.sql ?? []));
+  if (input.headers.get("authorization") !== `Bearer ${server.accepts}`)
+    return new Response('{"error":"Unauthorized"}', {
+      status: 401,
+      headers: { "content-type": "application/json" },
+    });
+  const result = { cols: [{ name: "n" }], rows: [[{ type: "integer", value: "1" }]] };
+  const results = requests.map(({ type }: any) => ({
+    type: "ok",
+    response: { type, result: { ...result, affected_row_count: 0, last_insert_rowid: null } },
+  }));
+  return new Response(JSON.stringify({ baton: null, base_url: null, results }), {
+    headers: { "content-type": "application/json" },
+  });
+});
+
+async function open() {
+  const token = (refused?: string) => getTursoToken("ann", async () => "session", "", refused);
+  return createTursoClient("ann", (await token())!, token);
+}
+const read = (client: Awaited<ReturnType<typeof open>>) =>
+  client.execute("SELECT 1 AS n").then(({ rows }) => rows[0].n);
+
+beforeEach(() => {
+  storage.clear();
+  storage.set("turso_token_ann", "stored");
+  Object.assign(server, { accepts: "stored", makes: [], asked: 0 });
+  sent.length = 0;
+});
+
+it("uses the stored token while the server takes it", async () => {
+  const client = await open();
+  expect(await read(client)).toBe(1);
+  expect(server.asked).toBe(0);
+});
+
+it("replaces a stored token that the server refuses, and sends the request again", async () => {
+  Object.assign(server, { accepts: "new", makes: ["new"] });
+  const client = await open();
+  expect(await read(client)).toBe(1);
+  expect(sent).toEqual(["SELECT 1 AS n", "SELECT 1 AS n"]);
+  expect(storage.get("turso_token_ann")).toBe("new");
+  expect(await read(client)).toBe(1);
+  expect(await read(await open())).toBe(1);
+  expect(server.asked).toBe(1);
+});
+
+it("says that the server refused, and tries again later, if there is no new token yet", async () => {
+  Object.assign(server, { accepts: "new", makes: [null, "new"] });
+  const client = await open();
+  await expect(read(client)).rejects.toThrow("401");
+  expect(await read(client)).toBe(1);
+});
+
+it("does not go on asking for tokens that the server refuses", async () => {
+  Object.assign(server, { accepts: "none", makes: ["a", "b", "c"] });
+  const client = await open();
+  for (let i = 0; i < 3; i++) await expect(read(client)).rejects.toThrow("401");
+  expect(server.asked).toBe(1);
+});

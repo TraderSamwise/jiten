@@ -22,7 +22,7 @@ import { decodeText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
 import { addImported, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
-import { useSync } from "@/db/sync-provider";
+import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
@@ -109,7 +109,7 @@ export default function LibraryScreen() {
   }, [syncStatus, isDirty, triggerSync, loadBooks]);
 
   const handleSyncChoice = useCallback(
-    async (choice: "merge" | "use-cloud" | "use-local") => {
+    async (choice: SyncChoice) => {
       setShowSyncChoice(false);
       setRefreshing(true);
       await syncWithChoice(choice);
