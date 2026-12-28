@@ -14,7 +14,7 @@ import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
 import { resetLocalUserData } from "./sync-helpers";
-import { hasUnsentChanges } from "./unsent-changes";
+import { hasUnsentChanges, queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as migrations from "./migrate-native";
 import { partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
@@ -423,6 +423,7 @@ describe("a step that is refused at every launch, on native", () => {
         const uses = async (db: WrappedUserDb) => {
           await seedDefaultListsIfNeeded(db, dictionary);
           await setDataOwner(db, "me");
+          await queueUnsentChanges(db, connect(server));
           expect(await sync(db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
         };
         const file = oldUserDb(release);
@@ -430,6 +431,7 @@ describe("a step that is refused at every launch, on native", () => {
         file.exec("CREATE TABLE never (x CHECK (x > 0)); INSERT INTO never VALUES (1)");
         const opened = await launch("native", refuseAll(file, refused), async (db) => {
           await uses(db);
+          expect(await hasUnsentChanges(db)).toBe(true);
           // A lesson of the course, which makes its built-in list.
           const at = { created_at: day(20), updated_at: day(20) };
           const id = "default-rtk-lesson-1";
