@@ -6,7 +6,7 @@
  * @vitest-environment jsdom
  */
 import React, { useEffect, useSyncExternalStore } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { writeForSure } from "@/db/sync-local";
@@ -45,8 +45,11 @@ const h = vi.hoisted(() => ({
   dbErrors: [] as string[],
   /** What a screen saves as it closes. */
   onLeave: null as ((db: any) => void) | null,
-  /** What the first sign-in's dialog was given. */
+  /** What the first sign-in's dialog was given, and the dialog. */
   choice: null as any,
+  SyncChoiceModal: null as any,
+  /** What tells of the wait for the last account. */
+  lastAccount: null as any,
   /** The real lock between windows, and what another window is heard by. */
   lock: null as any,
   channel: null as any,
@@ -206,9 +209,15 @@ vi.mock("@/components/DictDownloadGate", () => ({
     return useSyncExternalStore(subscribeToHandOver, isDatabaseElsewhere) ? null : children;
   },
 }));
-vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: () => null }));
+vi.mock("@/components/BackgroundDownloadBanner", () => ({
+  BackgroundDownloadBanner: () =>
+    h.lastAccount.useIsWaitingForLastAccount() ? <i>waiting for the last account</i> : null,
+}));
 vi.mock("@/components/SyncChoiceModal", () => ({
-  SyncChoiceModal: (props: any) => ((h.choice = props), null),
+  SyncChoiceModal: (props: any) => {
+    h.choice = props;
+    return <h.SyncChoiceModal {...props} />;
+  },
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({
   GlobalErrorHandler: passThrough,
@@ -234,7 +243,6 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   AppState: { addEventListener: () => ({ remove() {} }) },
   View: ({ children }: any) => children ?? null,
-  ActivityIndicator: () => null,
   Modal: ({ children }: any) => children,
   Pressable: ({ children }: any) => children,
   Switch: ({ value, onValueChange }: any) => (
@@ -351,6 +359,8 @@ async function start(platform: "web" | "native") {
     : import("@/db/user-provider.native"));
   h.syncProvider = await import("@/db/sync-provider");
   h.lock = await import("@/db/web-lock");
+  h.lastAccount = await import("@/db/last-account");
+  h.SyncChoiceModal = (await vi.importActual<any>("@/components/SyncChoiceModal")).SyncChoiceModal;
   h.DeleteDataModal = (await import("@/components/DeleteDataModal")).DeleteDataModal;
   h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
@@ -643,22 +653,22 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   });
 
   it.each([
-    ["use-cloud", "use-local"],
-    ["use-local", "use-cloud"],
+    ["Use Cloud Data", "Use Local Data"],
+    ["Use Local Data", "Use Cloud Data"],
   ])("acts once on a first sign-in's choice tapped twice (%s, %s)", async (first, second) => {
     await start(platform);
     const name = await add(h.device, "ann");
     setUser("ann");
     await pass(3_000);
-    const { onChoice } = h.choice;
-    onChoice(first);
-    onChoice(second); // before the dialog has gone
+    const buttons = [first, second].map((name) => screen.getByRole("button", { name }));
+    // In one go, so that the second tap comes before the dialog has gone.
+    act(() => buttons.forEach((button) => button.click()));
     await pass(1);
     expect(h.choice.visible).toBe(false);
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     const isKept = (await rows(h.device)).includes(`lists ${name}`);
-    expect(isKept).toBe(first === "use-local");
+    expect(isKept).toBe(first === "Use Local Data");
     expect(h.alerts).toEqual([]);
   });
 
@@ -884,7 +894,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     const list = { name: "Big", flashcardMode: "srs", frontFaces: [], backFaces: [] };
     const file = { format: "jiten-list-v2", exportedAt: "", list, entries } as never;
     const importing = sync.withoutSync(() => importListToDb(db, file, false));
-    const notice = () => screen.queryByText(/account that was open here/);
+    const notice = () => screen.queryByText("waiting for the last account");
     await pass(100);
     setUser(null);
     await pass(300);

@@ -12,7 +12,6 @@ import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { UserDatabaseProvider } from "@/db/user-provider";
-import { LastAccountNotice } from "@/db/last-account";
 import { SyncProvider, useSync } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { AssociationBackfill } from "@/components/AssociationBackfill";
@@ -124,7 +123,6 @@ function AppShell({ children }: { children: React.ReactNode }) {
             <View style={{ flex: 1 }}>
               {children}
               <BackgroundDownloadBanner />
-              <LastAccountNotice />
             </View>
           </SyncProvider>
         </UserDatabaseProvider>

@@ -4,6 +4,7 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reportStorageFull } from "@/db/storage-full";
 import type { WrappedUserDb } from "@/db/user-db";
 import { createTestDb } from "./test-db";
 
@@ -230,4 +231,15 @@ it.each([
   expect(alerts).toHaveBeenCalledWith(expect.stringContaining(said));
   expect(screen.queryByText("refreshing")).toBeNull();
   expect(screen.getByText("refresh")).toBeTruthy();
+});
+
+it("says only once that the storage is full", async () => {
+  h.syncWithChoice = async () => {
+    const err = new Error("database or disk is full");
+    reportStorageFull(err); // as the database does for a write of the app's own
+    throw err;
+  };
+  await act(async () => h.choose!("use-local"));
+  await settle();
+  expect(alerts).toHaveBeenCalledOnce();
 });

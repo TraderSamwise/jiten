@@ -300,12 +300,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     [userId, onSignOut],
   );
 
-  /** Until it fails: a second tap can come before the dialog has gone. */
-  const isFirstChoiceMadeRef = useRef(false);
   const resolveFirstSyncChoice = useCallback(
     async (choice: "use-cloud" | "use-local" | "merge") => {
-      if (!userDb || isFirstChoiceMadeRef.current) return;
-      isFirstChoiceMadeRef.current = true;
+      if (!userDb) return;
       setNeedsFirstSyncChoice(false);
       try {
         await changeDataOwner(userDb, userId, async (tx) => {
@@ -330,7 +327,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         captureException(err, { tags: { type: "first_sync_choice" } });
         const reason = err instanceof Error ? err.message : String(err);
         setSwitchError(`That did not work: ${reason}`);
-        isFirstChoiceMadeRef.current = false;
         setNeedsFirstSyncChoice(true);
       }
     },
