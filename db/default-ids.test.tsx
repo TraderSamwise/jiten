@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listPins, setPin } from "@/lib/furigana-pins";
 import { singleList } from "@/lib/list-scope";
 import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
-import { nextSequentialCards } from "@/lib/study-place";
+import { answerInPlace, nextSequentialCards } from "@/lib/study-place";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { connect, createSyncServer } from "@/test/sync-server";
@@ -250,9 +250,55 @@ describe.each([
          FROM list_entries`,
       );
     await launch(file, async (db) => {
-      const next = await nextSequentialCards(getUserDrizzle(db), WORDS, 9, async (rows) => rows);
-      expect(next.map((row) => row.entry_id)).toEqual([4, 5, 6]);
+      expect(await nextWords(db)).toEqual([4, 5, 6]);
     });
+  });
+
+  const nextWords = async (db: WrappedUserDb) =>
+    (await nextSequentialCards(getUserDrizzle(db), WORDS, 99, async (rows) => rows)).map(
+      (row) => row.entry_id,
+    );
+  const addAnswer = (file: Database.Database, listId: string, entryId: number) =>
+    insert(file, "practice_events", {
+      ...{ id: `${listId}-${entryId}`, entry_id: entryId, list_id: listId, correct: 1 },
+      ...{ practice_mode: "flashcard", reviewed_at: day(4) },
+    });
+
+  it.each([
+    ["few of its answers are known", [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6], [5, 6]],
+    ["it lacks words from before the place", [3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5, 6], [7, 8]],
+    ["the other has another order", [1, 2, 3, 4, 5, 6], [4, 5, 6], [5, 6]],
+    ["the other has more words", [1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 9], [5, 9]],
+  ])("keeps the place in one of two lists if %s", async (_what, own, others, next) => {
+    const file = oldDb();
+    addList(file, "one", 3);
+    addList(file, "two", 5, { study_position: 4 });
+    own.forEach((word) => addWord(file, "two", word, word));
+    others.forEach((word, i) => addWord(file, "one", word, others.length < 6 ? i : word));
+    addAnswer(file, "one", 1);
+    addAnswer(file, "two", 2);
+    await launch(file, async (db) => {
+      expect(await nextWords(db)).toEqual(next);
+      const words = [...new Set([...own, ...others])].sort();
+      expect(live(file, "list_entries", "entry_id").map(Number).sort()).toEqual(words);
+    });
+  });
+
+  it("asks a failed word again though the list got its id at a later launch", async () => {
+    const file = oldDb();
+    addList(file, "one", 3);
+    for (const word of [1, 2, 3, 4, 5]) addWord(file, "one", word, word);
+    addBook(file, "book", 3);
+    file.exec("CREATE TRIGGER fails BEFORE UPDATE ON books BEGIN SELECT RAISE(ABORT, 'full'); END");
+    await launch(file, async (db) => {
+      for (const word of [1, 2, 3])
+        await answerInPlace(getUserDrizzle(db), "one", `one-${word}`, word !== 2);
+    });
+    file.exec("DROP TRIGGER fails");
+    await launch(file, async (db) => expect(await nextWords(db)).toEqual([2, 4, 5]));
+    expect(file.prepare("SELECT key FROM app_flags WHERE key LIKE 'study_place:%'").all()).toEqual([
+      { key: `study_place:${WORDS}` },
+    ]);
   });
 
   // The web app stopped after it had moved the second list's words, at every launch.
