@@ -24,14 +24,15 @@ const after = (date: string) =>
   `COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', ${date}, '+0.001 seconds'), updated_at)`;
 
 /**
- * Makes one of a word that two devices each added to a list. Returns the entries to send.
+ * Makes one of a word that two devices each added to a list of the user's. Returns the
+ * entries to send. Built-in lists do not sync: see `lib/doubled-words.ts` for those.
  *
  * Every device keeps the lowest id, whichever of them it knows. The kept entry is dated
  * after the newest: a removal of it from before the others were added, which may still be
  * on its way, must not take the word out. All dates follow from the entries, so a removal
  * after that wins, and devices that do this at the same time agree.
  */
-export async function mergeDoubleWords(db: WrappedUserDb): Promise<string[]> {
+export async function mergeWordsAddedTwice(db: WrappedUserDb): Promise<string[]> {
   if ((await readDoubles(db)).length === 0) return [];
   return writeForSure(db, async (tx) => {
     const changed: string[] = [];

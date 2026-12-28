@@ -1,8 +1,8 @@
 import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
+import { mergeWordsAddedTwice } from "./added-twice";
 import { requireOwner } from "./data-owner";
-import { mergeDoubleWords } from "./double-words";
 import { isStorageFullError } from "./db-errors";
 import { compare } from "./sync-compare";
 import {
@@ -644,7 +644,7 @@ export async function sync(
         onProgress?.(0.1 + (0.4 * (done += n)) / wanted),
       );
     if (comparing) {
-      const merged = await mergeDoubleWords(localDb);
+      const merged = await mergeWordsAddedTwice(localDb);
       push.set("list_entries", [...(push.get("list_entries") ?? []), ...merged]);
       run.pulled += merged.length;
     }
