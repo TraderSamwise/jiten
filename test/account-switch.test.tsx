@@ -1745,7 +1745,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*server is full/)]);
     for (const said of [h.alerts[0], h.app.sync.lastError])
-      expect(said).not.toContain("still on this device");
+      expect(said).not.toContain("on this device");
   });
 
   it.runIf(platform === "native")("clears nothing if it cannot tell what changed", async () => {

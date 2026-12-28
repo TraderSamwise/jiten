@@ -21,8 +21,8 @@ export function isStorageFullError(err: unknown): boolean {
   return [err, cause].some((e) => /database or disk is full/i.test(String(e)));
 }
 
-/** Also shown after a hard sync has cleared the device, so it must not say that all is still here. */
-export const SERVER_FULL_MESSAGE = "The sync server is full. New changes are kept on this device.";
+/** Says nothing of the data here, as a hard sync may be about to clear it, or have done so. */
+export const SERVER_FULL_MESSAGE = "The sync server is full.";
 
 /** SQLite words it as it does for a full device, and then the user would clear the wrong one. */
 export const isServerFullError = (err: unknown) =>
