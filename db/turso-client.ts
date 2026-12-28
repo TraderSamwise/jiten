@@ -24,7 +24,7 @@ const RENEW_AGAIN_MS = 60_000;
  * How long one request may take, as Android sets no limit. The largest answer, a list of 20,000
  * rows, has 2.3 MB, and so gets through at 20 KB/s.
  */
-const REQUEST_LIMIT_MS = 120_000;
+export const REQUEST_LIMIT_MS = 120_000;
 /** What is sent has more time by its size, as a book can be of any: in bytes, so 20 KB/s too. */
 const SENT_PER_MS = 20;
 

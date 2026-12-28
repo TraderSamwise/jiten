@@ -11,6 +11,7 @@ import {
 import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
+import { emptyCloud } from "./empty-cloud";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { withLimit } from "@/lib/with-limit";
@@ -23,7 +24,13 @@ import {
   setDataOwner,
 } from "./data-owner";
 import { moveCardsInCloud } from "./moved-cards";
-import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
+import {
+  hasLocalData,
+  resetLocalUserData,
+  takeNothingAsSent,
+  wipeAccountData,
+} from "./sync-helpers";
+import { writeForSure } from "./sync-local";
 import {
   hasChangedSince,
   thisMoment,
@@ -58,6 +65,11 @@ interface SyncContextType {
    */
   replaceWithCloud: (options?: ReplaceOptions) => Promise<void>;
   withoutSync: <T>(task: () => Promise<T>) => Promise<T>;
+  /**
+   * Remove all that the cloud has of this account, for good. Throws if some of it may be left.
+   * Call it inside `withoutSync()`: the next sync sends this device's data again.
+   */
+  clearCloud: () => Promise<void>;
   isSilentSync: boolean;
   tursoClient: Client | null;
   needsReconciliation: boolean;
@@ -141,6 +153,7 @@ const SyncContext = createContext<SyncContextType>({
   syncWithChoice: async () => {},
   replaceWithCloud: async () => {},
   withoutSync: (task) => task(),
+  clearCloud: async () => {},
   isSilentSync: false,
   tursoClient: null,
   needsReconciliation: false,
@@ -505,6 +518,20 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     [userDb, reconciled, withoutSync, requireCloud],
   );
 
+  const clearCloud = useCallback(async () => {
+    if (!isRealUser) return;
+    if (!userDb || !reconciled)
+      throw new Error("The data on this device is not ready for this account yet.");
+    await requireCloud();
+    // First, or the device would go on as if the cloud had it all, should the app end now.
+    await writeForSure(userDb, takeNothingAsSent);
+    try {
+      await emptyCloud(await connect());
+    } catch (err) {
+      throw new Error(reasonOf(err), { cause: err });
+    }
+  }, [connect, isRealUser, reconciled, requireCloud, userDb]);
+
   const syncWithChoice = useCallback(
     async (choice: SyncChoice) => {
       if (!userDb) return;
@@ -776,6 +803,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         syncWithChoice,
         replaceWithCloud,
         withoutSync,
+        clearCloud,
         isSilentSync,
         tursoClient,
         needsReconciliation,

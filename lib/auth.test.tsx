@@ -1,0 +1,72 @@
+// @vitest-environment jsdom
+import { renderHook } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  storage: new Map<string, string>(),
+  clerk: { isLoaded: true, isSignedIn: true, userId: "ann" as string | null | undefined },
+  signOut: async () => {},
+}));
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: {
+    getItem: async (key: string) => h.storage.get(key) ?? null,
+    setItem: async (key: string, value: string) => void h.storage.set(key, value),
+    removeItem: async (key: string) => void h.storage.delete(key),
+  },
+}));
+vi.mock("./env", () => ({ env: { CLERK_PUBLISHABLE_KEY: "key" } }));
+vi.mock("@/lib/env", () => ({ env: { CLERK_PUBLISHABLE_KEY: "key" } }));
+vi.mock("@clerk/clerk-expo/token-cache", () => ({ tokenCache: {} }));
+vi.mock("@clerk/clerk-expo", () => ({
+  ClerkProvider: () => null,
+  useUser: () => ({ user: null }),
+  useAuth: () => ({ ...h.clerk, signOut: () => h.signOut(), getToken: async () => null }),
+}));
+
+import { useAuth } from "./auth";
+import { getTursoToken } from "./turso-token";
+
+const KEY = "turso_token_ann";
+
+beforeEach(() => {
+  h.storage.clear();
+  h.storage.set(KEY, "t").set("turso_token_ben", "t").set("settings", "{}");
+  Object.assign(h.clerk, { isLoaded: true, isSignedIn: true, userId: "ann" });
+  h.signOut = async () => {};
+});
+
+it("ends the access to the account's data with a sign-out, and nothing else", async () => {
+  const { result } = renderHook(() => useAuth());
+  // Clerk can load the page anew, and then nothing after it runs.
+  let during: string[] = [];
+  h.signOut = async () => void (during = [...h.storage.keys()]);
+  await result.current.signOut();
+  expect(during).toEqual(["turso_token_ben", "settings"]);
+  expect([...h.storage.keys()]).toEqual(["turso_token_ben", "settings"]);
+});
+
+it("does not store a token that was asked for before the sign-out", async () => {
+  h.storage.delete(KEY);
+  let answer!: (response: Response) => void;
+  vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
+  const token = getTursoToken("ann", async () => "session", "");
+  await vi.waitFor(() => expect(answer).toBeDefined());
+  const { result } = renderHook(() => useAuth());
+  await result.current.signOut();
+  answer(new Response(JSON.stringify({ jwt: "late" })));
+  await token;
+  expect(h.storage.has(KEY)).toBe(false);
+});
+
+it("keeps it while the session is out of reach or ends by itself", async () => {
+  const { rerender } = renderHook(() => useAuth());
+  for (const state of [
+    { isLoaded: false, isSignedIn: undefined, userId: undefined },
+    { isLoaded: true, isSignedIn: false, userId: null },
+    { isLoaded: true, isSignedIn: true, userId: "ann" },
+  ]) {
+    Object.assign(h.clerk, state);
+    rerender();
+  }
+  expect(h.storage.has(KEY)).toBe(true);
+});

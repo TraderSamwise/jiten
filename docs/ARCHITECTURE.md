@@ -851,6 +851,8 @@ Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
+`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. A session that ends by itself does not, as Clerk also ends one when its server is in trouble. The first sync after signing in again sets it up anew.
+
 ### Database provisioning (`api/provision-db.ts`)
 
 A Vercel serverless function handles Clerk's `user.created` webhook:
@@ -1176,7 +1178,11 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
-- **Deleting the account wipes the device too**, cursors included. If the deletion fails, the owner is put back and the next sync brings back what the cloud has.
+- **Deleting the account** (`deleteWholeAccount()` in `components/DeleteDataModal.tsx`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
+  1. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, and so does the database itself. If this fails, the account stays, and so does the data on the device.
+  2. The device is cleared and the account deleted in one transaction, the account last. If that fails, the transaction is undone, so the device still has everything while the cloud has nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has the next sync send it all again, unless the user tries again first.
+  - **Other devices** hear nothing of it, as the server's version stays the same: a new one would have them compare and send everything again. A device that is still signed in keeps its data, sends what is changed on it, and sends all of it if it had yet to see something that others sent before. That ends when Clerk ends its session.
+  - **Late requests.** The statements carry a date by the server's clock, after which they do nothing. So a request that arrives when the app has given up on it cannot empty the cloud after all.
 
 The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
@@ -1315,11 +1321,16 @@ Users can selectively delete data by category from Settings:
 | Flashcards | srs_cards            | review_logs                        |
 | Books      | books, furigana_pins | —                                  |
 | Notes      | user_kanji_notes     | —                                  |
+| Marks      | —                    | —                                  |
 | Practice   | —                    | practice_events, practice_sessions |
 | Games      | —                    | game_scores                        |
 | Confusion  | confusion_pairs      | confusion_events                   |
 
 Mutable tables are soft-deleted (syncs to remote). Append tables are hard-deleted here, and what early builds sent of them also on the server. `practice_sessions` is on the server and on other devices too: the next sync deletes them there by date, and the others hear of it as described under [Cleared practice history](#cleared-practice-history). A sync runs after deletion to propagate changes.
+
+Tables that never leave the device are listed as `local` and cleared here only: `review_marks` under Marks, and `primitive_note_assoc`, which is made from the notes, under Notes. `db/sync-helpers.test.ts` fails when a table is in no category.
+
+A row that is marked deleted keeps its content, in the cloud too, as [restoring a backup](#backup-and-restore-libdata-backupts) brings it back from there. Only deleting the account removes it, see [Account change detection](#account-change-detection).
 
 ### Key files
 

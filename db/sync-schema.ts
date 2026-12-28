@@ -48,6 +48,14 @@ export const BUMP_IF_CHANGED: InStatement = {
 
 const SYNCED_TABLES = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
 
+/**
+ * Every table a server is set up with, but for its own notes. Early builds sent rows of more
+ * tables than are synced now.
+ */
+export const SERVER_TABLES = USER_DB_MIGRATIONS.flatMap(
+  (sql) => /^\s*CREATE TABLE IF NOT EXISTS (\w+)/i.exec(sql)?.[1] ?? [],
+).filter((table) => table !== "sync_meta");
+
 // ---------------------------------------------------------------------------
 // What the migrations ask of the server
 // ---------------------------------------------------------------------------

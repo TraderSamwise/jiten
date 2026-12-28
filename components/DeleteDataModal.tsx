@@ -8,9 +8,13 @@ import { useSync } from "@/db/sync-provider";
 import { DATA_CATEGORIES, deleteSelectedData, wipeAccountData } from "@/db/sync-helpers";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { confirm, alert } from "@/lib/confirm";
-import { changeDataOwner, getDataOwner, setDataOwner } from "@/db/data-owner";
+import { changeDataOwner, getDataOwner } from "@/db/data-owner";
+import type { WrappedUserDb } from "@/db/user-db";
+import { forgetTursoToken } from "@/lib/turso-token";
 
 const CATEGORY_KEYS = Object.keys(DATA_CATEGORIES);
+
+const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 interface DeleteDataModalProps {
   visible: boolean;
@@ -26,7 +30,7 @@ export function DeleteDataModal({
   deleteAccount,
 }: DeleteDataModalProps) {
   const userDb = useUserDb();
-  const { tursoClient, triggerSync, withoutSync } = useSync();
+  const { tursoClient, triggerSync, withoutSync, clearCloud } = useSync();
   const [selected, setSelected] = useState<Set<string>>(new Set(CATEGORY_KEYS));
   const [deleteAcc, setDeleteAcc] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -50,6 +54,34 @@ export function DeleteDataModal({
     }
   }
 
+  /** The cloud first: once the account is gone, nobody can clear it any more. */
+  async function deleteWholeAccount(db: WrappedUserDb, deleteIt: () => Promise<void>) {
+    const owner = await getDataOwner(db);
+    try {
+      await clearCloud();
+    } catch (err) {
+      throw new Error(`Your account was not deleted. ${reasonOf(err)}`);
+    }
+    let isDeleted = false;
+    try {
+      await changeDataOwner(db, null, async (tx) => {
+        await wipeAccountData(tx);
+        // In here, so that the device keeps its data if this fails. If it works, the account's
+        // database closes, but a transaction under way ends first.
+        await deleteIt();
+        isDeleted = true;
+      });
+    } catch (err) {
+      throw new Error(
+        isDeleted
+          ? `Your account and its cloud data were deleted, but the data on this device could not be cleared: ${reasonOf(err)}`
+          : `Your account was not deleted: ${reasonOf(err)}\n\nYour data is no longer in the cloud, but it is still on this device. Please try again. Otherwise the next sync uploads it again.`,
+      );
+    } finally {
+      if (isDeleted && owner) await forgetTursoToken(owner);
+    }
+  }
+
   async function handleDelete() {
     if (!userDb) return;
     if (selected.size === 0 && !deleteAcc) return;
@@ -64,44 +96,19 @@ export function DeleteDataModal({
 
     setDeleting(true);
     try {
-      // Delete selected data categories
-      if (selected.size > 0) {
+      if (isAccountDelete) {
+        await withoutSync(() => deleteWholeAccount(userDb, deleteAccount));
+      } else {
         await deleteSelectedData(userDb, tursoClient, selected);
         // Reload bookmark store after deletions
         useBookmarkStore.getState().load(userDb);
         // Sync soft-deletes to remote
-        if (tursoClient) {
-          await triggerSync();
-        }
-      }
-
-      // Delete account if requested
-      if (isAccountDelete) {
-        // Delete all remaining data first
-        if (selected.size < CATEGORY_KEYS.length) {
-          await deleteSelectedData(userDb, tursoClient, new Set(CATEGORY_KEYS));
-        }
-        await withoutSync(async () => {
-          // Deleted rows and sync cursors must not be left for the next account either.
-          const owner = await getDataOwner(userDb);
-          try {
-            await changeDataOwner(userDb, null, wipeAccountData);
-            await deleteAccount!();
-          } catch (err) {
-            // Still signed in: what the cloud has comes back with the next sync.
-            if (owner)
-              await setDataOwner(userDb, owner).catch((ownerErr) =>
-                console.error("[DeleteData] Could not put the owner back:", ownerErr),
-              );
-            triggerSync();
-            throw err;
-          }
-        });
+        if (tursoClient) await triggerSync();
       }
 
       onClose();
     } catch (err) {
-      alert("Delete Error", String(err));
+      alert("Delete Error", reasonOf(err));
     } finally {
       setDeleting(false);
     }
@@ -130,7 +137,11 @@ export function DeleteDataModal({
             {/* Select All */}
             <View className="flex-row items-center justify-between py-2">
               <Text className="text-sm font-medium text-foreground">Select All</Text>
-              <Switch value={allDataSelected} onValueChange={toggleAll} />
+              <Switch
+                value={deleteAcc || allDataSelected}
+                onValueChange={toggleAll}
+                disabled={deleteAcc}
+              />
             </View>
 
             <Separator className="my-1" />
@@ -139,7 +150,11 @@ export function DeleteDataModal({
             {CATEGORY_KEYS.map((key) => (
               <View key={key} className="flex-row items-center justify-between py-2">
                 <Text className="text-sm text-foreground">{DATA_CATEGORIES[key].label}</Text>
-                <Switch value={selected.has(key)} onValueChange={() => toggleCategory(key)} />
+                <Switch
+                  value={deleteAcc || selected.has(key)}
+                  onValueChange={() => toggleCategory(key)}
+                  disabled={deleteAcc}
+                />
               </View>
             ))}
 
