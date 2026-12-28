@@ -45,7 +45,7 @@ describe("saving progress in a book", () => {
   it("takes such a place in the count of then, which left out some bars", async () => {
     await db.runAsync(
       "UPDATE books SET raw_content = ?, char_offset = 0, scroll_position = 0.5, source = 'import'",
-      ["犬|犬《いぬ》\n一二三四五六七八"],
+      ["犬|猫と｜犬《いぬ》\n一二三四五六"],
     );
     expect(await source().loadBook("b1")).toMatchObject({ charOffset: 5, totalChars: 10 });
   });
