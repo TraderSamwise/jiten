@@ -23,12 +23,13 @@ import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { createList } from "@/lib/create-list";
+import { deleteList } from "@/lib/delete-list";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
-import { softDelete } from "@/db/sync-helpers";
+import { isElsewhereError } from "@/db/web-lock";
 import { useSync } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
@@ -172,9 +173,16 @@ export default function ListsIndexScreen() {
 
   async function doDeleteList(id: string) {
     if (!userDb) return;
-    await softDelete(userDb, "srs_cards", "list_id = ?", [id]);
-    await softDelete(userDb, "list_entries", "list_id = ?", [id]);
-    await softDelete(userDb, "lists", "id = ?", [id]);
+    try {
+      await deleteList(userDb, id);
+    } catch (err) {
+      console.error("deleteList error:", err);
+      // Another window has the database: the user is told of that already.
+      if (!isElsewhereError(err)) {
+        alert("List not deleted", "The list could not be deleted. Nothing was changed.");
+      }
+      return;
+    }
     removeList(id);
     useListsStore.getState().clearScrollCache(id);
     await useBookmarkStore.getState().load(userDb);

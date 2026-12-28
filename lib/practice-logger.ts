@@ -1,3 +1,4 @@
+import { startsEdit } from "@/db/web-lock";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { practiceEvents, practiceSessions, confusionPairs, confusionEvents } from "@/db/schema";
 import { generateId } from "@/db/helpers";
@@ -100,6 +101,12 @@ export async function logSessionSummary(
 
 export type ConfusionType = "visual_kanji" | "reading" | "meaning";
 
+/** What `takeBackConfusion()` needs. */
+export interface RecordedConfusion {
+  pairId: string;
+  eventId: string;
+}
+
 export async function recordConfusion(
   db: UserDrizzle,
   entryA: { entryId: number; kanjiLiteral?: string | null },
@@ -107,7 +114,7 @@ export async function recordConfusion(
   confusionType: ConfusionType,
   listId?: string,
   practiceMode?: PracticeMode,
-): Promise<void> {
+): Promise<RecordedConfusion> {
   const now = new Date().toISOString();
   // Order consistently for dedup
   const [a, b] = entryA.entryId <= entryB.entryId ? [entryA, entryB] : [entryB, entryA];
@@ -131,21 +138,25 @@ export async function recordConfusion(
     )
     .limit(1);
 
+  const pairId = existing[0]?.id ?? generateId();
   if (existing.length > 0) {
     await db
       .update(confusionPairs)
       .set({
-        confusionCount: sql`${confusionPairs.confusionCount} + 1`,
+        // One taken back or deleted keeps its row, and starts again.
+        confusionCount: sql`CASE WHEN ${confusionPairs.deletedAt} IS NULL
+          THEN ${confusionPairs.confusionCount} ELSE 0 END + 1`,
+        deletedAt: null,
         lastConfusedAt: now,
         // The table syncs on updated_at; left null the row never pushes.
         updatedAt: now,
       })
-      .where(eq(confusionPairs.id, existing[0].id));
+      .where(eq(confusionPairs.id, pairId));
   } else {
     await db
       .insert(confusionPairs)
       .values({
-        id: generateId(),
+        id: pairId,
         entryIdA: a.entryId,
         kanjiLiteralA: a.kanjiLiteral ?? null,
         entryIdB: b.entryId,
@@ -160,7 +171,34 @@ export async function recordConfusion(
   }
 
   // Also log timestamped event
-  await logConfusionEvent(db, a, b, confusionType, now, listId, practiceMode);
+  const eventId = await logConfusionEvent(db, a, b, confusionType, now, listId, practiceMode);
+  return { pairId, eventId };
+}
+
+/** Undoes `recordConfusion()`, for an answer that is taken back. */
+export async function takeBackConfusion(
+  db: UserDrizzle,
+  { pairId, eventId }: RecordedConfusion,
+): Promise<void> {
+  const event = await startsEdit(
+    db
+      .select({ id: confusionEvents.id })
+      .from(confusionEvents)
+      .where(eq(confusionEvents.id, eventId)),
+  );
+  // Taken back already, by a try that was refused later on.
+  if (event.length === 0) return;
+  await db.delete(confusionEvents).where(eq(confusionEvents.id, eventId));
+  const now = new Date().toISOString();
+  await db
+    .update(confusionPairs)
+    .set({
+      confusionCount: sql`MAX(${confusionPairs.confusionCount} - 1, 0)`,
+      deletedAt: sql`CASE WHEN ${confusionPairs.confusionCount} > 1
+        THEN ${confusionPairs.deletedAt} ELSE ${now} END`,
+      updatedAt: now,
+    })
+    .where(eq(confusionPairs.id, pairId));
 }
 
 async function logConfusionEvent(
@@ -171,11 +209,12 @@ async function logConfusionEvent(
   confusedAt: string,
   listId?: string,
   practiceMode?: PracticeMode,
-): Promise<void> {
+): Promise<string> {
+  const id = generateId();
   await db
     .insert(confusionEvents)
     .values({
-      id: generateId(),
+      id,
       entryIdA: entryA.entryId,
       kanjiLiteralA: entryA.kanjiLiteral ?? null,
       entryIdB: entryB.entryId,
@@ -186,4 +225,5 @@ async function logConfusionEvent(
       confusedAt,
     })
     .onConflictDoNothing();
+  return id;
 }

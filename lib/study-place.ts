@@ -53,7 +53,7 @@ const placeOf = (entryId: string) =>
 
 const wordsOf = (listId: string) => sql`list_id = ${listId} AND deleted_at IS NULL`;
 
-const noteKey = (listId: string) => `study_place:${listId}`;
+export const noteKey = (listId: string) => `study_place:${listId}`;
 
 let lastChange: Promise<unknown> = Promise.resolve();
 

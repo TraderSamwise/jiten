@@ -416,7 +416,7 @@ export class BrowserWindow {
   }
 
   /** An edit through Drizzle, which reads before it writes. */
-  markForReview(db: WrappedUserDb): Promise<boolean> {
+  markForReview(db: WrappedUserDb): Promise<string | null> {
     return (this.dom.window as any).app.markForReview(db);
   }
 
