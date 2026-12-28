@@ -9,12 +9,14 @@ import React, { useEffect, useSyncExternalStore } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
+import { getUserDrizzle } from "@/db/drizzle";
 import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
 import { importBackup } from "@/lib/data-backup";
 import { runSyncChoice } from "@/lib/sync-choice";
 import { importListToDb } from "@/lib/list-transfer";
+import { takeBackConfusion } from "@/lib/practice-logger";
 import { cloudFor } from "@/test/local-cloud";
 import { answerOverHttp } from "@/test/sync-server";
 import { likeOpSqlite } from "@/test/native-user-db";
@@ -1689,23 +1691,24 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   });
 
   it.each([
-    [1, "nothing", "", /was cleared.*writes are blocked/],
-    [11, "nothing", "", /was cleared.*writes are blocked/],
-    [11, "a pair taken back", "confusion_count = 0, ", /changed on it meanwhile/],
+    ["nothing", 1, 0, /was cleared.*writes are blocked/],
+    ["nothing", 11, 0, /was cleared.*writes are blocked/],
+    ["a confusion taken back before that", 1, 10, /changed on it meanwhile/],
+    ["a confusion taken back after that", 11, 0, /changed on it meanwhile/],
   ])(
-    "knows after %i minutes what a sync dated anew and what the user changed: %s",
-    async (minutes, _, set, said) => {
+    "tells a pair that a sync settled again from a change by the user: %s (%i + %i minutes)",
+    async (change, before, after, said) => {
       h.hardSync = true;
       await start(platform);
       const { db: cloud, client } = h.clouds.ann;
       // Two devices sent one pair. While the server takes no writes, each sync that compares
-      // settles them anew: here at the press, and 10 minutes later.
+      // settles it again: here at the press, and 10 minutes later.
       await cloud.runAsync("DROP INDEX idx_confusion_pairs_unique");
       for (const id of ["pair-1", "pair-2"])
         await cloud.runAsync(
           `INSERT INTO confusion_pairs (id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b,
-           confusion_type, last_confused_at, created_at, updated_at)
-         VALUES (?, 1, 'a', 2, 'b', 'x', '2026-01-01', '2026-01-01', '2026-01-01')`,
+             confusion_type, confusion_count, last_confused_at, created_at, updated_at)
+           VALUES (?, 1, 'a', 2, 'b', 'x', 2, '2026-01-01', '2026-01-01', '2026-01-01')`,
           [id],
         );
       client.migrate = async () => Promise.reject(new Error("writes are blocked"));
@@ -1718,11 +1721,12 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await edit("ann");
       await pass(10_000);
       expect(h.questions).toHaveLength(1);
-      await pass(minutes * 60_000);
-      if (set) {
-        const now = new Date().toISOString();
-        await h.device.runAsync(`UPDATE confusion_pairs SET ${set}updated_at = ?`, [now]);
+      await pass(before * 60_000);
+      if (change !== "nothing") {
+        const [{ pairId }] = await h.device.getAllAsync("SELECT id AS pairId FROM confusion_pairs");
+        await takeBackConfusion(getUserDrizzle(h.device), { pairId, eventId: null });
       }
+      await pass(after * 60_000);
       h.reply!(true);
       await pass(20_000);
       expect(h.alerts).toEqual([expect.stringMatching(said)]);
@@ -1740,7 +1744,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       h.clouds.ann.client[call] = async () => Promise.reject(full);
     await pass(20_000);
     expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*server is full/)]);
-    expect(h.alerts[0]).not.toContain("still on this device");
+    for (const said of [h.alerts[0], h.app.sync.lastError])
+      expect(said).not.toContain("still on this device");
   });
 
   it.runIf(platform === "native")("clears nothing if it cannot tell what changed", async () => {
