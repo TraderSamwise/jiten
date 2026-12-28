@@ -23,9 +23,13 @@ function toRemote(book: AozoraBook): RemoteBook {
   };
 }
 
+interface Found {
+  query: string;
+  books: AozoraBook[];
+}
+
 // Module-level cache so results survive remounts (back navigation)
-let cachedQuery = "";
-let cachedResults: AozoraBook[] = [];
+let cached: Found | null = null;
 
 export default function BrowseAozoraScreen() {
   const router = useRouter();
@@ -33,17 +37,15 @@ export default function BrowseAozoraScreen() {
   const { copies, downloading, lookUp, open, save } = useDownloadedBooks("aozora");
   const initialQ = params.q ?? "";
   const [query, setQuery] = useState(initialQ);
-  const [results, setResults] = useState<AozoraBook[]>(
-    initialQ && initialQ === cachedQuery ? cachedResults : [],
-  );
+  const [found, setFound] = useState<Found | null>(initialQ === cached?.query ? cached : null);
   const [searching, setSearching] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestSearch = useRef(0);
 
   useEffect(() => {
-    lookUp(results.map(toRemote));
-  }, [results, lookUp]);
+    lookUp((found?.books ?? []).map(toRemote));
+  }, [found, lookUp]);
 
   const doSearch = useCallback(
     async (q: string) => {
@@ -53,14 +55,12 @@ export default function BrowseAozoraScreen() {
       router.setParams(trimmed ? { q: trimmed } : { q: "" });
       if (!trimmed) {
         setSearching(false);
-        setResults([]);
-        cachedQuery = "";
-        cachedResults = [];
+        setFound((cached = null));
         return;
       }
-      if (trimmed === cachedQuery && cachedResults.length > 0) {
+      if (trimmed === cached?.query) {
         setSearching(false);
-        setResults(cachedResults);
+        setFound(cached);
         return;
       }
       setSearching(true);
@@ -68,13 +68,11 @@ export default function BrowseAozoraScreen() {
         const books = await searchBooks(trimmed);
         // An answer that was slow must not take the place of a later one.
         if (latestSearch.current !== search) return;
-        cachedQuery = trimmed;
-        cachedResults = books;
-        setResults(books);
+        setFound((cached = { query: trimmed, books }));
       } catch (err) {
         if (latestSearch.current !== search) return;
         // What is listed answers another search.
-        setResults([]);
+        setFound(null);
         setFailure(`Search failed. ${err instanceof Error ? err.message : "Network error"}`);
       } finally {
         if (latestSearch.current === search) setSearching(false);
@@ -143,7 +141,9 @@ export default function BrowseAozoraScreen() {
       </View>
 
       <FlashList
-        data={results}
+        // Another search starts at the top of its list.
+        key={found?.query}
+        data={found?.books}
         keyExtractor={(item) => String(item.bookId)}
         renderItem={renderItem}
         contentContainerStyle={{ paddingHorizontal: 16 }}
@@ -161,8 +161,9 @@ export default function BrowseAozoraScreen() {
           !searching && !failure ? (
             <View className="items-center py-16">
               <Text className="text-muted-foreground text-center">
-                Search Aozora Bunko for free Japanese ebooks.{"\n"}
-                Try "吾輩は猫である" or "夏目漱石"
+                {found
+                  ? `Nothing was found for "${found.query}".`
+                  : 'Search Aozora Bunko for free Japanese ebooks.\nTry "吾輩は猫である" or "夏目漱石"'}
               </Text>
             </View>
           ) : null

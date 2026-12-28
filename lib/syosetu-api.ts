@@ -21,6 +21,12 @@ export interface SyosetuNovel {
   isComplete: boolean;
 }
 
+export interface NovelSearch {
+  novels: SyosetuNovel[];
+  /** How many match, of which `novels` are the best rated. */
+  total: number;
+}
+
 export interface SyosetuChapter {
   /** 0 for a story in one part, which has no chapters and is on the page of the novel. */
   number: number;
@@ -47,11 +53,12 @@ async function downloadText(url: string, failure: string): Promise<string> {
   return new TextDecoder("utf-8").decode(await download(url, failure));
 }
 
-export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
+export async function searchNovels(query: string): Promise<NovelSearch> {
   const params = new URLSearchParams({
     word: query,
     out: "json",
     lim: "30",
+    order: "hyoka",
     of: "t-n-w-s-ga-l-e",
   });
 
@@ -59,9 +66,9 @@ export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
   const data = JSON.parse(await downloadText(url, "Syosetu API error"));
 
   // First element is the metadata (allcount), rest are novels
-  if (!Array.isArray(data) || data.length < 2) return [];
+  if (!Array.isArray(data)) throw new Error("Syosetu did not answer the search.");
 
-  return data.slice(1).map((item: any) => ({
+  const novels = data.slice(1).map((item: any) => ({
     ncode: (item.ncode ?? "").toLowerCase(),
     title: item.title ?? "",
     writer: item.writer ?? "",
@@ -71,6 +78,7 @@ export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
     // The API says 1 for a novel that is still being written.
     isComplete: item.end === 0,
   }));
+  return { novels, total: data[0].allcount };
 }
 
 async function fetchPage(path: string, name: string): Promise<string> {

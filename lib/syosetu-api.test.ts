@@ -125,6 +125,26 @@ describe("searchNovels", () => {
     vi.stubGlobal("fetch", async () =>
       Response.json([{ allcount: 2 }, { ...novel, end: 0 }, { ...novel, end: 1 }]),
     );
-    expect((await searchNovels("山")).map((found) => found.isComplete)).toEqual([true, false]);
+    const { novels } = await searchNovels("山");
+    expect(novels.map((found) => found.isComplete)).toEqual([true, false]);
+  });
+
+  it("asks for the best rated first, and says how many there are", async () => {
+    const fetch = vi.fn(async (_url: string) =>
+      Response.json([{ allcount: 42 }, { ncode: "N9669BK", title: "無職転生" }]),
+    );
+    vi.stubGlobal("fetch", fetch);
+    expect(await searchNovels("無職転生")).toMatchObject({
+      novels: [{ ncode: "n9669bk" }],
+      total: 42,
+    });
+    expect(decodeURIComponent(fetch.mock.lastCall![0])).toContain("order=hyoka");
+  });
+
+  it("tells no match from an answer that is none", async () => {
+    vi.stubGlobal("fetch", async () => Response.json([{ allcount: 0 }]));
+    expect(await searchNovels("山")).toEqual({ novels: [], total: 0 });
+    vi.stubGlobal("fetch", async () => Response.json({ error: "busy" }));
+    await expect(searchNovels("山")).rejects.toThrow("Syosetu");
   });
 });
