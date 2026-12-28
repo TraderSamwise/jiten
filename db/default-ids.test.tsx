@@ -17,7 +17,7 @@ import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb } from "@/test/test-db";
 import { dropSpareCards } from "./missing-cards";
 import { sync } from "./sync-engine";
-import { resetLocalUserData } from "./sync-helpers";
+import { DATA_OWNER_KEY, resetLocalUserData } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 import * as native from "./user-provider.native";
 import * as web from "./user-provider.web";
@@ -337,9 +337,15 @@ describe.each([
     const BOOK = "id, char_offset, raw_content IS NOT NULL";
     let server: ReturnType<typeof createSyncServer>;
     beforeEach(() => void (server = createSyncServer()));
+    const onlySyncs = async (db: WrappedUserDb) => {
+      await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, 'user')", [
+        DATA_OWNER_KEY,
+      ]);
+      expect(await sync(db, connect(server), { userId: "user" })).toMatchObject({ ok: true });
+    };
     const syncs = async (db: WrappedUserDb) => {
       await seedDefaultBookIfNeeded(db);
-      expect(await sync(db, connect(server))).toMatchObject({ ok: true });
+      await onlySyncs(db);
     };
     /** Two of each, as of March. */
     const doubled = () => {
@@ -405,7 +411,7 @@ describe.each([
     const hardSyncs = async (db: WrappedUserDb) => {
       await syncs(db);
       await resetLocalUserData(db);
-      expect(await sync(db, connect(server))).toMatchObject({ ok: true });
+      await onlySyncs(db);
     };
 
     // Its own row, live under the old id, is what a sync that compares would bring back.
