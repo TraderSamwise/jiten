@@ -9,8 +9,10 @@ import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
+import { nextSequentialCards } from "@/lib/study-place";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { setDataOwner } from "./data-owner";
+import { getUserDrizzle } from "./drizzle";
 import { sync } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 
@@ -276,6 +278,78 @@ describe("a database damaged by an earlier build", () => {
         { id: "b", list_id: id },
       ]);
     });
+  }, 60_000);
+
+  it("joins a built-in list that is there twice as if it had never been damaged", async () => {
+    const name = "RTK Lesson 1";
+    /** Two of the indexes lose a word of each list. */
+    const loseWords = async (worker: SqliteWorker) => {
+      const roots = () =>
+        worker.getAllAsync<{ name: string; rootpage: number }>(
+          "SELECT name, rootpage FROM sqlite_master WHERE type = 'index'",
+        );
+      for (const [index, column] of [
+        ["sqlite_autoindex_list_entries_1", "id"],
+        ["idx_list_entries_list", "list_id"],
+      ]) {
+        await worker.execAsync(
+          `CREATE INDEX part ON list_entries(${column}) WHERE id NOT IN ('two-3', 'one-7')`,
+        );
+        const rootOf = new Map((await roots()).map((row) => [row.name, row.rootpage]));
+        const swap = (to: string, from: string) =>
+          `UPDATE sqlite_master SET rootpage = ${rootOf.get(from)} WHERE name = '${to}';`;
+        await worker.execAsync(
+          `PRAGMA writable_schema = ON; ${swap(index, "part")} ${swap("part", index)}
+           PRAGMA writable_schema = RESET; DROP INDEX part;`,
+        );
+      }
+    };
+    const opened = async (isDamaged: boolean) => {
+      const opfs = intact.copy();
+      await onWorker(opfs, async (worker) => {
+        const words = (list: string, ids: number[]) =>
+          ids.map((i) => `('${list}-${i}', '${list}', ${i}, '${T}', ${i}, '${T}')`).join(", ");
+        await worker.execAsync(`
+          DELETE FROM app_flags WHERE key = 'default_ids_migrated';
+          INSERT INTO lists (id, name, is_default, study_position, created_at, updated_at) VALUES
+            ('one', '${name}', 1, 0, '${T}', '${T}'), ('two', '${name}', 1, 4, '${T}', '${LATER}');
+          INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+            VALUES ${words("two", [1, 2, 3, 4, 5, 6])}, ${words("one", [6, 5, 4, 3, 2, 1, 7])};`);
+        if (isDamaged) await loseWords(worker);
+        // An edit of a word: if the index has lost it, the table has it twice after this.
+        await worker.execAsync(
+          `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+           VALUES ('two-3', 'two', 3, '${T}', 1.5, '${LATER}') ON CONFLICT(id) DO UPDATE SET
+             position = excluded.position, updated_at = excluded.updated_at`,
+        );
+        expect(await isIntact(worker)).toBe(!isDamaged);
+        expect(await idsIn(worker, "list_entries")).toHaveLength(isDamaged ? 14 : 13);
+      });
+      const page = await openApp(opfs);
+      expect(page.text).toBe("App");
+      const db = page.userDb!;
+      expect(await db.getAllAsync("PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }]);
+      return {
+        lists: await db.getAllAsync(
+          "SELECT id, study_position FROM lists WHERE is_default = 1 AND deleted_at IS NULL",
+        ),
+        words: await db.getAllAsync<{ entry_id: number }>(
+          `SELECT id, list_id, entry_id, position, updated_at FROM list_entries
+           WHERE deleted_at IS NULL ORDER BY position, added_at, id`,
+        ),
+        next: await nextSequentialCards(
+          getUserDrizzle(db),
+          makeDefaultListId(name),
+          99,
+          async (rows) => rows.map((row) => row.entry_id),
+        ),
+      };
+    };
+    const [never, repaired] = [await opened(false), await opened(true)];
+    expect(repaired).toEqual(never);
+    expect(repaired.lists).toMatchObject([{ id: makeDefaultListId(name) }]);
+    expect(repaired.words.map((word) => word.entry_id)).toEqual([1, 3, 2, 4, 5, 6, 7]);
+    expect(repaired.next).toEqual([5, 6, 7]);
   }, 60_000);
 
   it("is as it was, or repaired, if the repair is cut off", async () => {
