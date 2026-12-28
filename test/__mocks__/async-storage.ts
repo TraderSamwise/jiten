@@ -8,6 +8,10 @@ const mock = {
   removeItem: async (key: string) => {
     delete store[key];
   },
+  multiGet: async (keys: string[]) => keys.map((key) => [key, store[key] ?? null]),
+  multiRemove: async (keys: string[]) => {
+    for (const key of keys) delete store[key];
+  },
   _clear: () => {
     for (const key of Object.keys(store)) delete store[key];
   },

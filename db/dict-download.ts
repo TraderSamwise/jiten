@@ -2,7 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
-import { installDbFile, type Transfer } from "./install-db-file";
+import { deleteDbFile, installDbFile, openDbFile, type Transfer } from "./install-db-file";
+import { forgetNotStored, NotStoredError } from "./not-stored";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
 
 export type DownloadStatus =
@@ -144,10 +145,34 @@ export async function isDictReady(): Promise<boolean> {
 async function dropFullDictionary(): Promise<void> {
   await clearDictFull();
   if (Platform.OS === "web") return;
-  const fileSystem = await import("expo-file-system/legacy");
-  await fileSystem
-    .deleteAsync(`${fileSystem.documentDirectory}SQLite/${FULL_DB_NAME}`, { idempotent: true })
-    .catch((err) => console.warn("[DB] Could not delete the old full dictionary:", err));
+  await deleteDbFile(FULL_DB_NAME).catch((err) =>
+    console.warn("[DB] Could not delete the old full dictionary:", err),
+  );
+}
+
+/** Everything that was downloaded, and nothing of the user's. The app has to start again then. */
+export async function deleteDownloadedData(): Promise<void> {
+  // First, so that no start takes what is half deleted for installed.
+  await AsyncStorage.multiRemove([
+    VERSION_KEY,
+    FORMAT_KEY,
+    FULL_DB_KEY,
+    AUDIO_VERSION_KEY,
+    EXT_VERSION_KEY,
+    STROKES_VERSION_KEY,
+  ]);
+  if (Platform.OS === "web") {
+    forgetNotStored();
+    return changeStored((store) => store.clear());
+  }
+  const failed: string[] = [];
+  for (const name of [DB_NAME, FULL_DB_NAME, AUDIO_DB_NAME, EXT_DB_NAME, STROKES_DB_NAME]) {
+    await deleteDbFile(name).catch((err) => {
+      console.warn(`[DB] Could not delete ${name}:`, err);
+      failed.push(name);
+    });
+  }
+  if (failed.length > 0) throw new Error(`Could not delete ${failed.join(", ")}.`);
 }
 
 /** Get the locally stored dict version (for use by provider init). */
@@ -227,8 +252,7 @@ export async function downloadFullDictionary(
 
 /** The app's stored version is the mini file's, so no later launch would do this. */
 async function migrateFullDictionary(version: number): Promise<void> {
-  const SQLite = await import("expo-sqlite");
-  const db = await SQLite.openDatabaseAsync(FULL_DB_NAME, { useNewConnection: true });
+  const db = await openDbFile(FULL_DB_NAME);
   try {
     await runClientDictMigrations(db, version, DICT_VERSION);
   } finally {
@@ -254,22 +278,11 @@ async function clearStaleWebData(oldFormat: number): Promise<void> {
         await SQLite.deleteDatabaseAsync(DB_NAME);
       } catch {}
     }
-    // Clear any old IndexedDB store (in case of partial/corrupt data)
+    // Not the other files, which do not depend on the dictionary's version.
     try {
-      const db = await openIdb();
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      const store = tx.objectStore(IDB_STORE);
-      // Clear everything (old single-value key + chunked keys)
-      store.clear();
-      await new Promise<void>((resolve, reject) => {
-        tx.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          db.close();
-          reject(tx.error);
-        };
+      await changeStored((store) => {
+        store.delete(IDB_KEY);
+        store.delete(IDBKeyRange.bound(`${IDB_KEY}:`, `${IDB_KEY}:\uffff`));
       });
     } catch {}
   } catch (err) {
@@ -328,42 +341,51 @@ function openIdb(): Promise<IDBDatabase> {
   });
 }
 
+/** Runs `change` in one transaction, which takes effect as a whole or not at all. */
+async function changeStored(change: (store: IDBObjectStore) => void): Promise<void> {
+  const db = await openIdb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.oncomplete = () => resolve();
+      // Not `onerror`, which comes first and does not have the reason yet.
+      tx.onabort = () => reject(tx.error ?? new Error("Transaction aborted"));
+      try {
+        change(tx.objectStore(IDB_STORE));
+      } catch (err) {
+        // Else what it did before it threw, as for want of memory, would be stored.
+        reject(err);
+        tx.abort();
+      }
+    });
+  } finally {
+    db.close();
+  }
+}
+
 /** Store DB bytes split into chunks to stay under IDB value-size limits. */
 export async function storeDbBytes(data: Uint8Array, keyPrefix: string = IDB_KEY): Promise<void> {
-  const db = await openIdb();
   const numChunks = Math.ceil(data.byteLength / CHUNK_SIZE);
   console.log(`[DB] Storing ${data.byteLength} bytes (${keyPrefix}) in ${numChunks} chunks...`);
 
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, "readwrite");
-    const store = tx.objectStore(IDB_STORE);
+  try {
+    await changeStored((store) => {
+      // Delete old single-value key if it exists (migration from pre-chunk format)
+      store.delete(keyPrefix);
 
-    // Delete old single-value key if it exists (migration from pre-chunk format)
-    store.delete(keyPrefix);
+      // Write metadata
+      store.put({ numChunks, totalBytes: data.byteLength }, `${keyPrefix}:meta`);
 
-    // Write metadata
-    store.put({ numChunks, totalBytes: data.byteLength }, `${keyPrefix}:meta`);
-
-    // Write each chunk
-    for (let i = 0; i < numChunks; i++) {
-      const start = i * CHUNK_SIZE;
-      const end = Math.min(start + CHUNK_SIZE, data.byteLength);
-      store.put(data.slice(start, end), `${keyPrefix}:chunk:${i}`);
-    }
-
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error);
-    };
-    tx.onabort = () => {
-      db.close();
-      reject(tx.error || new Error("Transaction aborted"));
-    };
-  });
+      // Write each chunk
+      for (let i = 0; i < numChunks; i++) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(start + CHUNK_SIZE, data.byteLength);
+        store.put(data.slice(start, end), `${keyPrefix}:chunk:${i}`);
+      }
+    });
+  } catch (err) {
+    throw new NotStoredError(err);
+  }
 }
 
 /** Load chunked DB bytes from IndexedDB, reassembling into a single Uint8Array. */
@@ -754,8 +776,7 @@ export async function openStrokesDb(): Promise<import("expo-sqlite").SQLiteDatab
     if (!db) throw new Error("Strokes data missing");
     return db;
   }
-  const SQLite = require("expo-sqlite");
-  return SQLite.openDatabaseAsync(STROKES_DB_NAME);
+  return openDbFile(STROKES_DB_NAME);
 }
 
 /** Load strokes DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */

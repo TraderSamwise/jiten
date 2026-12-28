@@ -21,6 +21,7 @@ import { getVersionString } from "@/lib/version";
 import { useAuth, useUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { useSync } from "@/db/sync-provider";
+import { deleteDownloadedData } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { HardSyncModal } from "@/components/HardSyncModal";
@@ -33,7 +34,6 @@ import {
 } from "@/lib/data-backup";
 import { saveAndShareFile } from "@/lib/file-transfer";
 import { ProgressBar } from "@/components/ProgressBar";
-import * as SQLite from "expo-sqlite";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatDownloadedDataDebugLines } from "@/lib/settings-debug";
 
@@ -541,20 +541,12 @@ export default function SettingsScreen() {
             );
             if (!proceed) return;
             try {
-              await SQLite.deleteDatabaseAsync("dictionary.db");
-              await SQLite.deleteDatabaseAsync("dictionary-full.db");
-              await SQLite.deleteDatabaseAsync("dictionary-audio.db");
-              await SQLite.deleteDatabaseAsync("dictionary-extended.db");
-              await SQLite.deleteDatabaseAsync("dictionary-strokes.db");
-            } catch {}
-            await AsyncStorage.multiRemove([
-              "dict-db-version",
-              "dict-db-format",
-              "dict-audio-version",
-              "ext-db-version",
-              "strokes-db-version",
-              "dict-db-full",
-            ]);
+              await deleteDownloadedData();
+            } catch (err) {
+              const reason = err instanceof Error ? err.message : String(err);
+              alert("Reset incomplete", `${reason}\n\nPlease close and reopen the app.`);
+              return;
+            }
             if (Platform.OS === "web") {
               window.location.reload();
             } else {
