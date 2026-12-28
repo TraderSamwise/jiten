@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import type { Client } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
+import { oldSync } from "@/test/old-app";
 import { createTestDb } from "@/test/test-db";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
 import { clearPin, setPin } from "@/lib/furigana-pins";
@@ -38,6 +39,7 @@ type Sync = (
 interface Device {
   db: ReturnType<typeof createTestDb>;
   sync: Sync;
+  old?: boolean;
 }
 
 const TABLES = {
@@ -66,6 +68,19 @@ async function addDevice(): Promise<Device> {
 
 const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
 const now = () => new Date().toISOString();
+
+/** One that never updates. What it misses itself is not looked at. */
+async function addOldDevice() {
+  const device: Device = {
+    db: createTestDb(),
+    old: true,
+    sync: async (db, turso) => {
+      const error = await oldSync(db, turso).then(() => undefined, String);
+      return { ok: !error, error, pulled: 0, pushed: 0 };
+    },
+  };
+  devices.push(device);
+}
 
 async function syncOn(device: Device, onPull?: () => Promise<void>) {
   pass(1000);
@@ -210,7 +225,10 @@ describe("two devices, one account", () => {
   });
 
   // Mixed edits and syncs, never overlapping. Replay one failure with its seed.
-  it("ends with the newest edit everywhere, whatever the order", async () => {
+  it.each([
+    ["everywhere, whatever the order", false],
+    ["everywhere else beside an old version of the app", true],
+  ])("ends with the newest edit %s", async (_, besideOldApp) => {
     const wrong: string[] = [];
     for (let seed = 1; seed <= 10; seed++) {
       for (const { db } of devices.splice(0)) db.close();
@@ -218,6 +236,7 @@ describe("two devices, one account", () => {
       server = createSyncServer();
       await addDevice();
       await addDevice();
+      if (besideOldApp) await addOldDevice();
       if (!(await newestEditWins(seed))) wrong.push(`seed ${seed}`);
     }
     expect(wrong).toEqual([]);
@@ -665,6 +684,46 @@ describe("a library too large for one answer", () => {
     const c = await addDevice();
     expect((await c.sync(c.db, limited())).error).toBeUndefined();
     expect(await count(c, "srs_cards WHERE reps = entry_id")).toBe(CARDS);
+  });
+
+  it("is taken in smaller pages where rows are wide", async () => {
+    server.exec("DELETE FROM srs_cards");
+    // Notes are the user's own text, and have no limit.
+    server.exec(`INSERT INTO user_kanji_notes (literal, mnemonic, updated_at)
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 900)
+      SELECT 'n' || i, 'long', '2026-01-01' FROM n`);
+    const c = await addDevice();
+    const turso = connect(server);
+    const { execute } = turso;
+    const asked: number[] = [];
+    turso.execute = (async (statement: { sql: string; args: string[] }) => {
+      if (/mnemonic.* FROM user_kanji_notes/.test(statement.sql)) {
+        asked.push(statement.args.length);
+        if (statement.args.length > 300) throw new Error("RESPONSE_TOO_LARGE");
+      }
+      return execute(statement);
+    }) as typeof execute;
+    expect((await c.sync(c.db, turso)).error).toBeUndefined();
+    expect(asked).toEqual([900, 450, 225, 225, 450, 225, 225]);
+    expect(await count(c, "user_kanji_notes")).toBe(900);
+  });
+
+  it("does not list a whole import again for one card of it", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    for (const device of [a, b]) await syncOn(device);
+    await a.db.runAsync("UPDATE srs_cards SET reps = -1, updated_at = ? WHERE id = 'c7'", [now()]);
+    await syncOn(a);
+    const turso = connect(server);
+    const { batch } = turso;
+    let listed = 0;
+    turso.batch = (async (...args: Parameters<typeof batch>) => {
+      const results = await batch(...args);
+      for (const { rows } of results) if (rows[0] && "pk" in rows[0]) listed += rows.length;
+      return results;
+    }) as typeof batch;
+    expect((await b.sync(b.db, turso)).pulled).toBe(1);
+    expect(await count(b, "srs_cards WHERE reps = -1")).toBe(1);
+    expect(listed).toBeLessThan(CARDS / 20);
   });
 
   it("reaches it on the next sync when the first was cut off half way", async () => {
@@ -1344,7 +1403,7 @@ function random(seed: number) {
 async function newestEditWins(seed: number): Promise<boolean> {
   const next = random(seed);
   const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)];
-  const newest = new Map<string, string>();
+  const newest = new Map<string, string | null>();
   const literals = ["水", "火", "氷"];
 
   for (let step = 0; step < 30; step++) {
@@ -1377,16 +1436,29 @@ async function newestEditWins(seed: number): Promise<boolean> {
       for (const row of await db.getAllAsync<Row>(`SELECT * FROM ${table} WHERE updated_at = ?`, [
         at,
       ]))
-        newest.set(`${table}/${row[pk]}`, JSON.stringify(row));
+        newest.set(`${table}/${row[pk]}`, device.old ? null : JSON.stringify(row));
   }
   await settle();
+  // The old app can get stuck, and then its edits stay on it. Whatever it did
+  // send, the others have to agree on.
+  for (const [table, pk] of Object.entries(TABLES)) {
+    const sent = new Map(onServer(`SELECT * FROM ${table}`).map((row) => [row[pk], row]));
+    for (const [key, row] of newest)
+      if (row === null && key.startsWith(`${table}/`)) {
+        const held = sent.get(key.slice(table.length + 1));
+        if (held) newest.set(key, JSON.stringify(held));
+        else newest.delete(key);
+      }
+  }
 
   for (const read of [
-    ...devices.map(
-      ({ db }) =>
-        (sql: string) =>
-          db.getAllAsync<Row>(sql),
-    ),
+    ...devices
+      .filter((device) => !device.old)
+      .map(
+        ({ db }) =>
+          (sql: string) =>
+            db.getAllAsync<Row>(sql),
+      ),
     async (sql: string) => server.prepare(sql).all() as Row[],
   ]) {
     const held = new Map<string, string>();
