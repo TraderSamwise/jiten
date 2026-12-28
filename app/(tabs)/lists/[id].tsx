@@ -90,6 +90,9 @@ export default function ListDetailScreen() {
   const tabRouter = useTabRouter();
   const userDb = useUserDb();
   const { dictDb } = useDatabase();
+  // For the callbacks kept from an earlier render: the full dictionary replaces the small one.
+  const dictDbRef = useRef(dictDb);
+  dictDbRef.current = dictDb;
   const [items, setItems] = useState<ListItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const allRowsRef = useRef<ListEntryRow[]>([]);
@@ -109,6 +112,8 @@ export default function ListDetailScreen() {
   const [search, setSearch] = useState(q ?? "");
   const searchRef = useRef(search);
   searchRef.current = search;
+  /** Bumped by whatever makes the results of a search under way outdated. */
+  const searchGenRef = useRef(0);
   const [searchResults, setSearchResults] = useState<ListItem[] | null>(null);
   const [searching, setSearching] = useState(false);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -282,6 +287,7 @@ export default function ListDetailScreen() {
    * reads every row, as a sync can change one without giving it a newer date.
    */
   async function loadEntriesFresh(silent = false) {
+    const dictDb = dictDbRef.current;
     if (!userDb || !dictDb || !id) return;
     const gen = ++loadGenRef.current;
     const mode = sortModeRef.current;
@@ -354,6 +360,7 @@ export default function ListDetailScreen() {
   }
 
   const loadMore = useCallback(async () => {
+    const dictDb = dictDbRef.current;
     if (!dictDb || loadingMoreRef.current) return;
     const rows = allRowsRef.current;
     const loaded = loadedCountRef.current;
@@ -369,11 +376,13 @@ export default function ListDetailScreen() {
     if (allRowsRef.current !== rows) return loadMore();
     loadedCountRef.current += nextPage.length;
     setItems((prev) => [...prev, ...resolved]);
-  }, [dictDb, id]);
+  }, []);
 
   // Search within list — debounced, queries dict DB then intersects with list entries
   const runSearch = useCallback(
     async (query: string) => {
+      const gen = ++searchGenRef.current;
+      const dictDb = dictDbRef.current;
       if (!dictDb || !userDb || !id) return;
       const trimmed = query.trim();
       if (!trimmed) {
@@ -423,6 +432,7 @@ export default function ListDetailScreen() {
             }))
           : [];
 
+      if (gen !== searchGenRef.current) return;
       setSearchResults([...kanjiItems, ...wordItems]);
       setSearching(false);
     },
@@ -432,6 +442,7 @@ export default function ListDetailScreen() {
   // Trigger search on query change
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    ++searchGenRef.current;
     const trimmed = search.trim();
     if (!trimmed) {
       setSearchResults(null);
@@ -530,6 +541,7 @@ export default function ListDetailScreen() {
     const others = (i: ListItem) => listItemKey(i) !== listItemKey(item);
     setItems((prev) => prev.filter(others));
     setSearchResults((prev) => prev && prev.filter(others));
+    if (searchRef.current.trim()) runSearch(searchRef.current);
 
     // Update entry count in lists store
     const currentList = useListsStore.getState().lists.find((l) => l.id === id);

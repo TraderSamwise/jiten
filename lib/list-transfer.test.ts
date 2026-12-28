@@ -397,6 +397,7 @@ describe("a list carried in a file", () => {
         srsCards: [
           { entryId: 8, reps: 9 },
           { entryId: 8, reps: 0 },
+          null,
           { entryId: 0, kanjiLiteral: "食", reps: 0 },
         ],
       },

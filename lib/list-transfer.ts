@@ -237,13 +237,15 @@ function entryKey(of: { entryId?: number; kanjiLiteral?: string | null }): strin
 
 /**
  * Older builds exported removed words with their cards, so a word added again
- * has two. The one studied more is kept.
+ * has two. The one with more reviews is kept, or else the later one: simple SRS
+ * cards do not count theirs.
  */
 function oneCardPerWord<T extends { entryId: number; kanjiLiteral?: string; reps?: number }>(
   cards: T[],
 ): T[] {
   const kept = new Map<string, T>();
   for (const card of cards) {
+    if (!card) continue;
     const other = kept.get(entryKey(card));
     if (!other || (card.reps ?? 0) >= (other.reps ?? 0)) kept.set(entryKey(card), card);
   }
@@ -294,10 +296,10 @@ export function parseListImport(json: string): JitenExportFile {
   return {
     ...data,
     entries: [...entries.values()],
-    ...(studyHistory?.srsCards && {
+    ...(Array.isArray(studyHistory?.srsCards) && {
       studyHistory: { ...studyHistory, srsCards: oneCardPerWord(studyHistory.srsCards) },
     }),
-    ...(simpleSrsData?.cards && {
+    ...(Array.isArray(simpleSrsData?.cards) && {
       simpleSrsData: { ...simpleSrsData, cards: oneCardPerWord(simpleSrsData.cards) },
     }),
   };

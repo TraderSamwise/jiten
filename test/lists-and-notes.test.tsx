@@ -22,6 +22,9 @@ const h = vi.hoisted(() => ({
   markDirty: vi.fn(),
   focus: [] as (() => void)[],
   os: "ios",
+  // Set to hold up what the dictionary answers.
+  lookup: undefined as Promise<void> | undefined,
+  searching: undefined as Promise<void> | undefined,
   // Called only once React has loaded.
   span: ({ children, label }: any) => <span>{children ?? label}</span>,
 }));
@@ -90,8 +93,9 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 vi.mock("@shopify/flash-list", () => ({
-  FlashList: ({ data, renderItem, onEndReached }: any) => (
+  FlashList: ({ data, renderItem, onEndReached, ListHeaderComponent }: any) => (
     <div>
+      {ListHeaderComponent}
       {data.map((item: any, i: number) => (
         <div key={i}>{renderItem({ item })}</div>
       ))}
@@ -153,9 +157,16 @@ vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ lastSyncAt: h.lastSyncAt, markDirty: h.markDirty }),
 }));
 vi.mock("@/db/search", () => ({
-  getEntries: async (db: { missing: number }, ids: number[]) =>
-    ids.filter((id) => id !== db.missing).map((id) => ({ id })),
-  searchListEntries: async () => [],
+  getEntries: async (db: { missing: number }, ids: number[]) => {
+    await h.lookup;
+    return ids.filter((id) => id !== db.missing).map((id) => ({ id }));
+  },
+  // Finds every word of the list but the last.
+  searchListEntries: async (_db: unknown, _query: string, ids: Set<number>) => {
+    const found = [...ids].slice(0, -1);
+    await h.searching;
+    return found;
+  },
   getWordsForKanjiAsync: async () => [],
 }));
 vi.mock("@/db/kanji-search", () => {
@@ -220,6 +231,7 @@ beforeEach(async () => {
   h.os = "ios";
   h.focus = [];
   h.lastSyncAt = null;
+  h.lookup = h.searching = undefined;
   h.markDirty.mockClear();
   await addList("one", "One");
   useListsStore.setState({ scrollCache: {} });
@@ -231,11 +243,17 @@ describe("the list page", () => {
   const range = (from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
-  async function open(count: number) {
+  function hold(what: "lookup" | "searching") {
+    let release!: () => void;
+    h[what] = new Promise<void>((resolve) => (release = resolve));
+    return release;
+  }
+
+  async function open(count: number, shown = Math.min(count, 100)) {
     for (let i = 1; i <= count; i++) await addWord(i);
     await useListsStore.getState().load(h.userDb);
     const page = await show(<ListDetailScreen />);
-    await waitFor(() => expect(words()).toHaveLength(Math.min(count, 100)));
+    await waitFor(() => expect(words()).toHaveLength(shown));
     return page;
   }
   const comeBack = async () => {
@@ -294,17 +312,84 @@ describe("the list page", () => {
 
   it("skips and repeats nothing if the next page is asked for during a reload", async () => {
     await open(250);
-    await removeWord(1);
-    const release = holdRows();
-    await act(async () => h.focus.at(-1)!());
+    const page = hold("lookup");
     fireEvent.click(screen.getByText("more"));
-    release();
+    h.lookup = undefined;
+    await removeWord(1);
+    await comeBack();
+    expect(words()).toEqual(range(2, 101));
+    await act(async () => page());
     await settle();
-    for (let i = 0; i < 2; i++) {
-      fireEvent.click(screen.getByText("more"));
-      await settle();
-    }
+    expect(words()).toEqual(range(2, 201));
+    fireEvent.click(screen.getByText("more"));
+    await settle();
     expect(words()).toEqual(range(2, 250));
+  });
+
+  it("looks words up in the full dictionary once it has replaced the small one", async () => {
+    h.dictDb = { missing: 150 };
+    const page = await open(250);
+    const release = hold("lookup");
+    fireEvent.click(screen.getByText("more"));
+    h.lookup = undefined;
+    h.dictDb = { missing: 0 };
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    await act(async () => release());
+    await settle();
+    expect(words()).toEqual(range(1, 200));
+  });
+
+  it("reloads from the full dictionary after a removal too", async () => {
+    h.dictDb = { missing: 2 };
+    const page = await open(4, 3);
+    h.dictDb = { missing: 0 };
+    page.rerender(<ListDetailScreen />);
+    await waitFor(() => expect(words()).toEqual([1, 2, 3, 4]));
+    // Added elsewhere, so that the removal's reload has something to show.
+    await addWord(5, later());
+    fireEvent.click(screen.getAllByText("Remove")[0]);
+    await settle();
+    expect(words()).toEqual([2, 3, 4, 5]);
+  });
+
+  describe("with a search open", () => {
+    const type = (text: string) =>
+      fireEvent.change(screen.getByPlaceholderText(/^Search/), { target: { value: text } });
+
+    beforeEach(async () => {
+      await open(4);
+      type("word");
+      await waitFor(() => expect(words()).toEqual([1, 2, 3]));
+    });
+
+    it("shows what another page did to the list", async () => {
+      await removeWord(2);
+      await comeBack();
+      expect(words()).toEqual([1, 3]);
+    });
+
+    it("keeps out a word removed while the search runs again", async () => {
+      const release = hold("searching");
+      await addWord(5, later());
+      await comeBack();
+      h.searching = undefined;
+      fireEvent.click(screen.getAllByText("Remove")[0]);
+      await settle();
+      await act(async () => release());
+      await settle();
+      expect(words()).toEqual([2, 3, 4]);
+    });
+
+    it("shows the whole list if it is cleared while it runs again", async () => {
+      const release = hold("searching");
+      await addWord(5, later());
+      await comeBack();
+      type("");
+      await act(async () => release());
+      await settle();
+      expect(words()).toEqual([1, 2, 3, 4, 5]);
+    });
   });
 
   it("keeps a word off the page that was removed during a reload", async () => {
