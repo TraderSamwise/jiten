@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
   listId: "list",
   markDirty: () => {},
   goBack: () => {},
-  dictDb: {},
+  dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
   similar: {} as Record<string, string>,
   /** Until one fails. */
@@ -327,10 +327,20 @@ export async function openBench(options: {
   };
 }
 
+let redraw = () => {};
+
 export async function openScreen(Screen: React.ComponentType) {
-  render(<Screen />);
+  const { rerender } = render(<Screen />);
+  redraw = () => rerender(<Screen />);
   await wait(100);
   lookedAt = Date.now();
+}
+
+/** Another window takes the dictionary, or hands it back. */
+export async function holdDictionary(held: boolean) {
+  h.dictDb = held ? {} : null;
+  redraw();
+  await settle();
 }
 
 export const openStudy = () => openScreen(StudyScreen);
@@ -339,6 +349,7 @@ export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
   h.missing = [];
+  h.dictDb = {};
   cleanup();
   await settle();
 }

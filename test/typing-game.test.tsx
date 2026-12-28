@@ -5,6 +5,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   has,
+  holdDictionary,
   leaveStudy,
   openBench,
   openScreen,
@@ -91,6 +92,28 @@ it("goes on with a page that was left right after its last word", async () => {
   for (const id of second) await type(reading(id));
   expect(has("Done!")).toBe(true);
   expect(await summary(bench)).toEqual([{ total_items: 30, correct_count: 30 }]);
+});
+
+it("skips no page when the dictionary goes away while the next one is read", async () => {
+  await start(30);
+  const first = page();
+  for (const id of first) await type(reading(id));
+  const { getEntries } = search;
+  let answer = () => {};
+  vi.spyOn(search, "getEntries").mockImplementationOnce(async (...args) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return getEntries(...args);
+  });
+  await wait(1500);
+  await holdDictionary(false);
+  answer();
+  await settle();
+  expect(page()).toEqual(first);
+  await holdDictionary(true);
+  await wait(1500);
+  expect([...first, ...page()].sort((a, b) => a - b)).toEqual(
+    Array.from({ length: 30 }, (_, i) => i + 1),
+  );
 });
 
 describe("a reading that could still go on", () => {

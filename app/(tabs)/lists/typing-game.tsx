@@ -580,14 +580,13 @@ export default function TypingGameScreen() {
   // Batches can come back short, or empty, when a list holds an id the
   // dictionary no longer has. An empty batch leaves the game with no word to
   // type and no way to advance, so skip past it.
-  async function pullNonEmptyBatch(): Promise<WordState[]> {
-    while (shuffledQueue.current.length > 0) {
-      const ids = shuffledQueue.current.slice(0, batchSize);
-      shuffledQueue.current = shuffledQueue.current.slice(batchSize);
-      const batch = await loadBatch(ids);
-      if (batch.length > 0) return batch;
+  // The caller takes the words from the queue when it shows them.
+  async function readNonEmptyBatch(queue: number[]) {
+    for (let next = 0; next < queue.length; next += batchSize) {
+      const batch = await loadBatch(queue.slice(next, next + batchSize));
+      if (batch.length > 0) return { batch, queue: queue.slice(next + batchSize) };
     }
-    return [];
+    return { batch: [], queue: [] };
   }
 
   function finishSession(total: number) {
@@ -626,10 +625,9 @@ export default function TypingGameScreen() {
     sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
     correctCountRef.current = 0;
 
-    shuffledQueue.current = entryIds;
-
-    const batch = await pullNonEmptyBatch();
+    const { batch, queue } = await readNonEmptyBatch(entryIds);
     if (batch.length === 0) return;
+    shuffledQueue.current = queue;
     answers.current = new Array(batch.length).fill("");
     setWords(batch);
     setCurrentWordIndex(0);
@@ -648,8 +646,9 @@ export default function TypingGameScreen() {
     wordYPositions.current.clear();
     scrollRef.current?.scrollTo({ y: 0, animated: false });
 
-    const batch = await pullNonEmptyBatch();
+    const { batch, queue } = await readNonEmptyBatch(shuffledQueue.current);
     if (left()) return;
+    shuffledQueue.current = queue;
     if (batch.length === 0) {
       finishSession(prevCompleted);
       return;
