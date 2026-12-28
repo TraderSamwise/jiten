@@ -11,6 +11,9 @@ const post = vi.fn<(message: string) => void>();
 const reports = (type: string) =>
   post.mock.calls.map(([raw]) => JSON.parse(raw) as Report).filter((sent) => sent.type === type);
 
+const painted = () =>
+  [...state.pageEl!.querySelectorAll(".highlight")].map((span) => span.textContent).join("");
+
 const receive = (message: object) =>
   window.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) }));
 
@@ -50,6 +53,8 @@ describe("what the page reports about its slice", () => {
   });
 
   it("names the new slice from the moment a reload replaces the old one", () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));
     receive({
       type: "reloadContent",
       html: "<p>新しい</p>",
@@ -58,11 +63,12 @@ describe("what the page reports about its slice", () => {
       loadedEndChar: 503,
       targetLocalChar: 0,
     });
-    expect(reports("scroll").at(-1)).toMatchObject({
-      sliceId: 2,
-      charOffset: 500,
-      loadedEndChar: 503,
-    });
+    const newSlice = { sliceId: 2, charOffset: 500, loadedEndChar: 503 };
+    reportScroll();
+    expect(reports("scroll").at(-1)).toMatchObject(newSlice);
+    for (const frame of frames) frame();
+    expect(reports("scroll")).toHaveLength(2);
+    expect(reports("scroll").at(-1)).toMatchObject(newSlice);
   });
 
   it("goes on giving positions in the book after a prepend", () => {
@@ -88,7 +94,14 @@ describe("what the page reports about its slice", () => {
     state.lastTapCharOffset = 104;
     receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
     applyHighlight(0, 2);
-    const painted = [...state.pageEl!.querySelectorAll(".highlight")];
-    expect(painted.map((span) => span.textContent).join("")).toBe("五六");
+    expect(painted()).toBe("五六");
+  });
+
+  it("keeps a highlight where it is when bookmarks are repainted after a prepend", () => {
+    state.lastTapCharOffset = 104;
+    applyHighlight(0, 2);
+    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({ type: "setBookmarkHighlights", version: "1", runs: [] });
+    expect(painted()).toBe("五六");
   });
 });

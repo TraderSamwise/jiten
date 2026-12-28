@@ -717,6 +717,7 @@ describe.each([
     test("a restored document that cannot be repainted reads on from where it opened", async () => {
       const flaky = closable(shipped);
       const reader = await open(flaky, LONG_BOOK, OPENED_AT);
+      await reader.pageRendered(OPENED_AT + SLICE - 1);
       await act(() => reader.hook.result.current.jumpToPercent(70));
       await reader.send({ type: "scroll", charOffset: 33 * CHARS_PER_PAGE });
       reader.terminate();
@@ -729,7 +730,9 @@ describe.each([
         lastCharOffset: OPENED_AT + SLICE - 1,
         localPage: 13,
       });
-      expect(reader.last("setNextContent")).toMatchObject({ replaceFromChar: OPENED_AT + SLICE });
+      const loaded = reader.posted.filter((message) => message.type === "setNextContent");
+      expect(loaded).toHaveLength(2);
+      expect(loaded[1]).toMatchObject({ replaceFromChar: OPENED_AT + SLICE });
     });
 
     test("a slice still resolving when a jump lands is not added to where it landed", async () => {
@@ -747,6 +750,77 @@ describe.each([
       slow.release();
       await act(() => prefetch);
       expect(reader.last("setNextContent")).toBeUndefined();
+    });
+
+    test("a page turn made during a repaint survives a second one", async () => {
+      const { reader, next } = await openMidRepaint();
+      const turnedTo = OPENED_AT + CHARS_PER_PAGE * 2;
+      await reader.send({ type: "scroll", charOffset: turnedTo });
+      await reader.swap(shipped);
+      next.release();
+      await settle();
+      expect(reader.repaints()).toHaveLength(1);
+      expect(target(reader.last("reloadContent"))).toBe(turnedTo);
+    });
+
+    describe("loading backwards", () => {
+      const turnBack = {
+        type: "pageRendered",
+        lastCharOffset: 11 * CHARS_PER_PAGE - 1,
+        localPage: 1,
+      };
+      const loadedBack = (reader: Awaited<ReturnType<typeof open>>) =>
+        reader.posted.filter((message) => message.type === "setPrevContent");
+      /** Twenty pages back is a slice whose names have not been looked up. */
+      const BACK_LONG_BOOK =
+        pad("丸木は笑った。", CHARS_PER_PAGE * 10) +
+        pad("杏子は泣いた。", CHARS_PER_PAGE * 10) +
+        pad("杏子は帰った。", CHARS_PER_PAGE * 10);
+
+      test("a jump that fails does not have the same slice loaded twice", async () => {
+        const slow = gated(shipped);
+        const flaky = closable(slow);
+        const reader = await open(flaky, BACK_LONG_BOOK, OPENED_AT);
+        slow.held = true;
+        const first = reader.start(turnBack);
+        await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+        flaky.failing = true;
+        await act(() => reader.hook.result.current.jumpToPercent(0).catch(() => {}));
+        flaky.failing = false;
+        const second = reader.start(turnBack);
+        slow.release();
+        await act(async () => void (await Promise.all([first, second])));
+        expect(loadedBack(reader)).toHaveLength(1);
+      });
+
+      test("a query that fails is tried again on the next page turn", async () => {
+        const flaky = closable(shipped);
+        const reader = await open(flaky, BACK_LONG_BOOK, OPENED_AT);
+        flaky.failing = true;
+        await reader.send(turnBack);
+        expect(loadedBack(reader)).toHaveLength(0);
+        flaky.failing = false;
+        await reader.send(turnBack);
+        expect(loadedBack(reader)).toHaveLength(1);
+      });
+    });
+
+    /** Nothing can be rendered again for it, so what was sent has to be sent again. */
+    test("a book with its own ruby is repainted, and heard, once its document is ready", async () => {
+      const reader = await open(shipped, "<p><ruby>杏子<rt>あんず</rt></ruby>は帰った。</p>", 0, {
+        ready: false,
+      });
+      reader.hook.rerender({
+        extendedDb: shipped,
+        settings: { ...SETTINGS, readerCounterFurigana: true },
+      });
+      await settle();
+      expect(reader.repaints()).toHaveLength(1);
+      await reader.send({ type: "ready" });
+      expect(reader.repaints()).toHaveLength(2);
+      expect(reader.heldSlice().sliceId).toBe(reader.repaints()[0].sliceId);
+      await reader.send({ type: "scroll", charOffset: 4 });
+      expect(await reader.close()).toBe(4);
     });
 
     test("a jump wins over the repaint", async () => {
