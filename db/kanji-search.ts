@@ -238,15 +238,40 @@ async function searchKanjiByMeaning(
 ): Promise<KanjiCharacter[]> {
   // Each word quoted, or full-text search reads "-", "&" and "(" as its own syntax.
   const words = query.split(/\s+/).map((word) => `"${word.replace(/"/g, "")}"`);
+  try {
+    const rows = await db.getAllAsync<Record<string, unknown>>(
+      `SELECT kc.* FROM kanji_meanings_fts fts
+       JOIN kanji_characters kc ON kc.literal = fts.literal
+       WHERE fts.meanings MATCH ? AND ${IS_LISTED}
+       ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
+       LIMIT 50`,
+      [words.join(" ")],
+    );
+    return rows.map(rowToKanjiCharacter);
+  } catch (err) {
+    if (!String(err).includes("fts5")) throw err;
+    return searchKanjiByMeaningWithoutFts(db, query);
+  }
+}
+
+/** SQLite on web is built without full-text search. */
+async function searchKanjiByMeaningWithoutFts(
+  db: SQLite.SQLiteDatabase,
+  query: string,
+): Promise<KanjiCharacter[]> {
+  const words = query.toLowerCase().match(/[a-z0-9]+/g);
+  if (!words) return [];
   const rows = await db.getAllAsync<Record<string, unknown>>(
-    `SELECT kc.* FROM kanji_meanings_fts fts
-     JOIN kanji_characters kc ON kc.literal = fts.literal
-     WHERE fts.meanings MATCH ? AND ${IS_LISTED}
-     ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
-     LIMIT 50`,
-    [words.join(" ")],
+    `SELECT * FROM kanji_characters
+     WHERE ${words.map(() => "meanings LIKE ?").join(" AND ")} AND ${IS_LISTED}
+     ORDER BY frequency_rank IS NULL, frequency_rank`,
+    words.map((word) => `%${word}%`),
   );
-  return rows.map(rowToKanjiCharacter);
+  const patterns = words.map((word) => new RegExp(`\\b${word}(s|es|ed|ing)?\\b`, "i"));
+  return rows
+    .map(rowToKanjiCharacter)
+    .filter((kanji) => patterns.every((pattern) => pattern.test(kanji.meanings.join(", "))))
+    .slice(0, 50);
 }
 
 /**
@@ -258,20 +283,24 @@ async function searchKanjiByReading(
   db: SQLite.SQLiteDatabase,
   query: string,
 ): Promise<KanjiCharacter[]> {
-  const hiragana = toHiragana(query.toLowerCase());
+  // The kanji page shows readings as they are stored, so they may be typed that way.
+  const reading = query.toLowerCase().replace(/[.-]/g, "");
+  const hiragana = toHiragana(reading);
   if (!KANA.test(hiragana)) return [];
 
-  const kana = [...new Set([query, hiragana, toKatakana(hiragana)])];
+  const kana = new Set([reading, hiragana, toKatakana(hiragana)]);
+  // つづく and ちぢむ are "tsuzuku" and "chijimu" in romaji.
+  if (!KANA.test(reading)) kana.add(hiragana.replace(/ず/g, "づ").replace(/じ/g, "ぢ"));
   const readings = "REPLACE(COALESCE(readings_on, '') || COALESCE(readings_kun, ''), '-', '')";
-  const isWhole = kana.map(() => `INSTR(REPLACE(${readings}, '.', ''), ?)`).join(" OR ");
-  const isStem = kana.map(() => `INSTR(${readings}, ?)`).join(" OR ");
+  const isWhole = [...kana].map(() => `INSTR(REPLACE(${readings}, '.', ''), ?)`).join(" OR ");
+  const isStem = [...kana].map(() => `INSTR(${readings}, ?)`).join(" OR ");
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT *, (${isWhole}) AS is_whole FROM kanji_characters
      WHERE ${IS_LISTED} AND (is_whole OR ${isStem})
-     ORDER BY is_whole DESC, INSTR(readings_on, ?) > 0 DESC, frequency_rank IS NULL, frequency_rank
+     ORDER BY is_whole DESC, COALESCE(INSTR(readings_on, ?), 0) > 0 DESC, frequency_rank IS NULL, frequency_rank
      LIMIT 200`,
     // The last one puts on-readings first for who types katakana.
-    [...kana.map((k) => `"${k}"`), ...kana.map((k) => `"${k}.`), `"${query}"`],
+    [...[...kana].map((k) => `"${k}"`), ...[...kana].map((k) => `"${k}.`), `"${reading}"`],
   );
   return rows.map(rowToKanjiCharacter);
 }
@@ -293,8 +322,7 @@ export async function getSimilarByMeaningAsync(
   const kanji = await getKanjiAsync(db, literal);
   if (!kanji || kanji.meanings.length === 0) return [];
 
-  // Use LIKE on the JSON meanings column instead of FTS5 —
-  // expo-sqlite's web worker hangs on FTS MATCH queries.
+  // LIKE on the JSON meanings column, since SQLite on web has no FTS5.
   const likeClauses = kanji.meanings.map(() => `meanings LIKE ?`).join(" OR ");
   const likeParams = kanji.meanings.map((m) => `%"${m}"%`);
 
