@@ -2,6 +2,7 @@ import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { requireOwner } from "./data-owner";
+import { isStorageFullError } from "./db-errors";
 import { compare } from "./sync-compare";
 import {
   COMPARED_AT_KEY,
@@ -67,6 +68,10 @@ const WRITE_SIZE = 200;
 const LATE_WRITE_MS = 5 * 60_000;
 /** SQLite allows an expression a depth of 1000, and each pair adds to it. */
 const PAIRS_ASKED = 200;
+
+/** SQLite words it as it does for a full device, and then the user would clear the wrong one. */
+const SERVER_FULL_MESSAGE = "The sync server is full. Your data is still on this device.";
+const isFromServer = (err: unknown) => err instanceof Error && err.name.startsWith("Libsql");
 
 const isConstraintError = (err: unknown) => /constraint/i.test(String(err));
 
@@ -555,11 +560,12 @@ async function syncBlobColumns(localDb: WrappedUserDb, turso: Client): Promise<n
           const val = result.rows[0][col] ?? result.rows[0][0];
           if (val) {
             console.log(`[Sync] pulling blob ${table.name}.${col}: ${id}`);
-            await localDb.runAsync(`UPDATE ${table.name} SET ${col} = ? WHERE ${pk} = ?`, [
-              val,
-              id,
-            ]);
-            synced++;
+            // The app may have stored one of its own since. `db/web-lock.ts` knows this by its text.
+            const { changes } = await localDb.runAsync(
+              `UPDATE ${table.name} SET ${col} = ? WHERE ${col} IS NULL AND ${pk} = ?`,
+              [val, id],
+            );
+            synced += changes;
           }
         }
       }
@@ -708,8 +714,9 @@ export async function sync(
     log(`complete: pulled ${pulled}, pushed ${pushed}`);
     return { ok: true, pulled, pushed };
   } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    console.error("[Sync] Error:", errorMsg);
+    const reason = err instanceof Error ? err.message : String(err);
+    console.error("[Sync] Error:", reason);
+    const errorMsg = isStorageFullError(err) && isFromServer(err) ? SERVER_FULL_MESSAGE : reason;
     if (!isNetworkError(err)) {
       captureException(err, { tags: { type: "sync" } });
     }

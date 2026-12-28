@@ -601,7 +601,10 @@ describe("work under way at a hand-over", () => {
     const note = db.runAsync("DELETE FROM sync_meta WHERE key = ?", ["x"]);
     await expect(note).rejects.toThrow();
     await expect(db.runAsync("BEGIN")).rejects.toThrow();
-    const text = db.runAsync("UPDATE books SET raw_content = ? WHERE id = ?", ["text", "x"]);
+    const text = db.runAsync(
+      "UPDATE books SET raw_content = ? WHERE raw_content IS NULL AND id = ?",
+      ["text", "x"],
+    );
     await expect(text).rejects.toThrow();
     await expect(db.runAsync(SAVE_POSITION, [1])).rejects.toThrow();
     await wait(100);
