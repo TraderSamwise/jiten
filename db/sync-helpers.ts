@@ -1,3 +1,4 @@
+import { writeTogether } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
 /** Soft-delete a row: set deleted_at and updated_at */
@@ -137,6 +138,20 @@ export async function resetLocalUserData(db: WrappedUserDb) {
   await db.runAsync("DELETE FROM sync_meta WHERE key != ?", [DATA_OWNER_KEY]);
   // Clear seeding flags so defaults re-create for the new user
   await db.runAsync("DELETE FROM app_flags");
+}
+
+/** Of one account, but never sent: a refresh from the cloud must not lose them. */
+const DEVICE_ONLY_TABLES = ["review_marks", "primitive_note_assoc"];
+
+/**
+ * Leave nothing of the account the data belongs to, but for the note of whose it is.
+ * All or nothing: if it fails, that account can still come back and upload its changes.
+ */
+export async function wipeAccountData(db: WrappedUserDb) {
+  await writeTogether(db, async () => {
+    for (const table of DEVICE_ONLY_TABLES) await db.runAsync(`DELETE FROM ${table}`);
+    await resetLocalUserData(db);
+  });
 }
 
 /** Maps user-facing category keys to their underlying tables */

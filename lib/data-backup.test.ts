@@ -414,6 +414,32 @@ describe("restoring one table does not take its neighbours with it", () => {
   });
 });
 
+describe("a restore whose account leaves before it is done", () => {
+  it("fails, and leaves what it wrote to be sent", async () => {
+    const db = createTestDb();
+    const at = "2026-04-05T00:00:00.000Z";
+    await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', ?)", [at]);
+    const rows = ["a", "b", "c"].map((id) => ({
+      ...{ id, name: id, is_default: 0, study_position: 0 },
+      ...{ created_at: at, updated_at: at },
+    }));
+    const leaving = {
+      ...db,
+      runAsync: async (sql: string, params?: any[]) => {
+        if (params?.includes("b")) throw new Error("Null connection");
+        return db.runAsync(sql, params);
+      },
+    };
+
+    await expect(
+      importBackup(leaving, JSON.stringify({ version: 1, tables: { lists: rows } })),
+    ).rejects.toThrow("Null connection");
+    expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: "a" }]);
+    expect(await db.getAllAsync("SELECT value FROM sync_meta")).toEqual([{ value: "" }]);
+    db.close();
+  });
+});
+
 describe("a row that will not go in does not take the table with it", () => {
   // The id to keep is the one the cloud knows: this device's once it has synced.
   it.each([

@@ -39,7 +39,7 @@ function accountHandle(db: SQLite.SQLiteDatabase): { wrapped: WrappedUserDb; clo
   const running = new Set<Promise<unknown>>();
 
   async function run<T>(name: string, sql: string, call: () => Promise<T>): Promise<T> {
-    if (closed) throw new Error("Null connection");
+    if (closed) throw new Error("Null connection: the account has changed");
     const result = call();
     running.add(result);
     try {
@@ -67,8 +67,10 @@ function accountHandle(db: SQLite.SQLiteDatabase): { wrapped: WrappedUserDb; clo
       sync: () => {},
     },
     close: () => {
-      closed = true;
       lastClosed = (async () => {
+        // The screens close after this, in the same step, and may save as they do.
+        await null;
+        closed = true;
         await Promise.allSettled(running);
         // A transaction cut short must not stay open on the connection. With none
         // open the rollback fails, which is fine.

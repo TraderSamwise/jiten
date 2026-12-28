@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
-import { DATA_CATEGORIES, deleteSelectedData, resetLocalUserData } from "@/db/sync-helpers";
+import { DATA_CATEGORIES, deleteSelectedData, wipeAccountData } from "@/db/sync-helpers";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { confirm, alert } from "@/lib/confirm";
 import { clearDataOwner, getDataOwner, setDataOwner } from "@/db/data-owner";
@@ -84,7 +84,7 @@ export function DeleteDataModal({
         await withoutSync(async () => {
           // Deleted rows and sync cursors must not be left for the next account either.
           const owner = await getDataOwner(userDb);
-          await resetLocalUserData(userDb);
+          await wipeAccountData(userDb);
           await clearDataOwner(userDb);
           try {
             await deleteAccount!();

@@ -1,6 +1,12 @@
+/**
+ * The database is gone from under the caller, as when its account has left. Nothing
+ * is wrong with it. Also as the cause of the error that Drizzle wraps around it.
+ */
 export function isClosedUserDbConnectionError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.includes("Null connection");
+  const cause = (err as { cause?: unknown } | null | undefined)?.cause;
+  return [err, cause].some((e) =>
+    (e instanceof Error ? e.message : String(e)).includes("Null connection"),
+  );
 }
 
 // How a failed web DB open should be treated. "lock" = another tab holds the

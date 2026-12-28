@@ -9,7 +9,7 @@ import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import { getDataOwner, setDataOwner } from "./data-owner";
-import { resetLocalUserData, hasLocalData } from "./sync-helpers";
+import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
@@ -262,7 +262,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         // Not the database of the render that asked: it may be closed by now.
         const db = userDbRef.current;
         if (!db) throw new Error("The database is not open.");
-        await resetLocalUserData(db);
+        await wipeAccountData(db);
         await setDataOwner(db, userId);
         await hydrateUserStores(db);
         setSettledDb(db);
@@ -396,7 +396,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, turso);
           await noteRemovedBooks(userDb, turso);
         } catch (err) {
-          if (isNetworkError(err)) throw err;
+          if (isNetworkError(err) || isClosedUserDbConnectionError(err)) throw err;
           // Anything else must not stop the sync, which may be what repairs it.
           console.warn("[SyncProvider] Preparing the sync failed:", err);
           captureException(err, { tags: { type: "sync" } });

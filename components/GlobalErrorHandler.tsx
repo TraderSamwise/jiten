@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ErrorScreen, checkForUpdates } from "@/components/ErrorScreen";
 import { DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { captureException } from "@/lib/sentry";
+import { isClosedUserDbConnectionError } from "@/db/db-errors";
 
 interface CaughtError {
   message: string;
@@ -93,6 +94,8 @@ function setupGlobalHandlers() {
   const originalRejection = (global as any).onunhandledrejection;
   (global as any).onunhandledrejection = (event: any) => {
     const reason = event?.reason;
+    // A query of a screen that has gone, along with the database it was meant for.
+    if (isClosedUserDbConnectionError(reason)) return;
     captureException(reason instanceof Error ? reason : new Error(String(reason)), {
       tags: { type: "unhandled_rejection" },
     });

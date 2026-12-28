@@ -37,5 +37,8 @@ describe("isClosedUserDbConnectionError", () => {
   it("matches the benign reconnect-race message", () => {
     expect(isClosedUserDbConnectionError(new Error("Null connection"))).toBe(true);
     expect(isClosedUserDbConnectionError(new Error("disk I/O error"))).toBe(false);
+    const cause = new Error("Null connection");
+    expect(isClosedUserDbConnectionError(new Error("Failed query", { cause }))).toBe(true);
+    expect(isClosedUserDbConnectionError(undefined)).toBe(false);
   });
 });

@@ -239,6 +239,12 @@ describe("DatabaseProvider", () => {
       act(() => result.current.triggerBackgroundDownloads());
       await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
       expect(extendedDownloadMocks.isExtendedReady).toHaveBeenCalledOnce();
+
+      // Coming back to the app is what tries again.
+      const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      visible.mockRestore();
+      await waitFor(() => expect(extendedDownloadMocks.isExtendedReady).toHaveBeenCalledTimes(2));
     });
 
     it("opens a new handle when a new file was downloaded", async () => {
