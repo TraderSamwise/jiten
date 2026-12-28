@@ -434,15 +434,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       const isOver = () => !!signal?.aborted || !mountedRef.current;
       let cleared = false;
       try {
-        let since = new Date().toISOString();
-        let allSent = false;
+        const askedAt = new Date().toISOString();
         if (mayLose) {
           const sent = await doSyncRef.current({ asked: true, compareNow: true });
           if (isOver()) return;
-          allSent = sent.ok && !(await hasRefusedChanges(userDb));
-          if (!allSent) {
+          if (!sent.ok || (await hasRefusedChanges(userDb))) {
             await requireCloud();
-            since = new Date().toISOString();
             // Outside withoutSync(), as the answer can take any time.
             if (isOver() || !(await mayLose(sent.error))) return;
           }
@@ -453,8 +450,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           await requireCloud();
           if (isOver()) return;
           await resetLocalUserData(userDb, async (tx) => {
-            // Dirty after a sync that worked: one made during it may bear a date from before.
-            if (await hasChangedSince(tx, allSent && !dirtyRef.current ? undefined : since))
+            if (await hasChangedSince(tx, askedAt))
               throw new Error(
                 "Nothing on this device was cleared, as something was changed on it meanwhile. Please try again.",
               );

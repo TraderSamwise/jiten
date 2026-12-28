@@ -1654,28 +1654,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     );
   });
 
-  it("keeps what a hard sync was too late to send, though it is dated before", async () => {
-    h.hardSync = true;
-    await start(platform);
-    setUser("ann");
-    await pass(20_000);
-    await edit("ann");
-    // Made as the sync begins, and written once it has read what to send.
-    const at = new Date(Date.now() + 1).toISOString();
-    const { client } = h.clouds.ann;
-    const { migrate } = client;
-    client.migrate = async (statements: unknown) => {
-      client.migrate = migrate;
-      await h.app.db.runAsync(TABLES.lists, ["ann-late", at, at]);
-      h.app.sync.markDirty();
-      return migrate(statements);
-    };
-    replace["a hard sync"]();
-    await pass(10_000);
-    expect(await rows(h.device)).toContain("lists ann-late");
-    expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]);
-  });
-
   it("asks before a hard sync loses a row that the server refused", async () => {
     h.hardSync = true;
     await start(platform);
@@ -1701,6 +1679,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     replace["a hard sync"]();
     await pass(20_000);
     expect(h.questions).toEqual([]);
+    expect(h.alerts).toEqual([]);
     expect(h.closed).toBe(1);
   });
 
@@ -1737,6 +1716,27 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]);
     expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
   });
+
+  it.runIf(platform === "web").each(both)(
+    "clears nothing for %s if a change is still being saved",
+    async (_, ask) => {
+      h.hardSync = true;
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const answer = holdAnswer();
+      ask();
+      await pass(5_000);
+      const at = new Date().toISOString();
+      h.slow = `INSERT INTO lists (id, name, created_at, updated_at) VALUES ('ann-slow', 'x', '${at}', '${at}')`;
+      const saved = h.app.db.runAsync(h.slow).then(() => h.app.sync.markDirty());
+      answer();
+      await pass(20_000);
+      await saved;
+      expect(await rows(h.device)).toContain("lists ann-slow");
+      expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]);
+    },
+  );
 
   it.each(both)("gives up %s that the cloud never answers", async (_, ask) => {
     h.hardSync = true;
