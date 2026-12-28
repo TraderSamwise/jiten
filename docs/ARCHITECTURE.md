@@ -1449,9 +1449,10 @@ has no kanji to anchor on, and a first-mora check would reject irregulars (来�
 
 A round needs **four distinct headwords** (`MIN_FILL_BLANK_WORDS`); below that no word has
 three others to stand beside it. Entries sharing a headword collapse, so the check counts
-headwords, not entries. A choice that sounds like the answer could be right as well, so
-`toAskableEntries()` leaves out a word with fewer than three others that sound different,
-before a request is paid for it; it can still be a choice for the others.
+headwords, not entries. A choice that sounds like the answer, or is part of it (母 of
+お母さん), could be right as well and is never offered. `toAskableEntries()` leaves out a word
+with fewer than three other choices before a request is paid for it; it can still be a
+choice for the others.
 
 ### No cache, by design
 

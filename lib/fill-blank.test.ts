@@ -153,7 +153,7 @@ describe("toPlayableQuestion", () => {
     expect(result?.distractors.map((d) => d.word)).toEqual(["書く", "聞く", "食べる"]);
   });
 
-  test("keeps two wrong choices that sound alike, and one that is part of the answer", () => {
+  test("keeps two wrong choices that sound alike", () => {
     const result = toPlayableQuestion(
       {
         ...validQuestion,
@@ -163,13 +163,32 @@ describe("toPlayableQuestion", () => {
         distractors: [
           option("橋", "橋", "はし"),
           option("箸", "箸", "はし"),
-          option("手", "手", "て"),
+          option("水", "水", "みず"),
         ],
       },
       "手紙",
-      pool("橋", "箸", "手"),
+      pool("橋", "箸", "水"),
     );
-    expect(result?.distractors.map((d) => d.word)).toEqual(["橋", "箸", "手"]);
+    expect(result?.distractors.map((d) => d.word)).toEqual(["橋", "箸", "水"]);
+  });
+
+  test("rejects a choice that is part of the answer — 母 fits where お母さん does", () => {
+    const result = toPlayableQuestion(
+      {
+        ...validQuestion,
+        answerSurface: "お母さん",
+        answerReading: "おかあさん",
+        sentence: "お母さんは医者です。",
+        distractors: [
+          option("母", "母", "はは"),
+          option("駅", "駅", "えき"),
+          option("水", "水", "みず"),
+        ],
+      },
+      "お母さん",
+      pool("母", "駅", "水"),
+    );
+    expect(result).toBeNull();
   });
 
   test("takes words of letters or 御, as the answer and as choices", () => {

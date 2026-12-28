@@ -80,6 +80,13 @@ describe("words that sound alike", () => {
     expect(toAskableEntries(four)).toEqual([others[0], others[1]]);
     expect(toAskableEntries([...four, others[2]])).toHaveLength(5);
   });
+
+  test("nor is a word that is part of the answer, as 母 is of お母さん", () => {
+    const polite = entry(1, { kanji: "お母さん", kana: "おかあさん" });
+    const plain = entry(2, { kanji: "母", kana: "はは" });
+    expect(selectDistractorCandidates(polite, [plain, ...others])).not.toContain(plain);
+    expect(toAskableEntries([polite, plain, others[0], others[1]])).not.toContain(polite);
+  });
 });
 
 describe("selectDistractorCandidates", () => {

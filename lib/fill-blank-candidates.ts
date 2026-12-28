@@ -37,18 +37,22 @@ export function toPlayableFillBlankEntries(entries: DictEntry[]): DictEntry[] {
   return playable;
 }
 
-/** A choice that sounds like the answer may be right as well, so the game never offers one. */
 const soundOf = (entry: DictEntry) => toHira(entry.kana[0]?.text ?? "");
 
-/** The words that have enough others beside them which do not sound the same. */
+/** 箸 for 橋, or 母 for お母さん, may be right as well, so the game never offers it. */
+function mayFitToo(answer: DictEntry, choice: DictEntry): boolean {
+  if (soundOf(answer) === soundOf(choice)) return true;
+  return getFillBlankHeadword(answer)!.includes(getFillBlankHeadword(choice)!);
+}
+
+/** The words that have enough others in the list which can stand beside them. */
 export function toAskableEntries(playable: DictEntry[]): DictEntry[] {
-  const alike = new Map<string, number>();
-  for (const entry of playable) {
-    alike.set(soundOf(entry), (alike.get(soundOf(entry)) ?? 0) + 1);
-  }
-  return playable.filter(
-    (entry) => playable.length - alike.get(soundOf(entry))! >= MIN_FILL_BLANK_WORDS - 1,
-  );
+  return playable.filter((entry) => {
+    let choices = 0;
+    return playable.some(
+      (other) => !mayFitToo(entry, other) && ++choices === MIN_FILL_BLANK_WORDS - 1,
+    );
+  });
 }
 
 /**
@@ -108,7 +112,7 @@ export interface SelectCandidatesOptions {
  * Pick the words most worth offering alongside `target`. The target is excluded
  * by both id and headword, which is what keeps the answer out of its own
  * distractor pool — a homograph would otherwise cost the question a distractor, and so
- * would a word that sounds the same.
+ * would a word that may fit too.
  */
 export function selectDistractorCandidates(
   target: DictEntry,
@@ -122,9 +126,9 @@ export function selectDistractorCandidates(
   const scored: { entry: DictEntry; rank: number }[] = [];
 
   for (const candidate of pool) {
-    if (candidate.id === target.id || soundOf(candidate) === soundOf(target)) continue;
+    if (candidate.id === target.id) continue;
     const headword = getFillBlankHeadword(candidate);
-    if (!headword || seen.has(headword)) continue;
+    if (!headword || seen.has(headword) || mayFitToo(target, candidate)) continue;
     seen.add(headword);
 
     // Jitter is below one point, so it reorders equals without ever outranking

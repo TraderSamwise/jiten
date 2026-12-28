@@ -3,10 +3,6 @@ import { withoutDots } from "./japanese-surface";
 import { shouldHide } from "./tags";
 import { toHira } from "./typing-utils";
 
-/** びき and ぴき as ひき: only the first sound of a counter changes behind a number. */
-const unvoiced = (kana: string) =>
-  toHira(kana).replace(/^./, (first) => first.normalize("NFD").charAt(0));
-
 /**
  * The ways `surface`, a form of `headword`, may be read, `surfaceReading` first: 明日 is
  * あした and あす. Empty if that is not a reading of this entry but of another word spelled
@@ -35,8 +31,21 @@ export function surfaceReadings(
     return [...new Set([surfaceReading, ...stems.map((stem) => prefix + stem + rest)])];
   }
 
-  // 三匹 is さんびき. An old spelling (給ふ, たまう) has no reading with its ending to compare.
-  const isCounter = entry.senses.some((sense) => sense.partOfSpeech.includes("ctr"));
-  const voiced = stems.some((stem) => unvoiced(surfaceReading) === unvoiced(stem));
-  return (isCounter && voiced) || stems.length === 0 ? [surfaceReading] : [];
+  // An old spelling (給ふ, たまう) has no reading with its ending to compare.
+  const known =
+    stems.length === 0 || stems.some((stem) => isAfterNumber(entry, stem, surfaceReading));
+  return known ? [surfaceReading] : [];
+}
+
+/**
+ * 三匹 is さんびき, 三百 さんびゃく. In other words ぎ for き may be another word (気味),
+ * but a ぷ for ふ is always the sound after a number: 分 (ふん) in 三分.
+ */
+function isAfterNumber(entry: DictEntry, kana: string, spoken: string): boolean {
+  const counts = entry.senses.some((sense) =>
+    sense.partOfSpeech.some((part) => part === "ctr" || part === "num"),
+  );
+  const mark = counts ? /^(.)[\u3099\u309A]/ : /^(.)\u309A/;
+  const plain = (text: string) => toHira(text).normalize("NFD").replace(mark, "$1");
+  return plain(kana) === plain(spoken);
 }

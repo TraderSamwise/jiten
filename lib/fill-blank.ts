@@ -117,7 +117,6 @@ export function toPlayableQuestion(
   if (!surfaceBelongsToHeadword(answerSurface, headword)) return null;
   if (!Array.isArray(distractors)) return null;
 
-  const aroundBlank = sentence.split(answerSurface);
   const seenWords = new Set<string>([headword]);
   const seenSurfaces = new Set<string>([answerSurface]);
   const playable: FillBlankOption[] = [];
@@ -131,7 +130,7 @@ export function toPlayableQuestion(
     // 見る and 観る are separate list words that both conjugate to みます, so this one
     // may be right as well. Two wrong choices may sound alike.
     if (option.reading === spokenAnswer) continue;
-    if (aroundBlank.some((text) => text.includes(option.surface))) continue;
+    if (sentence.includes(option.surface)) continue;
 
     seenWords.add(option.word);
     seenSurfaces.add(option.surface);

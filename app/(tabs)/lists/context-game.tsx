@@ -237,13 +237,23 @@ export default function ContextGameScreen() {
   useEffect(() => {
     if (phase !== "playing" || round || sentences.hasMore || answeredThisRound) return;
     if (sentences.rounds.length === 0) {
-      setStartError("No sentences could be built from these words. Try again or pick another set.");
+      setStartError(
+        sentences.error ??
+          "No sentences could be built from these words. Try again or pick another set.",
+      );
       setPhase("select");
       return;
     }
     setEndTime(Date.now());
     setPhase("done");
-  }, [phase, round, sentences.hasMore, sentences.rounds.length, answeredThisRound]);
+  }, [
+    phase,
+    round,
+    sentences.hasMore,
+    sentences.rounds.length,
+    sentences.error,
+    answeredThisRound,
+  ]);
 
   useEffect(() => {
     if (phase !== "done" || !drizzleDb || !listId || !sessionIdRef.current) return;

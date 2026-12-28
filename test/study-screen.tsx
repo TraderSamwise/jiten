@@ -210,6 +210,10 @@ export function spellLikeWord1(other: number) {
   h.similar = { 待: "持", 持: "待" };
 }
 
+export function spellWords(spelling: Record<number, string>) {
+  h.spelling = spelling;
+}
+
 /** Words the installed dictionary does not have. */
 export function lackWords(...ids: number[]) {
   h.missing = ids;

@@ -52,6 +52,9 @@ describe("surfaceReadings", () => {
     expect(read("匹", ["ひき"], "ひぎ", counter)).toEqual([]);
     expect(read("羽", ["わ", "ば", "ぱ"], "はね", counter)).toEqual([]);
     expect(read("気味", ["きみ"], "ぎみ")).toEqual([]);
+    expect(read("分", ["ふん"], "ぷん")).toEqual(["ぷん"]);
+    expect(read("分", ["ふん"], "ぶん")).toEqual([]);
+    expect(read("百", ["ひゃく"], "びゃく", { partOfSpeech: ["num"] })).toEqual(["びゃく"]);
   });
 
   test("keeps the reading of an old spelling, which ends in other kana", () => {
