@@ -1074,7 +1074,7 @@ Orchestrates when and how sync runs. Exposes `useSync()` hook with:
 - `syncStatus` — `"disabled" | "idle" | "syncing" | "error"`
 - `triggerSync(compareNow?)` — pass `true` when the user asked for the sync, so that it does not wait for the ten minutes between compares and says so if there is no connection. Resolves with the result of the sync that covers the request, also if it had to be queued, so never await it inside `withoutSync()`
 - `markDirty()` — marks data as changed, persists `sync_dirty` flag to `sync_meta`
-- `noteClock()` — for a change that a later `markDirty()` announces: notes only [a clock that was set back](#comparing). The study screen calls it after every answer, also a changed or undone one, but `markDirty()` only for the first and at the end. For every answer that would sync every 30 seconds: 60 requests instead of 6 in a session of 100 answers and ten minutes
+- `noteClock()` — for a change that a later `markDirty()` announces: notes only [a clock that was set back](#comparing). The study screen calls it after every answer, also a changed or undone one, but `markDirty()` only for the first and at the end, and when a list studied in order starts over. For every answer that would sync every 30 seconds: 60 requests instead of 6 in a session of 100 answers and ten minutes
 - `replaceWithCloud({ signal, mayLose }?)` — clears this device and downloads everything again, if the cloud answers; see [Hard Sync](#hard-sync-componentshardsyncmodaltsx)
 - `withoutSync(task)` — waits for a running sync, then runs `task` with none until it is over. For anything that rewrites what a sync reads
 - `isSilentSync` — true when the current sync should not show progress UI

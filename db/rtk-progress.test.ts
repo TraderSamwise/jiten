@@ -70,6 +70,16 @@ describe("course progress", () => {
     expect(await markNodeSeen(db, ref)).toBe(true);
   });
 
+  it("adds when a node was first opened if the row lacks it", async () => {
+    await awardCrown(db, ref, 1);
+    await db.runAsync("UPDATE course_progress SET first_seen_at = NULL");
+    await markNodeSeen(db, ref);
+    expect(await getNodeProgress(db, ref)).toMatchObject({
+      crown: 1,
+      firstSeenAt: expect.any(String),
+    });
+  });
+
   it("makes one row per node, not one per visit", async () => {
     await markNodeSeen(db, ref);
     await markNodeSeen(db, ref);

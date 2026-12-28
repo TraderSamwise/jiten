@@ -144,6 +144,17 @@ describe("tells the sync", () => {
     await type(reading(second));
     expect(await told()).toHaveLength(before);
   });
+
+  it("of what is taken back, though the note of it on this device stays", async () => {
+    const bench = await start(3);
+    const told = watch(bench);
+    await type(reading(page()[1]));
+    await settle();
+    bench.refuse((sql) => /delete from "confusion_events"/i.test(sql));
+    fireEvent.keyDown(input(), { key: "Backspace" });
+    await settle();
+    expect((await told()).at(-1)).toEqual({ sessions: 0, pairs: 0 });
+  });
 });
 
 describe("the time of the first word", () => {

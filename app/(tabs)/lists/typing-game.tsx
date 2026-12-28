@@ -856,7 +856,7 @@ export default function TypingGameScreen() {
         deleteSessionAnswer(drizzleDb, sessionIdRef.current, prevWord.entry.id).catch(() => {});
         for (const recorded of confusions.current[prevIndex] ?? []) {
           recorded
-            .then((record) => record && takeBackConfusion(drizzleDb, record).then(markDirty))
+            .then((record) => record && takeBackConfusion(drizzleDb, record).finally(markDirty))
             .catch((err) => console.warn("could not take back a confusion:", err));
         }
       }
