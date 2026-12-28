@@ -526,7 +526,7 @@ const TEXT_PIECE = 500_000;
  * A text of the server's, or null if it has none, or if an older build replaced it meanwhile.
  * One with a NUL comes whole, as SQLite counts no further than that.
  */
-async function fetchText(
+export async function fetchText(
   turso: Client,
   { name, pk, col }: { name: string; pk: string; col: string },
   id: string,

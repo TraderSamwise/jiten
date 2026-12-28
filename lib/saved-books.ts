@@ -3,6 +3,7 @@ import { REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
 import type { WrappedUserDb } from "@/db/user-db";
+import { withLimit } from "@/lib/with-limit";
 
 export type DownloadSource = "aozora" | "syosetu";
 
@@ -60,6 +61,8 @@ function isCopyOf({ title, createdAt }: StoredBook, { titleEnd = "", numberedAt 
   return isSameTitle && createdAt >= numberedAt;
 }
 
+const isOutdated = (createdAt: string, { revisedAt = "" }: SiteBook) => createdAt < revisedAt;
+
 /**
  * The copies in the library of these books of a site, by the site's id for them.
  * Of several copies, one with the text of today, then a saved one, then the last
@@ -77,11 +80,68 @@ export async function findDownloaded(
     const { id, sourceId, saved, createdAt, hasText } = stored;
     const book = listed.get(sourceId)!;
     if (!hasText || !isCopyOf(stored, book)) continue;
-    const isOutdated = createdAt < (book.revisedAt ?? "");
-    if (isOutdated && copies.get(sourceId)?.isOutdated === false) continue;
-    copies.set(sourceId, { id, sourceId, saved, isOutdated });
+    const copy = { id, sourceId, saved, isOutdated: isOutdated(createdAt, book) };
+    if (copy.isOutdated && copies.get(sourceId)?.isOutdated === false) continue;
+    copies.set(sourceId, copy);
   }
   return copies;
+}
+
+/** The copy to use from now on, in the library if it is to be `saved`. */
+async function takeStored(
+  db: WrappedUserDb,
+  source: DownloadSource,
+  book: SiteBook,
+  saved: 0 | 1,
+): Promise<LibraryCopy | undefined> {
+  const copy = (await startsEdit(findDownloaded(db, source, [book]))).get(book.sourceId);
+  if (!copy || copy.saved >= saved) return copy;
+  await setBookSaved(db, copy.id, saved);
+  return { ...copy, saved };
+}
+
+/** How long a tap waits for the cloud before the site is asked. */
+const CLOUD_LIMIT_MS = 10_000;
+
+/**
+ * Give a copy that a sync brought without its text the one the cloud has, which `textOf` gets
+ * by its id. The place in it belongs to that text, and the site's can be another by now.
+ */
+export async function addFromCloud(
+  db: WrappedUserDb,
+  source: DownloadSource,
+  book: SiteBook,
+  saved: 0 | 1,
+  textOf: (id: string) => Promise<string | null>,
+): Promise<LibraryCopy | undefined> {
+  const stored = await startsEdit(findStored(db, source, [book.sourceId]));
+  const rank = ({ createdAt }: StoredBook) => Number(isOutdated(createdAt, book));
+  // In the order in which `findDownloaded()` prefers them.
+  const copies = stored
+    .reverse()
+    .filter((copy) => isCopyOf(copy, book))
+    .sort((a, b) => rank(a) - rank(b));
+  const search = async () => {
+    for (const { id } of copies) {
+      const text = await textOf(id);
+      if (text) return { id, text };
+    }
+  };
+  if (!copies.some((copy) => copy.hasText)) {
+    const found = await withLimit(search(), CLOUD_LIMIT_MS).catch((err) =>
+      console.warn("[Reader] The cloud gave no text:", err),
+    );
+    if (found) {
+      // The text is as old as the copy, which keeps its date: that tells if it was revised since.
+      await db.runAsync(
+        `UPDATE books SET raw_content = ?
+         WHERE id = ? AND raw_content IS NULL AND deleted_at IS NULL`,
+        [found.text, found.id],
+      );
+    }
+  }
+  // Also one that a sync brought meanwhile.
+  return takeStored(db, source, book, saved);
 }
 
 /** Store a download, unless a copy came while it was on its way. Returns the copy to use. */
@@ -130,12 +190,8 @@ export async function addDownloaded(
       ...others,
     ],
   );
-  const copy = (await startsEdit(findDownloaded(db, source, [book]))).get(sourceId);
+  const copy = await takeStored(db, source, book, saved);
   if (!copy) throw new Error("The book could not be stored.");
-  if (saved && !copy.saved) {
-    await setBookSaved(db, copy.id, 1);
-    return { ...copy, saved };
-  }
   // Only for one more book. Its own older copies are not what has to make room for it.
   if (!saved && copy.id === id) await capUnsavedBooks(db, [id, ...others]);
   return copy;
@@ -191,21 +247,24 @@ export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 |
   ]);
 }
 
-/** Drop unsaved books and articles added before `cutoff`. */
+/** When a book was added, or last opened if that was later. */
+const LAST_USED = "MAX(created_at, COALESCE(last_read_at, ''))";
+
+/** Drop unsaved books and articles that were last used before `cutoff`. */
 export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
   await db.runAsync(
-    `DELETE FROM books WHERE saved = 0 AND created_at < ? AND deleted_at IS NULL
-     AND NOT ${UNSENT_REMOVAL}`,
+    `DELETE FROM books WHERE saved = 0 AND ${LAST_USED} < ?
+     AND deleted_at IS NULL AND NOT ${UNSENT_REMOVAL}`,
     [cutoff],
   );
 }
 
-/** Drop all but the ten newest unsaved books and `spared`. Articles have a cap of their own. */
+/** Drop all but the ten unsaved books last used and `spared`. Articles have a cap of their own. */
 export async function capUnsavedBooks(db: WrappedUserDb, spared: string[] = []) {
   await db.runAsync(
     `DELETE FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article'
      AND NOT ${UNSENT_REMOVAL}
-     AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article' ORDER BY created_at DESC LIMIT 10)
+     AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article' ORDER BY ${LAST_USED} DESC LIMIT 10)
      AND id NOT IN (${spared.map(() => "?").join(",")})`,
     spared,
   );
