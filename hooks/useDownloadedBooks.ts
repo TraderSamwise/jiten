@@ -12,6 +12,7 @@ import {
   type DownloadedBook,
   type DownloadSource,
   type LibraryCopy,
+  type SiteBook,
 } from "@/lib/saved-books";
 
 export interface RemoteBook extends Omit<DownloadedBook, "source" | "rawContent"> {
@@ -31,13 +32,13 @@ export function useDownloadedBooks(source: DownloadSource) {
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(new Set());
   /** The book to open once it is here: the last one tapped, while this screen is in view. */
   const toOpen = useRef<string | null>(null);
-  const listed = useRef<string[]>([]);
+  const listed = useRef<SiteBook[]>([]);
 
   /** Look up which of the books in the list are in the library. */
   const lookUp = useCallback(
-    async (sourceIds = listed.current) => {
+    async (books = listed.current) => {
       // The array stands for the request too: a later one has another.
-      const request = (listed.current = [...sourceIds]);
+      const request = (listed.current = [...books]);
       try {
         const found =
           userDb && request.length > 0
@@ -84,7 +85,7 @@ export function useDownloadedBooks(source: DownloadSource) {
       if (!userDb) return;
       toOpen.current = book.sourceId;
       try {
-        const known = await startsEdit(findDownloaded(userDb, source, [book.sourceId]));
+        const known = await startsEdit(findDownloaded(userDb, source, [book]));
         const copy = known.get(book.sourceId) ?? (await fetchAndAdd(book, 0));
         if (toOpen.current === book.sourceId) router.push(`/reader/${copy.id}`);
       } catch (err) {
@@ -94,12 +95,29 @@ export function useDownloadedBooks(source: DownloadSource) {
     [userDb, source, router, fetchAndAdd],
   );
 
+  /** Fetch the text of today. The copy with the older one stays, with the place in it. */
+  const downloadAgain = useCallback(
+    async (book: RemoteBook) => {
+      if (!userDb) return;
+      try {
+        const known = await startsEdit(findDownloaded(userDb, source, [book]));
+        const copy = known.get(book.sourceId);
+        // As if the older copy were of another book.
+        const today = copy?.isOutdated ? { ...book, numberedAt: book.revisedAt } : book;
+        await fetchAndAdd(today, copy?.saved ?? 0);
+      } catch (err) {
+        alert("Download failed", err instanceof Error ? err.message : "Unknown error");
+      }
+    },
+    [userDb, source, fetchAndAdd],
+  );
+
   /** Put a book in the library, or take it out. */
   const save = useCallback(
     async (book: RemoteBook, saved: 0 | 1) => {
       if (!userDb) return;
       try {
-        const known = await startsEdit(findDownloaded(userDb, source, [book.sourceId]));
+        const known = await startsEdit(findDownloaded(userDb, source, [book]));
         const copy = known.get(book.sourceId);
         if (copy) {
           await setBookSaved(userDb, copy.id, saved);
@@ -116,5 +134,5 @@ export function useDownloadedBooks(source: DownloadSource) {
     [userDb, source, triggerSync, fetchAndAdd, lookUp],
   );
 
-  return { copies, downloading, lookUp, open, save };
+  return { copies, downloading, lookUp, open, downloadAgain, save };
 }

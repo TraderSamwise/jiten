@@ -426,12 +426,14 @@ Everything from Aozora and Syosetu comes in through `download()` (`lib/download.
 #### Syosetu (`lib/syosetu-api.ts`)
 
 - `searchNovels()` — queries `api.syosetu.com` for web novels by title/author
-- `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0
+- `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0. The dates in the list, in Japanese time, give each chapter `numberedAt` (when a chapter last came in at its number or before it) and `revisedAt`
 - `fetchChapterText()` — scrapes chapter text from novel HTML, with its readings in Aozora's notation
 
 #### Storing a download (`hooks/useDownloadedBooks.ts`, `lib/saved-books.ts`)
 
 Both sites' screens open and save books through `useDownloadedBooks()`. It looks in the database at each tap, since the clean-up of recent books and a sync change what the list shows. `addDownloaded()` keeps one copy per `source_id`, with the place that was reached in it.
+
+A Syosetu chapter is known only by its number, which moves on when the author inserts another before it. So a stored copy counts as the listed chapter only if its title ends the same and it is not older than `numberedAt`; otherwise the chapter is stored as a new book, and the other stays. A copy older than `revisedAt` still opens, marked in the list, and "Download again" stores the text of today beside it. That is never done unasked, since the place reached belongs to the older text.
 
 #### Shared articles (`lib/share-extension/`, `ShareExtension.tsx`, `app/import-article.tsx`)
 
