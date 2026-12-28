@@ -13,6 +13,7 @@ import {
   COMPARED_VERSION_KEY,
   EPOCH,
   getSyncMeta,
+  LAST_PUSHED_AT_KEY,
   placeholdersFor,
   setSyncMeta,
   shifted,
@@ -49,9 +50,9 @@ const READ_SERVER = `SELECT ${valueOf("push_version")} AS version,
   ${valueOf(SESSIONS_CLEARED_UNTIL_KEY)} AS cleared, ${valueOf(SESSIONS_ADDED_AT_KEY)} AS added,
   (julianday('now') - ${UNIX_EPOCH_IN_DAYS}) * 86400000 AS now`;
 
+const KEEP_LATER = "ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)";
 const raiseTo = (key: string, at: string): InStatement => ({
-  sql: `INSERT INTO sync_meta (key, value) VALUES (?, ?)
-        ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)`,
+  sql: `INSERT INTO sync_meta (key, value) VALUES (?, ?) ${KEEP_LATER}`,
   args: [key, at],
 });
 
@@ -63,7 +64,6 @@ async function askServer(turso: Client) {
   return {
     version: Number(row.version ?? 0),
     until: row.cleared == null ? null : String(row.cleared),
-    addedAt: row.added == null ? "" : String(row.added),
     took: answeredAt - askedAt,
     /** How far this device's clock may be behind the server's, and ahead of it. */
     slowBy: Math.max(0, serverTime - askedAt),
@@ -71,7 +71,11 @@ async function askServer(turso: Client) {
   };
 }
 
-/** Sessions brought in from elsewhere, and when. */
+/** The id a session had before it was put back. */
+export const ownSessionId = (id: string) =>
+  id.startsWith(SPARED) ? id.slice(SPARED.length + EPOCH.length + 1) : id;
+
+/** Sessions brought in from elsewhere, by their own ids, and when. */
 interface Added {
   at: string;
   ids: string[];
@@ -82,15 +86,29 @@ export async function noteSessionsAdded(db: WrappedUserDb, at: string, ids: stri
   if (ids.length === 0) return;
   const noted = await getSyncMeta(db, SESSIONS_ADDED_HERE_KEY);
   const before: string[] = noted ? (JSON.parse(noted) as Added).ids : [];
-  const added: Added = { at, ids: [...new Set([...before, ...ids])] };
+  const added: Added = { at, ids: [...new Set([...before, ...ids.map(ownSessionId)])] };
   await setSyncMeta(db, SESSIONS_ADDED_HERE_KEY, JSON.stringify(added));
+  // Some may have been put back here before.
+  await db.runAsync(
+    `DELETE FROM ${SESSIONS} WHERE id IN (SELECT ${ownId} FROM ${SESSIONS} WHERE ${isSpared})`,
+  );
 }
 
-/** The sessions a device already has when it gets its first owner. */
+/** The sessions a device that never synced has when it gets its first owner. */
 export async function noteOwnSessions(db: WrappedUserDb) {
+  if ((await getSyncMeta(db, LAST_PUSHED_AT_KEY)) !== null) return;
   const rows = await db.getAllAsync<{ id: string }>(`SELECT id FROM ${SESSIONS}`);
   const ids = rows.map((row) => row.id);
   await noteSessionsAdded(db, new Date().toISOString(), ids);
+}
+
+export interface ClearedHistory {
+  /** The server's version, raised with every push that changed something. */
+  version: number;
+  /** The date until which the practice history is cleared. */
+  clearedUntil: string;
+  /** The server may lack sessions that it is known to have had. */
+  hasAdded: boolean;
 }
 
 /**
@@ -100,34 +118,40 @@ export async function noteOwnSessions(db: WrappedUserDb) {
 export async function settleClearedHistory(
   db: WrappedUserDb,
   turso: Client,
-): Promise<{ version: number; clearedUntil: string }> {
+): Promise<ClearedHistory> {
   const clearedHere = await getSyncMeta(db, SESSIONS_CLEARED_HERE_KEY);
   const addedHere = await getSyncMeta(db, SESSIONS_ADDED_HERE_KEY);
   const carriedOut = await getSyncMeta(db, SESSIONS_CLEARED_UNTIL_KEY);
+  const added: Added | null = addedHere ? JSON.parse(addedHere) : null;
 
   let server = await askServer(turso);
-  const isSettled = () =>
-    !clearedHere && !addedHere && (!server.until || server.until === carriedOut);
+  const isSettled = () => !clearedHere && !added && (!server.until || server.until === carriedOut);
   for (let n = 1; n < MAX_ASKED && server.took > SLOW_ANSWER_MS && !isSettled(); n++)
     server = await askServer(turso);
-  const { version, addedAt, slowBy, fastBy } = server;
+  const { version, slowBy, fastBy } = server;
   let { until } = server;
-  if (isSettled()) return { version, clearedUntil: until ?? EPOCH };
-  const byServerClock = (at: string) => shifted(at, slowBy - fastBy);
+  if (isSettled()) return { version, clearedUntil: until ?? EPOCH, hasAdded: false };
 
-  if (clearedHere && byServerClock(clearedHere) <= addedAt) {
-    // Another device has put a history back since. This one takes it again.
-    await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
-  } else if (clearedHere) {
-    const now = new Date().toISOString();
-    const at = shifted(clearedHere < now ? clearedHere : now, -fastBy);
-    const forget = { sql: `DELETE FROM ${SESSIONS} WHERE ${IS_CLEARED}`, args: [at] };
-    await turso.batch([raiseTo(SESSIONS_CLEARED_UNTIL_KEY, at), forget], "write");
-    if (!until || until < at) until = at;
+  const now = new Date().toISOString();
+  /** None is later than now, or it would outdo whatever comes until then. */
+  const byServerClock = (at: string) => shifted(at < now ? at : now, slowBy - fastBy);
+
+  if (clearedHere || added) {
+    // In one batch, as another device may be doing the same.
+    const clearing = clearedHere
+      ? sendClearing(
+          shifted(clearedHere < now ? clearedHere : now, -fastBy),
+          byServerClock(clearedHere),
+        )
+      : [];
+    const adding = added ? [raiseTo(SESSIONS_ADDED_AT_KEY, byServerClock(added.at))] : [];
+    const results = await turso.batch([READ_SERVER, ...clearing, ...adding, READ_SERVER], "write");
+    const [before, after] = [results[0].rows[0], results[results.length - 1].rows[0]];
+    until = after.cleared == null ? null : String(after.cleared);
+    // Another device has brought a history in since. This one takes it as well.
+    if (clearedHere && byServerClock(clearedHere) <= String(before.added ?? ""))
+      await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
   }
-
-  const added: Added | null = addedHere ? JSON.parse(addedHere) : null;
-  if (added) await turso.execute(raiseTo(SESSIONS_ADDED_AT_KEY, byServerClock(added.at)));
 
   await writeForSure(db, async (tx) => {
     if (added && until && byServerClock(added.at) > until) await spare(tx, added.ids, until);
@@ -142,7 +166,19 @@ export async function settleClearedHistory(
     ])
       await tx.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [key, value]);
   });
-  return { version, clearedUntil: until ?? EPOCH };
+  return { version, clearedUntil: until ?? EPOCH, hasAdded: !!added };
+}
+
+/** Clear the server's history until `at`, unless one was brought in after `madeAt`. */
+function sendClearing(at: string, madeAt: string): InStatement[] {
+  const isLast = `NOT EXISTS (SELECT 1 FROM sync_meta WHERE key = '${SESSIONS_ADDED_AT_KEY}' AND value >= ?)`;
+  return [
+    {
+      sql: `INSERT INTO sync_meta (key, value) SELECT ?, ? WHERE ${isLast} ${KEEP_LATER}`,
+      args: [SESSIONS_CLEARED_UNTIL_KEY, at, madeAt],
+    },
+    { sql: `DELETE FROM ${SESSIONS} WHERE ${IS_CLEARED} AND ${isLast}`, args: [at, madeAt] },
+  ];
 }
 
 /**
@@ -153,7 +189,7 @@ async function spare(tx: WrappedUserDb, ids: string[], until: string) {
   const start = `${SPARED}${shifted(until, 1)}:`;
   for (let i = 0; i < ids.length; i += IDS_AT_ONCE) {
     const chunk = ids.slice(i, i + IDS_AT_ONCE);
-    const which = `WHERE id IN (${placeholdersFor(chunk)}) AND ${IS_CLEARED}`;
+    const which = `WHERE ${ownId} IN (${placeholdersFor(chunk)}) AND ${IS_CLEARED}`;
     await tx.runAsync(`UPDATE OR IGNORE ${SESSIONS} SET id = ? || ${ownId} ${which}`, [
       start,
       ...chunk,

@@ -35,7 +35,7 @@ export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
   if (old === SIGNED_OUT) return null;
   // If the database cannot store it, it stays where it is. Its owner still gets in.
   if (old)
-    await storeOwner(db, old).catch((err) =>
+    await setDataOwner(db, old).catch((err) =>
       console.warn("[DataOwner] Could not move the old record:", err),
     );
   return old;
@@ -66,18 +66,14 @@ export async function requireOwner(db: WrappedUserDb, userId: string): Promise<v
 
 export async function setDataOwner(db: WrappedUserDb, userId: string): Promise<void> {
   await noteSessionsWithoutOwner(db);
-  await storeOwner(db, userId);
+  await setSyncMeta(db, DATA_OWNER_KEY, userId);
+  await AsyncStorage.removeItem(OLD_KEY);
 }
 
 /** What was studied before the first sign-in is no part of a history the account has cleared. */
 async function noteSessionsWithoutOwner(db: WrappedUserDb): Promise<void> {
   const owner = await readOwner(db);
   if (!owner || owner === SIGNED_OUT) await noteOwnSessions(db);
-}
-
-async function storeOwner(db: WrappedUserDb, userId: string): Promise<void> {
-  await setSyncMeta(db, DATA_OWNER_KEY, userId);
-  await AsyncStorage.removeItem(OLD_KEY);
 }
 
 /** Do away with what the next owner must not have and record that owner: all of it or nothing. */

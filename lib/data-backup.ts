@@ -1,7 +1,7 @@
 import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { SENT_UNTIL_KEY } from "@/db/simple-repair";
-import { noteSessionsAdded } from "@/db/cleared-history";
+import { noteSessionsAdded, ownSessionId } from "@/db/cleared-history";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
@@ -613,6 +613,15 @@ function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]>
   return { ...tables, lists: lists.map(counted) };
 }
 
+/** A session that was put back once is the same one as in an older file. */
+function withOwnSessionIds(tables: Record<string, any[]>): Record<string, any[]> {
+  if (!Array.isArray(tables.practice_sessions)) return tables;
+  const sessions = tables.practice_sessions.map((row) =>
+    typeof row?.id === "string" ? { ...row, id: ownSessionId(row.id) } : row,
+  );
+  return { ...tables, practice_sessions: sessions };
+}
+
 const compare = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
 
 const wordInList = (entry: any) => JSON.stringify([entry.list_id, wordOf(entry)]);
@@ -647,7 +656,7 @@ export async function importBackup(
     throw new Error("Invalid backup file format");
   }
 
-  const tables = withPlacesInWords(withFixedListIds(data.tables));
+  const tables = withOwnSessionIds(withPlacesInWords(withFixedListIds(data.tables)));
 
   // Count total rows across all tables for progress tracking
   let totalRowCount = 0;

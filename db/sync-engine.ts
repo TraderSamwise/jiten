@@ -619,7 +619,7 @@ export async function sync(
 
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
-    const { version, clearedUntil } = await settleClearedHistory(localDb, turso);
+    const { version, clearedUntil, hasAdded } = await settleClearedHistory(localDb, turso);
     const run: Run = {
       db: localDb,
       turso,
@@ -627,7 +627,7 @@ export async function sync(
       pulled: 0,
       refused: new Set(),
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
-      known: new Map(knownRows.get(localDb)),
+      known: new Map(hasAdded ? [] : knownRows.get(localDb)),
       clearedUntil,
     };
     onProgress?.(0.1);
