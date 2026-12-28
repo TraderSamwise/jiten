@@ -9,7 +9,7 @@ import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import { changeDataOwner, getDataOwner, requireOwner, setDataOwner } from "./data-owner";
-import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
+import { resetLocalUserData, wipeAccountData, wipeLocalData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
@@ -300,7 +300,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         await changeDataOwner(userDb, userId, async (tx) => {
           if (choice === "use-cloud") {
             // Wipe local, pull from cloud
-            await resetLocalUserData(tx);
+            await wipeLocalData(tx);
           } else if (choice === "use-local") {
             // Reset sync cursors so canonical state pushes fresh without keeping stale windows
             await tx.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [

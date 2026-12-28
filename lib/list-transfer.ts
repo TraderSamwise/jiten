@@ -4,6 +4,8 @@ import type { CardFace, FlashcardMode } from "@/db/types";
 import { parseFaces } from "./card-faces";
 import { resolveNewPerSession } from "@/stores/simple-srs";
 import { validSteps } from "./learning-steps";
+import { countStudied } from "./study-place";
+import { getUserDrizzle } from "@/db/drizzle";
 
 // ─── Export file schema ───
 
@@ -147,7 +149,7 @@ export async function buildListExport(
   });
 
   if (includeStudyHistory) {
-    const studyPosition = listRow.study_position ?? listRow.studyPosition ?? 0;
+    const studyPosition = await countStudied(getUserDrizzle(userDb), listId);
 
     if (flashcardMode === "simple_srs") {
       // Export simple SRS data

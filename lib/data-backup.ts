@@ -685,12 +685,24 @@ async function restoreTables(
         }
       };
 
+      // Until a hard sync's cards are back, a backup can hold reviews without one.
+      // Refused by the database, they would bring up the recovery screen.
+      const cards =
+        tableName === "review_logs" &&
+        new Set(
+          (await db.getAllAsync<{ id: string }>("SELECT id FROM srs_cards")).map((c) => c.id),
+        );
+
       for (const row of rows) {
         processedRows++;
         // A row with no primary key would insert under a NULL one — SQLite
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
         // on it. Skip it rather than write it.
         if (row[pk] == null) continue;
+        if (cards && !cards.has(row.card_id)) {
+          rowErrors.push(`No card for review ${row.id}`);
+          continue;
+        }
         try {
           try {
             await restore(row);
