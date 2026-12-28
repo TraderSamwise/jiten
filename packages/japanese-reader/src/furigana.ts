@@ -12,6 +12,8 @@ import type { ReaderSqlDb } from "./backend";
 import { hasNameFreqColumn } from "./ext-columns";
 import {
   classifyReaderReadingPattern,
+  decodeHtmlEntities,
+  escapeHtmlText,
   type ReaderReadingPattern,
 } from "@tradersamwise/jiten-reader-core";
 import {
@@ -1011,7 +1013,7 @@ function extractVisibleText(html: string): string {
       if (ch === "&") {
         const semi = html.indexOf(";", i);
         if (semi >= 0 && semi - i <= 8) {
-          result += html.slice(i, semi + 1);
+          result += decodeHtmlEntities(html.slice(i, semi + 1));
           i = semi + 1;
           continue;
         }
@@ -1115,17 +1117,6 @@ function isPrefixOfRejectedLongerSurface(
 }
 
 /**
- * Text going into HTML we generate.
- *
- * Everything else this function emits is copied from the input, but a pinned
- * reading is a stored value that reaches the page from a backup file or from
- * another device, and the page it lands in owns a bridge to the app.
- */
-function escapeHtmlText(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-/**
  * The pinned run that starts here, longest first, or null.
  *
  * Pins are tried before anything else at a position — before the dictionary
@@ -1157,11 +1148,12 @@ const EMPTY_PINS: ReaderFuriganaPinMap = new Map();
 
 /** Everything a ruby shows as its base: not the reading, not the fallback. */
 function rubyBaseText(inner: string): string {
-  return inner
-    .replace(/<rt\b[^>]*>[\s\S]*?<\/rt>/gi, "")
-    .replace(/<rp\b[^>]*>[\s\S]*?<\/rp>/gi, "")
-    .replace(/<[^>]*>/g, "")
-    .trim();
+  return decodeHtmlEntities(
+    inner
+      .replace(/<rt\b[^>]*>[\s\S]*?<\/rt>/gi, "")
+      .replace(/<rp\b[^>]*>[\s\S]*?<\/rp>/gi, "")
+      .replace(/<[^>]*>/g, ""),
+  ).trim();
 }
 
 /**
@@ -1309,16 +1301,6 @@ export function applyFuriganaToHtml(
 
     // ── Text content — try kanji matching ──
 
-    // HTML entity — emit as-is
-    if (ch === "&") {
-      const semi = html.indexOf(";", i);
-      if (semi >= 0 && semi - i <= 8) {
-        out += html.slice(i, semi + 1);
-        i = semi + 1;
-        continue;
-      }
-    }
-
     // Before `blockedVisibleChars`, which would otherwise swallow a pin that
     // begins inside the shadow of a rejected longer surface, and before the
     // `tryMatch` gate, which a run like お父さん does not pass.
@@ -1334,6 +1316,17 @@ export function applyFuriganaToHtml(
             : escapeHtmlText(pinned);
         i = advanceHtmlPastChars(html, i, [...pinned].length);
         blockedVisibleChars = 0;
+        continue;
+      }
+    }
+
+    // HTML entity — emit as-is
+    if (ch === "&") {
+      const semi = html.indexOf(";", i);
+      if (semi >= 0 && semi - i <= 8) {
+        out += html.slice(i, semi + 1);
+        i = semi + 1;
+        if (blockedVisibleChars > 0) blockedVisibleChars--;
         continue;
       }
     }
@@ -1388,12 +1381,12 @@ export function applyFuriganaToHtml(
         }
 
         const baseText = surfaceChars.slice(0, entry.kanjiPartLen).join("");
-        out += `<ruby>${baseText}<rt>${entry.reading}</rt></ruby>`;
+        out += `<ruby>${escapeHtmlText(baseText)}<rt>${entry.reading}</rt></ruby>`;
 
         // Emit trailing okurigana (chars after kanjiPart within the matched surface)
         if (surfaceChars.length > entry.kanjiPartLen) {
           const trailing = surfaceChars.slice(entry.kanjiPartLen).join("");
-          out += trailing;
+          out += escapeHtmlText(trailing);
         }
 
         // Advance past the matched characters in the raw HTML
@@ -1441,7 +1434,7 @@ function getVisibleCharsFrom(html: string, start: number, limit = 10): string[] 
     if (ch === "&") {
       const semi = html.indexOf(";", i);
       if (semi >= 0 && semi - i <= 8) {
-        chars.push(html.slice(i, semi + 1));
+        chars.push(decodeHtmlEntities(html.slice(i, semi + 1)));
         i = semi + 1;
         continue;
       }

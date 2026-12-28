@@ -1,11 +1,13 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions } from "react-native";
 import {
+  aozoraXhtmlToText,
   calcCharsPerPage,
   type BookFormat,
   generateReaderHtml,
   getReaderProgressFlushMode,
   hasAozoraMarkup,
+  keepBookMarkup,
   isBookFinished,
   parseAozoraToHtml,
   parseBookContent,
@@ -52,6 +54,7 @@ import { lookupEntriesByIds } from "./lookup-db";
 import type {
   LookupResult,
   ReaderBookRecord,
+  ReaderBookSourceKind,
   ReaderBookmarkMembership,
   ReaderLookupMode,
   ReaderViewProps,
@@ -240,13 +243,44 @@ function buildReaderLoadSequence({
   return stages;
 }
 
-/** Such a book is shown with the ruby it came with, and no dictionary is asked. */
-function shipsOwnRuby(rawContent: string): boolean {
-  return /<ruby[\s>]/.test(rawContent);
+const RUBY_TAG = /<ruby[\s>]/;
+
+/**
+ * Such a book is shown with the ruby it came with, and no dictionary is asked.
+ * Only an Aozora download is markup; from anywhere else, a tag is something the text says.
+ */
+function shipsOwnRuby(source: ReaderBookSourceKind, rawContent: string): boolean {
+  return source === "aozora" && RUBY_TAG.test(rawContent);
 }
 
-function bookHasSourceFurigana(rawContent: string): boolean {
-  return shipsOwnRuby(rawContent) || hasAozoraMarkup(rawContent);
+function bookHasSourceFurigana(source: ReaderBookSourceKind, rawContent: string): boolean {
+  return shipsOwnRuby(source, rawContent) || hasAozoraMarkup(rawContent);
+}
+
+/**
+ * Where a place saved by a version that counted this book differently is in `model`.
+ * `window` is how far back of the place such a version began the slice it opened.
+ */
+function placeInModel(
+  book: Pick<ReaderBookRecord, "source" | "charOffset" | "totalChars">,
+  rawContent: string,
+  model: TextModel,
+  window: number,
+): number {
+  const { source, charOffset, totalChars } = book;
+  if (totalChars === model.totalChars) return Math.min(charOffset, model.totalChars);
+  if (source !== "aozora" && RUBY_TAG.test(rawContent)) {
+    // It was shown as markup, so its tags and readings were not counted.
+    const markup = parseBookContent(rawContent.replace(/\r\n/g, "\n"), "html");
+    const before = sliceContent(markup, 0, charOffset).text;
+    return Math.min(parseBookContent(before, model.format).totalChars, model.totalChars);
+  }
+  if (totalChars < model.totalChars) return Math.min(charOffset, model.totalChars);
+  // The model counted this book's tags and the page never did, so only the
+  // part of the place before the slice has them.
+  const before = Math.max(0, charOffset - window);
+  const text = Math.round((before / totalChars) * model.totalChars);
+  return Math.min(text + charOffset - before, model.totalChars);
 }
 
 /**
@@ -284,12 +318,13 @@ function hasInjectedFuriganaActive(
 /** The databases a page of this book takes readings from, for the settings snapshot. */
 function getReadingSources(
   { dictDb = null, extendedDb = null }: JapaneseReaderBackend,
+  source: ReaderBookSourceKind,
   rawContent: string,
   showNames: boolean,
   showCounters: boolean,
   ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>,
 ): Pick<ReaderTransformSettingsSnapshot, "dictDb" | "extendedDb"> {
-  if (shipsOwnRuby(rawContent)) return { dictDb: null, extendedDb: null };
+  if (shipsOwnRuby(source, rawContent)) return { dictDb: null, extendedDb: null };
   return {
     dictDb: hasInjectedFuriganaActive(showNames, showCounters, ruleLevels) ? dictDb : null,
     extendedDb: showNames || showCounters ? extendedDb : null,
@@ -703,7 +738,7 @@ export function useJapaneseReader({
   );
 
   const getCurrentTransformSettingsSnapshot = useCallback(
-    (rawContent: string): ReaderTransformSettingsSnapshot => ({
+    (source: ReaderBookSourceKind, rawContent: string): ReaderTransformSettingsSnapshot => ({
       sourceFuriganaEnabled,
       readerCounterFurigana,
       readerNameFurigana,
@@ -711,6 +746,7 @@ export function useJapaneseReader({
       furiganaPinsKey,
       ...getReadingSources(
         { dictDb, extendedDb },
+        source,
         rawContent,
         readerNameFurigana,
         readerCounterFurigana,
@@ -1387,7 +1423,7 @@ export function useJapaneseReader({
         const pinsKey = furiganaPinsCacheKey(pins);
         setFuriganaPinsKey(pinsKey);
 
-        const hasSource = bookHasSourceFurigana(rawContent);
+        const hasSource = bookHasSourceFurigana(nextBook.source, rawContent);
         hasSourceFuriganaRef.current = hasSource;
         setHasSourceFurigana(hasSource);
         clearBaseAndTransformCaches();
@@ -1397,7 +1433,7 @@ export function useJapaneseReader({
         const ruleLevels = furiganaRuleLevelsRef.current;
         const currentPageAnimations = pageAnimationsRef.current;
         const currentIsDark = isDarkRef.current;
-        const hasRubyTags = shipsOwnRuby(rawContent);
+        const hasRubyTags = shipsOwnRuby(nextBook.source, rawContent);
         const transformSnapshot: ReaderTransformSettingsSnapshot = {
           sourceFuriganaEnabled: sourceDefault,
           readerCounterFurigana: showCounters,
@@ -1406,6 +1442,7 @@ export function useJapaneseReader({
           furiganaPinsKey: pinsKey,
           ...getReadingSources(
             { dictDb, extendedDb },
+            nextBook.source,
             rawContent,
             showNames,
             showCounters,
@@ -1427,7 +1464,7 @@ export function useJapaneseReader({
           modelRef.current = null;
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "generatingPages");
           const { content, hasFuri } = await renderPreformattedReaderContent({
-            rawContent,
+            rawContent: keepBookMarkup(rawContent),
             sourceDefault,
             showNames,
             showCounters,
@@ -1455,8 +1492,9 @@ export function useJapaneseReader({
           openDocument(bootSlice, readerHtml);
         } else {
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
-          const isAozora = hasAozoraMarkup(rawContent);
-          const stripped = isAozora ? stripAozoraBoilerplate(rawContent) : rawContent;
+          const text = nextBook.source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
+          const isAozora = hasAozoraMarkup(text);
+          const stripped = isAozora ? stripAozoraBoilerplate(text) : text;
           const format: BookFormat = isAozora ? "aozora" : "plain";
           const model = parseBookContent(stripped, format);
 
@@ -1471,7 +1509,7 @@ export function useJapaneseReader({
           );
           const cpp = calcCharsPerPage(screen.width, screen.height, nextBook.fontSize, hasFuri);
 
-          const charOffset = nextBook.charOffset;
+          const charOffset = placeInModel(nextBook, rawContent, model, cpp * 10);
           const startChar = Math.max(0, charOffset - cpp * 10);
           const totalBudget = charOffset - startChar + cpp * 3;
           const slice = sliceContent(model, startChar, totalBudget);
@@ -1522,7 +1560,8 @@ export function useJapaneseReader({
             hasFurigana: hasFuri,
             pageAnimations: currentPageAnimations,
           });
-          if (nextBook.totalChars === 0) {
+          // With the total it was counted in, so that it is only ever converted once.
+          if (nextBook.totalChars !== model.totalChars) {
             await bookSource.saveProgress({
               bookId,
               charOffset,
@@ -1564,7 +1603,7 @@ export function useJapaneseReader({
   useEffect(() => {
     if (!book || !book.rawContent || html === null) return;
     const rawContent = book.rawContent;
-    const nextSnapshot = getCurrentTransformSettingsSnapshot(rawContent);
+    const nextSnapshot = getCurrentTransformSettingsSnapshot(book.source, rawContent);
     const previousSnapshot = appliedTransformSettingsRef.current;
     if (transformSettingsSnapshotsEqual(previousSnapshot, nextSnapshot)) return;
 
@@ -1572,7 +1611,7 @@ export function useJapaneseReader({
     // repeats it nor mistakes the page for the one it is replacing.
     appliedTransformSettingsRef.current = nextSnapshot;
     (async () => {
-      const hasRubyTags = shipsOwnRuby(rawContent);
+      const hasRubyTags = shipsOwnRuby(book.source, rawContent);
       const load = beginReaderLoad(
         buildReaderLoadSequence({
           needsParsing: !hasRubyTags,
@@ -1583,7 +1622,7 @@ export function useJapaneseReader({
         if (hasRubyTags) {
           updateReaderLoadStage(load.token, load.stages, "generatingPages");
           const { content, hasFuri } = await renderPreformattedReaderContent({
-            rawContent,
+            rawContent: keepBookMarkup(rawContent),
             sourceDefault: sourceFuriganaEnabled,
             showNames: readerNameFurigana,
             showCounters: readerCounterFurigana,

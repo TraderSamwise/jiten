@@ -1,3 +1,5 @@
+import { escapeHtmlText, htmlToText } from "./html-text";
+
 /**
  * Convert halfwidth punctuation to fullwidth equivalents for proper
  * upright display in vertical (vertical-rl) typesetting.
@@ -40,6 +42,14 @@ export function stripAozoraBoilerplate(rawText: string): string {
 }
 
 /**
+ * The text of a book as Aozora Bunko publishes it, which is XHTML even when it
+ * has no ruby. A gaiji is a picture there; ※ is how Aozora's own text marks one.
+ */
+export function aozoraXhtmlToText(xhtml: string): string {
+  return htmlToText(xhtml.replace(/<img\b[^>]*\bclass="gaiji"[^>]*>/gi, "※"));
+}
+
+/**
  * Converts Aozora Bunko markup to HTML with ruby annotations.
  * Also handles plain text gracefully.
  */
@@ -57,7 +67,8 @@ export function parseAozoraToHtml(rawText: string, { strip = true } = {}): strin
       continue;
     }
 
-    let processed = line;
+    // Before any markup of ours goes in: the notation uses none of these characters.
+    let processed = escapeHtmlText(line);
 
     processed = processed.replace(/[｜|]([^《]+)《([^》]+)》/g, "<ruby>$1<rt>$2</rt></ruby>");
     processed = processed.replace(
@@ -87,7 +98,7 @@ export function plainTextToHtml(text: string): string {
   return text
     .split(/\r?\n/)
     .filter((line) => line.trim() !== "")
-    .map((line) => `<p>${toFullwidthPunctuation(line)}</p>`)
+    .map((line) => `<p>${toFullwidthPunctuation(escapeHtmlText(line))}</p>`)
     .join("");
 }
 

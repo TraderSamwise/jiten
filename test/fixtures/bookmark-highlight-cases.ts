@@ -335,8 +335,7 @@ export const BOOKMARK_HIGHLIGHT_CASES: HighlightCase[] = [
     bookmarks: [1322180 /* 射る いる v1 */],
     mustHighlight: [],
     mustNotHighlight: ["いません"],
-    knownRed: ["いません"],
-    note: "ございません is the polite negative of ござる, and いません is matching 射る. Found in the corpus while narrowing the kana guard, and exposed by the `exp` correction below it rather than caused by it — 用いません and 構いません are both whole tokens and both right, so this is the boundary falling badly on one word, not the rule.",
+    note: "ございません is the polite negative of ござる, and いません was matching 射る because no rule undid ござる's い before ～ません. 用いません and 構いません are both whole tokens and both right.",
   },
   {
     id: "37",
