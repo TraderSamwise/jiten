@@ -20,6 +20,25 @@ const transferOnce: Transfer = (fileSystem, url, path, onData) =>
 
 /** SQLite replays these into whatever database has the name, whoever wrote them. */
 const JOURNAL_SUFFIXES = ["-wal", "-shm", "-journal"];
+const DOWNLOAD_SUFFIX = ".download";
+
+/**
+ * On a connection of its own. By default a second open of a path is handed the first one,
+ * which goes on reading the file that a download has since replaced.
+ */
+export async function openDbFile(filename: string) {
+  const SQLite = await import("expo-sqlite");
+  return SQLite.openDatabaseAsync(filename, { useNewConnection: true });
+}
+
+/** Also while it is open, which expo-sqlite refuses. Its space is free once it is closed. */
+export async function deleteDbFile(filename: string): Promise<void> {
+  const fileSystem = await import("expo-file-system/legacy");
+  for (const suffix of ["", ...JOURNAL_SUFFIXES, DOWNLOAD_SUFFIX]) {
+    const path = `${fileSystem.documentDirectory}SQLite/${filename}${suffix}`;
+    await fileSystem.deleteAsync(path, { idempotent: true });
+  }
+}
 
 export async function installDbFile(options: {
   /** Names the tier in the error a failed download throws. */
@@ -35,7 +54,7 @@ export async function installDbFile(options: {
   const dbDir = `${fileSystem.documentDirectory}SQLite/`;
   await fileSystem.makeDirectoryAsync(dbDir, { intermediates: true });
   const installedPath = `${dbDir}${filename}`;
-  const downloadPath = `${installedPath}.download`;
+  const downloadPath = `${installedPath}${DOWNLOAD_SUFFIX}`;
   const remove = (path: string) => fileSystem.deleteAsync(path, { idempotent: true });
 
   // An app killed mid-download leaves its file behind, and the space is needed.
@@ -53,7 +72,7 @@ export async function installDbFile(options: {
     await fileSystem.moveAsync({ from: downloadPath, to: installedPath });
   } catch (err) {
     await remove(downloadPath).catch((cleanupErr) =>
-      console.warn(`[DB] Could not remove ${filename}.download:`, cleanupErr),
+      console.warn(`[DB] Could not remove ${filename}${DOWNLOAD_SUFFIX}:`, cleanupErr),
     );
     throw err;
   }

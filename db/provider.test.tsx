@@ -27,7 +27,6 @@ const dictDownloadMocks = vi.hoisted(() => ({
   determineUpdateAction: vi.fn(),
   loadWebDictDb: vi.fn(),
   loadWebAudioDb: vi.fn(),
-  storeDbBytes: vi.fn(),
   isStrokesReady: vi.fn(),
   hasInstalledStrokesDb: vi.fn(),
   downloadStrokesDb: vi.fn(),

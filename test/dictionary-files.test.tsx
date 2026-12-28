@@ -1,0 +1,559 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The downloaded files as the app replaces, opens and deletes them: the real provider and
+ * settings screen on real files on a phone, and on a modelled IndexedDB in a browser.
+ */
+import Module from "node:module";
+import * as fs from "fs";
+import { tmpdir } from "os";
+import * as path from "path";
+import React from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Props = Record<string, any>;
+vi.mock("react-native", async () => {
+  const React = await import("react");
+  const mocked = await vi.importActual<Props>("./__mocks__/react-native");
+  const box = ({ children }: Props) => React.createElement("div", null, children);
+  return { ...mocked, View: box, ScrollView: box, Pressable: box, Text: box, Switch: () => null };
+});
+
+vi.mock("expo-file-system/legacy", async () => (await import("./native-files")).fileSystem);
+vi.mock("expo-sqlite", async () => (await import("./native-files")).sqlite);
+vi.mock("@/lib/native-guard", () => ({ isNativeModuleAvailable: () => true }));
+vi.mock("@/lib/confirm", () => ({
+  confirm: async () => true,
+  alert: (title: string, message: string) => void device.alerts.push(`${title}: ${message}`),
+}));
+vi.mock("expo-updates", () => ({ reloadAsync: async () => void device.reloads++ }));
+
+// `require` does not go through the mocks above.
+const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
+const load = loader._load;
+loader._load = (request, ...rest) => {
+  if (request === "expo-sqlite") return sqlite;
+  if (request === "expo-file-system/legacy") return fileSystem;
+  if (request === "expo-network")
+    return {
+      NetworkStateType: { WIFI: "WIFI" },
+      getNetworkStateAsync: async () => ({ type: device.onWifi ? "WIFI" : "CELLULAR" }),
+    };
+  return load(request, ...rest);
+};
+
+vi.mock("expo-document-picker", () => ({}));
+vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({}),
+  useUser: () => ({}),
+  useAccountDeletion: () => undefined,
+}));
+vi.mock("@/lib/version", () => ({ getVersionString: () => "" }));
+vi.mock("@/db/sync-provider", () => ({ useSync: () => ({}) }));
+vi.mock("@/db/user-provider", () => ({ useUserDb: () => null }));
+vi.mock("@/lib/data-backup", () => ({}));
+vi.mock("@/lib/file-transfer", () => ({}));
+vi.mock("@/stores/settings", async () => {
+  const { atom } = await import("jotai");
+  const names = ["theme", "showRomaji", "showPitchAccent", "showPitchAccentType", "dayResetHour"];
+  return Object.fromEntries(names.map((name) => [`${name}Atom`, atom(0)]));
+});
+for (const name of ["DeleteDataModal", "HardSyncModal", "PitchAccent", "ProgressBar"])
+  vi.doMock(`@/components/${name}`, () => ({ [name]: () => null }));
+vi.mock("@/components/ui/text", async () => ({ Text: (await import("react-native")).Text }));
+vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
+vi.mock("@/components/ui/card", async () => {
+  const { View } = await import("react-native");
+  return { Card: View, CardTitle: View, CardDescription: View };
+});
+vi.mock("@/components/ui/button", async () => {
+  const React = await import("react");
+  return {
+    Button: ({ label, onPress }: Props) =>
+      React.createElement("button", { onClick: onPress }, label),
+  };
+});
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { AppState, Platform } from "react-native";
+import { DICT_BASE_VERSION, DICT_VERSION } from "@/db/dict-version";
+import { DatabaseProvider, useDatabase } from "@/db/provider";
+import { device, fileSystem, sqlite } from "./native-files";
+
+const app = AppState as unknown as { _simulateChange: (state: string) => void };
+const storage = AsyncStorage as unknown as Props;
+/** A database whose only content is `label`, in WAL mode as the published ones are. */
+function databaseBytes(label: string): Buffer {
+  const file = path.join(device.root, "build.db");
+  const db = new Database(file);
+  db.pragma("journal_mode = WAL");
+  db.exec(`
+    CREATE TABLE word (label TEXT); INSERT INTO word VALUES ('${label}');
+    CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER)`);
+  db.close();
+  const bytes = fs.readFileSync(file);
+  fs.rmSync(file);
+  return bytes;
+}
+
+const FILES = {
+  mini: "dictionary-mini.db",
+  full: "dictionary.db",
+  audio: "dictionary-audio.db",
+  strokes: "dictionary-strokes.db",
+  extended: "dictionary-extended.db",
+};
+const manifest = { version: DICT_VERSION, audio: true, strokes: 1, extended: 1 };
+const setStored = (entries: Record<string, string | number>) =>
+  Promise.all(Object.entries(entries).map(([key, v]) => AsyncStorage.setItem(key, String(v))));
+const shown = { current: null as unknown as ReturnType<typeof useDatabase> };
+/** What each open database says it is. */
+async function labels() {
+  const { dictDb, audioDb, strokesDb, extendedDb } = shown.current;
+  const read = async (db: typeof dictDb) =>
+    db && (await db.getFirstAsync<{ label: string }>("SELECT label FROM word"))!.label;
+  return {
+    dict: await read(dictDb),
+    audio: await read(audioDb),
+    strokes: await read(strokesDb),
+    extended: await read(extendedDb),
+  };
+}
+
+function Probe({ children }: { children?: React.ReactNode }) {
+  shown.current = useDatabase();
+  return children;
+}
+const start = (children?: React.ReactNode) =>
+  render(
+    <DatabaseProvider>
+      <Probe>{children}</Probe>
+    </DatabaseProvider>,
+  );
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+const jobs = () =>
+  Object.fromEntries(shown.current.backgroundStatus.map(({ key, state }) => [key, state]));
+
+const os = Platform.OS;
+beforeEach(async () => {
+  for (const level of ["log", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+  Object.assign(device, { onWifi: true, downloads: [], undeletable: "", open: [], alerts: [] });
+  device.whileDownloading = async () => {};
+  device.root = fs.mkdtempSync(path.join(tmpdir(), "dictionary-files-"));
+  device.reloads = 0;
+  device.served = Object.fromEntries(
+    Object.entries(FILES).map(([key, file]) => [file, databaseBytes(`new ${key}`)]),
+  );
+  Object.assign(manifest, { version: DICT_VERSION, audio: true, strokes: 1, extended: 1 });
+  storage._clear();
+  vi.stubGlobal("fetch", async (url: string) => {
+    const file = path.basename(url);
+    if (file !== "dict-manifest.json") {
+      device.downloads.push(file);
+      const bytes = new Uint8Array(device.served[file]);
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.subarray(0, 5000));
+          controller.enqueue(bytes.subarray(5000));
+          controller.close();
+        },
+      });
+      return new Response(body);
+    }
+    const { version, audio, strokes, extended } = manifest;
+    return Response.json({
+      version,
+      sizeBytes: 1,
+      audioSizeBytes: audio ? 1 : undefined,
+      strokes: { version: strokes, sizeBytes: 1 },
+      extended: { version: extended, sizeBytes: 1 },
+    });
+  });
+});
+afterEach(() => {
+  cleanup();
+  Platform.OS = os;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const { raw } of device.open) raw.close();
+  fs.rmSync(device.root, { recursive: true, force: true });
+});
+
+const INSTALLED = {
+  "dict-db-version": DICT_VERSION,
+  "dict-db-format": DICT_VERSION,
+  "dict-db-full": "true",
+  "dict-audio-version": DICT_VERSION,
+  "strokes-db-version": 1,
+  "ext-db-version": 1,
+};
+
+describe.each(["ios", "android"] as const)("on %s", (platform) => {
+  const sqliteDir = () => path.join(device.root, "SQLite");
+
+  beforeEach(async () => {
+    Platform.OS = platform;
+    fs.mkdirSync(sqliteDir());
+    const old = { ...FILES, mini: "dictionary.db", full: "dictionary-full.db" };
+    for (const [key, file] of Object.entries(old))
+      fs.writeFileSync(path.join(sqliteDir(), file), databaseBytes(`old ${key}`));
+    await setStored(INSTALLED);
+  });
+
+  it("opens the installed files after a dictionary update on mobile data", async () => {
+    device.onWifi = false;
+    manifest.version = DICT_VERSION + 1;
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    act(() => shown.current.triggerBackgroundDownloads());
+    await act(() => shown.current.startDownload());
+    await settle();
+    expect(await labels()).toEqual({
+      dict: "new mini",
+      audio: "old audio",
+      strokes: "old strokes",
+      extended: "old extended",
+    });
+    expect(device.downloads).toEqual(["dictionary-mini.db"]);
+  });
+
+  it("reads new files as soon as they are downloaded", async () => {
+    Object.assign(manifest, { strokes: 2, extended: 2 });
+    await setStored({ "dict-audio-version": DICT_BASE_VERSION - 1 });
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    expect(await labels()).toMatchObject({ audio: "old audio", strokes: "old strokes" });
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    await waitFor(() => expect(device.downloads).toHaveLength(3));
+    await settle();
+    expect(await labels()).toMatchObject({
+      audio: "new audio",
+      strokes: "new strokes",
+      extended: "new extended",
+    });
+  });
+
+  it("reads an update though the old dictionary was opened during its download", async () => {
+    device.onWifi = false;
+    manifest.version = DICT_VERSION + 1;
+    await setStored({ "dict-db-full": "" });
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    let arrive = () => {};
+    device.whileDownloading = () => new Promise((resolve) => (arrive = resolve));
+    act(() => void shown.current.startDownload());
+    // An app that comes back without a connection opens what it has.
+    vi.stubGlobal("fetch", async () => Response.error());
+    act(() => app._simulateChange("active"));
+    await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
+    expect((await labels()).dict).toBe("old mini");
+    await act(async () => arrive());
+    await settle();
+    expect((await labels()).dict).toBe("new mini");
+  });
+
+  describe("Reset Dictionary", () => {
+    async function reset() {
+      fs.writeFileSync(path.join(sqliteDir(), "user.db"), "the user's");
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+      start(<SettingsScreen />);
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      for (const suffix of ["-wal", "-shm"])
+        fs.writeFileSync(path.join(sqliteDir(), `dictionary.db${suffix}`), "");
+      fireEvent.click(screen.getByText("Reset Dictionary"));
+      await waitFor(() => expect(device.reloads + device.alerts.length).toBe(1));
+    }
+
+    it("deletes every downloaded file, open or not, and nothing else", async () => {
+      await reset();
+      expect(fs.readdirSync(sqliteDir())).toEqual(["user.db"]);
+      expect(await storage.multiGet(Object.keys(INSTALLED))).toEqual(
+        Object.keys(INSTALLED).map((key) => [key, null]),
+      );
+      expect(device.reloads).toBe(1);
+      expect(device.alerts).toEqual([]);
+    });
+
+    it("deletes the rest and says so if a file cannot be deleted", async () => {
+      device.undeletable = "dictionary.db";
+      await reset();
+      const left = fs.readdirSync(sqliteDir()).filter((file) => !/-(wal|shm)$/.test(file));
+      expect(left).toEqual(["dictionary.db", "user.db"]);
+      expect(device.alerts).toEqual([expect.stringContaining("dictionary.db")]);
+    });
+  });
+
+  it("opens what it can if a look at one of the files fails", async () => {
+    const getItem = AsyncStorage.getItem;
+    vi.spyOn(AsyncStorage, "getItem").mockImplementation(async (key) => {
+      if (key === "dict-audio-version") throw new Error("read failed");
+      return getItem(key);
+    });
+    vi.stubGlobal("fetch", async () => Response.error());
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    expect(await labels()).toMatchObject({ audio: null, strokes: "old strokes" });
+  });
+});
+
+/** Another window that gives the databases up at once: with none, each open waits 300 ms. */
+class OtherWindow {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  postMessage(message: { type: string }) {
+    if (message.type === "please-release")
+      queueMicrotask(() => this.onmessage?.({ data: { type: "released" } }));
+  }
+  close() {}
+}
+
+/** Values by key, and room for so many bytes of them. */
+class ModelIndexedDb {
+  readonly values = new Map<string, unknown>();
+  room = Infinity;
+  /** Ends the next writes with these. */
+  failures: DOMException[] = [];
+
+  size = (values = this.values) =>
+    [...values.values()].reduce<number>(
+      (sum, value) => sum + ((value as Uint8Array).byteLength ?? 0),
+      0,
+    );
+
+  open = () =>
+    this.answer({
+      transaction: (_: string, mode: string) => this.transaction(mode === "readwrite"),
+      close() {},
+    });
+
+  private answer(result: unknown) {
+    const request: Props = { result };
+    setTimeout(() => request.onsuccess?.());
+    return request;
+  }
+
+  private transaction(writes: boolean) {
+    const next = new Map(this.values);
+    const tx: Props = { error: null, abort: () => (aborted = true) };
+    let aborted = false;
+    const store = {
+      get: (key: string) => this.answer(next.get(key)),
+      put: (value: unknown, key: string) => void next.set(key, value),
+      delete: (key: string | { lower: string; upper: string }) => {
+        for (const each of [...next.keys()])
+          if (typeof key === "string" ? each === key : each >= key.lower && each <= key.upper)
+            next.delete(each);
+      },
+      clear: () => next.clear(),
+    };
+    setTimeout(() => {
+      if (aborted) return tx.onabort?.();
+      const failure = writes ? this.failures.shift() : undefined;
+      if (!failure && this.size(next) <= this.room) {
+        this.values.clear();
+        next.forEach((value, key) => this.values.set(key, value));
+        return tx.oncomplete?.();
+      }
+      // A request that fails ends the transaction, which has no error of its own until then.
+      tx.onerror?.();
+      tx.error = failure ?? new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      tx.onabort?.();
+    });
+    return Object.assign(tx, { objectStore: () => store });
+  }
+
+  store(key: string, bytes: Uint8Array) {
+    this.values.set(`${key}:meta`, { numChunks: 1, totalBytes: bytes.byteLength });
+    this.values.set(`${key}:chunk:0`, bytes);
+  }
+}
+
+describe("in a browser", () => {
+  let idb: ModelIndexedDb;
+  const returnToTab = async () => {
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+  };
+
+  beforeEach(async () => {
+    Platform.OS = "web";
+    vi.stubGlobal("BroadcastChannel", OtherWindow);
+    vi.stubGlobal("IDBKeyRange", {
+      bound: (lower: string, upper: string) => ({ lower, upper }),
+    });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    sessionStorage.clear();
+    idb = new ModelIndexedDb();
+    vi.stubGlobal("indexedDB", idb);
+    for (const key of ["dictionary", "dictionary-strokes", "dictionary-extended"])
+      idb.store(key, new Uint8Array(databaseBytes(`old ${key}`)));
+    await setStored(INSTALLED);
+    await AsyncStorage.removeItem("dict-audio-version");
+  });
+
+  it("downloads a file that there is no room for once, and says so", async () => {
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    idb.room = idb.size();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await settle();
+    for (let i = 0; i < 3; i++) await returnToTab();
+    // The browser drops the page of a tab in the background, and loads it again.
+    cleanup();
+    start();
+    await settle();
+    await returnToTab();
+    expect(device.downloads).toEqual(["dictionary-audio.db"]);
+    expect(jobs()).toMatchObject({ audio: "error", strokes: "ready", extended: "ready" });
+    expect(device.alerts).toEqual([expect.stringContaining("Audio")]);
+  });
+
+  it("keeps the installed file if storing a new one breaks off", async () => {
+    const installed = new Map(idb.values);
+    manifest.strokes = 2;
+    device.served["dictionary-strokes.db"] = databaseBytes("new strokes");
+    vi.spyOn(Uint8Array.prototype, "slice").mockImplementation(() => {
+      throw new RangeError("Array buffer allocation failed");
+    });
+    start();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    expect(idb.values).toEqual(installed);
+    expect((await labels()).strokes).toBe("old dictionary-strokes");
+    expect(device.alerts).toEqual([expect.stringContaining("Stroke data")]);
+  });
+
+  describe("when the browser fails to store a file though there is room", () => {
+    const lost = () =>
+      new DOMException("Connection to Indexed Database server lost", "UnknownError");
+    async function startAndFail(failures: number) {
+      idb.failures = Array.from({ length: failures }, lost);
+      start();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs().audio).toBe("error"));
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      expect(device.alerts).toEqual([]);
+    }
+
+    it("tries once more on the return to the tab", async () => {
+      await startAndFail(1);
+      await returnToTab();
+      expect((await labels()).audio).toBe("new audio");
+      expect(device.downloads).toHaveLength(2);
+      expect(device.alerts).toEqual([]);
+    });
+
+    it("tries a later file of the same kind twice as well", async () => {
+      await startAndFail(1);
+      await returnToTab();
+      await waitFor(() => expect(jobs().audio).toBe("ready"));
+      cleanup();
+      await AsyncStorage.removeItem("dict-audio-version");
+      await startAndFail(1);
+      await returnToTab();
+      await waitFor(() => expect(jobs().audio).toBe("ready"));
+      expect(device.downloads).toHaveLength(4);
+      expect(device.alerts).toEqual([]);
+    });
+
+    it("stops after the second time, and says what helps", async () => {
+      await startAndFail(9);
+      for (let i = 0; i < 3; i++) await returnToTab();
+      expect(device.downloads).toHaveLength(2);
+      expect(device.alerts).toEqual([
+        expect.stringMatching(/^Download not stored: Audio: .*server lost.*new tab/),
+      ]);
+    });
+  });
+
+  it("does not repeat a download that there is no memory for", async () => {
+    // Larger than the others, to be told from them.
+    const audio = 1_000_000;
+    device.served["dictionary-audio.db"] = Buffer.alloc(audio);
+    const Bytes = Uint8Array;
+    vi.stubGlobal(
+      "Uint8Array",
+      new Proxy(Bytes, {
+        construct(target, args) {
+          if (args[0] === audio) throw new RangeError("Array buffer allocation failed");
+          return Reflect.construct(target, args);
+        },
+      }),
+    );
+    start();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    for (let i = 0; i < 2; i++) await returnToTab();
+    expect(device.downloads).toEqual(["dictionary-audio.db"]);
+    expect(device.alerts).toEqual([expect.stringContaining("new tab")]);
+  });
+
+  it("tells of it later if the page was dropped or out of view as the download ended", async () => {
+    idb.room = idb.size();
+    manifest.extended = 2;
+    const served = fetch;
+    vi.stubGlobal("fetch", (url: string) =>
+      url.endsWith(FILES.extended) ? new Promise(() => {}) : served(url),
+    );
+    start();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("downloading"));
+    expect(jobs().audio).toBe("error");
+    expect(device.alerts).toEqual([]);
+
+    cleanup();
+    manifest.extended = 1;
+    const inView = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    start();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    await settle();
+    expect(device.alerts).toEqual([]);
+    inView.mockReturnValue("visible");
+    await returnToTab();
+    await returnToTab();
+    expect(device.alerts).toEqual([expect.stringMatching(/Audio: .*new tab/)]);
+    expect(device.downloads).toEqual(["dictionary-audio.db"]);
+  });
+
+  it("tries again after a download that broke off", async () => {
+    const served = device.served;
+    device.served = {};
+    start();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().audio).toBe("error"));
+    device.served = served;
+    await returnToTab();
+    await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
+    expect(device.alerts).toEqual([]);
+  });
+
+  it("keeps the other files when the dictionary is too old", async () => {
+    const old = DICT_BASE_VERSION - 1;
+    await setStored({ "dict-db-version": old, "dict-db-format": old });
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    expect([...idb.values.keys()].filter((key) => key.startsWith("dictionary:"))).toEqual([]);
+    await act(() => shown.current.startDownload());
+    await settle();
+    expect(await labels()).toMatchObject({
+      dict: "new mini",
+      strokes: "old dictionary-strokes",
+      extended: "old dictionary-extended",
+    });
+    expect(device.downloads).toEqual(["dictionary-mini.db"]);
+  });
+
+  it("frees the room of every downloaded file on Reset Dictionary", async () => {
+    const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+    start(<SettingsScreen />);
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    fireEvent.click(screen.getByText("Reset Dictionary"));
+    await waitFor(() => expect([...idb.values.keys()]).toEqual([]));
+  });
+});
