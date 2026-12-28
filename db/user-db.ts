@@ -13,8 +13,9 @@ export interface WrappedUserDb {
   getFirstAsync: <T>(sql: string, params?: any[]) => Promise<T | null>;
   runAsync: (sql: string, params?: any[]) => Promise<{ changes: number; lastInsertRowId: number }>;
   /**
-   * Run `work`, such as a restore, with no other save of the app in between. It has to use
-   * the database it is given. Errors go to the caller alone, not to the recovery screen.
+   * Run `work`, such as a restore, with no other statement of the app in between. It has to
+   * use the database it is given: any other waits for it to end, so awaiting that never ends.
+   * Errors go to the caller alone, not to the recovery screen.
    */
   alone: <T>(work: (db: WrappedUserDb) => Promise<T>) => Promise<T>;
   sync: () => void;

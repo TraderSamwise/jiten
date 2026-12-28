@@ -114,7 +114,7 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
 
   const letGo = async () => {
     // A restore ends first, and then the saves that were waiting for it.
-    await wrapped.alone(async () => {});
+    await wrapped.noTurn();
     leaving = true;
     // The screens close after this, in the same step, and what they save is among these.
     await Promise.allSettled(running);

@@ -234,15 +234,18 @@ describe.each([
         await own.runAsync("BEGIN");
         await own.runAsync("DELETE FROM lists");
         saving = db.runAsync("INSERT INTO app_flags (key, value) VALUES ('mine', '1')");
-        // Reads do not wait.
-        expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([]);
+        // A read could end the transaction, if there is no room for what it needs.
+        reading = db.getAllAsync("SELECT id FROM lists");
+        await new Promise((resolve) => setTimeout(resolve, 20));
         await own.runAsync("ROLLBACK");
         throw new Error("no luck");
       });
       let saving: Promise<unknown> | undefined;
+      let reading: Promise<unknown> | undefined;
       const later = db.alone((own) => own.getAllAsync("SELECT value FROM app_flags"));
       await expect(restoring).rejects.toThrow("no luck");
       await saving;
+      expect(await reading).toEqual([{ id: "l" }]);
       await later;
       expect(await db.getAllAsync("SELECT key FROM app_flags WHERE key = 'mine'")).toHaveLength(1);
       expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: "l" }]);
@@ -344,7 +347,7 @@ describe("on a phone, where SQLite ends a transaction without a word", () => {
       ...wrapUserDb({
         ...driver,
         execute: async (sql: string, params?: any[]) => {
-          if (count++ !== failing) return driver.executeSync(sql, params as any);
+          if (count++ !== failing && sql !== SCREEN) return driver.executeSync(sql, params as any);
           if (raw.inTransaction) raw.exec("ROLLBACK");
           return { rows: [], rowsAffected: 0 };
         },
@@ -367,7 +370,10 @@ describe("on a phone, where SQLite ends a transaction without a word", () => {
     count = 0;
     return { before, contents, statements: () => count };
   }
-  const restore = () => db.alone((own) => importBackup(own, backup));
+  const restore = (onProgress?: () => void) =>
+    db.alone((own) => importBackup(own, backup, onProgress));
+  /** By another screen. It finds no room, and that ends a transaction too. */
+  const SCREEN = "SELECT COUNT(*) FROM lists";
 
   it("restores nothing, whichever statement it ends at", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -383,6 +389,21 @@ describe("on a phone, where SQLite ends a transaction without a word", () => {
       await expect(restore(), `statement ${failing}`).rejects.toThrow("could not store");
       expect(contents(), `statement ${failing}`).toEqual(before);
     }
+  });
+
+  it("restores the whole of it while a screen reads", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { contents } = await device(Infinity);
+    await restore();
+    const whole = contents().slice(0, -1);
+    db.close();
+
+    const other = await device(Infinity);
+    const reads: Promise<unknown>[] = [];
+    await restore(() => reads.push(db.getAllAsync(SCREEN), db.getFirstAsync(SCREEN)));
+    expect(reads.length).toBeGreaterThan(5);
+    await Promise.all(reads);
+    expect(other.contents().slice(0, -1)).toEqual(whole);
   });
 });
 
