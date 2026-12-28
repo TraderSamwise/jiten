@@ -23,6 +23,7 @@ import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
 import { addImported, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
 import { useSync } from "@/db/sync-provider";
+import { runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
@@ -112,8 +113,10 @@ export default function LibraryScreen() {
     async (choice: "merge" | "use-cloud" | "use-local") => {
       setShowSyncChoice(false);
       setRefreshing(true);
-      await syncWithChoice(choice);
-      await loadBooks();
+      await runSyncChoice(async () => {
+        await syncWithChoice(choice);
+        await loadBooks();
+      });
       setRefreshing(false);
     },
     [syncWithChoice, loadBooks],
