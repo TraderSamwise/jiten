@@ -1883,18 +1883,23 @@ out on. Three of those cuts are counted differently by the page and the model:
 - **Inside a `｜` group.** The cut moved out of the group, but the place it was
   reported at did not.
 
-`sliceContent` now moves such a cut to the start of the line or of the group, or
-past the reading, and says where the slice really starts and ends. The hook uses
-those places. Nothing about how a character is counted has changed, so a saved
-place means what it did.
+`sliceContent` now takes in the whole of what such a cut would break, the line or
+the group, and says where the slice really starts and ends. The hook uses those
+places. A start only moves back and an end only moves on. Moving an end back was
+tried: in a paragraph of several pages it could end the slice before the place
+being opened, and the reader then lost that place. Nothing about how a character
+is counted has changed, so a saved place means what it did.
+
+A slice can now end with a word and its reading, so the page no longer deletes
+that reading when the next slice arrives (`replaceOffscreenContent`).
 
 Every character of a book tried as the end of a slice of 300 (the first 20,000
 characters of a longer one), and every book read through at 16 slice sizes:
 
 |                                            | cuts short | cuts long       | reads that stalled |
 | ------------------------------------------ | ---------- | --------------- | ------------------ |
-| Starter book, 15,995 cuts                  | 120 → 0    | 1,291 → 600     | 1 → 0 of 16        |
-| 11 Aozora text files with notation, 94,522 | 517 → 0    | 11,055 → 10,290 | 9 → 0 of 176       |
+| Starter book, 15,995 cuts                  | 120 → 0    | 1,291 → 602     | 1 → 0 of 16        |
+| 11 Aozora text files with notation, 94,522 | 517 → 0    | 11,055 → 10,305 | 9 → 0 of 176       |
 | 4 without notation, 7,784                  | 70 → 0     | 0               | 0 of 64            |
 | 11 Aozora downloads without ruby, 18,207   | 116 → 0    | 0               | 1 → 0 of 176       |
 | Made-up text indented with spaces, 14,684  | 1,335 → 0  | 0               | 10 → 0 of 16       |
@@ -1917,6 +1922,9 @@ places mean:
   of the book are skipped where the slice holding them ends. Rendering it as ruby
   on the `※` would make the page agree with the model.
 - `［＃「つうや」に傍点］` shows the word a second time.
+- A line with text and `［＃改ページ］` shows only the page break, and the model
+  counts its text, so the page comes up short there. None of the sampled books
+  uses that note.
 
 ## Rejected
 

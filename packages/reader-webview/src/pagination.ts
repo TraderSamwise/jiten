@@ -340,11 +340,14 @@ export function replaceOffscreenContent(localCharIndex: number, newHtml: string)
   const pos = placeToNodeOffset(localCharIndex);
   if (!pos) return;
 
-  // Delete everything from this position to end of #page
-  const range = document.createRange();
-  range.setStart(pos.node, pos.offset);
-  range.setEndAfter(state.pageEl!.lastChild!);
-  range.deleteContents();
+  // Delete everything from this position to end of #page. With no character there
+  // nothing is, but the reading of a last word would be taken for it.
+  if (placeToChar(localCharIndex)) {
+    const range = document.createRange();
+    range.setStart(pos.node, pos.offset);
+    range.setEndAfter(state.pageEl!.lastChild!);
+    range.deleteContents();
+  }
 
   // Parse new HTML and append children to #page
   const temp = document.createElement("div");

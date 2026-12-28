@@ -11,6 +11,11 @@ const TEXTS: [string, BookFormat, string][] = [
     "［＃５字下げ］一［＃「一」は中見出し］\n\n　坐《すわ》って｜山猫《やまねこ》と\n" +
       "　　｜お母《かあ》さん　\n｜右《みぎ》\n　犬《いぬ》　\n　　左《ひだり》",
   ],
+  [
+    "lines of only an indent and a note",
+    "aozora",
+    "　［＃ここから］\n　　［＃改行］\n犬《いぬ》\n　　［＃図］\n　　［＃「図」は太字］　猫",
+  ],
 ];
 
 /** A blank slice is no part of the page either, so none is smaller than two characters here. */
@@ -30,6 +35,14 @@ describe.each(TEXTS)("a slice of %s", (_name, format, text) => {
     }
   });
 
+  test("holds what was asked for, and starts and ends no nearer", () => {
+    for (let start = 0; start < model.totalChars; start++) {
+      const slice = sliceContent(model, start, 2);
+      expect(slice.charOffset).toBeLessThanOrEqual(start);
+      expect(slice.endChar).toBeGreaterThanOrEqual(Math.min(start + 2, model.totalChars));
+    }
+  });
+
   test("goes on where the one before it ended, whatever their size", () => {
     for (let budget = 2; budget <= model.totalChars; budget++) {
       let read = "";
@@ -43,4 +56,22 @@ describe.each(TEXTS)("a slice of %s", (_name, format, text) => {
       expect(toHtml(read).replace(/<\/?p>/g, "")).toBe(toHtml(text).replace(/<\/?p>/g, ""));
     }
   });
+});
+
+test.each([
+  ["a reading that opens a line with a blank end", "犬\n《か》　\n猫", 1],
+  ["a note between a bar and its reading", "山｜外※［＃「x」］《が》あ", 1],
+  ["two bars before one reading", "犬\n｜犬｜《か》　\n猫", 2],
+])("a cut at %s is found", (_name, text, place) => {
+  const model = parseBookContent(text, "aozora");
+  for (const budget of [1, 400]) {
+    const slice = sliceContent(model, place, budget);
+    expect(slice.charOffset).toBeLessThanOrEqual(place);
+    expect(slice.endChar).toBeGreaterThan(place);
+  }
+});
+
+test("a bar far from any reading does not move a cut to it", () => {
+  const model = parseBookContent(`|${"犬".repeat(500)}と猫《ねこ》`, "aozora");
+  expect(sliceContent(model, 300, 100)).toMatchObject({ charOffset: 300, endChar: 400 });
 });

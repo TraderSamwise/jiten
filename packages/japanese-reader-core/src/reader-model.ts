@@ -271,6 +271,9 @@ function visibleCharToRawIndex(
   return text.length;
 }
 
+/** A ruby group is looked for this far back: a bar further off is one the text says. */
+const LONGEST_RUBY_BASE = 100;
+
 /**
  * The part of a line that a cut at `at` would break: a ruby group, or a line of
  * which one side would be blank, since a blank line is left out of the page.
@@ -279,10 +282,11 @@ function brokenByCut(line: string, at: number, format: BookFormat): [number, num
   let from = at;
   let to = at;
   if (format === "aozora") {
-    const bar = Math.max(line.slice(0, at).lastIndexOf("｜"), line.slice(0, at).lastIndexOf("|"));
-    const open = line.indexOf("《", bar + 1);
+    const near = Math.max(line.lastIndexOf("《", at - 1) + 1, at - LONGEST_RUBY_BASE);
+    const bar = at > 0 ? line.slice(near, at).search(/[｜|]/) : -1;
+    const open = line.indexOf("《", at);
     const close = line.indexOf("》", open + 1);
-    if (bar >= 0 && open >= at && close >= 0) [from, to] = [bar, close + 1];
+    if (bar >= 0 && open >= 0 && close >= 0) [from, to] = [near + bar, close + 1];
   }
   const isBlank = (part: string) => part !== "" && part.trim() === "";
   if (isBlank(line.slice(0, from)) || isBlank(line.slice(from))) return [0, line.length];
@@ -290,10 +294,15 @@ function brokenByCut(line: string, at: number, format: BookFormat): [number, num
 }
 
 /**
- * Where to cut the text for a slice to start or end at a place: there, or before
- * what a cut there would break. That is after it if before is not past `floor`.
+ * Where to cut the text for a slice to start or end at a place: there, or on the
+ * near side of what a cut there would break. A start only moves back and an end
+ * only moves on, so the slice always holds what was asked for.
  */
-function cutAt(model: TextModel, place: number, floor = -1): { index: number; place: number } {
+function cutAt(
+  model: TextModel,
+  place: number,
+  edge: "start" | "end",
+): { index: number; place: number } {
   const { rawText, format, totalChars } = model;
   if (place <= 0) return { index: 0, place: 0 };
   if (place >= totalChars) return { index: rawText.length, place: totalChars };
@@ -304,34 +313,37 @@ function cutAt(model: TextModel, place: number, floor = -1): { index: number; pl
   const lineStart = rawText.lastIndexOf("\n", index - 1) + 1;
   const lineEnd = rawText.indexOf("\n", index);
   const line = rawText.slice(lineStart, lineEnd < 0 ? rawText.length : lineEnd);
-  // A reading stays with the word before it. It is not counted, so the place is the same.
-  if (format === "aozora" && rawText[index] === "《") {
-    const close = line.indexOf("》", index - lineStart);
-    if (close >= 0) index = lineStart + close + 1;
+  const count = format === "aozora" ? visibleAozoraTextLength : (text: string) => text.length;
+  // What is not counted stays with the text before it, so the place is the same:
+  // the notation that ends a line, and the reading of a word.
+  if (index > lineStart) {
+    const close = rawText[index] === "《" ? line.indexOf("》", index - lineStart) : -1;
+    if (count(line.slice(index - lineStart)) === 0) index = lineStart + line.length;
+    else if (format === "aozora" && close >= 0) index = lineStart + close + 1;
   }
   const broken = brokenByCut(line, index - lineStart, format);
   if (!broken) return { index, place };
 
   const [from, to] = broken;
-  const count = format === "aozora" ? visibleAozoraTextLength : (text: string) => text.length;
   const after = place + count(line.slice(index - lineStart, to));
-  const before = after - count(line.slice(from, to));
+  const moved = edge === "end" ? after : after - count(line.slice(from, to));
   // Looked up again, so that a place is cut at one index however it was reached.
-  return cutAt(model, before > floor ? before : after, floor);
+  if (edge === "end" ? moved > place : moved < place) return cutAt(model, moved, edge);
+  return { index: lineStart + (edge === "end" ? to : from), place };
 }
 
 /**
- * About `charBudget` characters of the book from about `startVisibleChar`: the
- * ends move a little where a cut would lose or add characters on the page.
- * `charOffset` and `endChar` are where they are.
+ * The `charBudget` characters of the book from `startVisibleChar`, and what is
+ * around them where a cut would lose or add characters on the page. `charOffset`
+ * and `endChar` are where the slice starts and ends.
  */
 export function sliceContent(
   model: TextModel,
   startVisibleChar: number,
   charBudget: number,
 ): { text: string; charOffset: number; endChar: number } {
-  const start = cutAt(model, startVisibleChar);
-  const end = cutAt(model, startVisibleChar + charBudget, start.place);
+  const start = cutAt(model, startVisibleChar, "start");
+  const end = cutAt(model, startVisibleChar + charBudget, "end");
   return {
     text: model.rawText.slice(start.index, end.index),
     charOffset: start.place,

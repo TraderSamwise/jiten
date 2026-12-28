@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { reportScroll } from "./pagination";
+import { replaceOffscreenContent, reportScroll } from "./pagination";
 import { state } from "./state";
 
 interface ScrollMessage {
@@ -56,5 +56,28 @@ describe("reportScroll isLastPage", () => {
     state.totalPages = 7;
     reportScroll();
     expect(lastScrollMessage(post).isLastPage).toBe(false);
+  });
+});
+
+describe("replaceOffscreenContent", () => {
+  const show = (html: string) => {
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    document.body.innerHTML = `<div id="page">${html}</div><i id="n"></i><button id="b"></button>`;
+    state.pageEl = document.getElementById("page");
+    state.pageNumEl = document.getElementById("n");
+    state.btnNext = state.btnPrev = document.getElementById("b") as HTMLButtonElement;
+  };
+  const DOG = "<p>と<ruby>犬<rt>いぬ</rt></ruby></p>";
+
+  it("keeps the reading of a word that ends the page", () => {
+    show(DOG);
+    replaceOffscreenContent(2, "<p>猫</p>");
+    expect(state.pageEl!.innerHTML).toContain(`${DOG}<p>猫</p>`);
+  });
+
+  it("still replaces what is after the place", () => {
+    show(`${DOG}<p>鳥</p>`);
+    replaceOffscreenContent(1, "<p>猫</p>");
+    expect(state.pageEl!.textContent).toBe("と猫");
   });
 });

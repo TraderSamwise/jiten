@@ -130,13 +130,16 @@ async function readThrough(
   boot(result.current.html!);
   const openedAt = openingPosition(result.current.html!);
   const openedOn = state.pageEl!.textContent!.slice(openedAt - state.sliceCharOffset).slice(0, 5);
-  for (let loaded = -1; loaded !== state.loadedEndChar; ) {
-    loaded = state.loadedEndChar;
-    await act(async () => {
-      goToPage(1);
-      while (handled.length > 0) await handled.shift();
-    });
-  }
+  const loadAll = async () => {
+    for (let loaded = ""; loaded !== `${state.sliceCharOffset}-${state.loadedEndChar}`; ) {
+      loaded = `${state.sliceCharOffset}-${state.loadedEndChar}`;
+      await act(async () => {
+        goToPage(1);
+        while (handled.length > 0) await handled.shift();
+      });
+    }
+  };
+  await loadAll();
   const look = () => ({
     text: state.pageEl!.textContent,
     paragraphs: [...state.pageEl!.querySelectorAll("p")].map((p) => p.textContent),
@@ -152,6 +155,15 @@ async function readThrough(
     saves,
     ...look(),
     atEnd: state.loadedEndChar === state.totalChars,
+    /** What the page shows of the place gone to, and once all is loaded from there. */
+    lookAfterJumpTo: async (place: number) => {
+      const { sliceId } = state;
+      await act(() => result.current.jumpToPercent((place / state.totalChars) * 100));
+      expect(state.sliceId).not.toBe(sliceId);
+      const at = state.pageEl!.textContent!.slice(place - state.sliceCharOffset).slice(0, 5);
+      await loadAll();
+      return { at, ...look() };
+    },
     /** What the page shows once a furigana setting has changed under it. */
     lookAfterSettingChange: async () => {
       const { sliceId } = state;
@@ -250,18 +262,41 @@ describe.each([
     expect(page.text).toBe(shown(text));
   });
 
-  test("opens where it was left, and is read from there both ways", async () => {
-    const text = cutAt(SLICE * 2);
-    const charOffset = SLICE * 2 + (SLICE / 3) * 10;
-    const page = await readThrough(text + REST, "import", {
-      charOffset,
-      totalChars: shown(text + REST).length,
-    });
-    expect(page.openedAt).toBe(charOffset);
-    expect(page.openedOn).toBe(shown(text + REST).slice(charOffset, charOffset + 5));
+  /** Far enough on that the slice before the one that opens starts at the cut. */
+  test.each([10, 20])("is read both ways from a place %i pages on", async (pages) => {
+    const text = cutAt(SLICE * 2) + REST.repeat(3);
+    const place = SLICE * 2 + (SLICE / 3) * pages;
+    const saved = { charOffset: place, totalChars: shown(text).length };
+    const page = await readThrough(text, "import", saved);
+    expect(page.openedAt).toBe(place);
+    expect(page.openedOn).toBe(shown(text).slice(place, place + 5));
     expect(page.atEnd, "the last slice was loaded").toBe(true);
-    expect(page.text).toBe(shown(text + REST));
+    expect(page.text).toBe(shown(text));
+
+    const after = await page.lookAfterJumpTo(place);
+    expect(after.at).toBe(shown(text).slice(place, place + 5));
+    expect(after.text).toBe(shown(text));
   });
+});
+
+/** The page shows this reading, which the model does not count, so it is three ahead. */
+test("a slice that starts before the end of the page takes its place there", async () => {
+  const lead = `※［＃「目＋爭」］《み》${"あ".repeat(SLICE - 1)}`;
+  const page = await readThrough(`${lead}犬鳥｜山猫《やまねこ》${REST}`, "import");
+  // Three characters on is inside the group, so the slice starts at 山, two on.
+  expect(page.text).toBe(`※《み》${"あ".repeat(SLICE - 2)}山猫${REST}`);
+});
+
+test.each([
+  ["a long line cut in its blank end", (line: string) => `${line.slice(1)}　　\n${REST}`],
+  ["a stray bar", (line: string) => `|${line}猫《ねこ》${REST}`],
+])("%s does not end the slice before the place it opens at", async (_name, make) => {
+  const charOffset = SLICE * 4;
+  // The line starts a slice before the place, well after the slice that opens does.
+  const text = `${"あ".repeat(charOffset - SLICE)}\n${make("犬".repeat(SLICE * 2))}`;
+  const page = await readThrough(text, "import", { charOffset, totalChars: 0 });
+  expect(page.openedAt).toBe(charOffset);
+  expect(page.openedOn).toBe("犬犬犬犬犬");
 });
 
 /** What an Aozora download without ruby looks like: XHTML, though no part of it is text. */
