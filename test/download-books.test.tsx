@@ -612,6 +612,23 @@ describe("a chapter that is not as it was when it was downloaded", () => {
       expect(await books()).toHaveLength(0);
     });
 
+    it("outlasts ten newer recent books once it is opened", async () => {
+      await h.db.runAsync("UPDATE books SET saved = 0");
+      for (let i = 0; i < 10; i++)
+        await h.db.runAsync(
+          `INSERT INTO books (id, title, source, source_id, raw_content, saved, created_at, updated_at)
+           VALUES (?, '海', 'syosetu', ?, '本文', 0, '2026-02-01', '2026-02-01')`,
+          [`x${i}`, `n2/${i}`],
+        );
+      await openList(list);
+      await read("川");
+      await createJitenReaderBookSource(h.db, () => {}).markOpened!("other");
+      await read("山");
+      const kept = (await books()).map((book: any) => book.id);
+      expect(kept).toHaveLength(10);
+      expect(kept).toContain("other");
+    });
+
     it("is of the copy with the text of today, then of the last one read", async () => {
       const add = async (id: string, createdAt: string, readAt: string | null) => {
         await h.db.runAsync(

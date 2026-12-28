@@ -247,21 +247,24 @@ export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 |
   ]);
 }
 
-/** Drop unsaved books and articles added, and last opened, before `cutoff`. */
+/** When a book was added, or last opened if that was later. */
+const LAST_USED = "MAX(created_at, COALESCE(last_read_at, ''))";
+
+/** Drop unsaved books and articles that were last used before `cutoff`. */
 export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
   await db.runAsync(
-    `DELETE FROM books WHERE saved = 0 AND MAX(created_at, COALESCE(last_read_at, '')) < ?
+    `DELETE FROM books WHERE saved = 0 AND ${LAST_USED} < ?
      AND deleted_at IS NULL AND NOT ${UNSENT_REMOVAL}`,
     [cutoff],
   );
 }
 
-/** Drop all but the ten newest unsaved books and `spared`. Articles have a cap of their own. */
+/** Drop all but the ten unsaved books last used and `spared`. Articles have a cap of their own. */
 export async function capUnsavedBooks(db: WrappedUserDb, spared: string[] = []) {
   await db.runAsync(
     `DELETE FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article'
      AND NOT ${UNSENT_REMOVAL}
-     AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article' ORDER BY created_at DESC LIMIT 10)
+     AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article' ORDER BY ${LAST_USED} DESC LIMIT 10)
      AND id NOT IN (${spared.map(() => "?").join(",")})`,
     spared,
   );
