@@ -8,6 +8,8 @@ import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import { resetLocalUserData, hasLocalData } from "./sync-helpers";
+import { noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
+import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { getLastUser, setLastUser } from "@/lib/last-user";
 import type { Client } from "@libsql/client/web";
@@ -105,6 +107,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const [reconciled, setReconciled] = useState(false);
 
   const syncingRef = useRef(false);
+  const queuedUnsentRef = useRef(false);
   const tursoRef = useRef<Client | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
@@ -316,7 +319,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       const force = typeof opts === "boolean" ? opts : (opts?.force ?? false);
       const silent = typeof opts === "object" && opts?.silent === true;
 
-      if (!isRealUser || !userDb || !tursoRef.current) return noopResult;
+      const turso = tursoRef.current;
+      if (!isRealUser || !userDb || !turso) return noopResult;
 
       // If sync in progress, queue this request (len-1 queue, sticky non-silent)
       if (syncingRef.current) {
@@ -338,14 +342,27 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       setSyncLabel("");
 
       try {
+        try {
+          if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, turso);
+          await noteRemovedBooks(userDb, turso);
+        } catch (err) {
+          if (isNetworkError(err)) throw err;
+          // Anything else must not stop the sync, which may be what repairs it.
+          console.warn("[SyncProvider] Preparing the sync failed:", err);
+          captureException(err, { tags: { type: "sync" } });
+        }
+        queuedUnsentRef.current = true;
         let pulledRowsAppliedDuringSync = 0;
         const result = await sync(
           userDb,
-          tursoRef.current,
+          turso,
           setSyncProgress,
           setSyncLabel,
           async (pulledRows) => {
             pulledRowsAppliedDuringSync = pulledRows;
+            await noteRemovedBooks(userDb, turso).catch((err) =>
+              console.warn("[SyncProvider] Noting removed books failed:", err),
+            );
             await hydrateUserStores(userDb);
           },
         );

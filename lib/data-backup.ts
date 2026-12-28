@@ -1,5 +1,6 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import { LIST_POSITION_RANK } from "@/db/user-migrations";
+import { UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
   tables: Record<string, any[]>;
@@ -436,7 +437,9 @@ interface LocalVersion {
 /** The SELECT list for `LocalVersion`, or null for a table that is append-only. */
 function versionColumns(present: Set<string> | null): string | null {
   if (!present?.has("updated_at") || !present.has("deleted_at")) return null;
-  const untouched = present.has("is_default") ? "is_default = 1 AND updated_at = created_at" : "0";
+  const untouched = present.has("is_default")
+    ? `is_default = 1 AND updated_at IN (created_at, '${UNTOUCHED_DATE}')`
+    : "0";
   return `updated_at, deleted_at, ${untouched} AS untouched`;
 }
 
@@ -477,7 +480,7 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
   // Backups from before `deleted_at` was exported cannot say which of their rows
   // were already deleted.
   const unmarked = row.deleted_at === undefined;
-  const untouched = !!row.is_default && row.updated_at === row.created_at;
+  const untouched = !!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at);
   const theirs: string = untouched ? "" : (row.updated_at ?? "");
   const ours = local && !local.untouched ? (local.updated_at ?? "") : "";
 

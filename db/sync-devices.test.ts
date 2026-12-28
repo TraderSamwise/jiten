@@ -16,6 +16,7 @@ import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
 import { clearPin, setPin } from "@/lib/furigana-pins";
 import { importListToDb } from "@/lib/list-transfer";
 import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
+import { setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
 import { awardCrown } from "./rtk-progress";
 import { softDelete } from "./sync-helpers";
@@ -145,16 +146,16 @@ describe("two devices, one account", () => {
     expect(await noteOn(b, "水")).toBe("typed during the sync");
   });
 
-  it.fails("sends a practice session that a sync ran in the middle of", async () => {
+  it("sends a practice session that a sync ran in the middle of", async () => {
     const [a, b] = devices;
-    const startedAt = now();
+    const started = Date.now();
     await syncOn(a);
     await logSessionSummary(getUserDrizzle(a.db), {
       sessionId: "s",
       listId: "l",
       practiceMode: "flashcard",
-      startedAt,
-      durationMs: 1000,
+      startedAt: new Date(started).toISOString(),
+      durationMs: Date.now() - started,
       totalItems: 1,
       correctCount: 1,
     });
@@ -162,7 +163,7 @@ describe("two devices, one account", () => {
     expect(await count(b, "practice_sessions")).toBe(1);
   });
 
-  it.fails("sends the cards of a list imported with its study history", async () => {
+  it("sends the cards of a list imported with its study history", async () => {
     const [a, b] = devices;
     const old = "2026-01-01T00:00:00.000Z";
     const card = {
@@ -181,7 +182,7 @@ describe("two devices, one account", () => {
     expect(await count(b, "srs_cards")).toBe(1);
   });
 
-  it.fails("removes a book from every library", async () => {
+  it("removes a book from every library", async () => {
     const [a, b] = devices;
     await a.db.runAsync(
       "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES ('b', 'B', 'text', ?, ?)",
@@ -189,7 +190,7 @@ describe("two devices, one account", () => {
     );
     await syncOn(a);
     await syncOn(b);
-    await a.db.runAsync("UPDATE books SET saved = 0, updated_at = ? WHERE id = 'b'", [now()]);
+    await setBookSaved(a.db, "b", 0);
     await settle();
     expect(await count(b, "books WHERE saved = 1")).toBe(0);
   });

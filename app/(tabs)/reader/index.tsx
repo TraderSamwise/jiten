@@ -21,6 +21,7 @@ import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
+import { dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
 import { useSync } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
@@ -91,10 +92,7 @@ export default function LibraryScreen() {
     useCallback(() => {
       if (!userDb) return;
       const cutoff = new Date(Date.now() - STALE_DAYS * 86400000).toISOString();
-      userDb.runAsync(
-        "DELETE FROM books WHERE saved = 0 AND created_at < ? AND deleted_at IS NULL",
-        [cutoff],
-      );
+      dropStaleUnsaved(userDb, cutoff);
       loadBooks();
     }, [userDb, loadBooks]),
   );
@@ -201,16 +199,14 @@ export default function LibraryScreen() {
 
   async function handleSave(bookId: string) {
     if (!userDb) return;
-    const now = new Date().toISOString();
-    await userDb.runAsync("UPDATE books SET saved = 1, updated_at = ? WHERE id = ?", [now, bookId]);
+    await setBookSaved(userDb, bookId, 1);
     setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, saved: 1 } : b)));
     triggerSync();
   }
 
   async function handleUnsave(bookId: string) {
     if (!userDb) return;
-    const now = new Date().toISOString();
-    await userDb.runAsync("UPDATE books SET saved = 0, updated_at = ? WHERE id = ?", [now, bookId]);
+    await setBookSaved(userDb, bookId, 0);
     setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, saved: 0 } : b)));
     triggerSync();
   }
