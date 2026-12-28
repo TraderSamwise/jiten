@@ -321,6 +321,10 @@ describe("a book that ships its own ruby, with all furigana off", () => {
     ["with attributes", '<ruby class="x">親譲<rt lang="ja">おやゆず</rt></ruby>りの'],
     ["with end tags left out", "<ruby>親譲<rt>おやゆず</ruby>りの"],
     ["with brackets left open", "<ruby>親譲<rp>（<rt>おやゆず<rp>）</ruby>りの"],
+    [
+      "with a tag inside each part",
+      "<ruby>親譲<rp><b>（</b></rp><rt><b>おやゆず</b></rt><rp><b>）</b></rp></ruby>りの",
+    ],
   ])("shows the text without the ruby: markup %s", async (_what, rawContent) => {
     const reader = await library({ rawContent }, { settings: NO_FURIGANA }).open();
     const html = reader.hook.result.current.html!;

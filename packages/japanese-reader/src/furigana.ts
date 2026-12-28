@@ -1199,8 +1199,10 @@ export function applyFuriganaPinsToSourceRuby(
   });
 }
 
-/** A reading, up to its end tag or, where that is left out, to the next part of a ruby. */
-const RUBY_READING = /<rt\b[^<>]*>[^<]*(?:<(?!\/?(?:rt|rp|rb|ruby)\b)[^<]*)*(?:<\/rt\s*>)?/gi;
+/** What a part of a ruby holds, up to its end tag or, where that is left out, the next part. */
+const RUBY_PART = String.raw`[^<]*(?:<(?!\/?(?:rt|rp|rb|ruby)\b)[^<]*)*`;
+const RUBY_READING = new RegExp(String.raw`<rt\b[^<>]*>${RUBY_PART}(?:<\/rt\s*>)?`, "gi");
+const RUBY_BRACKET = new RegExp(String.raw`(<rp\b[^<>]*>${RUBY_PART})(?:<\/rp\s*>)?`, "gi");
 
 /**
  * The text without its readings. The `<rp>` brackets stay, hidden, where they
@@ -1211,7 +1213,7 @@ export function stripRubyTags(html: string): string {
     html
       .replace(RUBY_READING, "")
       // One left open would hide what follows, with no ruby there to end it.
-      .replace(/(<rp\b[^<>]*>[^<]*)(?:<\/rp\s*>)?/gi, "$1</rp>")
+      .replace(RUBY_BRACKET, "$1</rp>")
       .replace(/<\/?(?:ruby|rb)\b[^<>]*>/gi, "")
   );
 }
