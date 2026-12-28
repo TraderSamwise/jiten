@@ -1659,16 +1659,17 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await start(platform);
     setUser("ann");
     await pass(20_000);
+    await edit("ann");
+    // Made as the sync begins, and written once it has read what to send.
+    const at = new Date(Date.now() + 1).toISOString();
     const { client } = h.clouds.ann;
     const { migrate } = client;
     client.migrate = async (statements: unknown) => {
-      const at = new Date(Date.now() - 1_000).toISOString();
+      client.migrate = migrate;
       await h.app.db.runAsync(TABLES.lists, ["ann-late", at, at]);
       h.app.sync.markDirty();
       return migrate(statements);
     };
-    await edit("ann");
-    await pass(1_500);
     replace["a hard sync"]();
     await pass(10_000);
     expect(await rows(h.device)).toContain("lists ann-late");
