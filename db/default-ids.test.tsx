@@ -164,14 +164,14 @@ describe.each([
     expect(contents(file)).toEqual(before);
   });
 
-  it("keeps both places if both starter books were read", async () => {
+  it("keeps both places if both starter books were read, the last under its own id", async () => {
     const file = oldDb();
     addBook(file, "one", 5, { char_offset: 10 });
     addBook(file, "two", 3, { scroll_position: 0.5 });
     expect(await launch(file)).not.toBeNull();
     expect(live(file, "books", "id, char_offset, scroll_position, is_default")).toEqual([
-      `${STARTER} 10 0 1`,
-      "two 0 0.5 0",
+      `${STARTER} 0 0.5 1`,
+      "one 10 0 0",
     ]);
   });
 
@@ -206,6 +206,10 @@ describe.each([
       list_id: "one",
       marked_at: new Date().toISOString(),
     });
+    insert(file, "practice_events", {
+      ...{ id: "p", entry_id: 1, list_id: "two", practice_mode: "x", correct: 1 },
+      reviewed_at: day(2),
+    });
     insert(file, "game_scores", {
       ...{ id: "score", list_id: "two", game_type: "x", game_mode: "x", speed_preset: "x" },
       ...{ score: 1, matches_made: 1, triples_made: 0, max_combo: 1, accuracy: 1 },
@@ -219,7 +223,7 @@ describe.each([
       ["0 日", "0 月", "1 ", "2 ", "3 "].map((word) => `${WORDS} ${word}`).sort(),
     );
     expect(live(file, "srs_cards", "id, list_id, reps")).toEqual([`a ${WORDS} 4`, `b ${WORDS} 2`]);
-    for (const table of ["game_scores", "review_marks"])
+    for (const table of ["game_scores", "review_marks", "practice_events"])
       expect(file.prepare(`SELECT list_id FROM ${table}`).pluck().all()).toEqual([WORDS]);
     expect(file.pragma("foreign_key_check")).toEqual([]);
 
@@ -395,6 +399,46 @@ describe.each([
         expect(live(each, "srs_cards", "id, reps")).toEqual(["a 4", "b 30"]);
       }
       expect(live(stale, "books", BOOK)).toEqual([`${STARTER} 7 1`, `two ${place} 1`]);
+    });
+
+    // Its own row, live under the old id, is what a sync that compares would bring back.
+    it.each([
+      ["read", { char_offset: 40 }, [`${STARTER} 0 1`, "old 40 1"]],
+      ["never used", { char_offset: 0 }, [`${STARTER} 0 1`]],
+    ])(
+      "gives no id to a starter book the cloud knows by its old one: %s",
+      async (_what, place, books) => {
+        const file = oldDb();
+        const notUpdated = oldDb();
+        for (const each of [file, notUpdated]) {
+          // As on a build of 7 March 2026.
+          each.exec(`INSERT INTO app_flags (key, value)
+          VALUES ('default_ids_migrated', '1'), ('default_book_seeded', '1')`);
+          addBook(each, "old", 5, place);
+          await launch(each, syncs);
+        }
+        file.exec("DELETE FROM app_flags WHERE key = 'default_ids_migrated'");
+        await launch(file, syncs);
+        expect(live(file, "books", BOOK)).toEqual(books);
+        await launch(notUpdated, syncs);
+        expect(live(notUpdated, "books", BOOK)).toContain(`old ${place.char_offset} 1`);
+
+        await launch(file, async (db) => {
+          await resetLocalUserData(db);
+          await syncs(db);
+        });
+        await launch(file, syncs);
+        expect(live(file, "books", BOOK)).toEqual(books);
+      },
+    );
+
+    it("does not bring back a starter book that was deleted under its old id", async () => {
+      const file = oldDb();
+      file.exec(`INSERT INTO app_flags (key, value) VALUES ('default_book_seeded', '1');
+        INSERT INTO sync_meta (key, value) VALUES ('remote_schema_version', '1')`);
+      addBook(file, "old", 5, { deleted_at: day(5) });
+      await launch(file, seedDefaultBookIfNeeded);
+      expect(live(file, "books")).toEqual([]);
     });
 
     it("runs again after a hard sync, and leaves no book without its text", async () => {

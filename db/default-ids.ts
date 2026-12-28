@@ -117,8 +117,9 @@ async function dropDoubles(db: Db, listId: string, doubles: string[]) {
 }
 
 /**
- * A reading place never moves from one id to another: a device that knows both would then
- * lose one of the two places. So of two books, only one that nobody has touched is dropped.
+ * Other devices may write to the same ids, and then only the newest place of each is kept.
+ * So a place never moves from one book to another, and the fixed id goes to a copy without
+ * one, or to that read longest ago. Only a double that nobody has touched is dropped.
  */
 async function fixStarterBook(db: Db) {
   const fixedId = makeDefaultListId("yume-juuya");
@@ -129,7 +130,7 @@ async function fixStarterBook(db: Db) {
     [STARTER_BOOK_CONTENT],
   );
   // Builds before March 2026 noted the place in `scroll_position`.
-  const [starter, ...others] = await db.getAllAsync<{
+  const books = await db.getAllAsync<{
     id: string;
     live: number;
     saved: number;
@@ -138,11 +139,23 @@ async function fixStarterBook(db: Db) {
     `SELECT id, saved, deleted_at IS NULL AS live, char_offset > 0 OR scroll_position > 0
        OR id IN (SELECT book_id FROM furigana_pins WHERE deleted_at IS NULL) AS used
      FROM books WHERE is_default = 1
-     ORDER BY id = ? DESC, live DESC, used, updated_at DESC, id`,
+     ORDER BY id = ? DESC, live DESC, used, updated_at, id`,
     [fixedId],
   );
-  if (!starter) return;
-  if (starter.id !== fixedId) {
+  if (books.length === 0) return;
+  let [starter, ...others] = books;
+  const hasSynced = await db.getFirstAsync(
+    "SELECT 1 FROM sync_meta WHERE key = 'remote_schema_version'",
+    [],
+  );
+  if (starter.id !== fixedId && hasSynced) {
+    // The cloud may know these by their ids, and would bring back one that is renamed. So all
+    // are doubles of a new starter book, which the library makes if the user deleted none.
+    const live = Number(books.every((book) => book.live));
+    if (live) await db.runAsync("DELETE FROM app_flags WHERE key = 'default_book_seeded'");
+    starter = { id: fixedId, live, saved: 1, used: 0 };
+    others = books;
+  } else if (starter.id !== fixedId) {
     // A pin's id is made from its book's.
     await db.runAsync(
       `INSERT OR IGNORE INTO furigana_pins
