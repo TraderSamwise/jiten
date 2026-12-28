@@ -639,6 +639,21 @@ describe.each([
         expect(cards(file)).toEqual([`a ${WORDS} 4`]);
       });
 
+      it("leaves the list a word it had twice, when a second device has synced", async () => {
+        const [file, other] = [older(), oldDb()];
+        await launch(file, appSyncs);
+        addList(server, "one", 3);
+        // As a build sent it that did not make one of the two.
+        for (const each of [file, server])
+          insert(each, "list_entries", {
+            ...{ id: "again", list_id: "one", entry_id: 1, position: 2 },
+            ...{ added_at: day(1), updated_at: day(1) },
+          });
+        updates(file);
+        for (const each of [file, other, file]) await launch(each, appSyncs);
+        expect(live(file, "list_entries", "entry_id, list_id")).toContain(`1 ${WORDS}`);
+      });
+
       it("is found by the list that the first builds sent, on a device that has no other hint", async () => {
         const [file, other] = [older(), oldDb()];
         insert(file, "practice_sessions", {
