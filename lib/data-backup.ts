@@ -3,6 +3,7 @@ import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
+import { countInWords, wordOf } from "./doubled-words";
 import { makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
@@ -515,7 +516,8 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
  * were random. As in `unmarkOwnLists`, one not made along with others is the user's own.
  */
 function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> {
-  const builtIn = (tables.lists ?? []).filter((list) => list?.is_default);
+  if (!Array.isArray(tables.lists)) return tables;
+  const builtIn = tables.lists.filter((list) => list?.is_default);
   const isFixed = (list: any) => String(list.id).startsWith("default-");
   if (builtIn.every(isFixed)) return tables;
 
@@ -524,7 +526,8 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
   for (const list of builtIn) {
     const madeTogether = builtIn.filter((other) => other.created_at === list.created_at);
     if (isFixed(list)) fixedIds.set(list.id, list.id);
-    else if (madeTogether.length > 1) fixedIds.set(list.id, makeDefaultListId(list.name));
+    else if (list.name && madeTogether.length > 1)
+      fixedIds.set(list.id, makeDefaultListId(list.name));
     else own.add(list.id);
   }
   // Of two that are now the same list, the one in use has the settings and the place.
@@ -539,15 +542,44 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
   }
   const moved = Object.entries(tables).map(([name, rows]) => [
     name,
-    rows?.map((row) =>
-      fixedIds.has(row?.list_id) ? { ...row, list_id: fixedIds.get(row.list_id) } : row,
-    ),
+    Array.isArray(rows)
+      ? rows.map((row) =>
+          fixedIds.has(row?.list_id) ? { ...row, list_id: fixedIds.get(row.list_id) } : row,
+        )
+      : rows,
   ]);
   return { ...Object.fromEntries(moved), lists: [...lists.values()] };
 }
 
-const wordOf = (entry: any) =>
-  JSON.stringify([entry.list_id, entry.entry_id, entry.kanji_literal ?? null]);
+/** The places in built-in lists that a file from a doubled device holds, counted in words. */
+function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]> {
+  const { lists, list_entries, practice_events } = tables;
+  if (!Array.isArray(lists) || !Array.isArray(list_entries)) return tables;
+  const started = lists.filter((list) => list?.is_default && list.study_position > 0);
+  const inList = new Map<unknown, any[]>(started.map((list) => [list.id, []]));
+  for (const entry of list_entries)
+    if (entry && entry.deleted_at == null) inList.get(entry.list_id)?.push(entry);
+
+  const places = new Map<unknown, number>();
+  for (const { id, study_position } of started) {
+    const entries = inList.get(id)!;
+    if (new Set(entries.map(wordOf)).size === entries.length) continue;
+    const order = (a: any, b: any) =>
+      (a.position ?? -1) - (b.position ?? -1) ||
+      compare(a.added_at, b.added_at) ||
+      compare(a.id, b.id);
+    const answers = Array.isArray(practice_events) ? practice_events : [];
+    const here = answers.filter((answer) => answer?.list_id === id);
+    places.set(id, countInWords(entries.sort(order), study_position, here));
+  }
+  const counted = (list: any) =>
+    places.has(list?.id) ? { ...list, study_position: places.get(list.id) } : list;
+  return { ...tables, lists: lists.map(counted) };
+}
+
+const compare = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
+
+const wordInList = (entry: any) => JSON.stringify([entry.list_id, wordOf(entry)]);
 
 /** The built-in lists here and the entry of each of their words, a live one if there is one. */
 async function readBuiltInWords(db: WrappedUserDb) {
@@ -558,7 +590,9 @@ async function readBuiltInWords(db: WrappedUserDb) {
   );
   return {
     lists: new Set<unknown>(lists.map((list) => list.id)),
-    words: new Map(entries.map((entry) => [wordOf(entry), { id: entry.id, live: !!entry.live }])),
+    words: new Map(
+      entries.map((entry) => [wordInList(entry), { id: entry.id, live: !!entry.live }]),
+    ),
   };
 }
 
@@ -577,7 +611,7 @@ export async function importBackup(
     throw new Error("Invalid backup file format");
   }
 
-  const tables = withFixedListIds(data.tables);
+  const tables = withPlacesInWords(withFixedListIds(data.tables));
 
   // Count total rows across all tables for progress tracking
   let totalRowCount = 0;
@@ -749,7 +783,7 @@ async function restoreTables(
       // what they are. None is ever removed by the user: a deleted one went with its list.
       const builtIn = tableName === "list_entries" ? await readBuiltInWords(db) : null;
       const restoreBuiltInWord = async (row: any, words: Map<string, any>) => {
-        const word = wordOf(row);
+        const word = wordInList(row);
         const here = words.get(word);
         if (row.deleted_at != null || here?.live) {
           kept++;

@@ -29,10 +29,33 @@ const readDoubled = (db: WrappedUserDb) =>
        GROUP BY list_id, entry_id, kanji_literal HAVING COUNT(*) > 1)`,
   );
 
+interface Word {
+  entry_id: number;
+  kanji_literal?: string | null;
+}
+
+export const wordOf = (word: Word) => `${word.entry_id}:${word.kanji_literal ?? ""}`;
+
+/**
+ * The place in a doubled list, given in order, as a count of its words. The stored count may
+ * be from before it was doubled or from after. A word that was never answered was not passed,
+ * so the place is at the last one answered, but not before that of a count from after.
+ */
+export function countInWords(entries: Word[], count: number, answers: Word[]): number {
+  const words = [...new Set(entries.map(wordOf))];
+  const ifDoubled = new Set(entries.slice(0, count).map(wordOf)).size;
+  if (count > words.length) return ifDoubled;
+  if (answers.length === 0) return count;
+  const answered = new Set(answers.map(wordOf));
+  let place = count;
+  while (place > ifDoubled && !answered.has(words[place - 1])) place--;
+  return place;
+}
+
 /** Built-in lists never sync, so no row has to stay to say that it is gone. */
 async function dropDoublesOf(db: WrappedUserDb, { id, study_position, updated_at }: DoubledList) {
-  const entries = await db.getAllAsync<{ id: string; word: string }>(
-    `SELECT id, entry_id || ':' || COALESCE(kanji_literal, '') AS word FROM list_entries
+  const entries = await db.getAllAsync<Word & { id: string }>(
+    `SELECT id, entry_id, kanji_literal FROM list_entries
      WHERE list_id = ? AND deleted_at IS NULL ORDER BY COALESCE(position, -1), added_at, id`,
     [id],
   );
@@ -40,32 +63,34 @@ async function dropDoublesOf(db: WrappedUserDb, { id, study_position, updated_at
   const staysFor = new Map<string, string>();
   const wordsUpTo = new Map<string, number>();
   for (const entry of entries) {
-    if (!firstOf.has(entry.word)) firstOf.set(entry.word, entry.id);
-    staysFor.set(entry.id, firstOf.get(entry.word)!);
+    const word = wordOf(entry);
+    if (!firstOf.has(word)) firstOf.set(word, entry.id);
+    staysFor.set(entry.id, firstOf.get(word)!);
     wordsUpTo.set(entry.id, firstOf.size);
   }
+  const stay = [...firstOf.values()];
 
   const row = await db.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
     [noteKey(id)],
   );
   const note: Note | null = row ? JSON.parse(row.value) : null;
-  // Without a note of this version, the count may come from a list that was not doubled, and
-  // stays. Only one beyond the last word was surely counted with the doubles.
-  let after: string | null | undefined = null;
-  if (note?.at === updated_at) after = note.after;
-  else if (study_position > firstOf.size)
-    after = entries[Math.min(study_position, entries.length) - 1].id;
-  const count = (after && wordsUpTo.get(after)) || study_position;
+  const isNoted = note?.at === updated_at && note.count === study_position;
+  const noted = isNoted && note.after ? wordsUpTo.get(note.after) : undefined;
+  const count =
+    noted ??
+    countInWords(
+      entries,
+      study_position,
+      await db.getAllAsync<Word>(
+        "SELECT DISTINCT entry_id, kanji_literal FROM practice_events WHERE list_id = ?",
+        [id],
+      ),
+    );
 
   if (note) {
-    const stays = (entryId: string) => staysFor.get(entryId) ?? entryId;
-    const kept: Note = {
-      ...note,
-      after: note.after && stays(note.after),
-      owed: [...new Set(note.owed.map(stays))],
-      count: note.at === updated_at ? count : note.count,
-    };
+    const owed = [...new Set(note.owed.map((entryId) => staysFor.get(entryId) ?? entryId))];
+    const kept: Note = noted ? { ...note, owed, count, after: stay[count - 1] } : { ...note, owed };
     await db.runAsync("UPDATE app_flags SET value = ? WHERE key = ?", [
       JSON.stringify(kept),
       noteKey(id),
@@ -76,6 +101,6 @@ async function dropDoublesOf(db: WrappedUserDb, { id, study_position, updated_at
   await db.runAsync(
     `DELETE FROM list_entries WHERE list_id = ? AND deleted_at IS NULL
        AND id NOT IN (SELECT value FROM json_each(?))`,
-    [id, JSON.stringify([...firstOf.values()])],
+    [id, JSON.stringify(stay)],
   );
 }

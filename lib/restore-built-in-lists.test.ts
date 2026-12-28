@@ -255,6 +255,16 @@ describe.each([
       expect(await list(here)).toEqual(studied(3));
     });
 
+    test("costs only the rows that are damaged", async () => {
+      const here = await device();
+      const file = withOldIds(await backup(here));
+      file.lists[0] = { ...file.lists[0], name: null };
+      const damaged = { ...file, game_scores: { not: "rows" } };
+      const result = await importBackup(here, JSON.stringify({ version: 1, tables: damaged }));
+      expect(result.failed.map(({ table }) => table)).toEqual(["game_scores"]);
+      expect(result.succeeded).toContain("lists");
+    });
+
     test("leaves the user a list of their own that was only named like one", async () => {
       const here = await device();
       const file = withOldIds(await backup(here));
@@ -388,12 +398,58 @@ describe.each([
       expect(await everything(here)).toEqual(once);
     });
 
+    test("keep the place when the two copies are in different orders", async () => {
+      const here = await device();
+      await here.runAsync(
+        `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, added_at, position)
+         SELECT id || '-b', list_id, entry_id, kanji_literal, added_at || 'b', (position + 2) % 3
+         FROM list_entries WHERE list_id = ? AND position < 3`,
+        [N5],
+      );
+      const drizzle = getUserDrizzle(here);
+      const next = async () =>
+        (await nextSequentialCards(drizzle, N5, 9, async (rows) => rows)).map(
+          (row) => row.kanji_literal,
+        );
+      const entries = await nextSequentialCards(drizzle, N5, 9, async (rows) => rows);
+      expect(entries.map((row) => row.kanji_literal).join("")).toBe("日月月火火日水");
+      for (const { id } of entries.slice(0, 6)) await answerInPlace(drizzle, N5, id, true);
+      expect(await next()).toEqual(["水"]);
+      await dropDoubledWords(here);
+      expect(await next()).toEqual(["水"]);
+      expect(await list(here)).toMatchObject({ study_position: 3 });
+    });
+
+    // An older build made no note of the word, and logged each answer.
+    test.each([
+      ["before it was doubled", 3, 3],
+      ["after it was doubled", 2, 2],
+      ["and nothing says when", 0, 3],
+    ])("find the place that was counted %s", async (_when, answered, place) => {
+      const [here, other, empty] = [await device(), await device(), create()];
+      open.push(empty);
+      await double(here);
+      await study(here, 3, T1);
+      for (const [i, literal] of KANJI.slice(0, answered).entries())
+        await here.runAsync(
+          `INSERT INTO practice_events (id, entry_id, kanji_literal, list_id, practice_mode,
+             correct, reviewed_at) VALUES (?, 0, ?, ?, 'flashcard', 1, ?)`,
+          [`answer ${i}`, literal, N5, T1],
+        );
+      const file = await backup(here);
+      await openLists(here);
+      for (const db of [other, empty]) await restore(db, file);
+      for (const db of [here, other, empty]) expect(await list(db)).toEqual(studied(place));
+    });
+
     test("bring a count beyond their last word back to the word it stood for", async () => {
       const here = await device();
       await double(here);
       await study(here, 6, T1);
+      const other = await device();
+      await restore(other, await backup(here));
       await openLists(here);
-      expect(await list(here)).toEqual(studied(3));
+      for (const db of [here, other]) expect(await list(db)).toEqual(studied(3));
     });
   });
 });
