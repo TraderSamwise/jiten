@@ -10,8 +10,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listPins, setPin } from "@/lib/furigana-pins";
 import { singleList } from "@/lib/list-scope";
-import { setBookSaved } from "@/lib/saved-books";
-import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
+import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { connect, createSyncServer } from "@/test/sync-server";
@@ -402,55 +401,64 @@ describe.each([
       expect(live(stale, "books", BOOK)).toEqual([`${STARTER} 7 1`, `two ${place} 1`]);
     });
 
+    /** Without a look at the library until the next launch. */
+    const hardSyncs = async (db: WrappedUserDb) => {
+      await syncs(db);
+      await resetLocalUserData(db);
+      expect(await sync(db, connect(server))).toMatchObject({ ok: true });
+    };
+
     // Its own row, live under the old id, is what a sync that compares would bring back.
     it.each([
-      ["read", { char_offset: 40 }, [`${STARTER} 0 1`, "old 40 1"]],
-      ["never used", { char_offset: 0 }, [`${STARTER} 0 1`]],
-    ])(
-      "gives no id to a starter book the cloud knows by its old one: %s",
-      async (_what, place, books) => {
-        const file = oldDb();
-        const notUpdated = oldDb();
-        for (const each of [file, notUpdated]) {
-          // As on a build of 7 March 2026.
-          each.exec(`INSERT INTO app_flags (key, value)
+      ["read", 40],
+      ["never used", 0],
+    ])("leaves a starter book as it is that the cloud knows: %s", async (_what, place) => {
+      const file = oldDb();
+      const notUpdated = oldDb();
+      for (const each of [file, notUpdated]) {
+        // As on a build of 7 March 2026.
+        each.exec(`INSERT INTO app_flags (key, value)
           VALUES ('default_ids_migrated', '1'), ('default_book_seeded', '1')`);
-          addBook(each, "old", 5, place);
-          await launch(each, syncs);
-        }
-        file.exec("DELETE FROM app_flags WHERE key = 'default_ids_migrated'");
-        await launch(file, syncs);
-        expect(live(file, "books", BOOK)).toEqual(books);
-        await launch(notUpdated, syncs);
-        expect(live(notUpdated, "books", BOOK)).toContain(`old ${place.char_offset} 1`);
-
-        await launch(file, async (db) => {
-          await resetLocalUserData(db);
-          await syncs(db);
-        });
-        await launch(file, syncs);
-        expect(live(file, "books", BOOK)).toEqual(books);
-      },
-    );
+        addBook(each, "old", 5, { char_offset: place });
+        await launch(each, syncs);
+      }
+      file.exec("DELETE FROM app_flags WHERE key = 'default_ids_migrated'");
+      for (const whileOpen of [syncs, hardSyncs, hardSyncs, syncs]) {
+        await launch(file, whileOpen);
+        expect(live(file, "books", "id, char_offset")).toEqual([`old ${place}`]);
+      }
+      await launch(notUpdated, syncs);
+      for (const each of [file, notUpdated])
+        expect(live(each, "books", BOOK)).toEqual([`old ${place} 1`]);
+    });
 
     // A hard sync clears the flag that says the library has made its starter book.
     it.each([
       ["deleted", { deleted_at: day(5) }, []],
-      ["removed from the library", { char_offset: 40 }, ["old 40 0"]],
+      ["removed from the library", { saved: 0, char_offset: 40 }, ["old 40 0"]],
     ])("does not bring back a starter book that was %s", async (_what, change, books) => {
       const file = oldDb();
-      file.exec(`INSERT INTO app_flags (key, value)
-        VALUES ('default_ids_migrated', '1'), ('default_book_seeded', '1');
-        INSERT INTO sync_meta (key, value) VALUES ('remote_schema_version', '1')`);
+      file.exec(`INSERT INTO app_flags (key, value) VALUES ('default_book_seeded', '1');
+        INSERT INTO sync_meta (key, value)
+        VALUES ('remote_schema_version', '1'), ('removed_book:old', '1')`);
       addBook(file, "old", 5, change);
-      await launch(file, async (db) => {
-        await setBookSaved(db, "old", 0);
-        await syncs(db);
-        await resetLocalUserData(db);
-        await sync(db, connect(server));
-      });
-      await launch(file, seedDefaultBookIfNeeded);
-      expect(live(file, "books", "id, char_offset, saved")).toEqual(books);
+      for (const whileOpen of [hardSyncs, hardSyncs, syncs]) {
+        await launch(file, whileOpen);
+        expect(live(file, "books", "id, char_offset, saved")).toEqual(books);
+      }
+    });
+
+    it("does not take the double it dropped for one the user deleted", async () => {
+      const file = oldDb();
+      file.exec(`INSERT INTO app_flags (key, value) VALUES ('default_book_seeded', '1');
+        INSERT INTO sync_meta (key, value) VALUES ('remote_schema_version', '1')`);
+      // One that was never opened is not sent, but that the other was dropped is.
+      addBook(file, "unsent", 1, { updated_at: UNTOUCHED_DATE });
+      addBook(file, "sent", 5);
+      await launch(file, hardSyncs);
+      expect(live(file, "books")).toEqual([]);
+      await launch(file, syncs);
+      expect(live(file, "books", BOOK)).toEqual([`${STARTER} 0 1`]);
     });
 
     it("runs again after a hard sync, and leaves no book without its text", async () => {

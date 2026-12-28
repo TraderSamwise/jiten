@@ -143,22 +143,18 @@ async function fixStarterBook(db: Db) {
     [fixedId],
   );
   if (books.length === 0) return;
-  let [starter, ...others] = books;
+  const [starter, ...others] = books;
   const hasSynced = await db.getFirstAsync(
     "SELECT 1 FROM sync_meta WHERE key = 'remote_schema_version'",
     [],
   );
   if (starter.id !== fixedId && hasSynced) {
-    // The cloud may know these by their ids, and would bring back one that is renamed. So all
-    // are doubles of a new starter book, which the library makes if the user removed none.
-    const wanted = books.every((book) => book.live && book.saved);
+    // The cloud may know it by this id, and would bring it back beside a renamed one. So it
+    // stays as it is, also if the user removed it, and the library makes no other.
     await db.runAsync(
-      wanted
-        ? "DELETE FROM app_flags WHERE key = 'default_book_seeded'"
-        : "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_book_seeded', '1')",
+      "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_book_seeded', '1')",
+      [],
     );
-    starter = { id: fixedId, live: Number(wanted), saved: 1, used: 0 };
-    others = books;
   } else if (starter.id !== fixedId) {
     // A pin's id is made from its book's.
     await db.runAsync(
@@ -172,14 +168,12 @@ async function fixStarterBook(db: Db) {
   }
   for (const other of others) {
     if (!other.live) continue;
-    if (!other.used && starter.live && starter.saved >= other.saved) {
-      await drop(db, "books", "id = ?", [other.id]);
-      continue;
-    }
-    // From now on an ordinary book of the user's, which syncs with its text.
+    const unwanted = !other.used && starter.live && starter.saved >= other.saved;
+    // One that stays is an ordinary book of the user's from now on, which syncs with its text.
+    // One that goes is not built in either, or it would look like a starter the user deleted.
     await db.runAsync(
-      `UPDATE books SET is_default = 0, updated_at = ${NEXT_VERSION} WHERE id = ?`,
-      [other.id],
+      `UPDATE books SET is_default = 0, deleted_at = ?, updated_at = ${NEXT_VERSION} WHERE id = ?`,
+      [unwanted ? new Date().toISOString() : null, other.id],
     );
   }
 }
