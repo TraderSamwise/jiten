@@ -512,6 +512,10 @@ describe("searchDictionary without full-text search, as on web", () => {
       ["本文", "text (of a book)", 1],
       ["何", "what?", 1],
       ["技師", "engineer", 1],
+      ["店内", "inside of a café", 1],
+      ["喫茶", "cafeteria", 80],
+      ["正", "shō (unit)", 1],
+      ["嘘", "sham", 80],
     ];
     words.forEach(([kanji, gloss, priority], i) => {
       const word = { kanji, kana: `か${i}`, romaji: `ka${i}`, pos: ["n"], glosses: [gloss] };
@@ -525,6 +529,10 @@ describe("searchDictionary without full-text search, as on web", () => {
     ["hurry", ["急ぐ", "急ぎ"]],
     ["text", ["本文"]],
     ["eng", ["技師"]],
+    ["caf", ["喫茶", "店内"]],
+    ["sh", ["嘘", "正"]],
+    ['"dog"', ["犬", "ワン子", "教義"]],
+    ['"', []],
     ["what?", ["何"]],
   ])("%s finds whole words first", async (query, words) => {
     expect((await search(query)).slice(0, words.length)).toEqual(words);

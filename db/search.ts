@@ -778,6 +778,9 @@ async function searchEnglishFts(
 /** The stored JSON without its keys: "text", "lang" and "eng" would match every sense. */
 const GLOSS_TEXT = `LOWER(REPLACE(s.glosses, '"lang":"eng","text":', ''))`;
 
+/** What GLOB takes for the edge of a word. Letters with an accent are part of it: café, shō. */
+const WORD_EDGE = "[^a-z0-9À-ỿ]";
+
 async function searchEnglishLike(
   db: SQLite.SQLiteDatabase,
   input: string,
@@ -786,6 +789,7 @@ async function searchEnglishLike(
 ): Promise<ScoredEntry[]> {
   const cleaned = input
     .toLowerCase()
+    .replace(/"/g, "")
     .replace(/%/g, "")
     .replace(/_/g, "")
     .replace(/\s+/g, " ")
@@ -808,7 +812,7 @@ async function searchEnglishLike(
      WHERE s.glosses LIKE ? AND ${GLOSS_TEXT} GLOB ?
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT ?`,
-    [`%${cleaned}%`, `*[^a-z0-9]${literal}[^a-z0-9]*`, limit * 2],
+    [`%${cleaned}%`, `*${WORD_EDGE}${literal}${WORD_EDGE}*`, limit * 2],
   );
   const tier0 = await applyGlossBonus(db, tier0Rows, input, 1500);
   for (const r of tier0) {
@@ -824,7 +828,7 @@ async function searchEnglishLike(
      WHERE s.glosses LIKE ? AND ${GLOSS_TEXT} GLOB ?
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT ?`,
-    [`%${cleaned}%`, `*[^a-z0-9]${literal}*`, limit * 4],
+    [`%${cleaned}%`, `*${WORD_EDGE}${literal}*`, limit * 4],
   );
   const tier1 = await applyGlossBonus(db, tier1Rows, input, 1000);
   for (const r of tier1) {
