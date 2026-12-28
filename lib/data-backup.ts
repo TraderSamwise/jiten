@@ -459,7 +459,11 @@ async function syncState(db: WrappedUserDb, now: string) {
   };
   const completed = await read("last_sync_completed_at");
   const age = completed ? Date.parse(now) - Date.parse(completed.value) : Infinity;
-  return { ever: !!(await read("last_pulled_at")), justNow: Math.abs(age) < 60_000 };
+  return {
+    ever: !!(await read("last_pulled_at")),
+    justNow: Math.abs(age) < 60_000,
+    pushedAt: (await read("last_pushed_at"))?.value ?? "",
+  };
 }
 
 /**
@@ -604,11 +608,14 @@ export async function importBackup(
 
         if (wanted === "revive") {
           // As it was when it was deleted, to keep what was done after the backup.
-          // Dated after the deletion, or the cloud's copy of that would win.
+          // Dated after the deletion, or the cloud's copy of that would win; and
+          // now, for the devices that have pulled it. If none can have, one of
+          // them may have changed the row since, and that should win.
           const deleted = local?.updated_at ?? "";
+          const shared = synced.justNow || deleted <= synced.pushedAt;
           await db.runAsync(
             `UPDATE ${tableName} SET deleted_at = NULL, updated_at = ? WHERE ${pk} = ?`,
-            [deleted >= now ? shift(deleted, 1) : now, row[pk]],
+            [shared && deleted < now ? now : shift(deleted, 1), row[pk]],
           );
           written++;
         } else {
@@ -694,8 +701,8 @@ export async function importBackup(
   try {
     await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
     await db.runAsync(
-      "UPDATE sync_meta SET value = ? WHERE key IN ('last_pulled_at', 'last_pushed_at')",
-      [new Date(0).toISOString()],
+      // Before even the epoch, which older builds gave to notes with no date.
+      "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
     );
   } catch (err) {
     console.error("[Import] Failed to reset the sync cursors:", err);

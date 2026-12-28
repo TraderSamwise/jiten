@@ -206,6 +206,7 @@ describe("a row deleted after the backup", () => {
     const file = await backupOf(db);
     const ahead = "2999-01-01T00:00:00.000Z";
     await db.runAsync("UPDATE lists SET deleted_at = ?, updated_at = ?", [ahead, ahead]);
+    await syncOk(db, device());
     await restore(db, file);
     expect(await db.getFirstAsync("SELECT deleted_at, updated_at FROM lists")).toEqual({
       deleted_at: null,
@@ -408,6 +409,46 @@ describe("a restore long after the last sync, as when offline", () => {
     }
   });
 
+  it("brings a deleted row back everywhere the deletion had reached", async () => {
+    const [here, other, cloud] = [device(), device(), device()];
+    await add(here, "a");
+    const file = await backupOf(here);
+    await remove(here, "a");
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+
+    vi.setSystemTime(Date.now() + HOUR);
+    await restore(here, file);
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+    expect(await visible(other)).toEqual(all("a"));
+  });
+
+  it("does not outrank a change made where the deletion had not", async () => {
+    const [here, other, cloud] = [device(), device(), device()];
+    await add(here, "a");
+    const file = await backupOf(here);
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+    await remove(here, "a");
+    tick();
+    await other.runAsync("UPDATE user_kanji_notes SET mnemonic = 'theirs', updated_at = ?", [
+      new Date().toISOString(),
+    ]);
+    await syncOk(other, cloud);
+
+    vi.setSystemTime(Date.now() + HOUR);
+    await restore(here, file);
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+    for (const db of [here, other, cloud]) {
+      expect(await db.getFirstAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual({
+        mnemonic: "theirs",
+      });
+      expect(await visible(db)).toEqual(all("a"));
+    }
+  });
+
   it("still reaches the cloud, and uploads what an older build's restore did not", async () => {
     const [old, here, cloud] = [device(), device(), device()];
     await add(old, "new");
@@ -415,7 +456,9 @@ describe("a restore long after the last sync, as when offline", () => {
     await syncOk(here, cloud);
     await add(here, "stranded");
     await syncOk(here, cloud);
-    // Dated before the cursors, so that sync left it behind.
+    // Dated before the cursors, so that sync left it behind, and a note that such
+    // a build dated at the epoch.
+    await here.runAsync("UPDATE user_kanji_notes SET updated_at = '1970-01-01T00:00:00.000Z'");
     vi.setSystemTime(Date.now() + HOUR);
     await restore(here, file);
     await syncOk(here, cloud);
