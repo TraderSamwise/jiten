@@ -92,7 +92,6 @@ async function readThrough(
     title: "t",
     source,
     rawContent,
-    scrollPosition: 0,
     charOffset: 0,
     totalChars: 0,
     fontSize: FONT_SIZE,

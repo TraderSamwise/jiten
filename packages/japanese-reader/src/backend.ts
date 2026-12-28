@@ -6,10 +6,10 @@ export interface ReaderSqlDb {
 
 export interface ReaderBookSource {
   loadBook(bookId: string): Promise<import("./types").ReaderBookRecord | null>;
+  /** What is left out keeps its stored value. */
   saveProgress(input: {
     bookId: string;
-    charOffset: number;
-    scrollPosition?: number;
+    charOffset?: number;
     totalChars?: number;
     readComplete?: boolean;
   }): Promise<void>;
