@@ -905,7 +905,7 @@ A date says when a row was edited, not when it reached the server, so no record 
 - **Cost.** A compare reads every row on the server, and Turso bills rows read. Between compares, a push takes the rows edited since `last_pushed_at`, which costs no reads. It looks back five minutes further, because rows written together can carry the time at which the writing began.
 - **What takes part.** What the push filters let through, on both sides. An unsaved book on the server takes part as well, unless this device had it and dropped it to make room. The starter book does not until it is opened, nor does a card dated 1970 (`UNTOUCHED_DATE`) that has no progress, nor an entry whose list is gone.
 - **Rows removed outright**, not marked deleted, look as if they had been missed. Any new code that deletes rows of a synced table has to be covered in `db/sync-compare.test.ts`.
-- **Practice sessions** have no deleted state. They are pulled by compare but only pushed by date, or a history cleared on one device would return from another. One cleared while offline does come back.
+- **Practice sessions** have no deleted state. They are pulled by compare but only pushed by date, or a history cleared on a build before `sessions_cleared_until` would return from another device. See [Cleared practice history](#cleared-practice-history).
 - **Older builds** use dates. They can still replace a newer row; a device that has it finds the difference and sends it again.
 
 #### Setting up the server
@@ -948,6 +948,16 @@ An older build beside these goes on showing such a word, list or double as befor
 #### Soft deletes
 
 Mutable tables use `deleted_at IS NOT NULL` to mark deletions. The `deleted_at` timestamp syncs via the normal `updated_at` LWW mechanism. Queries throughout the app filter with `WHERE deleted_at IS NULL`.
+
+#### Cleared practice history
+
+Rows of `practice_sessions` are removed outright, so what tells the others is a date in the server's own `sync_meta`: `sessions_cleared_until`. `settleClearedHistory()` (`db/cleared-history.ts`) reads it at the start of every sync, in the request that reads `push_version`, so it costs none and needs no compare. `test/cleared-history.test.ts` covers what follows.
+
+- **Clearing** (`deleteSelectedData()`) notes the time in `sessions_cleared_here`, unless the data belongs to no account yet. The next sync moves the server's date up to it and deletes the server's sessions that ended until then, in one batch. So a history cleared offline is cleared as well, also if a hard sync comes first.
+- **Every other device** deletes its sessions that ended until then, once for each date, before it sends anything. That includes those made offline before the clearing. Those that ended after it stay and are sent. Answers (`practice_events`) never sync, so each device keeps its own.
+- **Older builds** know no date. They keep their sessions, and can send some of them again. Those lie on the server, and are left out when sessions are fetched. Such a build that clears the history sets no date.
+- **A restored backup** brings its sessions back. If it holds any from before the date and was restored after it, the next sync removes the date from the server and sends them. Whichever of the two came last wins, also offline. The same goes for the sessions of a device that syncs for the first time, as they were not part of the history that was cleared.
+- **Clocks.** The server's clock comes with the date. A device that is fast dates its clearing back by that much, and one that is slow keeps as much more of its own. A wrong clock can thus leave an old session, but the device that made a new one does not lose it. What cannot be told is a session that a third device with a slow clock had already sent: it goes from the server and from the others, and stays where it was made.
 
 #### Push filters
 
@@ -1019,6 +1029,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **Built-in lists.** Each device makes them for itself and gives their words ids of its own, so a word is told by what it is (`list_id`, `entry_id`, `kanji_literal`). One that is here stays as it is, one that is missing is added, and one that was deleted here comes back if it is live in the file. Files with the random list ids from before March 2026, which the recovery screen can still write, are read as if they had the fixed ones; a list with a built-in name that was not made along with others is the user's own.
 - **Built-in lists deleted in the file** stay on a device that has them. The app deletes them only all together (Delete Data), and makes them anew on the next visit to Lists. A deletion from a file would not be followed by that, as the seeding flags here are set, so they would be gone for good.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
+- **Cleared practice history** comes back with a backup from before, on every device. See [Cleared practice history](#cleared-practice-history).
 - **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. Importing a list does too. If that sync fails, the restore goes ahead.
 - **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted. So is anything in a table of the file that is no row.
 - **The app meanwhile.** What the app reads or saves waits until the restore is over, as for any `writeForSure()`, so a screen opened meanwhile loads after it. Sign Out is off meanwhile.
@@ -1151,6 +1162,9 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
 | `last_change_stored`     | The mark of the last `writeForSure()`                        |
+| `sessions_cleared_until` | The server's date that this device last carried out          |
+| `sessions_cleared_here`  | When the practice history was cleared here, until it is sent |
+| `sessions_restored_here` | When a backup brought sessions back, until the next sync     |
 
 ### Background downloads and sync ordering
 
@@ -1238,7 +1252,7 @@ Screens using this pattern:
 
 Available in Settings > Data when signed in. `resetLocalUserData()` wipes the local copy of what the cloud has, the in-memory stores are reloaded, and a sync then fetches everything. "Use Cloud Data" after a refresh does the same.
 
-- **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner, the note that nothing of an earlier build is unsent, and `sent_until`, see below). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
+- **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner, the note that nothing of an earlier build is unsent, a clearing of the practice history that was not sent yet, and `sent_until`, see below). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
 - **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe. What the app saves during the wipe waits for its end (`userDb.alone()`), or it would be wiped too, or undone with a wipe that failed.
 - **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history and the device-only tables too (`wipeAccountData()`), as nobody knows whose they are.
 - **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next mount replaces the words of the default lists and creates what is missing, which mends a damaged one.
@@ -1259,7 +1273,7 @@ Users can selectively delete data by category from Settings:
 | Games      | —                    | game_scores                        |
 | Confusion  | confusion_pairs      | confusion_events                   |
 
-Mutable tables are soft-deleted (syncs to remote). Append tables are hard-deleted locally. A sync runs after deletion to propagate changes.
+Mutable tables are soft-deleted (syncs to remote). Append tables are hard-deleted, here and on the server. Only `practice_sessions` is on other devices too, which hear of it as described under [Cleared practice history](#cleared-practice-history). A sync runs after deletion to propagate changes.
 
 ### Key files
 

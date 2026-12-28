@@ -5,6 +5,7 @@ import {
   MUTABLE_TABLES,
   REMOVED_BOOK,
   REMOVED_BOOK_KEY,
+  SESSIONS_CLEARED_HERE_KEY,
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
 import { REFUSED_KEY } from "./sync-engine";
@@ -39,6 +40,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   if (pushedAt > completedAt) return true;
   const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
   if (refused.some((row) => row.startsWith("push "))) return true;
+  if (await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;

@@ -1,0 +1,349 @@
+/** What is left of the practice history on each device once one of them has cleared it. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type Database from "better-sqlite3";
+import { changeDataOwner, setDataOwner } from "@/db/data-owner";
+import { getUserDrizzle } from "@/db/drizzle";
+import { deleteSelectedData, resetLocalUserData, wipeAccountData } from "@/db/sync-helpers";
+import { hasUnsentChanges } from "@/db/unsent-changes";
+import type { WrappedUserDb } from "@/db/user-db";
+import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
+import { createNativeTestDb } from "./native-user-db";
+import { oldSync } from "./old-app";
+import { connect, createSyncServer } from "./sync-server";
+import { createTestDb } from "./test-db";
+
+vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+interface Device {
+  db: WrappedUserDb;
+  /** How far its clock is ahead. */
+  fastBy: number;
+  sync: (requests?: number) => Promise<void>;
+}
+let server: Database.Database;
+/** What everybody else's clock says. */
+let time: number;
+
+const pass = (ms: number) => vi.setSystemTime((time += ms));
+
+/** Do something by the device's own clock. */
+async function on<T>(device: Device, work: () => Promise<T>): Promise<T> {
+  vi.setSystemTime(time + device.fastBy);
+  try {
+    return await work();
+  } finally {
+    vi.setSystemTime(time);
+  }
+}
+
+async function addDevice(
+  kind: "web" | "native" | "old" = "web",
+  { fastBy = 0, owner = "me" as string | null } = {},
+): Promise<Device> {
+  vi.resetModules(); // the engine keeps what it knows of the server by device
+  const { sync } = await import("@/db/sync-engine");
+  const db = kind === "native" ? createNativeTestDb() : createTestDb();
+  if (owner) await setDataOwner(db, owner);
+  const device: Device = {
+    db,
+    fastBy,
+    sync: async (requests = Infinity) => {
+      pass(1000);
+      await on(device, async () => {
+        const client = connect(server, () => requests-- <= 0);
+        if (kind === "old") return oldSync(db, client);
+        const result = await sync(db, client, { userId: "me" });
+        if (requests >= 0) expect(result).toMatchObject({ ok: true });
+      });
+      pass(1000);
+    },
+  };
+  return device;
+}
+
+/** A session of two minutes, with one answer. */
+async function practise(device: Device, id: string) {
+  const db = getUserDrizzle(device.db);
+  const startedAt = new Date(time + device.fastBy).toISOString();
+  pass(2 * MINUTE);
+  await on(device, async () => {
+    const kind = { sessionId: id, practiceMode: "flashcard" as const };
+    await logPracticeEvent(db, { ...kind, entryId: 1, correct: true });
+    await logSessionSummary(db, {
+      ...{ ...kind, listId: "l", startedAt, durationMs: 2 * MINUTE },
+      ...{ totalItems: 1, correctCount: 1 },
+    });
+  });
+  pass(MINUTE);
+}
+
+async function clear(device: Device, { online = true } = {}) {
+  const turso = online ? connect(server) : null;
+  await on(device, () => deleteSelectedData(device.db, turso, new Set(["practice"])));
+  pass(MINUTE);
+}
+
+const backUp = async ({ db }: Device) =>
+  JSON.stringify({ version: 1, tables: (await attemptBackup(db)).tables });
+const restore = async (device: Device, file: string) => {
+  await on(device, () => importBackup(device.db, file));
+  pass(MINUTE);
+};
+const hardSync = async (device: Device) => {
+  await on(device, () => resetLocalUserData(device.db));
+  await device.sync();
+};
+
+const ALL = "SELECT session_id FROM practice_sessions ORDER BY session_id";
+const sessions = async ({ db }: Device) =>
+  (await db.getAllAsync<{ session_id: string }>(ALL)).map((row) => row.session_id);
+const answers = async ({ db }: Device) =>
+  (await db.getAllAsync("SELECT 1 FROM practice_events")).length;
+const onServer = () =>
+  (server.prepare(ALL).all() as { session_id: string }[]).map((row) => row.session_id);
+
+const settle = async (...devices: Device[]) => {
+  for (let round = 0; round < 3; round++) for (const device of devices) await device.sync();
+};
+/** All of `devices`, the server, a new device, and the first one after a hard sync. */
+async function expectEverywhere(devices: Device[], expected: string[]) {
+  const fresh = await addDevice();
+  await fresh.sync();
+  for (const device of [...devices, fresh]) expect(await sessions(device)).toEqual(expected);
+  expect(onServer()).toEqual(expected);
+  await hardSync(devices[0]);
+  expect(await sessions(devices[0])).toEqual(expected);
+}
+
+beforeEach(() => {
+  time = Date.UTC(2027, 0, 1);
+  vi.useFakeTimers({ toFake: ["Date"], now: time });
+  for (const level of ["log", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+  server = createSyncServer(() => time);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe.each(["web", "native"] as const)("a history cleared on one device (%s)", (kind) => {
+  describe.each([true, false])("with a connection: %s", (online) => {
+    it.each(["first", "last"])("goes everywhere if that device syncs %s", async (order) => {
+      const [a, b] = [await addDevice(kind), await addDevice(kind)];
+      await practise(a, "a before");
+      await practise(b, "b before");
+      await settle(a, b);
+      await practise(b, "b offline before");
+      await clear(a, { online });
+      await practise(b, "b offline after");
+      await practise(a, "a after");
+      await settle(...(order === "first" ? [a, b] : [b, a]));
+      await expectEverywhere([a, b], ["a after", "b offline after"]);
+    });
+  });
+});
+
+describe("a history cleared offline", () => {
+  let a: Device;
+  let b: Device;
+  beforeEach(async () => {
+    [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await settle(a, b);
+  });
+
+  it("is cleared elsewhere too if a hard sync comes first", async () => {
+    await clear(a, { online: false });
+    await hardSync(a);
+    await b.sync();
+    await expectEverywhere([a, b], []);
+  });
+
+  it("is cleared elsewhere if the connection fails at any request", async () => {
+    await clear(a, { online: false });
+    await practise(a, "new");
+    for (let requests = 0; requests < 8; requests++) await a.sync(requests);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["new"]);
+  });
+
+  it("counts as a change the cloud does not have", async () => {
+    await b.db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('unsent_changes_queued', '1')");
+    expect(await hasUnsentChanges(b.db)).toBe(false);
+    await clear(b, { online: false });
+    expect(await hasUnsentChanges(b.db)).toBe(true);
+    await b.sync();
+    expect(await hasUnsentChanges(b.db)).toBe(false);
+  });
+});
+
+it("a history cleared before the first sign-in leaves the account's alone", async () => {
+  const [a, b] = [await addDevice(), await addDevice("web", { owner: null })];
+  await practise(a, "a");
+  await a.sync();
+  await practise(b, "b");
+  await clear(b, { online: false });
+  await changeDataOwner(b.db, "me", async () => {});
+  await settle(b, a);
+  await expectEverywhere([a, b], ["a"]);
+});
+
+it("a clearing not yet sent is gone with the account's data", async () => {
+  const [a, b] = [await addDevice(), await addDevice("web", { owner: "other" })];
+  await practise(a, "a");
+  await a.sync();
+  await clear(b, { online: false });
+  await changeDataOwner(b.db, "me", wipeAccountData);
+  await settle(b, a);
+  await expectEverywhere([a, b], ["a"]);
+});
+
+it("sessions of a device that never synced are kept when it signs in", async () => {
+  const [a, b] = [await addDevice(), await addDevice("web", { owner: null })];
+  await practise(a, "a");
+  await practise(b, "b");
+  await a.sync();
+  await clear(a);
+  await a.sync();
+  await changeDataOwner(b.db, "me", async () => {});
+  await settle(b, a);
+  await expectEverywhere([a, b], ["b"]);
+});
+
+it("sessions that an older build sends again reach no other device", async () => {
+  const [a, old] = [await addDevice(), await addDevice("old")];
+  await practise(a, "a before");
+  await practise(old, "old before");
+  await settle(a, old);
+  await clear(a);
+  await a.sync();
+  await old.db.runAsync("UPDATE sync_meta SET value = '' WHERE key = 'last_pushed_at'");
+  await practise(old, "old after");
+  await settle(old, a);
+  expect(onServer()).toContain("old before");
+  const fresh = await addDevice();
+  await fresh.sync();
+  for (const device of [a, fresh]) expect(await sessions(device)).toEqual(["old after"]);
+  expect(await sessions(old)).toEqual(["a before", "old after", "old before"]);
+
+  const { sync } = await import("@/db/sync-engine");
+  pass(MINUTE);
+  expect(await sync(old.db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
+  expect(await sessions(old)).toEqual(["old after"]); // once it is updated
+});
+
+it("answers stay on the device they were given on", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "a");
+  await practise(b, "b");
+  await settle(a, b);
+  await clear(a);
+  await settle(a, b);
+  expect(await answers(a)).toBe(0);
+  expect(await answers(b)).toBe(1);
+});
+
+describe("a backup from before the clearing", () => {
+  let a: Device;
+  let b: Device;
+  let file: string;
+  beforeEach(async () => {
+    [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await settle(a, b);
+    file = await backUp(a);
+  });
+
+  it.each([
+    ["the device that cleared it", true, true],
+    ["the device that cleared it, offline", true, false],
+    ["another", false, true],
+  ])("brings the history back everywhere, restored on %s", async (_, same, online) => {
+    await clear(a, { online });
+    if (online) await settle(a, b);
+    await practise(b, "new");
+    await restore(same ? a : b, file);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["new", "old"]);
+  });
+
+  it("brings it back if the device had not heard of the clearing", async () => {
+    await clear(a);
+    await a.sync();
+    await restore(b, file);
+    await settle(b, a);
+    await expectEverywhere([a, b], ["old"]);
+  });
+
+  it.each(["first", "last"])(
+    "does not if the history is cleared later on another device that syncs %s",
+    async (order) => {
+      await restore(b, file);
+      await clear(a, { online: false });
+      await settle(...(order === "first" ? [a, b] : [b, a]));
+      await expectEverywhere([a, b], []);
+    },
+  );
+
+  it("can be cleared again", async () => {
+    await clear(a);
+    await restore(a, file);
+    await settle(a, b);
+    await clear(b);
+    await settle(b, a);
+    await expectEverywhere([a, b], []);
+  });
+});
+
+it("a backup without older sessions leaves the rest cleared", async () => {
+  const [a, b, late] = [await addDevice(), await addDevice(), await addDevice()];
+  await practise(a, "old");
+  await settle(a, b, late);
+  await clear(a);
+  await practise(a, "new");
+  await settle(a, b);
+  await restore(b, await backUp(b));
+  await settle(b, a, late);
+  await expectEverywhere([a, b, late], ["new"]);
+});
+
+describe("a wrong clock", () => {
+  it.each([
+    ["fast", DAY],
+    ["slow", -DAY],
+  ])("does not lose what was studied since, if the clearing device is %s", async (_, fastBy) => {
+    const [a, b] = [await addDevice("web", { fastBy }), await addDevice()];
+    await practise(b, "old");
+    await settle(a, b);
+    await clear(a, { online: false });
+    await practise(a, "a new");
+    await practise(b, "b new");
+    await settle(a, b);
+    await practise(b, "b newer");
+    await settle(b, a);
+    for (const device of [a, b])
+      expect(await sessions(device)).toEqual(expect.arrayContaining(["a new", "b new", "b newer"]));
+  });
+
+  it.each([
+    ["fast", DAY],
+    ["slow", -DAY],
+  ])("does not lose what was studied since on a device that is %s", async (_, fastBy) => {
+    const [a, b] = [await addDevice(), await addDevice("web", { fastBy })];
+    await practise(a, "old");
+    await settle(a, b);
+    pass(3 * DAY);
+    await clear(a);
+    await practise(b, "b new");
+    await settle(a, b);
+    await practise(b, "b newer");
+    await settle(a, b);
+    expect(await sessions(b)).toEqual(["b new", "b newer"]);
+  });
+});

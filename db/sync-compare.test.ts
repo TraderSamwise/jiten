@@ -23,7 +23,12 @@ import {
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
-import { DATA_CATEGORIES, deleteSelectedData, MUTABLE_TABLES } from "./sync-helpers";
+import {
+  DATA_CATEGORIES,
+  DATA_OWNER_KEY,
+  deleteSelectedData,
+  MUTABLE_TABLES,
+} from "./sync-helpers";
 import { noteRemovedBooks } from "./unsent-changes";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
@@ -395,9 +400,13 @@ describe("Delete Data", () => {
     expect(await live(b)).toHaveLength(MUTABLE_TABLES.length + 1);
   }
   const everything = new Set(Object.keys(DATA_CATEGORIES));
+  /** A history cleared before the first sign-in is no account's. */
+  const setOwner = () =>
+    a.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, 'me')", [DATA_OWNER_KEY]);
 
   it("is not undone by a device that was offline and still holds everything", async () => {
     await fill();
+    await setOwner();
     pass(24 * 3_600_000);
     await deleteSelectedData(a, connect(server), everything);
     await syncOn(a);
@@ -407,31 +416,34 @@ describe("Delete Data", () => {
     // Only the note that compareAfterNews writes.
     expect(await live(a)).toEqual(["user_kanji_notes"]);
     expect(await onServer()).toEqual(["user_kanji_notes"]);
-    // Sessions have no deleted state, so the other device keeps its own.
-    expect(await live(b)).toEqual(["user_kanji_notes", "practice_sessions"]);
+    expect(await live(b)).toEqual(["user_kanji_notes"]);
     await expectNoDifference(a);
   });
 
-  it("is undone only by what the other device did since, or had not sent", async () => {
+  it("is undone only by what the other device did since", async () => {
     await fill();
-    await logSession(b, "unsent");
+    await setOwner();
+    await logSession(b, "too early");
+    pass(1000);
     await deleteSelectedData(a, connect(server), everything);
     await syncOn(a);
     pass(1000);
+    await logSession(b, "since");
     await b.runAsync("UPDATE lists SET name = 'edited since', updated_at = ?", [now()]);
     await syncOn(b);
     await syncOn(a);
     expect(await live(a)).toEqual(["lists", "practice_sessions"]);
     expect(await a.getAllAsync<Row>("SELECT session_id FROM practice_sessions")).toEqual([
-      { session_id: "unsent" },
+      { session_id: "since" },
     ]);
   });
 
-  it("made offline is sent later, except for practice sessions, which come back", async () => {
+  it("made offline is sent later", async () => {
     await fill();
+    await setOwner();
     await deleteSelectedData(a, null, everything);
     await compareAfterNews();
-    expect(await live(a)).toEqual(["user_kanji_notes", "practice_sessions"]);
-    expect(await live(b)).toEqual(["user_kanji_notes", "practice_sessions"]);
+    expect(await live(a)).toEqual(["user_kanji_notes"]);
+    expect(await live(b)).toEqual(["user_kanji_notes"]);
   });
 });
