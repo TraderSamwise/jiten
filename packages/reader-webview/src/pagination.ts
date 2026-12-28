@@ -32,17 +32,31 @@ function layOutIfDue(): void {
   updateSizing();
   paginate();
   const target = state.canonicalCharOffset - state.sliceCharOffset;
-  if (target > 0) alignToTargetChar(target);
-  else goToPage(1);
+  if (target > 0) {
+    alignToTargetChar(target);
+    reportPageRendered();
+  } else {
+    goToPage(1);
+  }
 }
 
 /** Before a change to what is shown or how: keep the place, or the one being turned to. */
 export function holdPlace(): number {
-  cancelPageAnimation();
+  const turned = cancelPageAnimation();
   if (state.canonicalCharOffset < 0) {
-    state.canonicalCharOffset = state.sliceCharOffset + measureFirstVisibleChar();
+    state.canonicalCharOffset = turned ? measurePlace() : state.reportedPlace;
   }
   return state.canonicalCharOffset;
+}
+
+/** False in a frame that is not displayed. It measures as the first page, and the last. */
+function isDisplayed(): boolean {
+  return state.pageEl!.getBoundingClientRect().width > 0;
+}
+
+/** The place at the start of what is shown. */
+function measurePlace(): number {
+  return isDisplayed() ? state.sliceCharOffset + measureFirstVisibleChar() : state.reportedPlace;
 }
 
 /** Ceil that snaps to the nearest integer when within sub-pixel tolerance. */
@@ -115,20 +129,24 @@ function removeSpacers(): void {
   document.getElementById("begin-spacer")?.remove();
 }
 
+/** How wide the content is, without the padding after it. */
+function contentWidth(): number {
+  const padding = parseFloat(document.getElementById("end-spacer")?.style.width ?? "") || 0;
+  return state.pageEl!.scrollWidth - padding;
+}
+
 /** Pad the END (left side in vertical-rl) so the last page is reachable. */
 function padEndToGrid(): void {
-  const cW = state.columnWidth;
-  const target = state.totalPages * cW;
-  const current = state.pageEl!.scrollWidth;
-  if (current >= target) return;
+  const missing = Math.max(0, state.totalPages * state.columnWidth - contentWidth());
   let spacer = document.getElementById("end-spacer");
   if (!spacer) {
+    if (missing === 0) return;
     spacer = document.createElement("div");
     spacer.id = "end-spacer";
     spacer.style.minHeight = "1px";
     state.pageEl!.appendChild(spacer);
   }
-  spacer.style.width = target - current + "px";
+  spacer.style.width = missing + "px";
 }
 
 /** Pad the BEGINNING (right side in vertical-rl) so the first page aligns
@@ -146,7 +164,7 @@ function padBeginToGrid(deficit: number): void {
   // Compensate scroll so the visible content doesn't jump
   state.pageEl!.scrollLeft -= deficit;
   // Recalculate pagination with the new spacer
-  state.totalPages = Math.max(1, ceilPages(state.pageEl!.scrollWidth, state.columnWidth));
+  state.totalPages = Math.max(1, ceilPages(contentWidth(), state.columnWidth));
   state.paginated = true;
   padEndToGrid(); // end spacer might need updating too
 }
@@ -398,9 +416,9 @@ function isAtLastOffset(): boolean {
 
 /** Whether nothing of the content is still to come. The padding after it is not content. */
 function isEndShown(): boolean {
-  const padding = parseFloat(document.getElementById("end-spacer")?.style.width ?? "") || 0;
+  if (!isDisplayed()) return false;
   const shownTo = state.columnWidth - state.pageEl!.scrollLeft;
-  return isAtLastOffset() || shownTo >= state.pageEl!.scrollWidth - padding - 1;
+  return isAtLastOffset() || shownTo >= contentWidth() - 1;
 }
 
 // Helper: report last visible char to RN for streaming prefetch.
@@ -583,14 +601,12 @@ export function resetPageShift(): void {
 }
 
 export function reportScroll(): void {
-  const firstChar = measureFirstVisibleChar();
   // Use canonical global offset (from DB) until user navigates to a new page.
   // This prevents drift from spacer/prepend shifting column boundaries.
-  const globalChar =
-    state.canonicalCharOffset >= 0 ? state.canonicalCharOffset : state.sliceCharOffset + firstChar;
+  state.reportedPlace = state.canonicalCharOffset >= 0 ? state.canonicalCharOffset : measurePlace();
   postSliceReport({
     type: "scroll",
-    charOffset: globalChar,
+    charOffset: state.reportedPlace,
     // Never claim last-page before the first measure — state defaults to 1/1.
     isLastPage: state.paginated && isEndShown(),
     // Last page of what: more may be on its way here already.

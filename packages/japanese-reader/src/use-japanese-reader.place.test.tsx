@@ -12,7 +12,7 @@ vi.mock("react-native", () => ({
   Dimensions: { get: () => ({ width: 132, height: 152 }) },
 }));
 
-import { firstLine, installLayout, shownText } from "../../../test/vertical-layout";
+import { firstLine, installLayout, layout, shownText } from "../../../test/vertical-layout";
 import type { ReaderBookSource } from "./backend";
 import type { ReaderBookRecord } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
@@ -310,6 +310,62 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect((await reader.close()).charOffset).toBe(735);
   });
 
+  test("a repaint while the page is not displayed keeps the place", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    reader.back();
+    await reader.settle();
+    layout.hidden = true;
+    reader.repaint();
+    await reader.settle();
+    layout.hidden = false;
+    reader.resize();
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(665);
+    expect((await reader.close()).charOffset).toBe(665);
+  });
+
+  test("a resize while the page is not displayed keeps the place", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    reader.next();
+    await reader.settle();
+    layout.hidden = true;
+    reader.resize();
+    layout.hidden = false;
+    reader.resize();
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(735);
+    expect((await reader.close()).charOffset).toBe(735);
+  });
+
+  test("a page turn that ends while the page is not displayed saves no other place", async () => {
+    const reader = await open({ rawContent, charOffset: 700 }, { pageAnimations: true });
+    reader.next();
+    await reader.animate(60);
+    layout.hidden = true;
+    await reader.animate(400);
+    await reader.settle();
+    const { charOffset, readComplete } = await reader.close();
+    expect({ charOffset, readComplete: !!readComplete }).toEqual({
+      charOffset: 700,
+      readComplete: false,
+    });
+  });
+
+  test("the next page button is off at the end after turning back past the start", async () => {
+    const short = rawContent.slice(0, rawContent.indexOf(TEXT[LINE * 12 - 1]) + 1);
+    const reader = await open({
+      rawContent: short,
+      source: rawContent === RUBY_BOOK ? "aozora" : "import",
+      totalChars: LINE * 12,
+      charOffset: LINE * 2,
+    });
+    reader.back();
+    for (let i = 0; i < 4; i++) reader.next();
+    await reader.settle();
+    expect(shownText()).toContain(TEXT[LINE * 12 - 1]);
+    expect(document.querySelector<HTMLButtonElement>("#btn-next")!.disabled).toBe(true);
+  });
+
   test("7: a page turned before a reload is laid out turns from where it goes", async () => {
     const reader = await open({ rawContent, charOffset: 700 });
     await reader.jump(50);
@@ -332,6 +388,49 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     await reader.close();
     expect(reader.saves.some((save) => save.readComplete)).toBe(false);
   });
+});
+
+test("a resize during the turn to the last page loaded still loads the next", async () => {
+  const reader = await open({}, { pageAnimations: true });
+  reader.next();
+  reader.next();
+  reader.next();
+  await reader.animate(60);
+  reader.resize();
+  await reader.settle();
+  await reader.animate(400);
+  await reader.settle();
+  const lastShown = shownText().at(-1)!;
+  reader.next();
+  await reader.animate(400);
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(TEXT.indexOf(lastShown) + 1);
+});
+
+test("the end arriving while the page is not displayed does not finish the book", async () => {
+  const reader = await open({ charOffset: TEXT.length - PAGE * 6 });
+  for (let i = 0; i < 3; i++) reader.next();
+  await reader.think();
+  await reader.hookHears();
+  layout.hidden = true;
+  await reader.settle();
+  expect((await reader.close()).readComplete ?? false).toBe(false);
+});
+
+test("a repaint while a highlight at the edge is brought into view keeps the place", async () => {
+  Range.prototype.getClientRects = () => [] as never;
+  Element.prototype.scrollTo = function (this: Element, to?: unknown) {
+    this.scrollLeft = (to as ScrollToOptions).left!;
+  } as never;
+  const reader = await open({ rawContent: RUBY_BOOK, charOffset: 700 });
+  reader.next();
+  await reader.settle();
+  const highlight = { type: "highlight", placementId: 1, start: 765, length: 10 };
+  window.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(highlight) }));
+  expect(placeOf(firstLine())).toBe(742);
+  reader.repaint();
+  await reader.settle();
+  expect((await reader.close()).charOffset).toBe(735);
 });
 
 describe("9: earlier pages arriving", () => {

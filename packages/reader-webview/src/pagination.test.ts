@@ -26,6 +26,7 @@ describe("reportScroll isLastPage", () => {
     state.contentEl = state.pageEl;
     state.canonicalCharOffset = 42;
     vi.spyOn(state.pageEl!, "scrollWidth", "get").mockReturnValue(700);
+    vi.spyOn(state.pageEl!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 10));
     state.columnWidth = 100;
     state.totalPages = 7;
     state.paginated = false;

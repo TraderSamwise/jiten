@@ -196,7 +196,7 @@ Whitespace text nodes between these elements are visited by `textWalker` and cou
 
 On `setFontSize` message from RN:
 
-1. `holdPlace()`: finish a page turn still animating, and make its first visible char canonical
+1. `holdPlace()`: make the place last reported canonical, or if a page turn is still animating, finish it and measure where it went
 2. Apply new font size to `#content`
 3. On the next frame, re-paginate (new column width) and align to the canonical char
 

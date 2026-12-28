@@ -12,6 +12,8 @@ const PAGE_HEIGHT = 70;
 export const layout = {
   charsPerLine: null as number | null,
   contentWidth: PAGE_WIDTH,
+  /** Nothing has a box, as in a frame that is not displayed. */
+  hidden: false,
 };
 
 const page = () => document.getElementById("page")!;
@@ -84,6 +86,7 @@ function rectOfLines(first: number, last: number, height: number): DOMRect {
 }
 
 export function rangeRect(this: Range): DOMRect {
+  if (layout.hidden) return new DOMRect();
   const lines = layOut().lines.get(this.startContainer) ?? [];
   if (this.collapsed) {
     // A caret, drawn after the character before it.
@@ -116,6 +119,7 @@ export const shownText = () => textBetween(1, layOut().pageWidth);
 export function installLayout(): void {
   layout.charsPerLine = null;
   layout.contentWidth = PAGE_WIDTH;
+  layout.hidden = false;
   laidOut = null;
   changes?.disconnect();
   changes = new MutationObserver(() => (laidOut = null));
@@ -126,13 +130,15 @@ export function installLayout(): void {
     attributeFilter: ["style"],
   });
   Range.prototype.getBoundingClientRect = rangeRect;
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(0, 0, layOut().pageWidth, 100),
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() =>
+    layout.hidden ? new DOMRect() : new DOMRect(0, 0, layOut().pageWidth, 100),
   );
   vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
-    return this.id === "content" ? layout.contentWidth : 0;
+    return this.id === "content" && !layout.hidden ? layout.contentWidth : 0;
   });
-  vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(() => layOut().scrollWidth);
+  vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(() =>
+    layout.hidden ? 0 : layOut().scrollWidth,
+  );
   const scrolled = new WeakMap<Element, number>();
   // A browser keeps this within the content, also when the content shrinks.
   const clamp = (left: number) => {
