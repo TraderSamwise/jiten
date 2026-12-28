@@ -4,7 +4,7 @@ import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
 import { requireOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
-import { compare } from "./sync-compare";
+import { compare, type Difference } from "./sync-compare";
 import {
   COMPARED_AT_KEY,
   COMPARED_VERSION_KEY,
@@ -583,6 +583,44 @@ export function isNetworkError(err: unknown): boolean {
   );
 }
 
+const isRecent = (at: string) => {
+  const age = Date.now() - Date.parse(at);
+  return age >= 0 && age < COMPARE_INTERVAL_MS;
+};
+
+/** What a compare found, when it began, and the server's version then. */
+interface Found extends Difference {
+  at: string;
+  version: number;
+}
+
+/** Kept until a sync gets through, for the account that the client is of. */
+const lastFound = new WeakMap<Client, Found>();
+
+/**
+ * What a sync that then failed found shortly before. Other than a new compare it reads nothing
+ * on the server. What was edited since goes by its date. A restore and a hard sync clear
+ * COMPARED_AT_KEY, as they change more than that.
+ */
+async function foundBefore(db: WrappedUserDb, turso: Client): Promise<Found | null> {
+  const last = lastFound.get(turso);
+  if (!last || !isRecent(last.at)) return null;
+  return (await getSyncMeta(db, COMPARED_AT_KEY)) === last.at ? last : null;
+}
+
+async function findDifference(
+  db: WrappedUserDb,
+  turso: Client,
+  at: string,
+  version: number,
+): Promise<Found> {
+  const found = { ...(await compare(db, turso)), at, version };
+  // A device without room can still send. It only compares again at the next try.
+  await setSyncMeta(db, COMPARED_AT_KEY, at).catch(() => {});
+  lastFound.set(turso, found);
+  return found;
+}
+
 /** Whether to compare now, given that the server is at `version`. */
 async function isCompareDue(
   db: WrappedUserDb,
@@ -596,8 +634,7 @@ async function isCompareDue(
   // The clock was set back, so what was edited since looks as if it had been sent.
   if (((await getSyncMeta(db, LAST_PUSHED_AT_KEY)) ?? "") > new Date().toISOString()) return true;
   if (Number(compared) === version) return false;
-  const age = Date.now() - Date.parse((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "");
-  return !background || !(age >= 0 && age < COMPARE_INTERVAL_MS);
+  return !background || !isRecent((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "");
 }
 
 export async function sync(
@@ -629,13 +666,13 @@ export async function sync(
     const { rows } = await turso.execute(READ_PUSH_VERSION);
     const version = Number(rows[0]?.value ?? 0);
     const startedAt = new Date().toISOString();
-    const comparing = await isCompareDue(localDb, version, background);
-    const { pull, push } = comparing
-      ? await compare(localDb, turso)
-      : { pull: new Map<string, string[]>(), push: new Map<string, string[]>() };
+    let found = background ? await foundBefore(localDb, turso) : null;
+    const comparing = !found && (await isCompareDue(localDb, version, background));
+    if (comparing) found = await findDifference(localDb, turso, startedAt, version);
+    const { pull, push }: Difference = found ?? { pull: new Map(), push: new Map() };
     log(comparing ? `compared at version ${version}` : `no compare at version ${version}`);
     // Behind the server's if this sync leaves what others pushed for a later compare.
-    const known = comparing ? version : Number(await getSyncMeta(localDb, COMPARED_VERSION_KEY));
+    const known = found?.version ?? Number(await getSyncMeta(localDb, COMPARED_VERSION_KEY));
     onLabel?.("Downloading...");
     const wanted = [...pull.values()].reduce((n, keys) => n + keys.length, 0);
     let done = 0;
@@ -643,7 +680,8 @@ export async function sync(
       await pullRows(run, table, pull.get(table.name) ?? [], (n) =>
         onProgress?.(0.1 + (0.4 * (done += n)) / wanted),
       );
-    if (comparing) {
+    if (found) {
+      pull.clear(); // the next try need not take them again
       const merged = await mergeWordsAddedTwice(localDb);
       push.set("list_entries", [...(push.get("list_entries") ?? []), ...merged]);
       run.pulled += merged.length;
@@ -660,21 +698,21 @@ export async function sync(
     const outgoing: Outgoing[] = (await readLosingPairs(localDb)).map((id) => ({
       statement: { sql: "DELETE FROM confusion_pairs WHERE id = ?", args: [id] },
     }));
-    // A compare has found what is missing there, so do not send the whole library.
+    // A compare has found what was missing there, so do not send the whole library.
     const all = lastPushedAt <= EPOCH || lastPushedAt > startedAt;
-    const since = lateBy(comparing && all ? startedAt : lastPushedAt);
+    const since = lateBy(found && all ? found.at : lastPushedAt);
     for (const table of MUTABLE_TABLES) {
       const rows = await rowsToPush(run, table, since, push.get(table.name) ?? []);
       // A compare tries refused rows again; until then they would fail each time.
       const wasRefused = ({ row }: Outgoing) =>
         row && run.refusedBefore.has(refusalOf("push", table, row.key, row.at));
-      outgoing.push(...rows.filter((row) => comparing || !wasRefused(row)));
+      outgoing.push(...rows.filter((row) => found || !wasRefused(row)));
     }
     // Sessions have no deleted state. Were all of them sent that the server lacks,
     // a history cleared on one device would come back from another.
     for (const table of CLOUD_APPEND_TABLES)
       outgoing.push(...(await rowsToPush(run, table, lateBy(lastPushedAt), [])));
-    let seen: number | null = comparing ? version : null;
+    let seen: number | null = found && known === version ? version : null;
     let pushed = 0;
     if (outgoing.length > 0) {
       const sent = await send(run, outgoing, (p) => onProgress?.(0.5 + p * 0.5));
@@ -688,7 +726,7 @@ export async function sync(
       pushed = sent.pushed;
       if (known === version && sent.version === expected) seen = sent.version;
     }
-    await saveRefused(run, comparing);
+    await saveRefused(run, found !== null);
     const late = lateBy(pushStartedAt);
     for (const [row, at] of run.known) if (at < late) run.known.delete(row);
     knownRows.set(localDb, run.known);
@@ -698,7 +736,7 @@ export async function sync(
       // For a build from before the compare, should the app be rolled back to one.
       await setSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY, String(seen));
     }
-    if (comparing) await setSyncMeta(localDb, COMPARED_AT_KEY, startedAt);
+    lastFound.delete(turso);
     // This device holds all that the server had then. A restore goes by it.
     if (known === version) await setSyncMeta(localDb, LAST_PULLED_AT_KEY, startedAt);
     onProgress?.(1);

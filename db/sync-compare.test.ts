@@ -4,9 +4,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
+import { type Client, type InStatement, LibsqlError } from "@libsql/client/web";
 import type * as SQLite from "expo-sqlite";
 import { connect, createSyncServer } from "@/test/sync-server";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import { importArticle } from "@/lib/article-import";
 import { importBackup } from "@/lib/data-backup";
 import { logSessionSummary } from "@/lib/practice-logger";
@@ -24,8 +25,13 @@ import {
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
-import { COMPARED_VERSION_KEY, LAST_SEEN_PUSH_VERSION_KEY } from "./sync-local";
-import { DATA_CATEGORIES, deleteSelectedData, MUTABLE_TABLES } from "./sync-helpers";
+import { COMPARED_AT_KEY, COMPARED_VERSION_KEY, LAST_SEEN_PUSH_VERSION_KEY } from "./sync-local";
+import {
+  DATA_CATEGORIES,
+  deleteSelectedData,
+  MUTABLE_TABLES,
+  resetLocalUserData,
+} from "./sync-helpers";
 import { noteRemovedBooks } from "./unsent-changes";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
@@ -229,6 +235,171 @@ describe("rows that earlier builds left behind", () => {
     const said = vi.mocked(console.log).mock.calls.join("\n");
     expect(said.match(/ms compared at/g)).toHaveLength(1);
     expect(said.match(/ms no compare at/g)).toHaveLength(2);
+  });
+});
+
+describe("a server that refuses writes", () => {
+  const MINUTE = 60_000;
+  let refuses: boolean;
+  let compares: number;
+  let app: Client;
+  /** The app's connection, which it keeps until it is closed. */
+  function open(): Client {
+    const turso = connect(server);
+    const { batch, migrate } = turso;
+    turso.batch = (statements, mode) => {
+      if (/SUM\(/.test(JSON.stringify(statements))) compares++;
+      return batch(statements, mode);
+    };
+    turso.migrate = async (statements) => {
+      if (refuses) throw new LibsqlError("database or disk is full", "SQLITE_FULL");
+      return migrate(statements);
+    };
+    return turso;
+  }
+  const trySync = async (background = true) => {
+    const { ok } = await sync(a, app, { userId: "me", background });
+    pass(MINUTE / 2);
+    return ok;
+  };
+  const note = (db: TestDb, literal: string, mnemonic: string) =>
+    db.runAsync(
+      `INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(literal) DO UPDATE SET mnemonic = excluded.mnemonic, updated_at = excluded.updated_at`,
+      [literal, mnemonic, now()],
+    );
+  const file = (notes: Record<string, string>) => {
+    const user_kanji_notes = Object.entries(notes).map(([literal, mnemonic], i) => {
+      const updated_at = `2026-05-0${i + 1}T10:00:00.000Z`;
+      return { literal, mnemonic, updated_at, deleted_at: null };
+    });
+    return JSON.stringify({ version: 1, tables: { user_kanji_notes } });
+  };
+  const NOTES = "SELECT literal, mnemonic, updated_at FROM user_kanji_notes ORDER BY literal";
+  const expectSame = async () =>
+    expect(server.prepare(NOTES).all()).toEqual(await a.getAllAsync(NOTES));
+
+  /** Why a compare is due, each with a row that only a compare finds. */
+  const reasons = {
+    "an update": async () => {
+      server.exec(
+        "UPDATE user_kanji_notes SET mnemonic = 'old', updated_at = '2026-01-01' WHERE literal = '一'",
+      );
+      await a.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+    },
+    "a restored backup": async () => {
+      await importBackup(a, file({ 三: "restored", 四: "restored" }));
+    },
+    "news from another device": async () => {
+      server.exec(
+        "UPDATE user_kanji_notes SET mnemonic = 'old', updated_at = '2026-01-01' WHERE literal = '一'",
+      );
+      await note(b, "五", "theirs");
+      await syncOn(b);
+    },
+  };
+
+  beforeEach(async () => {
+    [refuses, compares, app] = [false, 0, open()];
+    for (const literal of "一二") await note(a, literal, "first");
+    expect(await trySync()).toBe(true);
+    await syncOn(b);
+    pass(20 * MINUTE);
+    compares = 0;
+  });
+
+  describe.each(Object.keys(reasons) as (keyof typeof reasons)[])("after %s", (reason) => {
+    beforeEach(async () => {
+      await reasons[reason]();
+      refuses = true;
+      for (let i = 0; i < 19; i++) {
+        // The second is edited just after the compare, and never again.
+        await note(a, i === 1 ? "二" : "六七八九十"[i % 5], `edit ${i}`);
+        expect(await trySync()).toBe(false);
+      }
+    });
+
+    it("is asked to compare once in ten minutes, and gets all once it accepts", async () => {
+      expect(compares).toBe(1);
+      refuses = false;
+      expect(await trySync()).toBe(true);
+      expect(compares).toBe(1);
+      await expectSame();
+    });
+
+    it("is asked again after ten minutes, and no sooner", async () => {
+      for (let i = 0; i < 40; i++) expect(await trySync()).toBe(false);
+      expect(compares).toBe(3);
+    });
+
+    it("gets all from an app that was closed in between", async () => {
+      app = open();
+      refuses = false;
+      expect(await trySync(false)).toBe(true);
+      expect(compares).toBe(2);
+      await expectSame();
+    });
+
+    it("is compared with each time the user asks", async () => {
+      for (let i = 0; i < 3; i++) await trySync(false);
+      expect(compares).toBe(4);
+    });
+
+    it("gets what a backup brings that is restored meanwhile", async () => {
+      await importBackup(a, file({ 百: "late", 千: "late" }));
+      refuses = false;
+      expect(await trySync()).toBe(true);
+      expect(compares).toBe(2);
+      await expectSame();
+    });
+
+    it("gives back everything it has after a hard sync", async () => {
+      await resetLocalUserData(a);
+      refuses = false;
+      expect(await trySync()).toBe(true);
+      await expectSame();
+    });
+  });
+
+  it("goes on with what it has to give after a download that was cut off", async () => {
+    await reasons["news from another device"]();
+    const { execute } = app;
+    app.execute = async (statement: InStatement) => {
+      if (/FROM user_kanji_notes WHERE literal IN/.test(JSON.stringify(statement)))
+        throw new Error("Network request failed");
+      return execute(statement);
+    };
+    expect(await trySync()).toBe(false);
+    app.execute = execute;
+    expect(await trySync()).toBe(true);
+    expect(compares).toBe(1);
+    await expectSame();
+  });
+
+  it("still gets what a device without room for a note of it has", async () => {
+    await reasons["an update"]();
+    const full = withStatements(a, (db) => ({
+      runAsync: async (sql, params) => {
+        if (params?.[0] === COMPARED_AT_KEY) throw new Error("database or disk is full");
+        return db.runAsync(sql, params);
+      },
+    }));
+    expect((await sync(full, app, { userId: "me", background: true })).ok).toBe(true);
+    await expectSame();
+  });
+
+  it("is compared with again if another device pushed meanwhile", async () => {
+    await reasons["an update"]();
+    refuses = true;
+    expect(await trySync()).toBe(false);
+    refuses = false;
+    await note(b, "五", "theirs");
+    await syncOn(b);
+    await note(a, "六", "mine");
+    expect(await trySync()).toBe(true);
+    expect(await trySync()).toBe(true);
+    expect(compares).toBe(2);
+    await expectSame();
   });
 });
 
