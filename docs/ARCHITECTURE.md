@@ -777,13 +777,30 @@ Runtime app code should read these through `lib/env.ts`. That file is the typed 
 
 The `sync()` function runs a full bidirectional sync cycle:
 
-1. **Ensure remote schema** — applies pending user DB migrations to the remote Turso database (tracked via `remote_schema_version` in `sync_meta`)
-2. **Cache column metadata** — fetches `PRAGMA table_info()` for all tables, caches in `sync_meta.columns_cache` to avoid repeated discovery
-3. **Version check** — compares remote `push_version` counter against `last_seen_push_version`. If unchanged and no schema change, skips pull entirely
-4. **Pull (remote → local)** — fetches rows where `updated_at > last_sync_at`, applies using conflict resolution strategy per table type. LWW lookups are chunked (500 PKs per query) to stay within SQLite's parameter limit. Each table's inserts are wrapped in a transaction for performance.
-5. **Push (local → remote)** — sends local changes since `last_sync_at` in 500-statement batches to avoid timeouts
-6. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pushes content once when remote is missing it; pulls when local is missing. Runs after the regular push so metadata rows exist on remote before content is attached.
-7. **Save state** — updates `last_sync_at`, increments remote `push_version` if rows were pushed
+1. **Ready the server** (`db/sync-schema.ts`) — brings the remote tables up to date and works out which columns both sides have. See [Setting up the server](#setting-up-the-server)
+2. **Version check** — compares remote `push_version` counter against `last_seen_push_version`. If unchanged and no schema change, skips pull entirely
+3. **Pull (remote → local)** — fetches rows where `updated_at > last_sync_at`, applies using conflict resolution strategy per table type. LWW lookups are chunked (500 PKs per query) to stay within SQLite's parameter limit. Each table's inserts are wrapped in a transaction for performance.
+4. **Push (local → remote)** — sends local changes since `last_sync_at` in 500-statement batches to avoid timeouts
+5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pushes content once when remote is missing it; pulls when local is missing. Runs after the regular push so metadata rows exist on remote before content is attached.
+6. **Save state** — updates the cursors, increments remote `push_version` if rows were pushed
+
+`db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
+
+#### Setting up the server
+
+The first sync, and the first after an update that adds migrations, reads the columns of every remote table and sends one batch with the `CREATE` statements and only the `ALTER TABLE ... ADD COLUMN` statements whose column is missing. It then reads the tables back. Only if every column this device syncs is there does it write `columns_cache` and `remote_schema_version`; anything else fails the sync, and the next one starts over. After that it costs no request.
+
+- **Migrations must be repeatable.** A migration that reaches the server is either `CREATE ... IF NOT EXISTS` or a single `ALTER TABLE t ADD COLUMN c`.
+- **Only shared columns sync.** A column a newer app gave the server is ignored by an older one.
+- **Repair.** Builds before JTN-49 recorded set-up as done even when the network failed. A recorded column list that is short of a local column gives that away. The set-up runs again, then a table that had been skipped altogether syncs from the beginning, and a column that had been left out is sent for rows still at the version last sent. Those rows move on by one millisecond, which other devices see as newer but which loses to any real edit.
+
+#### Rows that cannot simply be written
+
+One row must not stop the others, and on web a failed local statement also reloads the page, so known cases are looked for rather than caught:
+
+- **A card in a list this device does not have.** Built-in lists never sync and are made when the Lists tab is first opened, but cards in them do sync. Such a table is written with foreign keys off; the list turns up later under the same id. Pushes use the client's `migrate()`, which is `batch()` with foreign keys off, because libsql-server enforces them and never has that list.
+- **The same confused kanji pair under two ids.** `idx_confusion_pairs_unique` allows one. The device takes the server's id, keeps the larger count, and deletes its own id from the server.
+- **Anything else a constraint refuses** is left out and reported to Sentry once per launch. The cursor for that direction stays where it was, so the row is tried again on the next sync. More than 20 refusals in one batch fail the sync.
 
 #### Conflict resolution
 
@@ -926,8 +943,8 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | ------------------------ | ----------------------------------------------- |
 | `last_sync_at`           | ISO timestamp of last successful sync           |
 | `last_seen_push_version` | Remote version counter (skip pull if unchanged) |
-| `remote_schema_version`  | Last applied remote migration version           |
-| `columns_cache`          | Cached `PRAGMA table_info` results (JSON)       |
+| `remote_schema_version`  | Last remote migration confirmed on the server   |
+| `columns_cache`          | Columns both sides have, by table (JSON)        |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync  |
 
 ### Background downloads and sync ordering

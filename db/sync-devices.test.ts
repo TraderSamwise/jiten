@@ -1,0 +1,550 @@
+/**
+ * Two devices and one server, driven through the real engine.
+ *
+ * `sync-engine.test.ts` checks one sync at a time. This checks what is left once
+ * every device has synced until nothing changes: the newest edit to each row, on
+ * every device and on the server.
+ *
+ * `it.fails` marks a fault that exists today (JTN-47). Fixing one turns its test
+ * red; drop the `.fails` in the same change.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type Database from "better-sqlite3";
+import { connect, createSyncServer } from "@/test/sync-server";
+import { createTestDb } from "@/test/test-db";
+import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
+import { clearPin, setPin } from "@/lib/furigana-pins";
+import { importListToDb } from "@/lib/list-transfer";
+import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
+import { getUserDrizzle } from "./drizzle";
+import { awardCrown } from "./rtk-progress";
+import { softDelete } from "./sync-helpers";
+import { USER_DB_MIGRATIONS } from "./user-migrations";
+
+vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
+
+type Row = Record<string, unknown>;
+type Sync = typeof import("./sync-engine").sync;
+interface Device {
+  db: ReturnType<typeof createTestDb>;
+  sync: Sync;
+}
+
+const TABLES = {
+  lists: "id",
+  list_entries: "id",
+  srs_cards: "id",
+  user_kanji_notes: "literal",
+  furigana_pins: "id",
+  course_progress: "id",
+} as const;
+
+let server: Database.Database;
+let devices: Device[];
+
+async function addDevice(): Promise<Device> {
+  // The engine keeps a column cache in a module global, and each device has its own.
+  vi.resetModules();
+  const device = { db: createTestDb(), sync: (await import("./sync-engine")).sync };
+  devices.push(device);
+  return device;
+}
+
+const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+const now = () => new Date().toISOString();
+
+async function syncOn(device: Device, onPull?: () => Promise<void>) {
+  pass(1000);
+  const result = await device.sync(device.db, connect(server), undefined, undefined, onPull);
+  pass(1000);
+  return result;
+}
+
+/** Everyone syncs in turn, four times over. */
+async function settle(): Promise<string[]> {
+  const last: string[] = [];
+  for (let round = 0; round < 4; round++)
+    for (const [i, device] of devices.entries()) last[i] = (await syncOn(device)).error ?? "ok";
+  return last;
+}
+
+async function saveNote({ db }: Device, literal: string, mnemonic: string) {
+  await db.runAsync(
+    `INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(literal) DO UPDATE SET mnemonic = excluded.mnemonic,
+       updated_at = excluded.updated_at, deleted_at = NULL`,
+    [literal, mnemonic, now()],
+  );
+}
+const noteOn = async ({ db }: Device, literal: string) =>
+  (
+    await db.getFirstAsync<{ mnemonic: string }>(
+      "SELECT mnemonic FROM user_kanji_notes WHERE literal = ?",
+      [literal],
+    )
+  )?.mnemonic;
+
+async function createList({ db }: Device, id: string, isDefault = 0) {
+  await db.runAsync(
+    "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    [id, id, isDefault, now(), now()],
+  );
+}
+const count = async ({ db }: Device, from: string) =>
+  (await db.getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM ${from}`))!.n;
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2027, 0, 1) });
+  for (const level of ["log", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+  server = createSyncServer();
+  devices = [];
+  await addDevice();
+  await addDevice();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  for (const { db } of devices) db.close();
+  server.close();
+});
+
+describe("two devices, one account", () => {
+  it("carries an edit and then its deletion", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "from a");
+    await syncOn(a);
+    await syncOn(b);
+    expect(await noteOn(b, "水")).toBe("from a");
+
+    await softDelete(b.db, "user_kanji_notes", "literal = ?", ["水"]);
+    await settle();
+    expect(await count(a, "user_kanji_notes WHERE deleted_at IS NULL")).toBe(0);
+  });
+
+  it.fails("delivers an edit made before the other device's last pull", async () => {
+    const [a, b] = devices;
+    await saveNote(b, "水", "from b");
+    await syncOn(a);
+    await syncOn(b);
+    await settle();
+    expect(await noteOn(a, "水")).toBe("from b");
+  });
+
+  it.fails("keeps an edit made to a row the running sync has just pulled", async () => {
+    const [a, b] = devices;
+    await saveNote(b, "水", "from b");
+    await syncOn(b);
+    await syncOn(a, async () => {
+      pass(10);
+      await saveNote(a, "水", "typed during the sync");
+      pass(10);
+    });
+    await settle();
+    expect(await noteOn(b, "水")).toBe("typed during the sync");
+  });
+
+  it.fails("sends a practice session that a sync ran in the middle of", async () => {
+    const [a, b] = devices;
+    const startedAt = now();
+    await syncOn(a);
+    await logSessionSummary(getUserDrizzle(a.db), {
+      sessionId: "s",
+      listId: "l",
+      practiceMode: "flashcard",
+      startedAt,
+      durationMs: 1000,
+      totalItems: 1,
+      correctCount: 1,
+    });
+    await settle();
+    expect(await count(b, "practice_sessions")).toBe(1);
+  });
+
+  it.fails("sends the cards of a list imported with its study history", async () => {
+    const [a, b] = devices;
+    const old = "2026-01-01T00:00:00.000Z";
+    const card = {
+      ...{ entryId: 1, due: old, stability: 3, difficulty: 5, elapsedDays: 1, scheduledDays: 3 },
+      ...{ reps: 4, lapses: 0, state: 2, lastReview: old, frontMode: "kanji", backMode: "english" },
+      ...{ createdAt: old, updatedAt: old, reviewLogs: [] },
+    };
+    const file = {
+      list: { name: "Shared", description: null, flashcardMode: "srs" },
+      entries: [{ entryId: 1, addedAt: old }],
+      studyHistory: { studyPosition: 0, srsCards: [card] },
+    };
+    await syncOn(a);
+    await importListToDb(a.db, file as unknown as Parameters<typeof importListToDb>[1], true);
+    await settle();
+    expect(await count(b, "srs_cards")).toBe(1);
+  });
+
+  it.fails("removes a book from every library", async () => {
+    const [a, b] = devices;
+    await a.db.runAsync(
+      "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES ('b', 'B', 'text', ?, ?)",
+      [now(), now()],
+    );
+    await syncOn(a);
+    await syncOn(b);
+    await a.db.runAsync("UPDATE books SET saved = 0, updated_at = ? WHERE id = 'b'", [now()]);
+    await settle();
+    expect(await count(b, "books WHERE saved = 1")).toBe(0);
+  });
+
+  // Mixed edits and syncs, never overlapping. Replay one failure with its seed.
+  it.fails("ends with the newest edit everywhere, whatever the order", async () => {
+    const wrong: string[] = [];
+    for (let seed = 1; seed <= 10; seed++) {
+      for (const { db } of devices.splice(0)) db.close();
+      server.close();
+      server = createSyncServer();
+      await addDevice();
+      await addDevice();
+      if (!(await newestEditWins(seed))) wrong.push(`seed ${seed}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+});
+
+const LATEST = USER_DB_MIGRATIONS.length - 1;
+const onServer = (sql: string) => server.prepare(sql).all() as Row[];
+const setMeta = ({ db }: Device, key: string, value: string) =>
+  db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [key, value]);
+
+/** What a build before JTN-49 wrote down after setting up the server, whether or not it had. */
+async function recordSetUp(device: Device, version: number, known: (table: string) => string[]) {
+  const synced = [...Object.keys(TABLES), "books", "confusion_pairs", "practice_sessions"];
+  await setMeta(device, "remote_schema_version", String(version));
+  await setMeta(
+    device,
+    "columns_cache",
+    JSON.stringify(Object.fromEntries(synced.map((table) => [table, known(table)]))),
+  );
+}
+const serverColumns = (table: string) =>
+  onServer(`PRAGMA table_info(${table})`).map((column) => String(column.name));
+
+describe("setting up the server", () => {
+  it.each([1, 2, 3, 4])("starts over when request %i of the first sync fails", async (n) => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "from a");
+    let sent = 0;
+    const lost = await a.sync(
+      a.db,
+      connect(server, () => ++sent >= n),
+    );
+    expect(lost.ok).toBe(false);
+    expect(await settle()).toEqual(["ok", "ok"]);
+    expect(await noteOn(b, "水")).toBe("from a");
+  });
+
+  it("asks the server about its tables only once", async () => {
+    const [a] = devices;
+    await syncOn(a);
+    const turso = connect(server);
+    const batch = vi.spyOn(turso, "batch");
+    expect((await a.sync(a.db, turso)).ok).toBe(true);
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it("finishes when another device sets it up at the same moment", async () => {
+    const [a, b] = devices;
+    const turso = connect(server);
+    const { batch } = turso;
+    let first = true;
+    turso.batch = async (statements, mode) => {
+      const result = await batch(statements, mode);
+      if (first) {
+        first = false;
+        await syncOn(b);
+      }
+      return result;
+    };
+    expect((await a.sync(a.db, turso)).error).toBeUndefined();
+  });
+
+  it("ignores a column only a newer app knows", async () => {
+    const [a, b] = devices;
+    await syncOn(a);
+    server.exec("ALTER TABLE user_kanji_notes ADD COLUMN from_the_future TEXT");
+    await saveNote(a, "水", "from a");
+    expect(await settle()).toEqual(["ok", "ok"]);
+    expect(await noteOn(b, "水")).toBe("from a");
+  });
+
+  it("recovers a device that recorded an empty server as set up", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "from a");
+    await recordSetUp(a, LATEST, () => []);
+    expect(await settle()).toEqual(["ok", "ok"]);
+    expect(await noteOn(b, "水")).toBe("from a");
+  });
+
+  it("recovers a device that took every table for missing and skipped it", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "from a");
+    await saveNote(b, "火", "from b");
+    await syncOn(b);
+    // Its syncs did nothing and said "ok", so its cursors are past both edits.
+    pass(60_000);
+    await recordSetUp(a, LATEST, () => []);
+    await setMeta(a, "last_pulled_at", now());
+    await setMeta(a, "last_pushed_at", now());
+    await syncOn(a);
+    expect(await noteOn(a, "火")).toBe("from b");
+    expect(onServer("SELECT mnemonic FROM user_kanji_notes WHERE literal = '水'")).toEqual([
+      { mnemonic: "from a" },
+    ]);
+  });
+
+  describe("when a column never reached it", () => {
+    /** Both devices hold list `l` at one version; only `a` knows its pace is 33. */
+    async function withoutPace() {
+      const [a, b] = devices;
+      await createList(a, "l");
+      await a.db.runAsync("UPDATE lists SET new_per_session = 33");
+      await syncOn(a);
+      server.exec("ALTER TABLE lists DROP COLUMN new_per_session");
+      await createList(b, "l");
+      await b.db.runAsync("UPDATE lists SET updated_at = ?", [
+        onServer("SELECT updated_at FROM lists")[0].updated_at,
+      ]);
+      for (const device of [a, b]) {
+        await recordSetUp(device, LATEST, serverColumns);
+        await setMeta(device, "last_pulled_at", now());
+        await setMeta(device, "last_pushed_at", now());
+      }
+      pass(1000);
+      return { a, b };
+    }
+    const pace = "SELECT new_per_session AS pace FROM lists WHERE id = 'l'";
+
+    it("adds it and sends the values left out, whichever device is first", async () => {
+      const { a, b } = await withoutPace();
+      await syncOn(b);
+      expect(onServer(pace)).toEqual([{ pace: 10 }]);
+      await syncOn(a);
+      expect(onServer(pace)).toEqual([{ pace: 33 }]);
+
+      const c = await addDevice();
+      await syncOn(c);
+      expect(await c.db.getAllAsync(pace)).toEqual([{ pace: 33 }]);
+    });
+
+    it("does not send them over a newer edit", async () => {
+      const { a, b } = await withoutPace();
+      await b.db.runAsync("UPDATE lists SET name = 'renamed', updated_at = ?", [now()]);
+      await syncOn(b);
+      await syncOn(a);
+      expect(onServer("SELECT name FROM lists")).toEqual([{ name: "renamed" }]);
+    });
+
+    it("moves no row when the column is simply new in this release", async () => {
+      const { a } = await withoutPace();
+      const before = await a.db.getAllAsync("SELECT updated_at FROM lists");
+      await recordSetUp(a, LATEST - 1, serverColumns);
+      await syncOn(a);
+      expect(serverColumns("lists")).toContain("new_per_session");
+      expect(await a.db.getAllAsync("SELECT updated_at FROM lists")).toEqual(before);
+    });
+  });
+});
+
+describe("a row that cannot simply be written", () => {
+  const confuse = ({ db }: Device) =>
+    recordConfusion(
+      getUserDrizzle(db),
+      { entryId: 0, kanjiLiteral: "氷" },
+      { entryId: 0, kanjiLiteral: "水" },
+      "visual_kanji",
+    );
+  const PAIRS = "SELECT id, confusion_count AS n FROM confusion_pairs";
+
+  /** The pair must end as one row with one id, the same everywhere. */
+  async function expectOnePair(n: number) {
+    const held = onServer(PAIRS);
+    expect(held).toEqual([{ id: expect.any(String), n }]);
+    for (const { db } of devices) expect(await db.getAllAsync(PAIRS)).toEqual(held);
+  }
+
+  it("merges the same kanji pair recorded on both devices", async () => {
+    const [a, b] = devices;
+    await confuse(a);
+    pass(1000);
+    await confuse(b);
+    await confuse(b);
+    await syncOn(a);
+    await saveNote(b, "水", "after the pair");
+    expect((await syncOn(b)).ok).toBe(true);
+    expect(await settle()).toEqual(["ok", "ok"]);
+    await expectOnePair(2);
+    expect(await noteOn(a, "水")).toBe("after the pair");
+  });
+
+  it("merges a pair the server already holds under both ids", async () => {
+    const [a, b] = devices;
+    await confuse(a);
+    await confuse(b);
+    await syncOn(a);
+    const [row] = await b.db.getAllAsync<Row>("SELECT * FROM confusion_pairs");
+    const cols = Object.keys(row);
+    server
+      .prepare(`INSERT INTO confusion_pairs (${cols}) VALUES (${cols.map(() => "?")})`)
+      .run(...Object.values(row));
+    await setMeta(a, "last_seen_push_version", "-1");
+    await setMeta(a, "last_pulled_at", "1970-01-01T00:00:00.000Z");
+    await addDevice();
+    expect(await settle()).toEqual(["ok", "ok", "ok"]);
+    await expectOnePair(1);
+  });
+
+  it("keeps the newer side's deletion of a merged pair", async () => {
+    const [a, b] = devices;
+    await confuse(a);
+    pass(1000);
+    await confuse(b);
+    pass(1000);
+    await softDelete(b.db, "confusion_pairs", "1 = 1", []);
+    await settle();
+    expect(await count(a, "confusion_pairs WHERE deleted_at IS NULL")).toBe(0);
+  });
+
+  it("carries a card in a built-in list to a device without that list", async () => {
+    const [a, b] = devices;
+    const list = "default-jlpt-n5-words";
+    await createList(a, list, 1);
+    await addEntryToList(getUserDrizzle(a.db), 1, list);
+    await saveNote(a, "水", "after the card");
+    expect(await settle()).toEqual(["ok", "ok"]);
+    expect(await count(b, `srs_cards WHERE list_id = '${list}'`)).toBe(1);
+    expect(await noteOn(b, "水")).toBe("after the card");
+
+    // Foreign keys are back on, and the card can be studied and synced as any other.
+    expect(await b.db.getAllAsync("PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }]);
+    await b.db.runAsync("UPDATE srs_cards SET reps = 1, updated_at = ?", [now()]);
+    await createList(b, list, 1);
+    expect(await settle()).toEqual(["ok", "ok"]);
+    expect(onServer("SELECT list_id, reps FROM srs_cards")).toEqual([{ list_id: list, reps: 1 }]);
+    expect(await count(b, `srs_cards WHERE list_id = '${list}'`)).toBe(1);
+  });
+
+  it("sends the rest when the server refuses one, and tries that one again", async () => {
+    const [a] = devices;
+    await syncOn(a);
+    server.exec("CREATE UNIQUE INDEX one_name ON lists(name)");
+    server.exec("INSERT INTO lists (id, name, created_at, updated_at) VALUES ('x', 'bad', '', '')");
+    await createList(a, "bad");
+    await createList(a, "good");
+    await saveNote(a, "水", "after the list");
+    expect((await syncOn(a)).ok).toBe(true);
+    expect(onServer("SELECT id FROM lists ORDER BY id")).toEqual([{ id: "good" }, { id: "x" }]);
+    expect(onServer("SELECT mnemonic FROM user_kanji_notes")).toEqual([
+      { mnemonic: "after the list" },
+    ]);
+
+    server.exec("DROP INDEX one_name");
+    await syncOn(a);
+    expect(onServer("SELECT id FROM lists WHERE id = 'bad'")).toHaveLength(1);
+  });
+
+  it("takes the rest when this device refuses one, and asks for that one again", async () => {
+    const [a, b] = devices;
+    await b.db.runAsync("CREATE UNIQUE INDEX one_name ON lists(name)");
+    await createList(b, "same");
+    await b.db.runAsync("UPDATE lists SET id = 'mine', updated_at = ''");
+    await createList(a, "same");
+    await saveNote(a, "水", "after the list");
+    await syncOn(a);
+    expect((await syncOn(b)).ok).toBe(true);
+    expect(await noteOn(b, "水")).toBe("after the list");
+    expect(await count(b, "lists WHERE id = 'same'")).toBe(0);
+
+    await b.db.runAsync("DROP INDEX one_name");
+    await syncOn(b);
+    expect(await count(b, "lists WHERE id = 'same'")).toBe(1);
+  });
+
+  it("does not undo a transaction the app has open", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "from a");
+    await syncOn(a);
+    await b.db.runAsync("BEGIN");
+    await saveNote(b, "火", "in the transaction");
+    expect((await syncOn(b)).ok).toBe(false);
+    await b.db.runAsync("COMMIT");
+    expect(await noteOn(b, "火")).toBe("in the transaction");
+    expect(await settle()).toEqual(["ok", "ok"]);
+  });
+});
+
+/** mulberry32 */
+function random(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+async function newestEditWins(seed: number): Promise<boolean> {
+  const next = random(seed);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)];
+  const newest = new Map<string, string>();
+  const literals = ["水", "火", "氷"];
+
+  for (let step = 0; step < 30; step++) {
+    pass(1000 + Math.floor(next() * 60_000));
+    const device = pick(devices);
+    if (next() < 0.35) {
+      await syncOn(device);
+      continue;
+    }
+    const { db } = device;
+    const lists = await db.getAllAsync<{ id: string }>("SELECT id FROM lists ORDER BY id");
+    const entry = 1 + Math.floor(next() * 3);
+    const at = now();
+    const kind = pick(["note", "unnote", "pin", "unpin", "crown", "list", "word", "unword"]);
+    if (kind === "note") await saveNote(device, pick(literals), `${seed}-${step}`);
+    if (kind === "unnote")
+      await softDelete(db, "user_kanji_notes", "literal = ?", [pick(literals)]);
+    if (kind === "pin") await setPin(db, "book", pick(literals), `${step}`);
+    if (kind === "unpin") await clearPin(db, "book", pick(literals));
+    if (kind === "crown")
+      await awardCrown(db, { course: "rtk", unit: 1, node: entry }, pick([1, 2, 3]));
+    if (kind === "list") await createList(device, `list-${step}`);
+    if (kind === "word" && lists.length)
+      await addEntryToList(getUserDrizzle(db), entry, pick(lists).id);
+    if (kind === "unword" && lists.length)
+      await removeEntryFromList(getUserDrizzle(db), entry, pick(lists).id);
+
+    // The clock is frozen during an edit, so its date finds every row it wrote.
+    for (const [table, pk] of Object.entries(TABLES))
+      for (const row of await db.getAllAsync<Row>(`SELECT * FROM ${table} WHERE updated_at = ?`, [
+        at,
+      ]))
+        newest.set(`${table}/${row[pk]}`, JSON.stringify(row));
+  }
+  await settle();
+
+  for (const read of [
+    ...devices.map(
+      ({ db }) =>
+        (sql: string) =>
+          db.getAllAsync<Row>(sql),
+    ),
+    async (sql: string) => server.prepare(sql).all() as Row[],
+  ]) {
+    const held = new Map<string, string>();
+    for (const [table, pk] of Object.entries(TABLES))
+      for (const row of await read(`SELECT * FROM ${table}`))
+        held.set(`${table}/${row[pk]}`, JSON.stringify(row));
+    if (held.size !== newest.size) return false;
+    for (const [key, row] of newest) if (held.get(key) !== row) return false;
+  }
+  return true;
+}
