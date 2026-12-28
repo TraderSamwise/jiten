@@ -13,7 +13,8 @@ interface Word {
   newest: string;
 }
 
-// By id, as a damaged database can hold one entry twice.
+// By id here and below: a damaged table can hold an entry twice, and a damaged index name it
+// twice. Taken for two, it would be kept and then dropped.
 const readWordsAddedTwice = (db: WrappedUserDb) =>
   db.getAllAsync<Word>(
     `SELECT list_id, entry_id, kanji_literal, MAX(updated_at) AS newest
@@ -49,15 +50,17 @@ export async function mergeWordsAddedTwice(db: WrappedUserDb): Promise<string[]>
       const rows = await tx.getAllAsync<{ id: string }>(
         `SELECT id FROM list_entries
          WHERE list_id = ? AND entry_id = ? AND kanji_literal IS ? AND deleted_at IS NULL
-         ORDER BY COALESCE(position, -1) DESC, added_at DESC, id DESC`,
+         GROUP BY id ORDER BY MAX(COALESCE(position, -1)) DESC, MAX(added_at) DESC, id DESC`,
         [list_id, entry_id, kanji_literal],
       );
       if (rows.some((row) => unclear.has(row.id))) continue;
       const [kept, ...dropped] = rows.map((row) => row.id);
-      await tx.runAsync(`UPDATE list_entries SET updated_at = ${after("?", 2)} WHERE id = ?`, [
-        newest,
-        kept,
-      ]);
+      const { changes } = await tx.runAsync(
+        `UPDATE list_entries SET updated_at = ${after("?", 2)} WHERE id = ?`,
+        [newest, kept],
+      );
+      // An index has lost it, so it could not be sent either.
+      if (changes === 0) continue;
       for (const id of dropped)
         await tx.runAsync(
           `UPDATE list_entries SET deleted_at = ?, updated_at = ${after("updated_at", 1)} WHERE id = ?`,
@@ -69,7 +72,7 @@ export async function mergeWordsAddedTwice(db: WrappedUserDb): Promise<string[]>
   }).catch((err) => {
     // The sync would fail here each time, and send nothing any more.
     if (!isDamageError(err)) throw err;
-    console.warn("[Sync] Could not look for words added twice:", String(err));
+    console.warn("[Sync] Could not make one of words added twice:", String(err));
     return [];
   });
 }

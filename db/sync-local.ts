@@ -1,5 +1,5 @@
 /** The sync engine's own bookkeeping and transactions on this device's database. */
-import { isClosedUserDbConnectionError, isStorageFullError } from "./db-errors";
+import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "./db-errors";
 import { generateId } from "./helpers";
 import type { WrappedUserDb } from "./user-db";
 
@@ -125,7 +125,8 @@ async function transact<T>(db: WrappedUserDb, work: (tx: WrappedUserDb) => Promi
         await orLost(async () => {
           if (isStorageFullError(err) || isClosedUserDbConnectionError(err)) throw err;
           await checkMark();
-          await takeRoom();
+          // Then the reason is known, and a large write could do more harm.
+          if (!isDamageError(err)) await takeRoom();
         });
         throw err;
       }
