@@ -49,7 +49,7 @@ export function StudyStatisticsModal({
         `UPDATE srs_cards SET
           due = ?, stability = 0, difficulty = 0,
           elapsed_days = 0, scheduled_days = 0,
-          reps = 0, lapses = 0, state = 0,
+          reps = 0, lapses = 0, state = 0, learning_steps = 0,
           last_review = NULL, updated_at = ?
          WHERE list_id = ?`,
         [now, now, listId],

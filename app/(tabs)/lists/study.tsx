@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   View,
   Pressable,
@@ -1067,7 +1067,9 @@ function StudyScreen() {
   const [navigating, setNavigating] = useState(false);
   type SessionPhase = "studying" | "done" | "waiting";
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
+  /** Simple SRS cards this session is finished with, which a reload must not ask again. */
   const reviewedSrsIdsRef = useRef<Set<string>>(new Set());
+  const queueDayRef = useRef("");
   /**
    * Cards whose entry or kanji the installed dictionary does not have. They
    * cannot be shown, so a reload skips them rather than letting them fill the
@@ -1358,8 +1360,16 @@ function StudyScreen() {
     reviewedSrsIdsRef.current.clear();
     unresolvableIdsRef.current.clear();
     setUnresolvableCount(0);
+    startSession();
     loadQueue();
   }, [dictDb, userDb, list?.id, scope]);
+
+  // An effect, so that the queue is that of the mode and settings just saved
+  // and not of the render whose button was tapped.
+  const [queueReloads, reloadQueue] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    if (queueReloads > 0) loadQueue();
+  }, [queueReloads]);
 
   const srsSelectClause = SRS_CARD_SELECT;
 
@@ -1571,15 +1581,40 @@ function StudyScreen() {
     setNextTimerDue(null);
   }
 
+  async function readStudyPosition(): Promise<number> {
+    const row = await userDb!.getFirstAsync<{ study_position: number }>(
+      "SELECT study_position FROM lists WHERE id = ?",
+      [listId],
+    );
+    return row?.study_position ?? 0;
+  }
+
+  function startSession() {
+    sessionIdRef.current = generateId();
+    sessionStartRef.current = new Date().toISOString();
+    sessionAnsweredRef.current = 0;
+    sessionCorrectRef.current = 0;
+    setReviewedCount(0);
+  }
+
   async function loadQueue() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
+    clearAllTimers();
+    revealTimeRef.current = 0;
+    // A screen left open overnight: what was answered yesterday may be due.
+    const day = endOfLogicalDayISO(dayResetHour);
+    if (queueDayRef.current !== day) {
+      queueDayRef.current = day;
+      newAnsweredRef.current.clear();
+      reviewedSrsIdsRef.current.clear();
+    }
     translateX.value = 0;
 
     try {
       if (sessionMode === "add_order") {
-        // add_order mode: unchanged
-        let position = list.studyPosition ?? 0;
+        // Read from the row for the reason `new_per_session` is, below.
+        let position = await readStudyPosition();
         let rows = await userDb.getAllAsync<{ entry_id: number; kanji_literal: string | null }>(
           "SELECT entry_id, kanji_literal FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position ASC, added_at ASC, id ASC LIMIT 10 OFFSET ?",
           [listId, position],
@@ -1786,9 +1821,6 @@ function StudyScreen() {
     } catch (err) {
       console.error("loadQueue error:", err);
     }
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
-    sessionStartRef.current = new Date().toISOString();
-    sessionCorrectRef.current = 0;
     setLoading(false);
   }
 
@@ -1932,14 +1964,11 @@ function StudyScreen() {
       checkForConfusedWords(item.entry, card);
     }
 
-    // Track reviewed SRS card ID for early review exclusion
-    if (card?.id) reviewedSrsIdsRef.current.add(card.id);
-
     // Advance to next card
     if (isSrsMode) {
       advanceDeque(updatedCards, cursor);
     } else if (cursor + 1 >= updatedCards.length) {
-      loadQueue(); // add_order: load next batch
+      reloadQueue(); // add_order: load next batch
     } else {
       moveCursor(cursor + 1);
     }
@@ -1971,18 +2000,15 @@ function StudyScreen() {
 
     if (sessionMode === "add_order") {
       if (!userDb || !listId) return;
-      const currentList = useListsStore.getState().lists.find((l) => l.id === listId);
-      preStudyPosition = currentList?.studyPosition ?? 0;
+      preStudyPosition = await readStudyPosition();
       await userDb.runAsync(
         "UPDATE lists SET study_position = study_position + 1, updated_at = ? WHERE id = ?",
         [new Date().toISOString(), listId],
       );
-      if (currentList) {
-        updateList(listId, {
-          studyPosition: (currentList.studyPosition ?? 0) + 1,
-          updatedAt: new Date().toISOString(),
-        });
-      }
+      updateList(listId, {
+        studyPosition: preStudyPosition + 1,
+        updatedAt: new Date().toISOString(),
+      });
     } else if (sessionMode === "simple_srs" && card) {
       const simpleAction = isLongPress ? "easy" : "pass";
       const rated = await rateSimpleSrsCard(card, simpleAction as "pass" | "easy");
@@ -2037,14 +2063,11 @@ function StudyScreen() {
 
     setReviewedCount((c) => c + 1);
 
-    // Track reviewed SRS card ID for early review exclusion
-    if (card?.id) reviewedSrsIdsRef.current.add(card.id);
-
     // Advance
     if (isSrsMode) {
       advanceDeque(updatedCards, cursor);
     } else if (cursor + 1 >= updatedCards.length) {
-      loadQueue(); // add_order: load next batch
+      reloadQueue(); // add_order: load next batch
     } else {
       moveCursor(cursor + 1);
     }
@@ -2098,7 +2121,6 @@ function StudyScreen() {
     setCards(updatedCards);
 
     setReviewedCount((c) => c + 1);
-    if (card?.id) reviewedSrsIdsRef.current.add(card.id);
 
     advanceDeque(updatedCards, cursor);
   }
@@ -2151,7 +2173,6 @@ function StudyScreen() {
     setCards(updatedCards);
 
     setReviewedCount((c) => c + 1);
-    if (card?.id) reviewedSrsIdsRef.current.add(card.id);
 
     advanceDeque(updatedCards, cursor);
   }
@@ -2279,6 +2300,8 @@ function StudyScreen() {
     );
     // An unseen card's first answer is what spends the session's allowance.
     if (card.simpleStage == null) newAnsweredRef.current.add(card.id);
+    if (graduated) reviewedSrsIdsRef.current.add(card.id);
+    else reviewedSrsIdsRef.current.delete(card.id);
 
     return {
       graduated,
@@ -2386,6 +2409,11 @@ function StudyScreen() {
         queuedCard = (await rateSimpleSrsCard(cardRow, "fail")).card;
       } else if (sessionMode === "srs") {
         await rateSrsCard(cardRow, Rating.Again);
+        cancelCardReturn(cardRow.id);
+        queuedCard = (await userDb.getFirstAsync<SrsCardRow>(
+          `${SRS_CARD_SELECT} FROM srs_cards WHERE id = ?`,
+          [cardRow.id],
+        ))!;
       }
 
       // Drop every stale copy of it first. The pools hold the row as it was at
@@ -2400,18 +2428,25 @@ function StudyScreen() {
       // Back in learning, so it is no longer one of the cards finished.
       completedSrsIdsRef.current.delete(queuedId);
 
-      // Push to end of current session
-      setCards((prev) => [
-        ...prev.filter(
-          (card, index) =>
-            index <= cursor || card.status !== "pending" || card.item.srsCard?.id !== queuedId,
-        ),
-        {
-          item: { kind: "entry" as const, entry: result.entry as DictEntry, srsCard: queuedCard },
-          status: "pending" as CardStatus,
-          flipped: false,
-        },
-      ]);
+      const item: QueueItem = {
+        kind: "entry",
+        entry: result.entry as DictEntry,
+        srsCard: queuedCard,
+      };
+      setCards((prev) => {
+        const inView = prev[cursor];
+        if (inView?.status !== "rated" && inView?.item.srsCard?.id === queuedId) {
+          return prev.map((card, index) => (index === cursor ? { ...card, item } : card));
+        }
+        // Push to end of current session
+        return [
+          ...prev.filter(
+            (card, index) =>
+              index <= cursor || card.status !== "pending" || card.item.srsCard?.id !== queuedId,
+          ),
+          { item, status: "pending", flipped: false },
+        ];
+      });
     }
   }
 
@@ -2462,7 +2497,6 @@ function StudyScreen() {
       cancelCardReturn(card.id);
       // Reset completed status on undo
       completedSrsIdsRef.current.delete(card.id);
-      reviewedSrsIdsRef.current.delete(card.id);
     } else if (sessionMode === "simple_srs" && card && snap) {
       // Restore simple SRS fields
       await userDb.runAsync(
@@ -2890,8 +2924,8 @@ function StudyScreen() {
             label="Continue Studying"
             onPress={() => {
               setSessionPhase("studying");
-              setReviewedCount(0);
-              loadQueue();
+              startSession();
+              reloadQueue();
             }}
           />
           <Button
@@ -3348,7 +3382,7 @@ function StudyScreen() {
         visible={settingsVisible}
         onClose={(requiresReload) => {
           setSettingsVisible(false);
-          if (requiresReload) loadQueue();
+          if (requiresReload) reloadQueue();
         }}
         listId={listId!}
         list={list}
@@ -3360,7 +3394,11 @@ function StudyScreen() {
         onClose={() => setStatsVisible(false)}
         listId={listId!}
         flashcardMode={sessionMode}
-        onClearStatistics={loadQueue}
+        onClearStatistics={() => {
+          newAnsweredRef.current.clear();
+          reviewedSrsIdsRef.current.clear();
+          reloadQueue();
+        }}
       />
 
       {/* Floating rating labels */}
