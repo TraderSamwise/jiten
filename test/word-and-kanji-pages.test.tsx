@@ -3,7 +3,7 @@
 /** What the word, kanji and primitive pages show, read from small dictionaries by the real queries. */
 import React from "react";
 import Database from "better-sqlite3";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -43,7 +43,9 @@ vi.mock("@react-navigation/native", () => ({ useFocusEffect() {} }));
 vi.mock("@/lib/navigation", () => ({ useTabRouter: () => ({}) }));
 vi.mock("@/lib/icons", () => ({ Bookmark: () => null, Pencil: () => null }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({}) }));
-vi.mock("@/lib/word-examples", () => ({}));
+vi.mock("@/lib/env", () => ({ env: {} }));
+const askForExamples = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/word-examples", () => ({ requestWordExampleSentences: askForExamples }));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
@@ -52,7 +54,13 @@ vi.mock("@/components/ui/card", () => {
   return { Card, PressableCard: ({ children }: any) => <article>{children}</article> };
 });
 vi.mock("@/components/ui/badge", () => ({ Badge: () => null }));
-vi.mock("@/components/ui/button", () => ({ Button: () => null }));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, disabled, onPress }: any) => (
+    <button disabled={disabled} onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("@/components/PitchAccent", () => ({ PitchAccent: () => null }));
 vi.mock("@/components/PlayAudioButton", () => ({ PlayAudioButton: () => null }));
 vi.mock("@/components/BookmarkPopover", () => ({ BookmarkPopover: () => null }));
@@ -229,6 +237,43 @@ describe("a word page", () => {
     release();
     await settle();
     expect(text()).toContain("犬");
+  });
+
+  it("shows no example sentences that were asked for on the page of another word", async () => {
+    addWord(1, ["猫"]);
+    addWord(2, ["犬"]);
+    const answers: ((japanese: string) => void)[] = [];
+    const failures: ((err: Error) => void)[] = [];
+    askForExamples.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push((japanese) => resolve({ examples: [{ japanese }] }));
+          failures.push(reject);
+        }),
+    );
+    const generate = () => fireEvent.click(screen.getByText("Generate"));
+    const view = await open(<WordDetail entryId={1} />);
+    generate();
+    view.rerender(<WordDetail entryId={2} />);
+    await settle();
+    generate();
+
+    answers[0]("猫がいる。");
+    await settle();
+    expect(text()).not.toContain("猫がいる。");
+    expect(text()).toContain("Generating...");
+    answers[1]("犬がいる。");
+    await settle();
+    expect(text()).toContain("犬がいる。");
+
+    view.rerender(<WordDetail entryId={1} />);
+    await settle();
+    generate();
+    view.rerender(<WordDetail entryId={2} />);
+    await settle();
+    failures[2](new Error("The AI could not answer."));
+    await settle();
+    expect(text()).not.toContain("The AI could not answer.");
   });
 });
 

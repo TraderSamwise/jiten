@@ -30,7 +30,8 @@ export function useListSortMode(listId: string | undefined): [SortMode, (mode: S
   const mode = (listId ? modes[listId] : undefined) ?? "list";
   const setMode = (next: SortMode) => {
     if (!listId) return;
-    setModes((prev) => ({ ...prev, [listId]: next }));
+    // What is stored is still a promise here if nothing was chosen since the page opened.
+    setModes(async (prev) => ({ ...(await prev), [listId]: next }));
   };
   return [mode, setMode];
 }

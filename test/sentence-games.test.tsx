@@ -12,6 +12,7 @@ import {
   press,
   settle,
   spellWords,
+  tap,
   useStudyClock,
   wait,
 } from "./study-screen";
@@ -120,6 +121,20 @@ it.each([
   await press("Start");
   expect(document.body.textContent).toContain(message);
   expect(await db.getAllAsync("SELECT * FROM practice_sessions")).toEqual([]);
+});
+
+it.each([
+  ["context", ContextGameScreen],
+  ["fill-in-the-blank", FillBlankScreen],
+] as const)("the %s game asks for one round when Start is tapped twice", async (_, Screen) => {
+  await openBench({ mode: "srs", words: 4 });
+  await openScreen(Screen);
+  await act(async () => {
+    tap("Start");
+    tap("Start");
+  });
+  await settle();
+  expect(batch.state.start).toHaveBeenCalledTimes(1);
 });
 
 it("fill-in-the-blank asks no question that has too few choices", async () => {
