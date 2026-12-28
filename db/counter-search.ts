@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { toHiragana } from "wanakana";
+import { toHiragana, toKatakana } from "wanakana";
+import { normalizeQuery } from "./search";
 import type { CounterEntry, CounterReading } from "./types";
 
 function hasJapanese(input: string): boolean {
@@ -71,7 +72,7 @@ export async function searchCounters(
   query: string,
   limit: number = 20,
 ): Promise<CounterEntry[]> {
-  const trimmed = query.trim();
+  const trimmed = normalizeQuery(query).replace(/[%_]/g, "");
   if (!trimmed) return [];
 
   try {
@@ -92,7 +93,9 @@ export async function searchCounters(
       counterIds,
     );
 
-    return groupRows(rows);
+    return groupRows(rows).sort(
+      (a, b) => counterIds.indexOf(a.counterId) - counterIds.indexOf(b.counterId),
+    );
   } catch {
     return [];
   }
@@ -153,34 +156,32 @@ export async function getCountersForWord(
   );
 }
 
-/** Japanese input: match on counter_kanji or counter_reading (prefix). */
+/**
+ * Japanese input: a counter (本, ほん) or a number with it (三本, 3本, さんぼん), or the
+ * beginning of one. Whole counters first, then whole counted forms.
+ */
 async function matchJapanese(
   extDb: SQLiteDatabase,
   input: string,
   limit: number,
 ): Promise<number[]> {
-  const hiragana = toHiragana(input);
   const rows = await extDb.getAllAsync<{ counter_id: number }>(
-    `SELECT DISTINCT counter_id FROM counter_readings
-     WHERE counter_kanji LIKE ? OR counter_reading LIKE ?
-           OR combined_kanji LIKE ? OR reading LIKE ?
-     ORDER BY CASE
-       WHEN counter_kanji = ? OR counter_reading = ? THEN 0
-       WHEN counter_kanji LIKE ? OR counter_reading LIKE ? THEN 1
-       ELSE 2
-     END
+    `WITH q AS (SELECT ? AS typed, ? AS hiragana, ? AS katakana)
+     SELECT counter_id FROM counter_readings, q
+     WHERE counter_kanji LIKE typed || '%' OR combined_kanji LIKE typed || '%'
+           OR number || counter_kanji LIKE typed || '%'
+           OR counter_reading LIKE hiragana || '%' OR counter_reading LIKE katakana || '%'
+           OR reading LIKE hiragana || '%' OR reading LIKE typed || '%'
+     GROUP BY counter_id
+     ORDER BY MIN(CASE
+       WHEN counter_kanji = typed OR counter_reading IN (hiragana, katakana) THEN 0
+       WHEN typed IN (combined_kanji, number || counter_kanji, reading) OR reading = hiragana THEN 1
+       WHEN counter_kanji LIKE typed || '%' OR counter_reading LIKE hiragana || '%'
+            OR counter_reading LIKE katakana || '%' THEN 2
+       ELSE 3
+     END), counter_id
      LIMIT ?`,
-    [
-      `${input}%`,
-      `${hiragana}%`,
-      `${input}%`,
-      `${hiragana}%`,
-      input,
-      hiragana,
-      `${input}%`,
-      `${hiragana}%`,
-      limit,
-    ],
+    [input, toHiragana(input), toKatakana(input), limit],
   );
   return rows.map((r) => r.counter_id);
 }

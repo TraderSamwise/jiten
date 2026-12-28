@@ -1,5 +1,5 @@
 import * as SQLite from "expo-sqlite";
-import { toHiragana, toRomaji } from "wanakana";
+import { toHiragana, toKatakana, toRomaji } from "wanakana";
 import {
   deinflect,
   entryAdmitsInflection,
@@ -204,9 +204,7 @@ async function expandWithSynonyms(
 
 // ─── Input classification ───
 
-function classifyInput(input: string): { hasJapanese: boolean; isAscii: boolean } {
-  let hasJapanese = false,
-    isAscii = true;
+function hasJapanese(input: string): boolean {
   for (const ch of input) {
     const c = ch.codePointAt(0)!;
     if (
@@ -217,13 +215,30 @@ function classifyInput(input: string): { hasJapanese: boolean; isAscii: boolean 
       (c >= 0xf900 && c <= 0xfaff) || // CJK compat
       (c >= 0x3000 && c <= 0x303f) // CJK symbols
     ) {
-      hasJapanese = true;
-      isAscii = false;
-    } else if (c < 0x20 || c > 0x7e) {
-      isAscii = false;
+      return true;
     }
   }
-  return { hasJapanese, isAscii };
+  return false;
+}
+
+/** Longer than anything there is to find; wanakana overflows the stack on a pasted chapter. */
+const MAX_QUERY_LENGTH = 200;
+
+/** One spelling of what was typed: ﾃﾚﾋﾞ is テレビ, ｔａｂｅｒｕ is taberu, 食べる。 is 食べる. */
+export function normalizeQuery(query: string): string {
+  const text = query
+    .trim()
+    .slice(0, MAX_QUERY_LENGTH)
+    .normalize("NFKC")
+    .replace(/[‘’]/g, "'")
+    .trim();
+  if (!hasJapanese(text)) return text;
+  return text.replace(/^[\s「『（(〜~]+|[\s」』）)。、．，.,！!？?…]+$/g, "") || text;
+}
+
+/** Headwords have full-width letters and digits: Ｔシャツ, ３月, ＣＤ. */
+function toFullWidth(text: string): string {
+  return text.replace(/[!-~]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0));
 }
 
 // ─── Gloss matching ───
@@ -360,32 +375,45 @@ function findFirstMatchingGloss(entry: DictEntry, query: string): string {
 /** Sorts after every other character, so it ends the range of the texts with one prefix. */
 const LAST_CHARACTER = "\u{10FFFF}";
 
+interface Prefix {
+  column: "kanji.text" | "kana.text" | "kana.romaji";
+  prefix: string;
+  /** Not as it was typed, so below the words that are. */
+  respelled?: boolean;
+}
+
 interface PrefixMatch {
   entry_id: number;
   priority: number;
   common: number;
-  exact: number;
+  /** 0 the whole text, 1 the whole text respelled, 2 its beginning, 3 its beginning respelled */
+  rank: 0 | 1 | 2 | 3;
 }
 
+/** Texts, not entries: enough for the 500 entries that searching inside a list asks for. */
+const MAX_PREFIX_ROWS = 1000;
+
 /**
- * Entries with a text that begins with one of `prefixes`: those that are the whole text
- * first, then by priority. Ranked before the limit, since one kana begins thousands of
- * words. A range and not LIKE, which cannot use the indexes and takes % for a wildcard.
+ * Entries with a text that begins with one of `prefixes`, by rank and then by priority.
+ * Ranked before the limit, since one kana begins thousands of words. A range and not
+ * LIKE, which cannot use the indexes and takes % for a wildcard.
  */
 async function matchPrefixes(
   db: SQLite.SQLiteDatabase,
-  prefixes: { column: "kanji.text" | "kana.text" | "kana.romaji"; prefix: string }[],
+  prefixes: Prefix[],
 ): Promise<PrefixMatch[]> {
-  const sources = prefixes.map(({ column }) => {
+  const sources = prefixes.map(({ column, respelled }) => {
     const table = column.split(".")[0];
-    return `SELECT entry_id, ${column} = ? AS exact FROM ${table} WHERE ${column} >= ? AND ${column} < ?`;
+    const rank = respelled ? "THEN 1 ELSE 3" : "THEN 0 ELSE 2";
+    return `SELECT entry_id, CASE WHEN ${column} = ? ${rank} END AS rank
+            FROM ${table} WHERE ${column} >= ? AND ${column} < ?`;
   });
   const rows = await db.getAllAsync<PrefixMatch>(
-    `SELECT m.entry_id, e.priority, e.common, m.exact
+    `SELECT m.entry_id, e.priority, e.common, m.rank
      FROM (${sources.join(" UNION ALL ")}) m
      JOIN entries e ON e.id = m.entry_id
-     ORDER BY m.exact DESC, e.priority + e.common * 50 DESC, m.entry_id
-     LIMIT 1000`,
+     ORDER BY m.rank, e.priority + e.common * 50 DESC, m.entry_id
+     LIMIT ${MAX_PREFIX_ROWS}`,
     prefixes.flatMap(({ prefix }) => [prefix, prefix, prefix + LAST_CHARACTER]),
   );
   // An entry comes once for each of its texts. Grouping them in SQL takes longer.
@@ -394,36 +422,56 @@ async function matchPrefixes(
   return [...best.values()];
 }
 
+const JAPANESE_SCORES = [10000, 8000, 5000, 4000];
+
 async function searchJapanese(
   db: SQLite.SQLiteDatabase,
   input: string,
   limit: number,
 ): Promise<ScoredEntry[]> {
-  const readings = new Set([toHiragana(input), input]);
-  const rows = await matchPrefixes(db, [
+  const typed = new Set([toHiragana(input), input]);
+  const katakana = toKatakana(input);
+  const fullWidth = new Set([toFullWidth(input), toFullWidth(input.toUpperCase())]);
+  const prefixes: Prefix[] = [
     { column: "kanji.text", prefix: input },
-    ...[...readings].map((prefix) => ({ column: "kana.text" as const, prefix })),
-  ]);
+    ...[...typed].map((prefix): Prefix => ({ column: "kana.text", prefix })),
+  ];
+  for (const prefix of fullWidth) {
+    if (prefix !== input) prefixes.push({ column: "kanji.text", prefix, respelled: true });
+  }
+  if (!typed.has(katakana)) {
+    prefixes.push({ column: "kana.text", prefix: katakana, respelled: true });
+  }
+  const rows = await matchPrefixes(db, prefixes);
   return rows.slice(0, limit).map((r) => ({
     entryId: r.entry_id,
-    score: (r.exact ? 10000 : 5000) + r.priority + r.common * 50,
+    score: JAPANESE_SCORES[r.rank] + r.priority + r.common * 50,
   }));
 }
+
+const MACRONS: Record<string, string> = { ā: "aa", ī: "ii", ū: "uu", ē: "ee", ō: "ou" };
+
+const ROMAJI_SCORES = [9000, 6000, 4000, 3500];
 
 async function searchRomaji(
   db: SQLite.SQLiteDatabase,
   input: string,
   limit: number,
 ): Promise<ScoredEntry[]> {
-  const lower = input.toLowerCase();
+  const lower = input.toLowerCase().replace(/[āīūēō]/g, (vowel) => MACRONS[vowel]);
   const hiragana = toHiragana(lower);
-  const prefixes: Parameters<typeof matchPrefixes>[1] = [{ column: "kana.romaji", prefix: lower }];
-  // "si" and "tu" are stored as "shi" and "tsu". For the rest the kana finds the same words.
+  const prefixes: Prefix[] = [
+    { column: "kana.romaji", prefix: lower },
+    // Only as typed: KY is the headword ＫＹ, but ky is the beginning of きょう.
+    { column: "kanji.text", prefix: toFullWidth(input), respelled: true },
+  ];
+  // "si" and "tu" are stored as "shi" and "tsu". For the rest the kana would only add
+  // words that are written differently in romaji, such as しゃ for "shi".
   if (toRomaji(hiragana) !== lower) prefixes.push({ column: "kana.text", prefix: hiragana });
   const rows = await matchPrefixes(db, prefixes);
   const results: ScoredEntry[] = rows.map((r) => ({
     entryId: r.entry_id,
-    score: (r.exact ? 9000 : 4000) + r.priority + r.common * 50,
+    score: ROMAJI_SCORES[r.rank] + r.priority + r.common * 50,
   }));
 
   // Sense count tiebreaker: words with more senses are more common/fundamental
@@ -500,6 +548,25 @@ async function addDictionaryForms(
   return [...matches, ...forms].slice(0, limit);
 }
 
+/**
+ * What someone overdoes in 食べすぎる, 高すぎた or 静かすぎて, for a search that found
+ * nothing. The reader leaves ～すぎる out, as both of its halves can be tapped.
+ */
+async function findOverdone(
+  db: SQLite.SQLiteDatabase,
+  text: string,
+  limit: number,
+): Promise<ScoredEntry[]> {
+  const stem = /^(.+?)(?:すぎ|過ぎ)/.exec(text)?.[1];
+  if (!stem) return [];
+  for (const form of [`${stem}ます`, `${stem}くない`]) {
+    const matches = await addDictionaryForms(db, form, [], limit);
+    if (matches.length > 0) return matches;
+  }
+  const matches = await searchJapanese(db, stem, limit);
+  return matches.filter((match) => match.score >= JAPANESE_SCORES[0]);
+}
+
 let fts5Available: boolean | null = null;
 let hasJlptColumn: boolean | null = null;
 
@@ -539,7 +606,7 @@ async function searchEnglishFts(
   limit: number,
   extendedDb?: SQLite.SQLiteDatabase | null,
 ): Promise<ScoredEntry[]> {
-  const cleaned = input.replace(/['"]/g, "").replace(/\s+/g, " ").trim();
+  const cleaned = input.replace(/"/g, "").replace(/\s+/g, " ").trim();
   if (!cleaned) return [];
 
   const seenIds = new Set<number>();
@@ -994,26 +1061,26 @@ async function collectMatches(
   query: string,
   limit: number,
   extendedDb?: SQLite.SQLiteDatabase | null,
-): Promise<{ japanese: ScoredEntry[]; english: ScoredEntry[]; isAscii: boolean }> {
-  const { hasJapanese, isAscii } = classifyInput(query);
-  if (hasJapanese) {
-    const matches = await searchJapanese(db, query, limit);
-    const japanese = await addDictionaryForms(db, query, matches, limit);
-    return { japanese, english: [], isAscii };
+): Promise<{ japanese: ScoredEntry[]; english: ScoredEntry[]; isJapanese: boolean }> {
+  const text = normalizeQuery(query);
+  if (hasJapanese(text)) {
+    const matches = await searchJapanese(db, text, limit);
+    const japanese = await addDictionaryForms(db, text, matches, limit);
+    if (japanese.length > 0) return { japanese, english: [], isJapanese: true };
+    return { japanese: await findOverdone(db, text, limit), english: [], isJapanese: true };
   }
-  if (!isAscii) return { japanese: [], english: [], isAscii };
 
   const [romaji, english] = await Promise.all([
-    searchRomaji(db, query, limit),
-    searchEnglish(db, query, limit, extendedDb),
+    searchRomaji(db, text, limit),
+    searchEnglish(db, text, limit, extendedDb),
   ]);
   // Only where English found nothing, so an English search is never reordered
   // or pruned by a conjugation its letters happen to spell.
   const japanese =
     english.length === 0
-      ? await addDictionaryForms(db, toHiragana(query.toLowerCase()), romaji, limit)
+      ? await addDictionaryForms(db, toHiragana(text.toLowerCase()), romaji, limit)
       : romaji;
-  return { japanese, english, isAscii };
+  return { japanese, english, isJapanese: false };
 }
 
 // ─── Helpers ───
@@ -1112,7 +1179,7 @@ export async function searchDictionary(
   const {
     japanese: japaneseResults,
     english: englishResults,
-    isAscii,
+    isJapanese,
   } = await collectMatches(db, trimmed, limit, extendedDb);
 
   // Deduplicate within each group (keep max score per entry)
@@ -1185,11 +1252,11 @@ export async function searchDictionary(
     scored.map((r) => entryMap.get(r.entryId)!).filter(Boolean);
 
   // Build englishMatches with matched gloss text
-  // For ASCII input, merge romaji results into the same pool so everything
+  // For English or romaji input, merge romaji results into the same pool so everything
   // appears in one unified, ranked gloss-group list
   const lowerQuery = trimmed.toLowerCase();
   let allMatchSources: ScoredEntry[];
-  if (isAscii && japSorted.length > 0) {
+  if (!isJapanese && japSorted.length > 0) {
     // Cross-category pruning: when both romaji and English have results,
     // drop low-scoring entries from either category if the other scores
     // much higher. Keeps high scorers from both, removes noise.
