@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useRef } from "react";
+import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import {
@@ -14,6 +15,7 @@ import {
 
 export function useQuickBookmark(entryId: number, isBookmarked: boolean) {
   const userDb = useUserDb();
+  const { markDirty } = useSync();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const [popoverVisible, setPopoverVisible] = useState(false);
   const didAddDuringSession = useRef(false);
@@ -39,13 +41,14 @@ export function useQuickBookmark(entryId: number, isBookmarked: boolean) {
     if (!isBookmarked) {
       // Quick-add to last-used list
       await addEntryToList(drizzleDb, entryId, lastUsedListId);
+      markDirty();
       setLastQuickActionEntryId(entryId);
     } else {
       // Already bookmarked → always show modal to unbookmark
       didAddDuringSession.current = false;
       setPopoverVisible(true);
     }
-  }, [drizzleDb, entryId, isBookmarked]);
+  }, [drizzleDb, entryId, isBookmarked, markDirty]);
 
   const handleLongPress = useCallback(() => {
     didAddDuringSession.current = false;
@@ -77,6 +80,7 @@ export function useQuickBookmark(entryId: number, isBookmarked: boolean) {
 
 export function useQuickBookmarkKanji(kanjiLiteral: string, isBookmarked: boolean) {
   const userDb = useUserDb();
+  const { markDirty } = useSync();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const [popoverVisible, setPopoverVisible] = useState(false);
   const didAddDuringSession = useRef(false);
@@ -102,13 +106,14 @@ export function useQuickBookmarkKanji(kanjiLiteral: string, isBookmarked: boolea
     if (!isBookmarked) {
       // Quick-add to last-used list
       await addKanjiToList(drizzleDb, kanjiLiteral, lastUsedListId);
+      markDirty();
       setLastQuickActionKanjiLiteral(kanjiLiteral);
     } else {
       // Already bookmarked → always show modal to unbookmark
       didAddDuringSession.current = false;
       setPopoverVisible(true);
     }
-  }, [drizzleDb, kanjiLiteral, isBookmarked]);
+  }, [drizzleDb, kanjiLiteral, isBookmarked, markDirty]);
 
   const handleLongPress = useCallback(() => {
     didAddDuringSession.current = false;

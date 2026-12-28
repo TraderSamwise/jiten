@@ -2,6 +2,7 @@ import type { WrappedUserDb } from "@/db/user-db";
 import type { CardFace, FlashcardMode } from "@/db/types";
 import { parseFaces } from "./card-faces";
 import { resolveNewPerSession } from "@/stores/simple-srs";
+import { validSteps } from "./learning-steps";
 
 // ─── Export file schema ───
 
@@ -22,6 +23,15 @@ export interface JitenExportFile {
     autoPlayAudio: boolean;
     /** Unseen cards a simple-SRS session introduces; absent means the default. */
     newPerSession?: number | null;
+    // The rest is absent in files from before it was exported.
+    confusionDetection?: boolean;
+    voiceMode?: boolean;
+    typingMode?: boolean;
+    mnemonicCloze?: boolean;
+    disableFlipAnimation?: boolean;
+    disableSwipeAnimation?: boolean;
+    learningSteps?: string[] | null;
+    relearningSteps?: string[] | null;
   };
 
   entries: JitenExportEntry[];
@@ -40,6 +50,8 @@ export interface JitenExportFile {
       lapses: number;
       state: number;
       lastReview: string | null;
+      /** How far through the learning steps. Absent in older files. */
+      learningSteps?: number;
       frontMode: string;
       backMode: string;
       createdAt: string;
@@ -75,6 +87,11 @@ export interface JitenExportFile {
 
 // ─── Export ───
 
+/** Three bytes a character at most, so within the 255 that file systems allow. */
+export function listExportFilename(listName: string): string {
+  return `${listName.replace(/[^a-zA-Z0-9_\-\u3000-\u9fff]/g, "_").slice(0, 80)}.jiten`;
+}
+
 export async function buildListExport(
   userDb: WrappedUserDb,
   listId: string,
@@ -101,6 +118,14 @@ export async function buildListExport(
       backFaces,
       autoPlayAudio: Boolean(listRow.auto_play_audio ?? listRow.autoPlayAudio ?? 0),
       newPerSession: listRow.new_per_session ?? listRow.newPerSession ?? null,
+      confusionDetection: listRow.confusion_detection !== 0,
+      voiceMode: Boolean(listRow.voice_mode),
+      typingMode: Boolean(listRow.typing_mode),
+      mnemonicCloze: Boolean(listRow.mnemonic_cloze),
+      disableFlipAnimation: Boolean(listRow.disable_flip_animation),
+      disableSwipeAnimation: Boolean(listRow.disable_swipe_animation),
+      learningSteps: validSteps(listRow.learning_steps),
+      relearningSteps: validSteps(listRow.relearning_steps),
     },
     entries: [],
   };
@@ -110,7 +135,7 @@ export async function buildListExport(
     kanji_literal: string | null;
     added_at: string;
   }>(
-    "SELECT entry_id, kanji_literal, added_at FROM list_entries WHERE list_id = ? ORDER BY position ASC, added_at ASC, id ASC",
+    "SELECT entry_id, kanji_literal, added_at FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position ASC, added_at ASC, id ASC",
     [listId],
   );
   result.entries = entryRows.map((r) => {
@@ -126,7 +151,7 @@ export async function buildListExport(
     if (flashcardMode === "simple_srs") {
       // Export simple SRS data
       const srsRows = await userDb.getAllAsync<any>(
-        "SELECT entry_id, kanji_literal, simple_stage, simple_n, simple_interval, simple_relearning, simple_run FROM srs_cards WHERE list_id = ? AND simple_stage IS NOT NULL",
+        "SELECT entry_id, kanji_literal, simple_stage, simple_n, simple_interval, simple_relearning, simple_run FROM srs_cards WHERE list_id = ? AND simple_stage IS NOT NULL AND deleted_at IS NULL",
         [listId],
       );
 
@@ -148,9 +173,10 @@ export async function buildListExport(
       };
     } else {
       // Export FSRS data
-      const srsRows = await userDb.getAllAsync<any>("SELECT * FROM srs_cards WHERE list_id = ?", [
-        listId,
-      ]);
+      const srsRows = await userDb.getAllAsync<any>(
+        "SELECT * FROM srs_cards WHERE list_id = ? AND deleted_at IS NULL",
+        [listId],
+      );
 
       const srsCards = [];
       for (const card of srsRows) {
@@ -170,6 +196,7 @@ export async function buildListExport(
           lapses: card.lapses,
           state: card.state,
           lastReview: card.last_review ?? null,
+          learningSteps: card.learning_steps,
           frontMode: card.front_mode,
           backMode: card.back_mode,
           createdAt: card.created_at,
@@ -198,25 +225,57 @@ export async function buildListExport(
 
 // ─── Parse / validate ───
 
+const FLASHCARD_MODES: readonly unknown[] = [
+  "add_order",
+  "simple_srs",
+  "srs",
+] satisfies FlashcardMode[];
+
+function entryKey(entry: JitenExportEntry): string {
+  return isKanjiEntry(entry) ? `k:${entry.kanjiLiteral}` : `e:${entry.entryId}`;
+}
+
+/** Null if it names neither a word nor a kanji. */
+function readEntry(raw: any, now: string): JitenExportEntry | null {
+  const addedAt = typeof raw?.addedAt === "string" && raw.addedAt ? raw.addedAt : now;
+  if (typeof raw?.kanjiLiteral === "string" && raw.kanjiLiteral) {
+    return { kanjiLiteral: raw.kanjiLiteral, addedAt };
+  }
+  return Number.isSafeInteger(raw?.entryId) ? { entryId: raw.entryId, addedAt } : null;
+}
+
+/**
+ * The file as the import takes it. People edit these by hand: a word that cannot
+ * be read is an error, not a word less, and one listed twice is taken once.
+ */
 export function parseListImport(json: string): JitenExportFile {
   let data: any;
   try {
-    data = JSON.parse(json);
+    // Some editors save a byte order mark, which JSON does not allow.
+    data = JSON.parse(json.replace(/^\uFEFF/, ""));
   } catch {
     throw new Error("Invalid JSON file");
   }
 
-  if (data.format !== "jiten-list-v1" && data.format !== "jiten-list-v2") {
+  if (data?.format !== "jiten-list-v1" && data?.format !== "jiten-list-v2") {
     throw new Error("Unrecognized file format");
   }
-  if (!data.list || !data.list.name) {
+  if (typeof data.list?.name !== "string" || !data.list.name.trim()) {
     throw new Error("Missing list data");
   }
   if (!Array.isArray(data.entries)) {
     throw new Error("Missing entries data");
   }
 
-  return data as JitenExportFile;
+  const now = new Date().toISOString();
+  const entries = new Map<string, JitenExportEntry>();
+  data.entries.forEach((raw: unknown, i: number) => {
+    const entry = readEntry(raw, now);
+    if (!entry) throw new Error(`Entry ${i + 1} is neither a word nor a kanji`);
+    if (!entries.has(entryKey(entry))) entries.set(entryKey(entry), entry);
+  });
+
+  return { ...data, entries: [...entries.values()] };
 }
 
 // ─── Import ───
@@ -229,6 +288,11 @@ function isKanjiEntry(entry: JitenExportEntry): entry is { kanjiLiteral: string;
   return "kanjiLiteral" in entry;
 }
 
+function stepsColumn(steps: unknown): string | null {
+  const valid = validSteps(steps);
+  return valid && JSON.stringify(valid);
+}
+
 export async function importListToDb(
   userDb: WrappedUserDb,
   data: JitenExportFile,
@@ -238,14 +302,14 @@ export async function importListToDb(
   const listId = generateId();
   const now = new Date().toISOString();
 
-  // Check for name conflicts
-  let name = data.list.name;
-  const existing = await userDb.getFirstAsync<{ id: string }>(
-    "SELECT id FROM lists WHERE name = ? AND deleted_at IS NULL",
-    [name],
+  const taken = new Set(
+    (
+      await userDb.getAllAsync<{ name: string }>("SELECT name FROM lists WHERE deleted_at IS NULL")
+    ).map((list) => list.name),
   );
-  if (existing) {
-    name = `${name} (imported)`;
+  let name = data.list.name;
+  for (let copy = 1; taken.has(name); copy++) {
+    name = `${data.list.name} (imported${copy > 1 ? ` ${copy}` : ""})`;
   }
 
   const hasStudyData = importStudyHistory && (data.studyHistory || data.simpleSrsData);
@@ -258,13 +322,15 @@ export async function importListToDb(
   await userDb.runAsync("BEGIN");
   try {
     await userDb.runAsync(
-      `INSERT OR IGNORE INTO lists (id, name, description, flashcard_mode, front_faces, back_faces, study_position, configured, auto_play_audio, new_per_session, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO lists (id, name, description, flashcard_mode, front_faces, back_faces, study_position, configured, auto_play_audio, new_per_session,
+         confusion_detection, voice_mode, typing_mode, mnemonic_cloze, disable_flip_animation,
+         disable_swipe_animation, learning_steps, relearning_steps, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         listId,
         name,
-        data.list.description,
-        data.list.flashcardMode,
+        typeof data.list.description === "string" ? data.list.description : null,
+        FLASHCARD_MODES.includes(data.list.flashcardMode) ? data.list.flashcardMode : "add_order",
         // A stranger's file: faces go through the same guard as any other read.
         JSON.stringify(parseFaces(data.list.frontFaces, ["kanji"])),
         JSON.stringify(parseFaces(data.list.backFaces, ["english"])),
@@ -276,6 +342,14 @@ export async function importListToDb(
         // shows a placeholder rather than a number, and the list follows the
         // default if it ever changes — so it is not resolved to ten here.
         data.list.newPerSession == null ? null : resolveNewPerSession(data.list.newPerSession),
+        data.list.confusionDetection === false ? 0 : 1,
+        data.list.voiceMode ? 1 : 0,
+        data.list.typingMode ? 1 : 0,
+        data.list.mnemonicCloze ? 1 : 0,
+        data.list.disableFlipAnimation ? 1 : 0,
+        data.list.disableSwipeAnimation ? 1 : 0,
+        stepsColumn(data.list.learningSteps),
+        stepsColumn(data.list.relearningSteps),
         now,
         now,
       ],
@@ -345,8 +419,7 @@ export async function importListToDb(
         ),
       );
       for (const entry of data.entries) {
-        const key = isKanjiEntry(entry) ? `k:${entry.kanjiLiteral}` : `e:${entry.entryId}`;
-        if (!srsEntryKeys.has(key)) {
+        if (!srsEntryKeys.has(entryKey(entry))) {
           const kanjiLiteral = isKanjiEntry(entry) ? entry.kanjiLiteral : null;
           const entryId = isKanjiEntry(entry) ? 0 : entry.entryId;
           await userDb.runAsync(
@@ -382,8 +455,8 @@ export async function importListToDb(
         const kanjiLiteral = card.kanjiLiteral ?? null;
         const entryId = kanjiLiteral != null ? 0 : card.entryId;
         const { changes } = await userDb.runAsync(
-          `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, last_review, front_mode, back_mode, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, last_review, learning_steps, front_mode, back_mode, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             cardId,
             entryId,
@@ -398,6 +471,7 @@ export async function importListToDb(
             card.lapses,
             card.state,
             card.lastReview,
+            card.learningSteps ?? 0,
             card.frontMode,
             card.backMode,
             card.createdAt,
@@ -407,7 +481,7 @@ export async function importListToDb(
         // Skipped for lacking a value it must have, so its reviews have no card.
         if (changes === 0) continue;
 
-        for (const log of card.reviewLogs) {
+        for (const log of card.reviewLogs ?? []) {
           await userDb.runAsync(
             `INSERT OR IGNORE INTO review_logs (id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

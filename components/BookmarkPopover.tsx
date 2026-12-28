@@ -4,8 +4,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
-import { generateId } from "@/db/helpers";
-import { useListsStore, parseListRow } from "@/stores/lists";
+import { createList } from "@/lib/create-list";
+import { parseListRow } from "@/stores/lists";
 import { Plus, Check, FolderOpen } from "@/lib/icons";
 import {
   addEntryToList,
@@ -13,6 +13,7 @@ import {
   addKanjiToList,
   removeKanjiFromList,
 } from "@/lib/quick-bookmark";
+import { isEphemeralListId } from "@/lib/smart-review";
 import { useSync } from "@/db/sync-provider";
 import type { WordList } from "@/db/types";
 
@@ -40,10 +41,10 @@ export function BookmarkPopover({
   const pos = anchorPosition ?? lastAnchorRef.current ?? { top: insets.top + 44, right: 8 };
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
-  const addListToStore = useListsStore((s) => s.addList);
   const { markDirty } = useSync();
   const [lists, setLists] = useState<WordList[]>([]);
   const [membershipMap, setMembershipMap] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
   const [showNewList, setShowNewList] = useState(false);
   const [newListName, setNewListName] = useState("");
   const [popoverHeight, setPopoverHeight] = useState(0);
@@ -52,7 +53,10 @@ export function BookmarkPopover({
 
   useEffect(() => {
     if (!visible || !userDb) return;
-    loadData();
+    // The ticks still here are from when it was last open.
+    setLists([]);
+    setLoading(true);
+    loadData().finally(() => setLoading(false));
   }, [visible, userDb]);
 
   async function loadData() {
@@ -60,21 +64,14 @@ export function BookmarkPopover({
     const allLists = await userDb.getAllAsync<WordList>(
       "SELECT * FROM lists WHERE is_default = 0 AND deleted_at IS NULL ORDER BY name",
     );
-    setLists(allLists.map(parseListRow));
-
-    if (isKanji) {
-      const memberships = await userDb.getAllAsync<{ list_id: string }>(
-        "SELECT list_id FROM list_entries WHERE kanji_literal = ? AND deleted_at IS NULL",
-        [kanjiLiteral],
-      );
-      setMembershipMap(new Set(memberships.map((m: { list_id: string }) => m.list_id)));
-    } else if (entryId != null) {
-      const memberships = await userDb.getAllAsync<{ list_id: string }>(
-        "SELECT list_id FROM list_entries WHERE entry_id = ? AND kanji_literal IS NULL AND deleted_at IS NULL",
-        [entryId],
-      );
-      setMembershipMap(new Set(memberships.map((m: { list_id: string }) => m.list_id)));
-    }
+    const memberships = await userDb.getAllAsync<{ list_id: string }>(
+      `SELECT list_id FROM list_entries
+       WHERE ${isKanji ? "kanji_literal = ?" : "entry_id = ? AND kanji_literal IS NULL"} AND deleted_at IS NULL`,
+      [isKanji ? kanjiLiteral : (entryId ?? null)],
+    );
+    // Together: a list shown before its tick is a list that a tap adds to twice.
+    setMembershipMap(new Set(memberships.map((m) => m.list_id)));
+    setLists(allLists.filter((list) => !isEphemeralListId(list.id)).map(parseListRow));
   }
 
   /**
@@ -118,35 +115,9 @@ export function BookmarkPopover({
   }
 
   async function handleCreateList() {
-    if (!newListName.trim() || !userDb) return;
-    const now = new Date().toISOString();
-    const list: WordList = {
-      id: generateId(),
-      name: newListName.trim(),
-      description: null,
-      configured: false,
-      flashcardMode: "add_order",
-      frontFaces: ["kanji"],
-      backFaces: ["english"],
-      studyPosition: 0,
-      autoPlayAudio: false,
-      confusionDetection: true,
-      voiceMode: false,
-      typingMode: false,
-      mnemonicCloze: false,
-      disableFlipAnimation: false,
-      disableSwipeAnimation: false,
-      learningSteps: null,
-      relearningSteps: null,
-      isDefault: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await userDb.runAsync(
-      "INSERT OR IGNORE INTO lists (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-      [list.id, list.name, list.description, list.createdAt, list.updatedAt],
-    );
-    addListToStore({ ...list, entryCount: 0 });
+    const list = userDb && (await createList(userDb, newListName));
+    if (!list) return;
+    markDirty();
     setLists((prev) => [...prev, list].sort((a, b) => a.name.localeCompare(b.name)));
     setNewListName("");
     setShowNewList(false);
@@ -214,7 +185,7 @@ export function BookmarkPopover({
             );
           })}
 
-          {lists.length === 0 && (
+          {lists.length === 0 && !loading && (
             <View className="px-3 py-4">
               <Text className="text-sm text-muted-foreground text-center">No lists yet</Text>
             </View>

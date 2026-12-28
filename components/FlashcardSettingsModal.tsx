@@ -13,6 +13,7 @@ import {
 import { alert } from "@/lib/confirm";
 import { requestVoicePermissions } from "@/lib/voice-recognition";
 import { useSync } from "@/db/sync-provider";
+import { validSteps } from "@/lib/learning-steps";
 import type { CardFace, FlashcardMode, WordList } from "@/db/types";
 import { DEFAULT_NEW_PER_SESSION } from "@/stores/simple-srs";
 
@@ -122,10 +123,7 @@ export function FlashcardSettingsModal({
   function parseSteps(text: string): string[] | null {
     const trimmed = text.trim();
     if (!trimmed) return null;
-    const steps = trimmed.split(",").map((s) => s.trim());
-    const valid = steps.every((s) => /^\d+[mhd]$/.test(s) && parseInt(s) > 0);
-    if (!valid) return null;
-    return steps;
+    return validSteps(trimmed.split(",").map((s) => s.trim()));
   }
 
   async function handleSave() {

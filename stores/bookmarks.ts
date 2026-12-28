@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { WrappedUserDb } from "@/db/user-db";
+import { isEphemeralListId } from "@/lib/smart-review";
 
 interface BookmarkState {
   /** Set of compound keys ("e:123" for entries, "k:食" for kanji) in any list */
@@ -21,10 +22,14 @@ interface BookmarkState {
   remove: (key: string, listId: string) => void;
 }
 
-export const useBookmarkStore = create<BookmarkState>((set) => ({
+/** Counts the changes made on screen, so that a load can tell it was overtaken. */
+let changes = 0;
+
+export const useBookmarkStore = create<BookmarkState>((set, get) => ({
   bookmarkedIds: new Set(),
   listIdsByKey: new Map(),
   load: async (userDb) => {
+    const before = changes;
     const entryRows = await userDb.getAllAsync<{ entry_id: number; list_id: string }>(
       `SELECT DISTINCT le.entry_id, le.list_id FROM list_entries le
        JOIN lists l ON le.list_id = l.id
@@ -38,6 +43,7 @@ export const useBookmarkStore = create<BookmarkState>((set) => ({
     const ids = new Set<string>();
     const listIdsByKey = new Map<string, Set<string>>();
     const note = (key: string, listId: string) => {
+      if (isEphemeralListId(listId)) return;
       ids.add(key);
       const found = listIdsByKey.get(key);
       if (found) found.add(listId);
@@ -45,17 +51,22 @@ export const useBookmarkStore = create<BookmarkState>((set) => ({
     };
     for (const r of entryRows) note(`e:${r.entry_id}`, r.list_id);
     for (const r of kanjiRows) note(`k:${r.kanji_literal}`, r.list_id);
+    // What was read may be from before that change, and would undo it on screen.
+    if (changes !== before) return get().load(userDb);
     set({ bookmarkedIds: ids, listIdsByKey });
   },
-  add: (key, listId) =>
+  add: (key, listId) => {
+    changes++;
     set((state) => {
       const bookmarkedIds = new Set(state.bookmarkedIds);
       bookmarkedIds.add(key);
       const listIdsByKey = new Map(state.listIdsByKey);
       listIdsByKey.set(key, new Set(listIdsByKey.get(key) ?? []).add(listId));
       return { bookmarkedIds, listIdsByKey };
-    }),
-  remove: (key, listId) =>
+    });
+  },
+  remove: (key, listId) => {
+    changes++;
     set((state) => {
       const listIdsByKey = new Map(state.listIdsByKey);
       const left = new Set(listIdsByKey.get(key) ?? []);
@@ -66,5 +77,6 @@ export const useBookmarkStore = create<BookmarkState>((set) => ({
       const bookmarkedIds = new Set(state.bookmarkedIds);
       if (left.size === 0) bookmarkedIds.delete(key);
       return { bookmarkedIds, listIdsByKey };
-    }),
+    });
+  },
 }));

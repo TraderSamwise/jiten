@@ -4,6 +4,7 @@ import { DEFAULT_NEW_PER_SESSION, resolveNewPerSession } from "@/stores/simple-s
 import {
   buildListExport,
   importListToDb,
+  listExportFilename,
   parseListImport,
   type JitenExportFile,
 } from "./list-transfer";
@@ -255,5 +256,184 @@ describe("the new-card cap travels with a shared list", () => {
     );
     expect(row?.new_per_session).toBeNull();
     expect(resolveNewPerSession(row?.new_per_session)).toBe(DEFAULT_NEW_PER_SESSION);
+  });
+});
+
+describe("a list carried in a file", () => {
+  const AT = "2026-05-01T00:00:00.000Z";
+
+  async function addRow(db: ReturnType<typeof createTestDb>, table: string, row: object) {
+    const cols = Object.keys(row);
+    await db.runAsync(
+      `INSERT INTO ${table} (${cols}) VALUES (${cols.map(() => "?")})`,
+      Object.values(row),
+    );
+  }
+  const card = { due: AT, difficulty: 5, elapsed_days: 0, scheduled_days: 0, lapses: 0, state: 1 };
+  const dated = { created_at: AT, updated_at: AT };
+
+  /** Everything a list is made of, apart from ids and the dates of this device. */
+  async function contents(db: ReturnType<typeof createTestDb>, id: string) {
+    const list = await db.getFirstAsync<Record<string, unknown>>(
+      "SELECT * FROM lists WHERE id = ?",
+      [id],
+    );
+    for (const own of ["id", "created_at", "updated_at"]) delete list![own];
+    return {
+      list,
+      entries: await db.getAllAsync(
+        "SELECT entry_id, kanji_literal, added_at FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position, added_at, id",
+        [id],
+      ),
+      cards: await db.getAllAsync(
+        `SELECT entry_id, kanji_literal, due, stability, difficulty, reps, state, learning_steps,
+           simple_stage, simple_n, simple_interval, simple_relearning, simple_run
+         FROM srs_cards WHERE list_id = ? AND deleted_at IS NULL ORDER BY entry_id, kanji_literal`,
+        [id],
+      ),
+    };
+  }
+
+  let seed = 1;
+  const random = (n: number) => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return (seed >> 8) % n;
+  };
+  const NAME_PARTS = ['"', "'", ",", "\n", "\t", "=1+1", "食べる", "🍣", "\\", "%", " "];
+
+  test("comes out as it went in, whatever the list", async () => {
+    for (let round = 0; round < 60; round++) {
+      const from = createTestDb();
+      const mode = ["add_order", "srs", "simple_srs"][random(3)];
+      await addRow(from, "lists", {
+        id: "src",
+        name: "L" + Array.from({ length: 5 }, () => NAME_PARTS[random(11)]).join(""),
+        description: random(2) ? 'It\'s "mine",\nreally' : null,
+        flashcard_mode: mode,
+        front_faces: '["kana"]',
+        back_faces: '["kanji","mnemonic"]',
+        study_position: random(5),
+        configured: 1,
+        auto_play_audio: random(2),
+        confusion_detection: random(2),
+        voice_mode: random(2),
+        typing_mode: random(2),
+        mnemonic_cloze: random(2),
+        disable_flip_animation: random(2),
+        disable_swipe_animation: random(2),
+        learning_steps: random(2) ? '["5m","1h"]' : null,
+        relearning_steps: random(2) ? '["1d"]' : null,
+        new_per_session: random(2) ? 1 + random(500) : null,
+        ...dated,
+      });
+      const words = 1 + random(12);
+      for (let i = 0; i < words; i++) {
+        const kanji = random(3) === 0;
+        const item = {
+          entry_id: kanji ? 0 : 1000 + i,
+          kanji_literal: kanji ? String.fromCodePoint(0x4e00 + i) : null,
+          list_id: "src",
+          deleted_at: random(4) === 0 ? AT : null,
+        };
+        await addRow(from, "list_entries", {
+          id: `e${i}`,
+          ...item,
+          position: words - i,
+          added_at: new Date(Date.parse(AT) + i * 1000).toISOString(),
+        });
+        await addRow(from, "srs_cards", {
+          id: `c${i}`,
+          ...item,
+          ...card,
+          ...dated,
+          reps: mode === "simple_srs" ? 0 : i,
+          ...(mode === "simple_srs"
+            ? { due: "", difficulty: 0, stability: 0, state: 0 }
+            : { stability: i, learning_steps: random(3) }),
+          ...(mode === "simple_srs" && {
+            simple_stage: random(2),
+            simple_n: i,
+            simple_interval: i / 3,
+            simple_relearning: random(2),
+            simple_run: random(4),
+          }),
+        });
+      }
+      const to = createTestDb();
+      const file = JSON.stringify(await buildListExport(from, "src", true), null, 2);
+      const id = await importListToDb(to, parseListImport(file), true);
+      const after = await contents(to, id);
+      // Not used by simple SRS, which the import fills with the date it ran.
+      if (mode === "simple_srs") for (const c of after.cards as { due: string }[]) c.due = "";
+      expect(after).toEqual(await contents(from, "src"));
+      from.close();
+      to.close();
+    }
+  });
+
+  test("a word removed from the list, or removed and added again, is not in it twice", async () => {
+    const db = createTestDb();
+    await addRow(db, "lists", { id: "src", name: "L", flashcard_mode: "srs", ...dated });
+    for (const [id, entry_id, deleted_at] of [
+      ["1", 7, AT],
+      ["2", 8, AT],
+      ["3", 8, null],
+    ]) {
+      const row = { id, entry_id, list_id: "src", deleted_at };
+      await addRow(db, "list_entries", { ...row, added_at: AT });
+      await addRow(db, "srs_cards", { ...row, ...card, ...dated, stability: 1, reps: 1 });
+    }
+    const file = await buildListExport(db, "src", true);
+    expect(file.entries).toEqual([{ entryId: 8, addedAt: AT }]);
+    expect(file.studyHistory!.srsCards).toHaveLength(1);
+  });
+
+  test("each import of one file gets a name of its own", async () => {
+    const db = createTestDb();
+    for (let i = 0; i < 4; i++) await importListToDb(db, validExport(), false);
+    const names = await db.getAllAsync<{ name: string }>("SELECT name FROM lists");
+    expect(names.map((l) => l.name).sort()).toEqual([
+      "JLPT N5 Vocab",
+      "JLPT N5 Vocab (imported 2)",
+      "JLPT N5 Vocab (imported 3)",
+      "JLPT N5 Vocab (imported)",
+    ]);
+  });
+
+  test("a file edited by hand loses no word without saying so", async () => {
+    const entries = (...rows: unknown[]) =>
+      parseListImport("\uFEFF" + JSON.stringify({ ...validExport(), entries: rows })).entries;
+    // No date, a null kanji, and one word twice.
+    expect(
+      entries({ entryId: 1 }, { entryId: 2, kanjiLiteral: null, addedAt: AT }, { entryId: 1 }),
+    ).toEqual([
+      { entryId: 1, addedAt: expect.any(String) },
+      { entryId: 2, addedAt: AT },
+    ]);
+    for (const bad of [null, {}, { entryId: "abc" }, { kanjiLiteral: "" }]) {
+      expect(() => entries({ entryId: 1 }, bad)).toThrow("Entry 2");
+    }
+    expect(() => parseListImport("null")).toThrow("Unrecognized file format");
+  });
+
+  test("settings that are missing or unknown get their defaults", async () => {
+    const db = createTestDb();
+    const file = validExport({
+      list: { name: "L", flashcardMode: "later", learningSteps: ["soon"] } as never,
+    });
+    const id = await importListToDb(db, parseListImport(JSON.stringify(file)), false);
+    expect((await contents(db, id)).list).toMatchObject({
+      flashcard_mode: "add_order",
+      front_faces: '["kanji"]',
+      confusion_detection: 1,
+      learning_steps: null,
+    });
+    expect((await contents(db, id)).entries).toHaveLength(2);
+  });
+
+  test("a long name still makes a file name that a phone accepts", () => {
+    const filename = listExportFilename("漢字".repeat(200));
+    expect(Buffer.byteLength(filename)).toBeLessThanOrEqual(255);
+    expect(filename).toMatch(/^漢字.*\.jiten$/);
   });
 });

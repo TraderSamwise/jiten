@@ -22,6 +22,7 @@ import { Bookmark, Pencil } from "@/lib/icons";
 import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
+import { useSync } from "@/db/sync-provider";
 import { useSearchStore } from "@/stores/search";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useQuickBookmarkKanji } from "@/hooks/useQuickBookmark";
@@ -89,7 +90,34 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const [bookmarkAnchor, setBookmarkAnchor] = useState<
     { top: number; right: number } | undefined
   >();
-  const { mnemonic, keyword, saveMnemonic, saveKeyword } = useKanjiMnemonic(literal);
+  const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
+    useKanjiMnemonic(literal);
+  const [storyError, setStoryError] = useState<string | null>(null);
+  const { lastSyncAt } = useSync();
+
+  // The same kanji can be open in another tab, or edited on another device.
+  useFocusEffect(
+    useCallback(() => {
+      reload();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [reload, lastSyncAt]),
+  );
+
+  const startEditStory = () => {
+    setMnemonicDraft(mnemonic ?? "");
+    setStoryError(null);
+    setEditingMnemonic(true);
+  };
+  // The editor holds the only copy of the text until it is stored.
+  const commitStory = async (text: string) => {
+    try {
+      if (text !== mnemonicDraft) await saveMnemonic(text);
+      setEditingMnemonic(false);
+    } catch (err) {
+      console.warn("[KanjiDetail] could not save the story", err);
+      setStoryError("That did not save. Try again.");
+    }
+  };
 
   const startEditKeyword = () => {
     setKeywordDraft(keyword ?? kanji?.heisigKeyword ?? "");
@@ -100,8 +128,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     // A keyword equal to the Heisig default (or blank) is stored as null, so it keeps
     // tracking the dictionary rather than freezing a redundant override.
     const trimmed = keywordDraft.trim();
-    saveKeyword(trimmed && trimmed !== (kanji?.heisigKeyword ?? "") ? trimmed : "");
     setEditingKeyword(false);
+    if (trimmed === (keyword ?? kanji?.heisigKeyword ?? "")) return;
+    saveKeyword(trimmed !== (kanji?.heisigKeyword ?? "") ? trimmed : "");
   };
 
   function measureAndRun(callback: () => void) {
@@ -333,12 +362,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         <View className="flex-row items-center justify-between mb-2">
           <Text className="text-sm font-medium text-muted-foreground">Mnemonic</Text>
           {mnemonic && !editingMnemonic && (
-            <Pressable
-              onPress={() => {
-                setMnemonicDraft(mnemonic ?? "");
-                setEditingMnemonic(true);
-              }}
-            >
+            <Pressable onPress={startEditStory}>
               <Text className="text-xs font-medium text-blue-500">Edit</Text>
             </Pressable>
           )}
@@ -346,17 +370,17 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
 
         {/* Story field */}
         {editingMnemonic ? (
-          <MnemonicEditor
-            literal={literal}
-            initialValue={mnemonicDraft}
-            primitives={primitives}
-            autoFocus
-            onSave={(t) => {
-              saveMnemonic(t);
-              setEditingMnemonic(false);
-            }}
-            onCancel={() => setEditingMnemonic(false)}
-          />
+          <>
+            <MnemonicEditor
+              literal={literal}
+              initialValue={mnemonicDraft}
+              primitives={primitives}
+              autoFocus
+              onSave={commitStory}
+              onCancel={() => setEditingMnemonic(false)}
+            />
+            {storyError && <Text className="mt-2 text-sm text-destructive">{storyError}</Text>}
+          </>
         ) : mnemonic ? (
           <MnemonicText
             mnemonic={mnemonic}
@@ -364,13 +388,12 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             primitives={primitives}
             onNavigate={tabRouter.pushTarget}
           />
+        ) : !loaded || readFailed ? (
+          <Text className="text-base text-muted-foreground italic">
+            {readFailed ? "Your story could not be read." : "Loading..."}
+          </Text>
         ) : (
-          <Pressable
-            onPress={() => {
-              setMnemonicDraft("");
-              setEditingMnemonic(true);
-            }}
-          >
+          <Pressable onPress={startEditStory}>
             <Text className="text-base text-muted-foreground italic">
               Tap to add a mnemonic story...
             </Text>

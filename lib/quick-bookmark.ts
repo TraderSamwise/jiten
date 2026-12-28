@@ -1,10 +1,11 @@
-import { and, eq, isNull, max } from "drizzle-orm";
+import { and, count, eq, isNull, max } from "drizzle-orm";
 import { createNewCard } from "@/stores/srs";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
 import { listEntries, lists, srsCards } from "@/db/schema";
 import { generateId, notDeleted, withSoftDelete } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
+import { isEphemeralListId } from "@/lib/smart-review";
 import { startsEdit } from "@/db/web-lock";
 
 // ---------------------------------------------------------------------------
@@ -103,6 +104,7 @@ export async function addEntryToList(db: UserDrizzle, entryId: number, listId: s
     await writeEntryToList(db, entryId, listId, now);
   } catch (err) {
     undo();
+    await showStored(db, key, listId, () => getEntryListIds(db, entryId));
     throw err;
   } finally {
     endWrite(key);
@@ -160,6 +162,7 @@ export async function removeEntryFromList(db: UserDrizzle, entryId: number, list
     await unwriteEntryFromList(db, entryId, listId);
   } catch (err) {
     undo();
+    await showStored(db, key, listId, () => getEntryListIds(db, entryId));
     throw err;
   } finally {
     endWrite(key);
@@ -196,12 +199,34 @@ async function unwriteEntryFromList(db: UserDrizzle, entryId: number, listId: st
  * Skipped while another write for the same key is still in flight, because
  * the database cannot yet be telling the truth about it.
  */
-function reconcileBookmark(key: string, listIds: readonly string[]): void {
-  if (writesInFlight.has(key)) return;
+function reconcileBookmark(key: string, listIds: readonly string[], ownWrites = 0): void {
+  if ((writesInFlight.get(key) ?? 0) > ownWrites) return;
   const held = useBookmarkStore.getState().listIdsByKey.get(key) ?? new Set<string>();
   for (const listId of listIds) if (!held.has(listId)) useBookmarkStore.getState().add(key, listId);
   for (const listId of held) {
     if (!listIds.includes(listId)) useBookmarkStore.getState().remove(key, listId);
+  }
+}
+
+/**
+ * After a refused write. The entry and its card are two statements, so the entry
+ * may have been written all the same.
+ */
+async function showStored(
+  db: UserDrizzle,
+  key: string,
+  listId: string,
+  readListIds: () => Promise<string[]>,
+): Promise<void> {
+  try {
+    reconcileBookmark(key, await readListIds(), 1);
+    const [row] = await db
+      .select({ entryCount: count() })
+      .from(listEntries)
+      .where(and(eq(listEntries.listId, listId), notDeleted(listEntries.deletedAt)));
+    useListsStore.getState().updateList(listId, row);
+  } catch {
+    // Not readable either. What `undo` shows is the likelier state.
   }
 }
 
@@ -219,7 +244,7 @@ export async function getEntryListIds(db: UserDrizzle, entryId: number): Promise
         notDeleted(lists.deletedAt),
       ),
     );
-  return rows.map((r) => r.listId);
+  return rows.map((r) => r.listId).filter((id) => !isEphemeralListId(id));
 }
 
 // ---------------------------------------------------------------------------
@@ -235,6 +260,7 @@ export async function addKanjiToList(db: UserDrizzle, kanjiLiteral: string, list
     await writeKanjiToList(db, kanjiLiteral, listId, now);
   } catch (err) {
     undo();
+    await showStored(db, key, listId, () => getKanjiListIds(db, kanjiLiteral));
     throw err;
   } finally {
     endWrite(key);
@@ -300,6 +326,7 @@ export async function removeKanjiFromList(db: UserDrizzle, kanjiLiteral: string,
     await unwriteKanjiFromList(db, kanjiLiteral, listId);
   } catch (err) {
     undo();
+    await showStored(db, key, listId, () => getKanjiListIds(db, kanjiLiteral));
     throw err;
   } finally {
     endWrite(key);
@@ -331,5 +358,5 @@ export async function getKanjiListIds(db: UserDrizzle, kanjiLiteral: string): Pr
         notDeleted(lists.deletedAt),
       ),
     );
-  return rows.map((r) => r.listId);
+  return rows.map((r) => r.listId).filter((id) => !isEphemeralListId(id));
 }

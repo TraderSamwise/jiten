@@ -611,7 +611,7 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 
 - **During usage:** `onScroll` writes `contentOffset.y` to cache (direct mutation). After each `setItems`, a `useEffect` syncs items to cache.
 - **On remount:** `loadEntries()` checks cache first. If hit, hydrates items + refs from cache, skips DB query, and restores scroll position via `scrollToOffset`.
-- **Staleness check:** Background query compares DB count to cached count; invalidates on mismatch.
+- **Staleness check:** The cache notes the list's version (row count and latest `updated_at`, removed rows included) and the dictionary it was read from. `refreshIfChanged()` compares the version on remount, on focus and after a sync, on every platform, and reloads as many rows as were showing. A new dictionary starts afresh, as it can have words the last one lacked.
 - **In-memory only:** Lost on full page refresh (acceptable — user starts from top).
 
 ### Key files
@@ -639,6 +639,18 @@ The dict DB and user DB are separate SQLite databases, so we can't do a cross-DB
 **Limitation:** If a list has thousands of entries and the search term matches many words in the dictionary but only a few are in the list, results may be incomplete if those few fall outside the top 500 dict results. If this becomes a problem, the fix would be to add an `entryIdFilter` parameter to each internal search function (`searchJapanese`, `searchRomaji`, `searchEnglish`) with `AND entry_id IN (...)` constraints pushed into the SQL queries.
 
 Kanji entries in lists are searched separately via simple literal/meaning matching since kanji lists are small.
+
+## List files
+
+`lib/list-transfer.ts` writes a list to a `.jiten` file (JSON) and reads it back: its words in order, its card settings, and optionally its study progress. Removed words stay in the database as deleted rows, so every query here needs `deleted_at IS NULL`.
+
+- A field added to the format is optional, since older builds read newer files and the other way round. A new list setting has to be added here by hand.
+- People edit these files. `parseListImport()` refuses one with an entry it cannot read, and takes a word listed twice once.
+- Words are stored by dictionary id. One that this device's dictionary lacks is imported, and shown once the full dictionary arrives.
+
+## Kanji notes
+
+`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The editor stays open until it is.
 
 ## Web Layout and Header System
 

@@ -166,7 +166,7 @@ vi.mock("@/hooks/useKanjiMnemonic", () => ({
     keyword: null,
     loaded: true,
     saveMnemonic: h.saveMnemonic,
-    saveNote: async () => {},
+    saveKeyword: async () => {},
   }),
 }));
 

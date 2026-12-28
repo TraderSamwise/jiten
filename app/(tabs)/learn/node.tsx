@@ -107,9 +107,7 @@ function MeetStep({
   onGenerate: (frame: CourseFrame, keyword: string | null, fresh: boolean) => void;
   onDone: (outcome: "saved" | "skipped") => void;
 }) {
-  const { mnemonic, keyword, loaded, saveMnemonic, saveKeywordOnly } = useKanjiMnemonic(
-    frame.literal,
-  );
+  const { mnemonic, keyword, loaded, saveMnemonic, saveKeyword } = useKanjiMnemonic(frame.literal);
   // Saving is an async write; two taps would advance the queue twice and the
   // next frame would be marked answered without ever being shown.
   const saving = useRef(false);
@@ -143,12 +141,9 @@ function MeetStep({
       onKeyword={(text) => {
         if (!loaded) return;
         // A keyword equal to Heisig's is no override, so it is stored as none —
-        // the same rule KanjiDetail applies. Written on its own: the whole-row
-        // write would carry a story this screen may never have read.
+        // the same rule KanjiDetail applies.
         const own = text.trim() === frame.keyword ? "" : text;
-        saveKeywordOnly(own).catch((err) =>
-          console.warn("[learn] could not save the keyword", err),
-        );
+        saveKeyword(own).catch((err) => console.warn("[learn] could not save the keyword", err));
       }}
       onKeep={() => onDone("saved")}
       onSkip={() => onDone("skipped")}

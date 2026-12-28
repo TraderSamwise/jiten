@@ -1,0 +1,365 @@
+// @vitest-environment jsdom
+
+/** What the list page, the bookmark menu and the kanji page show, against a real user database. */
+import React from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WrappedUserDb } from "@/db/user-db";
+import { createTestDb } from "./test-db";
+
+const h = vi.hoisted(() => ({
+  userDb: null as unknown as WrappedUserDb,
+  dictDb: { missing: 0 },
+  lastSyncAt: null as string | null,
+  markDirty: vi.fn(),
+  focus: [] as (() => void)[],
+  os: "ios",
+  // Called only once React has loaded.
+  span: ({ children, label }: any) => <span>{children ?? label}</span>,
+}));
+
+vi.mock("react-native", () => {
+  const View = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  return {
+    View,
+    ScrollView: View,
+    Modal: View,
+    ActivityIndicator: () => null,
+    Pressable: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) => (
+      <div
+        role="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onPress?.();
+        }}
+      >
+        {children}
+      </div>
+    ),
+    TextInput: (p: {
+      value: string;
+      placeholder?: string;
+      onChangeText: (t: string) => void;
+      onBlur?: () => void;
+    }) => (
+      <input
+        placeholder={p.placeholder}
+        value={p.value}
+        onChange={(e) => p.onChangeText(e.target.value)}
+        onBlur={p.onBlur}
+      />
+    ),
+    Platform: {
+      get OS() {
+        return h.os;
+      },
+      select: () => undefined,
+    },
+    Dimensions: { get: () => ({ width: 400, height: 800 }) },
+    Linking: {},
+    InteractionManager: {
+      runAfterInteractions: (run: () => void) => {
+        run();
+        return { cancel() {} };
+      },
+    },
+  };
+});
+const useFocusEffect = (effect: () => void) => {
+  React.useEffect(() => {
+    h.focus.push(effect);
+    effect();
+  }, [effect]);
+};
+vi.mock("expo-router", () => ({
+  useFocusEffect: (effect: () => void) => useFocusEffect(effect),
+  useLocalSearchParams: () => ({ id: "one" }),
+  useNavigation: () => ({ setOptions() {} }),
+  useRouter: () => ({ push() {}, setParams() {} }),
+}));
+vi.mock("@react-navigation/native", () => ({
+  useFocusEffect: (effect: () => void) => useFocusEffect(effect),
+}));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
+vi.mock("@shopify/flash-list", () => ({
+  FlashList: ({ data, renderItem, onEndReached }: any) => (
+    <div>
+      {data.map((item: any, i: number) => (
+        <div key={i}>{renderItem({ item })}</div>
+      ))}
+      <button onClick={onEndReached}>more</button>
+    </div>
+  ),
+}));
+vi.mock("@/lib/navigation", () => ({ useTabRouter: () => ({}) }));
+vi.mock("@/lib/icons", () => {
+  const Icon = () => null;
+  return {
+    Trash2: Icon,
+    EllipsisVertical: Icon,
+    Plus: Icon,
+    FolderOpen: Icon,
+    Bookmark: Icon,
+    Pencil: () => <i>pencil</i>,
+    Check: () => <i>tick</i>,
+  };
+});
+vi.mock("@/components/ui/text", () => ({ Text: h.span }));
+vi.mock("@/components/ui/button", () => ({ Button: h.span }));
+vi.mock("@/components/ui/badge", () => ({ Badge: h.span }));
+vi.mock("@/components/ui/card", () => ({ PressableCard: h.span, Card: h.span }));
+vi.mock("@/components/SwipeableRow", () => ({
+  SwipeableRow: ({ actions, children }: any) => (
+    <div>
+      {children}
+      {actions.map((a: any) => (
+        <button key={a.label} onClick={a.onPress}>
+          {a.label}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+vi.mock("@/components/ListEntryCard", () => ({
+  ListEntryCard: ({ entry }: any) => <b>{entry.id}</b>,
+}));
+vi.mock("@/components/FlashcardSettingsModal", () => ({ FlashcardSettingsModal: () => null }));
+vi.mock("@/components/GamesModal", () => ({ GamesModal: () => null }));
+vi.mock("@/components/SmartReviewModal", () => ({ SmartReviewModal: () => null }));
+vi.mock("@/components/ExportListModal", () => ({ ExportListModal: () => null }));
+vi.mock("@/components/EntryCard", () => ({ EntryCard: () => null }));
+vi.mock("@/components/StrokeOrderDiagram", () => ({ StrokeOrderDiagram: () => null }));
+vi.mock("@/components/CollapsibleSection", () => ({ CollapsibleSection: () => null }));
+vi.mock("@/components/PrimitiveGlyph", () => ({ PrimitiveGlyph: () => null }));
+vi.mock("@/components/MnemonicText", () => ({ MnemonicText: ({ mnemonic }: any) => mnemonic }));
+vi.mock("@/components/MnemonicEditor", () => ({
+  MnemonicEditor: ({ onSave }: any) => (
+    <button onClick={() => onSave("My story")}>save story</button>
+  ),
+}));
+vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
+vi.mock("@/db/provider", () => ({
+  useDatabase: () => ({ dictDb: h.dictDb, strokesDb: null, isReady: true }),
+}));
+vi.mock("@/db/sync-provider", () => ({
+  useSync: () => ({ lastSyncAt: h.lastSyncAt, markDirty: h.markDirty }),
+}));
+vi.mock("@/db/search", () => ({
+  getEntries: async (db: { missing: number }, ids: number[]) =>
+    ids.filter((id) => id !== db.missing).map((id) => ({ id })),
+  searchListEntries: async () => [],
+  getWordsForKanjiAsync: async () => [],
+}));
+vi.mock("@/db/kanji-search", () => {
+  const none = async () => [];
+  return {
+    getKanjiAsync: async () => ({
+      literal: "食",
+      heisigKeyword: "eat",
+      readingsOn: [],
+      readingsKun: [],
+      meanings: [],
+      nanori: [],
+    }),
+    getKanjiBatchAsync: none,
+    getSimilarKanjiAsync: none,
+    getSimilarByMeaningAsync: none,
+    getRadicalsForKanjiAsync: none,
+    getKanjiUsingRadicalAsync: none,
+    getStrokePathsAsync: none,
+    getPrimitivesForKanjiAsync: none,
+  };
+});
+
+import ListDetailScreen from "@/app/(tabs)/lists/[id]";
+import { BookmarkPopover } from "@/components/BookmarkPopover";
+import { KanjiDetail } from "@/components/KanjiDetail";
+import { useListsStore } from "@/stores/lists";
+
+const AT = "2026-01-01T00:00:00.000Z";
+const later = () => new Date().toISOString();
+const addList = (id: string, name = id) =>
+  h.userDb.runAsync("INSERT INTO lists (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)", [
+    id,
+    name,
+    AT,
+    AT,
+  ]);
+const addWord = (entryId: number, at = AT) =>
+  h.userDb.runAsync(
+    "INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at) VALUES (?, 'one', ?, ?, ?, ?)",
+    [`w${entryId}`, entryId, AT, entryId, at],
+  );
+const removeWord = (entryId: number) =>
+  h.userDb.runAsync("UPDATE list_entries SET deleted_at = ?, updated_at = ? WHERE id = ?", [
+    later(),
+    later(),
+    `w${entryId}`,
+  ]);
+/** Awaited, because reading the saved sort order suspends the list page. */
+async function show(element: React.ReactElement) {
+  let page!: ReturnType<typeof render>;
+  await act(async () => void (page = render(element)));
+  return page;
+}
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+beforeEach(async () => {
+  h.userDb = createTestDb();
+  h.dictDb = { missing: 0 };
+  h.os = "ios";
+  h.focus = [];
+  h.markDirty.mockClear();
+  await addList("one", "One");
+  useListsStore.setState({ scrollCache: {} });
+});
+afterEach(cleanup);
+
+describe("the list page", () => {
+  const words = () => [...document.querySelectorAll("b")].map((b) => Number(b.textContent));
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+  async function open(count: number) {
+    for (let i = 1; i <= count; i++) await addWord(i);
+    await useListsStore.getState().load(h.userDb);
+    const page = await show(<ListDetailScreen />);
+    await waitFor(() => expect(words()).toHaveLength(Math.min(count, 100)));
+    return page;
+  }
+  const comeBack = async () => {
+    await act(async () => h.focus.at(-1)!());
+    await settle();
+  };
+
+  it("shows the word after the first page once one on it is removed", async () => {
+    await open(150);
+    // Twice, as an impatient finger does.
+    const remove = screen.getAllByText("Remove")[4];
+    fireEvent.click(remove);
+    fireEvent.click(remove);
+    await settle();
+    fireEvent.click(screen.getByText("more"));
+    await settle();
+    expect(words()).toEqual([...range(1, 4), ...range(6, 150)]);
+    expect(useListsStore.getState().lists[0].entryCount).toBe(149);
+    expect(h.markDirty).toHaveBeenCalled();
+  });
+
+  it("shows what another page did to the list, and keeps its place", async () => {
+    await open(150);
+    fireEvent.click(screen.getByText("more"));
+    await settle();
+    await removeWord(3);
+    await addWord(151, later());
+    await comeBack();
+    expect(words()).toEqual([1, 2, ...range(4, 151)]);
+  });
+
+  it("on web, does not bring back an outdated copy", async () => {
+    h.os = "web";
+    const page = await open(3);
+    page.unmount();
+    // As many words as before.
+    await removeWord(3);
+    await addWord(4, later());
+    await show(<ListDetailScreen />);
+    await settle();
+    expect(words()).toEqual([1, 2, 4]);
+  });
+
+  it("on web, shows a word once the dictionary that has it arrives", async () => {
+    h.os = "web";
+    h.dictDb = { missing: 2 };
+    for (const id of [1, 2, 3]) await addWord(id);
+    await useListsStore.getState().load(h.userDb);
+    const page = await show(<ListDetailScreen />);
+    await waitFor(() => expect(words()).toEqual([1, 3]));
+    h.dictDb = { missing: 0 };
+    page.rerender(<ListDetailScreen />);
+    await waitFor(() => expect(words()).toEqual([1, 2, 3]));
+  });
+});
+
+describe("the bookmark menu", () => {
+  it("shows a list together with its tick, and never those of the last word", async () => {
+    await addList("two", "Two");
+    await addWord(7);
+    const read = h.userDb.getAllAsync;
+    h.userDb.getAllAsync = async (sql, params) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return read(sql, params) as never;
+    };
+    const seen = new Set<string>();
+    const watch = new MutationObserver(() => {
+      if (screen.queryByText("One")) seen.add(String(screen.queryAllByText("tick").length));
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    const menu = await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+    await screen.findByText("tick");
+    menu.rerender(<BookmarkPopover visible={false} onClose={() => {}} entryId={8} />);
+    await settle();
+    expect(seen).toEqual(new Set(["1"]));
+    seen.clear();
+    menu.rerender(<BookmarkPopover visible onClose={() => {}} entryId={8} />);
+    await settle();
+    await screen.findByText("One");
+    await settle();
+    expect(seen).toEqual(new Set(["0"]));
+    watch.disconnect();
+  });
+
+  it("does not offer a review session's list, which the next review empties", async () => {
+    await addList("_smart_one", "Smart Review");
+    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+    await screen.findByText("One");
+    expect(screen.queryByText("Smart Review")).toBeNull();
+  });
+
+  it("makes one list however often Create is tapped", async () => {
+    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+    fireEvent.click(screen.getByText("New List..."));
+    fireEvent.change(screen.getByPlaceholderText("List name..."), { target: { value: " N5 " } });
+    const create = screen.getByText("Create");
+    fireEvent.click(create);
+    fireEvent.click(create);
+    await settle();
+    expect(await h.userDb.getAllAsync("SELECT name FROM lists WHERE id <> 'one'")).toEqual([
+      { name: "N5" },
+    ]);
+    expect(screen.getAllByText("N5")).toHaveLength(1);
+  });
+});
+
+describe("the kanji page", () => {
+  it("keeps the story in the editor until it is stored", async () => {
+    await show(<KanjiDetail literal="食" />);
+    fireEvent.click(await screen.findByText(/Tap to add/));
+    const write = h.userDb.runAsync;
+    h.userDb.runAsync = async () => {
+      throw new Error("refused");
+    };
+    fireEvent.click(screen.getByText("save story"));
+    await screen.findByText(/did not save/);
+    h.userDb.runAsync = write;
+    fireEvent.click(screen.getByText("save story"));
+    await waitFor(() => expect(screen.queryByText("save story")).toBeNull());
+    expect(await h.userDb.getAllAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual([
+      { mnemonic: "My story" },
+    ]);
+  });
+
+  it("shows a story written elsewhere when it is come back to", async () => {
+    await show(<KanjiDetail literal="食" />);
+    await screen.findByText(/Tap to add/);
+    await h.userDb.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, keyword, updated_at) VALUES ('食', 'Theirs', 'dine', '')",
+    );
+    // A keyword opened and left as it was says nothing about the new one.
+    fireEvent.click(screen.getByText("pencil"));
+    fireEvent.blur(screen.getByPlaceholderText("eat"));
+    await act(async () => h.focus.forEach((focus) => focus()));
+    await screen.findByText("Theirs");
+    expect(screen.getByText("dine")).toBeTruthy();
+  });
+});

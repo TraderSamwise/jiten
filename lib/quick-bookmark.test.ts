@@ -12,6 +12,7 @@ import {
 } from "./quick-bookmark";
 import { generateId } from "@/db/helpers";
 import { useBookmarkStore } from "@/stores/bookmarks";
+import { useListsStore } from "@/stores/lists";
 import type { WrappedUserDb } from "@/db/user-db";
 
 let rawDb: WrappedUserDb & { close: () => void };
@@ -277,5 +278,62 @@ describe("two saves of the same word at once", () => {
     expect([...(useBookmarkStore.getState().listIdsByKey.get("e:1001") ?? [])]).toEqual(["two"]);
     // And it never blinked off on the way: the word was saved throughout.
     expect(shown).not.toContain(false);
+  });
+});
+
+describe("the screen and the database agree", () => {
+  const shown = () => ({
+    lists: [...(useBookmarkStore.getState().listIdsByKey.get("e:1001") ?? [])],
+    count: useListsStore.getState().lists.find((l) => l.id === "one")?.entryCount,
+  });
+
+  test.each([
+    ["adding", addEntryToList, ["one"], 1],
+    ["removing", removeEntryFromList, [], 0],
+  ])("when %s is refused at the card, after the entry", async (_name, write, lists, count) => {
+    await createList("one", "One");
+    if (write === removeEntryFromList) await addEntryToList(db, 1001, "one");
+    await useListsStore.getState().load(rawDb);
+    const refuseCards =
+      <T extends unknown[], R>(run: (sql: string, ...rest: T) => Promise<R>) =>
+      async (sql: string, ...rest: T) => {
+        if (/^(insert|update).*srs_cards/i.test(sql)) throw new Error("refused");
+        return run(sql, ...rest);
+      };
+    const refusing = getUserDrizzle({
+      ...rawDb,
+      runAsync: refuseCards(rawDb.runAsync),
+      getAllAsync: refuseCards(rawDb.getAllAsync) as WrappedUserDb["getAllAsync"],
+    });
+    await expect(write(refusing, 1001, "one")).rejects.toThrow();
+    expect(await getEntryListIds(db, 1001)).toEqual(lists);
+    expect(shown()).toEqual({ lists, count });
+  });
+
+  test("when a word is saved while the bookmarks are being read", async () => {
+    await createList("one", "One");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const slow = {
+      ...rawDb,
+      getAllAsync: async (sql: string, params?: unknown[]) => {
+        const rows = await rawDb.getAllAsync(sql, params);
+        await held;
+        return rows;
+      },
+    } as WrappedUserDb;
+    const loading = useBookmarkStore.getState().load(slow);
+    await addEntryToList(db, 1001, "one");
+    release();
+    await loading;
+    expect(shown().lists).toEqual(["one"]);
+  });
+
+  test("a review session's own list does not make a word look saved", async () => {
+    await createList("_smart_one", "Smart Review");
+    await seedDefaultListEntry("_smart_one", 1001);
+    await useBookmarkStore.getState().load(rawDb);
+    expect(shown().lists).toEqual([]);
+    expect(await getEntryListIds(db, 1001)).toEqual([]);
   });
 });
