@@ -15,7 +15,7 @@ const isDuplicateColumn = (err: unknown) => String(err).includes("duplicate colu
 const compareAtNextSync = (db: WrappedUserDb) =>
   db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
 
-/** Every table, index and `table.column` the database has. */
+/** Every table, index, trigger and `table.column` the database has. */
 async function readParts(db: WrappedUserDb): Promise<Set<string>> {
   const rows = await db.getAllAsync<{ part: string }>(
     `SELECT name AS part FROM sqlite_master UNION ALL
@@ -28,7 +28,7 @@ async function readParts(db: WrappedUserDb): Promise<Set<string>> {
 /**
  * Runs the migrations on a phone, where the driver hides a statement that was refused.
  *
- * So a table, column or index counts as added once it is there, whatever version was
+ * So a table, column, index or trigger counts as added once it is there, whatever version was
  * recorded: what is missing is added at every launch, also if it was skipped long ago. A
  * step that changes rows says itself whether it worked. If not, those after it wait with it
  * for the next launch, as they may delete what it was to keep. The app opens all the same.

@@ -26,6 +26,7 @@ import { moveCardsInCloud } from "./moved-cards";
 import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
 import {
   hasChangedSince,
+  thisMoment,
   hasRefusedChanges,
   hasUnsentChanges,
   noteRemovedBooks,
@@ -444,7 +445,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       const isOver = () => !!signal?.aborted || !mountedRef.current;
       let cleared = false;
       try {
-        let askedAt = new Date().toISOString();
+        let asked = await thisMoment(userDb);
         // Before waiting for any sync, as one takes minutes to give up if the cloud never answers.
         await requireCloud();
         if (mayLose) {
@@ -453,7 +454,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           // Outside withoutSync(), as the answer can take any time.
           if (!sent.ok || (await hasRefusedChanges(userDb))) {
             // That sync may have dated rows itself, and the user can lose what it left unsent.
-            askedAt = new Date().toISOString();
+            asked = await thisMoment(userDb);
             if (!(await mayLose(sent.error))) return;
           }
         }
@@ -464,7 +465,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           await requireCloud((turso) => moveCardsInCloud(userDb, turso));
           if (isOver()) return;
           await resetLocalUserData(userDb, async (tx) => {
-            if (await hasChangedSince(tx, askedAt))
+            if (await hasChangedSince(tx, asked))
               throw new Error(
                 "Nothing on this device was cleared, as something was changed on it meanwhile. Please try again.",
               );

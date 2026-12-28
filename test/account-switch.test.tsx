@@ -1832,6 +1832,45 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     },
   );
 
+  it.each([
+    ["nothing", 60],
+    ["nothing", 5], // its date has passed by then
+    ["the list", 60],
+    ["the list", 5],
+  ])(
+    "tells an edit of a list that a clock dated ahead from the list as it was: %s (%i minutes)",
+    async (change, ahead) => {
+      h.hardSync = true;
+      await start(platform);
+      const later = new Date(Date.now() + ahead * 60_000).toISOString();
+      await h.clouds.ann.db.runAsync(TABLES.lists, ["ann-ahead", later, later]);
+      setUser("ann");
+      await pass(20_000);
+      h.clouds.ann.client.migrate = async () => Promise.reject(new Error("writes are blocked"));
+      await edit("ann");
+      h.answer = null;
+      replace["a hard sync"]();
+      await pass(10_000);
+      expect(h.questions).toHaveLength(1);
+      if (change === "the list")
+        await h.device.runAsync("UPDATE lists SET name = 'new', updated_at = ? WHERE id = ?", [
+          new Date().toISOString(),
+          "ann-ahead",
+        ]);
+      await pass(6 * 60_000);
+      h.reply!(true);
+      await pass(20_000);
+      const name = await h.device.getFirstAsync("SELECT name FROM lists WHERE id = 'ann-ahead'");
+      if (change === "nothing") {
+        expect(h.alerts).toEqual([]);
+        expect(h.closed).toBe(1);
+      } else {
+        expect(h.alerts).toEqual([expect.stringMatching(/changed on it meanwhile/)]);
+        expect(name).toEqual({ name: "new" });
+      }
+    },
+  );
+
   it("does not say of a cleared device that it still has the data", async () => {
     await start(platform);
     setUser("ann");
@@ -1852,7 +1891,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     setUser("ann");
     await pass(20_000);
     const before = await rows(h.device);
-    h.failReads = /updated_at > \? AND updated_at <= \?/;
+    h.failReads = /json_group_array\(version\)/;
     replace["the cloud's data"]();
     await pass(20_000);
     expect(await rows(h.device)).toEqual(before);

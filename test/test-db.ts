@@ -8,8 +8,23 @@ import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { withTurns } from "@/db/save-turns";
 import type { WrappedUserDb } from "@/db/user-db";
 
+/** Has SQLite's `now` follow the clock that a test sets, as it does on a device. */
+export function followClock(db: Database.Database): Database.Database {
+  const plain = new Database(":memory:");
+  const statements = new Map<number, Database.Statement>();
+  return db.function("strftime", { varargs: true }, (...args: unknown[]) => {
+    if (!statements.has(args.length))
+      statements.set(
+        args.length,
+        plain.prepare(`SELECT strftime(${args.map(() => "?").join(", ")})`).pluck(),
+      );
+    const at = args[1] === "now" ? new Date().toISOString() : args[1];
+    return statements.get(args.length)!.get(args[0], at, ...args.slice(2));
+  });
+}
+
 export function createMigratedDb(): Database.Database {
-  const db = new Database(":memory:");
+  const db = followClock(new Database(":memory:"));
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
 

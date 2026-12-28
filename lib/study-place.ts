@@ -140,6 +140,9 @@ async function writePlace(db: UserDrizzle, listId: string, { after, owed }: Stud
   await db.run(
     sql`UPDATE lists SET study_position = ${count}, updated_at = ${updatedAt} WHERE id = ${listId}`,
   );
+  // A list with a date in the future got a later one than this, which the note has to have.
+  const { at } = await readList(db, listId);
+  if (at !== updatedAt) await writeNote(db, listId, { after, owed, count, at });
   useListsStore.getState().updateList(listId, { studyPosition: count, updatedAt });
   return count;
 }
@@ -276,7 +279,10 @@ export function changeList(
     const count = place.after ? await writePlace(db, listId, place) : 0;
     const updatedAt = new Date().toISOString();
     await change(updatedAt);
-    if (place.after) await writeNote(db, listId, { ...place, count, at: updatedAt });
+    if (place.after) {
+      const { at } = await readList(db, listId);
+      await writeNote(db, listId, { ...place, count, at });
+    }
     return updatedAt;
   });
 }
