@@ -57,6 +57,8 @@ describe.each([
     ["/proxy/syosetu/n1/12/", "https://ncode.syosetu.com/n1/12/"],
     ["/proxy/syosetu/n1/?p=2", "https://ncode.syosetu.com/n1/?p=2"],
     ["/proxy/syosetu/", "https://ncode.syosetu.com/"],
+    ["/proxy/syosetu/n1/?a&&b=&", "https://ncode.syosetu.com/n1/?a&&b=&"],
+    ["/proxy/syosetu/n1/?%5B...route%5D=proxy&p=2", "https://ncode.syosetu.com/n1/?p=2"],
     [
       "/proxy/syosetu-api/novelapi/api/?word=%E7%8C%AB+%26%20a%2Bb&of=t-n&of=w&route=x&path=y&e",
       "https://api.syosetu.com/novelapi/api/?word=%E7%8C%AB+%26%20a%2Bb&of=t-n&of=w&route=x&path=y&e",

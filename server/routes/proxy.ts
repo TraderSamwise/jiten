@@ -13,7 +13,7 @@ const ORIGINS: Record<string, string> = {
   syosetu: "https://ncode.syosetu.com",
 };
 
-/** `...route=`, however it is encoded: the name of api/[...route].ts. */
+/** The name of api/[...route].ts as a parameter, with or without its brackets. */
 const VERCEL_ROUTE = /^(?:\[|%5B)?\.\.\.route(?:\]|%5D)?=/i;
 
 async function handleProxy(c: Context) {
@@ -26,7 +26,7 @@ async function handleProxy(c: Context) {
 
   // Vercel can add which file of api/ it ran to the query. The rest goes on as it is.
   const asked = search.slice(1).split("&");
-  const query = asked.filter((part) => part && !VERCEL_ROUTE.test(part)).join("&");
+  const query = asked.filter((part) => !VERCEL_ROUTE.test(part)).join("&");
   const targetUrl = `${ORIGINS[route]}/${path}${query ? `?${query}` : ""}`;
 
   try {
