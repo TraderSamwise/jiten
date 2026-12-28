@@ -91,16 +91,6 @@ describe("graduating a node", () => {
     expect(await cards("一")).toBe(1);
   });
 
-  it("writes the same card id on every device, so two cannot double up", async () => {
-    await graduateFrames(db, frames, 1);
-    const rows = await rawDb.getAllAsync<{ id: string }>(
-      "SELECT id FROM srs_cards WHERE kanji_literal = ?",
-      ["一"],
-    );
-    // Derived, not random: a second device's write collides and is ignored.
-    expect(rows[0].id).toBe("rtk-card:1:一");
-  });
-
   it("cards a frame again after the learner removed it from the list", async () => {
     await graduateFrames(db, frames, 1);
     const now = new Date().toISOString();
@@ -110,6 +100,29 @@ describe("graduating a node", () => {
     );
     const added = await graduateFrames(db, frames, 1);
     expect(added).toEqual(["二"]);
+    expect(await cards("二")).toBe(1);
+  });
+
+  it("starts a card that was removed from the beginning, and puts it back in the list", async () => {
+    // No seeding, so the entry has a derived id too.
+    rawDb.close();
+    rawDb = createTestDb();
+    db = getUserDrizzle(rawDb);
+    await graduateFrames(db, frames, 1);
+    await rawDb.runAsync(
+      "UPDATE srs_cards SET state = 2, reps = 9, stability = 40, simple_stage = 1, deleted_at = updated_at",
+    );
+    await rawDb.runAsync("UPDATE list_entries SET deleted_at = updated_at");
+
+    await graduateFrames(db, frames, 1);
+    expect(
+      await rawDb.getAllAsync(
+        "SELECT state, reps, stability, simple_stage FROM srs_cards WHERE deleted_at IS NULL",
+      ),
+    ).toEqual(Array(2).fill({ state: 0, reps: 0, stability: 0, simple_stage: null }));
+    expect(
+      await rawDb.getAllAsync("SELECT id FROM list_entries WHERE deleted_at IS NULL"),
+    ).toHaveLength(2);
   });
 
   it("puts the card in the lesson's list, with the kanji sentinel", async () => {

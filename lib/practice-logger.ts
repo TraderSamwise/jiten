@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { practiceEvents, practiceSessions, confusionPairs, confusionEvents } from "@/db/schema";
 import { generateId } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
@@ -19,6 +19,8 @@ export type PracticeMode =
   | "rtk_cloze";
 
 interface PracticeEvent {
+  /** Given by a caller that may have to take the answer back. */
+  id?: string;
   entryId: number;
   kanjiLiteral?: string | null;
   listId?: string | null;
@@ -34,7 +36,7 @@ export async function logPracticeEvent(db: UserDrizzle, event: PracticeEvent): P
   await db
     .insert(practiceEvents)
     .values({
-      id: generateId(),
+      id: event.id ?? generateId(),
       entryId: event.entryId,
       kanjiLiteral: event.kanjiLiteral ?? null,
       listId: event.listId ?? null,
@@ -47,6 +49,26 @@ export async function logPracticeEvent(db: UserDrizzle, event: PracticeEvent): P
       sessionId: event.sessionId ?? null,
     })
     .onConflictDoNothing();
+}
+
+/** Takes back an answer the user changed, so it is not counted beside the new one. */
+export async function deletePracticeEvent(db: UserDrizzle, id: string): Promise<void> {
+  await db.delete(practiceEvents).where(eq(practiceEvents.id, id));
+}
+
+/** Takes back the session's last answer to a word, which a list can hold twice. */
+export async function deleteSessionAnswer(
+  db: UserDrizzle,
+  sessionId: string,
+  entryId: number,
+): Promise<void> {
+  const last = db
+    .select({ id: practiceEvents.id })
+    .from(practiceEvents)
+    .where(and(eq(practiceEvents.sessionId, sessionId), eq(practiceEvents.entryId, entryId)))
+    .orderBy(sql`rowid DESC`)
+    .limit(1);
+  await db.delete(practiceEvents).where(inArray(practiceEvents.id, last));
 }
 
 export async function logSessionSummary(
