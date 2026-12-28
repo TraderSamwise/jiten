@@ -18,6 +18,7 @@ import { importListToDb } from "@/lib/list-transfer";
 import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
 import { getEntryPracticeStats } from "@/lib/practice-stats";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
+import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { addDownloaded, setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
@@ -1876,6 +1877,24 @@ describe("taking everything from the cloud again", () => {
     await before(a);
     await createList(a, "l");
     await review(a, "unsent", 1 / 3);
+    vi.setSystemTime(vi.getRealSystemTime());
+    expect(await repairRatchetedIntervals(a.db)).toBe(1);
+    await resetLocalUserData(a.db);
+    expect(await count(a, "srs_cards")).toBe(0);
+  });
+
+  it("keeps no repaired card from a backup that the cloud has not seen", async () => {
+    const [a, b] = devices;
+    vi.setSystemTime(vi.getRealSystemTime() - 90 * 86_400_000);
+    await createList(b, "l");
+    await review(b, "unsent", 1 / 3);
+    const { tables } = await attemptBackup(b.db);
+    pass(60_000);
+    await syncOn(a);
+    await resetLocalUserData(a.db);
+    await syncOn(a);
+    pass(120_000);
+    await importBackup(a.db, JSON.stringify({ version: 1, tables }));
     vi.setSystemTime(vi.getRealSystemTime());
     expect(await repairRatchetedIntervals(a.db)).toBe(1);
     await resetLocalUserData(a.db);
