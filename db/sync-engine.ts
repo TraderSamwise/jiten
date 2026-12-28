@@ -2,7 +2,7 @@ import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
-import { settleClearedHistory } from "./cleared-history";
+import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
 import { compare } from "./sync-compare";
@@ -201,7 +201,7 @@ interface Run {
   refusedBefore: Set<string>;
   /** The version of each row the server is known to have, so as not to send it again. */
   known: Map<string, string>;
-  /** Practice sessions that ended until then are not to be taken from the server. */
+  /** The date until which the practice history is cleared. */
   clearedUntil: string;
 }
 
@@ -332,7 +332,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
 /** Ask for rows by key. The server limits the size of an answer, so ask for less if told to. */
 async function fetchRows(run: Run, table: SyncTable, keys: string[]): Promise<Row[]> {
   const isSession = table.name === "practice_sessions";
-  const notCleared = isSession ? ` AND ${table.timestampCol} > ?` : "";
+  const notCleared = isSession ? ` AND NOT (${IS_CLEARED})` : "";
   try {
     const { rows } = await run.turso.execute({
       sql: `SELECT ${columnsOf(run, table).join(", ")} FROM ${table.name} WHERE ${table.pk} IN (${placeholdersFor(keys)})${notCleared}`,
@@ -619,7 +619,7 @@ export async function sync(
 
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
-    const { version, clearedUntil, isRestored } = await settleClearedHistory(localDb, turso);
+    const { version, clearedUntil } = await settleClearedHistory(localDb, turso);
     const run: Run = {
       db: localDb,
       turso,
@@ -627,7 +627,7 @@ export async function sync(
       pulled: 0,
       refused: new Set(),
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
-      known: new Map(isRestored ? [] : knownRows.get(localDb)),
+      known: new Map(knownRows.get(localDb)),
       clearedUntil,
     };
     onProgress?.(0.1);

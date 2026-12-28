@@ -137,8 +137,8 @@ export const UNSENT_QUEUED_KEY = "unsent_changes_queued";
 /** `sync_meta` key: when the practice history was cleared here, until the server knows. */
 export const SESSIONS_CLEARED_HERE_KEY = "sessions_cleared_here";
 
-/** `sync_meta` key: when a backup brought practice sessions back, until the next sync. */
-export const SESSIONS_RESTORED_HERE_KEY = "sessions_restored_here";
+/** `sync_meta` key: sessions from a backup or from before the first sign-in, until the next sync. */
+export const SESSIONS_ADDED_HERE_KEY = "sessions_added_here";
 
 /** The owner stays noted: data that is left, or comes back, is still theirs. */
 async function clearTables(
@@ -237,7 +237,6 @@ async function noteHistoryCleared(db: WrappedUserDb, at: string) {
      SELECT ?, ? WHERE EXISTS (SELECT 1 FROM sync_meta WHERE key = ? AND value != 'local')`,
     [SESSIONS_CLEARED_HERE_KEY, at, DATA_OWNER_KEY],
   );
-  await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [SESSIONS_RESTORED_HERE_KEY]);
 }
 
 /** Delete selected data categories locally (soft-delete mutable, hard-delete append) and remotely. */
@@ -272,7 +271,13 @@ export async function deleteSelectedData(
     if (turso) {
       for (const table of cat.append) {
         try {
-          await turso.execute(`DELETE FROM ${table}`);
+          // Another device may have sent a session since.
+          const sessions = CLOUD_APPEND_TABLES.find(({ name }) => name === table);
+          await turso.execute(
+            sessions
+              ? { sql: `DELETE FROM ${table} WHERE ${sessions.timestampCol} <= ?`, args: [now] }
+              : `DELETE FROM ${table}`,
+          );
         } catch (e) {
           console.warn(`[DeleteData] Remote delete ${table} failed:`, e);
         }

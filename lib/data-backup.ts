@@ -1,7 +1,7 @@
 import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { SENT_UNTIL_KEY } from "@/db/simple-repair";
-import { SESSIONS_RESTORED_HERE_KEY } from "@/db/sync-helpers";
+import { noteSessionsAdded } from "@/db/cleared-history";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
@@ -923,12 +923,11 @@ async function restoreTables(
         console.warn(`[Import] ${rowErrors.length} row(s) of ${tableName} failed`, rowErrors[0]);
       }
 
-      // A history cleared before this comes back everywhere: see db/cleared-history.ts.
-      if (tableName === "practice_sessions" && written > 0)
-        await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [
-          SESSIONS_RESTORED_HERE_KEY,
-          now,
-        ]);
+      // They are to come back also if the history was cleared before this.
+      if (tableName === "practice_sessions") {
+        const ids = wantedRows.map((row) => row?.[pk]).filter((id) => typeof id === "string");
+        await noteSessionsAdded(db, now, ids);
+      }
 
       result.succeeded.push(tableName);
       result.totalRows += written;

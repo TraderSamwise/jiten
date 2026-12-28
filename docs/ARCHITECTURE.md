@@ -951,13 +951,15 @@ Mutable tables use `deleted_at IS NOT NULL` to mark deletions. The `deleted_at` 
 
 #### Cleared practice history
 
-Rows of `practice_sessions` are removed outright, so what tells the others is a date in the server's own `sync_meta`: `sessions_cleared_until`. `settleClearedHistory()` (`db/cleared-history.ts`) reads it at the start of every sync, in the request that reads `push_version`, so it costs none and needs no compare. `test/cleared-history.test.ts` covers what follows.
+Rows of `practice_sessions` are removed outright, so what tells the others is a date in the server's own `sync_meta`: `sessions_cleared_until`. It never goes back. `settleClearedHistory()` (`db/cleared-history.ts`) reads it at the start of every sync, in the request that reads `push_version`, so it costs none and needs no compare. `test/cleared-history.test.ts` covers what follows.
 
 - **Clearing** (`deleteSelectedData()`) notes the time in `sessions_cleared_here`, unless the data belongs to no account yet. The next sync moves the server's date up to it and deletes the server's sessions that ended until then, in one batch. So a history cleared offline is cleared as well, also if a hard sync comes first.
-- **Every other device** deletes its sessions that ended until then, once for each date, before it sends anything. That includes those made offline before the clearing. Those that ended after it stay and are sent. Answers (`practice_events`) never sync, so each device keeps its own.
-- **Older builds** know no date. They keep their sessions, and can send some of them again. Those lie on the server, and are left out when sessions are fetched. Such a build that clears the history sets no date.
-- **A restored backup** brings its sessions back. If it holds any from before the date and was restored after it, the next sync removes the date from the server and sends them. Whichever of the two came last wins, also offline. The same goes for the sessions of a device that syncs for the first time, as they were not part of the history that was cleared.
-- **Clocks.** The server's clock comes with the date. A device that is fast dates its clearing back by that much, and one that is slow keeps as much more of its own. A wrong clock can thus leave an old session, but the device that made a new one does not lose it. What cannot be told is a session that a third device with a slow clock had already sent: it goes from the server and from the others, and stays where it was made.
+- **Every other device** deletes its sessions that ended until then, once for each date, whenever it next syncs. That includes those made offline before the clearing. Those that ended after it stay and are sent. Answers (`practice_events`) never sync, so each device keeps its own.
+- **Older builds** know no date. They keep their sessions, and can send some of them again, as the first sync after an update from such a build may do (`queueUnsentChanges()`). Those lie on the server, and are left out when sessions are fetched. Such a build that clears the history sets no date.
+- **Sessions brought in from elsewhere** are spared by a clearing from before they were: those in a backup, and those a device had before its first sign-in. `sessions_added_here` holds their ids until the next sync. That gives the ones that the date does away with a new id, `spared:<date>:<id>`, which every device takes to be as recent as that date. So only these come back, everywhere, and the next clearing takes them too. The id is the same whichever device puts a session back. An older build that still has the session may show it twice.
+- **A clearing sent late.** The server notes in `sessions_added_at` when sessions were last brought in. A clearing made offline before that, but sent after it, is dropped, and the device that made it gets the history back. Otherwise it would take what was put back since.
+- **Clocks.** The server's clock comes with the date. A device that is fast dates its clearing back by that much, and one that is slow keeps as much more of its own. The time a request takes counts as a wrong clock too, as nothing tells them apart. That can leave a session that ended within those seconds before the clearing, but finishing one and then clearing the history takes longer. An answer that took over 5 seconds, as when a phone slept meanwhile, is asked for again, up to twice.
+- **What a wrong clock can still cost.** A session made after the clearing goes if it was dated by a slow clock that was put right before the sync, if the clock of the clearing device was changed before its sync, or if a third device with a slow clock had already sent it. In the last case that device keeps it.
 
 #### Push filters
 
@@ -1029,7 +1031,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **Built-in lists.** Each device makes them for itself and gives their words ids of its own, so a word is told by what it is (`list_id`, `entry_id`, `kanji_literal`). One that is here stays as it is, one that is missing is added, and one that was deleted here comes back if it is live in the file. Files with the random list ids from before March 2026, which the recovery screen can still write, are read as if they had the fixed ones; a list with a built-in name that was not made along with others is the user's own.
 - **Built-in lists deleted in the file** stay on a device that has them. The app deletes them only all together (Delete Data), and makes them anew on the next visit to Lists. A deletion from a file would not be followed by that, as the seeding flags here are set, so they would be gone for good.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
-- **Cleared practice history** comes back with a backup from before, on every device. See [Cleared practice history](#cleared-practice-history).
+- **Cleared practice history** comes back on every device, as far as the file has it. See [Cleared practice history](#cleared-practice-history).
 - **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. Importing a list does too. If that sync fails, the restore goes ahead.
 - **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted. So is anything in a table of the file that is no row.
 - **The app meanwhile.** What the app reads or saves waits until the restore is over, as for any `writeForSure()`, so a screen opened meanwhile loads after it. Sign Out is off meanwhile.
@@ -1166,7 +1168,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `last_change_stored`     | The mark of the last `writeForSure()`                        |
 | `sessions_cleared_until` | The server's date that this device last carried out          |
 | `sessions_cleared_here`  | When the practice history was cleared here, until it is sent |
-| `sessions_restored_here` | When a backup brought sessions back, until the next sync     |
+| `sessions_added_here`    | Sessions from a backup or before the first sign-in, and when |
 
 ### Background downloads and sync ordering
 

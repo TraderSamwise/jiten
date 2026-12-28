@@ -1,6 +1,7 @@
 /** What is left of the practice history on each device once one of them has cleared it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
+import type { Client } from "@libsql/client/web";
 import { changeDataOwner, setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
 import { deleteSelectedData, resetLocalUserData, wipeAccountData } from "@/db/sync-helpers";
@@ -23,13 +24,23 @@ interface Device {
   db: WrappedUserDb;
   /** How far its clock is ahead. */
   fastBy: number;
-  sync: (requests?: number) => Promise<void>;
+  sync: (requests?: number, mayFail?: boolean) => Promise<void>;
 }
+/** What the network does around the statement it is given. */
+let network: (statement: string, work: () => Promise<unknown>) => Promise<unknown>;
 let server: Database.Database;
 /** What everybody else's clock says. */
 let time: number;
 
 const pass = (ms: number) => vi.setSystemTime((time += ms));
+
+function overNetwork(client: Client): Client {
+  const through = (method: "execute" | "batch" | "migrate") => (statements: never) =>
+    network(JSON.stringify(statements), () => client[method](statements));
+  return Object.fromEntries(
+    (["execute", "batch", "migrate"] as const).map((method) => [method, through(method)]),
+  ) as unknown as Client;
+}
 
 /** Do something by the device's own clock. */
 async function on<T>(device: Device, work: () => Promise<T>): Promise<T> {
@@ -52,13 +63,13 @@ async function addDevice(
   const device: Device = {
     db,
     fastBy,
-    sync: async (requests = Infinity) => {
+    sync: async (requests = Infinity, mayFail = false) => {
       pass(1000);
       await on(device, async () => {
-        const client = connect(server, () => requests-- <= 0);
+        const client = overNetwork(connect(server, () => requests-- <= 0));
         if (kind === "old") return oldSync(db, client);
         const result = await sync(db, client, { userId: "me" });
-        if (requests >= 0) expect(result).toMatchObject({ ok: true });
+        if (requests >= 0 && !mayFail) expect(result).toMatchObject({ ok: true });
       });
       pass(1000);
     },
@@ -102,6 +113,7 @@ const hardSync = async (device: Device) => {
 const ALL = "SELECT session_id FROM practice_sessions ORDER BY session_id";
 const sessions = async ({ db }: Device) =>
   (await db.getAllAsync<{ session_id: string }>(ALL)).map((row) => row.session_id);
+const LAST_PUSHED = "SELECT value FROM sync_meta WHERE key = 'last_pushed_at'";
 const answers = async ({ db }: Device) =>
   (await db.getAllAsync("SELECT 1 FROM practice_events")).length;
 const onServer = () =>
@@ -126,6 +138,7 @@ beforeEach(() => {
   for (const level of ["log", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation(() => {});
   server = createSyncServer(() => time);
+  network = (_, work) => work();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -204,16 +217,30 @@ it("a clearing not yet sent is gone with the account's data", async () => {
   await expectEverywhere([a, b], ["a"]);
 });
 
-it("sessions of a device that never synced are kept when it signs in", async () => {
+it.each([
+  ["with the user's choice", (db: WrappedUserDb) => changeDataOwner(db, "me", async () => {})],
+  ["without a question", (db: WrappedUserDb) => setDataOwner(db, "me")],
+])("sessions of a device that never synced are kept when it signs in %s", async (_, signIn) => {
   const [a, b] = [await addDevice(), await addDevice("web", { owner: null })];
   await practise(a, "a");
   await practise(b, "b");
   await a.sync();
   await clear(a);
   await a.sync();
-  await changeDataOwner(b.db, "me", async () => {});
+  await signIn(b.db);
   await settle(b, a);
   await expectEverywhere([a, b], ["b"]);
+});
+
+it("sessions of an owner who is only put back are not taken for new ones", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "a");
+  await settle(a, b);
+  await clear(a);
+  await a.sync();
+  await setDataOwner(b.db, "me");
+  await settle(b, a);
+  await expectEverywhere([a, b], []);
 });
 
 it("sessions that an older build sends again reach no other device", async () => {
@@ -311,6 +338,252 @@ it("a backup without older sessions leaves the rest cleared", async () => {
   await restore(b, await backUp(b));
   await settle(b, a, late);
   await expectEverywhere([a, b, late], ["new"]);
+});
+
+describe("a history put back after a clearing that is sent late", () => {
+  let a: Device;
+  let b: Device;
+  let file: string;
+  beforeEach(async () => {
+    [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await settle(a, b);
+    file = await backUp(a);
+  });
+
+  it("stays, and comes back to the device that cleared it", async () => {
+    await clear(a, { online: false });
+    pass(DAY);
+    await restore(b, file);
+    await b.sync();
+    pass(DAY);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["old"]);
+  });
+
+  it("stays if only the answer to the clearing was lost", async () => {
+    await clear(a, { online: false });
+    network = async (statement, work) => {
+      const answer = await work();
+      if (statement.includes("DELETE FROM practice_sessions"))
+        throw new Error("Network request failed");
+      return answer;
+    };
+    await a.sync(Infinity, true);
+    network = (_, work) => work();
+    expect(onServer()).toEqual([]);
+    await settle(b);
+    await restore(b, file);
+    await b.sync();
+    await settle(a, b);
+    await expectEverywhere([a, b], ["old"]);
+  });
+
+  it("does not keep a later clearing from being sent", async () => {
+    await restore(b, file);
+    await b.sync();
+    await clear(a, { online: false });
+    await settle(b, a);
+    await expectEverywhere([a, b], []);
+  });
+
+  it("is there once if two devices restore it", async () => {
+    await clear(a);
+    await settle(a, b);
+    await restore(a, file);
+    await restore(b, file);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["old"]);
+  });
+
+  it("is there once if two files have it, from before and after it was put back", async () => {
+    await clear(a);
+    await restore(a, file);
+    await settle(a, b);
+    const later = await backUp(a);
+    await clear(b);
+    await settle(b, a);
+    await restore(a, file);
+    await restore(a, later);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["old"]);
+  });
+
+  it("stays if it is from two files", async () => {
+    await clear(a);
+    await practise(a, "newer");
+    await settle(a, b);
+    const later = await backUp(a);
+    await clear(a);
+    await settle(a, b);
+    await restore(a, file);
+    await restore(a, later);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["newer", "old"]);
+  });
+});
+
+describe("a clearing is not undone", () => {
+  it.each(["web", "native"] as const)(
+    "by a device whose first sync was cut off before it (%s)",
+    async (kind) => {
+      const [a, b, late] = [await addDevice(kind), await addDevice(kind), await addDevice(kind)];
+      await practise(a, "old");
+      await settle(a, b);
+      for (let requests = 0; !(await sessions(late)).length; requests++) await late.sync(requests);
+      expect(await late.db.getFirstAsync(LAST_PUSHED)).toBeNull();
+      pass(DAY);
+      await clear(a);
+      await settle(a, b);
+      await settle(late, a, b);
+      await expectEverywhere([a, b, late], []);
+    },
+  );
+
+  it("by a device that did a hard sync offline and studied since", async () => {
+    const [a, b, late] = [await addDevice(), await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await settle(a, b, late);
+    await on(b, () => resetLocalUserData(b.db));
+    await practise(b, "b before");
+    await clear(a);
+    await a.sync();
+    await settle(b, late, a);
+    await expectEverywhere([a, b, late], []);
+  });
+
+  it("by a backup without old sessions on a device that has not heard of it", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await settle(a, b);
+    await clear(a);
+    await practise(a, "new");
+    await a.sync();
+    await restore(b, await backUp(a));
+    await settle(b, a);
+    await expectEverywhere([a, b], ["new"]);
+  });
+
+  it("but for the sessions of the device that signs in, or those in the backup", async () => {
+    const [a, b, late] = [await addDevice(), await addDevice(), await addDevice()];
+    const [joining, old] = [await addDevice("web", { owner: null }), await addDevice("old")];
+    await practise(joining, "own");
+    await practise(a, "in the file");
+    await settle(a, b, late, old);
+    const file = await backUp(a);
+    await practise(old, "from the old build");
+    await practise(a, "after the file");
+    await settle(a, b, late, old);
+    await clear(a);
+    await a.sync();
+    await old.db.runAsync("UPDATE sync_meta SET value = '' WHERE key = 'last_pushed_at'");
+    await old.sync();
+    await changeDataOwner(joining.db, "me", async () => {});
+    await joining.sync();
+    await restore(b, file);
+    await settle(b, joining, a, late);
+    const kept = ["in the file", "own"];
+    for (const device of [a, b, late, joining]) expect(await sessions(device)).toEqual(kept);
+    const fresh = await addDevice();
+    await fresh.sync();
+    expect(await sessions(fresh)).toEqual(kept);
+  });
+});
+
+it("what was sent since the clearing outlives the request that clears the server", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "old");
+  await settle(a, b);
+  const slow = connect(server);
+  const execute = slow.execute.bind(slow);
+  slow.execute = (async (statement: string) => {
+    if (/practice_sessions/.test(JSON.stringify(statement))) {
+      pass(1000);
+      await practise(b, "new");
+      await b.sync();
+    }
+    return execute(statement);
+  }) as typeof slow.execute;
+  await deleteSelectedData(a.db, slow, new Set(["practice"]));
+  await settle(a, b);
+  await expectEverywhere([a, b], ["new"]);
+});
+
+it("an older clearing that is sent later does not move the date back", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "old");
+  await settle(a, b);
+  await clear(a, { online: false });
+  await practise(b, "between");
+  await clear(b);
+  await b.sync();
+  const until = () =>
+    server.prepare("SELECT value FROM sync_meta WHERE key = 'sessions_cleared_until'").get();
+  const before = until();
+  await settle(a, b);
+  expect(until()).toEqual(before);
+  await expectEverywhere([a, b], []);
+});
+
+it("a history cleared again while that is being sent is cleared again", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "old");
+  await settle(a, b);
+  await clear(a, { online: false });
+  network = async (statement, work) => {
+    const answer = await work();
+    if (statement.includes("DELETE FROM practice_sessions")) {
+      network = (_, later) => later();
+      await practise(b, "during the sync");
+      await b.sync();
+      await clear(a, { online: false });
+    }
+    return answer;
+  };
+  await a.sync();
+  await settle(a, b);
+  await expectEverywhere([a, b], []);
+});
+
+describe("an answer that takes long", () => {
+  /** The first answer that says what was cleared comes `ms` late. */
+  const holdUp = (ms: number, before: boolean) => {
+    network = async (statement, work) => {
+      if (!statement.includes("push_version")) return work();
+      network = (_, later) => later();
+      if (before) pass(ms);
+      const answer = await work();
+      if (!before) pass(ms);
+      return answer;
+    };
+  };
+
+  it.each([
+    ["the device that clears, on the way back", "a", false],
+    ["the device that clears, on the way there", "a", true],
+    ["the other, on the way back", "b", false],
+    ["the other, on the way there", "b", true],
+  ])("is not taken for a wrong clock by %s", async (_, slow, before) => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await settle(a, b);
+    await clear(a, { online: false });
+    if (slow === "a") holdUp(DAY, before);
+    await a.sync();
+    if (slow === "b") holdUp(DAY, before);
+    await settle(b, a);
+    await expectEverywhere([a, b], []);
+  });
+});
+
+it("a clearing dated ahead of the present does not reach past it", async () => {
+  const [a, b] = [await addDevice("web", { fastBy: 30 * DAY }), await addDevice()];
+  await clear(a, { online: false });
+  a.fastBy = 0; // somebody puts the clock right
+  await a.sync();
+  await practise(b, "new");
+  await settle(b, a);
+  await expectEverywhere([a, b], ["new"]);
 });
 
 describe("a wrong clock", () => {

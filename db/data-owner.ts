@@ -4,6 +4,7 @@
  * or replaces rows can ask here first. Null before the first sign-in.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { noteOwnSessions } from "./cleared-history";
 import { EPOCH, setSyncMeta, writeForSure } from "./sync-local";
 import { DATA_OWNER_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
@@ -34,7 +35,7 @@ export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
   if (old === SIGNED_OUT) return null;
   // If the database cannot store it, it stays where it is. Its owner still gets in.
   if (old)
-    await setDataOwner(db, old).catch((err) =>
+    await storeOwner(db, old).catch((err) =>
       console.warn("[DataOwner] Could not move the old record:", err),
     );
   return old;
@@ -64,6 +65,17 @@ export async function requireOwner(db: WrappedUserDb, userId: string): Promise<v
 }
 
 export async function setDataOwner(db: WrappedUserDb, userId: string): Promise<void> {
+  await noteSessionsWithoutOwner(db);
+  await storeOwner(db, userId);
+}
+
+/** What was studied before the first sign-in is no part of a history the account has cleared. */
+async function noteSessionsWithoutOwner(db: WrappedUserDb): Promise<void> {
+  const owner = await readOwner(db);
+  if (!owner || owner === SIGNED_OUT) await noteOwnSessions(db);
+}
+
+async function storeOwner(db: WrappedUserDb, userId: string): Promise<void> {
   await setSyncMeta(db, DATA_OWNER_KEY, userId);
   await AsyncStorage.removeItem(OLD_KEY);
 }
@@ -76,6 +88,7 @@ export async function changeDataOwner(
 ): Promise<void> {
   await writeForSure(db, async (tx) => {
     await clear(tx);
+    if (owner) await noteSessionsWithoutOwner(tx);
     if (owner) await setSyncMeta(tx, DATA_OWNER_KEY, owner);
     else await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
   });
