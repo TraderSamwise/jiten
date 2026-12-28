@@ -8,6 +8,7 @@ import React, { useEffect } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dropStaleUnsaved } from "@/lib/saved-books";
+import { stubXhr } from "@/test/xhr-over-fetch";
 import { createNativeTestDb } from "@/test/native-user-db";
 
 const h = vi.hoisted(() => {
@@ -26,14 +27,22 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   View: ({ children }: Box) => <div>{children}</div>,
   ActivityIndicator: () => <i>busy</i>,
-  SectionList: ({ sections, renderItem }: any) =>
-    sections.map((section: any) =>
-      section.data.map((item: any) => <div key={item.number}>{renderItem({ item })}</div>),
-    ),
+  SectionList: ({ sections, renderItem, ListEmptyComponent }: any) =>
+    sections.length === 0
+      ? ListEmptyComponent
+      : sections.map((section: any) =>
+          section.data.map((item: any) => <div key={item.number}>{renderItem({ item })}</div>),
+        ),
 }));
 vi.mock("@shopify/flash-list", () => ({
-  FlashList: ({ data, renderItem, keyExtractor }: any) =>
-    data.map((item: any) => <div key={keyExtractor(item)}>{renderItem({ item })}</div>),
+  FlashList: ({ data, renderItem, keyExtractor, ListHeaderComponent }: any) => (
+    <div>
+      {ListHeaderComponent}
+      {data.map((item: any) => (
+        <div key={keyExtractor(item)}>{renderItem({ item })}</div>
+      ))}
+    </div>
+  ),
 }));
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: Box) => <span>{children}</span> }));
 vi.mock("@/components/ui/input", () => ({
@@ -49,6 +58,9 @@ vi.mock("@/components/ui/card", () => ({
   ),
   CardTitle: ({ children }: Box) => <b>{children}</b>,
   CardDescription: ({ children }: Box) => <span>{children}</span>,
+}));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
 }));
 vi.mock("@/components/SwipeableRow", () => ({
   SwipeableRow: ({ children, actions }: any) => (
@@ -94,6 +106,8 @@ const contents = (count: number) =>
 let held: Map<string, () => void>;
 let hold: (url: string) => boolean;
 let answers: (url: string) => string;
+/** Whether the connection breaks for an address. */
+let broken: (url: string) => boolean;
 
 const books = () => h.db.getAllAsync("SELECT * FROM books WHERE deleted_at IS NULL");
 const card = (title: string) =>
@@ -125,10 +139,13 @@ beforeEach(() => {
   h.params = { ncode: "n1", title: "山", writer: "川" };
   held = new Map();
   hold = () => false;
+  broken = () => false;
+  stubXhr();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       if (hold(url)) await new Promise<void>((resolve) => held.set(url, resolve));
+      if (broken(url)) throw new TypeError("Failed to fetch");
       return new Response(answers(url));
     }),
   );
@@ -285,6 +302,93 @@ describe("a chapter from the list", () => {
     fireEvent.click(card("第2話"));
     await waitFor(() => expect(h.alert).toHaveBeenCalledTimes(2));
     expect(h.push).not.toHaveBeenCalled();
+  });
+});
+
+describe("when the site cannot be reached", () => {
+  const tryAgain = () => fireEvent.click(screen.getByText("Try again"));
+
+  it("the chapters can be asked for again", async () => {
+    broken = () => true;
+    answers = () => contents(2);
+    render(<NovelSyosetuScreen />);
+    await waitFor(() => screen.getByText(/^Failed to load chapters. The connection .* was lost/));
+    tryAgain();
+    await waitFor(() => screen.getByText(/^Failed to load chapters/));
+    broken = () => false;
+    tryAgain();
+    await waitFor(() => card("第1話"));
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("a search can be made again, and does not list what another found", async () => {
+    answers = (url) => JSON.stringify([{ allcount: 1 }, { ncode: "n1", title: url.slice(-1) }]);
+    h.params = {};
+    render(<BrowseSyosetuScreen />);
+    const type = (value: string) =>
+      fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+    type("馬");
+    await waitFor(() => expect(screen.getAllByTestId("card")).toHaveLength(1));
+    broken = () => true;
+    type("鹿");
+    await waitFor(() => screen.getByText(/^Search failed. The connection to the site was lost/));
+    expect(screen.queryAllByTestId("card")).toEqual([]);
+    broken = () => false;
+    tryAgain();
+    await waitFor(() => expect(screen.getAllByTestId("card")).toHaveLength(1));
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("an earlier search for the same words does not undo the last", async () => {
+    const word = (url: string) => new URL(url).searchParams.get("word")!;
+    answers = (url) => JSON.stringify([{ allcount: 1 }, { ncode: "n1", title: word(url) }]);
+    h.params = {};
+    render(<BrowseSyosetuScreen />);
+    const type = (value: string) =>
+      fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+    let first = true;
+    hold = (url) => word(url) === "山" && first;
+    broken = hold;
+    type("山");
+    await waitFor(() => expect(held.size).toBe(1));
+    const breakOff = held.get([...held.keys()][0])!;
+    first = false;
+    type("山田");
+    await waitFor(() => expect(card("山田")).toBeTruthy());
+    type("山");
+    await waitFor(() => expect(card("山")).toBeTruthy());
+    first = true;
+    await act(async () => breakOff());
+    await settle();
+    expect(card("山")).toBeTruthy();
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("the app on a phone says nothing of the website", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }));
+    h.params = {};
+    render(<BrowseSyosetuScreen />);
+    expect(screen.queryByText(/website/)).toBeNull();
+    h.params = { ncode: "n1", title: "山", writer: "川" };
+    render(<NovelSyosetuScreen />);
+    await waitFor(() => screen.getByText(/Failed to fetch ToC page 1: 403$/));
+  });
+
+  it("a chapter can be tapped again", async () => {
+    await openNovel();
+    broken = () => true;
+    fireEvent.click(card("第2話"));
+    await waitFor(() =>
+      expect(h.alert).toHaveBeenCalledWith(
+        "Download failed",
+        "The connection to the site was lost. Please try again.",
+      ),
+    );
+    await waitFor(() => expect(card("第2話").textContent).not.toContain("busy"));
+    broken = () => false;
+    fireEvent.click(card("第2話"));
+    await waitFor(() => expect(h.push).toHaveBeenCalled());
+    expect(await books()).toHaveLength(1);
   });
 });
 

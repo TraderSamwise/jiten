@@ -15,6 +15,9 @@ import {
 } from "./review-marks";
 import type { WrappedUserDb } from "@/db/user-db";
 
+// The times below are written in UTC, and a study day goes by the local clock.
+vi.stubEnv("TZ", "UTC");
+
 let rawDb: WrappedUserDb & { close: () => void };
 let db: UserDrizzle;
 

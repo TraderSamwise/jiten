@@ -1,5 +1,5 @@
 /** What the patches to expo-sqlite's worker are for. */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 
 let opfs: Opfs;
@@ -69,4 +69,19 @@ describe("the patched SQLite worker", () => {
     await b.open();
     expect(await count(b, "x = 'old'")).toBe(2000);
   });
+});
+
+it.each([
+  ["Asia/Tokyo", "2026-03-11 11:00:00"],
+  ["America/New_York", "2026-03-10 22:00:00"],
+])("knows the local time, which the study day goes by (%s)", async (zone, local) => {
+  vi.stubEnv("TZ", zone);
+  try {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    await worker.execAsync("CREATE TABLE t (x); INSERT INTO t VALUES ('2026-03-11T02:00:00.000Z')");
+    expect(await count(worker, `datetime(x, 'localtime') = '${local}'`)).toBe(1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

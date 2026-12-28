@@ -2,7 +2,12 @@ import { describe, test, expect, beforeEach, afterAll } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import { getUserDrizzle } from "@/db/drizzle";
 import type { UserDrizzle } from "@/db/drizzle";
-import { logPracticeEvent, logSessionSummary, recordConfusion } from "./practice-logger";
+import {
+  deleteSessionAnswer,
+  logPracticeEvent,
+  logSessionSummary,
+  recordConfusion,
+} from "./practice-logger";
 import type { WrappedUserDb } from "@/db/user-db";
 
 let rawDb: WrappedUserDb & { close: () => void };
@@ -79,6 +84,21 @@ describe("logPracticeEvent", () => {
     const rows = await rawDb.getAllAsync("SELECT * FROM practice_events");
     expect(rows).toHaveLength(2);
   });
+});
+
+// ─── deleteSessionAnswer ───
+
+test("deleteSessionAnswer takes back only the last answer to a word asked twice", async () => {
+  const answer = { entryId: 1, practiceMode: "typing_game", sessionId: "s" } as const;
+  await logPracticeEvent(db, { ...answer, correct: true });
+  await logPracticeEvent(db, { ...answer, correct: false });
+  await logPracticeEvent(db, { ...answer, entryId: 2, correct: true });
+  await deleteSessionAnswer(db, "s", 1);
+  const rows = await rawDb.getAllAsync("SELECT entry_id, correct FROM practice_events");
+  expect(rows).toEqual([
+    { entry_id: 1, correct: 1 },
+    { entry_id: 2, correct: 1 },
+  ]);
 });
 
 // ─── logSessionSummary ───

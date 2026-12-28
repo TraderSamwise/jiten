@@ -1,5 +1,15 @@
 import { htmlToText, rubyToNotation } from "@tradersamwise/jiten-reader-core";
-import { proxyUrl } from "./proxy";
+import { Platform } from "react-native";
+import { download, RefusedDownload } from "./download";
+
+/**
+ * Syosetu answers the server of the website with a 403 for every page of a novel,
+ * though not for a search. The app on a phone asks Syosetu itself.
+ */
+export const NOVELS_REFUSED =
+  "Syosetu does not let the website open its novels. You can open them in the Jiten app for iPhone.";
+/** Where that is known beforehand. In development the proxy runs on your own computer. */
+export const areNovelsRefused = Platform.OS === "web" && !__DEV__;
 
 export interface SyosetuNovel {
   ncode: string;
@@ -22,6 +32,10 @@ export interface SyosetuTocSection {
   chapters: SyosetuChapter[];
 }
 
+async function downloadText(url: string, failure: string): Promise<string> {
+  return new TextDecoder("utf-8").decode(await download(url, failure));
+}
+
 export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
   const params = new URLSearchParams({
     word: query,
@@ -30,10 +44,8 @@ export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
     of: "t-n-w-s-ga-l-e",
   });
 
-  const resp = await fetch(proxyUrl(`https://api.syosetu.com/novelapi/api/?${params}`));
-  if (!resp.ok) throw new Error(`Syosetu API error: ${resp.status}`);
-
-  const data = await resp.json();
+  const url = `https://api.syosetu.com/novelapi/api/?${params}`;
+  const data = JSON.parse(await downloadText(url, "Syosetu API error"));
 
   // First element is the metadata (allcount), rest are novels
   if (!Array.isArray(data) || data.length < 2) return [];
@@ -51,10 +63,11 @@ export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
 }
 
 async function fetchPage(path: string, name: string): Promise<string> {
-  const resp = await fetch(proxyUrl(`https://ncode.syosetu.com/${path}`));
-  if (!resp.ok) throw new Error(`Failed to fetch ${name}: ${resp.status}`);
-
-  const html = await resp.text();
+  const url = `https://ncode.syosetu.com/${path}`;
+  const html = await downloadText(url, `Failed to fetch ${name}`).catch((err) => {
+    const isRefused = err instanceof RefusedDownload && err.status === 403;
+    throw isRefused && Platform.OS === "web" ? new Error(NOVELS_REFUSED) : err;
+  });
   if (!/<\/html\s*>/i.test(html)) throw new Error("The download was cut off. Please try again.");
   return html;
 }

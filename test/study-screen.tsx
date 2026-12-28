@@ -1,0 +1,370 @@
+/**
+ * The study screen itself, on a local user database.
+ *
+ * Only what a test page cannot have is stubbed: native views, animation and the
+ * dictionary. The database answers a tick later, as the real drivers do, so two
+ * taps can land inside one write.
+ */
+import React from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { vi } from "vitest";
+import { createTestDb } from "./test-db";
+import type { WrappedUserDb } from "@/db/user-db";
+import type { DictEntry, FlashcardMode, SrsCardRow, WordList } from "@/db/types";
+
+const h = vi.hoisted(() => ({
+  userDb: null as unknown,
+  listId: "list",
+  markDirty: () => {},
+  goBack: () => {},
+  dictDb: {},
+  spelling: {} as Record<number, string>,
+  similar: {} as Record<string, string>,
+}));
+
+vi.mock("react-native", async () => {
+  const React = await import("react");
+  type Props = Record<string, any>;
+  // The study row is moved by translateX and its cards placed by left, so the
+  // two together say which card is in view.
+  const box = ({ children, style }: Props) => {
+    const flat = Object.assign({}, ...[style].flat(3).filter(Boolean));
+    const x = flat.transform?.find?.((t: Props) => "translateX" in t)?.translateX;
+    return React.createElement("div", { "data-x": x, "data-left": flat.left }, children);
+  };
+  const { AppState } = await vi.importActual<Props>("./__mocks__/react-native");
+  return {
+    AppState,
+    Platform: { OS: "web", select: (options: Props) => options.web ?? options.default },
+    ActionSheetIOS: {},
+    StyleSheet: { create: (styles: Props) => styles },
+    View: box,
+    ScrollView: box,
+    ActivityIndicator: () => React.createElement("span", null, "loading"),
+    Modal: ({ visible, children }: Props) =>
+      visible ? React.createElement("div", null, children) : null,
+    Text: ({ children }: Props) => React.createElement("span", null, children),
+    Switch: () => null,
+    KeyboardAvoidingView: box,
+    TextInput: ({ value, onChangeText, onKeyPress, placeholder }: Props) =>
+      React.createElement("input", {
+        value,
+        placeholder,
+        onChange: (event: Props) => onChangeText?.(event.target.value),
+        onKeyDown: (event: Props) => onKeyPress?.({ nativeEvent: { key: event.key } }),
+      }),
+    Pressable: ({ children, onPress, onPressIn, onPressOut, disabled }: Props) =>
+      React.createElement(
+        "div",
+        {
+          role: "button",
+          onMouseDown: onPressIn,
+          onMouseUp: onPressOut,
+          onClick: (event: Props) => {
+            event.stopPropagation();
+            if (!disabled) onPress?.();
+          },
+        },
+        children,
+      ),
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
+  };
+});
+
+vi.mock("react-native-reanimated", async () => {
+  const React = await import("react");
+  const RN = await import("react-native");
+  const still = (value: unknown) => value;
+  return {
+    default: { View: RN.View },
+    useSharedValue: (value: unknown) => React.useRef({ value }).current,
+    useAnimatedStyle: (style: () => unknown) => style(),
+    withTiming: still,
+    withSequence: still,
+    interpolate: () => 0,
+    runOnJS: still,
+    Easing: { inOut: still, out: still, in: still, ease: 0, quad: 0 },
+  };
+});
+vi.mock("react-native-gesture-handler", async () => {
+  const React = await import("react");
+  const pan: Record<string, unknown> = {};
+  for (const name of ["activeOffsetX", "failOffsetY", "onStart", "onUpdate", "onEnd"]) {
+    pan[name] = () => pan;
+  }
+  return {
+    Gesture: {
+      Pan: () => pan,
+      Tap: () => ({ onEnd: (onTap: () => void) => onTap }),
+      Exclusive: (_pan: unknown, onTap: () => void) => onTap,
+    },
+    GestureDetector: ({ gesture, children }: { gesture: () => void; children: React.ReactNode }) =>
+      React.createElement("div", { "data-testid": "card", onClick: gesture }, children),
+  };
+});
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ listId: h.listId }),
+  useRouter: () => ({ push: () => {} }),
+  useFocusEffect: () => {},
+  usePathname: () => "/lists/study",
+}));
+vi.mock("@/lib/navigation", () => ({
+  useSafeGoBack: () => h.goBack,
+  useTabRouter: () => ({ pushKanji: () => {} }),
+}));
+vi.mock("@/components/CustomHeaderScreen", () => ({
+  CustomHeaderScreen: ({ children }: { children: React.ReactNode }) => children,
+  HeaderPlaceholder: () => null,
+  NavigatingOverlay: () => null,
+  useWebBackdrop: () => ({}),
+}));
+vi.mock("@/components/PitchAccent", () => ({ PitchAccent: () => null, splitMorae: () => [] }));
+vi.mock("@/components/MnemonicText", () => ({ MnemonicText: () => null }));
+vi.mock("@/components/PrimitiveChips", () => ({ PrimitiveChips: () => null }));
+vi.mock("@/components/MnemonicClozeInput", () => ({ MnemonicClozeInput: () => null }));
+vi.mock("@/components/DueCardsSection", () => ({ DueCardsSection: () => null }));
+vi.mock("@/lib/icons", () => {
+  const names = ["X", "Settings", "Info", "Check", "ChevronLeft", "ChevronRight", "Mic", "Flag"];
+  return Object.fromEntries(names.map((name) => [name, () => <i>{name}</i>]));
+});
+vi.mock("@/lib/voice-recognition", () => ({
+  useVoiceRecognition: () => ({ isListening: false }),
+  requestVoicePermissions: async () => true,
+}));
+vi.mock("@/lib/audio", () => ({ playEntryAudio: () => {} }));
+vi.mock("@/db/provider", () => ({
+  useDatabase: () => ({ dictDb: h.dictDb, audioDb: null, strokesDb: null }),
+}));
+vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local" }) }));
+vi.mock("@/db/sync-provider", () => ({
+  useSync: () => ({ markDirty: h.markDirty }),
+}));
+vi.mock("@/db/search", () => ({
+  getEntries: async (_db: unknown, ids: number[]) => ids.map(word),
+}));
+vi.mock("@/db/kanji-search", () => ({
+  getKanjiBatchAsync: async () => [],
+  getSimilarKanjiAsync: async (_db: unknown, literal: string) =>
+    h.similar[literal] ? [{ literal: h.similar[literal], score: 0.9, rank: 1 }] : [],
+  getPrimitivesForKanjiAsync: async () => [],
+}));
+
+vi.stubGlobal("__DEV__", false);
+
+import StudyScreen from "@/app/(tabs)/lists/study";
+import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
+import { useListsStore } from "@/stores/lists";
+
+export const LIST = "list";
+
+/** Kana, so that it can be typed. */
+export const reading = (id: number) =>
+  "な" + [...String(id)].map((digit) => "あいうえおかきくけこ"[Number(digit)]).join("");
+
+function word(id: number): DictEntry {
+  return {
+    id,
+    common: true,
+    jlptLevel: null,
+    kanji: [{ text: h.spelling[id] ?? `word${id}`, common: true, tags: [] }],
+    kana: [{ text: reading(id), romaji: null, common: true, tags: [] }],
+    senses: [
+      {
+        partOfSpeech: [],
+        glosses: [{ lang: "eng", text: `meaning${id}` }],
+        field: null,
+        misc: null,
+        info: null,
+      },
+    ],
+    pitchAccents: [],
+  };
+}
+
+/** Makes word 1 and another one easily mixed up. */
+export function spellLikeWord1(other: number) {
+  h.spelling = { 1: "待つ", [other]: "持つ" };
+  h.similar = { 待: "持", 持: "待" };
+}
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Lets everything under way finish, without moving the clock. */
+export async function settle(rounds = 40) {
+  for (let i = 0; i < rounds; i++) await act(tick);
+}
+
+/** Moves the clock, timers included. */
+export async function wait(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await settle();
+}
+
+type Raw = ReturnType<typeof createTestDb>;
+
+export interface StudyBench {
+  /** The database at once, for the test's own reads and writes. */
+  db: Raw;
+  /** Refuses the writes this returns true for. */
+  refuse: (when: ((sql: string) => boolean) | null) => void;
+  /** Keeps the statements this returns true for waiting, until the result is called. */
+  hold: (when: (sql: string) => boolean) => () => void;
+  cards: () => Promise<SrsCardRow[]>;
+  card: (word: number) => Promise<SrsCardRow>;
+}
+
+/** Real time stops at `at`; the test moves it with `wait`. */
+export function useStudyClock(at: string) {
+  vi.useFakeTimers({
+    now: new Date(at),
+    toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+  });
+}
+
+export async function openBench(options: {
+  mode: FlashcardMode;
+  words: number;
+  listId?: string;
+  list?: Record<string, unknown>;
+}): Promise<StudyBench> {
+  const db = createTestDb();
+  const listId = options.listId ?? LIST;
+  h.listId = listId;
+  const now = new Date(Date.now() - 86_400_000).toISOString();
+  await db.runAsync(
+    `INSERT INTO lists (id, name, flashcard_mode, configured, created_at, updated_at)
+     VALUES (?, 'List', ?, 1, ?, ?)`,
+    [listId, options.mode, now, now],
+  );
+  for (const [column, value] of Object.entries(options.list ?? {})) {
+    await db.runAsync(`UPDATE lists SET ${column} = ?`, [value]);
+  }
+  for (let id = 1; id <= options.words; id++) {
+    await db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [`entry${id}`, listId, id, now, id - 1, now],
+    );
+    await db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
+      [`card${id}`, id, listId, now, new Date(Date.parse(now) + id).toISOString(), now],
+    );
+  }
+
+  let refused: ((sql: string) => boolean) | null = null;
+  let held: { when: (sql: string) => boolean; until: Promise<void> } | null = null;
+  const later =
+    <A extends [sql: string, ...unknown[]], R>(run: (...args: A) => Promise<R>) =>
+    async (...args: A) => {
+      await tick();
+      if (held?.when(args[0])) await held.until;
+      const result = await run(...args);
+      await tick();
+      return result;
+    };
+  const app: WrappedUserDb = {
+    getAllAsync: later(db.getAllAsync) as WrappedUserDb["getAllAsync"],
+    getFirstAsync: later(db.getFirstAsync) as WrappedUserDb["getFirstAsync"],
+    runAsync: later(async (sql: string, params?: any[]) => {
+      if (refused?.(sql)) throw new Error("Write refused");
+      return db.runAsync(sql, params);
+    }),
+    alone: db.alone,
+    sync: () => {},
+  };
+  h.userDb = app;
+  await useListsStore.getState().load(db);
+
+  const cards = () =>
+    db.getAllAsync<SrsCardRow>(`${SRS_CARD_SELECT} FROM srs_cards ORDER BY entry_id`);
+  return {
+    db,
+    refuse: (when) => {
+      refused = when;
+    },
+    hold: (when) => {
+      let letThrough = () => {};
+      held = { when, until: new Promise((resolve) => (letThrough = resolve)) };
+      return () => {
+        held = null;
+        letThrough();
+      };
+    },
+    cards,
+    card: async (id) => (await cards()).find((row) => row.entryId === id)!,
+  };
+}
+
+export async function openScreen(Screen: React.ComponentType) {
+  render(<Screen />);
+  await wait(100);
+}
+
+export const openStudy = () => openScreen(StudyScreen);
+
+export async function leaveStudy() {
+  h.spelling = {};
+  h.similar = {};
+  cleanup();
+  await settle();
+}
+
+export const storedList = (): WordList =>
+  useListsStore.getState().lists.find((l) => l.id === LIST)!;
+
+/** The word the learner is looking at. */
+export function shown(): number | null {
+  const row = document.querySelector<HTMLElement>("[data-x]");
+  if (!row) return null;
+  const at = -Number(row.dataset.x);
+  const card = [...row.children].find((el) => Number((el as HTMLElement).dataset.left) === at);
+  const texts = [...(card?.querySelectorAll("span") ?? [])].map((span) => span.textContent);
+  const text = texts.find((label) => /^word\d+$/.test(label ?? ""));
+  return text ? Number(text.slice(4)) : null;
+}
+
+/** A tap on the card, which turns it over. */
+export async function flip() {
+  fireEvent.click(screen.getAllByTestId("card")[0]);
+  await settle();
+}
+
+const button = (label: string | RegExp) => screen.getAllByText(label).at(-1)!;
+
+/** One tap, not waiting for what it sets going. */
+export function tap(label: string | RegExp) {
+  const target = button(label);
+  fireEvent.mouseDown(target);
+  fireEvent.mouseUp(target);
+  fireEvent.click(target);
+}
+
+export async function press(label: string | RegExp) {
+  tap(label);
+  await settle();
+}
+
+/** Taps answered one after the other, with nothing drawn in between. */
+export async function slowTaps(...labels: (string | RegExp)[]) {
+  await act(async () => {
+    for (const label of labels) {
+      tap(label);
+      for (let i = 0; i < 40; i++) await tick();
+    }
+  });
+  await settle();
+}
+
+export function key(name: string) {
+  fireEvent.keyDown(document, { key: name });
+}
+
+export const has = (label: string | RegExp) => screen.queryAllByText(label).length > 0;

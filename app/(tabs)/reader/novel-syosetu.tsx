@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { View, SectionList, ActivityIndicator } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { Text } from "@/components/ui/text";
+import { LoadFailed } from "@/components/LoadFailed";
 import { PressableCard, CardTitle } from "@/components/ui/card";
 import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Download, Trash2 } from "@/lib/icons";
@@ -12,7 +13,6 @@ import {
   type SyosetuTocSection,
   type SyosetuChapter,
 } from "@/lib/syosetu-api";
-import { alert } from "@/lib/confirm";
 
 export default function NovelSyosetuScreen() {
   const { ncode, title, writer } = useLocalSearchParams<{
@@ -24,6 +24,8 @@ export default function NovelSyosetuScreen() {
 
   const [sections, setSections] = useState<SyosetuTocSection[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     lookUp(sections.flatMap((section) => section.chapters.map((c) => `${ncode}/${c.number}`)));
@@ -38,7 +40,8 @@ export default function NovelSyosetuScreen() {
         if (!cancelled) setSections(toc);
       } catch (err) {
         if (!cancelled) {
-          alert("Failed to load chapters", err instanceof Error ? err.message : "Network error");
+          const reason = err instanceof Error ? err.message : "Network error";
+          setFailure(`Failed to load chapters. ${reason}`);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -47,7 +50,13 @@ export default function NovelSyosetuScreen() {
     return () => {
       cancelled = true;
     };
-  }, [ncode]);
+  }, [ncode, attempt]);
+
+  function retry() {
+    setFailure(null);
+    setLoading(true);
+    setAttempt((count) => count + 1);
+  }
 
   const toRemote = useCallback(
     (chapter: SyosetuChapter): RemoteBook => ({
@@ -141,11 +150,7 @@ export default function NovelSyosetuScreen() {
         renderItem={renderItem}
         renderSectionHeader={renderSectionHeader}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
-        ListEmptyComponent={
-          <View className="items-center py-16">
-            <Text className="text-muted-foreground">No chapters found.</Text>
-          </View>
-        }
+        ListEmptyComponent={failure ? <LoadFailed message={failure} onRetry={retry} /> : null}
       />
     </View>
   );
