@@ -77,10 +77,42 @@ describe("みたい", () => {
   });
 });
 
-it("reads がしたい and もしたい as する after a particle", () => {
-  expect(bases("がしたい")).not.toContain("がす");
-  expect(bases("もしたくない")).not.toContain("もす");
-  expect(bases("動かしたい")).toContain("動かす");
+describe("a particle or adverb is not a verb stem", () => {
+  it.each([
+    ["がしたい", "がす"],
+    ["もしたくない", "もす"],
+    ["からしたくない", "からす"],
+    ["もうしたくない", "もうす"],
+    ["もしませんでした", "もす"],
+    ["だしませんでした", "だす"],
+    ["はいませんでした", "はう"],
+    ["かいませんでした", "かう"],
+    ["かがいたしましょう", "かがく"],
+    ["といたい", "とう"],
+    ["にはいたくない", "にはう"],
+    ["くらいたく", "くらう"],
+    ["でなきゃ", "でる"],
+    ["かりしながら", "かる"],
+  ])("%s is not %s", (surface, verb) => {
+    expect(bases(surface)).not.toContain(verb);
+  });
+
+  it("still lets the verbs that end the same way through", () => {
+    expect(bases("動かしたい")).toContain("動かす");
+    expect(bases("暮らしたい")).toContain("暮らす");
+    expect(bases("使いたくて")).toContain("使う");
+    expect(bases("飼いませんでした")).toContain("飼う");
+    expect(bases("致しましょう")).toContain("致す");
+  });
+});
+
+// 降る is spelled with the same kanji and is as common, so order decides.
+it("puts ichidan 降りる ahead of godan 降る", () => {
+  for (const surface of ["降りたい", "降りたければ", "降りながら"]) {
+    expect(bases(surface).indexOf("降りる")).toBeGreaterThan(0);
+    expect(bases(surface).indexOf("降りる")).toBeLessThan(bases(surface).indexOf("降る"));
+  }
+  expect(bases("降りたく")).not.toContain("降る");
 });
 
 describe("くださる and its kind keep い before ～ます", () => {

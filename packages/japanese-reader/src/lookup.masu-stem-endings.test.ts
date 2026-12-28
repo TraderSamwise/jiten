@@ -48,6 +48,7 @@ describe.skipIf(!hasBothDbs)("a tap anywhere in the form finds the verb", () => 
     ["薬を", "飲まなきゃ", "。", "飲む"],
     ["無理に", "歌わされた", "。", "歌う"],
     ["お待たせして", "すみませんでした", "。", "済みません"],
+    ["次の駅で", "降りたい", "。", "降りる"],
   ])("%s[%s]%s", async (before, form, after, head) => {
     const text = before + form + after;
     for (let at = before.length; at < before.length + form.length; at++) {
@@ -65,6 +66,10 @@ describe.skipIf(!hasBothDbs)("ordinary text keeps its own words", () => {
     ["切れそうもないと云った。", "も", "そうもない", "そうもない"],
     ["秘密を知らされる。", "知", "知らされる", "知らす"],
     ["気持ちを表したい。", "表", "表したい", "表す"],
+    ["駅で降りたくせに。", "降", "降りた", "降りる"],
+    ["けが人はいませんでした。", "で", "いませんでした", "射る"],
+    ["いかがいたしましょうか。", "た", "いたしましょう", "致す"],
+    ["これくらいたくさんある。", "た", "たくさん", "沢山"],
   ])("%s", async (text, at, span, head) => {
     expect(await tap(text, text.indexOf(at))).toEqual({ span, head });
   });
