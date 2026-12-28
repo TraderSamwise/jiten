@@ -29,7 +29,7 @@ vi.mock("expo-sqlite", () => ({
     const db = device.file as Database.Database;
     return {
       execAsync: async (sql: string) => void db.exec(sql),
-      getAllAsync: async (sql: string, params: unknown[]) => db.prepare(sql).all(...params),
+      getAllAsync: async (sql: string, params: unknown[] = []) => db.prepare(sql).all(...params),
       getFirstAsync: async (sql: string, params: unknown[] = []) =>
         db.prepare(sql).get(...params) ?? null,
       runAsync: async (sql: string, params: unknown[]) => {
@@ -42,6 +42,7 @@ vi.mock("expo-sqlite", () => ({
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: vi.fn() }));
 vi.mock("@/components/DbRecoveryScreen", () => ({
+  DATABASE_INIT: "Database Init",
   setRecoveryDb: vi.fn(),
   DbRecoveryScreen: () => null,
 }));
@@ -166,6 +167,8 @@ describe.each(PLATFORMS)("a database of an older release on %s", (platform) => {
     fill(file, release, platform);
     const before = contents(file);
     expect(await launch(platform, file)).not.toBeNull();
+    // Found intact by `repairOnce`, rather than let through because the check failed.
+    if (platform === "web") expect(file.pragma("application_id", { simple: true })).toBe(75);
 
     const after = contents(file);
     for (const [table, rows] of Object.entries(before)) {

@@ -370,7 +370,7 @@ async function rescueRows(db: WrappedUserDb, table: string, query: string) {
     }
   };
   if (places.length > 0) await read(0, places.length - 1);
-  return rows.length > 0 ? { rows, complete: rows.length >= places.length } : null;
+  return rows.length > 0 ? rows : null;
 }
 
 /** Add each live book's text to its row, and say whether all of them were read. */
@@ -383,7 +383,16 @@ async function readBookTexts(db: WrappedUserDb, books: any[]): Promise<boolean> 
         "SELECT raw_content FROM books WHERE id = ?",
         [book.id],
       );
-      book.raw_content = row?.raw_content;
+      // In a damaged database the index may have lost the book, or name its double.
+      const text =
+        row?.raw_content ??
+        (
+          await db.getFirstAsync<{ raw_content: string }>(
+            "SELECT raw_content FROM books NOT INDEXED WHERE id = ? AND raw_content IS NOT NULL",
+            [book.id],
+          )
+        )?.raw_content;
+      book.raw_content = text ?? null;
     } catch (err) {
       console.error(`[Recovery] Failed to back up the text of book ${book.id}:`, err);
       complete = false;
@@ -404,9 +413,10 @@ export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
         ? await rescueRows(db, table.name, table.query).catch(() => null)
         : null;
       if (rescued) {
-        result.tables[table.name] = rescued.rows;
+        result.tables[table.name] = rescued;
         result.succeeded.push(table.name);
-        if (!rescued.complete) result.failed.push(someOf(table.name));
+        // Always, as the index need not know every row that could not be read.
+        result.failed.push(someOf(table.name));
         continue;
       }
       // This runs on a database that failed to open or migrate, which is

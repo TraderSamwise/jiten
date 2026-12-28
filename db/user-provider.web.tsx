@@ -175,18 +175,21 @@ class NeedsRecoveryError extends Error {
   }
 }
 
-async function openAndMigrateUserDb(evenIfDamaged: boolean): Promise<OpenUserDb> {
+/** The user chose to go on with a damaged database, until the page is loaded again. */
+let evenIfDamaged = false;
+
+async function openAndMigrateUserDb(): Promise<OpenUserDb> {
   await lastClosed;
   // Proactively ask other windows to release OPFS locks before opening.
   await ensureLockAvailable();
-  return trackWork(openUserDb(evenIfDamaged));
+  return trackWork(openUserDb());
 }
 
-async function openUserDb(evenIfDamaged: boolean): Promise<OpenUserDb> {
+async function openUserDb(): Promise<OpenUserDb> {
   const handedOver = watchClose();
   const db = await SQLite.openDatabaseAsync("user.db");
   try {
-    return await migrateUserDb(db, handedOver, evenIfDamaged);
+    return await migrateUserDb(db, handedOver);
   } catch (err) {
     if (!isDamageError(err) && !(err instanceof DamagedDatabaseError)) throw err;
     // A cut-off write can leave the file shorter than its first page says, and SQLite
@@ -200,7 +203,6 @@ async function openUserDb(evenIfDamaged: boolean): Promise<OpenUserDb> {
 async function migrateUserDb(
   db: SQLite.SQLiteDatabase,
   handedOver: () => boolean,
-  evenIfDamaged: boolean,
 ): Promise<OpenUserDb> {
   await db.execAsync("PRAGMA writable_schema = OFF");
   // On disk: a journal in memory is lost with the page, and leaves what it was writing
@@ -301,8 +303,6 @@ export function UserDatabaseProvider({
   // its generation and no-ops after an await if a newer lifecycle superseded it,
   // so a stale retry can never clobber an already-working session.
   const generation = useRef(0);
-  /** The user chose to go on with a damaged database, until the page is loaded again. */
-  const evenIfDamaged = useRef(false);
 
   const cancelRetry = useCallback(() => {
     if (retryTimer.current) {
@@ -314,9 +314,7 @@ export function UserDatabaseProvider({
   const runInit = useCallback(async (attempt = 0, gen = generation.current) => {
     if (gen !== generation.current) return; // superseded before we even started
     try {
-      const { raw, wrapped, close, forRecovery } = await openAndMigrateUserDb(
-        evenIfDamaged.current,
-      );
+      const { raw, wrapped, close, forRecovery } = await openAndMigrateUserDb();
       if (gen !== generation.current) return; // superseded while opening
       rawDbRef.current = raw;
       closeRef.current = close;
@@ -424,8 +422,8 @@ export function UserDatabaseProvider({
         error={{ message: state.error, source: DATABASE_INIT }}
         onDismiss={() => {
           setState({ userDb: null, isReady: true });
-          if (!state.isDamaged || evenIfDamaged.current) return;
-          evenIfDamaged.current = true;
+          if (!state.isDamaged || evenIfDamaged) return;
+          evenIfDamaged = true;
           runInit(0, generation.current);
         }}
       />

@@ -150,7 +150,7 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
           {"\n\n"}
           <Text style={s.stepLabel}>Step 3:</Text> Import the backup in Settings.
         </Text>
-        {!canSyncBack && (
+        {!(canSyncBack && lastSync) && (
           <Text style={s.warningText}>
             Without a backup or cloud sync, resetting will permanently delete all local data.
           </Text>
@@ -175,6 +175,7 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
             Backed up {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""}
             {backup.failed.length > 0 &&
               ` (${backup.failed.length} failed: ${backup.failed.join(", ")})`}
+            {error.source === DATABASE_INIT && ". What was already lost is not in it."}
           </Text>
         )}
       </View>

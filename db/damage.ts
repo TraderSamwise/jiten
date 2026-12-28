@@ -53,6 +53,14 @@ async function isIntact(db: Db): Promise<boolean> {
   return integrity_check === "ok";
 }
 
+/** Whether nothing is wrong but the indexes, which `quick_check` only counts. */
+async function hasSoundTables(db: Db): Promise<boolean> {
+  const found = await db.getAllAsync<{ quick_check: string }>("PRAGMA quick_check(1000)");
+  return found.every(({ quick_check }) =>
+    /^(ok|wrong # of entries in index .*)$/.test(quick_check),
+  );
+}
+
 /** One transaction, which is kept only if the database is intact at the end of it. */
 async function repair(db: Db): Promise<void> {
   const tables = await db.getAllAsync<{ name: string; keyIndex: string; key: string }>(
@@ -65,6 +73,8 @@ async function repair(db: Db): Promise<void> {
   await db.execAsync("PRAGMA foreign_keys = OFF");
   await db.execAsync("BEGIN IMMEDIATE");
   try {
+    // Filling a table with damaged pages again could lose rows, and the signs of it.
+    if (!(await hasSoundTables(db))) throw new DamagedDatabaseError();
     for (const { name, keyIndex, key } of tables) {
       // An index that still knows a row its table has lost: rebuilding it would wipe out
       // that trace. It can also be a row that was never saved, which looks the same.
@@ -120,6 +130,8 @@ async function dropOlderDoubles(db: Db, table: string, key: string): Promise<voi
        FROM ${table} NOT INDEXED WHERE (${key}) IN (${doubles(table, key)}))
        WHERE older OR nth > 1)`,
   );
+  const lost = `SELECT ${key} FROM ${table} NOT INDEXED EXCEPT SELECT ${key} FROM temp.kept`;
+  if (await exists(db, lost)) throw new DamagedDatabaseError();
   await db.execAsync(`DELETE FROM ${table}`);
   await db.execAsync(`INSERT INTO ${table} (rowid, ${columns.join(", ")}) SELECT * FROM kept`);
   await db.execAsync("DROP TABLE temp.kept");

@@ -788,9 +788,10 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 - **What there is.** Of 420 writes cut off at random points, 51 left the database intact, 86 damaged only its indexes, 35 its indexes and unused pages, 211 its tables, and 37 left one that does not open. Most of these open without a message, and answer some queries wrongly.
 - **Repaired without a word:** a database that is intact once `REINDEX` has run and has lost no row. It is one transaction on the on-disk journal, kept only if `integrity_check` then passes, so a repair that is cut off or finds no room changes nothing.
+- **A damaged table** is never repaired. `quick_check` looks at the pages of the tables first: a row can be left in two of them, and filling such a table again would lose the row and the signs of it.
 - **A lost row** shows in the primary key's index, which still names it. `REINDEX` would wipe out that trace, so such a database is not repaired. A row that was being added at the cut can look the same: 10 of the 56 samples with only their indexes damaged go to the recovery screen for that. The other indexes are not asked, as they also hold traces of rows that were only being changed, which are not lost.
 - **Rows held twice.** A row that its index had lost was added again by the next sync or edit. The one changed last stays, with a book's text if only the other had it. If no date tells two different ones apart, the user decides.
-- **Everything else** goes to the recovery screen, for a backup and a reset. "Dismiss" opens the database as it is, if it opens at all, and the screen is back at the next start.
+- **Everything else** goes to the recovery screen, for a backup and a reset. "Dismiss" opens the database as it is, if it opens at all, until the page is loaded again.
 - **Once per device.** `PRAGMA application_id = 75` says that a database was found intact or was repaired. A check that fails for another reason, such as no room, lets the app open and is made again at the next start.
 - **`writable_schema`** lets SQLite read a file that is shorter than its first page says. It is on only for the recovery screen's backup, never in a database that the app goes on using.
 - **What it costs.** For 40,000 cards (57 MB, in Node) the check takes 0.7 s, once, and a repair 1.4 s.
@@ -992,7 +993,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted.
 - **The app meanwhile.** All statements share one connection. A save made during a restore would be undone with it, and a read that finds no room would end its transaction. The restore therefore runs in `userDb.alone()` (`db/save-turns.ts`): whatever else the app reads or saves waits until it is over, so a screen opened meanwhile loads after it. Work in `alone()` must use the database it is given, as the app's own would wait for it for ever. Sign Out is off meanwhile, as a phone closes the database at once.
 - **Another window.** A hand-over waits 5 seconds for a restore. A longer one, such as 40,000 cards at about 10 seconds, is undone if the user turns to another window, and both the restore and the saves waiting for it are reported as not done.
-- **Damage.** A table that cannot be read whole is read in ever smaller parts, and book texts one at a time. `failed` then has, for example, `some books`. Such a file can hold a row twice, and lacks the rows that are lost.
+- **Damage.** A table that cannot be read whole is read in ever smaller parts, and book texts one at a time. `failed` then has, for example, `some books`, whatever could be read, since nothing tells how many rows there were. Such a file can hold a row twice, and lacks the rows that are lost.
 
 ### Sync provider (`db/sync-provider.tsx`)
 

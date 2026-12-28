@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Origin, type BrowserWindow } from "@/test/browser-windows";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 import { connect, createSyncServer } from "@/test/sync-server";
-import { importBackup } from "@/lib/data-backup";
+import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
@@ -87,8 +87,8 @@ beforeAll(async () => {
 }, 30_000);
 
 /** What the old build left of these writes when its page died, at up to `points` points. */
-async function cutOff(writes: string[], points: number): Promise<Opfs[]> {
-  const opfs = intact.copy();
+async function cutOff(writes: string[], points: number, before = intact): Promise<Opfs[]> {
+  const opfs = before.copy();
   const changes = await onWorker(opfs, async (worker) => {
     await worker.execAsync("PRAGMA journal_mode = MEMORY");
     await worker.execAsync("PRAGMA cache_size = 10");
@@ -98,7 +98,7 @@ async function cutOff(writes: string[], points: number): Promise<Opfs[]> {
     return recorded;
   });
   const left: Opfs[] = [];
-  const now = intact.copy();
+  const now = before.copy();
   const step = Math.max(1, Math.floor(changes.length / points));
   changes.forEach((change, i) => {
     now.apply(change);
@@ -133,6 +133,23 @@ const ADD_BOOKS = [1, 2, 3].map(
     VALUES ('b${i}', 'Book', '${"text ".repeat(20)}', '${T}', '${T}')`,
 );
 
+/** One save each, of cards that grow and shrink, so that rows move between pages. */
+const reviews = (first: number, n: number, date: string) =>
+  Array.from({ length: n }, (_, i) => {
+    const random = ((first + i) * 48271) % 2147483647;
+    return `UPDATE srs_cards SET back_mode = hex(zeroblob(${random % 250})), updated_at = '${date}'
+      WHERE entry_id = ${(random % CARDS) + 1}`;
+  });
+/** What a review cut off leaves of a database that has been in use, with pages unevenly full. */
+async function cutOffReviews(points: number): Promise<Opfs[]> {
+  const used = intact.copy();
+  await onWorker(used, async (worker) => {
+    await worker.execAsync("PRAGMA journal_mode = TRUNCATE");
+    await worker.execAsync(["BEGIN", ...reviews(1, 300, T), "COMMIT"].join(";"));
+  });
+  return cutOff(reviews(2000, 80, LATER), points, used);
+}
+
 const damagedIndexes = async () =>
   firstWhere(await cutOff(ADD_BOOKS, 1000), async (worker) => {
     const lost = await worker.getAllAsync(
@@ -164,14 +181,15 @@ async function unopenable() {
 
 describe("a database damaged by an earlier build", () => {
   it.each([
-    ["many new cards", ADD_MANY],
-    ["every card changed", MOVE_ALL],
-    ["single saves", ADD_BOOKS],
+    ["many new cards", () => cutOff(ADD_MANY, 30)],
+    ["every card changed", () => cutOff(MOVE_ALL, 30)],
+    ["new books", () => cutOff(ADD_BOOKS, 30)],
+    ["reviews", () => cutOffReviews(100)],
   ])(
     "is whole when it is called repaired: %s",
-    async (_name, writes) => {
+    async (name, make) => {
       const said = { fine: 0, damaged: 0 };
-      for (const opfs of await cutOff(writes, 30)) {
+      for (const opfs of await make()) {
         const file = opfs.copy();
         const outcome = await onWorker(file, async (worker) => {
           await worker.execAsync("PRAGMA journal_mode = TRUNCATE");
@@ -189,7 +207,7 @@ describe("a database damaged by an earlier build", () => {
         if (outcome !== undefined) said.damaged += 1;
       }
       expect(said.fine).toBeGreaterThan(0);
-      if (writes !== ADD_BOOKS) expect(said.damaged).toBeGreaterThan(0);
+      if (name !== "new books") expect(said.damaged).toBeGreaterThan(0);
     },
     60_000,
   );
@@ -262,6 +280,49 @@ describe("a database damaged by an earlier build", () => {
     });
   }, 60_000);
 
+  it("goes to the user if a row is in two pages, as copying the table would lose it", async () => {
+    let found = 0;
+    for (const opfs of await cutOffReviews(Infinity))
+      await onWorker(opfs, async (worker) => {
+        const before = await idsIn(worker, "srs_cards").catch(() => []);
+        if (new Set(before).size < CARDS || before.length === CARDS) return;
+        found++;
+        await expect(repairOnce(worker)).rejects.toBeInstanceOf(DamagedDatabaseError);
+        expect(await idsIn(worker, "srs_cards")).toEqual(before);
+      });
+    expect(found).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("is as it was, and nobody is stopped, if it is closed during the check", async () => {
+    for (const before of [intact, await damagedIndexes()]) {
+      let closing: Promise<void> | null;
+      let at = 0;
+      do {
+        const opfs = before.copy();
+        const worker = await startWorker(opfs);
+        await worker.open();
+        let statements = 0;
+        closing = null;
+        const closeInTime = () => {
+          if (statements++ === at) closing = worker.closeVfs();
+        };
+        await repairOnce({
+          execAsync: (sql) => (closeInTime(), worker.execAsync(sql)),
+          getAllAsync: (sql) => (closeInTime(), worker.getAllAsync(sql)),
+        });
+        await (closing ?? worker.closeVfs());
+        if (closing)
+          await onWorker(opfs, async (left) => {
+            expect(await isChecked(left)).toBe(false);
+            expect(await isIntact(left)).toBe(before === intact);
+            expect(await idsIn(left, "srs_cards")).toHaveLength(CARDS);
+          });
+        at++;
+      } while (closing);
+      expect(at).toBeGreaterThan(3);
+    }
+  }, 60_000);
+
   it("opens if the check fails for a reason of its own", async () => {
     const execAsync = vi.fn(async () => {});
     const getAllAsync = async () => {
@@ -331,6 +392,11 @@ describe("a row that was added again because its index had lost it", () => {
       expect(repairOnce(worker)).rejects.toBeInstanceOf(DamagedDatabaseError),
     );
     expect(await booksIn(opfs, id)).toEqual(before);
+    // The backup has the text, though the index names the copy without it.
+    const { tables, failed } = await onWorker(opfs, (worker) => attemptBackup(worker as never));
+    const texts = tables.books.filter((book) => book.id === id).map((book) => book.raw_content);
+    expect(texts).toContain("text ".repeat(20));
+    expect(failed).toEqual([]);
     expect((await openApp(opfs)).text).toContain(RECOVERY);
   }, 60_000);
 });
@@ -386,6 +452,34 @@ describe("the recovery screen", () => {
     },
     60_000,
   );
+
+  it("warns of a reset if it is not known whether the cloud has anything", async () => {
+    const opfs = await damagedTable();
+    await onWorker(opfs, (worker) =>
+      worker.execAsync(
+        "PRAGMA writable_schema = ON; DELETE FROM sqlite_master WHERE name = 'sync_meta'",
+      ),
+    );
+    const page = await openApp(opfs, true);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(page.text).toContain("It is not known when this device last synced");
+    expect(page.text).toContain("resetting will permanently delete all local data");
+  }, 60_000);
+
+  it("stays dismissed while another window has the databases", async () => {
+    const origin = browser(await damagedTable());
+    const a = await origin.open("A");
+    await vi.waitFor(() => a.press("Dismiss"), 10_000);
+    await vi.waitFor(() => expect(a.userDb).not.toBeNull());
+    const b = await origin.open("B");
+    await vi.waitFor(() => expect(b.text).toContain(RECOVERY), 10_000);
+    b.hide();
+    b.crash();
+    a.hide();
+    a.show();
+    await vi.waitFor(() => expect(a.text).toBe("App"), 10_000);
+    await vi.waitFor(() => expect(a.userDb).not.toBeNull());
+  }, 60_000);
 
   it("opens the database all the same when dismissed, and asks again next time", async () => {
     const opfs = await damagedTable();

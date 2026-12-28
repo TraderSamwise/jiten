@@ -567,6 +567,19 @@ describe("the text of a book", () => {
     expect(tables.books).toHaveLength(1);
   });
 
+  it("says that a table is not whole, also if the index knows of no other row", async () => {
+    const { tables, failed } = await attemptBackup({
+      getAllAsync: async (sql: string) => {
+        if (!sql.includes("FROM lists")) return [];
+        if (sql.includes("AS place")) return [{ place: 1 }];
+        if (sql.includes("BETWEEN")) return [{ id: "a" }];
+        throw new Error("database disk image is malformed");
+      },
+    } as never);
+    expect(tables.lists).toEqual([{ id: "a" }]);
+    expect(failed).toEqual(["some lists"]);
+  });
+
   it("costs no other book when a damaged database cannot read it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "jiten-damaged-"));
     try {
