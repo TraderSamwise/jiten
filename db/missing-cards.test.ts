@@ -68,6 +68,7 @@ it("drops cards without progress from each list in a session of several", async 
     ["c", "words", 7, 1, null, "2026-03-10T10:00:00.000Z"],
     ["d", "words", 7, 0, 0, "2026-03-10T10:00:00.000Z"], // imported with its history
     ["e", LESSON, 7, 0, null, "2026-03-10T10:00:00.000Z"],
+    ["e2", LESSON, 7, 0, null, "2026-03-10T11:00:00.000Z"], // the newest
     ["f", LESSON, 7, 0, null, UNTOUCHED_DATE],
     ["g", LESSON, 8, 0, null, UNTOUCHED_DATE], // its word was removed
   ]) {
@@ -82,9 +83,10 @@ it("drops cards without progress from each list in a session of several", async 
   const rows = await db.getAllAsync<{ id: string; deleted_at: string | null; updated_at: string }>(
     "SELECT id, deleted_at, updated_at FROM srs_cards ORDER BY id",
   );
-  expect(rows.map((row) => row.id)).toEqual(["b", "c", "d", "e"]);
+  expect(rows.map((row) => row.id)).toEqual(["b", "c", "d", "e", "e2"]);
   expect(rows.filter((row) => row.deleted_at)).toMatchObject([
     { id: "b", updated_at: "2026-03-10T10:00:01.000Z" },
+    { id: "e", updated_at: "2026-03-10T10:00:00.001Z" },
   ]);
 });
 

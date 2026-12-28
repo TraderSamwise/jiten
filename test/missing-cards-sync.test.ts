@@ -15,6 +15,7 @@ vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 const DEFAULT = "default-jlpt-n5-words";
 const WORDS = [1, 2, 3];
+const ANSWER = "UPDATE srs_cards SET state = ?, reps = ?, updated_at = ? WHERE id = ?";
 const CARD_COLUMNS =
   "entry_id, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, created_at, updated_at";
 
@@ -236,14 +237,22 @@ describe("a word with two cards", () => {
     await b.db.runAsync(
       `INSERT INTO srs_cards (id, ${CARD_COLUMNS}) SELECT 'zzz', ${CARD_COLUMNS} FROM srs_cards WHERE entry_id = 2`,
     );
+    const at = new Date().toISOString();
+    await b.db.runAsync("UPDATE srs_cards SET updated_at = ? WHERE id = 'zzz'", [at]);
+    later();
     await b.sync();
     await a.sync();
+    expect(await cards(a, "own")).toEqual(["1:9", "2:0", "2:0", "3:0"]);
     await b.db.runAsync(
       "UPDATE srs_cards SET state = 2, reps = 7, updated_at = ? WHERE id = 'zzz'",
       [new Date().toISOString()],
     );
     later();
+    await a.db.runAsync("UPDATE srs_cards SET updated_at = ? WHERE entry_id = 2 AND id <> 'zzz'", [
+      new Date().toISOString(),
+    ]);
     await open(a, "own"); // drops it, later than that answer
+    expect(await cards(a, "own")).toEqual(["1:9", "2:0", "3:0"]);
     await settle("own", a, b);
     expect(await cards(a, "own")).toEqual(["1:9", "2:7", "3:0"]);
     expect(await cards(b, "own")).toEqual(["1:9", "2:7", "3:0"]);
@@ -265,116 +274,100 @@ describe("a word with two cards", () => {
   });
 });
 
+const LESSON = lessonListId(1);
+const addLesson = async () => {
+  const device = await addDevice();
+  const { db } = device;
+  await db.runAsync(
+    "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'L', 1, '', '')",
+    [LESSON],
+  );
+  await db.runAsync(
+    `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, added_at)
+     SELECT 'k' || entry_id, ?, 0, entry_id, '' FROM list_entries`,
+    [LESSON],
+  );
+  return device;
+};
+const crown = (device: Device, literal: string) =>
+  graduateFrames(
+    getUserDrizzle(device.db),
+    [{ literal, index: Number(literal) }] as CourseFrame[],
+    1,
+  );
+
 /** Any order of opening, studying, syncing and losing the connection. */
-it.each(Array.from({ length: 40 }, (_, i) => i + 1))(
-  "loses no answer between devices (seed %i)",
-  async (seed) => {
-    let state = seed * 2654435761;
-    const random = (below: number) => {
-      state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) | 0;
-      return ((state ^ (state >>> 13)) >>> 0) % below;
-    };
-    const devices = [];
-    for (let i = 0; i < 2 + (seed % 2); i++) devices.push(await addDevice());
-    /** The answers of each card as last given, on whichever device. */
-    const answers = new Map<string, string>();
-
-    for (let step = 0; step < 30; step++) {
-      const device = devices[random(devices.length)];
-      later(1 + random(100_000));
-      const action = random(5);
-      if (action === 0) await device.sync();
-      else if (action === 1) {
-        await device.sync(async () => {
-          throw new Error("Network request failed");
-        });
-      } else if (action === 2) await open(device, DEFAULT);
-      else {
-        const live = await device.db.getAllAsync<{ id: string; entry_id: number; reps: number }>(
-          "SELECT id, entry_id, reps FROM srs_cards WHERE deleted_at IS NULL ORDER BY entry_id, id",
-        );
-        if (live.length === 0) continue;
-        const { id, entry_id, reps } = live[random(live.length)];
-        await device.db.runAsync(
-          "UPDATE srs_cards SET state = 2, reps = ?, updated_at = ? WHERE id = ?",
-          [reps + 1, new Date().toISOString(), id],
-        );
-        answers.set(id, `${entry_id}:${reps + 1}`);
-      }
-    }
-
-    // The engine misses rows that are sent late (JTN-47), so ask for all of them.
-    for (let round = 0; round < 2; round++) {
-      for (const device of devices) {
-        await device.db.runAsync(
-          "DELETE FROM sync_meta WHERE key IN ('last_pulled_at', 'last_seen_push_version')",
-        );
-        await device.sync();
-        await open(device, DEFAULT);
-      }
-    }
-    const studied = [...answers.values()];
-    const unstudied = WORDS.filter((word) => !studied.some((card) => card.startsWith(`${word}:`)));
-    const expected = [...studied, ...unstudied.map((word) => `${word}:0`)].sort();
-    for (const device of devices) expect((await cards(device, DEFAULT)).sort()).toEqual(expected);
-  },
-);
-
-describe("a kanji crowned on two devices", () => {
-  const LESSON = lessonListId(1);
-  const addLesson = async () => {
-    const device = await addDevice();
-    const { db } = device;
-    await db.runAsync(
-      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'L', 1, '', '')",
-      [LESSON],
-    );
-    await db.runAsync(
-      `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, added_at)
-       SELECT 'k' || entry_id, ?, 0, entry_id, '' FROM list_entries`,
-      [LESSON],
-    );
-    return device;
+it.each(
+  Array.from({ length: 40 }, (_, i) => [i % 2 ? "a lesson" : "a default list", i + 1] as const),
+)("loses no answer between devices in %s (seed %i)", async (kind, seed) => {
+  const inLesson = kind === "a lesson";
+  const listId = inLesson ? LESSON : DEFAULT;
+  let state = seed * 2654435761;
+  const random = (below: number) => {
+    state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) | 0;
+    return ((state ^ (state >>> 13)) >>> 0) % below;
   };
-  const crown = (device: Device, literal: string) =>
-    graduateFrames(
-      getUserDrizzle(device.db),
-      [{ literal, index: Number(literal) }] as CourseFrame[],
-      1,
-    );
-  const kanji = async ({ db }: Device) =>
-    (
+  const devices = [];
+  for (let i = 0; i < 2 + (seed % 2); i++) {
+    devices.push(await (inLesson ? addLesson() : addDevice()));
+  }
+  /** The answers of each card as last given, on whichever device. */
+  const answers = new Map<string, string>();
+  const crowned = new Set<string>();
+
+  for (let step = 0; step < 30; step++) {
+    const device = devices[random(devices.length)];
+    later(1 + random(100_000));
+    const action = random(inLesson ? 6 : 5);
+    if (action === 0) await device.sync();
+    else if (action === 1) {
+      await device.sync(async () => {
+        throw new Error("Network request failed");
+      });
+    } else if (action === 2) await open(device, listId);
+    else if (action === 5) {
+      const word = String(WORDS[random(WORDS.length)]);
+      await crown(device, word);
+      crowned.add(word);
+    } else {
+      const live = await device.db.getAllAsync<{ id: string; word: string; reps: number }>(
+        `SELECT id, COALESCE(kanji_literal, entry_id) AS word, reps FROM srs_cards
+           WHERE deleted_at IS NULL ORDER BY word, id`,
+      );
+      if (live.length === 0) continue;
+      const { id, word, reps } = live[random(live.length)];
+      await device.db.runAsync(ANSWER, [2, reps + 1, new Date().toISOString(), id]);
+      answers.set(id, `${word}:${reps + 1}`);
+    }
+  }
+
+  // The engine misses rows that are sent late (JTN-47), so ask for all of them.
+  for (let round = 0; round < 2; round++) {
+    for (const device of devices) {
+      await device.db.runAsync(
+        "DELETE FROM sync_meta WHERE key IN ('last_pulled_at', 'last_seen_push_version')",
+      );
+      await device.sync();
+      await open(device, listId);
+    }
+  }
+  const studied = [...answers.values()];
+  for (const { db } of devices) {
+    const live = (
       await db.getAllAsync<{ card: string }>(
-        `SELECT kanji_literal || ':' || reps AS card FROM srs_cards
-         WHERE list_id = ? AND deleted_at IS NULL ORDER BY 1`,
-        [LESSON],
+        `SELECT COALESCE(kanji_literal, entry_id) || ':' || reps AS card FROM srs_cards
+           WHERE deleted_at IS NULL`,
       )
     ).map((row) => row.card);
-
-  it("is sent, though its lesson was opened as a list before", async () => {
-    const [a, b] = [await addLesson(), await addLesson()];
-    await crown(a, "1");
-    await a.sync();
-    await open(b, LESSON);
-    await b.sync();
-    await crown(b, "2");
-    await b.sync();
-    await a.sync();
-    await open(b, LESSON);
-    expect(await kanji(a)).toEqual(["1:0", "2:0"]);
-    expect(await kanji(b)).toEqual(["1:0", "2:0", "3:0"]);
-  });
-
-  it("keeps what one of them had studied", async () => {
-    const [a, b] = [await addLesson(), await addLesson()];
-    await crown(a, "1");
-    await study(a, LESSON, 0);
-    await a.sync();
-    await crown(b, "1"); // later, and before its first sync
-    await settle(LESSON, b, a);
-    expect(await kanji(a)).toEqual(["1:9"]);
-    expect(await kanji(b)).toEqual(["1:9"]);
-  });
+    expect(live.filter((card) => !card.endsWith(":0")).sort()).toEqual([...studied].sort());
+    // One without progress for each word that nobody studied. A lesson has only
+    // the kanji met so far, or all of them where it was opened as a list.
+    const fresh = live.filter((card) => card.endsWith(":0")).map((card) => card.slice(0, -2));
+    expect(new Set(fresh).size).toBe(fresh.length);
+    const all = [...fresh, ...studied.map((card) => card.split(":")[0])];
+    expect(all).toEqual(expect.arrayContaining(inLesson ? [...crowned] : WORDS.map(String)));
+    expect(fresh.filter((word) => studied.some((card) => card.startsWith(`${word}:`)))).toEqual([]);
+  }
 });
 
 it("does not hold up a list of thousands", async () => {

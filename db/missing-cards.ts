@@ -23,13 +23,14 @@ async function isLessonUnderWay(userDb: WrappedUserDb, listId: string): Promise<
  * A card with progress always stays, even beside another. Two devices that each
  * chose one of two could delete both, as neither knows the other's latest answers.
  * For the same reason a drop is dated just after the version seen here, so an
- * answer given to that card elsewhere brings it back.
+ * answer given to that card elsewhere brings it back. Of cards without progress the
+ * newest stays: it may have had an answer, now taken back, when others were dropped.
  */
 export async function dropSpareCards(userDb: WrappedUserDb, scope: ListScope): Promise<void> {
   const spare = `SELECT id FROM (
     SELECT id, ROW_NUMBER() OVER (
       PARTITION BY list_id, entry_id, COALESCE(kanji_literal, '')
-      ORDER BY state = 0 AND simple_stage IS NULL, updated_at = '${UNTOUCHED_DATE}', id) AS place
+      ORDER BY state = 0 AND simple_stage IS NULL, updated_at DESC, id) AS place
     FROM srs_cards WHERE ${scope.clause} AND deleted_at IS NULL)
     WHERE place > 1`;
   // Never sent, so nothing has to be told that it is gone.
