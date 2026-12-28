@@ -704,38 +704,76 @@ describe("the cloud, after damage here", () => {
     // Each is as it was, or as the write that was cut off had already dated it.
     expect(cards.every((card) => [T, LATER].includes(card.updated_at))).toBe(true);
   }, 60_000);
+});
 
-  it("gets no deletion for a word that a dismissed one holds twice under one id", async () => {
+describe("the merge of words added twice, in a damaged database that was dismissed", () => {
+  const ADD = `INSERT OR IGNORE INTO list_entries
+    (id, list_id, entry_id, added_at, position, updated_at, deleted_at)`;
+  const wordOf = (id: string) => Math.min(Number(id[1]), 4);
+
+  /**
+   * Entries w1 to w5, the last two of one word, here and in the cloud. Two indexes lose some,
+   * and those of `again` are then stored a second time. Returns the entries left in the cloud.
+   */
+  async function syncDamaged(
+    lost: { byId: string[]; byDate: string[] },
+    again: string[],
+    change?: (cloud: Database.Database) => void,
+  ) {
     const server = new Database(cloud);
     const opfs = intact.copy();
     const before = await openApp(opfs);
-    // The last word was added twice, by two devices, and is to become one.
-    const words = [1, 2, 3, 4, 5].map(
-      (i) => `('w${i}', 'l', ${Math.min(i, 4)}, '${T}', ${i}, '${T}')`,
+    const entries = ["w1", "w2", "w3", "w4", "w5"].map(
+      (id) => `('${id}', 'l', ${wordOf(id)}, '${T}', ${id[1]}, '${T}', NULL)`,
     );
-    const add =
-      "INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)";
-    server.exec(`${add} VALUES ${words.join(", ")}`);
-    await before.userDb!.runAsync(`${add} VALUES ${words.join(", ")}`);
+    server.exec(`${ADD} VALUES ${entries.join(", ")}`);
+    await before.userDb!.runAsync(`${ADD} VALUES ${entries.join(", ")}`);
     before.crash();
+    change?.(server);
     await onWorker(opfs, async (worker) => {
       await worker.execAsync("PRAGMA application_id = 0");
-      const lost = ["w1", "w2", "w5"];
-      await loseWords(worker, lost, { ...KEY_INDEX, idx_list_entries_updated: "updated_at" });
-      // As a sync stored them again, in other places.
-      for (const id of lost)
-        await worker.execAsync(
-          `${add} VALUES ('${id}', 'l', ${Math.min(Number(id[1]), 4)}, '${T}', 9, '${T}')`,
-        );
+      await loseWords(worker, lost.byId, KEY_INDEX);
+      await loseWords(worker, lost.byDate, { idx_list_entries_updated: "updated_at" });
+      for (const values of again) await worker.execAsync(`${ADD} VALUES ${values}`);
     });
 
     const page = await openApp(opfs, true);
     page.press("Dismiss");
     await vi.waitFor(() => expect(page.userDb).not.toBeNull());
-    expect(await idsIn(page.userDb!, "list_entries")).toHaveLength(8);
+    expect(await idsIn(page.userDb!, "list_entries")).toHaveLength(5 + again.length);
+    await page.userDb!.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('x', 'new', ?)",
+      [new Date().toISOString()],
+    );
     server.exec("UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'");
-    for (let i = 0; i < 2; i++) await sync(page.userDb!, connect(server), { userId: USER });
+    for (let i = 0; i < 2; i++) await syncWith(page.userDb!, server);
+    expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").pluck().all()).toEqual(["new"]);
     const live = "SELECT id FROM list_entries WHERE deleted_at IS NULL ORDER BY id";
-    expect(server.prepare(live).pluck().all()).toEqual(["w1", "w2", "w3", "w5"]);
+    return server.prepare(live).pluck().all();
+  }
+  /** As a sync stores an entry again, in another place. No repair can tell which is newer. */
+  const secondCopy = (id: string) => `('${id}', 'l', ${wordOf(id)}, '${T}', 9, '${T}', NULL)`;
+
+  it("leaves out an entry held twice under one id, also beside a real double", async () => {
+    const lost = ["w1", "w2", "w5"];
+    const live = await syncDamaged({ byId: lost, byDate: lost }, lost.map(secondCopy));
+    expect(live).toEqual(["w1", "w2", "w3", "w4", "w5"]);
+  }, 60_000);
+
+  it("keeps a word whose other entry is held both as it was and removed", async () => {
+    const removed = `('w5', 'l', 4, '${T}', 5, '${LATER}', '${LATER}')`;
+    const lost = ["w1", "w5"];
+    const again = [secondCopy("w1"), removed];
+    const live = await syncDamaged({ byId: lost, byDate: lost }, again, (server) =>
+      server.exec(
+        `UPDATE list_entries SET deleted_at = '${LATER}', updated_at = '${LATER}' WHERE id = 'w5'`,
+      ),
+    );
+    expect(live).toEqual(["w1", "w2", "w3", "w4"]);
+  }, 60_000);
+
+  it("does not stop the sync if an index has lost one of the two", async () => {
+    const live = await syncDamaged({ byId: ["w1"], byDate: ["w1", "w5"] }, [secondCopy("w1")]);
+    expect(live).toEqual(["w1", "w2", "w3", "w4", "w5"]);
   }, 60_000);
 });

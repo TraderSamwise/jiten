@@ -1,3 +1,5 @@
+import { doubles } from "./damage";
+import { isDamageError } from "./db-errors";
 import { MUTABLE_TABLES } from "./sync-helpers";
 import { writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -11,7 +13,7 @@ interface Word {
   newest: string;
 }
 
-// By id, as a damaged database can hold one entry twice. Making one of that would delete it.
+// By id, as a damaged database can hold one entry twice.
 const readWordsAddedTwice = (db: WrappedUserDb) =>
   db.getAllAsync<Word>(
     `SELECT list_id, entry_id, kanji_literal, MAX(updated_at) AS newest
@@ -32,19 +34,25 @@ const after = (date: string, ms: number) =>
  * must not take the word out. A drop is dated less far on, as a device that knows of a later
  * one may drop at the same time what stays here. No date comes from a clock, so any removal
  * by the user after that wins.
+ *
+ * A damaged database stays as it is where it holds an entry of the word twice, as either could
+ * be the true one, and as a whole if SQLite refuses a change. The recovery screen tells of it.
  */
 export async function mergeWordsAddedTwice(db: WrappedUserDb): Promise<string[]> {
   if ((await readWordsAddedTwice(db)).length === 0) return [];
   return writeForSure(db, async (tx) => {
     const changed: string[] = [];
     const now = new Date().toISOString();
+    const heldTwice = await tx.getAllAsync<{ id: string }>(doubles("list_entries", "id"));
+    const unclear = new Set(heldTwice.map((row) => row.id));
     for (const { list_id, entry_id, kanji_literal, newest } of await readWordsAddedTwice(tx)) {
       const rows = await tx.getAllAsync<{ id: string }>(
         `SELECT id FROM list_entries
          WHERE list_id = ? AND entry_id = ? AND kanji_literal IS ? AND deleted_at IS NULL
-         GROUP BY id ORDER BY MAX(COALESCE(position, -1)) DESC, MAX(added_at) DESC, id DESC`,
+         ORDER BY COALESCE(position, -1) DESC, added_at DESC, id DESC`,
         [list_id, entry_id, kanji_literal],
       );
+      if (rows.some((row) => unclear.has(row.id))) continue;
       const [kept, ...dropped] = rows.map((row) => row.id);
       await tx.runAsync(`UPDATE list_entries SET updated_at = ${after("?", 2)} WHERE id = ?`, [
         newest,
@@ -58,5 +66,10 @@ export async function mergeWordsAddedTwice(db: WrappedUserDb): Promise<string[]>
       changed.push(kept, ...dropped);
     }
     return changed;
+  }).catch((err) => {
+    // The sync would fail here each time, and send nothing any more.
+    if (!isDamageError(err)) throw err;
+    console.warn("[Sync] Could not look for words added twice:", String(err));
+    return [];
   });
 }
