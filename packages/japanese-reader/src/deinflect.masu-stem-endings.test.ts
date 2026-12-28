@@ -85,6 +85,8 @@ describe("a particle or adverb is not a verb stem", () => {
     ["もうしたくない", "もうす"],
     ["そうしたかった", "そう"],
     ["あまりしませんでした", "あまる"],
+    ["かりしませんでした", "かる"],
+    ["尽きたい", "尽く"],
     ["まいたい", "まう"],
     ["もしませんでした", "もす"],
     ["だしませんでした", "だす"],
@@ -106,6 +108,8 @@ describe("a particle or adverb is not a verb stem", () => {
     expect(bases("使いたくて")).toContain("使う");
     expect(bases("飼いませんでした")).toContain("飼う");
     expect(bases("致しましょう")).toContain("致す");
+    expect(bases("送りしましょう")).toContain("送る");
+    expect(bases("尽きたい")).toContain("尽きる");
   });
 });
 

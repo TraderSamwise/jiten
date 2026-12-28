@@ -66,7 +66,9 @@ const ITAI_STEM = /^(?![かま]$)(?!.*(?:[はとに]|[くぐ]ら)$)/u;
 const SURU_STEM = /^(?!(?:[がもはかだり]|から|だけ|かり|あまり|[もそこ]う)$)/u;
 /** The same before ～ません and ～ます, with 人は + いません and どう + いたします. */
 const POLITE_STEM =
-  /^(?!(?:[がもはかだ]|から|だけ|あまり|[もそこ]う)し$|[はかと]い$|.*[ぁ-ん]いたし$)/u;
+  /^(?!(?:[がもはかだり]|から|かり|だけ|あまり|[もそこ]う)し$|[はかと]い$|.*[ぁ-ん]いたし$)/u;
+/** 尽きたい is 尽きる; the furigana would take 尽く, the adverb ことごとく. */
+const KITAI_STEM = /[^尽]$/u;
 /** 彼で + なきゃ, not 出る. */
 const NAKYA_STEM = /^(?!で$)/u;
 
@@ -860,7 +862,15 @@ const RULES: DeinflectRule[] = [
   // Its own endings are undone first and arrive typed ADJ. A row takes only TAI
   // where a bare たく is usually something else: 尋ねた + くらい, より + たくさん.
   // Ties go to the first row: 降りたい is 降りる, not 降る, but kana いきたい is 行く.
-  { from: "きたい", to: "く", typeIn: ADJ, typeOut: V5, reason: "tai (want)", minStem: 1 },
+  {
+    from: "きたい",
+    to: "く",
+    typeIn: ADJ,
+    typeOut: V5,
+    reason: "tai (want)",
+    minStem: 1,
+    stem: KITAI_STEM,
+  },
   { from: "たい", to: "る", typeIn: TAI, typeOut: V1, reason: "tai (want)" },
   // One step rather than two, which is what lets 見たくない close its own い to a tap.
   { from: "たくない", to: "る", typeIn: V1, typeOut: V1, reason: "tai negative" },

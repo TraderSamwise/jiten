@@ -2208,7 +2208,7 @@ below came from the corpus and every other one from those sentences:
 - **Ichidan first, except き.** 降りたい ties 降りる with 降る, both common, and the first
   rule wins. With the godan rows on top the tap answered 下る and the furigana wrote ふ.
   No common pair spelled with a kanji meets on き, and in kana いきたい and おきましょう are
-  行く and 置く, so that row goes ahead.
+  行く and 置く, so that row goes ahead. 尽 is refused there, or 尽きたい prints ことごと.
 - **みたい only after a kanji or し**, and not after 生. 子ども**みたい** answered 揉む,
   ジュースみたい 済む, 高校生みたい 生む.
 - **A stem that is only a particle or an adverb is no stem.** 何**も**しませんでした
@@ -2260,7 +2260,9 @@ character: 12 of 5,314 taps change and none loses its own entry.
   sentences against 334 with ～かったら). 食べたらしい already does the same.
 - **残りたくさん answers 残る**, and 飽きたくらい can answer 飽く: a kanji stem keeps the
   bare ～たく, for 帰りたくなる and 行きたくなる.
-- **バスケしたくない answers 消す** where it answered したい. バスケ is only a noun in
+- **早くおきたい answers 置く** in kana, and 長くいきたい 行く, the price of ～ておきたい and
+  ～ていきたい.
+- **バスケしたくない and カラオケしましょう answer 消す.** バスケ is only a noun in
   JMdict, so ケ + したくない is the longest thing the table can build.
 - **A kana verb can lose to a shorter one inside it**: うめきながら answers めきながら on
   め and き. This is the open kana-run junk, on a new ending.
