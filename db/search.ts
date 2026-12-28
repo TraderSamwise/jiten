@@ -1,5 +1,11 @@
 import * as SQLite from "expo-sqlite";
 import { toHiragana } from "wanakana";
+import {
+  deinflect,
+  entryAdmitsInflection,
+  lookupExactJapaneseMany,
+  posTagsToTypeMask,
+} from "@tradersamwise/jiten-reader-react-native";
 import type {
   DictEntry,
   DictKanji,
@@ -467,6 +473,60 @@ async function searchRomaji(
 
   results.sort((a, b) => b.score - a.score);
   return results.slice(0, limit);
+}
+
+/** Below every exact and prefix match: `searchRomaji`'s prefix hits start at 4000. */
+const DICTIONARY_FORM_SCORE = 3000;
+
+/** Longer than any conjugated headword; repeated endings make `deinflect` slow. */
+const MAX_CONJUGATED_LENGTH = 40;
+
+/**
+ * Append the words `text` is a conjugation of, below what already matched.
+ * The part-of-speech check keeps out nouns that merely share the kana: 行った
+ * is 行く and 行う, but した is not 汁.
+ */
+async function addDictionaryForms(
+  db: SQLite.SQLiteDatabase,
+  text: string,
+  matches: ScoredEntry[],
+  limit: number,
+): Promise<ScoredEntry[]> {
+  if (matches.length >= limit || text.length > MAX_CONJUGATED_LENGTH) return matches;
+  const candidates = deinflect(text).filter((c) => c.reasons.length > 0);
+  if (candidates.length === 0) return matches;
+  const entriesByWord = await lookupExactJapaneseMany(
+    db,
+    candidates.map((c) => c.word),
+  );
+
+  const matched = new Set(matches.map((m) => m.entryId));
+  const bonusById = new Map<number, number>();
+  for (const { word, entryMask, reasons } of candidates) {
+    for (const entry of entriesByWord.get(word) ?? []) {
+      if (matched.has(entry.id)) continue;
+      const tags = entry.senses.flatMap((sense) => sense.partOfSpeech);
+      if (!entryAdmitsInflection(entryMask, posTagsToTypeMask(tags))) continue;
+      const isHeadword = entry.kanji[0]?.text === word || entry.kana[0]?.text === word;
+      const bonus =
+        (isHeadword ? 20 : 0) + Math.min(entry.senses.length * 2, 20) - reasons.length * 5;
+      bonusById.set(entry.id, Math.max(bonus, bonusById.get(entry.id) ?? -Infinity));
+    }
+  }
+  if (bonusById.size === 0) return matches;
+
+  const ids = [...bonusById.keys()];
+  const rows = await db.getAllAsync<RawEntryRow>(
+    `SELECT id as entry_id, priority, common FROM entries WHERE id IN (${ids.map(() => "?").join(",")})`,
+    ids,
+  );
+  const forms = rows
+    .map((r) => ({
+      entryId: r.entry_id,
+      score: DICTIONARY_FORM_SCORE + r.priority + r.common * 50 + (bonusById.get(r.entry_id) ?? 0),
+    }))
+    .sort((a, b) => b.score - a.score);
+  return [...matches, ...forms].slice(0, limit);
 }
 
 let fts5Available: boolean | null = null;
@@ -957,6 +1017,34 @@ async function searchEnglish(
   }
 }
 
+/** Every scored match for a query, before anything is fetched for display. */
+async function collectMatches(
+  db: SQLite.SQLiteDatabase,
+  query: string,
+  limit: number,
+  extendedDb?: SQLite.SQLiteDatabase | null,
+): Promise<{ japanese: ScoredEntry[]; english: ScoredEntry[]; isAscii: boolean }> {
+  const { hasJapanese, isAscii } = classifyInput(query);
+  if (hasJapanese) {
+    const matches = await searchJapanese(db, query, limit);
+    const japanese = await addDictionaryForms(db, query, matches, limit);
+    return { japanese, english: [], isAscii };
+  }
+  if (!isAscii) return { japanese: [], english: [], isAscii };
+
+  const [romaji, english] = await Promise.all([
+    searchRomaji(db, query, limit),
+    searchEnglish(db, query, limit, extendedDb),
+  ]);
+  // Only where English found nothing, so an English search is never reordered
+  // or pruned by a conjugation its letters happen to spell.
+  const japanese =
+    english.length === 0
+      ? await addDictionaryForms(db, toHiragana(query.toLowerCase()), romaji, limit)
+      : romaji;
+  return { japanese, english, isAscii };
+}
+
 // ─── Helpers ───
 
 function parseGlosses(raw: string): Gloss[] {
@@ -1050,23 +1138,11 @@ export async function searchDictionary(
   const trimmed = query.trim();
   if (!trimmed) return { japanese: [], english: [] };
 
-  const { hasJapanese, isAscii } = classifyInput(trimmed);
-
-  // Collect results by category
-  const japaneseResults: ScoredEntry[] = [];
-  const englishResults: ScoredEntry[] = [];
-
-  if (hasJapanese) {
-    japaneseResults.push(...(await searchJapanese(db, trimmed, limit)));
-  }
-  if (isAscii) {
-    const [romajiResults, engResults] = await Promise.all([
-      searchRomaji(db, trimmed, limit),
-      searchEnglish(db, trimmed, limit, extendedDb),
-    ]);
-    japaneseResults.push(...romajiResults);
-    englishResults.push(...engResults);
-  }
+  const {
+    japanese: japaneseResults,
+    english: englishResults,
+    isAscii,
+  } = await collectMatches(db, trimmed, limit, extendedDb);
 
   // Deduplicate within each group (keep max score per entry)
   const dedup = (entries: ScoredEntry[]): ScoredEntry[] => {
@@ -1315,19 +1391,8 @@ export async function searchListEntries(
   const trimmed = query.trim();
   if (!trimmed || listEntryIds.size === 0) return [];
 
-  const { hasJapanese, isAscii } = classifyInput(trimmed);
-
-  const scored: ScoredEntry[] = [];
-  if (hasJapanese) {
-    scored.push(...(await searchJapanese(dictDb, trimmed, 500)));
-  }
-  if (isAscii) {
-    const [romaji, eng] = await Promise.all([
-      searchRomaji(dictDb, trimmed, 500),
-      searchEnglish(dictDb, trimmed, 500, extendedDb),
-    ]);
-    scored.push(...romaji, ...eng);
-  }
+  const { japanese, english } = await collectMatches(dictDb, trimmed, 500, extendedDb);
+  const scored = [...japanese, ...english];
 
   // Deduplicate, keep highest score per entry
   const best = new Map<number, number>();

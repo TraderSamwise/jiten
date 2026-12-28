@@ -485,7 +485,7 @@ export interface BookmarkSurfaceProvenance {
  * "these characters are that word inflected": している is a legal te-iru only
  * if the entry is a verb, and 汁 is a noun, so the page's する is not 汁.
  */
-function entryAdmitsInflection(candidateMask: number, entryMask: number): boolean {
+export function entryAdmitsInflection(candidateMask: number, entryMask: number): boolean {
   return candidateMask === ANY_TYPE_MASK || (candidateMask & entryMask) !== 0;
 }
 

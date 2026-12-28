@@ -605,6 +605,13 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 | `app/(tabs)/lists/[id].tsx` | List detail with FlashList pagination + scroll cache      |
 | `stores/lists.ts`           | `ListScrollCache` type + `scrollCache` map in lists store |
 
+## Dictionary search and conjugated words
+
+`searchDictionary()` in `db/search.ts` matches the query as typed (exact, then prefix), then appends the words it could be a conjugation of: 食べました finds 食べる, 行った finds 行く and 行う. The rules, the part-of-speech check and the batched lookup are the reader's (`deinflect`, `entryAdmitsInflection`, `lookupExactJapaneseMany`), so a form missing from the rule table is missing in both places.
+
+- Dictionary forms always rank below exact and prefix matches, and are dropped when those already fill the page.
+- Romaji is converted to kana and treated the same way, but only when the query matches nothing in English, so English results never change.
+
 ## List Search
 
 The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a list. Search queries persist via `?q=` URL param so they survive navigation.

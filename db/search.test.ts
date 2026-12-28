@@ -1,11 +1,12 @@
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SQLiteDatabase } from "expo-sqlite";
 
-import { getEntries, getEntry } from "./search";
+import { getEntries, getEntry, searchDictionary, searchListEntries } from "./search";
 import { getDisplayText, getTargetReading } from "@/lib/typing-utils";
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../test/dictionary-db";
 
-/** Minimal dictionary schema — the tables getEntries reads. */
+/** Minimal dictionary schema — the tables getEntries and searchDictionary read. */
 function createDictDb(): Database.Database {
   const d = new Database(":memory:");
   d.exec(`
@@ -43,6 +44,9 @@ function createDictDb(): Database.Database {
       entry_id INTEGER NOT NULL,
       reading TEXT NOT NULL,
       pitch_number INTEGER NOT NULL
+    );
+    CREATE VIRTUAL TABLE glosses_fts USING fts5(
+      glosses, entry_id UNINDEXED, tokenize='porter unicode61'
     );
   `);
 
@@ -155,5 +159,194 @@ describe("getEntry", () => {
     const entry = await getEntry(db, 1000002);
     expect(entry?.id).toBe(1000002);
     expect(getDisplayText(entry!)).toBe("半端");
+  });
+});
+
+interface Word {
+  kanji?: string;
+  /** A second spelling, listed after the headword. */
+  altKanji?: string;
+  kana: string;
+  romaji: string;
+  pos: string[];
+  /** One sense each; the number of senses is part of the ranking. */
+  glosses: string[];
+}
+
+function addWord(d: Database.Database, id: number, word: Word) {
+  d.prepare("INSERT INTO entries (id, common, priority) VALUES (?, 1, 65)").run(id);
+  for (const text of [word.kanji, word.altKanji]) {
+    if (!text) continue;
+    d.prepare("INSERT INTO kanji (entry_id, text, common) VALUES (?, ?, 1)").run(id, text);
+  }
+  d.prepare("INSERT INTO kana (entry_id, text, romaji, common) VALUES (?, ?, ?, 1)").run(
+    id,
+    word.kana,
+    word.romaji,
+  );
+  for (const text of word.glosses) {
+    d.prepare("INSERT INTO senses (entry_id, part_of_speech, glosses) VALUES (?, ?, ?)").run(
+      id,
+      JSON.stringify(word.pos),
+      JSON.stringify([{ lang: "eng", text }]),
+    );
+  }
+  d.prepare("INSERT INTO glosses_fts (glosses, entry_id) VALUES (?, ?)").run(
+    word.glosses.join(" "),
+    id,
+  );
+}
+
+describe("searchDictionary on conjugated words", () => {
+  beforeEach(() => {
+    const words: Word[] = [
+      { kanji: "食べる", kana: "たべる", romaji: "taberu", pos: ["v1", "vt"], glosses: ["to eat"] },
+      { kanji: "飲む", kana: "のむ", romaji: "nomu", pos: ["v5m", "vt"], glosses: ["to drink"] },
+      {
+        kanji: "飲んだくれ",
+        kana: "のんだくれ",
+        romaji: "nondakure",
+        pos: ["n"],
+        glosses: ["drunkard"],
+      },
+      { kanji: "飲める", kana: "のめる", romaji: "nomeru", pos: ["v1"], glosses: ["drinkable"] },
+      { kanji: "行う", kana: "おこなう", romaji: "okonau", pos: ["v5u"], glosses: ["to perform"] },
+      {
+        kanji: "行く",
+        kana: "いく",
+        romaji: "iku",
+        pos: ["v5k-s"],
+        glosses: ["to go", "to proceed"],
+      },
+      { kanji: "来る", kana: "くる", romaji: "kuru", pos: ["vk"], glosses: ["to come"] },
+      {
+        kanji: "勉強",
+        kana: "べんきょう",
+        romaji: "benkyou",
+        pos: ["n", "vs"],
+        glosses: ["study"],
+      },
+      { kanji: "高い", kana: "たかい", romaji: "takai", pos: ["adj-i"], glosses: ["high"] },
+      { kanji: "他界", kana: "たかい", romaji: "takai", pos: ["n"], glosses: ["the next world"] },
+      {
+        kanji: "遣る",
+        altKanji: "行る",
+        kana: "やる",
+        romaji: "yaru",
+        pos: ["v5r"],
+        glosses: ["to do", "to undertake", "to play", "to study"],
+      },
+      { kanji: "帰る", kana: "かえる", romaji: "kaeru", pos: ["v5r"], glosses: ["to return"] },
+      {
+        kanji: "買う",
+        kana: "かう",
+        romaji: "kau",
+        pos: ["v5u"],
+        glosses: ["to buy", "to value"],
+      },
+      { kanji: "蛾", kana: "が", romaji: "ga", pos: ["n"], glosses: ["tabeta moth"] },
+    ];
+    words.forEach((word, i) => addWord(raw, 2000001 + i, word));
+  });
+
+  const japanese = async (query: string, limit?: number) =>
+    (await searchDictionary(db, query, limit)).japanese.map(getDisplayText);
+
+  test.each([
+    ["食べた", ["食べる"]],
+    ["食べました", ["食べる"]],
+    ["食べさせられた", ["食べる"]],
+    ["たべました", ["食べる"]],
+    ["飲まない", ["飲む"]],
+    ["来ました", ["来る"]],
+    ["勉強しました", ["勉強"]],
+    ["高くない", ["高い"]],
+  ])("%s finds its dictionary form", async (query, expected) => {
+    expect(await japanese(query)).toEqual(expected);
+  });
+
+  // 行く has more senses than 行う, and 遣る is only rarely spelled 行る.
+  test("lists every word the form could be, the likeliest first", async () => {
+    expect(await japanese("行った")).toEqual(["行く", "行う", "遣る"]);
+  });
+
+  test("prefers the word that took fewer steps to reach", async () => {
+    expect(await japanese("かえった")).toEqual(["帰る", "買う"]);
+  });
+
+  test("does not stall on a long paste of repeated endings", async () => {
+    expect(await japanese("させられ".repeat(400) + "た")).toEqual([]);
+  });
+
+  test("leaves out a noun that only shares the kana", async () => {
+    expect(await japanese("たかかった")).toEqual(["高い"]);
+  });
+
+  test("puts the dictionary form below exact and prefix matches", async () => {
+    expect(await japanese("飲んだ")).toEqual(["飲んだくれ", "飲む"]);
+    expect(await japanese("飲める")).toEqual(["飲める", "飲む"]);
+  });
+
+  test("never pushes a match out of a full page", async () => {
+    expect(await japanese("飲んだ", 1)).toEqual(["飲んだくれ"]);
+  });
+
+  test("reads romaji the same way, with a gloss to show", async () => {
+    const results = await searchDictionary(db, "Tabemashita");
+    expect(results.japanese.map(getDisplayText)).toEqual(["食べる"]);
+    expect(results.englishMatches?.map((m) => m.matchedGloss)).toEqual(["to eat"]);
+  });
+
+  test("leaves letters that match English to the English search", async () => {
+    const results = await searchDictionary(db, "tabeta");
+    expect(results.japanese).toEqual([]);
+    expect(results.english.map(getDisplayText)).toEqual(["蛾"]);
+  });
+
+  test("still finds nothing for text that is not a conjugation", async () => {
+    expect(await searchDictionary(db, "ぬるぽ")).toEqual({ japanese: [], english: [] });
+  });
+
+  test("finds the word inside a list too", async () => {
+    expect(await searchListEntries(db, "食べました", new Set([2000001, 2000002]))).toEqual([
+      2000001,
+    ]);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictionaries", () => {
+  let dictRaw: Database.Database;
+  let extRaw: Database.Database;
+  beforeAll(() => {
+    dictRaw = new Database(DICT_DB_PATH, { readonly: true });
+    extRaw = new Database(EXT_DB_PATH, { readonly: true });
+  });
+  afterAll(() => {
+    dictRaw.close();
+    extRaw.close();
+  });
+
+  const search = (query: string) => searchDictionary(wrap(dictRaw), query, 50, wrap(extRaw));
+
+  test.each([
+    ["食べました", "食べる"],
+    ["食べた", "食べる"],
+    ["行った", "行く"],
+    ["来ました", "来る"],
+    ["持ってきた", "持ってくる"],
+    ["勉強している", "勉強"],
+    ["高かった", "高い"],
+    ["たべました", "食べる"],
+    ["かった", "買う"],
+    ["腹が立った", "腹が立つ"],
+    ["ググった", "ググる"],
+    ["tabemashita", "食べる"],
+  ])("%s offers %s", async (query, expected) => {
+    expect((await search(query)).japanese.map(getDisplayText)).toContain(expected);
+  });
+
+  test("keeps 飲んだくれ ahead of 飲む", async () => {
+    const found = (await search("飲んだ")).japanese.map(getDisplayText);
+    expect(found).toEqual(["飲んだくれ", "飲んだくれる", "飲む"]);
   });
 });
