@@ -641,6 +641,10 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 - Dictionary forms always rank below exact and prefix matches, and are dropped when those already fill the page.
 - Romaji is converted to kana and treated the same way, but only when the query matches nothing in English, so English results never change.
 
+## Kanji search
+
+`searchKanjiAsync()` in `db/kanji-search.ts` lists the kanji with that meaning, then those with that reading. A reading may be typed in hiragana, katakana or romaji, whole (たべる for 食) or only up to the okurigana (た), whole readings first. Katakana puts on-readings first.
+
 ## List Search
 
 The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a list. Search queries persist via `?q=` URL param so they survive navigation.
