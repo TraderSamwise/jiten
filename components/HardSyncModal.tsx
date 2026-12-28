@@ -2,12 +2,9 @@ import React, { useRef, useState } from "react";
 import { Modal, Pressable, Platform, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
-import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
-import { moveCardsInCloud } from "@/db/moved-cards";
-import { resetLocalUserData } from "@/db/sync-helpers";
-import { hydrateUserStores } from "@/lib/hydrate-user-stores";
-import { alert } from "@/lib/confirm";
+import { confirm } from "@/lib/confirm";
+import { runSyncChoice } from "@/lib/sync-choice";
 
 interface HardSyncModalProps {
   visible: boolean;
@@ -15,42 +12,34 @@ interface HardSyncModalProps {
 }
 
 export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
-  const userDb = useUserDb();
-  const { triggerSync, withoutSync, tursoClient } = useSync();
+  const { replaceWithCloud } = useSync();
   const [syncing, setSyncing] = useState(false);
-  const cancelledRef = useRef(false);
+  const runRef = useRef<AbortController | null>(null);
 
   function cancel() {
-    cancelledRef.current = true;
+    runRef.current?.abort();
     onClose();
   }
 
   async function handleHardSync() {
-    if (!userDb) return;
+    const run = new AbortController();
+    runRef.current = run;
     setSyncing(true);
-    cancelledRef.current = false;
-    try {
-      // A sync still running would record as compared what is wiped here.
-      const cleared = await withoutSync(async () => {
-        if (cancelledRef.current) return false;
-        await moveCardsInCloud(userDb, tursoClient);
-        await resetLocalUserData(userDb);
-        await hydrateUserStores(userDb);
-        return true;
-      });
-      if (!cleared) return;
-      const result = await triggerSync(true);
-      onClose();
-      if (!result.ok)
-        alert(
-          "Not Downloaded Yet",
-          `This device was cleared, but the download failed: ${result.error} It is tried again while the app is open.`,
-        );
-    } catch (err) {
-      alert("Hard Sync Failed", String(err));
-    } finally {
-      setSyncing(false);
-    }
+    await runSyncChoice(async () => {
+      try {
+        await replaceWithCloud({
+          signal: run.signal,
+          mayLose: (reason) =>
+            confirm(
+              "Hard Sync",
+              `Some changes on this device may not have been uploaded, and will be lost if you go on.${reason ? ` (${reason})` : ""}`,
+            ),
+        });
+      } finally {
+        if (!run.signal.aborted) onClose();
+      }
+    });
+    setSyncing(false);
   }
 
   return (
@@ -68,9 +57,11 @@ export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
             <Text className="text-lg font-semibold text-foreground mb-2">Hard Sync</Text>
             <Text className="text-sm text-muted-foreground mb-4">
               This will clear your lists, flashcards, books, notes and progress from this device and
-              download them again from the cloud. Changes that haven{"'"}t been synced will be lost.
-              Review and practice history that is only on this device is kept, and so are the
-              settings of default study lists. Their words are restored when the app next starts.
+              download them again from the cloud. Changes that haven{"'"}t been synced are uploaded
+              first. Books under Recent that you never saved are only on this device, and will be
+              removed. Review and practice history that is only on this device is kept, and so are
+              the settings of default study lists. Their words are restored when the app next
+              starts.
             </Text>
 
             <View className="flex-row gap-2">

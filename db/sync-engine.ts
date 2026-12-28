@@ -3,7 +3,7 @@ import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
 import { requireOwner } from "./data-owner";
-import { isStorageFullError } from "./db-errors";
+import { isServerFullError, SERVER_FULL_MESSAGE } from "./db-errors";
 import { isRecent, LastFound } from "./last-found";
 import { moveCardsInCloud } from "./moved-cards";
 import { compare, type Difference } from "./sync-compare";
@@ -70,10 +70,6 @@ const WRITE_SIZE = 200;
 const LATE_WRITE_MS = 5 * 60_000;
 /** SQLite allows an expression a depth of 1000, and each pair adds to it. */
 const PAIRS_ASKED = 200;
-
-/** SQLite words it as it does for a full device, and then the user would clear the wrong one. */
-const SERVER_FULL_MESSAGE = "The sync server is full. Your data is still on this device.";
-const isFromServer = (err: unknown) => err instanceof Error && err.name.startsWith("Libsql");
 
 const isConstraintError = (err: unknown) => /constraint/i.test(String(err));
 
@@ -780,7 +776,7 @@ export async function sync(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     console.error("[Sync] Error:", reason);
-    const isServerFull = isStorageFullError(err) && isFromServer(err);
+    const isServerFull = isServerFullError(err);
     const errorMsg = isServerFull ? SERVER_FULL_MESSAGE : reason;
     // It can still be read from, and the texts of new books come after the push that failed.
     if (isServerFull) await pullLargeColumns(localDb, turso).catch(() => {});

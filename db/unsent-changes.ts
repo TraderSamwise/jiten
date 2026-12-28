@@ -27,6 +27,12 @@ async function getMeta(db: WrappedUserDb, key: string): Promise<string | undefin
 const hasSynced = async (db: WrappedUserDb) =>
   (await getMeta(db, "remote_schema_version")) !== undefined;
 
+/** Whether the server refused rows of this device, which a sync that succeeds leaves out. */
+export async function hasRefusedChanges(db: WrappedUserDb): Promise<boolean> {
+  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
+  return refused.some((row) => row.startsWith("push "));
+}
+
 /**
  * Whether this device may hold changes the cloud does not have: edits since the
  * last push that the push would send, or rows the server refused. A book's text
@@ -37,15 +43,29 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;
   const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
   if (pushedAt > completedAt) return true;
-  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
-  if (refused.some((row) => row.startsWith("push "))) return true;
+  if (await hasRefusedChanges(db)) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
+  return hasRowsDated(db, pushedAt, "9999");
+}
+
+/**
+ * Whether something the cloud would get was changed here after `since`. A row dated later
+ * than now does not count, as another device with a wrong clock made it.
+ */
+export const hasChangedSince = (db: WrappedUserDb, since: string) =>
+  hasRowsDated(db, since, new Date().toISOString());
+
+async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Promise<boolean> {
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
+    const at = table.timestampCol;
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-    const query = `SELECT 1 FROM ${table.name} WHERE ${table.timestampCol} > ?${filter} LIMIT 1`;
-    if (await db.getFirstAsync(query, [pushedAt])) return true;
+    const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ? AND ${at} <= ?${filter}) AS found`;
+    const row = await db.getFirstAsync<{ found: number }>(query, [after, until]);
+    // Native gives no row for a read that failed.
+    if (!row) throw new Error("The database could not be read.");
+    if (row.found) return true;
   }
   return false;
 }
