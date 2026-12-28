@@ -117,6 +117,18 @@ it("skips no page when the dictionary goes away while the next one is read", asy
   );
 });
 
+it("does not take Enter on a finished page for a hint to the next one", async () => {
+  const bench = await start(30);
+  for (const id of page()) await type(reading(id));
+  await wait(700);
+  fireEvent.keyDown(input(), { key: "Enter" });
+  await settle();
+  await wait(1500);
+  await type(reading(page()[0]));
+  const rows = await bench.db.getAllAsync("SELECT assisted FROM practice_events ORDER BY rowid");
+  expect(rows.at(-1)).toEqual({ assisted: 0 });
+});
+
 describe("a reading that could still go on", () => {
   async function startWithReadings(...readings: string[]) {
     const getEntries = search.getEntries;

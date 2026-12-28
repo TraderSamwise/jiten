@@ -211,7 +211,32 @@ describe("a short reading that begins a longer one", () => {
     expect(grade("なんｚ", ["なんぞ", "なん"], true)).toBe("goes on");
     expect(grade("なんｚ", ["なんぞ", "なん"])).toBe("goes on");
     expect(grade("ほｎ", ["ほん"])).toBe("waiting");
-    expect(grade("Ｔシャツ", ["ティーシャツ", "Ｔシャツ"], true)).toBe("correct");
+  });
+
+  test("follows an accepted form that is written with full-width letters", () => {
+    const follow = (form: string, reading: string) =>
+      [...form].map((_, i) =>
+        evaluateTypingInput({
+          raw: form.slice(0, i + 1),
+          target: reading,
+          acceptedReadings: [reading, form],
+          isKanaInput: true,
+        }),
+      );
+    for (const [form, reading] of [
+      ["ＶＩＳＡカード", "ビザカード"],
+      ["Ｖｉｓａ", "ビザ"],
+      ["ＮＯＡＡ", "ノア"],
+      ["ＬＡＮ", "ラン"],
+      ["Ｔシャツ", "ティーシャツ"],
+    ]) {
+      const steps = follow(form, reading);
+      expect(steps.map((step) => step.isCorrect)).toEqual(
+        [...form].map((_, i) => i === form.length - 1),
+      );
+      expect(steps.flatMap((step) => step.statuses)).not.toContain("wrong");
+      expect(steps.some((step) => step.overrun)).toBe(false);
+    }
   });
 });
 

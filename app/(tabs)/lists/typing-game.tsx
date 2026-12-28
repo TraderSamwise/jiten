@@ -1114,7 +1114,7 @@ export default function TypingGameScreen() {
               onKeyPress={handleKeyPress}
               blurOnSubmit={false}
               onSubmitEditing={() => {
-                if (takeWaitingAnswer()) return;
+                if (isAnswered || takeWaitingAnswer()) return;
                 const isForLastWord =
                   typedRomaji === "" && Date.now() - takenByPauseAt.current < ANSWER_PAUSE_MS;
                 if (isForLastWord) return;
