@@ -1,7 +1,7 @@
 import { htmlToText } from "@tradersamwise/jiten-reader-core";
 import { unzipSync } from "fflate";
 import { decodeText } from "./decode-text";
-import { proxyUrl } from "./proxy";
+import { download } from "./download";
 
 const CATALOG_ZIP_URL = "https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip";
 
@@ -66,10 +66,7 @@ function loadCatalog(): Promise<AozoraBook[]> {
 }
 
 async function downloadCatalog(): Promise<AozoraBook[]> {
-  const resp = await fetch(proxyUrl(CATALOG_ZIP_URL));
-  if (!resp.ok) throw new Error(`Failed to download Aozora catalog: ${resp.status}`);
-
-  const buf = new Uint8Array(await resp.arrayBuffer());
+  const buf = await download(CATALOG_ZIP_URL, "Failed to download Aozora catalog");
   const unzipped = unzipSync(buf);
 
   // Find the CSV file in the zip
@@ -129,11 +126,8 @@ const CONVERTED_PAGE = /^https:\/\/www\.aozora\.gr\.jp\/cards\/\d+\/files\/\d+_\
 
 /** The book in a page, without what is around it. Throws if the page does not hold all of one. */
 export async function fetchBookContent(xhtmlUrl: string): Promise<string> {
-  const resp = await fetch(proxyUrl(xhtmlUrl));
-  if (!resp.ok) throw new Error(`Failed to download book: ${resp.status}`);
-
   // Most pages are Shift_JIS, but books kept on other sites are often UTF-8.
-  const html = decodeText(new Uint8Array(await resp.arrayBuffer()));
+  const html = decodeText(await download(xhtmlUrl, "Failed to download book"));
 
   // Extract <div class="main_text"> content
   const mainTextMatch = html.match(

@@ -414,6 +414,8 @@ Font size is per-book (stored in `books` table). Furigana levels and page animat
 
 ### Book discovery
 
+Everything from Aozora and Syosetu comes in through `download()` (`lib/download.ts`). It gives up when a site has sent nothing for 30 seconds, not after a set time in all, so a slow download that still comes in is left alone. It listens for progress with an XMLHttpRequest, since `fetch` on iOS and Android does not report any. On web the proxy passes each part on as it arrives, so keep it streaming. A list that could not be loaded shows `LoadFailed` with a button to try again.
+
 #### Aozora Bunko (`lib/aozora-api.ts`)
 
 - Downloads CSV catalog ZIP (~20K public domain books), caches in memory
@@ -441,7 +443,7 @@ Both sites' screens open and save books through `useDownloadedBooks()`. It looks
 
 - Uses `DocumentPicker` (native) or file input (web) for `.txt` files
 - Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused
-- Saved as `raw_content` with `source: 'import'`
+- Saved as `raw_content` with `source: 'import'`. A file with the same name and text as a book already here opens that one (`addImported()` in `lib/saved-books.ts`)
 
 #### Personal ebook OCR import
 

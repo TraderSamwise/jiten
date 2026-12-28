@@ -4,9 +4,9 @@ import { FlashList } from "@shopify/flash-list";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { Input } from "@/components/ui/input";
+import { LoadFailed } from "@/components/LoadFailed";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
 import { searchNovels, type SyosetuNovel } from "@/lib/syosetu-api";
-import { alert } from "@/lib/confirm";
 
 // Module-level cache so results survive remounts (back navigation)
 let cachedQuery = "";
@@ -21,6 +21,7 @@ export default function BrowseSyosetuScreen() {
     initialQ && initialQ === cachedQuery ? cachedResults : [],
   );
   const [searching, setSearching] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestSearch = useRef("");
 
@@ -28,6 +29,7 @@ export default function BrowseSyosetuScreen() {
     async (q: string) => {
       const trimmed = q.trim();
       latestSearch.current = trimmed;
+      setFailure(null);
       router.setParams(trimmed ? { q: trimmed } : { q: "" });
       if (!trimmed) {
         setSearching(false);
@@ -51,7 +53,9 @@ export default function BrowseSyosetuScreen() {
         setResults(novels);
       } catch (err) {
         if (latestSearch.current !== trimmed) return;
-        alert("Search failed", err instanceof Error ? err.message : "Network error");
+        // What is listed answers another search.
+        setResults([]);
+        setFailure(`Search failed. ${err instanceof Error ? err.message : "Network error"}`);
       } finally {
         if (latestSearch.current === trimmed) setSearching(false);
       }
@@ -118,10 +122,12 @@ export default function BrowseSyosetuScreen() {
               <ActivityIndicator size="large" />
               <Text className="mt-2 text-muted-foreground">Searching...</Text>
             </View>
+          ) : failure ? (
+            <LoadFailed message={failure} onRetry={() => doSearch(query)} />
           ) : null
         }
         ListEmptyComponent={
-          !searching ? (
+          !searching && !failure ? (
             <View className="items-center py-16">
               <Text className="text-muted-foreground text-center">
                 Search Syosetu (小説家になろう) for web novels.
