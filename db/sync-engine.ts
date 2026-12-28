@@ -19,13 +19,7 @@ import {
   shifted,
   writeForSure,
 } from "./sync-local";
-import {
-  BUMP_IF_CHANGED,
-  BUMP_PUSH_VERSION,
-  MARK_CHANGES,
-  prepareServer,
-  type TableColumns,
-} from "./sync-schema";
+import { BUMP_IF_CHANGED, MARK_CHANGES, prepareServer, type TableColumns } from "./sync-schema";
 import { captureException } from "@/lib/sentry";
 
 export interface SyncResult {
@@ -432,17 +426,18 @@ async function send(
   run: Run,
   outgoing: Outgoing[],
   onProgress?: (progress: number) => void,
-): Promise<{ left: SentRow[]; version: number; pushed: number }> {
+): Promise<{ left: SentRow[]; version: number; raised: number; pushed: number }> {
   const left: SentRow[] = [];
   let version = NaN;
+  let raised = 0;
   let pushed = 0;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
     const chunk = outgoing.slice(i, i + PUSH_SIZE);
-    // With the last rows, so that nobody sees the new version without them.
-    const last = i + PUSH_SIZE >= outgoing.length;
-    // Unless they change nothing: each new version has every other device compare.
-    const before: InStatement[] = last ? [MARK_CHANGES] : [];
-    const after = last ? [pushed > 0 ? BUMP_PUSH_VERSION : BUMP_IF_CHANGED, READ_PUSH_VERSION] : [];
+    // Each batch tells of itself, as the next may never arrive, or this one late. Unless it
+    // changes nothing: each new version has every other device compare.
+    const before = [MARK_CHANGES];
+    const after = [BUMP_IF_CHANGED, READ_PUSH_VERSION];
+    const pushedBefore = pushed;
     for (let sent = false; !sent; ) {
       try {
         const statements = [...before, ...chunk.map((o) => o.statement), ...after];
@@ -453,7 +448,8 @@ async function send(
           if (row && (taken || !row.mutable)) run.known.set(nameOf(row.table, row.key), row.at);
           else if (row) left.push(row);
         });
-        if (last) version = Number(results[results.length - 1].rows[0]?.value ?? 0);
+        if (pushed > pushedBefore) raised++;
+        version = Number(results[results.length - 1].rows[0]?.value ?? 0);
         sent = true;
       } catch (err) {
         // A new row that breaks a rule is skipped, but an update that does fails
@@ -472,7 +468,7 @@ async function send(
     }
     onProgress?.(Math.min(1, (i + PUSH_SIZE) / outgoing.length));
   }
-  return { left, version, pushed };
+  return { left, version, raised, pushed };
 }
 
 /** Rows the server did not take: it has that version, or a newer one, or refused them. */
@@ -684,9 +680,8 @@ export async function sync(
         if (left.length > 0) await takeInstead(run, table, left);
       }
       // Only if nobody else has pushed since we last knew what the server holds.
-      const expected = sent.pushed > 0 ? version + 1 : version;
       pushed = sent.pushed;
-      if (known === version && sent.version === expected) seen = sent.version;
+      if (known === version && sent.version === version + sent.raised) seen = sent.version;
     }
     await saveRefused(run, comparing);
     const late = lateBy(pushStartedAt);

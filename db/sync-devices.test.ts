@@ -249,6 +249,62 @@ describe("two devices, one account", () => {
     expect(await count(b, "books WHERE saved = 1")).toBe(0);
   });
 
+  /** Lets `device` give up the first request that matches, and returns what makes it arrive. */
+  function giveUpFirst(device: Device, sent: RegExp) {
+    let late: (() => void) | undefined;
+    const turso = connect(
+      server,
+      () => false,
+      (arrive) => {
+        if (late || !sent.test(lastSent)) return false;
+        late = arrive;
+        return true;
+      },
+    );
+    let lastSent = "";
+    device.turso = Object.fromEntries(
+      Object.entries(turso).map(([call, send]) => [
+        call,
+        (what: unknown) => {
+          lastSent = JSON.stringify(what);
+          return send(what);
+        },
+      ]),
+    ) as unknown as Client;
+    return () => late!();
+  }
+
+  it("tells the others of rows that arrive though the rest of them never did", async () => {
+    const [a, b] = devices;
+    await settle();
+    await setPins(a, 600, "from a");
+    const arrive = giveUpFirst(a, /INSERT OR IGNORE INTO furigana_pins/);
+    expect((await syncOn(a)).ok).toBe(false);
+    arrive();
+    // The first device is not opened again.
+    await syncOn(b);
+    expect(await count(b, "furigana_pins")).toBe(500);
+  });
+
+  it("tells the others of rows that got through though the server refuses the rest", async () => {
+    const [a, b] = devices;
+    await settle();
+    const version = () => onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
+    const before = version();
+    await setPins(a, 501, "from a");
+    giveUpFirst(a, /"many 501"/);
+    expect((await syncOn(a)).ok).toBe(false);
+    server.exec(`CREATE TRIGGER refuse BEFORE INSERT ON furigana_pins WHEN NEW.id = 'many 501'
+      BEGIN SELECT RAISE(ABORT, 'constraint failed'); END`);
+    const stored = version();
+    expect(stored).not.toEqual(before);
+    for (let i = 0; i < 2; i++) expect((await syncOn(a)).ok).toBe(true);
+    // Nothing more was stored, and each new version has every other device compare.
+    expect(version()).toEqual(stored);
+    await syncOn(b);
+    expect(await count(b, "furigana_pins")).toBe(500);
+  });
+
   // Mixed edits and syncs, never overlapping. Replay one failure with its seed.
   it.each([
     ["everywhere, whatever the order", ""],
