@@ -9,8 +9,13 @@ import type Database from "better-sqlite3";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listPins, setPin } from "@/lib/furigana-pins";
+import { importBackup } from "@/lib/data-backup";
 import { singleList } from "@/lib/list-scope";
-import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
+import {
+  seedDefaultBookIfNeeded,
+  seedDefaultListsIfNeeded,
+  UNTOUCHED_DATE,
+} from "@/lib/seed-default-lists";
 import { answerInPlace, nextSequentialCards } from "@/lib/study-place";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { likeOpSqlite } from "@/test/native-user-db";
@@ -764,6 +769,105 @@ describe.each([
         });
         expect(batch).toHaveBeenCalledOnce();
         expect(migrate).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("the words of a list that the cloud has under its old id", () => {
+      const dictionary = {
+        getAllAsync: async (sql: string, [level]: number[]) =>
+          sql.includes("FROM entries") && level === 5 ? [1, 2, 3].map((id) => ({ id })) : [],
+        getFirstAsync: async () => null,
+      } as unknown as Parameters<typeof seedDefaultListsIfNeeded>[1];
+      const opensLists = (db: WrappedUserDb) => seedDefaultListsIfNeeded(db, dictionary);
+      const addBuiltIn = (file: Database.Database) => {
+        addList(file, "one", 3);
+        addList(file, "two", 3, { name: "JLPT N4 Words" });
+      };
+      /** With a list of the user's own that has the same name. */
+      const addAll = (file: Database.Database) => {
+        addBuiltIn(file);
+        addList(file, "mine", 3, { is_default: 0, created_at: day(2) });
+        for (const word of [1, 2, 3]) addWord(file, "one", word, word);
+        for (const word of [1, 9]) addWord(file, "mine", word, word);
+      };
+      const wordsBy = (file: Database.Database, columns = "list_id, entry_id") =>
+        live(file, "list_entries", columns).sort();
+      const MINE = ["mine 1", "mine 9"];
+      const ALL = [...[1, 2, 3].map((word) => `${WORDS} ${word}`), ...MINE];
+
+      // As the builds of 7 March 2026 sent them, before words had a position.
+      beforeEach(async () => {
+        await launch(oldDb(), onlySyncs);
+        addAll(server);
+        server.exec(`UPDATE list_entries SET position = NULL;
+          INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', '5')`);
+      });
+
+      it("stay when another device fills in a column that the cloud had without values", async () => {
+        const [file, other] = [oldDb(), oldDb()];
+        addAll(file);
+        addCard(file, "a", "one", 4);
+        file.exec(`INSERT INTO app_flags (key, value)
+          VALUES ('default_lists_seeded_v3', '1'), ('default_vocab_lists_seeded_v2', '1')`);
+        await launch(file, onlySyncs);
+        // It took the words after it had looked for old ids, and gave them places. An older
+        // build noted that the cloud has no such column.
+        await launch(other, onlySyncs);
+        other.exec(`UPDATE list_entries SET position = entry_id;
+          UPDATE sync_meta SET value = replace(value, ',"position"', '')
+          WHERE key = 'columns_cache'`);
+        addBuiltIn(other);
+        await launch(other, onlySyncs);
+        expect(wordsBy(server, "position, updated_at")).toEqual(
+          [1, 1, 2, 3, 9].map((place) => `${place} ${shifted(day(1), 1)}`),
+        );
+        for (const whileOpen of [onlySyncs, opensLists, onlySyncs]) {
+          await launch(file, whileOpen);
+          expect(wordsBy(file)).toEqual(ALL);
+          expect(live(file, "srs_cards", "id, list_id, reps")).toEqual([`a ${WORDS} 4`]);
+        }
+        expect(wordsBy(other)).toEqual([...MINE, "one 1", "one 2", "one 3"]);
+      });
+
+      it.each([
+        ["before the first sync", []],
+        ["after a sync, as Settings has it", [onlySyncs]],
+      ])("stay when they come from a backup without deletions, %s", async (_when, first) => {
+        const old = oldDb();
+        addAll(old);
+        const rows = (table: string) =>
+          (old.prepare(`SELECT * FROM ${table}`).all() as Row[]).map(
+            ({ deleted_at: _, ...row }) => row,
+          );
+        const tables = { lists: rows("lists"), list_entries: rows("list_entries") };
+        const file = oldDb();
+        await launch(file, async (db) => {
+          for (const step of first) await step(db);
+          await importBackup(db, JSON.stringify({ version: 1, tables }));
+          for (const step of [onlySyncs, opensLists, onlySyncs]) {
+            await step(db);
+            const inLists = wordsBy(file).filter((word) => !word.startsWith("one "));
+            expect(inLists).toEqual(ALL);
+            expect(live(file, "lists")).toEqual(["default-jlpt-n4-words", WORDS, "mine"]);
+          }
+        });
+      });
+
+      // Earlier builds took a list for a built-in one that an old release had marked so.
+      it("go back to a list of the user's own when they are newer there", async () => {
+        const file = oldDb();
+        addList(file, WORDS, 3);
+        for (const word of [1, 2]) addWord(file, WORDS, word, word);
+        insert(file, "list_entries", {
+          ...{ id: "mine-9", list_id: WORDS, entry_id: 9, position: 9 },
+          ...{ added_at: day(1), updated_at: day(1) },
+        });
+        server.exec(`UPDATE list_entries SET updated_at = '${day(4)}' WHERE id = 'mine-9'`);
+        await launch(file, onlySyncs);
+        expect(wordsBy(file)).toEqual(
+          expect.arrayContaining([`${WORDS} 1`, `${WORDS} 2`, ...MINE]),
+        );
+        expect(live(file, "lists")).toEqual([WORDS, "mine"]);
       });
     });
 

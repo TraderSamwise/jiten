@@ -221,6 +221,15 @@ export async function compare(db: WrappedUserDb, turso: Client): Promise<Differe
   return byRow(db, sides, list);
 }
 
+/** Of these words, those that the server has in a list of the user's own. */
+async function inOwnLists(there: Side, words: string[]): Promise<Set<string>> {
+  if (words.length === 0) return new Set();
+  const sql = `SELECT id FROM list_entries WHERE id IN (SELECT value FROM json_each(?))
+    AND list_id IN (SELECT id FROM lists WHERE is_default = 0)`;
+  const [rows] = await there.ask([{ sql, args: [JSON.stringify(words)] }]);
+  return new Set(rows.map((row) => String(row.id)));
+}
+
 /** List the rows of each scope on both sides, and sort them by who has the newer. */
 async function byRow(
   db: WrappedUserDb,
@@ -271,31 +280,36 @@ async function byRow(
     const { ours, theirs }: Record<string, Map<string, string>> = found.get(name)!;
     // Rows that do not take part here may be held all the same.
     const alone = [...theirs.keys()].filter((key) => !ours.has(key));
+    const builtInHere = new Set<string>();
+    const builtIn = name === "list_entries" ? "list_id LIKE 'default-%'" : "0";
     for (let i = 0; i < alone.length; i += LOOKUP_SIZE) {
       const keys = alone.slice(i, i + LOOKUP_SIZE);
       const rows = await db.getAllAsync<Row>(
-        `SELECT ${pk} AS pk, ${timestampCol} AS at FROM ${name} WHERE ${pk} IN (${placeholdersFor(keys)})`,
+        `SELECT ${pk} AS pk, ${timestampCol} AS at, ${builtIn} AS built_in FROM ${name} WHERE ${pk} IN (${placeholdersFor(keys)})`,
         keys,
       );
-      for (const row of rows) if (row.at != null) ours.set(String(row.pk), String(row.at));
+      for (const row of rows) {
+        if (row.at != null) ours.set(String(row.pk), String(row.at));
+        if (row.built_in) builtInHere.add(String(row.pk));
+      }
     }
     const heldOut = new Set(alone);
     // The words of a built-in list can be in the cloud under its old id, and are better here.
     const givesWay = !appendOnly && name !== "list_entries";
-    const pull = [...theirs].filter(([key, at]) => {
-      const held = ours.get(key);
+    const newer = [...theirs.keys()].filter((key) => {
+      const [held, at] = [ours.get(key), theirs.get(key)!];
       return held === undefined || held < at || (held === at && heldOut.has(key) && givesWay);
     });
+    // So they stay whatever the date, which a repair on another device moves by 1 ms.
+    const words = newer.filter((key) => builtInHere.has(key));
+    const own = await inOwnLists(there, words);
+    const pull = newer.filter((key) => !builtInHere.has(key) || own.has(key));
     const push = appendOnly
       ? []
       : [...ours].filter(
           ([key, at]) => !heldOut.has(key) && (!theirs.has(key) || at > theirs.get(key)!),
         );
-    if (pull.length > 0)
-      difference.pull.set(
-        name,
-        pull.map(([key]) => key),
-      );
+    if (pull.length > 0) difference.pull.set(name, pull);
     if (push.length > 0)
       difference.push.set(
         name,
