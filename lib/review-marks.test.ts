@@ -22,7 +22,6 @@ beforeEach(() => {
   if (rawDb) rawDb.close();
   rawDb = createTestDb();
   db = getUserDrizzle(rawDb);
-  // Only Date is faked: the async database calls need real timers.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-06-17T15:00:00Z"));
 });
@@ -330,6 +329,29 @@ describe("getMarkedByMonth", () => {
 
     const result = await getMarkedByMonth(db, 3);
     expect(result.map((m) => [m.monthLabel, m.displayLabel])).toEqual([["2026-06", "June"]]);
+  });
+});
+
+// ─── Cutoffs ───
+
+describe("oldest day shown", () => {
+  test.each([
+    ["days", getMarkedByDay, "2026-06-10", "2026-06-09"],
+    ["weeks", getMarkedByWeek, "2026-05-20", "2026-05-19"],
+    ["months", getMarkedByMonth, "2026-03-16", "2026-03-15"],
+  ])("%s", async (_name, getMarked, oldestShown, tooOld) => {
+    for (const [entryId, day] of [
+      [1, oldestShown],
+      [2, tooOld],
+    ]) {
+      await rawDb.runAsync(
+        "INSERT INTO review_marks (id, entry_id, kanji_literal, list_id, marked_at) VALUES (?, ?, ?, ?, ?)",
+        [day, entryId, null, "list-1", `${day}T12:00:00.000Z`],
+      );
+    }
+
+    const bins = await getMarked(db, 3);
+    expect(bins.flatMap((b) => b.marks.map((m) => m.entryId))).toEqual([1]);
   });
 });
 

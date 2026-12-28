@@ -398,7 +398,7 @@ function formatDayDisplay(dayLabel: string, resetHour: number): string {
   return weekdays[d.getUTCDay()] ?? dayLabel;
 }
 
-/** The Monday of a day's week, which unlike a week number is the same on both sides of New Year. */
+/** The Monday of a day's week. SQLite's `%W` week number would split the week containing New Year. */
 function getWeekStart(day: string): string {
   const daysSinceMonday = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
   return shiftDay(day, -daysSinceMonday);
