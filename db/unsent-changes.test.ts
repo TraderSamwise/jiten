@@ -41,15 +41,16 @@ afterEach(() => {
   while (open.length) open.pop()!.close();
 });
 
-async function oldSyncOk(db: TestDb, cloud: TestDb) {
+async function oldSyncOk(db: TestDb, cloud: TestDb, onPulled?: () => Promise<void>) {
   pass(1);
-  expect(await sync(db, cloudFor(cloud))).toMatchObject({ ok: true });
+  const result = await sync(db, cloudFor(cloud), undefined, undefined, onPulled);
+  expect(result).toMatchObject({ ok: true });
   pass(1);
 }
 /** As SyncProvider does it. */
 async function syncOk(db: TestDb, cloud: TestDb) {
   await noteRemovedBooks(db, cloudFor(cloud));
-  await oldSyncOk(db, cloud);
+  await oldSyncOk(db, cloud, () => noteRemovedBooks(db, cloudFor(cloud)));
 }
 
 async function ids(db: TestDb, table: string, where = "1") {
@@ -242,6 +243,19 @@ describe("removing a saved book", () => {
     for (const db of [a, cloud]) expect(await ids(db, "books", "deleted_at IS NULL")).toEqual([]);
   });
 
+  it("lets the other device delete it even if the check before that sync fails", async () => {
+    const [a, b, cloud] = [device(), device(), device()];
+    await addBook(a, "book", 1);
+    await syncOk(a, cloud);
+    await syncOk(b, cloud);
+    await setBookSaved(a, "book", 0);
+    await syncOk(a, cloud);
+    await syncOk(b, cloud);
+    await softDelete(b, "books", "id = ?", ["book"]);
+    await oldSyncOk(b, cloud);
+    expect(await ids(cloud, "books", "deleted_at IS NULL")).toEqual([]);
+  });
+
   // A first upload that failed, or "use this device's copy", leaves no push cursor.
   it("is sent when nothing says this device has uploaded", async () => {
     const [a, b, cloud] = [device(), device(), device()];
@@ -430,6 +444,23 @@ describe("what an earlier build left unsent", () => {
     await updateAndSync(b, cloud);
     for (const db of [a, b, cloud]) expect(await library(db)).toEqual(["reread"]);
     expect(await ids(cloud, "books")).not.toContain("preview");
+  });
+
+  it("a book deleted after another device had removed it is deleted there too", async () => {
+    const [a, b, cloud] = [device(), device(), device()];
+    await addBook(a, "book", 1);
+    await syncOk(a, cloud);
+    await oldSyncOk(b, cloud);
+    await setBookSaved(a, "book", 0);
+    await syncOk(a, cloud);
+    await oldSyncOk(b, cloud);
+    await softDelete(b, "books", "id = ?", ["book"]);
+    await oldSyncOk(b, cloud);
+    expect(await ids(cloud, "books", "deleted_at IS NULL")).toEqual(["book"]);
+
+    await updateAndSync(b, cloud);
+    await syncOk(a, cloud);
+    expect(await ids(a, "books", "deleted_at IS NULL")).toEqual([]);
   });
 
   it("removed books are found after this device's copy was chosen", async () => {

@@ -802,7 +802,7 @@ Default/seeded data, and what is meant to stay on the device, is excluded from p
 - `lists`: `is_default = 0` — default kanji/vocab lists are seeded locally
 - `list_entries`: `list_id NOT LIKE 'default-%'` — entries in default lists excluded
 - `lists`, `list_entries`, `srs_cards`: nothing in a `_smart_*` or `_marked_*` list, and no card without a list. Deleting a list sets its cards' `list_id` to NULL, so that is what a finished review session leaves
-- `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local. A `removed_book:<id>` row in `sync_meta` tells them apart: `setBookSaved()` (`lib/saved-books.ts`) writes it, so always go through it, and before every sync `noteRemovedBooks()` (`db/unsent-changes.ts`) writes it for any other unsaved book the server has, which another device removed. The clean-ups of unsaved books skip a removal until it has been pushed
+- `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local. A `removed_book:<id>` row in `sync_meta` tells them apart: `setBookSaved()` (`lib/saved-books.ts`) writes it, so always go through it, and before every sync, and once it has pulled, `noteRemovedBooks()` (`db/unsent-changes.ts`) writes it for any other unsaved book the server has, which another device removed. The clean-ups of unsaved books skip a removal until it has been pushed
 
 The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it loses to any copy in the cloud, and is not pushed until it is opened (except by the full comparison after a restore, where it still loses).
 

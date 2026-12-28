@@ -319,7 +319,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       const force = typeof opts === "boolean" ? opts : (opts?.force ?? false);
       const silent = typeof opts === "object" && opts?.silent === true;
 
-      if (!isRealUser || !userDb || !tursoRef.current) return noopResult;
+      const turso = tursoRef.current;
+      if (!isRealUser || !userDb || !turso) return noopResult;
 
       // If sync in progress, queue this request (len-1 queue, sticky non-silent)
       if (syncingRef.current) {
@@ -342,8 +343,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
       try {
         try {
-          if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, tursoRef.current);
-          await noteRemovedBooks(userDb, tursoRef.current);
+          if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, turso);
+          await noteRemovedBooks(userDb, turso);
         } catch (err) {
           if (isNetworkError(err)) throw err;
           // Anything else must not stop the sync, which may be what repairs it.
@@ -354,11 +355,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         let pulledRowsAppliedDuringSync = 0;
         const result = await sync(
           userDb,
-          tursoRef.current,
+          turso,
           setSyncProgress,
           setSyncLabel,
           async (pulledRows) => {
             pulledRowsAppliedDuringSync = pulledRows;
+            await noteRemovedBooks(userDb, turso).catch((err) =>
+              console.warn("[SyncProvider] Noting removed books failed:", err),
+            );
             await hydrateUserStores(userDb);
           },
         );

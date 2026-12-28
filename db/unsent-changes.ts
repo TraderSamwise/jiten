@@ -94,8 +94,9 @@ async function queueImportedCards(db: WrappedUserDb, turso: Client) {
 }
 
 /**
- * Before every sync: note which unsaved books the server has. Those were removed
- * on some device, and are not previews, so what is done with them here is sent.
+ * Note which unsaved books the server has. Those were removed on some device, and
+ * are not previews, so what is done with them here is sent. Run before every sync,
+ * and as soon as one brings rows, so that a single failure loses nothing.
  */
 export async function noteRemovedBooks(db: WrappedUserDb, turso: Client): Promise<void> {
   if (!(await hasSynced(db))) return;
@@ -119,11 +120,11 @@ const noteRemoved = (db: WrappedUserDb, id: string) =>
 
 /** Earlier builds noted no removals, and sent none. */
 async function queueRemovedBooks(db: WrappedUserDb, turso: Client) {
-  const books = await db.getAllAsync<{ id: string; updated_at: string }>(
-    "SELECT id, updated_at FROM books WHERE saved = 0",
+  const books = await db.getAllAsync<{ id: string; updated_at: string; deleted_at: string | null }>(
+    "SELECT id, updated_at, deleted_at FROM books WHERE saved = 0",
   );
-  const removedAt = new Map(books.map((book) => [book.id, book.updated_at]));
-  for (const chunk of chunks([...removedAt.keys()])) {
+  const here = new Map(books.map((book) => [book.id, book]));
+  for (const chunk of chunks([...here.keys()])) {
     const { rows } = await turso.execute({
       sql: `SELECT id, saved, updated_at, deleted_at FROM books WHERE id IN (${marks(chunk)})`,
       args: chunk,
@@ -132,8 +133,10 @@ async function queueRemovedBooks(db: WrappedUserDb, turso: Client) {
       const id = String(row.id);
       await noteRemoved(db, id);
       // Read or saved elsewhere since: that is the newer wish.
-      const newerThere = String(row.updated_at) > removedAt.get(id)!;
-      if (!Number(row.saved) || row.deleted_at != null || newerThere) continue;
+      const ours = here.get(id)!;
+      const newerThere = String(row.updated_at) > ours.updated_at;
+      const known = row.deleted_at != null || (!Number(row.saved) && ours.deleted_at == null);
+      if (known || newerThere) continue;
       await db.runAsync("UPDATE books SET updated_at = ? WHERE id = ?", [
         new Date().toISOString(),
         id,
