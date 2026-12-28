@@ -432,12 +432,18 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     });
   }, [initBackgroundData]);
 
-  const triggerBackgroundDownloads = useCallback(() => {
+  const retryBackgroundDownloads = useCallback(() => {
     // Allow re-trigger on each app launch / visibility reacquire —
     // background downloads (including full dict) must retry if interrupted.
     bgInitRequested.current = true;
     maybeStartBackgroundDownloads();
   }, [maybeStartBackgroundDownloads]);
+
+  // Each account's SyncProvider asks. These files are no account's, and one more
+  // run would open them all again, so only the first counts.
+  const triggerBackgroundDownloads = useCallback(() => {
+    if (!bgInitRequested.current) retryBackgroundDownloads();
+  }, [retryBackgroundDownloads]);
 
   const cancelOpenRetry = useCallback(() => {
     if (openRetryTimer.current) {
@@ -664,7 +670,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           cancelOpenRetry();
           runInit();
         }
-        triggerBackgroundDownloads();
+        retryBackgroundDownloads();
       });
       return () => sub.remove();
     }
@@ -691,7 +697,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === "visible") {
         if (takeAndReopen()) alert("Change not saved", EDIT_REFUSED_MESSAGE);
         // Retry any incomplete background downloads on visibility reacquire
-        triggerBackgroundDownloads();
+        retryBackgroundDownloads();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -702,7 +708,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       cancelOpenRetry();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [runInit, triggerBackgroundDownloads, takeAndReopen, takeDatabaseHere, cancelOpenRetry]);
+  }, [runInit, retryBackgroundDownloads, takeAndReopen, takeDatabaseHere, cancelOpenRetry]);
 
   const retryManifest = useCallback(async () => {
     setDownloadStatus({ state: "checking" });
