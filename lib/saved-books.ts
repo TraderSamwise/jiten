@@ -90,6 +90,38 @@ export async function addDownloaded(
   return copy;
 }
 
+/**
+ * Store an imported file, or put the book it already is back in the library, with
+ * the place that was reached in it. Returns its id. Another text under the same
+ * name is another book.
+ */
+export async function addImported(
+  db: WrappedUserDb,
+  title: string,
+  rawContent: string,
+): Promise<string> {
+  const known = await startsEdit(
+    db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
+      `SELECT id, saved FROM books
+       WHERE source = 'import' AND title = ? AND raw_content = ? AND deleted_at IS NULL
+       ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
+      [title, rawContent],
+    ),
+  );
+  if (known) {
+    if (!known.saved) await setBookSaved(db, known.id, 1);
+    return known.id;
+  }
+  const id = generateId();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `INSERT OR IGNORE INTO books (id, title, author, source, raw_content, created_at, updated_at)
+     VALUES (?, ?, '', 'import', ?, ?, ?)`,
+    [id, title, rawContent, now, now],
+  );
+  return id;
+}
+
 /** Put a book in the library, or take it out and leave it among the recent ones. */
 export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 | 1) {
   if (!saved) {

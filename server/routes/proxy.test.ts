@@ -7,6 +7,7 @@ vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 import { fetchBookContent, searchBooks } from "@/lib/aozora-api";
 import { fetchChapterText, searchNovels } from "@/lib/syosetu-api";
 import { app } from "@/server/app";
+import { stubXhr } from "@/test/xhr-over-fetch";
 
 const upstream = vi.fn<(url: string) => Promise<Response>>();
 const headersOf = ({ headers }: Response) => [
@@ -28,6 +29,7 @@ const FORMS: [string, (path: string) => string][] = [
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal("fetch", upstream);
+  stubXhr();
 });
 afterEach(() => {
   vi.unstubAllGlobals();

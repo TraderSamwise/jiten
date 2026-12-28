@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
 
+import { stubXhr } from "@/test/xhr-over-fetch";
 import { fetchChapterText, fetchTableOfContents, searchNovels } from "./syosetu-api";
 
 const ORIGIN = "https://ncode.syosetu.com/";
@@ -22,6 +23,7 @@ function site(pages: Record<string, string>) {
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
+beforeEach(stubXhr);
 afterEach(() => vi.unstubAllGlobals());
 
 describe("fetchChapterText", () => {

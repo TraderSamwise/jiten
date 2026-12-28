@@ -4,12 +4,12 @@ import { FlashList } from "@shopify/flash-list";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { Input } from "@/components/ui/input";
+import { LoadFailed } from "@/components/LoadFailed";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
 import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Download, Trash2 } from "@/lib/icons";
 import { useDownloadedBooks, type RemoteBook } from "@/hooks/useDownloadedBooks";
 import { searchBooks, fetchBookContent, getAuthorName, type AozoraBook } from "@/lib/aozora-api";
-import { alert } from "@/lib/confirm";
 
 function toRemote(book: AozoraBook): RemoteBook {
   return {
@@ -37,8 +37,9 @@ export default function BrowseAozoraScreen() {
     initialQ && initialQ === cachedQuery ? cachedResults : [],
   );
   const [searching, setSearching] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestSearch = useRef("");
+  const latestSearch = useRef(0);
 
   useEffect(() => {
     lookUp(results.map((book) => String(book.bookId)));
@@ -47,7 +48,8 @@ export default function BrowseAozoraScreen() {
   const doSearch = useCallback(
     async (q: string) => {
       const trimmed = q.trim();
-      latestSearch.current = trimmed;
+      const search = ++latestSearch.current;
+      setFailure(null);
       router.setParams(trimmed ? { q: trimmed } : { q: "" });
       if (!trimmed) {
         setSearching(false);
@@ -65,15 +67,17 @@ export default function BrowseAozoraScreen() {
       try {
         const books = await searchBooks(trimmed);
         // An answer that was slow must not take the place of a later one.
-        if (latestSearch.current !== trimmed) return;
+        if (latestSearch.current !== search) return;
         cachedQuery = trimmed;
         cachedResults = books;
         setResults(books);
       } catch (err) {
-        if (latestSearch.current !== trimmed) return;
-        alert("Search failed", err instanceof Error ? err.message : "Network error");
+        if (latestSearch.current !== search) return;
+        // What is listed answers another search.
+        setResults([]);
+        setFailure(`Search failed. ${err instanceof Error ? err.message : "Network error"}`);
       } finally {
-        if (latestSearch.current === trimmed) setSearching(false);
+        if (latestSearch.current === search) setSearching(false);
       }
     },
     [router],
@@ -149,10 +153,12 @@ export default function BrowseAozoraScreen() {
               <ActivityIndicator size="large" />
               <Text className="mt-2 text-muted-foreground">Searching...</Text>
             </View>
+          ) : failure ? (
+            <LoadFailed message={failure} onRetry={() => doSearch(query)} />
           ) : null
         }
         ListEmptyComponent={
-          !searching ? (
+          !searching && !failure ? (
             <View className="items-center py-16">
               <Text className="text-muted-foreground text-center">
                 Search Aozora Bunko for free Japanese ebooks.{"\n"}
