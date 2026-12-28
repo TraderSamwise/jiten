@@ -27,10 +27,12 @@ import type { WrappedUserDb } from "./user-db";
 const mockExecute = vi.fn();
 const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 
+const mockClockCheck = vi.fn(async () => {});
+
 vi.mock("./sync-engine", () => ({
   sync: (...args: any[]) => mockSync(...args),
   isNetworkError: (err: unknown) => /Failed to fetch/.test(String(err)),
-  noteClockSetBack: async () => {},
+  noteClockSetBack: () => mockClockCheck(),
 }));
 
 const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }));
@@ -665,6 +667,43 @@ describe("SyncProvider", () => {
     expect(answers).toEqual([]);
     await act(async () => finishSync!({ ok: false, error: "failed", pulled: 0, pushed: 0 }));
     expect(answers.map((answer) => answer.error)).toEqual(["failed", "failed"]);
+  });
+
+  it("says why the clock could not be checked, and tries again", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    mockSync.mockClear();
+    mockClockCheck.mockRejectedValueOnce(new Error("disk I/O error"));
+    let answer: SyncResult | undefined;
+    await act(async () => void result.current.triggerSync(true).then((r) => (answer = r)));
+    await settle();
+    expect(answer).toMatchObject({ ok: false, error: "disk I/O error" });
+    expect(result.current).toMatchObject({ syncStatus: "error", lastError: "disk I/O error" });
+    expect(mockSync).not.toHaveBeenCalled();
+    await advance(SYNC_INTERVAL_MS);
+    await advance(600);
+    expect(mockSync).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ syncStatus: "idle", lastError: null });
+  });
+
+  it("answers all who wait for a sync if the account leaves before it begins", async () => {
+    const { result, unmount } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    mockSync.mockClear();
+    let finishCheck!: () => void;
+    mockClockCheck.mockImplementationOnce(() => new Promise((resolve) => (finishCheck = resolve)));
+    let answers = 0;
+    await act(async () => {
+      for (let i = 0; i < 2; i++) void result.current.triggerSync(true).then(() => answers++);
+    });
+    unmount();
+    expect(answers).toBe(0);
+    finishCheck();
+    await settle();
+    expect(answers).toBe(2);
+    expect(mockSync).not.toHaveBeenCalled();
   });
 
   it("compares at once in one more try only, as it reads the whole library", async () => {
