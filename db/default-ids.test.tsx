@@ -21,7 +21,7 @@ import { dropSpareCards } from "./missing-cards";
 import { moveCardsInCloud } from "./moved-cards";
 import { sync } from "./sync-engine";
 import { DATA_OWNER_KEY, resetLocalUserData } from "./sync-helpers";
-import { CARDS_MOVED_KEY, shifted } from "./sync-local";
+import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY, shifted } from "./sync-local";
 import { queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as native from "./user-provider.native";
@@ -602,7 +602,7 @@ describe.each([
         file.exec(
           `UPDATE srs_cards SET deleted_at = '${day(9)}', updated_at = '${shifted(day(1), 1)}'`,
         );
-        file.exec("DELETE FROM sync_meta WHERE key = 'compared_version'");
+        file.prepare("DELETE FROM sync_meta WHERE key = ?").run(COMPARED_VERSION_KEY);
         for (const each of [file, other]) await launch(each, appSyncs);
         for (const each of [server, file, other]) expect(cards(each)).toEqual([]);
       });
