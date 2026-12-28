@@ -9,6 +9,7 @@ import {
 } from "./text";
 import { clearHighlight, applyHighlight } from "./highlight";
 import {
+  onNextFrame,
   setupContent,
   setLoadedEnd,
   updateSizing,
@@ -172,9 +173,7 @@ declare const window: Window & {
   setupContent();
   setLoadedEnd(window.__READER_CONFIG__.loadedEndChar);
   updateSizing();
-  requestAnimationFrame(function () {
-    // Content sent since boot has its own place, and this one is not in it.
-    if (state.sliceId !== window.__READER_CONFIG__.sliceId) return;
+  onNextFrame(function () {
     updateSizing();
     paginate();
     if (targetLocalChar > 0) {
@@ -192,7 +191,7 @@ declare const window: Window & {
         ? state.canonicalCharOffset - state.sliceCharOffset
         : measureFirstVisibleChar();
     updateSizing();
-    requestAnimationFrame(function () {
+    onNextFrame(function () {
       paginate();
       alignToTargetChar(charBefore);
     });

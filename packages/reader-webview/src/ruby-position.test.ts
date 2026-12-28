@@ -247,6 +247,39 @@ describe("a book given to the page whole, with its own ruby", () => {
     expect(scrolls().map((scroll) => scroll.charOffset)).toEqual([420]);
   });
 
+  it.each([
+    ["a font change", { type: "setFontSize", size: 12 }, true],
+    ["a font change after it", { type: "setFontSize", size: 12 }, false],
+    [
+      "an earlier reload",
+      { type: "reloadContent", html: BOOK, sliceId: 3, sliceCharOffset: 100, targetLocalChar: 40 },
+      true,
+    ],
+  ])("goes only where the latest content goes: %s", async (_what, other, otherFirst) => {
+    await boot(40);
+    post.mockClear();
+    const frames: (() => void)[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));
+    if (otherFirst) receive(other);
+    receive({
+      type: "reloadContent",
+      html: BOOK,
+      sliceId: 2,
+      sliceCharOffset: 5000,
+      loadedEndChar: 9000,
+      targetLocalChar: 420,
+    });
+    if (!otherFirst) receive(other);
+    for (const frame of frames) frame();
+    expect(new Set(scrolls().map((scroll) => scroll.charOffset))).toEqual(new Set([5420]));
+  });
+
+  it("goes to the end when the text has become shorter than the place", async () => {
+    await boot(100_000);
+    expect(lastScroll().charOffset).toBe(lastScroll().loadedEndChar - 1);
+    expect(firstLine()).not.toBe("");
+  });
+
   it("keeps the place when it is sent the book while nothing is laid out", async () => {
     await boot(420);
     Range.prototype.getBoundingClientRect = () => new DOMRect();

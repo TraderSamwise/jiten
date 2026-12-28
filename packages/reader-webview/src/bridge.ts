@@ -2,6 +2,7 @@ import { state } from "./state";
 import { clearHighlight, applyHighlight } from "./highlight";
 import { absoluteToNodeOffset, getAbsRangeBounds } from "./text";
 import {
+  onNextFrame,
   paginate,
   goToPage,
   measureFirstVisibleChar,
@@ -80,7 +81,7 @@ export function setupMessageListener(): void {
         const charBefore = canonicalOrMFVC();
         state.contentEl!.style.fontSize = msg.size + "px";
         if (msg.lineHeight) state.contentEl!.style.lineHeight = String(msg.lineHeight);
-        requestAnimationFrame(function () {
+        onNextFrame(function () {
           paginate();
           alignToTargetChar(charBefore);
         });
@@ -138,9 +139,11 @@ export function setupMessageListener(): void {
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
         resetBookmarkHighlightState();
-        requestAnimationFrame(function () {
+        const target = msg.targetLocalChar ?? charBefore;
+        state.canonicalCharOffset = state.sliceCharOffset + target;
+        onNextFrame(function () {
           paginate();
-          alignToTargetChar(msg.targetLocalChar ?? charBefore);
+          alignToTargetChar(target);
         });
       } else if (msg.type === "setPageAnimations") {
         state.pageAnimations = !!msg.enabled;

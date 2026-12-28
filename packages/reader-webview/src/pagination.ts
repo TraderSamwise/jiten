@@ -18,6 +18,14 @@ export function postSliceReport(report: { type: string; [field: string]: unknown
   window.ReactNativeWebView.postMessage(JSON.stringify({ ...report, sliceId: state.sliceId }));
 }
 
+/** Run on the next frame, unless other content has come by then: it brings its own place. */
+export function onNextFrame(step: () => void): void {
+  const held = state.sliceId;
+  requestAnimationFrame(function () {
+    if (state.sliceId === held) step();
+  });
+}
+
 /** Ceil that snaps to the nearest integer when within sub-pixel tolerance. */
 function ceilPages(scrollW: number, colW: number): number {
   const raw = scrollW / colW;
@@ -158,8 +166,10 @@ export function alignToTargetChar(targetLocalChar: number): void {
   const alignTarget = findRenderedChar(targetLocalChar);
   const pos = absoluteToChar(alignTarget);
   if (!pos) {
-    goToPage(1);
-    state.canonicalCharOffset = -1;
+    // The text is shorter than when the place was saved, as pinning a reading can make it.
+    const lastChar = getAbsText(0, Infinity).length - 1;
+    if (lastChar >= 0) alignToTargetChar(lastChar);
+    else goToPage(1);
     return;
   }
 
