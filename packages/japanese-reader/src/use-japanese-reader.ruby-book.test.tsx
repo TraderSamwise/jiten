@@ -80,9 +80,9 @@ function library(row: Partial<ReaderBookRecord> = {}) {
     loadBook: async () => ({ ...book }),
     saveProgress: async (progress) => {
       saves.push(progress);
-      book.charOffset = progress.charOffset;
+      book.charOffset = progress.charOffset ?? book.charOffset;
       book.totalChars = progress.totalChars ?? book.totalChars;
-      book.readComplete = progress.readComplete;
+      book.readComplete = progress.readComplete ?? book.readComplete;
     },
   };
   const backend = {
@@ -94,7 +94,8 @@ function library(row: Partial<ReaderBookRecord> = {}) {
     },
   };
 
-  async function open() {
+  /** `whileOpening` runs after the row is read and before the page says anything. */
+  async function open(whileOpening = () => {}) {
     const hook = renderHook(() =>
       useJapaneseReader({
         bookId: "b1",
@@ -119,6 +120,7 @@ function library(row: Partial<ReaderBookRecord> = {}) {
       focus: () => {},
     };
     await waitFor(() => expect(hook.result.current.html).not.toBeNull());
+    whileOpening();
 
     const send = (message: object) =>
       act(async () => {
@@ -173,7 +175,29 @@ describe("a book that ships its own ruby", () => {
     const { book, saves, open } = library({ charOffset: 640, readComplete: true });
     await open();
     expect(book).toMatchObject({ charOffset: 640, totalChars: PAGE_CHARS, readComplete: true });
-    expect(saves).toHaveLength(1);
+    expect(saves).toEqual([{ bookId: "b1", totalChars: PAGE_CHARS }]);
+  });
+
+  test("saving the length leaves alone a place synced in while the book was opening", async () => {
+    const { book, open } = library({ charOffset: 100 });
+    const reader = await open(() => Object.assign(book, { charOffset: 700, readComplete: true }));
+    await reader.close();
+    expect(book).toMatchObject({ charOffset: 700, totalChars: PAGE_CHARS, readComplete: true });
+  });
+
+  test("leaving at the very start saves the start", async () => {
+    const { book, open } = library({ charOffset: 420 });
+    const reader = await open();
+    await reader.report(0);
+    await reader.close();
+    expect(book.charOffset).toBe(0);
+    expect((await open()).openedAt).toBe(0);
+  });
+
+  test("opening and leaving writes no place", async () => {
+    const { saves, open } = library({ charOffset: 420, totalChars: PAGE_CHARS });
+    await (await open()).close();
+    expect(saves).toHaveLength(0);
   });
 
   test("a length already saved is not saved again", async () => {

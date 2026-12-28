@@ -28,8 +28,14 @@ export function createJitenReaderBookSource(
     },
     async saveProgress({ bookId, charOffset, totalChars, readComplete }) {
       await userDb.runAsync(
-        "UPDATE books SET char_offset = ?, total_chars = COALESCE(?, total_chars), read_complete = ?, updated_at = ? WHERE id = ?",
-        [charOffset, totalChars ?? null, readComplete ? 1 : 0, new Date().toISOString(), bookId],
+        "UPDATE books SET char_offset = COALESCE(?, char_offset), total_chars = COALESCE(?, total_chars), read_complete = COALESCE(?, read_complete), updated_at = ? WHERE id = ?",
+        [
+          charOffset ?? null,
+          totalChars ?? null,
+          readComplete == null ? null : Number(readComplete),
+          new Date().toISOString(),
+          bookId,
+        ],
       );
       markDirty();
     },

@@ -1028,12 +1028,6 @@ describe.each([
       },
     );
 
-    test("opening and leaving a book with its own ruby keeps the place it had", async () => {
-      const reader = await open(shipped, "<p><ruby>杏子<rt>あんず</rt></ruby>は帰った。</p>", 4);
-      await reader.send({ type: "scroll", charOffset: 0 });
-      expect(await reader.close()).toBeUndefined();
-    });
-
     describe("the timed save", () => {
       beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
       afterEach(() => void vi.useRealTimers());

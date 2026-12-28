@@ -1651,8 +1651,7 @@ export function useJapaneseReader({
   useEffect(() => {
     return () => {
       if (loadedBookSignatureRef.current?.bookId !== bookId) return;
-      // With no model, a book opens at its start whatever was saved: 0 is not where it was left.
-      if (modelRef.current || scrollPosRef.current > 0) void flushReadingProgress();
+      void flushReadingProgress();
     };
   }, [bookId, flushReadingProgress]);
 
@@ -1823,11 +1822,9 @@ export function useJapaneseReader({
           scrollPosRef.current = msg.charOffset;
           if (!modelRef.current && msg.loadedEndChar !== wholeBookCharsRef.current) {
             wholeBookCharsRef.current = msg.loadedEndChar;
-            // Only the length is news, so the place is saved as it already was.
+            // No place: sync may have moved the stored one since this book was opened.
             void bookSource.saveProgress({
               bookId,
-              charOffset: lastPersistedCharOffsetRef.current,
-              readComplete: lastPersistedReadCompleteRef.current,
               totalChars: msg.loadedEndChar,
             });
           }
