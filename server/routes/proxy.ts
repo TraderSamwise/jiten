@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import type { AppVariables } from "../types";
@@ -49,6 +49,15 @@ async function handleProxy(c: Context, route: string | undefined, path: string |
   }
 }
 
+/** The app reads what is proxied with fetch, so every answer is served as data. */
+const asData: MiddlewareHandler = async (c, next) => {
+  await next();
+  c.res.headers.set("content-security-policy", "sandbox");
+  c.res.headers.set("x-content-type-options", "nosniff");
+};
+
 export const proxyRoute = new Hono<{ Variables: AppVariables }>()
+  .use("/api/proxy", asData)
+  .use("/proxy/*", asData)
   .get("/api/proxy", (c) => handleProxy(c, c.req.query("route"), c.req.query("path")))
   .get("/proxy/:route/:rest{.*}", (c) => handleProxy(c, c.req.param("route"), c.req.param("rest")));
