@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import type { UserDrizzle } from "@/db/drizzle";
 import { listEntries, lists, srsCards } from "@/db/schema";
@@ -113,10 +113,32 @@ export async function graduateFrames(
           position: frame.index,
           updatedAt: now,
         })
-        .onConflictDoNothing();
+        .onConflictDoUpdate({
+          target: listEntries.id,
+          set: { deletedAt: null, updatedAt: now },
+          setWhere: isNotNull(listEntries.deletedAt),
+        });
     }
 
     const card = createNewCard();
+    const fresh = {
+      due: card.due.toISOString(),
+      stability: card.stability,
+      difficulty: card.difficulty,
+      elapsedDays: card.elapsed_days,
+      scheduledDays: card.scheduled_days,
+      reps: card.reps,
+      lapses: card.lapses,
+      state: card.state,
+      lastReview: card.last_review?.toISOString() ?? null,
+      learningSteps: card.learning_steps,
+      simpleStage: null,
+      simpleN: null,
+      simpleInterval: null,
+      simpleRelearning: 0,
+      simpleRun: 0,
+      updatedAt: now,
+    };
     await db
       .insert(srsCards)
       .values({
@@ -124,21 +146,17 @@ export async function graduateFrames(
         entryId: 0,
         kanjiLiteral: frame.literal,
         listId,
-        due: card.due.toISOString(),
-        stability: card.stability,
-        difficulty: card.difficulty,
-        elapsedDays: card.elapsed_days,
-        scheduledDays: card.scheduled_days,
-        reps: card.reps,
-        lapses: card.lapses,
-        state: card.state,
-        lastReview: card.last_review?.toISOString() ?? null,
         frontMode: "kanji",
         backMode: "english",
         createdAt: now,
-        updatedAt: now,
+        ...fresh,
       })
-      .onConflictDoNothing();
+      // The id is derived, so a card removed from the list still holds it.
+      .onConflictDoUpdate({
+        target: srsCards.id,
+        set: { ...fresh, deletedAt: null },
+        setWhere: isNotNull(srsCards.deletedAt),
+      });
 
     added.push(frame.literal);
   }

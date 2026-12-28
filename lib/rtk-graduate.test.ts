@@ -110,6 +110,29 @@ describe("graduating a node", () => {
     );
     const added = await graduateFrames(db, frames, 1);
     expect(added).toEqual(["二"]);
+    expect(await cards("二")).toBe(1);
+  });
+
+  it("starts a card that was removed from the beginning, and puts it back in the list", async () => {
+    // No seeding, so the entry has a derived id too.
+    rawDb.close();
+    rawDb = createTestDb();
+    db = getUserDrizzle(rawDb);
+    await graduateFrames(db, frames, 1);
+    await rawDb.runAsync(
+      "UPDATE srs_cards SET state = 2, reps = 9, stability = 40, simple_stage = 1, deleted_at = updated_at",
+    );
+    await rawDb.runAsync("UPDATE list_entries SET deleted_at = updated_at");
+
+    await graduateFrames(db, frames, 1);
+    expect(
+      await rawDb.getAllAsync(
+        "SELECT state, reps, stability, simple_stage FROM srs_cards WHERE deleted_at IS NULL",
+      ),
+    ).toEqual(Array(2).fill({ state: 0, reps: 0, stability: 0, simple_stage: null }));
+    expect(
+      await rawDb.getAllAsync("SELECT id FROM list_entries WHERE deleted_at IS NULL"),
+    ).toHaveLength(2);
   });
 
   it("puts the card in the lesson's list, with the kanji sentinel", async () => {
