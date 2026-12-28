@@ -722,6 +722,10 @@ describe("DatabaseProvider", () => {
       });
 
       it("opens the audio once if nothing failed in the run that went on", async () => {
+        dictDownloadMocks.fetchManifest.mockResolvedValue({
+          ...manifest,
+          audioUrl: "https://example.com/audio.db",
+        });
         dictDownloadMocks.hasInstalledAudioDb.mockResolvedValue(false);
         dictDownloadMocks.isAudioReady.mockResolvedValue(true);
         const { result } = await loseWhileDownloading();
@@ -730,6 +734,7 @@ describe("DatabaseProvider", () => {
         await act(async () => finishOpens[1]());
         await act(async () => arrive());
         await waitFor(() => expect(storing).toBe(true));
+        dictDownloadMocks.isDictFull.mockResolvedValue(true);
         await act(async () => store());
         await waitFor(() => expect(finishOpens).toHaveLength(3));
         await act(async () => finishOpens[2]());
