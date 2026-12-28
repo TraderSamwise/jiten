@@ -18,6 +18,9 @@ interface UserDbState {
   isReady: boolean;
 }
 
+/** Settles once the last account's connection is closed. */
+let lastClosed: Promise<void> = Promise.resolve();
+
 export function UserDatabaseProvider({
   userId,
   children,
@@ -32,10 +35,13 @@ export function UserDatabaseProvider({
 
   useEffect(() => {
     let db: DB | null = null;
+    let wrapped: WrappedUserDb | null = null;
     let cancelled = false;
     const live = { current: true };
 
     async function init() {
+      await lastClosed;
+      if (cancelled) return;
       console.log("[UserDB Native] Opening user.db...");
       db = open({ name: "user.db" });
 
@@ -58,7 +64,7 @@ export function UserDatabaseProvider({
         console.log(`[UserDB Native] Migrated to version ${USER_DB_MIGRATIONS.length}`);
       }
 
-      const wrapped = wrapUserDb(db, { shouldNotifyError: () => live.current });
+      wrapped = wrapUserDb(db, { shouldNotifyError: () => live.current });
 
       // Once per device, flag-keyed rather than `user_version`-keyed — see
       // db/simple-repair.ts for why it is neither a migration nor per-launch.
@@ -85,20 +91,14 @@ export function UserDatabaseProvider({
       // Smart-review sub-lists are device-local; sweep idle (>30d) and source-missing.
       cleanupOrphanedSmartLists(wrapped).catch(() => {});
 
-      if (cancelled) {
-        live.current = false;
-        try {
-          db.close();
-        } catch {}
-        return;
-      }
+      if (cancelled) return;
 
       console.log("[UserDB Native] Initialized successfully");
       setRecoveryDb(wrapped);
       setState({ userDb: wrapped, isReady: true });
     }
 
-    init().catch((err) => {
+    const opening = init().catch((err) => {
       if (cancelled) return;
       console.error("[UserDB Native] Init error:", err);
       captureException(err, { tags: { type: "database", source: "native_init" } });
@@ -109,11 +109,9 @@ export function UserDatabaseProvider({
       cancelled = true;
       live.current = false;
       setRecoveryDb(null);
-      if (db) {
-        try {
-          db.close();
-        } catch {}
-      }
+      const close = async () => db?.close();
+      // Opening ends first, then a page of a sync, and then the saves that wait for it.
+      lastClosed = opening.then(() => (wrapped ? wrapped.alone(close) : close())).catch(() => {});
     };
   }, [userId]);
 

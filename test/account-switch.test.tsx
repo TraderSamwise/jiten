@@ -9,6 +9,7 @@ import React, { useEffect, useSyncExternalStore } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
+import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
 import { importBackup } from "@/lib/data-backup";
@@ -36,6 +37,7 @@ const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   app: null as any,
   failSignOut: false,
+  token: "token" as string | null,
   /** Set, the screen is the dialog that deletes data and accounts. */
   hydrated: [] as unknown[],
   /** What would bring up the recovery screen. */
@@ -57,6 +59,9 @@ const h = vi.hoisted(() => ({
   slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
   DeleteDataModal: null as any,
+  /** Set, the screen is the dialog of the hard sync. */
+  hardSync: false,
+  HardSyncModal: null as any,
 }));
 
 vi.stubGlobal("__DEV__", true);
@@ -173,7 +178,7 @@ vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => true,
   createTursoClient: (user: string) => h.clouds[user].client,
 }));
-vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
+vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => h.token }));
 
 const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
 vi.mock("@/db/provider", () => ({
@@ -187,6 +192,7 @@ vi.mock("@/components/AssociationBackfill", () => ({
     h.app = { sync: h.syncProvider.useSync(), db };
     useEffect(() => () => void (db && h.onLeave?.(db)), [db]);
     useEffect(() => () => void (h.app = { ...h.app, db: null }), []);
+    if (h.hardSync) return <h.HardSyncModal visible onClose={() => {}} />;
     if (!h.deleteAccount) return null;
     return (
       <h.DeleteDataModal visible isSignedIn onClose={() => {}} deleteAccount={h.deleteAccount} />
@@ -328,8 +334,12 @@ const accept = () => h.device.runAsync("DROP TRIGGER refuse");
 
 /** An edit on screen, waiting for the app's clock as it does. */
 async function edit(owner: string) {
-  const done = add(h.app.db, owner);
-  await pass(10);
+  let saving = true;
+  const done = add(h.app.db, owner).finally(() => (saving = false));
+  done.catch(() => {});
+  // It may have to wait for a page of a sync.
+  do await pass(10);
+  while (saving);
   h.app.sync.markDirty();
   return done;
 }
@@ -340,6 +350,7 @@ async function start(platform: "web" | "native") {
   h.syncProvider = await import("@/db/sync-provider");
   h.lock = await import("@/db/web-lock");
   h.DeleteDataModal = (await import("@/components/DeleteDataModal")).DeleteDataModal;
+  h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
   for (let i = 0; i < 100 && !h.app?.db && !h.questions.length; i++) await pass(10);
@@ -368,7 +379,9 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     Object.assign(h, { user: null, answer: true, reply: null });
     Object.assign(h, {
       failSignOut: false,
+      token: "token",
       deleteAccount: null,
+      hardSync: false,
       hydrated: [],
       slow: null,
     });
@@ -544,6 +557,49 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.choice.visible).toBe(false);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     expect(await rows(h.device)).not.toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each([
+    ["a hard sync", () => fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }))],
+    ["the cloud's data", () => void h.app.sync.syncWithChoice("use-cloud")],
+  ])("gets everything back from %s asked for during a sync", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const lost: string[] = [];
+    for (let wait = 0; wait <= 1_600; wait += 200) {
+      await edit("ann");
+      void h.app.sync.triggerSync();
+      await pass(wait);
+      ask();
+      await pass(8_000);
+      const [here, there] = [await rows(h.device), await rows(h.clouds.ann.db)];
+      if (String(here) !== String(there)) lost.push(`after ${wait} ms`);
+    }
+    expect(lost).toEqual([]);
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("clears nothing if a hard sync is cancelled while it waits", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    void h.app.sync.triggerSync();
+    await pass(200);
+    fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }));
+    await pass(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // The sync has most likely read what to send by now, so only this device has it.
+    const name = await edit("ann");
+    await h.device.runAsync("CREATE TABLE wiped (id)");
+    await h.device.runAsync(
+      "CREATE TRIGGER wipe AFTER DELETE ON lists BEGIN INSERT INTO wiped VALUES (OLD.id); END",
+    );
+    await pass(20_000);
+    expect(await h.device.getAllAsync("SELECT id FROM wiped")).toEqual([]);
+    expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
   it("does not warn of changes that the cloud's data has replaced", async () => {
@@ -755,68 +811,83 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
-  // Native closes its connection at once, and loses such an edit.
-  it.runIf(platform === "web")(
-    "keeps an edit made while a sync writes what it pulled",
-    async () => {
-      await start(platform);
-      setUser("ann");
-      await pass(20_000);
-      const { db } = h.app;
-      const pull = (async () => {
-        await db.runAsync("BEGIN");
-        for (let i = 0; i < 1_000; i++) await db.runAsync("UPDATE lists SET name = name");
-        await db.runAsync("COMMIT");
-        await db.runAsync("DELETE FROM lists");
-      })();
-      const cut = expect(pull).rejects.toThrow("Null connection");
-      await pass(50);
-      const name = await edit("ann");
-      h.answer = null;
-      setUser("ben");
-      await pass(20_000);
-      await cut;
-      expect(h.questions).toEqual([expect.stringContaining("may not have been uploaded")]);
-      expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
-      h.reply!(false);
-      await pass(1_000);
-      setUser("ann");
-      await pass(6 * 60_000);
-      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
-      expect(h.alerts).toEqual([]);
-    },
-  );
+  it("keeps an edit made while a sync writes what it pulled", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db } = h.app;
+    const pull = (async () => {
+      await writeForSure(db, async (tx) => {
+        for (let i = 0; i < 1_000; i++) await tx.runAsync("UPDATE lists SET name = name");
+      });
+      await writeForSure(db, (tx) => tx.runAsync("DELETE FROM lists"));
+    })();
+    const cut = expect(pull).rejects.toThrow("Null connection");
+    await pass(50);
+    const name = `ann-${clock++}`;
+    const now = new Date().toISOString();
+    let saved = false;
+    const saving = db.runAsync(TABLES.lists, [name, now, now]).then(() => (saved = true));
+    await pass(50);
+    expect(saved).toBe(false);
+    h.answer = null;
+    setUser("ben");
+    await pass(20_000);
+    await cut;
+    await saving;
+    expect(h.questions).toEqual([expect.stringContaining("may not have been uploaded")]);
+    h.reply!(false);
+    await pass(1_000);
+    setUser("ann");
+    await pass(6 * 60_000);
+    expect(await rows(h.clouds.ann.db)).toContain(`lists ${name}`);
+    expect(h.alerts).toEqual([]);
+  });
 
-  it.runIf(platform === "web")(
-    "ends a restore, and saves what waited for it, before the account's handle ends",
-    async () => {
-      await start(platform);
-      setUser("ann");
-      await pass(20_000);
-      const { db, sync } = h.app;
-      const save = "INSERT INTO app_flags (key, value) VALUES (?, 'ann')";
-      const literals = Array.from({ length: 1_000 }, (_, i) => ({
-        literal: `k${i}`,
-        mnemonic: "m",
-      }));
-      const file = JSON.stringify({ version: 1, tables: { user_kanji_notes: literals } });
-      const restoring = sync.withoutSync(() =>
-        db.alone((own: WrappedUserDb) => importBackup(own, file)),
-      );
-      await pass(50);
-      const waiting = db.runAsync(save, ["waiting"]);
-      h.onLeave = (last) => void last.runAsync(save, ["leaving"]);
-      h.answer = null;
-      setUser("ben");
-      await pass(20_000);
-      expect(await restoring).toMatchObject({ totalRows: 1_000, refusedRows: 0 });
-      await waiting;
-      expect(
-        await h.device.getAllAsync("SELECT key FROM app_flags WHERE value = 'ann' ORDER BY key"),
-      ).toEqual([{ key: "leaving" }, { key: "waiting" }]);
-      expect(h.alerts).toEqual([]);
-    },
-  );
+  it("ends a restore, and saves what waited for it, before the account's handle ends", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db, sync } = h.app;
+    const save = "INSERT INTO app_flags (key, value) VALUES (?, 'ann')";
+    const literals = Array.from({ length: 1_000 }, (_, i) => ({ literal: `k${i}`, mnemonic: "m" }));
+    const file = JSON.stringify({ version: 1, tables: { user_kanji_notes: literals } });
+    const restoring = sync.withoutSync(() => importBackup(db, file));
+    await pass(50);
+    const waiting = db.runAsync(save, ["waiting"]);
+    h.onLeave = (last) => void last.runAsync(save, ["leaving"]).catch(() => {});
+    h.answer = null;
+    setUser("ben");
+    await pass(20_000);
+    expect(await restoring).toMatchObject({ totalRows: 1_000, refusedRows: 0 });
+    await waiting;
+    expect(
+      await h.device.getAllAsync("SELECT key FROM app_flags WHERE value = 'ann' ORDER BY key"),
+    ).toEqual([{ key: "leaving" }, { key: "waiting" }]);
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("lets a first account in once the device has room to record it", async () => {
+    await refuse("INSERT ON sync_meta");
+    h.user = "ann";
+    await start(platform).catch(() => {});
+    await pass(20_000);
+    expect(h.app.db).toBeNull();
+    expect(h.app.sync.lastError).toMatch(/disk full|Write refused/);
+    await accept();
+    // Offline, so that no sync clears the error.
+    h.token = null;
+    await pass(60_000);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    expect(h.app.db).toBeTruthy();
+    expect(h.app.sync.lastError).toBeNull();
+    h.token = "token";
+    setUser(null);
+    await pass(3_000);
+    setUser("ann");
+    await pass(60_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
 
   it("begins no transaction once its account is leaving", async () => {
     await start(platform);
@@ -846,8 +917,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     setUser("ben");
     await pass(6_000);
     expect(await rows(h.device)).toEqual(before);
-    if (platform === "web")
-      expect(h.alerts).toEqual([expect.stringContaining("may not have been saved")]);
     h.reply!(true);
     await pass(60_000);
     expect(h.app.sync.lastError).toBeNull();

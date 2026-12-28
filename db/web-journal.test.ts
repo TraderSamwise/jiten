@@ -121,7 +121,7 @@ describe("with no storage left", () => {
       books: [{ id: "b", title: "b", raw_content: "文".repeat(60_000), created_at: T }],
     },
   });
-  const restore = (db: WrappedUserDb) => db.alone((own) => importBackup(own, backup));
+  const restore = (db: WrappedUserDb) => importBackup(db, backup);
   const isInUse = (page: BrowserWindow) => page.text === "App" && page.reloads === 0;
 
   it("restores all of a backup or nothing, and says why", async () => {

@@ -4,16 +4,9 @@ import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
 import { generateId } from "./helpers";
-import { writeTogether } from "./sync-local";
+import { writeForSure } from "./sync-local";
+import type { WrappedUserDb } from "./user-db";
 import { isDatabaseElsewhere } from "./web-lock";
-
-/** What the app's handle and the web driver itself both offer. */
-interface Db {
-  getAllAsync<T>(sql: string, params: any[]): Promise<T[]>;
-  getFirstAsync<T>(sql: string, params: any[]): Promise<T | null>;
-  runAsync(sql: string): Promise<unknown>;
-  runAsync(sql: string, params: any[]): Promise<unknown>;
-}
 
 /**
  * Just after the version seen here. A device back after months must not win over what was
@@ -22,7 +15,7 @@ interface Db {
 const NEXT_VERSION =
   "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)";
 
-const drop = (db: Db, table: string, where: string, params: any[]) =>
+const drop = (db: WrappedUserDb, table: string, where: string, params: any[]) =>
   db.runAsync(
     `UPDATE ${table} SET deleted_at = ?, updated_at = ${NEXT_VERSION}
      WHERE deleted_at IS NULL AND ${where}`,
@@ -37,24 +30,24 @@ const drop = (db: Db, table: string, where: string, params: any[]) =>
  * It is all done or not at all, and never stops the launch. The flag is part of it,
  * so the next launch tries again.
  */
-export async function giveDefaultsFixedIds(db: Db): Promise<void> {
+export async function giveDefaultsFixedIds(db: WrappedUserDb): Promise<void> {
   try {
-    const done = await db.getFirstAsync(
-      "SELECT value FROM app_flags WHERE key = 'default_ids_migrated'",
-      [],
-    );
-    if (done) return;
-    await writeTogether(db, async () => {
-      // Words and cards move to the new id before their list does. Ends with the transaction.
-      await db.runAsync("PRAGMA defer_foreign_keys = ON");
-      await fixLists(db);
-      await fixStarterBook(db);
-      await db.runAsync(
-        "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
+    // All of it in one turn, as an error there does not bring up the recovery screen.
+    await db.alone(async (own) => {
+      const done = await own.getFirstAsync(
+        "SELECT value FROM app_flags WHERE key = 'default_ids_migrated'",
       );
+      if (done) return;
+      await writeForSure(own, async (tx) => {
+        // Words and cards move to the new id before their list does. Ends with the transaction.
+        await tx.runAsync("PRAGMA defer_foreign_keys = ON");
+        await fixLists(tx);
+        await fixStarterBook(tx);
+        await tx.runAsync(
+          "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
+        );
+      });
     });
-    // Native hides a failed COMMIT, which would leave the app's own writes in this transaction.
-    await db.runAsync("ROLLBACK").catch(() => {});
   } catch (err) {
     console.warn("[UserDB] default id migration failed:", String(err));
     // The account or another window took the database away: nothing is wrong.
@@ -68,12 +61,11 @@ const OF_A_LIST = [
   ...["practice_events", "practice_sessions", "confusion_events"],
 ];
 
-async function fixLists(db: Db) {
+async function fixLists(db: WrappedUserDb) {
   // Of two, the one in use keeps its settings and place.
   const lists = await db.getAllAsync<{ id: string; name: string }>(
     `SELECT id, name FROM lists WHERE is_default = 1
      ORDER BY deleted_at IS NOT NULL, updated_at DESC, id`,
-    [],
   );
   const sameName = new Map<string, string[]>();
   for (const { id, name } of lists) {
@@ -101,7 +93,7 @@ async function fixLists(db: Db) {
  * Built-in lists and their words never sync, so nothing is lost elsewhere. Their cards
  * do, and all stay: `dropSpareCards`, before a study session, drops those it safely can.
  */
-async function dropDoubles(db: Db, listId: string, doubles: string[]) {
+async function dropDoubles(db: WrappedUserDb, listId: string, doubles: string[]) {
   const marks = doubles.map(() => "?").join(", ");
   await drop(db, "lists", `id IN (${marks})`, doubles);
   // Ranked in one pass, since a built-in list has thousands of words.
@@ -125,7 +117,7 @@ async function dropDoubles(db: Db, listId: string, doubles: string[]) {
  * wins later. The fixed id goes to a copy without a place, or to that read longest ago, and
  * only a double that nobody has touched is dropped.
  */
-async function fixStarterBook(db: Db) {
+async function fixStarterBook(db: WrappedUserDb) {
   const fixedId = makeDefaultListId("yume-juuya");
   // Books come from the cloud without a text if they are built in. This one is known.
   await db.runAsync(
@@ -152,13 +144,11 @@ async function fixStarterBook(db: Db) {
   const [starter, ...others] = books;
   const hasSynced = await db.getFirstAsync(
     "SELECT 1 FROM sync_meta WHERE key = 'remote_schema_version'",
-    [],
   );
   if (hasSynced) {
     // The library makes no other, also if the user removed the one there is.
     await db.runAsync(
       "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_book_seeded', '1')",
-      [],
     );
     // It may have made one since the hard sync. That was never sent, so no one misses it.
     const isNew = starter.id === fixedId && starter.updated_at === UNTOUCHED_DATE && !starter.used;

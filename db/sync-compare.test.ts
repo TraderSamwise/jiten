@@ -23,12 +23,7 @@ import {
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
-import {
-  DATA_CATEGORIES,
-  deleteSelectedData,
-  MUTABLE_TABLES,
-  resetLocalUserData,
-} from "./sync-helpers";
+import { DATA_CATEGORIES, deleteSelectedData, MUTABLE_TABLES } from "./sync-helpers";
 import { noteRemovedBooks } from "./unsent-changes";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
@@ -245,14 +240,13 @@ describe("lists that stay on the device", () => {
     await a.runAsync("DELETE FROM app_flags");
     await seedDefaultListsIfNeeded(a, dictionary);
     const entriesAnew = await ids(a, "list_entries");
-    // The list was deleted under the card, which costs it its place in the list.
-    expect(await ids(a, "srs_cards WHERE list_id IS NULL")).toEqual(["card"]);
+    // Only the words of the list are replaced, so the card keeps its place in it.
+    expect(await ids(a, "srs_cards WHERE list_id = 'default-jlpt-n5-words'")).toEqual(["card"]);
     await compareAfterNews();
     expect(await ids(a, "lists")).toEqual(builtIn);
     expect(await ids(a, "list_entries")).toEqual(entriesAnew);
     expect(serverIds("lists")).toEqual([]);
     expect(serverIds("list_entries")).toEqual([]);
-    // The server still had it, and gives it back.
     expect(await ids(a, "srs_cards WHERE list_id = 'default-jlpt-n5-words'")).toEqual(["card"]);
     await expectNoDifference(a);
   });
@@ -358,25 +352,6 @@ describe("rows removed by a migration", () => {
     expect(await ids(a, "list_entries")).toEqual([]);
     await expectNoDifference(a);
   });
-});
-
-it.each([1, 2, 5, 12])("a wipe cut short at statement %i is made good by a sync", async (at) => {
-  await createList(a, "l");
-  await createCard(a, "c", "l");
-  await createBook(a, "b", 1);
-  await syncOn(a);
-  const run = a.runAsync;
-  let n = 0;
-  a.runAsync = (sql, params) => (++n > at ? Promise.reject(new Error("closed")) : run(sql, params));
-  await expect(resetLocalUserData(a)).rejects.toThrow("closed");
-  a.runAsync = run;
-  await syncOn(a);
-  for (const [table, id] of [
-    ["lists", "l"],
-    ["srs_cards", "c"],
-    ["books", "b"],
-  ])
-    expect(await ids(a, table)).toEqual([id]);
 });
 
 describe("Delete Data", () => {

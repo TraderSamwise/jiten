@@ -512,8 +512,7 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
 
 /**
  * Restore a backup in one transaction: if this throws, the database is as it was. Single
- * rows it refuses are left out and counted. Run it in `db.alone()`, or what the app saves
- * meanwhile joins the transaction.
+ * rows it refuses are left out and counted.
  */
 export async function importBackup(
   db: WrappedUserDb,
@@ -686,12 +685,24 @@ async function restoreTables(
         }
       };
 
+      // Until a hard sync's cards are back, a backup can hold reviews without one.
+      // Refused by the database, they would bring up the recovery screen.
+      const cards =
+        tableName === "review_logs" &&
+        new Set(
+          (await db.getAllAsync<{ id: string }>("SELECT id FROM srs_cards")).map((c) => c.id),
+        );
+
       for (const row of rows) {
         processedRows++;
         // A row with no primary key would insert under a NULL one — SQLite
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
         // on it. Skip it rather than write it.
         if (row[pk] == null) continue;
+        if (cards && !cards.has(row.card_id)) {
+          rowErrors.push(`No card for review ${row.id}`);
+          continue;
+        }
         try {
           try {
             await restore(row);
