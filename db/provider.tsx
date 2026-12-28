@@ -457,7 +457,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       return true;
     };
     const doneOpening = () => {
-      if (dictOpenRef.current === opening) dictOpenRef.current = null;
+      if (dictOpenRef.current !== opening) return;
+      dictOpenRef.current = null;
+      if (dictDbRef.current) maybeStartBackgroundDownloads();
     };
     try {
       const ready = await isDictReady();
