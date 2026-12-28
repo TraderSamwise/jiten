@@ -2094,12 +2094,19 @@ export function useJapaneseReader({
   const jumpToPercent = useCallback(
     async (percent: number) => {
       setShowJumpSlider(false);
-      const model = modelRef.current;
-      if (!model) return;
-      const charOffset = Math.round((percent / 100) * model.totalChars);
-      await reloadAtChar({ jumpTo: charOffset });
+      const totalChars = modelRef.current?.totalChars ?? wholeBookCharsRef.current;
+      if (totalChars <= 0) return;
+      const charOffset = Math.round((percent / 100) * totalChars);
+      if (modelRef.current) {
+        await reloadAtChar({ jumpTo: charOffset });
+      } else if (sliceRef.current) {
+        // Under a new id, so that what the page reports before it moves is ignored.
+        scrollPosRef.current = charOffset;
+        pendingReadCompleteRef.current = false;
+        postReload(newSlice(sliceRef.current), charOffset);
+      }
     },
-    [reloadAtChar],
+    [newSlice, postReload, reloadAtChar],
   );
 
   return {

@@ -279,6 +279,35 @@ describe("a book that ships its own ruby", () => {
     await reader.close();
     expect(book.readComplete).toBe(true);
   });
+
+  test("the slider goes where it is moved to, and that is saved", async () => {
+    const { book, open } = library({ charOffset: 100, readComplete: true });
+    const reader = await open();
+    await act(async () => reader.hook.result.current.jumpToPercent(75));
+    expect(reader.reloads()).toHaveLength(1);
+    expect(reader.reloads()[0]).toMatchObject({ targetLocalChar: 750 });
+    expect(reader.reloads()[0].html).toContain("<rt>おやゆず</rt>");
+    // Left before the page answers: it is where the reader was going.
+    await reader.close();
+    expect(book).toMatchObject({ charOffset: 750, readComplete: false });
+  });
+
+  test("what the page reported before the slider moved it is not saved", async () => {
+    const { book, open } = library({ charOffset: 100 });
+    const reader = await open();
+    const beforeJump = { sliceId: configOf(reader.hook.result.current.html!, "sliceId") };
+    await act(async () => reader.hook.result.current.jumpToPercent(75));
+    await reader.report(100, beforeJump);
+    await reader.close();
+    expect(book.charOffset).toBe(750);
+  });
+
+  test("the slider does nothing until the page has counted the book", async () => {
+    const reader = await library({ charOffset: 0 }).open();
+    await reader.report(0, { loadedEndChar: 0 });
+    await act(async () => reader.hook.result.current.jumpToPercent(75));
+    expect(reader.reloads()).toHaveLength(0);
+  });
 });
 
 describe("a book that ships its own ruby, with all furigana off", () => {
