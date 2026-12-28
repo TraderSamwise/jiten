@@ -422,6 +422,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const manifestForBg = useRef<DictManifest | undefined>(undefined);
   const bgInitStarted = useRef(false);
   const bgInitRequested = useRef(false);
+  /** Stays, while a request is used up by the start that answers it. */
+  const bgInitEverRequested = useRef(false);
 
   const maybeStartBackgroundDownloads = useCallback(() => {
     if (!bgInitRequested.current || bgInitStarted.current || !manifestForBg.current) return;
@@ -436,12 +438,19 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     });
   }, [initBackgroundData]);
 
-  const triggerBackgroundDownloads = useCallback(() => {
+  const retryBackgroundDownloads = useCallback(() => {
     // Allow re-trigger on each app launch / visibility reacquire —
     // background downloads (including full dict) must retry if interrupted.
+    bgInitEverRequested.current = true;
     bgInitRequested.current = true;
     maybeStartBackgroundDownloads();
   }, [maybeStartBackgroundDownloads]);
+
+  // Each account's SyncProvider asks. These files are no account's, and one more
+  // run would open them all again, so only the first counts.
+  const triggerBackgroundDownloads = useCallback(() => {
+    if (!bgInitEverRequested.current) retryBackgroundDownloads();
+  }, [retryBackgroundDownloads]);
 
   const cancelOpenRetry = useCallback(() => {
     if (openRetryTimer.current) {
@@ -690,7 +699,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           cancelOpenRetry();
           runInit();
         }
-        triggerBackgroundDownloads();
+        retryBackgroundDownloads();
       });
       return () => sub.remove();
     }
@@ -719,7 +728,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === "visible") {
         if (takeAndReopen()) alert("Change not saved", EDIT_REFUSED_MESSAGE);
         // Retry any incomplete background downloads on visibility reacquire
-        triggerBackgroundDownloads();
+        retryBackgroundDownloads();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -730,7 +739,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       cancelOpenRetry();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [runInit, triggerBackgroundDownloads, takeAndReopen, takeDatabaseHere, cancelOpenRetry]);
+  }, [runInit, retryBackgroundDownloads, takeAndReopen, takeDatabaseHere, cancelOpenRetry]);
 
   const retryManifest = useCallback(async () => {
     setDownloadStatus({ state: "checking" });

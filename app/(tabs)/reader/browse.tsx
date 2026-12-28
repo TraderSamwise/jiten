@@ -4,91 +4,80 @@ import { FlashList } from "@shopify/flash-list";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { Input } from "@/components/ui/input";
+import { LoadFailed } from "@/components/LoadFailed";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
 import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Download, Trash2 } from "@/lib/icons";
-import { useUserDb } from "@/db/user-provider";
+import { useDownloadedBooks, type RemoteBook } from "@/hooks/useDownloadedBooks";
 import { searchBooks, fetchBookContent, getAuthorName, type AozoraBook } from "@/lib/aozora-api";
-import { alert } from "@/lib/confirm";
-import { useSync } from "@/db/sync-provider";
-import { capUnsavedBooks, setBookSaved } from "@/lib/saved-books";
 
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
+function toRemote(book: AozoraBook): RemoteBook {
+  return {
+    sourceId: String(book.bookId),
+    title: book.title,
+    author: getAuthorName(book),
+    download: async () => {
+      if (!book.xhtmlUrl) throw new Error("This book has no download URL.");
+      return fetchBookContent(book.xhtmlUrl);
+    },
+  };
 }
 
 // Module-level cache so results survive remounts (back navigation)
 let cachedQuery = "";
 let cachedResults: AozoraBook[] = [];
 
-type ImportStatus = { id: string; saved: number };
-
 export default function BrowseAozoraScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ q?: string }>();
-  const userDb = useUserDb();
-  const { triggerSync } = useSync();
+  const { copies, downloading, lookUp, open, save } = useDownloadedBooks("aozora");
   const initialQ = params.q ?? "";
   const [query, setQuery] = useState(initialQ);
   const [results, setResults] = useState<AozoraBook[]>(
     initialQ && initialQ === cachedQuery ? cachedResults : [],
   );
   const [searching, setSearching] = useState(false);
-  const [downloading, setDownloading] = useState<number | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [importMap, setImportMap] = useState<Map<number, ImportStatus>>(new Map());
+  const latestSearch = useRef(0);
 
-  // Refresh import status for current results
-  const refreshImportStatus = useCallback(
-    async (books: AozoraBook[]) => {
-      if (!userDb || books.length === 0) {
-        setImportMap(new Map());
-        return;
-      }
-      const ids = books.map((b) => b.bookId);
-      const placeholders = ids.map(() => "?").join(",");
-      const rows = await userDb.getAllAsync<{ id: string; aozora_id: number; saved: number }>(
-        `SELECT id, aozora_id, saved FROM books WHERE aozora_id IN (${placeholders}) AND deleted_at IS NULL`,
-        ids,
-      );
-      const map = new Map<number, ImportStatus>();
-      for (const row of rows) {
-        map.set(row.aozora_id, { id: row.id, saved: row.saved });
-      }
-      setImportMap(map);
-    },
-    [userDb],
-  );
-
-  // Refresh import status when results change
   useEffect(() => {
-    refreshImportStatus(results);
-  }, [results, refreshImportStatus]);
+    lookUp(results.map(toRemote));
+  }, [results, lookUp]);
 
   const doSearch = useCallback(
     async (q: string) => {
       const trimmed = q.trim();
+      const search = ++latestSearch.current;
+      setFailure(null);
       router.setParams(trimmed ? { q: trimmed } : { q: "" });
       if (!trimmed) {
+        setSearching(false);
         setResults([]);
         cachedQuery = "";
         cachedResults = [];
         return;
       }
       if (trimmed === cachedQuery && cachedResults.length > 0) {
+        setSearching(false);
         setResults(cachedResults);
         return;
       }
       setSearching(true);
       try {
         const books = await searchBooks(trimmed);
+        // An answer that was slow must not take the place of a later one.
+        if (latestSearch.current !== search) return;
         cachedQuery = trimmed;
         cachedResults = books;
         setResults(books);
       } catch (err) {
-        alert("Search failed", err instanceof Error ? err.message : "Network error");
+        if (latestSearch.current !== search) return;
+        // What is listed answers another search.
+        setResults([]);
+        setFailure(`Search failed. ${err instanceof Error ? err.message : "Network error"}`);
       } finally {
-        setSearching(false);
+        if (latestSearch.current === search) setSearching(false);
       }
     },
     [router],
@@ -102,124 +91,29 @@ export default function BrowseAozoraScreen() {
     };
   }, [query, doSearch]);
 
-  async function downloadAndInsert(aozoraBook: AozoraBook, saved: number): Promise<string | null> {
-    if (!userDb) return null;
-    if (!aozoraBook.xhtmlUrl) {
-      alert("Not available", "This book has no download URL.");
-      return null;
-    }
-
-    setDownloading(aozoraBook.bookId);
-    try {
-      const rawContent = await fetchBookContent(aozoraBook.xhtmlUrl);
-      const now = new Date().toISOString();
-      const id = generateId();
-      const author = getAuthorName(aozoraBook);
-
-      await userDb.runAsync(
-        `INSERT OR IGNORE INTO books (id, title, author, aozora_id, source, source_id, raw_content, saved, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'aozora', ?, ?, ?, ?, ?)`,
-        [
-          id,
-          aozoraBook.title,
-          author,
-          aozoraBook.bookId,
-          String(aozoraBook.bookId),
-          rawContent,
-          saved,
-          now,
-          now,
-        ],
-      );
-
-      // Evict oldest unsaved books beyond cap
-      if (saved === 0) {
-        await capUnsavedBooks(userDb);
-      }
-
-      triggerSync();
-      setImportMap((prev) => new Map(prev).set(aozoraBook.bookId, { id, saved }));
-      return id;
-    } catch (err) {
-      alert("Download failed", err instanceof Error ? err.message : "Unknown error");
-      return null;
-    } finally {
-      setDownloading(null);
-    }
-  }
-
-  const handleCardPress = useCallback(
-    async (aozoraBook: AozoraBook) => {
-      if (!userDb) return;
-
-      const status = importMap.get(aozoraBook.bookId);
-      if (status) {
-        // Already in DB — navigate to reader
-        router.push(`/reader/${status.id}`);
-        return;
-      }
-
-      // Not in DB — download as preview (saved=0) and navigate
-      const id = await downloadAndInsert(aozoraBook, 0);
-      if (id) router.push(`/reader/${id}`);
-    },
-    [userDb, router, importMap],
-  );
-
-  const handleImport = useCallback(
-    async (aozoraBook: AozoraBook) => {
-      if (!userDb) return;
-
-      const status = importMap.get(aozoraBook.bookId);
-      if (status) {
-        // Already in DB with saved=0, set saved=1
-        await setBookSaved(userDb, status.id, 1);
-        triggerSync();
-        setImportMap((prev) => new Map(prev).set(aozoraBook.bookId, { ...status, saved: 1 }));
-      } else {
-        // Not in DB — download with saved=1
-        await downloadAndInsert(aozoraBook, 1);
-      }
-    },
-    [userDb, importMap, triggerSync],
-  );
-
-  const handleRemove = useCallback(
-    async (aozoraBook: AozoraBook) => {
-      if (!userDb) return;
-      const status = importMap.get(aozoraBook.bookId);
-      if (!status) return;
-
-      await setBookSaved(userDb, status.id, 0);
-      triggerSync();
-      setImportMap((prev) => new Map(prev).set(aozoraBook.bookId, { ...status, saved: 0 }));
-    },
-    [userDb, importMap, triggerSync],
-  );
-
   const renderItem = useCallback(
     ({ item }: { item: AozoraBook }) => {
-      const author = getAuthorName(item);
-      const isDownloading = downloading === item.bookId;
-      const status = importMap.get(item.bookId);
+      const book = toRemote(item);
+      const { author } = book;
+      const isDownloading = downloading.has(book.sourceId);
+      const isSaved = copies.get(book.sourceId)?.saved === 1;
 
-      const actions: SwipeAction[] =
-        status?.saved === 1
-          ? [{ label: "Remove", icon: Trash2, color: "#ef4444", onPress: () => handleRemove(item) }]
-          : [
-              {
-                label: "Import",
-                icon: Download,
-                color: "#3b82f6",
-                onPress: () => handleImport(item),
-              },
-            ];
+      const actions: SwipeAction[] = isSaved
+        ? [{ label: "Remove", icon: Trash2, color: "#ef4444", onPress: () => save(book, 0) }]
+        : [
+            {
+              label: "Import",
+              icon: Download,
+              color: "#3b82f6",
+              onPress: () => save(book, 1),
+            },
+          ];
 
       return (
         <SwipeableRow actions={actions}>
           <PressableCard
-            onPress={() => handleCardPress(item)}
-            className={`mb-2 ${status?.saved === 1 ? "bg-primary/5" : ""}`}
+            onPress={() => open(book)}
+            className={`mb-2 ${isSaved ? "bg-primary/5" : ""}`}
             disabled={isDownloading}
           >
             <View className="flex-row items-center">
@@ -233,7 +127,7 @@ export default function BrowseAozoraScreen() {
         </SwipeableRow>
       );
     },
-    [downloading, handleCardPress, handleImport, handleRemove, importMap],
+    [downloading, copies, open, save],
   );
 
   return (
@@ -259,10 +153,12 @@ export default function BrowseAozoraScreen() {
               <ActivityIndicator size="large" />
               <Text className="mt-2 text-muted-foreground">Searching...</Text>
             </View>
+          ) : failure ? (
+            <LoadFailed message={failure} onRetry={() => doSearch(query)} />
           ) : null
         }
         ListEmptyComponent={
-          !searching ? (
+          !searching && !failure ? (
             <View className="items-center py-16">
               <Text className="text-muted-foreground text-center">
                 Search Aozora Bunko for free Japanese ebooks.{"\n"}

@@ -1,12 +1,18 @@
-import { describe, test, expect, beforeEach, afterAll } from "vitest";
+import { describe, test, expect, beforeEach, afterAll, vi } from "vitest";
+import { createNativeTestDb } from "@/test/native-user-db";
 import { createTestDb } from "@/test/test-db";
+import { attemptBackup, importBackup } from "./data-backup";
 import {
   seedDefaultBookIfNeeded,
   makeDefaultListId,
   seedDefaultListsIfNeeded,
 } from "./seed-default-lists";
+import { deleteSelectedData } from "@/db/sync-helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import type * as SQLite from "expo-sqlite";
+
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
+vi.mock("@/lib/sentry", () => ({ captureException: () => {}, captureMessage: () => {} }));
 
 let db: WrappedUserDb & { close: () => void };
 
@@ -85,6 +91,31 @@ describe("seedDefaultBookIfNeeded", () => {
     expect(book).toEqual({ char_offset: 500, updated_at: "then", has_text: 1 });
   });
 
+  test("gives its text to one that a sync brings later, under any id", async () => {
+    await seedDefaultBookIfNeeded(db);
+    await db.runAsync("UPDATE books SET raw_content = NULL, char_offset = 43");
+    await db.runAsync(`INSERT INTO books (id, title, is_default, created_at, updated_at)
+      VALUES ('old', '夢十夜', 1, 'then', 'then'), ('user''s', 'x', 0, 'then', 'then')`);
+    await seedDefaultBookIfNeeded(db);
+
+    const books = await db.getAllAsync(
+      "SELECT id, length(raw_content) > 0 AS has_text, char_offset FROM books ORDER BY id",
+    );
+    expect(books).toEqual([
+      { id: makeDefaultListId("yume-juuya"), has_text: 1, char_offset: 43 },
+      { id: "old", has_text: 1, char_offset: 0 },
+      { id: "user's", has_text: null, char_offset: 0 },
+    ]);
+  });
+
+  test("does not keep the library from showing if that text cannot be stored", async () => {
+    await seedDefaultBookIfNeeded(db);
+    await db.runAsync("UPDATE books SET raw_content = NULL");
+    await db.runAsync(`CREATE TRIGGER disk_full BEFORE UPDATE ON books
+      BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`);
+    await expect(seedDefaultBookIfNeeded(db)).resolves.toBeUndefined();
+  });
+
   test("leaves a text that is already there", async () => {
     await db.runAsync(
       `INSERT INTO books (id, title, raw_content, is_default, created_at, updated_at)
@@ -147,6 +178,123 @@ describe("seedDefaultListsIfNeeded", () => {
 
     const second = await seedDefaultListsIfNeeded(db, dictDb);
     expect(second).toBe(false);
+  });
+
+  test("makes lists again that an old build deleted behind the flag", async () => {
+    const dictDb = {
+      getAllAsync: async (sql: string) =>
+        sql.includes("FROM entries") ? [{ id: 1 }] : [{ literal: "日" }],
+      getFirstAsync: async () => null,
+    } as unknown as SQLite.SQLiteDatabase;
+    await seedDefaultListsIfNeeded(db, dictDb);
+    const names = () => db.getAllAsync("SELECT name FROM lists ORDER BY name");
+    const all = await names();
+    // Deleted by the user, so it stays that way.
+    const id = makeDefaultListId("JLPT N5 Kanji");
+    await db.runAsync("UPDATE lists SET deleted_at = 'then' WHERE id = ?", [id]);
+    expect(await seedDefaultListsIfNeeded(db, dictDb)).toBe(false);
+
+    await db.runAsync("DELETE FROM lists WHERE name NOT LIKE 'RTK%'");
+    expect(await seedDefaultListsIfNeeded(db, dictDb)).toBe(true);
+    expect(await names()).toEqual(all);
+    expect(await seedDefaultListsIfNeeded(db, dictDb)).toBe(false);
+  });
+
+  test("finishes making lists again after being cut short", async () => {
+    const dictDb = (dies: boolean) => {
+      let reads = 0;
+      return {
+        getAllAsync: async () => {
+          if (dies && ++reads > 3) throw new Error("killed");
+          return [{ id: 1, literal: "日" }];
+        },
+        getFirstAsync: async () => null,
+      } as unknown as SQLite.SQLiteDatabase;
+    };
+    for (const key of ["default_lists_seeded_v3", "default_vocab_lists_seeded_v2"])
+      await db.runAsync("INSERT INTO app_flags (key, value) VALUES (?, '1')", [key]);
+    await expect(seedDefaultListsIfNeeded(db, dictDb(true))).rejects.toThrow("killed");
+    await seedDefaultListsIfNeeded(db, dictDb(false));
+
+    const count = (table: string) => db.getFirstAsync(`SELECT COUNT(*) AS n FROM ${table}`);
+    const made = await db.getAllAsync("SELECT id FROM lists WHERE name NOT LIKE 'RTK%'");
+    expect(made).toHaveLength(16);
+    expect(await count("list_entries")).toEqual(await count("lists"));
+  });
+
+  test("makes each list once when two runs overlap", async () => {
+    const dictDb = {
+      getAllAsync: async () => [{ id: 1, literal: "日" }],
+      getFirstAsync: async () => null,
+    } as unknown as SQLite.SQLiteDatabase;
+    const runs = [seedDefaultListsIfNeeded(db, dictDb), seedDefaultListsIfNeeded(db, dictDb)];
+    expect(await Promise.all(runs)).toEqual([true, false]);
+    const count = (table: string) => db.getFirstAsync(`SELECT COUNT(*) AS n FROM ${table}`);
+    expect(await count("list_entries")).toEqual(await count("lists"));
+  });
+
+  const dictDb = {
+    getAllAsync: async (sql: string) =>
+      sql.includes("FROM entries")
+        ? [{ id: 1 }, { id: 2 }]
+        : [{ literal: "日" }, { literal: "月" }],
+    getFirstAsync: async () => null,
+  } as unknown as SQLite.SQLiteDatabase;
+
+  test("lets a backup win over a list made anew after the user deleted it", async () => {
+    await seedDefaultListsIfNeeded(db, dictDb);
+    const id = makeDefaultListId("JLPT N5 Kanji");
+    await db.runAsync("UPDATE lists SET study_position = 1, updated_at = ? WHERE id = ?", [
+      new Date().toISOString(),
+      id,
+    ]);
+    const { tables } = await attemptBackup(db);
+    await deleteSelectedData(db, null, new Set(["lists"]));
+    await seedDefaultListsIfNeeded(db, dictDb);
+    const place = () => db.getFirstAsync("SELECT study_position FROM lists WHERE id = ?", [id]);
+    expect(await place()).toEqual({ study_position: 0 });
+    await importBackup(db, JSON.stringify({ version: 1, tables }));
+    expect(await place()).toEqual({ study_position: 1 });
+  });
+
+  // The app has no way to add or remove words in a built-in list, so they are the dictionary's.
+  test.each([
+    ["web", createTestDb],
+    ["native", createNativeTestDb],
+  ])("leaves built-in lists from a backup as they were on %s", async (_, open) => {
+    const contents = async (device: WrappedUserDb) => ({
+      lists: await device.getAllAsync("SELECT * FROM lists ORDER BY id"),
+      cards: await device.getAllAsync("SELECT * FROM srs_cards ORDER BY id"),
+      words: await device.getAllAsync(
+        `SELECT list_id, entry_id, kanji_literal, position FROM list_entries
+         WHERE deleted_at IS NULL ORDER BY list_id, position`,
+      ),
+    });
+    const then = "2026-01-01T00:00:00.000Z";
+
+    await seedDefaultListsIfNeeded(db, dictDb);
+    for (const name of ["JLPT N5 Kanji", "JLPT N5 Words", "RTK Lesson 1"]) {
+      const id = makeDefaultListId(name);
+      await db.runAsync(
+        `UPDATE lists SET study_position = 1, flashcard_mode = 'srs', configured = 1,
+           new_per_session = 7, updated_at = ? WHERE id = ?`,
+        [then, id],
+      );
+      await db.runAsync(
+        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, ?, 1, ?, 3, 5, 1, 4, 2, 0, 2, ?, ?)`,
+        [id, id, then, then, then],
+      );
+    }
+    const before = await contents(db);
+    const { tables } = await attemptBackup(db);
+
+    const device = open();
+    await importBackup(device, JSON.stringify({ version: 1, tables }));
+    expect(await seedDefaultListsIfNeeded(device, dictDb)).toBe(true);
+    expect(await contents(device)).toEqual(before);
+    device.close();
   });
 
   test("skips if flags already set", async () => {

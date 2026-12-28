@@ -88,6 +88,8 @@ function SkipStep({ onSkip }: { onSkip: () => void }) {
   );
 }
 
+const NOT_SAVED = "That did not save. Try again.";
+
 /** The frame's own saved story and keyword; everything else is the runner's. */
 function MeetStep({
   frame,
@@ -107,16 +109,44 @@ function MeetStep({
   onGenerate: (frame: CourseFrame, keyword: string | null, fresh: boolean) => void;
   onDone: (outcome: "saved" | "skipped") => void;
 }) {
-  const { mnemonic, keyword, loaded, saveMnemonic, saveKeywordOnly } = useKanjiMnemonic(
-    frame.literal,
-  );
+  const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
+    useKanjiMnemonic(frame.literal);
   // Saving is an async write; two taps would advance the queue twice and the
   // next frame would be marked answered without ever being shown.
   const saving = useRef(false);
+  const [showSaving, setShowSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // A keyword equal to Heisig's is no override, so it is stored as none —
+  // the same rule KanjiDetail applies.
+  const storeKeyword = (text: string) => saveKeyword(text.trim() === frame.keyword ? "" : text);
+
+  // Until the note is read there seems to be no story, and one written then
+  // would replace the learner's own.
+  if (!loaded) {
+    return (
+      <Centred>
+        <ActivityIndicator size="large" />
+      </Centred>
+    );
+  }
+  if (readFailed) {
+    return (
+      <Centred>
+        <Text className="text-center text-base text-foreground">Your story could not be read.</Text>
+        <Pressable onPress={reload} className="mt-6 rounded-xl bg-primary px-6 py-3">
+          <Text className="text-base font-semibold text-primary-foreground">Try again</Text>
+        </Pressable>
+        <Pressable onPress={() => onDone("skipped")} className="mt-3 px-6 py-3">
+          <Text className="text-base text-muted-foreground">Skip for now</Text>
+        </Pressable>
+      </Centred>
+    );
+  }
 
   return (
     <MeetFrame
+      saving={showSaving}
       saveError={saveError}
       frame={frame}
       primitives={primitives}
@@ -126,30 +156,25 @@ function MeetStep({
       generation={generation}
       canGenerate={canGenerate}
       onGenerate={(fresh) => onGenerate(frame, keyword, fresh)}
-      onSave={(text) => {
+      onSave={async (text, keywordDraft) => {
         if (saving.current) return;
         saving.current = true;
+        setShowSaving(true);
         setSaveError(null);
-        saveMnemonic(text)
-          .then(() => onDone("saved"))
-          .catch((err) => {
-            // Not `finally`: a write that failed must not advance the queue and
-            // report the frame as met, with the learner's text gone.
-            console.warn("[learn] could not save the story", err);
-            saving.current = false;
-            setSaveError("That did not save. Try again.");
-          });
+        try {
+          if (keywordDraft !== null) await storeKeyword(keywordDraft);
+          await saveMnemonic(text);
+          onDone("saved");
+        } catch (err) {
+          // Not `finally`: a write that failed must not advance the queue and
+          // report the frame as met, with the learner's text gone.
+          console.warn("[learn] could not save the story", err);
+          saving.current = false;
+          setShowSaving(false);
+          setSaveError(NOT_SAVED);
+        }
       }}
-      onKeyword={(text) => {
-        if (!loaded) return;
-        // A keyword equal to Heisig's is no override, so it is stored as none —
-        // the same rule KanjiDetail applies. Written on its own: the whole-row
-        // write would carry a story this screen may never have read.
-        const own = text.trim() === frame.keyword ? "" : text;
-        saveKeywordOnly(own).catch((err) =>
-          console.warn("[learn] could not save the keyword", err),
-        );
-      }}
+      onKeyword={storeKeyword}
       onKeep={() => onDone("saved")}
       onSkip={() => onDone("skipped")}
     />
@@ -346,6 +371,7 @@ export default function LearnNodeScreen() {
   // real pass from ever awarding.
   const awardedFor = useRef<string | null>(null);
   const [crowned, setCrowned] = useState<string | null>(null);
+  const [notStored, setNotStored] = useState<string | null>(null);
   const [pieces, setPieces] = useState<AssemblePiece[] | null>(null);
   const [strokes, setStrokes] = useState<Map<string, StrokePath[]>>(new Map());
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
@@ -479,18 +505,28 @@ export default function LearnNodeScreen() {
     if (awardedFor.current === id) return;
     if (!isComplete(session) || session.cleared.length === 0) return;
     awardedFor.current = id;
-    setCrowned(id);
-    const next = nextCrown(crown);
-    awardCrown(userDb, ref, next).catch((err) =>
-      console.warn("[learn] could not award the crown", err),
-    );
-    if (drizzleDb && frames?.length) {
+    storePass();
+  }, [ref, userDb, session]);
+
+  /**
+   * The cards first: cut off between the two, a node without its crown is
+   * walked again, but one crowned for the last time asks nothing, ever.
+   */
+  async function storePass() {
+    if (!ref || !userDb || !drizzleDb || !frames) return;
+    const id = nodeId(ref);
+    setNotStored(null);
+    try {
       // Idempotent: a frame carded at crown 1 is not carded again at 2 or 3.
-      graduateFrames(drizzleDb, frames, ref.unit).catch((err) =>
-        console.warn("[learn] could not make the cards", err),
-      );
+      await graduateFrames(drizzleDb, frames, ref.unit);
+      await awardCrown(userDb, ref, nextCrown(crown));
+      setCrowned(id);
+      markDirty();
+    } catch (err) {
+      console.warn("[learn] could not store the pass", err);
+      setNotStored(id);
     }
-  }, [ref, userDb, drizzleDb, session, crown, frames]);
+  }
 
   // Only once the node is known to exist: a link naming a node the course does
   // not have must not leave a synced progress row behind.
@@ -768,6 +804,24 @@ export default function LearnNodeScreen() {
           onGenerate={onGenerate}
           onDone={onDone}
         />
+      ) : session.cleared.length > 0 && crowned !== nodeId(ref) ? (
+        <Centred>
+          {notStored === nodeId(ref) ? (
+            <>
+              <Text className="text-center text-base text-foreground">
+                This pass could not be saved.
+              </Text>
+              <Pressable
+                onPress={storePass}
+                className="mt-6 rounded-xl bg-primary px-5 py-3 active:opacity-80"
+              >
+                <Text className="text-base font-semibold text-primary-foreground">Try again</Text>
+              </Pressable>
+            </>
+          ) : (
+            <ActivityIndicator size="large" />
+          )}
+        </Centred>
       ) : (
         <Centred>
           <Text className="text-xl font-semibold text-foreground">

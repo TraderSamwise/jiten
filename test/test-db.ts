@@ -5,6 +5,7 @@
  */
 import Database from "better-sqlite3";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
+import { withTurns } from "@/db/save-turns";
 import type { WrappedUserDb } from "@/db/user-db";
 
 export function createMigratedDb(): Database.Database {
@@ -26,10 +27,8 @@ export function createMigratedDb(): Database.Database {
   return db;
 }
 
-export function createTestDb(): WrappedUserDb & { close: () => void } {
-  const db = createMigratedDb();
-
-  return {
+export function createTestDb(db = createMigratedDb()): WrappedUserDb & { close: () => void } {
+  const statements = {
     getAllAsync: async <T>(sql: string, params?: any[]): Promise<T[]> => {
       const stmt = db.prepare(sql);
       return (params ? stmt.all(...params) : stmt.all()) as T[];
@@ -50,7 +49,16 @@ export function createTestDb(): WrappedUserDb & { close: () => void } {
     },
 
     sync: () => {},
-
-    close: () => db.close(),
   };
+  return { ...withTurns(statements, statements), close: () => db.close() };
 }
+
+/** `db` with some of its statements replaced, for the app and for what runs in `alone`. */
+export const withStatements = (
+  db: WrappedUserDb,
+  replace: (db: WrappedUserDb) => Partial<WrappedUserDb>,
+): WrappedUserDb => ({
+  ...db,
+  ...replace(db),
+  alone: (work) => db.alone((own) => work(withStatements(own, replace))),
+});

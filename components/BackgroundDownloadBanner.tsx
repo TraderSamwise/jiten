@@ -6,7 +6,9 @@ import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { useAuth } from "@/lib/auth";
-import { getLastUser } from "@/lib/last-user";
+import { getDataOwner } from "@/db/data-owner";
+import { useUserDb } from "@/db/user-provider";
+import { useIsWaitingForLastAccount } from "@/db/last-account";
 
 const TAB_BAR_HEIGHT = 49;
 
@@ -26,6 +28,7 @@ export function BackgroundDownloadBanner() {
 
   const onAuthScreen = segments[0] === "sign-in" || segments[0] === "sign-up";
 
+  const isWaiting = useIsWaitingForLastAccount();
   const isSyncing = syncStatus === "syncing";
   const activeItem = backgroundStatus.find(
     (item) => item.state === "downloading" || item.state === "importing",
@@ -45,29 +48,35 @@ export function BackgroundDownloadBanner() {
 
   // Show "signed out" notice for users whose session expired
   const { isSignedIn, isLoaded } = useAuth();
+  const userDb = useUserDb();
   const [showSignedOut, setShowSignedOut] = useState(false);
   useEffect(() => {
-    if (!isLoaded || isSignedIn) return;
+    if (!isLoaded || isSignedIn || !userDb) return;
     let cancelled = false;
-    getLastUser().then((lastUser) => {
-      if (cancelled || !lastUser) return;
-      setShowSignedOut(true);
-      const timer = setTimeout(() => setShowSignedOut(false), 30_000);
-      return () => clearTimeout(timer);
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    getDataOwner(userDb)
+      .then((owner) => {
+        if (cancelled || !owner) return;
+        setShowSignedOut(true);
+        timer = setTimeout(() => setShowSignedOut(false), 30_000);
+      })
+      .catch((err) => {
+        if (!cancelled) console.warn("[Banner] Could not read the data's owner:", err);
+      });
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, userDb]);
   // Dismiss signed-out notice when user signs in or other activity starts
   if (showSignedOut && (isSignedIn || isSyncing || !!activeItem)) {
     setShowSignedOut(false);
   }
 
   const hasActivity =
-    (isSilentSync ? false : isSyncing) || showError || showSignedOut || !!activeItem;
+    isWaiting || (isSilentSync ? false : isSyncing) || showError || showSignedOut || !!activeItem;
   const targetPercent =
-    showError || showSignedOut
+    isWaiting || showError || showSignedOut
       ? 100
       : isSyncing
         ? Math.round(syncProgress * 100)
@@ -125,13 +134,15 @@ export function BackgroundDownloadBanner() {
       ? lastError.slice(0, 80) + "..."
       : lastError
     : null;
-  const label = showError
-    ? `Sync failed${errorDetail ? ` — ${errorDetail}` : ""}`
-    : showSignedOut
-      ? "Signed out — Sign in to sync"
-      : isSyncing
-        ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`
-        : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${activeItem!.label}... ${Math.round(activeItem!.progress * 100)}%`;
+  const label = isWaiting
+    ? "Your data opens once the work of the last account is saved. This can take a few seconds."
+    : showError
+      ? `Sync failed${errorDetail ? ` — ${errorDetail}` : ""}`
+      : showSignedOut
+        ? "Signed out — Sign in to sync"
+        : isSyncing
+          ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`
+          : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${activeItem!.label}... ${Math.round(activeItem!.progress * 100)}%`;
 
   const barColor = showError ? "bg-destructive" : showSignedOut ? "bg-blue-500" : "bg-primary";
 

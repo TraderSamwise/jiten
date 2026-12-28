@@ -20,20 +20,21 @@ import { Pencil, Trash2, ChevronDown, BarChart3 } from "@/lib/icons";
 import { confirm, alert } from "@/lib/confirm";
 import { useUserDb } from "@/db/user-provider";
 import { useDatabase } from "@/db/provider";
-import { useListsStore, parseListRow } from "@/stores/lists";
+import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
+import { useCreateList } from "@/hooks/useCreateList";
+import { runSyncChoice } from "@/lib/sync-choice";
+import { deleteList } from "@/lib/delete-list";
+import { changeList } from "@/lib/study-place";
+import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
-import { softDelete } from "@/db/sync-helpers";
+import { isClosedUserDbConnectionError } from "@/db/db-errors";
+import { isElsewhereError } from "@/db/web-lock";
 import { useSync } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
-import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
-
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
-}
 
 export default function ListsIndexScreen() {
   const router = useRouter();
@@ -41,8 +42,6 @@ export default function ListsIndexScreen() {
   const { dictDb } = useDatabase();
   const lists = useListsStore((s) => s.lists);
   const listsLoaded = useListsStore((s) => s.listsLoaded);
-  const setLists = useListsStore((s) => s.setLists);
-  const addList = useListsStore((s) => s.addList);
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
   const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
@@ -50,8 +49,11 @@ export default function ListsIndexScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
   const [newName, setNewName] = useState("");
+  const { create, creating } = useCreateList();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  /** The list whose new name is being stored, which can take as long as a restore. */
+  const [savingNameOf, setSavingNameOf] = useState<string | null>(null);
   const renameInputRef = useRef<TextInput>(null);
   const [importing, setImporting] = useState<number | null>(null);
   const [defaultsExpanded, setDefaultsExpanded] = useState(false);
@@ -86,7 +88,7 @@ export default function ListsIndexScreen() {
       return;
     }
     setRefreshing(true);
-    await triggerSync();
+    await triggerSync(true);
     await loadLists();
     await useBookmarkStore.getState().load(userDb!);
     setRefreshing(false);
@@ -96,9 +98,11 @@ export default function ListsIndexScreen() {
     async (choice: "merge" | "use-cloud" | "use-local") => {
       setShowSyncChoice(false);
       setRefreshing(true);
-      await syncWithChoice(choice);
-      await loadLists();
-      await useBookmarkStore.getState().load(userDb!);
+      await runSyncChoice(async () => {
+        await syncWithChoice(choice);
+        await loadLists();
+        await useBookmarkStore.getState().load(userDb!);
+      });
       setRefreshing(false);
     },
     [syncWithChoice, userDb],
@@ -141,90 +145,11 @@ export default function ListsIndexScreen() {
   }, [userDb, dictDb]);
 
   async function loadLists() {
-    if (!userDb) return;
-    // Filter out _smart_% / _marked_% ephemeral lists — they're surfaced from
-    // their entry-point screens, not the main index. Matches stores/lists.ts.
-    const rows = await userDb.getAllAsync<WordList & { entryCount: number }>(
-      `SELECT l.*, COUNT(le.id) as entryCount
-       FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
-       WHERE l.deleted_at IS NULL
-         AND l.id NOT LIKE '\\_smart\\_%' ESCAPE '\\'
-         AND l.id NOT LIKE '\\_marked\\_%' ESCAPE '\\'
-         AND l.id <> '${RTK_REVIEW_LIST_ID}'
-       GROUP BY l.id ORDER BY l.created_at DESC`,
-    );
-
-    // Fetch SRS progress counts per list (handles both FSRS and simple_srs modes)
-    type SrsProgress = { list_id: string; total: number; learned: number; learning: number };
-    const srsRows = await userDb.getAllAsync<SrsProgress>(
-      `SELECT list_id,
-        COUNT(*) as total,
-        SUM(CASE WHEN state = 2 OR simple_stage = 1 THEN 1 ELSE 0 END) as learned,
-        SUM(CASE WHEN state IN (1, 3) OR simple_stage = 0 THEN 1 ELSE 0 END) as learning
-       FROM srs_cards
-       WHERE deleted_at IS NULL
-       GROUP BY list_id`,
-    );
-    const srsMap = new Map<string, SrsProgress>(srsRows.map((r: SrsProgress) => [r.list_id, r]));
-
-    setLists(
-      rows.map((row: WordList & { entryCount: number }) => {
-        const parsed = parseListRow(row);
-        const srs = srsMap.get(parsed.id);
-        if (srs) {
-          // Has SRS cards — use SRS counts
-          parsed.studyProgress = {
-            learned: srs.learned,
-            learning: srs.learning,
-            unlearned: (parsed.entryCount ?? 0) - srs.learned - srs.learning,
-          };
-        } else if (
-          parsed.configured &&
-          parsed.flashcardMode === "add_order" &&
-          parsed.studyPosition > 0
-        ) {
-          // Add-order mode with progress — derive from study_position
-          parsed.studyProgress = {
-            learned: parsed.studyPosition,
-            learning: 0,
-            unlearned: (parsed.entryCount ?? 0) - parsed.studyPosition,
-          };
-        }
-        return parsed;
-      }),
-    );
+    if (userDb) await useListsStore.getState().load(userDb);
   }
 
   async function handleCreateList() {
-    if (!newName.trim() || !userDb) return;
-    const now = new Date().toISOString();
-    const list: WordList = {
-      id: generateId(),
-      name: newName.trim(),
-      description: null,
-      configured: false,
-      flashcardMode: "add_order",
-      frontFaces: ["kanji"],
-      backFaces: ["english"],
-      studyPosition: 0,
-      autoPlayAudio: false,
-      confusionDetection: true,
-      voiceMode: false,
-      typingMode: false,
-      mnemonicCloze: false,
-      disableFlipAnimation: false,
-      disableSwipeAnimation: false,
-      learningSteps: null,
-      relearningSteps: null,
-      isDefault: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await userDb.runAsync(
-      "INSERT OR IGNORE INTO lists (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-      [list.id, list.name, list.description, list.createdAt, list.updatedAt],
-    );
-    addList({ ...list, entryCount: 0 });
+    if (!(await create(newName))) return;
     setNewName("");
     setShowCreate(false);
     triggerSync();
@@ -237,26 +162,41 @@ export default function ListsIndexScreen() {
   }
 
   async function handleRenameSubmit(id: string) {
+    if (savingNameOf === id) return;
     if (!renameValue.trim() || !userDb) {
       setRenamingId(null);
       return;
     }
-    const now = new Date().toISOString();
-    await userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
-      renameValue.trim(),
-      now,
-      id,
-    ]);
-    updateList(id, { name: renameValue.trim(), updatedAt: now });
-    markDirty();
-    setRenamingId(null);
+    setSavingNameOf(id);
+    try {
+      const updatedAt = await changeList(getUserDrizzle(userDb), id, (now) =>
+        userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
+          renameValue.trim(),
+          now,
+          id,
+        ]),
+      );
+      updateList(id, { name: renameValue.trim(), updatedAt });
+      markDirty();
+      // Another list may be being renamed by now.
+      setRenamingId((current) => (current === id ? null : current));
+    } finally {
+      setSavingNameOf((current) => (current === id ? null : current));
+    }
   }
 
   async function doDeleteList(id: string) {
     if (!userDb) return;
-    await softDelete(userDb, "srs_cards", "list_id = ?", [id]);
-    await softDelete(userDb, "list_entries", "list_id = ?", [id]);
-    await softDelete(userDb, "lists", "id = ?", [id]);
+    try {
+      await deleteList(userDb, id);
+    } catch (err) {
+      console.error("deleteList error:", err);
+      // Another window has the database: the user is told of that already.
+      if (!isElsewhereError(err)) {
+        alert("List not deleted", "The list could not be deleted. Nothing was changed.");
+      }
+      return;
+    }
     removeList(id);
     useListsStore.getState().clearScrollCache(id);
     await useBookmarkStore.getState().load(userDb);
@@ -320,9 +260,15 @@ export default function ListsIndexScreen() {
           importListToDb(userDb, data, importStudy, setImporting),
         );
 
-        // Refresh stores
-        await loadLists();
-        await useBookmarkStore.getState().load(userDb);
+        // The list is stored, so what fails from here on is not the import.
+        try {
+          await loadLists();
+          await useBookmarkStore.getState().load(userDb);
+        } catch (err) {
+          console.warn("could not load the lists after an import:", err);
+          // Its account has left, and the next one has no such list to be shown.
+          if (isClosedUserDbConnectionError(err)) return;
+        }
         triggerSync();
 
         router.push(`/lists/${newListId}`);
@@ -330,7 +276,9 @@ export default function ListsIndexScreen() {
         setImporting(null);
       }
     } catch (err) {
-      alert("Import Error", String(err instanceof Error ? err.message : err));
+      if (isClosedUserDbConnectionError(err) && !isElsewhereError(err)) {
+        alert("List not imported", "The account changed before the import began.");
+      } else alert("Import Error", String(err instanceof Error ? err.message : err));
     }
   }
 
@@ -346,6 +294,7 @@ export default function ListsIndexScreen() {
             className="text-lg font-semibold text-card-foreground bg-transparent p-0"
             value={renameValue}
             onChangeText={setRenameValue}
+            editable={savingNameOf !== item.id}
             onSubmitEditing={() => handleRenameSubmit(item.id)}
             onBlur={() => handleRenameSubmit(item.id)}
             autoFocus
@@ -414,6 +363,7 @@ export default function ListsIndexScreen() {
             size="sm"
             label={showCreate ? "Cancel" : "New List"}
             onPress={() => setShowCreate(!showCreate)}
+            disabled={creating}
           />
         </View>
       </View>
@@ -425,10 +375,16 @@ export default function ListsIndexScreen() {
             placeholder="List name..."
             value={newName}
             onChangeText={setNewName}
+            editable={!creating}
             onSubmitEditing={handleCreateList}
             autoFocus
           />
-          <Button size="sm" label="Create" onPress={handleCreateList} />
+          <Button
+            size="sm"
+            label={creating ? "Creating..." : "Create"}
+            onPress={handleCreateList}
+            disabled={creating}
+          />
         </View>
       )}
 

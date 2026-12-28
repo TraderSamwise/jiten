@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ErrorScreen, checkForUpdates } from "@/components/ErrorScreen";
 import { DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { captureException } from "@/lib/sentry";
-import { isDatabaseElsewhere, isElsewhereError } from "@/db/web-lock";
+import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-errors";
+import { reportStorageFull } from "@/db/storage-full";
+import { isDatabaseElsewhere } from "@/db/web-lock";
 
 interface CaughtError {
   message: string;
@@ -102,8 +104,14 @@ function setupGlobalHandlers() {
           : JSON.stringify(reason);
     const stack = reason instanceof Error ? reason.stack : undefined;
     const error = { message, stack, source: "Unhandled Promise Rejection" };
-    // A query cut off by handing the databases over. The gate tells the user where they are.
-    if (isElsewhereError(reason) || (isDatabaseElsewhere() && isDbError(error))) {
+    // A query of a screen that has gone, along with the database it was meant for: its
+    // account has left, or another window has the databases, which the gate tells the user.
+    if (isClosedUserDbConnectionError(reason) || (isDatabaseElsewhere() && isDbError(error))) {
+      return;
+    }
+    // The save that a screen did not wait for. Resetting the database is no cure for it.
+    if (isStorageFullError(reason)) {
+      reportStorageFull(reason);
       return;
     }
     captureException(reason instanceof Error ? reason : new Error(String(reason)), {

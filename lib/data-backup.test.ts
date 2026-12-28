@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import { DatabaseElsewhereError } from "@/db/web-lock";
 import {
   attemptBackup,
@@ -12,6 +12,47 @@ import {
 } from "./data-backup";
 
 describe("data backup", () => {
+  it("saves reviews whose card is not here, and restores them once it is", async () => {
+    const [db, other] = [createTestDb(), createTestDb()];
+    const addCard = (id: string) =>
+      other.runAsync(
+        `INSERT INTO srs_cards (id, entry_id, due, stability, difficulty, elapsed_days,
+          scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, 1, '', 0, 0, 0, 0, 0, 0, 0, '', '')`,
+        [id],
+      );
+    const refused: string[] = [];
+    const watched = {
+      ...other,
+      runAsync: (sql: string, params?: any[]) =>
+        other.runAsync(sql, params).catch((err) => {
+          // `writeForSure` always ends with one, mostly with nothing to undo.
+          if (sql !== "ROLLBACK") refused.push(sql);
+          throw err;
+        }),
+    };
+    const restored = async (json: string) => {
+      await importBackup(watched, json);
+      const logs = await other.getAllAsync<{ id: string }>("SELECT id FROM review_logs");
+      return logs.map((log) => log.id).sort();
+    };
+    await db.runAsync("PRAGMA foreign_keys = OFF");
+    for (const id of ["here", "later"])
+      await db.runAsync("INSERT INTO review_logs VALUES (?, ?, 3, 0, '', 0, 0, 0, 0, '')", [
+        id,
+        id,
+      ]);
+    const { tables } = await attemptBackup(db);
+    const json = JSON.stringify({ version: 1, tables });
+    await addCard("here");
+    expect(await restored(json)).toEqual(["here"]);
+    await addCard("later");
+    expect(await restored(json)).toEqual(["here", "later"]);
+    expect(refused).toEqual([]);
+    db.close();
+    other.close();
+  });
+
   it("round-trips local-only history tables through backup and import", async () => {
     const sourceDb = createTestDb();
     const targetDb = createTestDb();
@@ -109,17 +150,16 @@ describe("data backup", () => {
       const backup = await attemptBackup(sourceDb);
       const json = JSON.stringify({ version: 1, tables: backup.tables });
 
-      const failingDb = {
-        ...targetDb,
-        runAsync: async (sql: string, params?: any[]) => {
+      const failingDb = withStatements(targetDb, (own) => ({
+        runAsync: async (sql, params) => {
           // Matches whatever statement shape the restore uses; it is an upsert
           // now, because `INSERT OR REPLACE` deletes the row and cascades.
           if (/INTO lists\b/.test(sql)) {
             throw new Error("lists import failed");
           }
-          return targetDb.runAsync(sql, params);
+          return own.runAsync(sql, params);
         },
-      };
+      }));
 
       const result = await importBackup(failingDb, json, (percent, label) => {
         progress.push({ percent, label });
@@ -153,25 +193,10 @@ describe("data backup", () => {
  * migrate — precisely when they may not exist.
  */
 describe("backup across a schema change", () => {
-  /** A `WrappedUserDb`-shaped wrapper over better-sqlite3. */
-  function wrap(db: Database.Database) {
-    return {
-      getAllAsync: async <T>(sql: string, args: unknown[] = []) =>
-        db.prepare(sql).all(...(args as unknown[])) as T[],
-      getFirstAsync: async <T>(sql: string, args: unknown[] = []) =>
-        (db.prepare(sql).get(...(args as unknown[])) ?? null) as T | null,
-      runAsync: async (sql: string, args: unknown[] = []) => {
-        db.prepare(sql).run(...(args as unknown[]));
-      },
-      execAsync: async (sql: string) => {
-        db.exec(sql);
-      },
-    } as unknown as Parameters<typeof importBackup>[0];
-  }
-
   /** The `lists` table as it was before `new_per_session` existed. */
   function olderDb(): Database.Database {
     const db = new Database(":memory:");
+    db.exec("CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT)");
     db.exec(`CREATE TABLE lists (
       id TEXT PRIMARY KEY, name TEXT, description TEXT,
       flashcard_mode TEXT DEFAULT 'add_order', front_faces TEXT, back_faces TEXT,
@@ -194,7 +219,7 @@ describe("backup across a schema change", () => {
         ],
       },
     });
-    const result = await importBackup(wrap(db), backup);
+    const result = await importBackup(createTestDb(db), backup);
     expect(result.failed).toEqual([]);
     expect(result.succeeded).toContain("lists");
     expect(db.prepare("SELECT name FROM lists WHERE id = 'l1'").get()).toEqual({ name: "Core 8k" });
@@ -202,6 +227,7 @@ describe("backup across a schema change", () => {
 
   it("takes the column default for a column an older backup never had", async () => {
     const db = new Database(":memory:");
+    db.exec("CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT)");
     db.exec(`CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT,
       new_per_session INTEGER DEFAULT 10, created_at TEXT, updated_at TEXT)`);
     // No `new_per_session` key at all, the way a pre-feature backup looks.
@@ -209,7 +235,7 @@ describe("backup across a schema change", () => {
       version: 1,
       tables: { lists: [{ id: "l1", name: "Core 8k", created_at: "x", updated_at: "y" }] },
     });
-    await importBackup(wrap(db), backup);
+    await importBackup(createTestDb(db), backup);
     expect(db.prepare("SELECT new_per_session FROM lists WHERE id = 'l1'").get()).toEqual({
       new_per_session: 10,
     });
@@ -219,7 +245,7 @@ describe("backup across a schema change", () => {
     const db = olderDb();
     db.prepare("INSERT INTO lists (id, name) VALUES ('l1', 'Core 8k')").run();
     // BACKUP_TABLES names `new_per_session`, which this database lacks.
-    const result = await attemptBackup(wrap(db) as never);
+    const result = await attemptBackup(createTestDb(db));
     expect(result.failed).not.toContain("lists");
     expect(result.tables.lists).toHaveLength(1);
     expect((result.tables.lists[0] as { name: string }).name).toBe("Core 8k");
@@ -229,7 +255,7 @@ describe("backup across a schema change", () => {
     const db = new Database(":memory:");
     db.exec("CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, raw_content TEXT)");
     db.prepare("INSERT INTO books VALUES ('b', 'Botchan', '親譲り')").run();
-    const wrapped = wrap(db);
+    const wrapped = createTestDb(db);
     const queries: string[] = [];
     const { tables, failed } = await attemptBackup({
       ...wrapped,
@@ -415,6 +441,31 @@ describe("restoring one table does not take its neighbours with it", () => {
   });
 });
 
+describe("a restore whose account leaves before it is done", () => {
+  it("fails, and leaves the database as it was", async () => {
+    const db = createTestDb();
+    const at = "2026-04-05T00:00:00.000Z";
+    await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', ?)", [at]);
+    const rows = ["a", "b", "c"].map((id) => ({
+      ...{ id, name: id, is_default: 0, study_position: 0 },
+      ...{ created_at: at, updated_at: at },
+    }));
+    const leaving = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
+        if (params?.includes("b")) throw new Error("Null connection");
+        return own.runAsync(sql, params);
+      },
+    }));
+
+    await expect(
+      importBackup(leaving, JSON.stringify({ version: 1, tables: { lists: rows } })),
+    ).rejects.toThrow("Null connection");
+    expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([]);
+    expect(await db.getAllAsync("SELECT value FROM sync_meta")).toEqual([{ value: at }]);
+    db.close();
+  });
+});
+
 describe("a row that will not go in does not take the table with it", () => {
   // The id to keep is the one the cloud knows: this device's once it has synced.
   it.each([
@@ -530,13 +581,12 @@ describe("a row that will not go in does not take the table with it", () => {
   it("fails when another window takes the databases half way", async () => {
     const db = createTestDb();
     let left = 1;
-    const cutOff = {
-      ...db,
-      runAsync: async (sql: string, params?: any[]) => {
+    const cutOff = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
         if (left-- <= 0) throw new DatabaseElsewhereError();
-        return db.runAsync(sql, params);
+        return own.runAsync(sql, params);
       },
-    };
+    }));
     const lists = ["a", "b", "c"].map((id) => ({
       id,
       name: id,
@@ -547,15 +597,17 @@ describe("a row that will not go in does not take the table with it", () => {
     await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
   });
 
-  it("fails when the databases go before the next sync is told to compare everything", async () => {
+  it.each([
+    ["before the next sync is told to compare everything", "sync_meta"],
+    ["before every entry has a position", "SET position"],
+  ])("fails when the databases go %s", async (_, statement) => {
     const db = createTestDb();
-    const cutOff = {
-      ...db,
-      runAsync: async (sql: string, params?: any[]) => {
-        if (sql.includes("sync_meta")) throw new DatabaseElsewhereError();
-        return db.runAsync(sql, params);
+    const cutOff = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
+        if (sql.includes(statement)) throw new DatabaseElsewhereError();
+        return own.runAsync(sql, params);
       },
-    };
+    }));
     const backup = JSON.stringify({ version: 1, tables: { lists: [] } });
     await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
   });

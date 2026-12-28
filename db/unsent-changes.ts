@@ -1,9 +1,15 @@
 import type { Client } from "@libsql/client/web";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
-import { REMOVED_BOOK, REMOVED_BOOK_KEY } from "./sync-helpers";
+import {
+  CLOUD_APPEND_TABLES,
+  MUTABLE_TABLES,
+  REMOVED_BOOK,
+  REMOVED_BOOK_KEY,
+  UNSENT_QUEUED_KEY,
+} from "./sync-helpers";
+import { REFUSED_KEY } from "./sync-engine";
+import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
-
-const DONE_KEY = "unsent_changes_queued";
 
 const chunks = <T>(items: T[], size = 500): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
@@ -21,6 +27,28 @@ const hasSynced = async (db: WrappedUserDb) =>
   (await getMeta(db, "remote_schema_version")) !== undefined;
 
 /**
+ * Whether this device may hold changes the cloud does not have: edits since the
+ * last push that the push would send, or rows the server refused. A book's text
+ * goes last, so a sync that ended early may lack it.
+ */
+export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
+  const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;
+  const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
+  if (pushedAt > completedAt) return true;
+  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
+  if (refused.some((row) => row.startsWith("push "))) return true;
+  // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
+  const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
+  if ((await hasSynced(db)) && !found) return true;
+  for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
+    const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
+    const query = `SELECT 1 FROM ${table.name} WHERE ${table.timestampCol} > ?${filter} LIMIT 1`;
+    if (await db.getFirstAsync(query, [pushedAt])) return true;
+  }
+  return false;
+}
+
+/**
  * Once per install, before a sync: make up for what earlier builds never sent,
  * and for the starter book they would send though nobody had opened it.
  *
@@ -28,7 +56,7 @@ const hasSynced = async (db: WrappedUserDb) =>
  * to lose. If this fails it can simply run again.
  */
 export async function queueUnsentChanges(db: WrappedUserDb, turso: Client): Promise<void> {
-  if (await getMeta(db, DONE_KEY)) return;
+  if (await getMeta(db, UNSENT_QUEUED_KEY)) return;
 
   await db.runAsync(
     `UPDATE books SET updated_at = ?
@@ -37,10 +65,11 @@ export async function queueUnsentChanges(db: WrappedUserDb, turso: Client): Prom
   );
   if (await hasSynced(db)) {
     await sendSessions(db, turso, (await getMeta(db, "last_pushed_at")) ?? "");
-    await queueImportedCards(db, turso);
     await queueRemovedBooks(db, turso);
   }
-  await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, '1')", [DONE_KEY]);
+  await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, '1')", [
+    UNSENT_QUEUED_KEY,
+  ]);
 }
 
 /** Their dates cannot change, so they are sent from here. The server ignores those it has. */
@@ -60,36 +89,6 @@ async function sendSessions(db: WrappedUserDb, turso: Client, pushedAt: string) 
       })),
       "write",
     );
-  }
-}
-
-/** Imported cards kept the date in the file, so they are older than their own list. */
-async function queueImportedCards(db: WrappedUserDb, turso: Client) {
-  const cards = await db.getAllAsync<{ id: string; list_id: string; item: string }>(
-    `SELECT c.id, c.list_id, COALESCE(c.kanji_literal, c.entry_id) AS item
-     FROM srs_cards c JOIN lists l ON l.id = c.list_id
-     WHERE c.updated_at < l.created_at AND c.deleted_at IS NULL
-       AND l.deleted_at IS NULL AND l.is_default = 0
-       AND EXISTS (SELECT 1 FROM list_entries e WHERE e.list_id = c.list_id
-         AND e.entry_id = c.entry_id AND e.kanji_literal IS c.kanji_literal
-         AND e.deleted_at IS NULL)`,
-  );
-  // Studying the list on another device made it cards of its own. Those stand.
-  const there = new Set<string>();
-  for (const chunk of chunks([...new Set(cards.map((card) => card.list_id))])) {
-    const { rows } = await turso.execute({
-      sql: `SELECT list_id, COALESCE(kanji_literal, entry_id) AS item FROM srs_cards
-            WHERE list_id IN (${marks(chunk)})`,
-      args: chunk,
-    });
-    for (const row of rows) there.add(`${row.list_id} ${row.item}`);
-  }
-  const unsent = cards.filter((card) => !there.has(`${card.list_id} ${card.item}`));
-  for (const chunk of chunks(unsent)) {
-    await db.runAsync(`UPDATE srs_cards SET updated_at = ? WHERE id IN (${marks(chunk)})`, [
-      new Date().toISOString(),
-      ...chunk.map((card) => card.id),
-    ]);
   }
 }
 

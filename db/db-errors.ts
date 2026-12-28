@@ -1,6 +1,30 @@
+import { isElsewhereError } from "./web-lock";
+
+/**
+ * The database is gone from under the caller: its account has left, or another window
+ * has it now. Nothing is wrong with it. Also as the cause of Drizzle's error around it.
+ */
 export function isClosedUserDbConnectionError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.includes("Null connection");
+  if (isElsewhereError(err)) return true;
+  const cause = (err as { cause?: unknown } | null | undefined)?.cause;
+  return [err, cause].some((e) =>
+    (e instanceof Error ? e.message : String(e)).includes("Null connection"),
+  );
+}
+
+/**
+ * The browser's quota or the disk is used up. Native cannot tell: it drops the reason.
+ * Also as the cause of Drizzle's error around it.
+ */
+export function isStorageFullError(err: unknown): boolean {
+  const cause = (err as { cause?: unknown } | null | undefined)?.cause;
+  return [err, cause].some((e) => /database or disk is full/i.test(String(e)));
+}
+
+/** SQLite met a page that makes no sense. Also as the cause of Drizzle's error around it. */
+export function isDamageError(err: unknown): boolean {
+  const cause = (err as { cause?: unknown } | null | undefined)?.cause;
+  return [err, cause].some((e) => /malformed/i.test(String(e)));
 }
 
 // How a failed web DB open should be treated. "lock" = another tab holds the

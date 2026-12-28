@@ -1,7 +1,10 @@
+import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
+import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
+import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
-import { LIST_POSITION_RANK } from "@/db/user-migrations";
-import { DatabaseElsewhereError } from "@/db/web-lock";
-import { UNTOUCHED_DATE } from "./seed-default-lists";
+import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
+import { countInWords, wordOf } from "./doubled-words";
+import { makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
   tables: Record<string, any[]>;
@@ -16,10 +19,15 @@ export interface ImportResult {
   totalRows: number;
   /** Rows left alone because this device holds the same or a newer version. */
   keptRows: number;
+  /** Rows the database refused, those of the tables in `failed` included. */
+  refusedRows: number;
 }
 
-/** What `failed` says when some books, or their texts, could not be read. */
-export const SOME_BOOKS = "some books";
+/** What `failed` says when only a part of a table could be read. */
+const someOf = (table: string) => `some ${table}`;
+
+/** Also when the text of a book could not be read. */
+export const SOME_BOOKS = someOf("books");
 
 export const BACKUP_TABLES: {
   name: string;
@@ -331,42 +339,58 @@ export async function existingColumns(
   }
 }
 
-const isDamage = (err: unknown) => /malformed/i.test(String(err));
-
 /**
- * The books of a damaged database, one query each, or null if not even their ids
- * can be read. A book's text is stored in the middle of its row, so one bad page
- * of one text fails a query over the whole table.
+ * The rows of a damaged table that can still be read, or null if there is nothing to go
+ * by. One bad page fails a query over the whole table, so it is read in ever smaller
+ * parts, by where its key's index says that the rows are.
  */
-async function rescueBooks(db: WrappedUserDb, query: string) {
+async function rescueRows(db: WrappedUserDb, table: string, query: string) {
+  let places: number[];
   try {
-    const ids = await db.getAllAsync<{ id: string }>("SELECT id FROM books");
-    const rows: any[] = [];
-    for (const { id } of ids) {
-      try {
-        const row = await db.getFirstAsync<any>(`${query} WHERE id = ?`, [id]);
-        if (row) rows.push(row);
-      } catch (err) {
-        console.error(`[Recovery] Failed to back up book ${id}:`, err);
-      }
-    }
-    return rows.length > 0 ? { rows, complete: rows.length === ids.length } : null;
+    const rows = await db.getAllAsync<{ place: number }>(
+      `SELECT rowid AS place FROM ${table} ORDER BY ${PRIMARY_KEYS[table] ?? "id"}`,
+    );
+    places = rows.map((row) => row.place).sort((a, b) => a - b);
   } catch {
     return null;
   }
+  const rows: any[] = [];
+  const read = async (from: number, to: number): Promise<void> => {
+    try {
+      const part = await db.getAllAsync<any>(`${query} WHERE rowid BETWEEN ? AND ?`, [
+        places[from],
+        places[to],
+      ]);
+      for (const row of part) rows.push(row);
+    } catch (err) {
+      if (!isDamageError(err)) throw err;
+      if (from === to) return;
+      const middle = Math.floor((from + to) / 2);
+      await read(from, middle);
+      await read(middle + 1, to);
+    }
+  };
+  if (places.length > 0) await read(0, places.length - 1);
+  return rows.length > 0 ? rows : null;
 }
 
 /** Add each live book's text to its row, and say whether all of them were read. */
 async function readBookTexts(db: WrappedUserDb, books: any[]): Promise<boolean> {
   let complete = true;
+  const read = (id: string, from: string) =>
+    db.getFirstAsync<{ raw_content: string }>(
+      `SELECT raw_content FROM ${from} WHERE id = ? AND raw_content IS NOT NULL`,
+      [id],
+    );
   for (const book of books) {
     if (book.deleted_at != null) continue;
     try {
-      const row = await db.getFirstAsync<{ raw_content: string | null }>(
-        "SELECT raw_content FROM books WHERE id = ?",
-        [book.id],
-      );
-      book.raw_content = row?.raw_content;
+      // In a damaged database the index may be unreadable, have lost the book, or name a
+      // double without the text.
+      const row =
+        (await read(book.id, "books").catch(() => null)) ??
+        (await read(book.id, "books NOT INDEXED"));
+      book.raw_content = row?.raw_content ?? null;
     } catch (err) {
       console.error(`[Recovery] Failed to back up the text of book ${book.id}:`, err);
       complete = false;
@@ -377,19 +401,20 @@ async function readBookTexts(db: WrappedUserDb, books: any[]): Promise<boolean> 
 
 export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
   const result: BackupResult = { tables: {}, succeeded: [], failed: [] };
-  let allBooks = true;
   for (const table of BACKUP_TABLES) {
     try {
       const rows = await db.getAllAsync<any>(table.query);
       result.tables[table.name] = rows;
       result.succeeded.push(table.name);
     } catch (err) {
-      const rescued =
-        table.name === "books" && isDamage(err) ? await rescueBooks(db, table.query) : null;
+      const rescued = isDamageError(err)
+        ? await rescueRows(db, table.name, table.query).catch(() => null)
+        : null;
       if (rescued) {
-        result.tables.books = rescued.rows;
-        result.succeeded.push("books");
-        allBooks = rescued.complete;
+        result.tables[table.name] = rescued;
+        result.succeeded.push(table.name);
+        // Always, as the index need not know every row that could not be read.
+        result.failed.push(someOf(table.name));
         continue;
       }
       // This runs on a database that failed to open or migrate, which is
@@ -422,7 +447,7 @@ export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
   }
   if (result.tables.books) {
     const allTexts = await readBookTexts(db, result.tables.books);
-    if (!allBooks || !allTexts) result.failed.push(SOME_BOOKS);
+    if (!allTexts && !result.failed.includes(SOME_BOOKS)) result.failed.push(SOME_BOOKS);
   }
   return result;
 }
@@ -461,10 +486,11 @@ async function syncState(db: WrappedUserDb, now: string) {
       return null;
     }
   };
-  const completed = await read("last_sync_completed_at");
-  const age = completed ? Date.parse(now) - Date.parse(completed.value) : Infinity;
+  // Not when a sync last completed: one in the background may leave news for later.
+  const pulled = await read("last_pulled_at");
+  const age = pulled ? Date.parse(now) - Date.parse(pulled.value) : Infinity;
   return {
-    ever: !!(await read("last_pulled_at")),
+    ever: !!pulled,
     justNow: Math.abs(age) < 60_000,
     pushedAt: (await read("last_pushed_at"))?.value ?? "",
   };
@@ -481,7 +507,11 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
   // Backups from before `deleted_at` was exported cannot say which of their rows
   // were already deleted.
   const unmarked = row.deleted_at === undefined;
-  const untouched = !!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at);
+  // Dated 1970, a card without progress was made by the app, and stays here.
+  const isSpareCard =
+    row.updated_at === UNTOUCHED_DATE && row.state === 0 && row.simple_stage == null;
+  const untouched =
+    isSpareCard || (!!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at));
   const theirs: string = untouched ? "" : (row.updated_at ?? "");
   const ours = local && !local.untouched ? (local.updated_at ?? "") : "";
 
@@ -501,6 +531,95 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
     : row;
 }
 
+/**
+ * The rows of a file with the ids that built-in lists have had since March 2026; before, they
+ * were random. As in `unmarkOwnLists`, one not made along with others is the user's own.
+ */
+function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> {
+  if (!Array.isArray(tables.lists)) return tables;
+  const builtIn = tables.lists.filter((list) => list?.is_default);
+  const isFixed = (list: any) => String(list.id).startsWith("default-");
+  if (builtIn.every(isFixed)) return tables;
+
+  const fixedIds = new Map<unknown, string>();
+  const own = new Set<unknown>();
+  for (const list of builtIn) {
+    const madeTogether = builtIn.filter((other) => other.created_at === list.created_at);
+    if (isFixed(list)) fixedIds.set(list.id, list.id);
+    else if (typeof list.name === "string" && madeTogether.length > 1)
+      fixedIds.set(list.id, makeDefaultListId(list.name));
+    else own.add(list.id);
+  }
+  // Of two that are now the same list, the one in use has the settings and the place.
+  const rank = (list: any) =>
+    [list.deleted_at == null, list.updated_at !== list.created_at, list.updated_at].join();
+  const lists = new Map<unknown, any>();
+  for (const list of tables.lists) {
+    const id = fixedIds.get(list?.id) ?? list?.id;
+    const other = lists.get(id);
+    if (other && rank(other) >= rank(list)) continue;
+    lists.set(id, own.has(id) ? { ...list, is_default: 0 } : { ...list, id });
+  }
+  const moved = Object.entries(tables).map(([name, rows]) => [
+    name,
+    Array.isArray(rows)
+      ? rows.map((row) =>
+          fixedIds.has(row?.list_id) ? { ...row, list_id: fixedIds.get(row.list_id) } : row,
+        )
+      : rows,
+  ]);
+  return { ...Object.fromEntries(moved), lists: [...lists.values()] };
+}
+
+/** The places in built-in lists that a file from a doubled device holds, counted in words. */
+function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]> {
+  const { lists, list_entries, practice_events } = tables;
+  if (!Array.isArray(lists) || !Array.isArray(list_entries)) return tables;
+  const started = lists.filter((list) => list?.is_default && list.study_position > 0);
+  const inList = new Map<unknown, any[]>(started.map((list) => [list.id, []]));
+  for (const entry of list_entries)
+    if (entry && entry.deleted_at == null) inList.get(entry.list_id)?.push(entry);
+
+  const places = new Map<unknown, number>();
+  for (const { id, study_position } of started) {
+    const entries = inList.get(id)!;
+    if (new Set(entries.map(wordOf)).size === entries.length) continue;
+    const order = (a: any, b: any) =>
+      (a.position ?? -1) - (b.position ?? -1) ||
+      compare(a.added_at, b.added_at) ||
+      compare(a.id, b.id);
+    const answers = Array.isArray(practice_events) ? practice_events : [];
+    const here = answers.filter((answer) => answer?.list_id === id);
+    places.set(id, countInWords(entries.sort(order), study_position, here));
+  }
+  const counted = (list: any) =>
+    places.has(list?.id) ? { ...list, study_position: places.get(list.id) } : list;
+  return { ...tables, lists: lists.map(counted) };
+}
+
+const compare = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
+
+const wordInList = (entry: any) => JSON.stringify([entry.list_id, wordOf(entry)]);
+
+/** The built-in lists here and the entry of each of their words, a live one if there is one. */
+async function readBuiltInWords(db: WrappedUserDb) {
+  const lists = await db.getAllAsync<{ id: string }>("SELECT id FROM lists WHERE is_default = 1");
+  const entries = await db.getAllAsync<{ id: string; live: number }>(
+    `SELECT id, list_id, entry_id, kanji_literal, deleted_at IS NULL AS live FROM list_entries
+     WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1) ORDER BY live`,
+  );
+  return {
+    lists: new Set<unknown>(lists.map((list) => list.id)),
+    words: new Map(
+      entries.map((entry) => [wordInList(entry), { id: entry.id, live: !!entry.live }]),
+    ),
+  };
+}
+
+/**
+ * Restore a backup in one transaction: if this throws, the database is as it was. Single
+ * rows it refuses are left out and counted.
+ */
 export async function importBackup(
   db: WrappedUserDb,
   jsonString: string,
@@ -512,26 +631,87 @@ export async function importBackup(
     throw new Error("Invalid backup file format");
   }
 
+  const tables = withPlacesInWords(withFixedListIds(data.tables));
+
   // Count total rows across all tables for progress tracking
   let totalRowCount = 0;
   for (const tableName of IMPORT_ORDER) {
-    const rows = data.tables[tableName];
+    const rows = tables[tableName];
     if (rows?.length) totalRowCount += rows.length;
   }
 
+  const result = await writeForSure(db, (tx) =>
+    restoreTables(tx, tables, totalRowCount, onProgress),
+  );
+  onProgress?.(100, "Done");
+  return result;
+}
+
+/** What to tell the user about an error of `importBackup`. */
+export function describeFailedImport(err: unknown): string {
+  // It may have been stored just before the database went, so this claims nothing about that.
+  if (isClosedUserDbConnectionError(err)) return (err as Error).message;
+  const reason = isStorageFullError(err)
+    ? STORAGE_FULL_MESSAGE
+    : err instanceof Error
+      ? err.message
+      : "Invalid backup file.";
+  return `Nothing from the file was imported.\n\n${reason}`;
+}
+
+/** One refused row is left out, but without a database, room or transaction all of it is. */
+const endsRestore = (err: unknown) =>
+  isClosedUserDbConnectionError(err) || isStorageFullError(err) || err instanceof NotStoredError;
+
+/**
+ * The backup of a damaged database can hold a row twice. The one changed last stays, with a
+ * book's text if only the other has it, as in `dropOlderDoubles`.
+ */
+function newestOfEach(rows: any[], pk: string): any[] {
+  const newest = new Map<unknown, any>();
+  for (const row of rows) {
+    const id = row?.[pk] ?? Symbol("a damaged row, which costs only itself");
+    const other = newest.get(id);
+    if (!other) {
+      newest.set(id, row);
+      continue;
+    }
+    const isOlder = (row.updated_at ?? "") < (other.updated_at ?? "");
+    const [kept, dropped] = isOlder ? [other, row] : [row, other];
+    const hasText = kept.raw_content != null || dropped.raw_content == null;
+    newest.set(id, hasText ? kept : { ...kept, raw_content: dropped.raw_content });
+  }
+  return [...newest.values()];
+}
+
+async function restoreTables(
+  db: WrappedUserDb,
+  tables: Record<string, any[]>,
+  totalRowCount: number,
+  onProgress?: (percent: number, label: string) => void,
+): Promise<ImportResult> {
   const result: ImportResult = {
     succeeded: [],
     failed: [],
     skipped: [],
     totalRows: 0,
     keptRows: 0,
+    refusedRows: 0,
   };
   let processedRows = 0;
   const now = new Date().toISOString();
   const synced = await syncState(db, now);
 
+  // The next sync compares everything, because rows that kept their dates are
+  // older than its cursors and would never be pushed.
+  await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
+  await db.runAsync(
+    // Before even the epoch, which older builds gave to notes with no date.
+    "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
+  );
+
   for (const tableName of IMPORT_ORDER) {
-    const rows = data.tables[tableName];
+    const rows = tables[tableName];
     if (!rows || rows.length === 0) {
       result.skipped.push(tableName);
       continue;
@@ -607,6 +787,12 @@ export async function importBackup(
 
       const restore = async (row: any) => {
         const local = locals.get(row[pk]);
+        // Built-in lists are only deleted along with all others, and made anew on the next
+        // visit. That does not happen for a deletion from a file, so it is not taken over.
+        if (tableName === "lists" && row.is_default && row.deleted_at != null && local) {
+          kept++;
+          return;
+        }
         const wanted = version ? resolveRow(row, local, synced.justNow ? now : null) : row;
         if (wanted !== "keep" && wanted !== "revive") return write(wanted);
 
@@ -634,15 +820,45 @@ export async function importBackup(
         }
       };
 
-      for (const row of rows) {
+      // Each device gives the words of a built-in list ids of its own, so they are told by
+      // what they are. None is ever removed by the user: a deleted one went with its list.
+      const builtIn = tableName === "list_entries" ? await readBuiltInWords(db) : null;
+      const restoreBuiltInWord = async (row: any, words: Map<string, any>) => {
+        const word = wordInList(row);
+        const here = words.get(word);
+        if (row.deleted_at != null || here?.live) {
+          kept++;
+          return;
+        }
+        const id = here?.id ?? row.id;
+        await restore({ ...row, id });
+        words.set(word, { id, live: true });
+      };
+
+      // Until a hard sync's cards are back, a backup can hold reviews without one.
+      // Refused by the database, they would bring up the recovery screen.
+      const cards =
+        tableName === "review_logs" &&
+        new Set(
+          (await db.getAllAsync<{ id: string }>("SELECT id FROM srs_cards")).map((c) => c.id),
+        );
+
+      const wantedRows = newestOfEach(rows, pk);
+      processedRows += rows.length - wantedRows.length;
+      for (const row of wantedRows) {
         processedRows++;
         // A row with no primary key would insert under a NULL one — SQLite
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
         // on it. Skip it rather than write it.
         if (row[pk] == null) continue;
+        if (cards && !cards.has(row.card_id)) {
+          rowErrors.push(`No card for review ${row.id}`);
+          continue;
+        }
         try {
           try {
-            await restore(row);
+            if (builtIn?.lists.has(row.list_id)) await restoreBuiltInWord(row, builtIn.words);
+            else await restore(row);
           } catch (rowErr) {
             // This device has the same thing under another id, which the pk's
             // ON CONFLICT cannot absorb. Two ids for it, one here and one in the
@@ -665,17 +881,17 @@ export async function importBackup(
             }
           }
         } catch (rowErr) {
-          // No row after this one can go in either.
-          if (rowErr instanceof DatabaseElsewhereError) throw rowErr;
+          if (endsRestore(rowErr)) throw rowErr;
           // One bad row is not the table. Collect it and keep going, so a
           // truncated or hand-edited file costs that row and not the rest.
           rowErrors.push(String(rowErr));
         }
       }
 
+      result.refusedRows += rowErrors.length;
       // Every row failed, so the table did: report it as before, with the
       // first row's error rather than a wrapper around it.
-      if (rowErrors.length === rows.length && rows.length > 0) {
+      if (rowErrors.length === wantedRows.length) {
         result.failed.push({ table: tableName, error: rowErrors[0] });
         continue;
       }
@@ -687,8 +903,10 @@ export async function importBackup(
       result.totalRows += written;
       result.keptRows += kept;
     } catch (err) {
+      if (endsRestore(err)) throw err;
       console.error(`[Import] Failed to import ${tableName}:`, err);
       result.failed.push({ table: tableName, error: String(err) });
+      result.refusedRows += rows.length;
       processedRows += rows.length;
     }
   }
@@ -696,27 +914,11 @@ export async function importBackup(
   // Pre-feature backups have no position — assign one deterministically so
   // restored entries keep their added_at order instead of piling at the top.
   try {
-    await db.runAsync(
-      `UPDATE list_entries SET position = ${LIST_POSITION_RANK} WHERE position IS NULL`,
-    );
+    await db.runAsync(BACKFILL_LIST_POSITIONS);
   } catch (err) {
-    if (err instanceof DatabaseElsewhereError) throw err;
+    if (endsRestore(err)) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);
   }
 
-  // The next sync compares everything, because rows that kept their dates are
-  // older than its cursors and would never be pushed.
-  try {
-    await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
-    await db.runAsync(
-      // Before even the epoch, which older builds gave to notes with no date.
-      "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
-    );
-  } catch (err) {
-    if (err instanceof DatabaseElsewhereError) throw err;
-    console.error("[Import] Failed to reset the sync cursors:", err);
-  }
-
-  onProgress?.(100, "Done");
   return result;
 }

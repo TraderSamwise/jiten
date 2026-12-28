@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "@/db/user-db";
+import { dropDoubledWords } from "@/lib/doubled-words";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { RTK_LESSON_COUNT } from "./rtk-course";
 
@@ -55,36 +56,78 @@ export function makeDefaultListId(name: string): string {
   return "default-" + name.toLowerCase().replace(/\s+/g, "-");
 }
 
-export async function seedDefaultListsIfNeeded(
+/**
+ * Take the words out of these lists. The list itself stays, with its settings, its
+ * cards and the user's place, unless its id is from before they were fixed. One the
+ * user deleted is made anew, without the place, and dated so that a backup's wins.
+ */
+async function clearDefaultLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<void> {
+  const lists = await userDb.getAllAsync<{ id: string; name: string }>(
+    `SELECT id, name FROM lists WHERE name IN (${defs.map(() => "?").join(",")}) AND is_default = 1`,
+    defs.map((def) => def.name),
+  );
+  for (const { id, name } of lists) {
+    await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [id]);
+    await userDb.runAsync(
+      id === makeDefaultListId(name)
+        ? `UPDATE lists SET deleted_at = NULL, study_position = 0, updated_at = created_at
+           WHERE id = ? AND deleted_at IS NOT NULL`
+        : "DELETE FROM lists WHERE id = ?",
+      [id],
+    );
+  }
+}
+
+/**
+ * Builds of early March 2026 deleted the built-in lists at every launch and kept
+ * the flag that says they were made. A list the user deleted still has its row.
+ */
+async function haveLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<boolean> {
+  const row = await userDb.getFirstAsync(
+    `SELECT 1 FROM lists WHERE is_default = 1 AND name IN (${defs.map(() => "?").join(",")}) LIMIT 1`,
+    defs.map((def) => def.name),
+  );
+  return row !== null;
+}
+
+let lastSeeding: Promise<unknown> = Promise.resolve();
+
+/** One at a time: a second run begun in the middle of the first makes every entry again. */
+export function seedDefaultListsIfNeeded(
+  userDb: WrappedUserDb,
+  dictDb: SQLite.SQLiteDatabase,
+): Promise<boolean> {
+  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb));
+  lastSeeding = seeding.catch(() => {});
+  return seeding;
+}
+
+async function seedDefaultLists(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
 ): Promise<boolean> {
   let seeded = false;
+
+  // Before a list is made anew, which leaves the place in it as it was counted.
+  await dropDoubledWords(userDb);
 
   // Seed kanji lists
   const kanjiFlag = await userDb.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
     [FLAG_KEY],
   );
-  if (!kanjiFlag) {
-    // Delete old default kanji lists (JLPT levels changed in v18)
-    const oldKanjiListNames = KANJI_LIST_DEFS.map((d) => d.name);
-    const ph = oldKanjiListNames.map(() => "?").join(",");
-    const oldLists = await userDb.getAllAsync<{ id: string }>(
-      `SELECT id FROM lists WHERE name IN (${ph}) AND is_default = 1`,
-      oldKanjiListNames,
-    );
-    for (const list of oldLists) {
-      await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [list.id]);
-      await userDb.runAsync("DELETE FROM lists WHERE id = ?", [list.id]);
-    }
-
+  if (!kanjiFlag || !(await haveLists(userDb, KANJI_LIST_DEFS))) {
+    // Cut short with the flag set, the lists made so far would pass for all of them.
+    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [FLAG_KEY]);
+    // JLPT levels changed in v18
+    await clearDefaultLists(userDb, KANJI_LIST_DEFS);
     await seedKanjiLists(userDb, dictDb);
     await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [
       FLAG_KEY,
       "1",
     ]);
-    seeded = true;
+    // With no such kanji in the dictionary there is nothing to remake.
+    seeded = !kanjiFlag || (await haveLists(userDb, KANJI_LIST_DEFS));
   }
 
   // Seed vocab lists (separate flag so existing users also get them)
@@ -92,25 +135,16 @@ export async function seedDefaultListsIfNeeded(
     "SELECT value FROM app_flags WHERE key = ?",
     [VOCAB_FLAG_KEY],
   );
-  if (!vocabFlag) {
-    // Delete old default vocab lists (JLPT levels changed in v19)
-    const oldVocabListNames = VOCAB_LIST_DEFS.map((d) => d.name);
-    const vph = oldVocabListNames.map(() => "?").join(",");
-    const oldVocabLists = await userDb.getAllAsync<{ id: string }>(
-      `SELECT id FROM lists WHERE name IN (${vph}) AND is_default = 1`,
-      oldVocabListNames,
-    );
-    for (const list of oldVocabLists) {
-      await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [list.id]);
-      await userDb.runAsync("DELETE FROM lists WHERE id = ?", [list.id]);
-    }
-
+  if (!vocabFlag || !(await haveLists(userDb, VOCAB_LIST_DEFS))) {
+    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [VOCAB_FLAG_KEY]);
+    // JLPT levels changed in v19
+    await clearDefaultLists(userDb, VOCAB_LIST_DEFS);
     await seedVocabLists(userDb, dictDb);
     await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [
       VOCAB_FLAG_KEY,
       "1",
     ]);
-    seeded = true;
+    seeded ||= !vocabFlag || (await haveLists(userDb, VOCAB_LIST_DEFS));
   }
 
   // Seed RTK lesson lists (separate flag)
@@ -154,7 +188,18 @@ async function seedKanjiLists(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDataba
   }
 }
 
+/** For each time the library is shown: a sync can bring a starter book at any time. */
 export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<void> {
+  // Built-in books come from the cloud without their text, and cannot be opened like that.
+  // If it cannot be stored, which the database reports, the library still has to show.
+  await userDb
+    .runAsync(
+      `UPDATE books SET raw_content = ?
+       WHERE is_default = 1 AND raw_content IS NULL AND deleted_at IS NULL`,
+      [STARTER_BOOK_CONTENT],
+    )
+    .catch(() => {});
+
   const flag = await userDb.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
     [BOOK_FLAG_KEY],
@@ -212,6 +257,7 @@ export async function seedRtkLessonsIfNeeded(
     const listName = `RTK Lesson ${lesson}`;
     const listId = makeDefaultListId(listName);
 
+    await clearDefaultLists(userDb, [{ name: listName }]);
     await userDb.runAsync(
       "INSERT OR IGNORE INTO lists (id, name, description, is_default, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
       [listId, listName, null, now, now],

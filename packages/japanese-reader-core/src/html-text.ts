@@ -26,6 +26,49 @@ export function htmlToText(html: string): string {
   return decodeHtmlEntities(html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, ""));
 }
 
+/** Each reading as Aozora's notation, ｜漢字《かんじ》, since as mere text it would run on from its word. */
+export function rubyToNotation(html: string): string {
+  return html.replace(/<ruby\b[^>]*>([\s\S]*?)<\/ruby\s*>/gi, (_match, inner: string) => {
+    const ruby = inner.replace(/<rp\b[^>]*>[\s\S]*?<\/rp\s*>/gi, "");
+    const words: { word: string; reading: string }[] = [];
+    let end = 0;
+    for (const part of ruby.matchAll(/([\s\S]*?)<rt\b[^>]*>([\s\S]*?)<\/rt\s*>/gi)) {
+      end = part.index + part[0].length;
+      const [word, reading] = [part[1], part[2]].map((html) => htmlToText(html).trim());
+      // Several <rb> may come first and then an <rt> for each.
+      const last = words[words.length - 1];
+      if (word || !last) words.push({ word, reading });
+      else last.reading += reading;
+    }
+    const noted = words.map(({ word, reading }) =>
+      word && reading && !/[｜|《》\n]/.test(word + reading) ? `｜${word}《${reading}》` : word,
+    );
+    return escapeHtmlText(noted.join("")) + ruby.slice(end);
+  });
+}
+
+const BLOCKS =
+  "address|article|aside|blockquote|body|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|" +
+  "footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|tfoot|thead|tr|ul";
+
+/** The text of a web page, on the lines a browser would show it on, with its readings. */
+export function webPageToText(html: string): string {
+  const flat = html
+    .replace(/<!--[\s\S]*?-->|<(script|style|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, "")
+    // Japanese has no spaces, so where the source breaks a line there is nothing to show.
+    .replace(
+      /([\u3000-\u9fff\uff00-\uffef])[ \t]*[\r\n][ \t\r\n]*(?=[\u3000-\u9fff\uff00-\uffef])/g,
+      "$1",
+    )
+    .replace(/[ \t\r\n]+/g, " ")
+    .replace(/<\/t[dh]\s*>/gi, " ")
+    .replace(new RegExp(`</?(?:${BLOCKS})(?:\\s[^>]*)?/?>`, "gi"), "<br>");
+  return htmlToText(rubyToNotation(flat))
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^[ \n]+|[ \n]+$/g, "");
+}
+
 const BOOK_TAGS = new Set(
   (
     "a b blockquote br caption dd div dl dt em h1 h2 h3 h4 h5 h6 hr i img li ol p pre rb rp rt " +

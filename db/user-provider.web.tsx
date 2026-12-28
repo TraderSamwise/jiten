@@ -1,15 +1,20 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "./user-db";
+import { UserDbContext } from "./user-db-context";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
+import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
-import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
-import { setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
+import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
-import { classifyOpenError } from "./db-errors";
+import { DamagedDatabaseError, repairOnce } from "./damage";
+import { classifyOpenError, isDamageError, isStorageFullError } from "./db-errors";
+import { waitForLastAccount } from "./last-account";
+import { withTurns } from "./save-turns";
+import { reportStorageFull, STORAGE_FULL_MESSAGE } from "./storage-full";
 import {
   DatabaseElsewhereError,
   ensureLockAvailable,
@@ -26,38 +31,182 @@ import {
 // release, giving a busy tab (mid heavy work) more chances to hand off.
 const OPEN_RETRY_LIMIT = 6;
 
-interface UserDbContextType {
+export { useUserDb } from "./user-db-context";
+
+interface UserDbState {
   userDb: WrappedUserDb | null;
   isReady: boolean;
   error?: string;
+  isDamaged?: boolean;
 }
 
-const UserDbContext = createContext<UserDbContextType>({
-  userDb: null,
-  isReady: false,
-});
+const BEGINS = /^\s*BEGIN\b/i;
 
-export function useUserDb(): WrappedUserDb | null {
-  const { userDb } = useContext(UserDbContext);
-  return userDb;
-}
-
-interface OpenUserDb {
-  raw: SQLite.SQLiteDatabase;
+interface AccountHandle {
   wrapped: WrappedUserDb;
+  close: () => void;
 }
 
-async function openAndMigrateUserDb(): Promise<OpenUserDb> {
-  // Proactively ask other windows to release OPFS locks before opening.
-  await ensureLockAvailable();
-  return trackWork(migrateUserDb());
+interface OpenUserDb extends AccountHandle {
+  raw: SQLite.SQLiteDatabase;
+  /** For the error screen: it takes the place of the whole app, the account's handle included. */
+  forRecovery: WrappedUserDb;
 }
 
-async function migrateUserDb(): Promise<OpenUserDb> {
-  const closed = watchClose();
+/** Settles once the last account's handle has let go of the connection. */
+let lastClosed: Promise<void> = Promise.resolve();
+
+/**
+ * One account's use of the connection, which stays open for the next one. Once the
+ * account has left it fails as a closed native connection does, so that a sync or an
+ * import still running cannot write into another account's data.
+ */
+function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): AccountHandle {
+  let leaving = false;
+  let left = false;
+  const running = new Set<Promise<unknown>>();
+
+  // A statement after the hand-over must not reach the worker, which would take
+  // the database back for it. Nor is it a database error to recover from.
+  const run = async <T,>(
+    name: string,
+    sql: string,
+    report: boolean,
+    statement: () => Promise<T>,
+  ): Promise<T> => {
+    if (left || (leaving && BEGINS.test(sql)))
+      throw new Error("Null connection: the account has changed");
+    let work: Promise<T> | null = null;
+    try {
+      if (handedOver()) throw new DatabaseElsewhereError();
+      work = trackWork(statement());
+      running.add(work);
+      return await work;
+    } catch (err) {
+      if (handedOver() || isDatabaseElsewhere()) {
+        if (name === "runAsync") reportRefusedWrite(sql);
+        throw handedOver() ? new DatabaseElsewhereError() : err;
+      }
+      console.error(`[UserDB Web] ${name} FAILED:`, String(err), "\n  SQL:", sql.slice(0, 200));
+      if (report && isStorageFullError(err)) reportStorageFull(err, sql);
+      else if (report && !leaving) notifyDbError(err, sql);
+      throw err;
+    } finally {
+      if (work) running.delete(work);
+    }
+  };
+
+  // For another window that wants the databases, which waits for it to end.
+  let endTransaction: (() => void) | null = null;
+  const followTransaction = (sql: string) => {
+    if (BEGINS.test(sql)) {
+      endTransaction = trackTransaction();
+    } else if (/^\s*(COMMIT|END|ROLLBACK)\b/i.test(sql)) {
+      endTransaction?.();
+      endTransaction = null;
+    }
+  };
+
+  const letGo = async () => {
+    // A transaction ends first, and then the saves that were waiting for it.
+    await wrapped.noTurn();
+    leaving = true;
+    // The screens close after this, in the same step, and what they save is among these.
+    await Promise.allSettled(running);
+    left = true;
+    await Promise.allSettled(running);
+    // One that began just then holds nothing of the user's.
+    if (endTransaction && !handedOver()) await db.execAsync("ROLLBACK").catch(() => {});
+    followTransaction("ROLLBACK");
+  };
+
+  const statements = (report: boolean) => ({
+    getAllAsync: <T,>(sql: string, params?: any[]) =>
+      run("getAllAsync", sql, report, () => db.getAllAsync<T>(sql, params ?? [])),
+
+    getFirstAsync: <T,>(sql: string, params?: any[]) =>
+      run("getFirstAsync", sql, report, () => db.getFirstAsync<T>(sql, params ?? [])),
+
+    runAsync: (sql: string, params?: any[]) =>
+      run("runAsync", sql, report, async () => {
+        const { changes, lastInsertRowId } = await db.runAsync(sql, params ?? []).catch((err) => {
+          // SQLite undoes a transaction itself if it cannot store it. That is no error, as on native.
+          if (/no transaction is active/i.test(String(err)) && /^\s*ROLLBACK\b/i.test(sql))
+            return { changes: 0, lastInsertRowId: 0 };
+          throw err;
+        });
+        followTransaction(sql);
+        return { changes, lastInsertRowId };
+      }),
+
+    sync: () => {},
+  });
+
+  const wrapped = withTurns(statements(true), statements(false));
+  return {
+    wrapped,
+    close: () => {
+      lastClosed = letGo();
+    },
+  };
+}
+
+/** The database cannot be used as it is, but maybe read for a backup. */
+class NeedsRecoveryError extends Error {
+  constructor(
+    reason: unknown,
+    readonly db: Pick<OpenUserDb, "raw" | "forRecovery">,
+  ) {
+    super(new DamagedDatabaseError().message, { cause: reason });
+  }
+}
+
+/** The user chose to go on with a damaged database, until the page is loaded again. */
+let evenIfDamaged = false;
+
+/** Settles once the last open is over, whether or not it worked. */
+let lastOpened: Promise<void> = Promise.resolve();
+
+/** One at a time: opens share a connection, and must not start inside another's transaction. */
+function openAndMigrateUserDb(): Promise<OpenUserDb> {
+  const opened = lastOpened.then(async () => {
+    await waitForLastAccount(lastClosed);
+    // Proactively ask other windows to release OPFS locks before opening.
+    await ensureLockAvailable();
+    return trackWork(openUserDb());
+  });
+  lastOpened = opened.then(
+    () => {},
+    () => {},
+  );
+  return opened;
+}
+
+async function openUserDb(): Promise<OpenUserDb> {
+  const handedOver = watchClose();
   const db = await SQLite.openDatabaseAsync("user.db");
-  await db.execAsync("PRAGMA journal_mode = MEMORY");
+  try {
+    return await migrateUserDb(db, handedOver);
+  } catch (err) {
+    if (!isDamageError(err) && !(err instanceof DamagedDatabaseError)) throw err;
+    // A cut-off write can leave the file shorter than its first page says, and SQLite
+    // then reads nothing of it unless this is on.
+    await db.execAsync("PRAGMA writable_schema = ON");
+    const forRecovery = accountHandle(db, handedOver).wrapped;
+    throw new NeedsRecoveryError(err, { raw: db, forRecovery });
+  }
+}
+
+async function migrateUserDb(
+  db: SQLite.SQLiteDatabase,
+  handedOver: () => boolean,
+): Promise<OpenUserDb> {
+  await db.execAsync("PRAGMA writable_schema = OFF");
+  // On disk: a journal in memory is lost with the page, and leaves what it was writing
+  // damaged for good. See "The journal of user.db on web" in docs/ARCHITECTURE.md.
+  await db.execAsync("PRAGMA journal_mode = TRUNCATE");
   await db.execAsync("PRAGMA temp_store = MEMORY");
+  if (!evenIfDamaged) await repairOnce(db);
   await db.execAsync("PRAGMA foreign_keys = ON");
 
   // Run only pending migrations (tracked via PRAGMA user_version)
@@ -75,50 +224,7 @@ async function migrateUserDb(): Promise<OpenUserDb> {
     await db.execAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
   }
 
-  // A statement after the hand-over must not reach the worker, which would take
-  // the database back for it. Nor is it a database error to recover from.
-  const run = async <T,>(name: string, sql: string, statement: () => Promise<T>): Promise<T> => {
-    try {
-      if (closed()) throw new DatabaseElsewhereError();
-      return await trackWork(statement());
-    } catch (err) {
-      if (closed() || isDatabaseElsewhere()) {
-        if (name === "runAsync") reportRefusedWrite(sql);
-        throw closed() ? new DatabaseElsewhereError() : err;
-      }
-      console.error(`[UserDB Web] ${name} FAILED:`, String(err), "\n  SQL:", sql.slice(0, 200));
-      notifyDbError(err, sql);
-      throw err;
-    }
-  };
-
-  // A transaction is under way until it ends, however long its statements are apart.
-  let endTransaction: (() => void) | null = null;
-  const followTransaction = (sql: string) => {
-    if (/^\s*BEGIN\b/i.test(sql)) {
-      endTransaction = trackTransaction();
-    } else if (/^\s*(COMMIT|END|ROLLBACK)\b/i.test(sql)) {
-      endTransaction?.();
-      endTransaction = null;
-    }
-  };
-
-  const wrapped: WrappedUserDb = {
-    getAllAsync: <T,>(sql: string, params?: any[]) =>
-      run("getAllAsync", sql, () => db.getAllAsync<T>(sql, params ?? [])),
-
-    getFirstAsync: <T,>(sql: string, params?: any[]) =>
-      run("getFirstAsync", sql, () => db.getFirstAsync<T>(sql, params ?? [])),
-
-    runAsync: (sql: string, params?: any[]) =>
-      run("runAsync", sql, async () => {
-        const { changes, lastInsertRowId } = await db.runAsync(sql, params ?? []);
-        followTransaction(sql);
-        return { changes, lastInsertRowId };
-      }),
-
-    sync: () => {},
-  };
+  const { wrapped, close } = accountHandle(db, handedOver);
 
   // Once per device, flag-keyed rather than `user_version`-keyed — see
   // db/simple-repair.ts for why it is neither a migration nor per-launch. The
@@ -127,44 +233,7 @@ async function migrateUserDb(): Promise<OpenUserDb> {
   const lifted = await repairRatchetedIntervals(wrapped);
   if (lifted > 0) console.log(`[UserDB Web] Lifted ${lifted} ratcheted cards`);
 
-  // Programmatic migration: rename random default IDs → deterministic slugs
-  // Disable FKs during migration — UPDATE on PK internally does DELETE+INSERT
-  // which triggers CASCADE and destroys the FK references we just updated.
-  const migrated = await wrapped.getFirstAsync<{ value: string }>(
-    "SELECT value FROM app_flags WHERE key = 'default_ids_migrated'",
-  );
-  if (!migrated) {
-    await db.execAsync("PRAGMA foreign_keys = OFF");
-    const defaults = await wrapped.getAllAsync<{ id: string; name: string }>(
-      "SELECT id, name FROM lists WHERE is_default = 1",
-    );
-    for (const list of defaults) {
-      const newId = makeDefaultListId(list.name);
-      if (list.id === newId) continue;
-      await wrapped.runAsync("UPDATE list_entries SET list_id = ? WHERE list_id = ?", [
-        newId,
-        list.id,
-      ]);
-      await wrapped.runAsync("UPDATE srs_cards SET list_id = ? WHERE list_id = ?", [
-        newId,
-        list.id,
-      ]);
-      await wrapped.runAsync("UPDATE lists SET id = ? WHERE id = ?", [newId, list.id]);
-    }
-    // Also migrate default books
-    const defaultBooks = await wrapped.getAllAsync<{ id: string; title: string }>(
-      "SELECT id, title FROM books WHERE is_default = 1",
-    );
-    for (const book of defaultBooks) {
-      const newId = makeDefaultListId("yume-juuya");
-      if (book.id === newId) continue;
-      await wrapped.runAsync("UPDATE books SET id = ? WHERE id = ?", [newId, book.id]);
-    }
-    await wrapped.runAsync(
-      "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
-    );
-    await db.execAsync("PRAGMA foreign_keys = ON");
-  }
+  await giveDefaultsFixedIds(wrapped);
 
   // One-time conversion of legacy mnemonic markup (**x**/*x*) to the new grammar.
   // Best-effort: a failure must not brick init; the flag is set last so it retries.
@@ -172,7 +241,7 @@ async function migrateUserDb(): Promise<OpenUserDb> {
     console.warn("[UserDB Web] legacy mnemonic migration failed:", String(e)),
   );
 
-  return { raw: db, wrapped };
+  return { raw: db, wrapped, close, forRecovery: accountHandle(db, handedOver).wrapped };
 }
 
 export function UserDatabaseProvider({
@@ -182,11 +251,12 @@ export function UserDatabaseProvider({
   userId: string;
   children: React.ReactNode;
 }) {
-  const [state, setState] = useState<UserDbContextType>({
+  const [state, setState] = useState<UserDbState>({
     userDb: null,
     isReady: false,
   });
   const rawDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
+  const closeRef = useRef<(() => void) | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped whenever a fresh init lifecycle starts (mount, userId change,
   // visibility reacquire, release) or on unmount. Every runInit attempt captures
@@ -204,9 +274,10 @@ export function UserDatabaseProvider({
   const runInit = useCallback(async (attempt = 0, gen = generation.current) => {
     if (gen !== generation.current) return; // superseded before we even started
     try {
-      const { raw, wrapped } = await openAndMigrateUserDb();
+      const { raw, wrapped, close, forRecovery } = await openAndMigrateUserDb();
       if (gen !== generation.current) return; // superseded while opening
       rawDbRef.current = raw;
+      closeRef.current = close;
       // Cleanup old temporary marked-for-review lists (>24h old) and old review marks (>90 days)
       wrapped
         .runAsync(
@@ -218,7 +289,7 @@ export function UserDatabaseProvider({
         .catch(() => {});
       // Smart-review sub-lists are device-local; sweep idle (>30d) and source-missing.
       cleanupOrphanedSmartLists(wrapped).catch(() => {});
-      setRecoveryDb(wrapped);
+      setRecoveryDb(forRecovery);
       setState({ userDb: wrapped, isReady: true });
       console.log("[UserDB Web] Initialized successfully");
     } catch (err) {
@@ -241,12 +312,24 @@ export function UserDatabaseProvider({
       }
       console.error("[UserDB Web] Init error:", err);
       captureException(err, { tags: { type: "database", source: "web_init" } });
+      if (err instanceof NeedsRecoveryError) {
+        rawDbRef.current = err.db.raw; // open, so coming back into view does not open it again
+        setRecoveryDb(err.db.forRecovery);
+      }
       setState({
         userDb: null,
         isReady: true,
         // A lock that never released stays silent (waits for release/visibility);
         // a persistent I/O or fatal error surfaces the recovery screen.
-        error: kind === "lock" ? "opfs-lock" : String(err),
+        error:
+          kind === "lock"
+            ? "opfs-lock"
+            : isStorageFullError(err)
+              ? STORAGE_FULL_MESSAGE
+              : err instanceof NeedsRecoveryError
+                ? err.message
+                : String(err),
+        isDamaged: err instanceof NeedsRecoveryError,
       });
     }
   }, []);
@@ -265,6 +348,8 @@ export function UserDatabaseProvider({
       generation.current += 1;
       cancelRetry();
       rawDbRef.current = null;
+      // The work under way may finish, so the handle ends with the hand-over instead.
+      closeRef.current = null;
       setRecoveryDb(null);
       setState({ userDb: null, isReady: true });
     });
@@ -283,6 +368,8 @@ export function UserDatabaseProvider({
 
     return () => {
       generation.current += 1; // invalidate any in-flight/scheduled work
+      closeRef.current?.();
+      closeRef.current = null;
       stopReleasing();
       cancelRetry();
       document.removeEventListener("visibilitychange", onVisibility);
@@ -292,11 +379,16 @@ export function UserDatabaseProvider({
   if (state.error && state.error !== "opfs-lock") {
     return (
       <DbRecoveryScreen
-        error={{ message: state.error, source: "Database Init" }}
-        onDismiss={() => setState({ userDb: null, isReady: true })}
+        error={{ message: state.error, source: DATABASE_INIT }}
+        onDismiss={() => {
+          setState({ userDb: null, isReady: true });
+          if (!state.isDamaged || evenIfDamaged) return;
+          evenIfDamaged = true;
+          runInit(0, generation.current);
+        }}
       />
     );
   }
 
-  return <UserDbContext.Provider value={state}>{children}</UserDbContext.Provider>;
+  return <UserDbContext.Provider value={state.userDb}>{children}</UserDbContext.Provider>;
 }

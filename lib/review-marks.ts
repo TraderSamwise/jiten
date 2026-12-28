@@ -2,7 +2,7 @@ import { eq, and, sql } from "drizzle-orm";
 import { reviewMarks } from "@/db/schema";
 import type { UserDrizzle } from "@/db/drizzle";
 import { startsEdit } from "@/db/web-lock";
-import { getLogicalToday, sqlDayExpr } from "./day-boundary";
+import { getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
 
 // ─── Types ───
 
@@ -55,7 +55,7 @@ function mapRows<T extends Record<string, any>>(rows: unknown[][], columns: (key
 
 /**
  * Mark an entry for review. Deduplicates per entry per logical day.
- * Returns true if a new mark was inserted.
+ * Returns the id of the new mark, or null if there was one.
  */
 export async function markForReview(
   db: UserDrizzle,
@@ -63,9 +63,9 @@ export async function markForReview(
   kanjiLiteral: string | null,
   listId: string | null,
   resetHour: number,
-): Promise<boolean> {
+): Promise<string | null> {
   const already = await startsEdit(isMarkedToday(db, entryId, kanjiLiteral, resetHour));
-  if (already) return false;
+  if (already) return null;
 
   const id = `${entryId}-${kanjiLiteral ?? ""}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const now = new Date().toISOString();
@@ -79,6 +79,14 @@ export async function markForReview(
       markedAt: now,
     })
     .onConflictDoNothing();
+  return id;
+}
+
+/** Removes one mark. Returns false if it was gone already. */
+export async function removeMark(db: UserDrizzle, id: string): Promise<boolean> {
+  const mark = db.select({ id: reviewMarks.id }).from(reviewMarks).where(eq(reviewMarks.id, id));
+  if ((await startsEdit(mark)).length === 0) return false;
+  await db.delete(reviewMarks).where(eq(reviewMarks.id, id));
   return true;
 }
 
@@ -228,12 +236,6 @@ export async function getMarkedInWindows(
     });
   }
   return result;
-}
-
-function shiftDay(day: string, delta: number): string {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + delta);
-  return d.toISOString().slice(0, 10);
 }
 
 /** Get marks grouped by week, Monday to Sunday. */

@@ -6,12 +6,21 @@
  * a failed batch says which statement failed.
  */
 import Database from "better-sqlite3";
-import { LibsqlBatchError, type Client, type InStatement } from "@libsql/client/web";
+import { LibsqlBatchError, LibsqlError, type Client, type InStatement } from "@libsql/client/web";
 
 export function createSyncServer(): Database.Database {
   const db = new Database(":memory:");
   db.pragma("foreign_keys = ON");
   return db;
+}
+
+function asReported(err: unknown) {
+  const { message, code } = err as Error & { code?: string };
+  const isConstraint = /constraint/i.test(message);
+  return {
+    message: `SQLite error: ${message}`,
+    code: isConstraint ? "SQLITE_CONSTRAINT" : code === "SQLITE_FULL" ? code : "SQLITE_UNKNOWN",
+  };
 }
 
 /** A device's connection. `offline()` is asked before each request. */
@@ -42,15 +51,22 @@ export function connect(db: Database.Database, offline: () => boolean = () => fa
         try {
           return run(statement);
         } catch (err) {
-          const message = `SQLite error: ${(err as Error).message}`;
-          const code = /constraint/i.test(message) ? "SQLITE_CONSTRAINT" : "SQLITE_UNKNOWN";
+          const { message, code } = asReported(err);
           throw new LibsqlBatchError(message, i, code);
         }
       }),
     )();
 
   return {
-    execute: (statement: InStatement | string) => request(() => run(statement)),
+    execute: (statement: InStatement | string) =>
+      request(() => {
+        try {
+          return run(statement);
+        } catch (err) {
+          const { message, code } = asReported(err);
+          throw new LibsqlError(message, code);
+        }
+      }),
     batch: (statements: InStatement[]) => request(() => batch(statements)),
     migrate: (statements: InStatement[]) =>
       request(() => {

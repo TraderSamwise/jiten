@@ -2,7 +2,13 @@ import { describe, test, expect, beforeEach, afterAll } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import { getUserDrizzle } from "@/db/drizzle";
 import type { UserDrizzle } from "@/db/drizzle";
-import { logPracticeEvent, logSessionSummary, recordConfusion } from "./practice-logger";
+import {
+  deleteSessionAnswer,
+  logPracticeEvent,
+  logSessionSummary,
+  recordConfusion,
+  takeBackConfusion,
+} from "./practice-logger";
 import type { WrappedUserDb } from "@/db/user-db";
 
 let rawDb: WrappedUserDb & { close: () => void };
@@ -81,6 +87,21 @@ describe("logPracticeEvent", () => {
   });
 });
 
+// ─── deleteSessionAnswer ───
+
+test("deleteSessionAnswer takes back only the last answer to a word asked twice", async () => {
+  const answer = { entryId: 1, practiceMode: "typing_game", sessionId: "s" } as const;
+  await logPracticeEvent(db, { ...answer, correct: true });
+  await logPracticeEvent(db, { ...answer, correct: false });
+  await logPracticeEvent(db, { ...answer, entryId: 2, correct: true });
+  await deleteSessionAnswer(db, "s", 1);
+  const rows = await rawDb.getAllAsync("SELECT entry_id, correct FROM practice_events");
+  expect(rows).toEqual([
+    { entry_id: 1, correct: 1 },
+    { entry_id: 2, correct: 1 },
+  ]);
+});
+
 // ─── logSessionSummary ───
 
 describe("logSessionSummary", () => {
@@ -141,6 +162,51 @@ describe("recordConfusion", () => {
       "SELECT confusion_count FROM confusion_pairs",
     );
     expect(row?.confusion_count).toBe(3);
+  });
+
+  test("is undone when it is taken back, once, and can be recorded again", async () => {
+    const pair = () =>
+      rawDb.getAllAsync("SELECT confusion_count FROM confusion_pairs WHERE deleted_at IS NULL");
+    const record = () => recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+    const [first, second] = [await record(), await record()];
+    await takeBackConfusion(db, second);
+    await takeBackConfusion(db, second);
+    expect(await pair()).toEqual([{ confusion_count: 1 }]);
+    await takeBackConfusion(db, first);
+    expect(await pair()).toEqual([]);
+    expect(await rawDb.getAllAsync("SELECT * FROM confusion_events")).toEqual([]);
+    await record();
+    expect(await pair()).toEqual([{ confusion_count: 1 }]);
+  });
+
+  test.each(["update", "delete"])(
+    "is undone by a second try when the %s was refused",
+    async (which) => {
+      const record = await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+      const run = rawDb.runAsync;
+      rawDb.runAsync = async (sql, params) => {
+        if (sql.startsWith(which)) throw new Error("Refused");
+        return run(sql, params);
+      };
+      await expect(takeBackConfusion(db, record)).rejects.toThrow();
+      rawDb.runAsync = run;
+      await takeBackConfusion(db, record);
+      const left = "SELECT id FROM confusion_events UNION ALL SELECT id FROM confusion_pairs";
+      expect(await rawDb.getAllAsync(`${left} WHERE deleted_at IS NULL`)).toEqual([]);
+    },
+  );
+
+  test("can be taken back though its event was refused", async () => {
+    const run = rawDb.runAsync;
+    rawDb.runAsync = async (sql, params) => {
+      if (sql.includes("confusion_events")) throw new Error("Refused");
+      return run(sql, params);
+    };
+    const record = await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+    rawDb.runAsync = run;
+    await takeBackConfusion(db, record);
+    const live = "SELECT id FROM confusion_pairs WHERE deleted_at IS NULL";
+    expect(await rawDb.getAllAsync(live)).toEqual([]);
   });
 
   test("orders entry IDs consistently for dedup", async () => {

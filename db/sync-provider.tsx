@@ -1,17 +1,19 @@
 import React, { createContext, useContext, useEffect, useRef, useCallback, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { useUserDb } from "./user-provider";
-import { isClosedUserDbConnectionError } from "./db-errors";
+import { UserDbContext } from "./user-db-context";
+import { isClosedUserDbConnectionError, isStorageFullError } from "./db-errors";
+import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
-import { resetLocalUserData, hasLocalData } from "./sync-helpers";
-import { noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
+import { changeDataOwner, getDataOwner, requireOwner, setDataOwner } from "./data-owner";
+import { resetLocalUserData, wipeAccountData, wipeLocalData, hasLocalData } from "./sync-helpers";
+import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
-import { getLastUser, setLastUser } from "@/lib/last-user";
 import type { Client } from "@libsql/client/web";
 
 interface SyncContextType {
@@ -20,7 +22,8 @@ interface SyncContextType {
   syncLabel: string;
   lastSyncAt: string | null;
   lastError: string | null;
-  triggerSync: () => Promise<SyncResult>;
+  /** `compareNow` when the user asked for a sync, rather than changed something. */
+  triggerSync: (compareNow?: boolean) => Promise<SyncResult>;
   markDirty: () => void;
   isDirty: boolean;
   syncWithChoice: (choice: "merge" | "use-cloud" | "use-local") => Promise<void>;
@@ -28,9 +31,20 @@ interface SyncContextType {
   isSilentSync: boolean;
   tursoClient: Client | null;
   needsReconciliation: boolean;
+  /** With `needsReconciliation`: the other account may have changes the cloud lacks. */
+  hasUnsentChanges: boolean;
+  /** Why the last answer to either question could not be carried out. */
+  switchError: string | null;
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
   resolveFirstSyncChoice: (choice: "use-cloud" | "use-local" | "merge") => void;
+}
+
+interface SyncRequest {
+  force?: boolean;
+  silent?: boolean;
+  /** Look for other devices' changes now, though it reads the whole library. */
+  compareNow?: boolean;
 }
 
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
@@ -74,6 +88,8 @@ const SyncContext = createContext<SyncContextType>({
   isSilentSync: false,
   tursoClient: null,
   needsReconciliation: false,
+  hasUnsentChanges: false,
+  switchError: null,
   resolveReconciliation: () => {},
   needsFirstSyncChoice: false,
   resolveFirstSyncChoice: () => {},
@@ -90,6 +106,10 @@ interface SyncProviderProps {
   children: React.ReactNode;
 }
 
+/**
+ * Holds one account's sync state. Mount it with a `key` per account: whether the
+ * device's data is this account's must never carry over to the next one.
+ */
 export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProviderProps) {
   const userDb = useUserDb();
   const userDbRef = useRef(userDb);
@@ -103,8 +123,23 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const [syncLabel, setSyncLabel] = useState("");
   const [lastError, setLastError] = useState<string | null>(null);
   const [needsReconciliation, setNeedsReconciliation] = useState(false);
+  const [unsentChanges, setUnsentChanges] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const [accountChecks, setAccountChecks] = useState(0);
+  const checkFailedRef = useRef(false);
   const [needsFirstSyncChoice, setNeedsFirstSyncChoice] = useState(false);
-  const [reconciled, setReconciled] = useState(false);
+  // The database found to hold this account's data. Until then the screens get none:
+  // what they showed and wrote could be another account's.
+  const [settledDb, setSettledDb] = useState<typeof userDb>(null);
+  const reconciled = !!userDb && settledDb === userDb;
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const syncingRef = useRef(false);
   const queuedUnsentRef = useRef(false);
@@ -112,13 +147,15 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
   const dirtyRef = useRef(false);
+  /** Counts changes, so that a sync can tell whether one was made while it ran. */
+  const changesRef = useRef(0);
   const isOfflineRef = useRef(false);
   const lastSyncCompletedRef = useRef(0);
   const [isDirtyState, setIsDirtyState] = useState(false);
   const [isSilentSync, setIsSilentSync] = useState(false);
   // Len-1 sync queue: if a sync is requested while one is in progress, queue it.
   // If the queued entry was ever non-silent, it stays non-silent (sticky).
-  const pendingSyncRef = useRef<{ force: boolean; silent: boolean } | null>(null);
+  const pendingSyncRef = useRef<Required<SyncRequest> | null>(null);
 
   // Keep getToken in a ref to avoid re-running effects when its identity changes
   const getTokenRef = useRef(getToken);
@@ -168,12 +205,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (wasDirty) {
         dirtyRef.current = true;
         setIsDirtyState(true);
-        doSyncRef.current(true);
+        doSyncRef.current({ force: true, compareNow: true });
       } else {
         // Skip if last sync was within the sync interval
         const elapsed = lastSyncRow ? Date.now() - new Date(lastSyncRow.value).getTime() : Infinity;
         if (elapsed < SYNC_INTERVAL_MS) return;
-        doSyncRef.current();
+        doSyncRef.current({ compareNow: true });
       }
     })();
     return () => {
@@ -187,82 +224,117 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     if (!isRealUser || !userDb) return;
 
     let cancelled = false;
-    (async () => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
       const currentDb = userDb;
-      const lastUser = await getLastUser();
+      const owner = await getDataOwner(currentDb);
       if (cancelled || userDbRef.current !== currentDb) return;
 
-      if (lastUser === userId) {
+      if (owner === userId) {
         // Same user — proceed
-        setReconciled(true);
-      } else if (!lastUser) {
+        setSettledDb(currentDb);
+      } else if (!owner) {
         // First sign-in — check for local data
-        let localData = false;
-        try {
-          localData = await hasLocalData(currentDb);
-        } catch (err) {
-          if (isClosedUserDbConnectionError(err)) return;
-          throw err;
-        }
+        const localData = await hasLocalData(currentDb);
         if (cancelled || userDbRef.current !== currentDb) return;
         if (localData) {
           setNeedsFirstSyncChoice(true);
         } else {
-          await setLastUser(userId);
-          setReconciled(true);
+          await setDataOwner(currentDb, userId);
+          setSettledDb(currentDb);
         }
       } else {
         // Different user — need reconciliation
+        const unsent = await hasUnsentChanges(currentDb).catch(() => true);
+        if (cancelled || userDbRef.current !== currentDb) return;
+        setUnsentChanges(unsent);
         setNeedsReconciliation(true);
       }
-    })();
+      if (!checkFailedRef.current) return;
+      checkFailedRef.current = false;
+      setSyncStatus("idle");
+      setLastError(null);
+    };
+    check().catch((err) => {
+      if (cancelled || isClosedUserDbConnectionError(err)) return;
+      if (!checkFailedRef.current) captureException(err, { tags: { type: "account_switch" } });
+      checkFailedRef.current = true;
+      setSyncStatus("error");
+      setLastError(err instanceof Error ? err.message : String(err));
+      // The screens get no database before this has worked. There may be room again soon.
+      retry = setTimeout(() => setAccountChecks((n) => n + 1), SYNC_INTERVAL_MS);
+    });
 
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
-  }, [userId, isRealUser, userDb]);
+  }, [userId, isRealUser, userDb, accountChecks]);
 
   const resolveReconciliation = useCallback(
     async (proceed: boolean) => {
-      if (proceed && userDb) {
-        await resetLocalUserData(userDb);
-        await setLastUser(userId);
-        await hydrateUserStores(userDb);
-        setNeedsReconciliation(false);
-        setReconciled(true);
-      } else {
-        setNeedsReconciliation(false);
-        onSignOut?.();
+      // The session can end while the question is on screen.
+      if (!mountedRef.current) return;
+      setNeedsReconciliation(false);
+      try {
+        if (!proceed) {
+          await onSignOut?.();
+          return;
+        }
+        // Not the database of the render that asked: it may be closed by now.
+        const db = userDbRef.current;
+        if (!db) throw new Error("The database is not open.");
+        await changeDataOwner(db, userId, wipeAccountData);
+        await hydrateUserStores(db);
+        setSettledDb(db);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        captureException(err, { tags: { type: "account_switch" } });
+        const reason = err instanceof Error ? err.message : String(err);
+        setSwitchError(
+          proceed ? `The data could not be cleared: ${reason}` : `Could not sign out: ${reason}`,
+        );
+        setAccountChecks((n) => n + 1);
       }
     },
-    [userId, userDb, onSignOut],
+    [userId, onSignOut],
   );
 
   const resolveFirstSyncChoice = useCallback(
     async (choice: "use-cloud" | "use-local" | "merge") => {
       if (!userDb) return;
-      if (choice === "use-cloud") {
-        // Wipe local, pull from cloud
-        await resetLocalUserData(userDb);
-        await hydrateUserStores(userDb);
-      } else if (choice === "use-local") {
-        // Reset sync cursors so canonical state pushes fresh without keeping stale windows
-        await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
-          LAST_PULLED_AT_KEY,
-          LAST_PUSHED_AT_KEY,
-          LAST_SEEN_PUSH_VERSION_KEY,
-          LAST_SYNC_COMPLETED_AT_KEY,
-        ]);
-      }
-      // "merge" — just proceed with normal sync (LWW + append)
-      await setLastUser(userId);
       setNeedsFirstSyncChoice(false);
-      setReconciled(true);
+      try {
+        await changeDataOwner(userDb, userId, async (tx) => {
+          if (choice === "use-cloud") {
+            // Wipe local, pull from cloud
+            await wipeLocalData(tx);
+          } else if (choice === "use-local") {
+            // Reset sync cursors so canonical state pushes fresh without keeping stale windows
+            await tx.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
+              LAST_PULLED_AT_KEY,
+              LAST_PUSHED_AT_KEY,
+              LAST_SEEN_PUSH_VERSION_KEY,
+              LAST_SYNC_COMPLETED_AT_KEY,
+            ]);
+          }
+          // "merge" — just proceed with normal sync (LWW + append)
+        });
+        if (choice === "use-cloud") await hydrateUserStores(userDb);
+        setSettledDb(userDb);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        captureException(err, { tags: { type: "first_sync_choice" } });
+        const reason = err instanceof Error ? err.message : String(err);
+        setSwitchError(`That did not work: ${reason}`);
+        setNeedsFirstSyncChoice(true);
+      }
     },
     [userId, userDb],
   );
 
   const markDirty = useCallback(() => {
+    changesRef.current++;
     if (!userDb || dirtyRef.current) return;
     dirtyRef.current = true;
     setIsDirtyState(true);
@@ -271,15 +343,32 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       .catch(() => {});
   }, [userDb]);
 
+  // Run a task that rewrites the tables with no sync before it is over. A sync
+  // asked for meanwhile is queued, as it is behind another sync.
+  const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
+    while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
+    syncingRef.current = true;
+    try {
+      return await task();
+    } finally {
+      syncingRef.current = false;
+      const pending = pendingSyncRef.current;
+      pendingSyncRef.current = null;
+      if (pending) doSyncRef.current(pending);
+    }
+  }, []);
+
   const syncWithChoice = useCallback(
     async (choice: "merge" | "use-cloud" | "use-local") => {
       if (!userDb) return;
       if (choice === "use-cloud") {
-        await resetLocalUserData(userDb);
-        dirtyRef.current = false;
-        setIsDirtyState(false);
-        await userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]);
-        await hydrateUserStores(userDb);
+        await withoutSync(async () => {
+          await resetLocalUserData(userDb);
+          dirtyRef.current = false;
+          setIsDirtyState(false);
+          await userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]);
+          await hydrateUserStores(userDb);
+        });
       } else if (choice === "use-local") {
         // Reset sync cursors so everything pushes fresh
         await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
@@ -290,9 +379,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         ]);
       }
       // All paths: trigger a visible forced sync
-      await doSyncRef.current(true);
+      await doSyncRef.current({ force: true, compareNow: true });
     },
-    [userDb],
+    [userDb, withoutSync],
   );
 
   // Helper to reset the periodic interval timer (called after successful sync)
@@ -310,15 +399,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   // We need a ref to doSync so resetInterval and the interval callback
   // always call the latest version without a circular dep.
-  const doSyncRef = useRef<
-    (opts?: boolean | { force?: boolean; silent?: boolean }) => Promise<SyncResult>
-  >(async () => noopResult);
+  const doSyncRef = useRef<(request: SyncRequest) => Promise<SyncResult>>(async () => noopResult);
 
   const doSync = useCallback(
-    async (opts?: boolean | { force?: boolean; silent?: boolean }): Promise<SyncResult> => {
-      const force = typeof opts === "boolean" ? opts : (opts?.force ?? false);
-      const silent = typeof opts === "object" && opts?.silent === true;
-
+    async ({
+      force = false,
+      silent = false,
+      compareNow = false,
+    }: SyncRequest): Promise<SyncResult> => {
       const turso = tursoRef.current;
       if (!isRealUser || !userDb || !turso) return noopResult;
 
@@ -328,6 +416,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         pendingSyncRef.current = {
           force: force || (prev?.force ?? false),
           silent: silent && (prev?.silent ?? true),
+          compareNow: compareNow || (prev?.compareNow ?? false),
         };
         return noopResult;
       }
@@ -342,37 +431,41 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       setSyncLabel("");
 
       try {
+        const changesBefore = changesRef.current;
+        await requireOwner(userDb, userId);
         try {
           if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, turso);
           await noteRemovedBooks(userDb, turso);
         } catch (err) {
-          if (isNetworkError(err)) throw err;
+          if (isNetworkError(err) || isClosedUserDbConnectionError(err)) throw err;
           // Anything else must not stop the sync, which may be what repairs it.
           console.warn("[SyncProvider] Preparing the sync failed:", err);
           captureException(err, { tags: { type: "sync" } });
         }
         queuedUnsentRef.current = true;
         let pulledRowsAppliedDuringSync = 0;
-        const result = await sync(
-          userDb,
-          turso,
-          setSyncProgress,
-          setSyncLabel,
-          async (pulledRows) => {
+        const result = await sync(userDb, turso, {
+          userId,
+          background: !compareNow,
+          onProgress: setSyncProgress,
+          onLabel: setSyncLabel,
+          onPullApplied: async (pulledRows) => {
             pulledRowsAppliedDuringSync = pulledRows;
             await noteRemovedBooks(userDb, turso).catch((err) =>
               console.warn("[SyncProvider] Noting removed books failed:", err),
             );
             await hydrateUserStores(userDb);
           },
-        );
+        });
         if (result.ok) {
           // Clear offline flag on success
           isOfflineRef.current = false;
-          // Clear dirty flag after successful sync
-          dirtyRef.current = false;
-          setIsDirtyState(false);
-          userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]).catch(() => {});
+          // A change made since the sync began may have come too late for it
+          if (changesRef.current === changesBefore) {
+            dirtyRef.current = false;
+            setIsDirtyState(false);
+            userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]).catch(() => {});
+          }
           // Let the progress bar fill to 100% before hiding
           await new Promise((r) => setTimeout(r, 500));
           setSyncStatus("idle");
@@ -380,7 +473,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           setLastSyncAt(new Date().toISOString());
           lastSyncCompletedRef.current = Date.now();
           // Reset the periodic interval so 1min countdown starts fresh
-          resetInterval();
+          if (mountedRef.current) resetInterval();
           // Blob pulls happen later in the sync cycle, so do one final reload only if
           // more rows were pulled after the initial download-phase refresh.
           if (result.pulled > pulledRowsAppliedDuringSync) {
@@ -394,6 +487,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           } else {
             setSyncStatus("error");
             setLastError(result.error ?? "Unknown sync error");
+            if (isStorageFullError(result.error)) reportStorageFull(result.error);
           }
         }
         return result;
@@ -418,29 +512,17 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
       }
     },
-    [userDb, isRealUser, resetInterval],
+    [userDb, userId, isRealUser, resetInterval],
   );
 
-  // Run a task that rewrites the tables with no sync before it is over. A sync
-  // asked for meanwhile is queued, as it is behind another sync.
-  const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
-    while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
-    syncingRef.current = true;
-    try {
-      return await task();
-    } finally {
-      syncingRef.current = false;
-      const pending = pendingSyncRef.current;
-      pendingSyncRef.current = null;
-      if (pending) doSyncRef.current(pending);
-    }
-  }, []);
-
   // Public triggerSync: always marks dirty before syncing
-  const triggerSync = useCallback((): Promise<SyncResult> => {
-    markDirty();
-    return doSync(true);
-  }, [markDirty, doSync]);
+  const triggerSync = useCallback(
+    (compareNow = false): Promise<SyncResult> => {
+      markDirty();
+      return doSync({ force: true, compareNow });
+    },
+    [markDirty, doSync],
+  );
 
   // Keep doSyncRef up to date
   useEffect(() => {
@@ -455,7 +537,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (state === "active") isOfflineRef.current = false;
       const elapsed = Date.now() - lastSyncCompletedRef.current;
       const action = getStateChangeAction(state, dirtyRef.current, elapsed, SYNC_INTERVAL_MS);
-      if (action === "visible") doSync();
+      if (action === "visible") doSync({ compareNow: true });
       else if (action === "silent") doSync({ silent: true });
     };
 
@@ -528,12 +610,16 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         isSilentSync,
         tursoClient: tursoRef.current,
         needsReconciliation,
+        hasUnsentChanges: unsentChanges,
+        switchError,
         resolveReconciliation,
         needsFirstSyncChoice,
         resolveFirstSyncChoice,
       }}
     >
-      {children}
+      <UserDbContext.Provider value={isRealUser && !reconciled ? null : userDb}>
+        {children}
+      </UserDbContext.Provider>
     </SyncContext.Provider>
   );
 }

@@ -17,26 +17,24 @@ function toFullwidthPunctuation(text: string): string {
     );
 }
 
+const RULE = "-------------------------------------------------------";
+
 /**
- * Strip Aozora bibliographic header and footer.
+ * Strip Aozora bibliographic header and footer. Other text can have such lines
+ * too, as a break between scenes or in what it says, so both are looked into.
  */
 export function stripAozoraBoilerplate(rawText: string): string {
   let text = rawText;
-  const headerSep = text.indexOf("-------------------------------------------------------");
-  if (headerSep !== -1) {
-    const secondSep = text.indexOf(
-      "-------------------------------------------------------",
-      headerSep + 1,
-    );
-    if (secondSep !== -1) {
-      text = text.slice(
-        secondSep + "-------------------------------------------------------".length,
-      );
-    }
+  const headerSep = text.indexOf(RULE);
+  const secondSep = headerSep < 0 ? -1 : text.indexOf(RULE, headerSep + 1);
+  if (secondSep !== -1 && /記号について|：ルビ/.test(text.slice(headerSep, secondSep))) {
+    text = text.slice(secondSep + RULE.length);
   }
-  const footerSep = text.lastIndexOf("底本：");
-  if (footerSep !== -1) {
-    text = text.slice(0, footerSep);
+  const footerSep = [...text.matchAll(/^[ \u3000]*底本：/gm)].pop()?.index;
+  if (footerSep !== undefined) {
+    const footer = text.slice(footerSep).trimEnd();
+    const isOneParagraph = !/\n\s*\n/.test(footer);
+    if (isOneParagraph || /青空文庫|(?:入力|校正)：/.test(footer)) text = text.slice(0, footerSep);
   }
   return text.trim();
 }
@@ -95,7 +93,7 @@ export function parseAozoraToHtml(rawText: string, { strip = true } = {}): strin
     // Before any markup of ours goes in: the notation uses none of these characters.
     let processed = emphasise(escapeHtmlText(line));
 
-    processed = processed.replace(/[｜|]([^《]+)《([^》]+)》/g, "<ruby>$1<rt>$2</rt></ruby>");
+    processed = processed.replace(/[｜|]([^｜|《]+)《([^》]+)》/g, "<ruby>$1<rt>$2</rt></ruby>");
     processed = processed.replace(WORD_WITH_READING, "<ruby>$1<rt>$2</rt></ruby>");
     processed = processed.replace(
       /［＃(\d+)字下げ］/g,

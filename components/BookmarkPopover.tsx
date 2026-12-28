@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions, Modal, Pressable, View, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
+import type { WrappedUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
-import { generateId } from "@/db/helpers";
-import { useListsStore, parseListRow } from "@/stores/lists";
+import { useCreateList } from "@/hooks/useCreateList";
+import { parseListRow } from "@/stores/lists";
 import { Plus, Check, FolderOpen } from "@/lib/icons";
 import {
   addEntryToList,
@@ -13,6 +14,7 @@ import {
   addKanjiToList,
   removeKanjiFromList,
 } from "@/lib/quick-bookmark";
+import { isEphemeralListId } from "@/lib/smart-review";
 import { useSync } from "@/db/sync-provider";
 import type { WordList } from "@/db/types";
 
@@ -40,19 +42,23 @@ export function BookmarkPopover({
   const pos = anchorPosition ?? lastAnchorRef.current ?? { top: insets.top + 44, right: 8 };
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
-  const addListToStore = useListsStore((s) => s.addList);
   const { markDirty } = useSync();
   const [lists, setLists] = useState<WordList[]>([]);
   const [membershipMap, setMembershipMap] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
   const [showNewList, setShowNewList] = useState(false);
   const [newListName, setNewListName] = useState("");
+  const { create, creating } = useCreateList();
   const [popoverHeight, setPopoverHeight] = useState(0);
 
   const isKanji = kanjiLiteral != null;
 
   useEffect(() => {
     if (!visible || !userDb) return;
-    loadData();
+    // The ticks still here are from when it was last open.
+    setLists([]);
+    setLoading(true);
+    loadData().finally(() => setLoading(false));
   }, [visible, userDb]);
 
   async function loadData() {
@@ -60,21 +66,19 @@ export function BookmarkPopover({
     const allLists = await userDb.getAllAsync<WordList>(
       "SELECT * FROM lists WHERE is_default = 0 AND deleted_at IS NULL ORDER BY name",
     );
-    setLists(allLists.map(parseListRow));
+    const memberships = await readMemberships(userDb);
+    // Together: a list shown before its tick is a list that a tap adds to twice.
+    setMembershipMap(memberships);
+    setLists(allLists.filter((list) => !isEphemeralListId(list.id)).map(parseListRow));
+  }
 
-    if (isKanji) {
-      const memberships = await userDb.getAllAsync<{ list_id: string }>(
-        "SELECT list_id FROM list_entries WHERE kanji_literal = ? AND deleted_at IS NULL",
-        [kanjiLiteral],
-      );
-      setMembershipMap(new Set(memberships.map((m: { list_id: string }) => m.list_id)));
-    } else if (entryId != null) {
-      const memberships = await userDb.getAllAsync<{ list_id: string }>(
-        "SELECT list_id FROM list_entries WHERE entry_id = ? AND kanji_literal IS NULL AND deleted_at IS NULL",
-        [entryId],
-      );
-      setMembershipMap(new Set(memberships.map((m: { list_id: string }) => m.list_id)));
-    }
+  async function readMemberships(db: WrappedUserDb): Promise<Set<string>> {
+    const rows = await db.getAllAsync<{ list_id: string }>(
+      `SELECT list_id FROM list_entries
+       WHERE ${isKanji ? "kanji_literal = ?" : "entry_id = ? AND kanji_literal IS NULL"} AND deleted_at IS NULL`,
+      [isKanji ? kanjiLiteral : (entryId ?? null)],
+    );
+    return new Set(rows.map((row) => row.list_id));
   }
 
   /**
@@ -82,10 +86,10 @@ export function BookmarkPopover({
    *
    * Saving is several statements against the user database, and this row is
    * what the finger is on — waiting for them is what made it feel slow. If
-   * the write fails the tick goes back, and the database wrapper reports it.
+   * the write fails the tick shows what was stored, and the database wrapper reports it.
    */
   async function toggleList(listId: string) {
-    if (!drizzleDb) return;
+    if (!userDb || !drizzleDb) return;
     const adding = !membershipMap.has(listId);
 
     setMembershipMap((prev) => {
@@ -105,48 +109,25 @@ export function BookmarkPopover({
         else if (entryId != null) await removeEntryFromList(drizzleDb, entryId, listId);
       }
     } catch (err) {
+      const stored = await readMemberships(userDb).catch(() => null);
+      const holds = stored ? stored.has(listId) : !adding;
       setMembershipMap((prev) => {
         const next = new Set(prev);
-        if (adding) next.delete(listId);
-        else next.add(listId);
+        if (holds) next.add(listId);
+        else next.delete(listId);
         return next;
       });
-      onListToggled?.(listId, !adding);
+      if (holds !== adding) onListToggled?.(listId, holds);
       throw err;
+    } finally {
+      markDirty();
     }
-    markDirty();
   }
 
   async function handleCreateList() {
-    if (!newListName.trim() || !userDb) return;
-    const now = new Date().toISOString();
-    const list: WordList = {
-      id: generateId(),
-      name: newListName.trim(),
-      description: null,
-      configured: false,
-      flashcardMode: "add_order",
-      frontFaces: ["kanji"],
-      backFaces: ["english"],
-      studyPosition: 0,
-      autoPlayAudio: false,
-      confusionDetection: true,
-      voiceMode: false,
-      typingMode: false,
-      mnemonicCloze: false,
-      disableFlipAnimation: false,
-      disableSwipeAnimation: false,
-      learningSteps: null,
-      relearningSteps: null,
-      isDefault: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await userDb.runAsync(
-      "INSERT OR IGNORE INTO lists (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-      [list.id, list.name, list.description, list.createdAt, list.updatedAt],
-    );
-    addListToStore({ ...list, entryCount: 0 });
+    const list = await create(newListName);
+    if (!list) return;
+    markDirty();
     setLists((prev) => [...prev, list].sort((a, b) => a.name.localeCompare(b.name)));
     setNewListName("");
     setShowNewList(false);
@@ -179,11 +160,14 @@ export function BookmarkPopover({
                 placeholderTextColor="#999"
                 value={newListName}
                 onChangeText={setNewListName}
+                editable={!creating}
                 onSubmitEditing={handleCreateList}
                 autoFocus
               />
-              <Pressable onPress={handleCreateList} className="px-2 py-1">
-                <Text className="text-sm font-medium text-primary">Create</Text>
+              <Pressable onPress={handleCreateList} disabled={creating} className="px-2 py-1">
+                <Text className="text-sm font-medium text-primary">
+                  {creating ? "Creating..." : "Create"}
+                </Text>
               </Pressable>
             </View>
           ) : (
@@ -214,7 +198,7 @@ export function BookmarkPopover({
             );
           })}
 
-          {lists.length === 0 && (
+          {lists.length === 0 && !loading && (
             <View className="px-3 py-4">
               <Text className="text-sm text-muted-foreground text-center">No lists yet</Text>
             </View>

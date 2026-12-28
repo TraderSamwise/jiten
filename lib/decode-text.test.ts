@@ -1,0 +1,127 @@
+import { readFileSync } from "node:fs";
+import Encoding from "encoding-japanese";
+import { describe, expect, it } from "vitest";
+import { decodeText } from "./decode-text";
+
+const TEXT = "　吾輩は猫である。名前はまだ無い。\r\nどこで生れたかとんと見当がつかぬ。\r\n";
+const utf8 = (text: string) => new TextEncoder().encode(text);
+const as = (to: "SJIS" | "EUCJP" | "JIS" | "UTF16LE" | "UTF16BE", text = TEXT) =>
+  new Uint8Array(Encoding.convert(Encoding.stringToCode(text), { to, from: "UNICODE" }));
+
+describe("decodeText", () => {
+  it("reads every encoding that Japanese text comes in", () => {
+    expect(decodeText(utf8(TEXT))).toBe(TEXT);
+    expect(decodeText(as("SJIS"))).toBe(TEXT);
+    expect(decodeText(as("EUCJP"))).toBe(TEXT);
+    expect(decodeText(as("JIS"))).toBe(TEXT);
+    expect(decodeText(new Uint8Array([0xff, 0xfe, ...as("UTF16LE")]))).toBe(TEXT);
+    expect(decodeText(new Uint8Array([0xfe, 0xff, ...as("UTF16BE")]))).toBe(TEXT);
+  });
+
+  it("drops a byte order mark", () => {
+    expect(decodeText(utf8("\ufeff" + TEXT))).toBe(TEXT);
+  });
+
+  it("does not take UTF-8 with a damaged or missing byte for Shift_JIS", () => {
+    expect(decodeText(utf8(TEXT + "\ufffd"))).toBe(TEXT + "\ufffd");
+    expect(decodeText(utf8("猫である").subarray(0, -1))).toBe("猫であ\ufffd");
+  });
+
+  it("reads mostly English text in Shift_JIS", () => {
+    const text = "The word is written like this in every edition: 猫\n".repeat(20);
+    expect(decodeText(as("SJIS", text))).toBe(text);
+  });
+
+  it.each([
+    "授業はひと通り済んだが",
+    "The word is 二時間前.",
+    "The Japanese word for car is 車.",
+    "自社",
+    "ﾃｽﾄﾉ ﾆｭｰｽ",
+  ])("reads a line of Shift_JIS that is also nearly good in another encoding: %s", (text) => {
+    expect(decodeText(as("SJIS", text))).toBe(text);
+  });
+
+  it("reads any few words of a book in each encoding", () => {
+    const book = readFileSync("test/corpus/bocchan.txt", "utf8").replace(/[\s\0-\x7f]+/g, "");
+    let read = 0;
+    const wrong: string[] = [];
+    for (let at = 0; at + 10 <= book.length; at += 7) {
+      const text = book.slice(at, at + 10);
+      // A few characters of the book are in neither of the older encodings.
+      if (new TextDecoder("euc-jp").decode(as("EUCJP", text)) !== text) continue;
+      read++;
+      if (decodeText(as("SJIS", text)) !== text) wrong.push(`Shift_JIS ${text}`);
+      if (decodeText(as("EUCJP", text)) !== text) wrong.push(`EUC-JP ${text}`);
+      const cut = decodeText(utf8(text).slice(0, -1));
+      if (cut !== `${text.slice(0, -1)}\ufffd`) wrong.push(`cut ${text}`);
+    }
+    expect(read).toBeGreaterThan(5000);
+    expect(wrong).toEqual([]);
+  });
+
+  it("reads a list of words without kana in each encoding", () => {
+    const book = readFileSync("test/corpus/bocchan.txt", "utf8");
+    const words = [...new Set(book.match(/[\u4e00-\u9fff]{2,}/g))].filter(
+      (word) => new TextDecoder("euc-jp").decode(as("EUCJP", word)) === word,
+    );
+    expect(words.length).toBeGreaterThan(1000);
+    const wrong: string[] = [];
+    for (let at = 0; at + 20 <= words.length; at += 20) {
+      const list = words.slice(at, at + 20).join("\n");
+      for (const to of ["SJIS", "EUCJP"] as const) {
+        if (decodeText(as(to, list)) !== list) wrong.push(`${to} ${list}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(["I don\ufffdt know", "\ufffd"])("keeps damage that UTF-8 spells out: %j", (text) => {
+    expect(decodeText(utf8(text))).toBe(text);
+  });
+
+  it.each([
+    ["German", "Zwölf große Männer übten fröhlich für die schöne Aufführung in Köln. "],
+    ["French", "L’été, l’élève était déjà là, à côté du café, où il a goûté la crème brûlée. "],
+    ["Russian", "Я кот. Имени у меня пока нет. "],
+    ["Korean", "나는 고양이로소이다. 이름은 아직 없다. "],
+    ["Japanese", "吾輩は猫である。名前はまだ無い。"],
+  ])("loses only the damaged character of a file in %s", (_language, line) => {
+    const text = line.repeat(8);
+    for (const at of [0, 1, 2].map((n) => text.length - 1 - n * 40)) {
+      let place = at;
+      while (text.charCodeAt(place) < 0x80) place--;
+      const file = utf8(text);
+      file[utf8(text.slice(0, place)).length] = 0xff;
+      const read = decodeText(file);
+      expect(read.startsWith(`${text.slice(0, place)}\ufffd`)).toBe(true);
+      expect(read.endsWith(text.slice(place + 1))).toBe(true);
+    }
+  });
+
+  it("ends a line at a lone CR", () => {
+    expect(decodeText(utf8("一\r二\r\n三\n四\r"))).toBe("一\n二\r\n三\n四\n");
+  });
+
+  it("gives nothing for an empty file", () => {
+    expect(decodeText(new Uint8Array())).toBe("");
+  });
+
+  it("reads every two-byte character that Windows writes", () => {
+    const windows = new TextDecoder("shift_jis");
+    const wrong: string[] = [];
+    let read = 0;
+    for (let lead = 0x81; lead <= 0xfc; lead++) {
+      if (lead > 0x9f && lead < 0xe0) continue;
+      for (let trail = 0x40; trail <= 0xfc; trail++) {
+        const bytes = new Uint8Array([0x82, 0xa0, lead, trail, 0x82, 0xa0]);
+        const text = windows.decode(bytes);
+        if (trail === 0x7f || text.length !== 3 || /[\ufffd\ue000-\uf8ff]/.test(text)) continue;
+        read++;
+        if (decodeText(bytes) !== text) wrong.push(text[1]);
+      }
+    }
+    expect(read).toBeGreaterThan(7000);
+    expect(wrong).toEqual([]);
+  });
+});

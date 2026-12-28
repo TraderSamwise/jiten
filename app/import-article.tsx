@@ -7,42 +7,82 @@ import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { importArticle } from "@/lib/article-import";
+import { alert, confirm } from "@/lib/confirm";
+import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
+import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
 
+type LinkParams = Record<string, string>;
+
+/** Another article shared while this screen is open only changes its parameters. */
 export default function ImportArticleScreen() {
-  const params = useLocalSearchParams<{
-    title: string;
-    content: string;
-    url: string;
-    byline: string;
-    imageUrl: string;
-  }>();
+  const params = useLocalSearchParams<LinkParams>();
+  return <ImportArticle key={JSON.stringify(params)} params={params} />;
+}
+
+function ImportArticle({ params }: { params: LinkParams }) {
   const router = useRouter();
   const navigation = useNavigation();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const setLibraryTab = useSetAtom(libraryTabAtom);
   const imported = useRef(false);
+  // Once another article has taken this one's place, only that one may navigate.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!drizzleDb || imported.current) return;
     imported.current = true;
 
-    const title = params.title || "";
-    const content = params.content || "";
-    const articleUrl = params.url || "";
-    const byline = params.byline || "";
+    const refuse = (title: string, reason: string) => {
+      alert(title, reason);
+      if (shown.current) router.replace("/reader" as any);
+    };
 
-    if (!content && !title) {
-      router.replace("/reader" as any);
+    let article: SharedArticle;
+    try {
+      article = articleFromLink(params);
+    } catch {
+      refuse("Article not saved", "It did not arrive whole. Please share it again.");
+      return;
+    }
+    const { title = "", content = "", url = "", byline = "", imageUrl = "", cut } = article;
+
+    if (!content.trim()) {
+      refuse("Nothing to read", "No text was found on that page, so it was not saved.");
       return;
     }
 
-    const imageUrl = params.imageUrl || "";
+    const wanted = looksLikeSignInPage(article)
+      ? confirm(
+          "This looks like a sign-in page",
+          "The article itself may not have been shared. If so, sign in on the site in your browser, open the article there and share it again.\n\nSave this page anyway?",
+        )
+      : Promise.resolve(true);
 
-    importArticle(drizzleDb, { title, content, url: articleUrl, byline, imageUrl })
+    wanted
+      .then((yes) =>
+        yes ? importArticle(drizzleDb, { title, content, url, byline, imageUrl }) : null,
+      )
       .then((bookId) => {
+        if (bookId === null) {
+          if (shown.current) router.replace("/reader" as any);
+          return;
+        }
+        if (cut) {
+          alert(
+            "Article cut short",
+            "It was too long to share whole. Only its beginning was saved.",
+          );
+        }
+        if (!shown.current) return;
         // Set library to articles tab so going back lands on the right tab
         setLibraryTab("articles");
         // Reset the entire navigation tree atomically so the reader tab has
@@ -79,7 +119,7 @@ export default function ImportArticleScreen() {
       })
       .catch((e) => {
         console.error("Article import failed:", e);
-        router.replace("/reader" as any);
+        refuse("Article not saved", e instanceof Error ? e.message : "Unknown error");
       });
   }, [userDb]);
 

@@ -1,7 +1,8 @@
 /**
  * Several browser windows on one origin, each running the shipping database
  * providers in its own jsdom. The page, its timers and its modules are real and
- * separate; the SQLite worker, OPFS and IndexedDB are modelled below.
+ * separate; the SQLite worker, OPFS and IndexedDB are modelled below. Given an `Opfs`,
+ * the user database runs in the patched worker itself instead, a window at a time.
  */
 import path from "path";
 import { Script } from "vm";
@@ -10,6 +11,7 @@ import { build, type Plugin } from "esbuild";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { DICT_VERSION } from "@/db/dict-version";
 import type { WrappedUserDb } from "@/db/user-db";
+import { startWorker, type Opfs, type SqliteWorker } from "./sqlite-worker";
 
 const ROOT = path.resolve(__dirname, "..");
 const LOCKED =
@@ -26,10 +28,14 @@ import { createRoot } from "react-dom/client";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
+import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { UserDatabaseProvider, useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
+import { deleteList } from "@/lib/delete-list";
 import { markForReview } from "@/lib/review-marks";
 
+window.app.setSignedIn = setRecoverySignedIn;
+window.app.deleteList = (db) => deleteList(db, "x");
 window.app.markForReview = (db) => markForReview(getUserDrizzle(db), 1, null, null, 4);
 
 function App() {
@@ -58,6 +64,7 @@ createRoot(document.getElementById("root")).render(
 const STUBS: Record<string, string> = {
   "expo-sqlite": `
     export const openDatabaseAsync = (name) => window.host.sqlite.open(name);
+    export const deleteDatabaseAsync = (name) => window.host.sqlite.delete(name);
     export const deserializeDatabaseAsync = (bytes) => window.host.sqlite.open(":memory:", bytes);
     globalThis.__expoSqliteCloseVFS = () => window.host.sqlite.closeVfs();`,
   "react-native": `
@@ -78,8 +85,7 @@ const STUBS: Record<string, string> = {
     };`,
   "@/lib/env": `export const env = { DICT_MANIFEST_URL: "https://example.com/dict-manifest.json" };`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
-  "@/lib/data-backup": `export const BACKUP_TABLES = []; export const attemptBackup = async () => ({});`,
-  "@/lib/file-transfer": `export const saveAndShareFile = async () => {};`,
+  "@/lib/file-transfer": `export const saveAndShareFile = async (name, text) => void window.host.files.push(text);`,
 };
 
 const stubs: Plugin = {
@@ -152,6 +158,8 @@ export class Origin {
   moves = 0;
   private lastHolder: BrowserWindow | null = null;
 
+  constructor(readonly opfs: Opfs | null = null) {}
+
   acquire(by: BrowserWindow) {
     if (this.holder && this.holder !== by) throw new Error(LOCKED);
     this.holder = by;
@@ -173,7 +181,7 @@ export class Origin {
 }
 
 /** The patched worker: one message at a time, one pool of handles for every database. */
-class SqliteWorker {
+class ModelWorker {
   private queue: Promise<unknown> = Promise.resolve();
   private databases = new Map<number, string>();
   private nextId = 1;
@@ -268,6 +276,39 @@ class SqliteWorker {
   }
 }
 
+/** The patched worker itself, for user.db. The dictionaries have no rows. */
+class RealWorker {
+  readonly connections = 1;
+  readonly closing = false;
+  private started: Promise<SqliteWorker> | null = null;
+
+  constructor(private readonly opfs: Opfs) {}
+
+  async open(file: string) {
+    if (file === ":memory:")
+      return {
+        execAsync: async () => {},
+        getAllAsync: async () => [],
+        getFirstAsync: async () => ({ cnt: 1 }),
+      };
+    const worker = await (this.started ??= startWorker(this.opfs));
+    await worker.open();
+    return worker;
+  }
+
+  async delete(file: string) {
+    await (await this.started)?.send("deleteDatabase", { databasePath: file });
+  }
+
+  async closeVfs() {
+    await (await this.started)?.closeVfs();
+  }
+
+  letGo() {
+    this.opfs.openIn.clear();
+  }
+}
+
 /** Only the reads `loadDbBytes` makes. */
 function fakeIndexedDb(page: BrowserWindow) {
   const request = (result: unknown, ms: number) => {
@@ -285,9 +326,11 @@ function fakeIndexedDb(page: BrowserWindow) {
 
 export class BrowserWindow {
   readonly alerts: string[] = [];
+  /** The text of each file the user was given to keep. */
+  readonly files: string[] = [];
   /** Reloads the page asked for. The page stays as it is: jsdom cannot navigate. */
   reloads = 0;
-  readonly worker = new SqliteWorker(this);
+  readonly worker: ModelWorker | RealWorker;
   private readonly dom: JSDOM;
   private readonly channels = new Set<{ onmessage: ((e: { data: unknown }) => void) | null }>();
   private alive = true;
@@ -299,6 +342,7 @@ export class BrowserWindow {
     readonly name: string,
     private visible: boolean,
   ) {
+    this.worker = origin.opfs ? new RealWorker(origin.opfs) : new ModelWorker(this);
     const virtualConsole = new VirtualConsole();
     virtualConsole.on("jsdomError", (err) => {
       if (String(err).includes("navigation")) this.reloads++;
@@ -357,7 +401,7 @@ export class BrowserWindow {
     });
     Object.assign(page, {
       app: { userDb: null },
-      host: { sqlite: this.worker, stored: origin.stored },
+      host: { sqlite: this.worker, stored: origin.stored, files: this.files },
       BroadcastChannel: Channel,
       MessageChannel: undefined,
       ErrorUtils: { setGlobalHandler() {} },
@@ -386,11 +430,17 @@ export class BrowserWindow {
   }
 
   get dictionaries(): number {
+    if (this.worker instanceof RealWorker) throw new Error("Only ModelWorker counts these");
     return this.worker.dictionaries.size;
   }
 
   get userDb(): WrappedUserDb | null {
     return (this.dom.window as any).app.userDb;
+  }
+
+  /** What the app knows of the account once it has loaded. */
+  setSignedIn(signedIn: boolean) {
+    (this.dom.window as any).app.setSignedIn(signedIn);
   }
 
   /** What a screen does as it unmounts, such as the reader saving the position. */
@@ -399,8 +449,13 @@ export class BrowserWindow {
   }
 
   /** An edit through Drizzle, which reads before it writes. */
-  markForReview(db: WrappedUserDb): Promise<boolean> {
+  markForReview(db: WrappedUserDb): Promise<string | null> {
     return (this.dom.window as any).app.markForReview(db);
+  }
+
+  /** An edit in a transaction. */
+  deleteList(db: WrappedUserDb): Promise<void> {
+    return (this.dom.window as any).app.deleteList(db);
   }
 
   /** The button with this label, or whose label starts with it. */

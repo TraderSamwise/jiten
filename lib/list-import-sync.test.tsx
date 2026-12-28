@@ -9,7 +9,7 @@ import React from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cloudFor } from "@/test/local-cloud";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 
 const dbs = vi.hoisted(() => ({ user: null as any, cloud: null as any }));
 vi.mock("@/db/turso-client", () => ({
@@ -17,14 +17,11 @@ vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => true,
 }));
 vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
-vi.mock("@/lib/last-user", () => ({
-  getLastUser: async () => "user",
-  setLastUser: async () => {},
-}));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => dbs.user }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ triggerBackgroundDownloads() {} }) }));
 vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
 
+import { setDataOwner } from "@/db/data-owner";
 import { SyncProvider, useSync } from "@/db/sync-provider";
 import { importListToDb, type JitenExportFile } from "./list-transfer";
 
@@ -49,6 +46,7 @@ let cloud: ReturnType<typeof createTestDb>;
 beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   dbs.user = createTestDb();
+  await setDataOwner(dbs.user, "user");
   cloud = createTestDb();
   dbs.cloud = cloudFor(cloud);
   await cloud.runAsync(
@@ -64,20 +62,21 @@ afterEach(() => {
 
 /** Hold the first sync inside its transaction until released. */
 function holdSync() {
-  const run = dbs.user.runAsync;
   let release!: () => void;
   const writing = vi.fn();
   const held = new Promise<void>((resolve) => (release = resolve));
   let first = true;
-  dbs.user.runAsync = async (sql: string, params?: any[]) => {
-    const result = await run(sql, params);
-    if (first && sql === "BEGIN") {
-      first = false;
-      writing();
-      await held;
-    }
-    return result;
-  };
+  dbs.user = withStatements(dbs.user, (db) => ({
+    runAsync: async (sql, params) => {
+      const result = await db.runAsync(sql, params);
+      if (first && sql === "BEGIN") {
+        first = false;
+        writing();
+        await held;
+      }
+      return result;
+    },
+  }));
   return { writing, release };
 }
 

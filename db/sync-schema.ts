@@ -7,13 +7,14 @@ import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { CLOUD_APPEND_TABLES, MUTABLE_TABLES } from "./sync-helpers";
 import {
+  COMPARED_VERSION_KEY,
   EPOCH,
   getSyncMeta,
-  LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
-  LAST_SEEN_PUSH_VERSION_KEY,
+  PAGE_SIZE,
   setSyncMeta,
-  writeTogether,
+  shifted,
+  writeForSure,
 } from "./sync-local";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
@@ -25,19 +26,22 @@ interface LocalColumn {
   dflt_value: string | null;
 }
 
-export interface ServerSetup {
-  /** The columns both this device and the server have, for each synced table. */
-  columns: TableColumns;
-  /** The server's tables were changed, so what it holds may be new to us. */
-  changed: boolean;
-}
-
 const SCHEMA_VERSION_KEY = "remote_schema_version";
 const COLUMNS_CACHE_KEY = "columns_cache";
 
 /** Sent with rows, so that other devices know there is something to pull. */
 export const BUMP_PUSH_VERSION: InStatement = {
   sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', CAST(COALESCE((SELECT value FROM sync_meta WHERE key = 'push_version'), '0') AS INTEGER) + 1)",
+  args: [],
+};
+
+/** With these around it, a batch raises the version only if it changed something. */
+export const MARK_CHANGES: InStatement = {
+  sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_mark', total_changes())",
+  args: [],
+};
+export const BUMP_IF_CHANGED: InStatement = {
+  sql: "INSERT OR REPLACE INTO sync_meta (key, value) SELECT 'push_version', CAST(COALESCE((SELECT value FROM sync_meta WHERE key = 'push_version'), '0') AS INTEGER) + 1 WHERE total_changes() > (SELECT CAST(value AS INTEGER) + 1 FROM sync_meta WHERE key = 'push_mark')",
   args: [],
 };
 
@@ -203,7 +207,6 @@ async function setUpServer(
 
 type MutableTable = (typeof MUTABLE_TABLES)[number];
 const CHUNK_SIZE = 500;
-const PAGE_SIZE = 1000;
 
 /** SQL for "this column holds something other than its default". */
 const isSet = (column: LocalColumn) => `${column.name} IS NOT ${column.dflt_value ?? "NULL"}`;
@@ -211,7 +214,6 @@ const isSet = (column: LocalColumn) => `${column.name} IS NOT ${column.dflt_valu
 /** A repair moves a row on by 1 ms, and more than one device may have done so. */
 const REPAIR_WINDOW_MS = 10;
 
-const shifted = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 const hasDate = (row: Record<string, any>) => !Number.isNaN(Date.parse(String(row.at)));
 const selectWithSet = (columns: LocalColumn[]) =>
   columns.map((c, i) => `, ${c.name} AS value${i}, ${isSet(c)} AS set${i}`).join("");
@@ -252,48 +254,32 @@ async function resendColumns(
 
 /**
  * Take the server's values of columns this device has only now begun to sync. Its
- * rows hold defaults under the same date, and their next edit would send those
- * over the real values. A row that has moved on since is taken whole.
+ * rows hold defaults under the same date, so the compare finds no difference, and
+ * their next edit would send those defaults over the real values.
  */
 async function fetchColumns(
   db: WrappedUserDb,
   turso: Client,
   { name, pk, timestampCol: at }: MutableTable,
   columns: LocalColumn[],
-  others: string[],
 ): Promise<void> {
   // In pages, because the server limits the size of an answer.
   let after = "";
   for (;;) {
     const { rows } = await turso.execute({
-      sql: `SELECT ${pk} AS pk, ${at} AS at${selectWithSet(columns)}${others.map((c) => `, ${c}`).join("")} FROM ${name} WHERE (${columns.map(isSet).join(" OR ")}) AND ${pk} > ? ORDER BY ${pk} LIMIT ${PAGE_SIZE}`,
+      sql: `SELECT ${pk} AS pk, ${at} AS at${selectWithSet(columns)} FROM ${name} WHERE (${columns.map(isSet).join(" OR ")}) AND ${pk} > ? ORDER BY ${pk} LIMIT ${PAGE_SIZE}`,
       args: [after],
     });
-    const write = async () => {
-      for (const row of rows.filter(hasDate)) {
+    const write = async (tx: WrappedUserDb) => {
+      for (const row of rows) {
         const theirs = setValues(row, columns);
-        const fill = theirs.map(({ column }) => `${column.name} = ?`);
-        const values = theirs.map(({ value }) => value);
-        await db.runAsync(`UPDATE ${name} SET ${fill.join(", ")} WHERE ${pk} = ? AND ${at} = ?`, [
-          ...values,
-          row.pk,
-          row.at,
-        ]);
-        await db.runAsync(
-          `UPDATE ${name} SET ${[...fill, ...others.map((c) => `${c} = ?`), `${at} = ?`].join(", ")} WHERE ${pk} = ? AND ${at} >= ? AND ${at} < ?`,
-          [
-            ...values,
-            ...others.map((c) => row[c] ?? null),
-            row.at,
-            row.pk,
-            shifted(String(row.at), -REPAIR_WINDOW_MS),
-            row.at,
-          ],
+        await tx.runAsync(
+          `UPDATE ${name} SET ${theirs.map(({ column }) => `${column.name} = ?`).join(", ")} WHERE ${pk} = ? AND ${at} = ?`,
+          [...theirs.map(({ value }) => value), row.pk, row.at],
         );
       }
     };
-    // As in the pull, a card may be in a built-in list this device does not have.
-    if (rows.length > 0) await writeTogether(db, write, true);
+    if (rows.length > 0) await writeForSure(db, write);
     if (rows.length < PAGE_SIZE) return;
     after = String(rows[rows.length - 1].pk);
   }
@@ -317,12 +303,8 @@ async function catchUp(
   const missing = missingFrom(known, local);
 
   const skipped = [...required.keys()].filter((table) => !known.get(table)?.length);
-  if (skipped.length > 0) {
-    await setSyncMeta(db, LAST_PULLED_AT_KEY, EPOCH);
-    // Without this a sync that fails before its pull leaves the next one to skip
-    // it, and to push everything here over newer rows it has not seen.
-    await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [LAST_SEEN_PUSH_VERSION_KEY]);
-  }
+  // The next compare does the rest, also if this sync ends before it gets there.
+  await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
   if (skipped.some((table) => !isNew.has(table))) await setSyncMeta(db, LAST_PUSHED_AT_KEY, EPOCH);
 
   for (const table of MUTABLE_TABLES) {
@@ -334,20 +316,15 @@ async function catchUp(
       (column) => !isNew.has(`${table.name}.${column.name}`),
     );
     if (unsent.length > 0) await resendColumns(db, turso, table, unsent);
-    const excluded: readonly string[] = "excludeCols" in table ? table.excludeCols : [];
-    const others = synced.filter(
-      (name) =>
-        name !== table.pk &&
-        name !== table.timestampCol &&
-        !excluded.includes(name) &&
-        !columns.some((column) => column.name === name),
-    );
-    await fetchColumns(db, turso, table, columns, others);
+    await fetchColumns(db, turso, table, columns);
   }
 }
 
-/** Ready the server if it needs it. Costs no request once it has been done. */
-export async function prepareServer(db: WrappedUserDb, turso: Client): Promise<ServerSetup> {
+/**
+ * Ready the server if it needs it, and return the columns both sides have for each
+ * synced table. Costs no request once it has been done.
+ */
+export async function prepareServer(db: WrappedUserDb, turso: Client): Promise<TableColumns> {
   const local = await readLocalColumns(db);
   const required = requiredColumns(local);
   const latest = USER_DB_MIGRATIONS.length - 1;
@@ -355,7 +332,7 @@ export async function prepareServer(db: WrappedUserDb, turso: Client): Promise<S
   const cached = parseCache(await getSyncMeta(db, COLUMNS_CACHE_KEY));
 
   if (version >= latest && cached && missingFrom(cached, required).size === 0)
-    return { columns: sharedColumns(cached, local), changed: false };
+    return sharedColumns(cached, local);
 
   console.log(`[Sync] Setting up the server (${version + 1}→${latest})`);
   const { before, after } = await setUpServer(turso, required);
@@ -364,5 +341,5 @@ export async function prepareServer(db: WrappedUserDb, turso: Client): Promise<S
 
   await setSyncMeta(db, COLUMNS_CACHE_KEY, JSON.stringify(Object.fromEntries(columns)));
   await setSyncMeta(db, SCHEMA_VERSION_KEY, String(latest));
-  return { columns, changed: true };
+  return columns;
 }

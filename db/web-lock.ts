@@ -347,8 +347,8 @@ const NOT_AN_EDIT = [
   /\b(sync_meta|primitive_note_assoc)\b/i,
   // A batch that never began: its caller reports that.
   /^\s*(BEGIN|ROLLBACK|PRAGMA)\b/i,
-  // A text the sync downloaded, and downloads again.
-  /^\s*UPDATE books SET raw_content = \? WHERE id = \?\s*$/i,
+  // A text the sync downloaded, and downloads again. A restore's has the id first.
+  /^\s*UPDATE books SET raw_content = \? WHERE raw_content IS NULL AND id = \?\s*$/i,
   // Where the reader was: nothing the user could check or do again.
   /^\s*UPDATE books SET char_offset\b/i,
 ];
@@ -357,8 +357,10 @@ const NOT_AN_EDIT = [
 const SAME_WORK_MS = 1000;
 let lastRefusedAt = 0;
 
+export const isEdit = (sql: string) => !NOT_AN_EDIT.some((kind) => kind.test(sql));
+
 export function reportRefusedWrite(sql: string) {
-  if (!NOT_AN_EDIT.some((kind) => kind.test(sql))) reportRefusedEdit();
+  if (isEdit(sql)) reportRefusedEdit();
 }
 
 /** For the read an edit starts with: a refused read is not otherwise reported. */
@@ -371,7 +373,7 @@ export async function startsEdit<T>(read: PromiseLike<T>): Promise<T> {
   }
 }
 
-function reportRefusedEdit() {
+export function reportRefusedEdit() {
   const alreadyTold = Date.now() - lastRefusedAt < SAME_WORK_MS;
   if (elsewhere) {
     editRefused = true;

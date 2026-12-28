@@ -4,6 +4,8 @@ import { useAtom } from "jotai";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { useUserDb } from "@/db/user-provider";
+import { getUserDrizzle } from "@/db/drizzle";
+import { changeList } from "@/lib/study-place";
 import { useListsStore } from "@/stores/lists";
 import {
   flashcardFlipAnimationAtom,
@@ -13,6 +15,7 @@ import {
 import { alert } from "@/lib/confirm";
 import { requestVoicePermissions } from "@/lib/voice-recognition";
 import { useSync } from "@/db/sync-provider";
+import { validSteps } from "@/lib/learning-steps";
 import type { CardFace, FlashcardMode, WordList } from "@/db/types";
 import { DEFAULT_NEW_PER_SESSION } from "@/stores/simple-srs";
 
@@ -122,10 +125,7 @@ export function FlashcardSettingsModal({
   function parseSteps(text: string): string[] | null {
     const trimmed = text.trim();
     if (!trimmed) return null;
-    const steps = trimmed.split(",").map((s) => s.trim());
-    const valid = steps.every((s) => /^\d+[mhd]$/.test(s) && parseInt(s) > 0);
-    if (!valid) return null;
-    return steps;
+    return validSteps(trimmed.split(",").map((s) => s.trim()));
   }
 
   async function handleSave() {
@@ -194,24 +194,25 @@ export function FlashcardSettingsModal({
       }
     }
 
-    const now = new Date().toISOString();
-    await userDb.runAsync(
-      "UPDATE lists SET flashcard_mode = ?, front_faces = ?, back_faces = ?, auto_play_audio = ?, confusion_detection = ?, voice_mode = ?, typing_mode = ?, mnemonic_cloze = ?, learning_steps = ?, relearning_steps = ?, new_per_session = ?, configured = 1, updated_at = ? WHERE id = ?",
-      [
-        mode,
-        JSON.stringify(frontFaces),
-        JSON.stringify(backFaces),
-        autoPlayAudio ? 1 : 0,
-        confusionDetection ? 1 : 0,
-        voiceMode ? 1 : 0,
-        typingMode ? 1 : 0,
-        mnemonicCloze ? 1 : 0,
-        learningSteps ? JSON.stringify(learningSteps) : null,
-        relearningSteps ? JSON.stringify(relearningSteps) : null,
-        newPerSession,
-        now,
-        listId,
-      ],
+    const updatedAt = await changeList(getUserDrizzle(userDb), listId, (now) =>
+      userDb.runAsync(
+        "UPDATE lists SET flashcard_mode = ?, front_faces = ?, back_faces = ?, auto_play_audio = ?, confusion_detection = ?, voice_mode = ?, typing_mode = ?, mnemonic_cloze = ?, learning_steps = ?, relearning_steps = ?, new_per_session = ?, configured = 1, updated_at = ? WHERE id = ?",
+        [
+          mode,
+          JSON.stringify(frontFaces),
+          JSON.stringify(backFaces),
+          autoPlayAudio ? 1 : 0,
+          confusionDetection ? 1 : 0,
+          voiceMode ? 1 : 0,
+          typingMode ? 1 : 0,
+          mnemonicCloze ? 1 : 0,
+          learningSteps ? JSON.stringify(learningSteps) : null,
+          relearningSteps ? JSON.stringify(relearningSteps) : null,
+          newPerSession,
+          now,
+          listId,
+        ],
+      ),
     );
     const updates: Partial<WordList> = {
       configured: true,
@@ -226,7 +227,7 @@ export function FlashcardSettingsModal({
       learningSteps,
       relearningSteps,
       newPerSession,
-      updatedAt: now,
+      updatedAt,
     };
     updateList(listId, updates);
     onSaved?.(updates);

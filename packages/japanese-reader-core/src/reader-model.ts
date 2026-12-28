@@ -1,3 +1,6 @@
+import { aozoraXhtmlToText, hasAozoraMarkup, stripAozoraBoilerplate } from "./aozora-parser";
+import { keepBookMarkup } from "./html-text";
+
 export type BookFormat = "aozora" | "plain" | "html";
 
 export interface TextModel {
@@ -130,6 +133,28 @@ export function parseBookContent(text: string, format: BookFormat = "html"): Tex
   }
 
   return { rawText, totalChars, format };
+}
+
+export const RUBY_TAG = /<ruby[\s>]/;
+
+/**
+ * Such a book is shown with the ruby it came with, and no dictionary is asked.
+ * Only an Aozora download is markup; from anywhere else, a tag is something the text says.
+ */
+export function shipsOwnRuby(source: string, rawContent: string): boolean {
+  return source === "aozora" && RUBY_TAG.test(rawContent);
+}
+
+/** The text of a book as it is stored, in the form its places are counted in. */
+export function parseStoredBook(source: string, rawContent: string): TextModel {
+  // Aozora's own ruby goes to the page whole, which counts all but the readings,
+  // and a line break as one character however it is written.
+  if (shipsOwnRuby(source, rawContent))
+    return parseBookContent(keepBookMarkup(rawContent).replace(/\r\n?/g, "\n"), "html");
+  const text = source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
+  return hasAozoraMarkup(text)
+    ? parseBookContent(stripAozoraBoilerplate(text), "aozora")
+    : parseBookContent(text, "plain");
 }
 
 /**

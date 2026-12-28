@@ -57,6 +57,22 @@ async function writeBatch(page: BrowserWindow, prefix: string, rows: number) {
   await db.runAsync("COMMIT");
 }
 
+it("can still back up the data when an error screen takes the app's place", async () => {
+  const page = await openWindow("A");
+  origin.userFile.exec(
+    "INSERT INTO sync_meta (key, value) VALUES ('last_sync_completed_at', '2026-01-01')",
+  );
+  page.reportUnhandled("no such table: lists");
+  await wait(1000);
+  expect(page.text).toContain("This device last synced");
+  page.press("Back Up Data");
+  await wait(1000);
+  expect(page.text).toMatch(/Backed up 14 tables(?! \()/);
+  page.press("Dismiss");
+  await wait(2000);
+  expectInUse(page);
+});
+
 describe("two windows in view", () => {
   it("leaves the databases with the one opened last, and the other says so", async () => {
     const a = await openWindow("A");
@@ -581,6 +597,15 @@ describe("work under way at a hand-over", () => {
     expectInUse(a);
   });
 
+  it("tells of a list that was not deleted, though its transaction never began", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    await openWindow("B");
+    await expect(a.deleteList(db)).rejects.toThrow("open in another window");
+    await wait(100);
+    expect(a.text).toContain(NOT_SAVED);
+  });
+
   it("does not report the sync's own writes, or a position, as an edit", async () => {
     const a = await openWindow("A");
     const db = a.userDb!;
@@ -588,7 +613,10 @@ describe("work under way at a hand-over", () => {
     const note = db.runAsync("DELETE FROM sync_meta WHERE key = ?", ["x"]);
     await expect(note).rejects.toThrow();
     await expect(db.runAsync("BEGIN")).rejects.toThrow();
-    const text = db.runAsync("UPDATE books SET raw_content = ? WHERE id = ?", ["text", "x"]);
+    const text = db.runAsync(
+      "UPDATE books SET raw_content = ? WHERE raw_content IS NULL AND id = ?",
+      ["text", "x"],
+    );
     await expect(text).rejects.toThrow();
     await expect(db.runAsync(SAVE_POSITION, [1])).rejects.toThrow();
     await wait(100);

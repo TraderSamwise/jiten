@@ -1,3 +1,5 @@
+import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
+import { STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
 /** Soft-delete a row: set deleted_at and updated_at */
@@ -119,18 +121,82 @@ export async function hasLocalData(db: WrappedUserDb): Promise<boolean> {
       (SELECT COUNT(*) FROM user_kanji_notes WHERE deleted_at IS NULL) +
       (SELECT COUNT(*) FROM course_progress WHERE deleted_at IS NULL AND crown > 0) as n`,
   );
-  return !!(row && row.n > 0);
+  // Native gives no row for a read that failed.
+  if (!row) throw new Error("The database could not be read.");
+  return row.n > 0;
 }
 
-/** Wipe all user data rows. Schema stays intact — sync pull repopulates from remote. */
-export async function resetLocalUserData(db: WrappedUserDb) {
-  const tables = [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES].map((t) => t.name);
-  for (const table of tables) {
-    await db.runAsync(`DELETE FROM ${table}`);
-  }
-  await db.runAsync("DELETE FROM sync_meta");
-  // Clear seeding flags so defaults re-create for the new user
-  await db.runAsync("DELETE FROM app_flags");
+/** `sync_meta` key for whose data this is. Read and written by db/data-owner.ts. */
+export const DATA_OWNER_KEY = "data_owner";
+
+/** `sync_meta` key: `queueUnsentChanges` has made up for what earlier builds never sent. */
+export const UNSENT_QUEUED_KEY = "unsent_changes_queued";
+
+/** The owner stays noted: data that is left, or comes back, is still theirs. */
+async function clearTables(
+  db: WrappedUserDb,
+  tables: readonly { name: string }[],
+  kept: Record<string, string> = {},
+) {
+  // Without the seeding flags the defaults are created again
+  for (const { name } of [...tables, { name: "app_flags" }])
+    await db.runAsync(
+      `DELETE FROM ${name}${kept[name] ? ` WHERE (${kept[name]}) IS NOT TRUE` : ""}`,
+    );
+  // Nothing that an earlier build failed to send is left either.
+  await db.runAsync(
+    `DELETE FROM sync_meta
+     WHERE key NOT IN (?, ?, ?) AND (${kept.sync_meta ?? "FALSE"}) IS NOT TRUE`,
+    [DATA_OWNER_KEY, STORED_KEY, UNSENT_QUEUED_KEY],
+  );
+}
+
+/**
+ * Rows of synced tables that the cloud has no copy of. Default lists are kept for
+ * their settings and the user's place, which studying one without words resets.
+ * The next launch replaces their words. `lists` is cleared before `list_entries`.
+ */
+const ONLY_HERE = {
+  lists: "id LIKE 'default-%' AND deleted_at IS NULL",
+  list_entries: "list_id IN (SELECT id FROM lists)",
+  srs_cards: REPAIRED_HERE,
+  app_flags: `key = '${REPAIR_FLAG}'`,
+  sync_meta: `key = '${SENT_UNTIL_KEY}'`,
+};
+
+/**
+ * Have the next sync fetch everything again. In one transaction, or an app closed
+ * halfway would never fetch what is gone. What the cloud has no copy of stays, and
+ * reviews wait for their cards to come back. What the app saves meanwhile waits too.
+ */
+export const resetLocalUserData = (db: WrappedUserDb) =>
+  writeForSure(
+    db,
+    async (tx) => {
+      await tx.runAsync(
+        `INSERT OR REPLACE INTO sync_meta (key, value)
+         SELECT ?, value FROM sync_meta WHERE key = 'last_pushed_at' AND value != ''`,
+        [SENT_UNTIL_KEY],
+      );
+      await clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE);
+    },
+    { anyParent: true },
+  );
+
+/** Clear data that is not known to be the account's. For `changeDataOwner`. */
+export const wipeLocalData = (db: WrappedUserDb) =>
+  clearTables(db, [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]);
+
+/** Of one account, but never sent: a refresh from the cloud must not lose them. */
+const DEVICE_ONLY_TABLES = ["review_marks", "primitive_note_assoc"];
+
+/**
+ * Leave nothing of the account the data belongs to, but for the note of whose it is.
+ * For `changeDataOwner`, which makes it all or nothing.
+ */
+export async function wipeAccountData(db: WrappedUserDb) {
+  for (const table of DEVICE_ONLY_TABLES) await db.runAsync(`DELETE FROM ${table}`);
+  await wipeLocalData(db);
 }
 
 /** Maps user-facing category keys to their underlying tables */

@@ -1,9 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions } from "react-native";
 import {
-  aozoraXhtmlToText,
   calcCharsPerPage,
-  type BookFormat,
   generateReaderHtml,
   getReaderProgressFlushMode,
   hasAozoraMarkup,
@@ -11,9 +9,11 @@ import {
   isBookFinished,
   parseAozoraToHtml,
   parseBookContent,
+  parseStoredBook,
   plainTextToHtml,
+  RUBY_TAG,
+  shipsOwnRuby,
   sliceContent,
-  stripAozoraBoilerplate,
   type TextModel,
 } from "@tradersamwise/jiten-reader-core";
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
@@ -241,16 +241,6 @@ function buildReaderLoadSequence({
   stages.push("generatingPages");
   if (needsFurigana) stages.push("generatingFurigana");
   return stages;
-}
-
-const RUBY_TAG = /<ruby[\s>]/;
-
-/**
- * Such a book is shown with the ruby it came with, and no dictionary is asked.
- * Only an Aozora download is markup; from anywhere else, a tag is something the text says.
- */
-function shipsOwnRuby(source: ReaderBookSourceKind, rawContent: string): boolean {
-  return source === "aozora" && RUBY_TAG.test(rawContent);
 }
 
 function bookHasSourceFurigana(source: ReaderBookSourceKind, rawContent: string): boolean {
@@ -1505,11 +1495,8 @@ export function useJapaneseReader({
           openDocument(bootSlice, readerHtml);
         } else {
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
-          const text = nextBook.source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
-          const isAozora = hasAozoraMarkup(text);
-          const stripped = isAozora ? stripAozoraBoilerplate(text) : text;
-          const format: BookFormat = isAozora ? "aozora" : "plain";
-          const model = parseBookContent(stripped, format);
+          const model = parseStoredBook(nextBook.source, rawContent);
+          const isAozora = model.format === "aozora";
 
           const screen = Dimensions.get("window");
           const hasFuri = hasFuriganaActive(

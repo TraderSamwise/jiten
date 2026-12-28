@@ -11,7 +11,6 @@ import {
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import * as DocumentPicker from "expo-document-picker";
-import Encoding from "encoding-japanese";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { BookCard } from "@/components/BookCard";
@@ -19,10 +18,12 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Trash2, ExternalLink, Bookmark } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
+import { decodeText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
-import { dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { addImported, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
 import { useSync } from "@/db/sync-provider";
+import { runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
@@ -30,10 +31,6 @@ import type { Book } from "@/db/types";
 
 const isIOS = Platform.OS === "ios";
 const STALE_DAYS = 30;
-
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
-}
 
 function parseBookRow(row: any): Book {
   return {
@@ -107,7 +104,7 @@ export default function LibraryScreen() {
       return;
     }
     setRefreshing(true);
-    await triggerSync();
+    await triggerSync(true);
     await loadBooks();
     setRefreshing(false);
   }, [syncStatus, isDirty, triggerSync, loadBooks]);
@@ -116,14 +113,20 @@ export default function LibraryScreen() {
     async (choice: "merge" | "use-cloud" | "use-local") => {
       setShowSyncChoice(false);
       setRefreshing(true);
-      await syncWithChoice(choice);
-      await loadBooks();
+      await runSyncChoice(async () => {
+        await syncWithChoice(choice);
+        await loadBooks();
+      });
       setRefreshing(false);
     },
     [syncWithChoice, loadBooks],
   );
 
   async function handleImport() {
+    if (!userDb) {
+      alert("Import failed", "The library is not open. Please try again in a moment.");
+      return;
+    }
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: "text/plain",
@@ -135,48 +138,23 @@ export default function LibraryScreen() {
       setLoading(true);
       const asset = result.assets[0];
 
-      let content: string;
+      let bytes: Uint8Array;
       if (Platform.OS === "web") {
-        const response = await fetch(asset.uri);
-        const blob = await response.blob();
-        content = await blob.text();
-        if (content.includes("\ufffd")) {
-          const buffer = await blob.arrayBuffer();
-          const uint8 = new Uint8Array(buffer);
-          const unicodeArray = Encoding.convert(uint8, { to: "UNICODE", from: "SJIS" });
-          content = Encoding.codeToString(unicodeArray);
-        }
+        bytes = new Uint8Array(await (await fetch(asset.uri)).arrayBuffer());
       } else {
+        // Not as UTF-8: Android puts a replacement character for each byte that is not.
         const { readAsStringAsync, EncodingType } = await import("expo-file-system/legacy");
-        try {
-          content = await readAsStringAsync(asset.uri, {
-            encoding: EncodingType.UTF8,
-          });
-        } catch {
-          const base64 = await readAsStringAsync(asset.uri, {
-            encoding: EncodingType.Base64,
-          });
-          const binary = atob(base64);
-          const bytes = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i++) {
-            bytes[i] = binary.charCodeAt(i);
-          }
-          const unicodeArray = Encoding.convert(bytes, { to: "UNICODE", from: "SJIS" });
-          content = Encoding.codeToString(unicodeArray);
+        const binary = atob(await readAsStringAsync(asset.uri, { encoding: EncodingType.Base64 }));
+        bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
         }
       }
+      const content = decodeText(bytes);
+      if (!content.trim()) throw new Error("There is no text in this file.");
 
       const title = asset.name?.replace(/\.txt$/i, "") ?? "Imported Book";
-      const now = new Date().toISOString();
-      const id = generateId();
-
-      if (!userDb) return;
-
-      await userDb.runAsync(
-        `INSERT OR IGNORE INTO books (id, title, author, source, raw_content, created_at, updated_at)
-         VALUES (?, ?, '', 'import', ?, ?, ?)`,
-        [id, title, content, now, now],
-      );
+      const id = await addImported(userDb, title, content);
 
       setLoading(false);
       await loadBooks();

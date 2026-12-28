@@ -330,6 +330,7 @@ export default function StatsScreen() {
             {dailyActivity.length > 0 ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <Heatmap
+                  today={todayStr}
                   data={dailyActivity.map((d) => ({ day: d.day, count: d.reviews }))}
                   onDayPress={setSelectedDay}
                   selectedDay={selectedDay}
@@ -344,6 +345,7 @@ export default function StatsScreen() {
           {selectedDay && (
             <Card>
               <DayReviewDetail
+                today={todayStr}
                 day={selectedDay}
                 sessions={dayDetail}
                 entries={dayEntries}
@@ -360,7 +362,7 @@ export default function StatsScreen() {
           {/* This Week */}
           <Card>
             <Text className="text-sm font-semibold text-muted-foreground mb-3">This Week</Text>
-            <WeeklyBarChart data={dailyActivity} />
+            <WeeklyBarChart today={todayStr} data={dailyActivity} />
           </Card>
 
           {/* Due Cards (per-list only) */}

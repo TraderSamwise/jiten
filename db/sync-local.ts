@@ -1,10 +1,27 @@
 /** The sync engine's own bookkeeping and transactions on this device's database. */
+import { isClosedUserDbConnectionError, isStorageFullError } from "./db-errors";
+import { generateId } from "./helpers";
 import type { WrappedUserDb } from "./user-db";
 
 export const EPOCH = "1970-01-01T00:00:00.000Z";
 export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
+/** The server's version when this device last knew all it holds, and when it compared. */
+export const COMPARED_VERSION_KEY = "compared_version";
+export const COMPARED_AT_KEY = "compared_at";
+
+/** The mark of the last `writeForSure`. */
+export const STORED_KEY = "last_change_stored";
+/** Something large that `writeForSure` stores for a moment, to see that it can. */
+const ROOM_KEY = "room";
+const ROOM_BYTES = 256 * 1024;
+
+/** Rows asked for at once. A thousand cards are under a tenth of what the server will send. */
+export const PAGE_SIZE = 1000;
+
+export const shifted = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
+export const placeholdersFor = (values: readonly unknown[]) => values.map(() => "?").join(", ");
 
 export async function getSyncMeta(db: WrappedUserDb, key: string): Promise<string | null> {
   const row = await db.getFirstAsync<{ value: string }>(
@@ -18,28 +35,115 @@ export async function setSyncMeta(db: WrappedUserDb, key: string, value: string)
   await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [key, value]);
 }
 
-/**
- * Run `work` as one transaction, without checking parent rows if `anyParent`.
- * BEGIN is outside the inner try: it fails (on web) if the app has a transaction
- * open on this connection, and a ROLLBACK would undo the app's work.
- */
-export async function writeTogether(
-  db: WrappedUserDb,
-  work: () => Promise<void>,
-  anyParent = false,
-): Promise<void> {
-  // SQLite ignores this pragma inside a transaction, so it goes around it.
-  if (anyParent) await db.runAsync("PRAGMA foreign_keys = OFF");
-  try {
-    await db.runAsync("BEGIN");
-    try {
-      await work();
-      await db.runAsync("COMMIT");
-    } catch (err) {
-      await db.runAsync("ROLLBACK").catch(() => {});
-      throw err;
-    }
-  } finally {
-    if (anyParent) await db.runAsync("PRAGMA foreign_keys = ON");
+/** The transaction of a `writeForSure` is gone, or there is no room for it. */
+export class NotStoredError extends Error {
+  constructor() {
+    super("The database could not store the change. Check that this device has storage left.");
+    this.name = "NotStoredError";
   }
+}
+
+/**
+ * Store what `work` writes whole or not at all. The only way to open a transaction, as the
+ * rest of the app has to wait meanwhile: see `alone`, also for what `work` may use.
+ * Rows are written without a look for their parents if `anyParent`.
+ */
+export function writeForSure<T>(
+  db: WrappedUserDb,
+  work: (tx: WrappedUserDb) => Promise<T>,
+  { anyParent = false } = {},
+): Promise<T> {
+  return db.alone(async (own) => {
+    // SQLite ignores this pragma inside a transaction, so it goes around it.
+    if (anyParent) await own.runAsync("PRAGMA foreign_keys = OFF");
+    try {
+      return await transact(own, work);
+    } finally {
+      if (anyParent) await own.runAsync("PRAGMA foreign_keys = ON");
+    }
+  });
+}
+
+/**
+ * Any statement can end the transaction, even a read that needs room, and native says nothing
+ * of that or of a failed commit. What follows would be stored on its own. So a mark set first
+ * is looked for after each read, each refused write and the commit, and without it all stops.
+ */
+async function transact<T>(db: WrappedUserDb, work: (tx: WrappedUserDb) => Promise<T>): Promise<T> {
+  const mark = generateId();
+  const checkMark = async () => {
+    if ((await getSyncMeta(db, STORED_KEY)) !== mark) throw new NotStoredError();
+  };
+
+  // Native does not say why it refused a write. If there was no room for that one,
+  // there is none for this either, now or at the commit, and then nothing is stored.
+  let tookRoom = false;
+  const takeRoom = async () => {
+    if (tookRoom) return;
+    tookRoom = true;
+    await db
+      .runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, hex(zeroblob(?)))", [
+        ROOM_KEY,
+        ROOM_BYTES / 2,
+      ])
+      .catch((err) => {
+        throw isStorageFullError(err) ? err : new NotStoredError();
+      });
+  };
+
+  let lost: { reason: unknown } | null = null;
+  const stopIfLost = () => {
+    if (lost) throw lost.reason;
+  };
+  const orLost = async (check: () => Promise<void>) => {
+    try {
+      await check();
+    } catch (reason) {
+      lost = { reason };
+      throw reason;
+    }
+  };
+  const read = async <R>(statement: () => Promise<R>): Promise<R> => {
+    stopIfLost();
+    try {
+      return await statement();
+    } finally {
+      await orLost(checkMark);
+    }
+  };
+  const tx: WrappedUserDb = {
+    getAllAsync: (sql, params) => read(() => db.getAllAsync(sql, params)),
+    getFirstAsync: (sql, params) => read(() => db.getFirstAsync(sql, params)),
+    runAsync: async (sql, params) => {
+      stopIfLost();
+      try {
+        return await db.runAsync(sql, params);
+      } catch (err) {
+        await orLost(async () => {
+          if (isStorageFullError(err) || isClosedUserDbConnectionError(err)) throw err;
+          await checkMark();
+          await takeRoom();
+        });
+        throw err;
+      }
+    },
+    alone: (more) => more(tx),
+    sync: db.sync,
+  };
+
+  let result: T;
+  await db.runAsync("BEGIN");
+  try {
+    await setSyncMeta(db, STORED_KEY, mark);
+    result = await work(tx);
+    stopIfLost();
+    await db.runAsync("COMMIT");
+  } finally {
+    // Also after the commit: one that failed can leave the transaction open.
+    await db.runAsync("ROLLBACK").catch(() => {});
+  }
+  await checkMark();
+  if (tookRoom)
+    await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [ROOM_KEY]).catch(() => {});
+  return result;
 }
