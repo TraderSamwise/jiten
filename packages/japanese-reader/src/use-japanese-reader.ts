@@ -1310,12 +1310,19 @@ export function useJapaneseReader({
         throw error;
       });
       if (superseded()) return;
+      if (jumpTo === null) {
+        // A repaint follows the pages turned while it was being rendered, and is
+        // rendered again if they went past what it holds.
+        const reached = scrollPosRef.current;
+        if (reached !== charOffset && (reached < startChar || reached >= endChar)) {
+          await reloadAtChar({ loadContext });
+          return;
+        }
+      } else {
+        scrollPosRef.current = jumpTo;
+        pendingReadCompleteRef.current = false;
+      }
       reloadRef.current = null;
-      // A repaint follows a page turn that finished while it was being rendered.
-      const reached = scrollPosRef.current;
-      const follow = jumpTo === null && reached >= startChar && reached < endChar;
-      scrollPosRef.current = follow ? reached : charOffset;
-      if (jumpTo !== null) pendingReadCompleteRef.current = false;
       postReload(
         newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri }),
         scrollPosRef.current,
