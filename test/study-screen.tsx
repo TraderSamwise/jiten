@@ -277,6 +277,7 @@ export async function openBench(options: {
       if (refused?.(sql)) throw new Error("Write refused");
       return db.runAsync(sql, params);
     }),
+    alone: db.alone,
     sync: () => {},
   };
   h.userDb = app;

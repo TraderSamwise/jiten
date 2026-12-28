@@ -85,7 +85,7 @@ export function DeleteDataModal({
           // Deleted rows and sync cursors must not be left for the next account either.
           const owner = await getDataOwner(userDb);
           try {
-            await changeDataOwner(userDb, null, () => wipeAccountData(userDb));
+            await changeDataOwner(userDb, null, wipeAccountData);
             await deleteAccount!();
           } catch (err) {
             // Still signed in: what the cloud has comes back with the next sync.

@@ -1,7 +1,8 @@
 /**
  * Several browser windows on one origin, each running the shipping database
  * providers in its own jsdom. The page, its timers and its modules are real and
- * separate; the SQLite worker, OPFS and IndexedDB are modelled below.
+ * separate; the SQLite worker, OPFS and IndexedDB are modelled below. Given an `Opfs`,
+ * the user database runs in the patched worker itself instead, a window at a time.
  */
 import path from "path";
 import { Script } from "vm";
@@ -10,6 +11,7 @@ import { build, type Plugin } from "esbuild";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { DICT_VERSION } from "@/db/dict-version";
 import type { WrappedUserDb } from "@/db/user-db";
+import { startWorker, type Opfs, type SqliteWorker } from "./sqlite-worker";
 
 const ROOT = path.resolve(__dirname, "..");
 const LOCKED =
@@ -149,6 +151,8 @@ export class Origin {
   moves = 0;
   private lastHolder: BrowserWindow | null = null;
 
+  constructor(readonly opfs: Opfs | null = null) {}
+
   acquire(by: BrowserWindow) {
     if (this.holder && this.holder !== by) throw new Error(LOCKED);
     this.holder = by;
@@ -170,7 +174,7 @@ export class Origin {
 }
 
 /** The patched worker: one message at a time, one pool of handles for every database. */
-class SqliteWorker {
+class ModelWorker {
   private queue: Promise<unknown> = Promise.resolve();
   private databases = new Map<number, string>();
   private nextId = 1;
@@ -256,6 +260,35 @@ class SqliteWorker {
   }
 }
 
+/** The patched worker itself, for user.db. The dictionaries have no rows. */
+class RealWorker {
+  readonly connections = 1;
+  readonly closing = false;
+  private started: Promise<SqliteWorker> | null = null;
+
+  constructor(private readonly opfs: Opfs) {}
+
+  async open(file: string) {
+    if (file === ":memory:")
+      return {
+        execAsync: async () => {},
+        getAllAsync: async () => [],
+        getFirstAsync: async () => ({ cnt: 1 }),
+      };
+    const worker = await (this.started ??= startWorker(this.opfs));
+    await worker.open();
+    return worker;
+  }
+
+  async closeVfs() {
+    await (await this.started)?.closeVfs();
+  }
+
+  letGo() {
+    this.opfs.openIn.clear();
+  }
+}
+
 /** Only the reads `loadDbBytes` makes. */
 function fakeIndexedDb(page: BrowserWindow) {
   const request = (result: unknown, ms: number) => {
@@ -274,7 +307,7 @@ export class BrowserWindow {
   readonly alerts: string[] = [];
   /** Reloads the page asked for. The page stays as it is: jsdom cannot navigate. */
   reloads = 0;
-  readonly worker = new SqliteWorker(this);
+  readonly worker: ModelWorker | RealWorker;
   private readonly dom: JSDOM;
   private readonly channels = new Set<{ onmessage: ((e: { data: unknown }) => void) | null }>();
   private alive = true;
@@ -286,6 +319,7 @@ export class BrowserWindow {
     readonly name: string,
     private visible: boolean,
   ) {
+    this.worker = origin.opfs ? new RealWorker(origin.opfs) : new ModelWorker(this);
     const virtualConsole = new VirtualConsole();
     virtualConsole.on("jsdomError", (err) => {
       if (String(err).includes("navigation")) this.reloads++;

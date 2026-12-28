@@ -12,6 +12,15 @@ export function isClosedUserDbConnectionError(err: unknown): boolean {
   );
 }
 
+/**
+ * The browser's quota or the disk is used up. Native cannot tell: it drops the reason.
+ * Also as the cause of Drizzle's error around it.
+ */
+export function isStorageFullError(err: unknown): boolean {
+  const cause = (err as { cause?: unknown } | null | undefined)?.cause;
+  return [err, cause].some((e) => /database or disk is full/i.test(String(e)));
+}
+
 // How a failed web DB open should be treated. "lock" = another tab holds the
 // OPFS sync-access handle (recognised release messages). "io" = a raw
 // SQLITE_IOERR (code 10) which on web is almost always that same contention
