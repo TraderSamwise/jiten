@@ -430,7 +430,7 @@ Everything from Aozora and Syosetu comes in through `download()` (`lib/download.
 #### Aozora Bunko (`lib/aozora-api.ts`)
 
 - Downloads CSV catalog ZIP (~20K public domain books), caches in memory
-- `searchBooks()` — gives every book that has each word of the query in its title (with subtitle) or in the name of an author, translator or editor. The title itself comes first, then titles that begin with a word. `searchKey()` (`lib/search-key.ts`) makes old and new kanji, wide and narrow letters and names with or without a space alike; its table has the old forms of the jōyō kanji and other forms found in names
+- `searchBooks()` — gives every book that has each word of the query in its title (with subtitle) or in the name of an author, translator or editor. The title itself comes first, then the title with a subtitle, then titles that begin with a word. `searchKey()` (`lib/search-key.ts`) makes old and new kanji, wide and narrow letters and names with or without a space, `・` or `＝` alike; its table has the old forms of the jōyō kanji and other forms found in names
 - `fetchBookContent()` — downloads XHTML, strips boilerplate, returns raw text. It throws if the page was cut off or does not hold the book, so that part of one is never stored
 - Pages are read with `decodeText()` (`lib/decode-text.ts`): about a hundred books are on other sites, some in UTF-8
 
