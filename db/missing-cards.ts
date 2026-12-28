@@ -108,27 +108,31 @@ export async function addCrownedCards(
   for (const { unit, node, crown } of progress) {
     if (isCracked(crown)) units.set(unit, (units.get(unit) ?? new Set()).add(node));
   }
-  const lists = [...units.keys()].map(lessonListId);
-  const lacking = await userDb.getAllAsync<{ list_id: string }>(
-    `SELECT DISTINCT list_id FROM (
-       SELECT list_id, kanji_literal FROM list_entries
-       WHERE list_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL
-         AND kanji_literal IS NOT NULL
-       EXCEPT
-       SELECT list_id, kanji_literal FROM srs_cards
-       WHERE list_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL)`,
-    [JSON.stringify(lists), JSON.stringify(lists)],
+  const lists = JSON.stringify([...units.keys()].map(lessonListId));
+  const rows = await userDb.getAllAsync<{ list_id: string; kanji_literal: string }>(
+    `SELECT list_id, kanji_literal FROM list_entries
+     WHERE list_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL
+       AND kanji_literal IS NOT NULL
+     EXCEPT
+     SELECT list_id, kanji_literal FROM srs_cards
+     WHERE list_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL`,
+    [lists, lists],
   );
-  const lackingLists = new Set(lacking.map((row) => row.list_id));
+  const lacking = new Map<string, Set<string>>();
+  for (const { list_id, kanji_literal } of rows) {
+    lacking.set(list_id, (lacking.get(list_id) ?? new Set()).add(kanji_literal));
+  }
   for (const [unit, crowned] of units) {
-    if (!lackingLists.has(lessonListId(unit))) continue;
+    const listId = lessonListId(unit);
+    const without = lacking.get(listId);
+    if (!without) continue;
     const nodes = splitUnitIntoNodes(await loadUnitFrames(dictDb, unit));
-    const kanji = nodes.flatMap((frames, node) => (crowned.has(node) ? frames : []));
-    await insertMissingCards(
-      userDb,
-      lessonListId(unit),
-      kanji.map((frame) => frame.literal),
-    );
+    const kanji = nodes
+      .flatMap((frames, node) => (crowned.has(node) ? frames : []))
+      .map((frame) => frame.literal)
+      .filter((literal) => without.has(literal));
+    // Most of a lesson under way is not crowned yet, and has no card for that reason.
+    if (kanji.length > 0) await insertMissingCards(userDb, listId, kanji);
   }
 }
 

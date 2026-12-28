@@ -1,4 +1,3 @@
-import { startsEdit } from "@/db/web-lock";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { practiceEvents, practiceSessions, confusionPairs, confusionEvents } from "@/db/schema";
 import { generateId } from "@/db/helpers";
@@ -104,7 +103,9 @@ export type ConfusionType = "visual_kanji" | "reading" | "meaning";
 /** What `takeBackConfusion()` needs. */
 export interface RecordedConfusion {
   pairId: string;
-  eventId: string;
+  /** Null if it was refused. */
+  eventId: string | null;
+  isPairTakenBack?: boolean;
 }
 
 export async function recordConfusion(
@@ -171,34 +172,34 @@ export async function recordConfusion(
   }
 
   // Also log timestamped event
-  const eventId = await logConfusionEvent(db, a, b, confusionType, now, listId, practiceMode);
+  // The pair is stored, and whoever takes the answer back has to know of it.
+  const eventId = await logConfusionEvent(db, a, b, confusionType, now, listId, practiceMode).catch(
+    (err) => {
+      console.warn("could not log the confusion:", err);
+      return null;
+    },
+  );
   return { pairId, eventId };
 }
 
-/** Undoes `recordConfusion()`, for an answer that is taken back. */
-export async function takeBackConfusion(
-  db: UserDrizzle,
-  { pairId, eventId }: RecordedConfusion,
-): Promise<void> {
-  const event = await startsEdit(
-    db
-      .select({ id: confusionEvents.id })
-      .from(confusionEvents)
-      .where(eq(confusionEvents.id, eventId)),
-  );
-  // Taken back already, by a try that was refused later on.
-  if (event.length === 0) return;
-  await db.delete(confusionEvents).where(eq(confusionEvents.id, eventId));
-  const now = new Date().toISOString();
-  await db
-    .update(confusionPairs)
-    .set({
-      confusionCount: sql`MAX(${confusionPairs.confusionCount} - 1, 0)`,
-      deletedAt: sql`CASE WHEN ${confusionPairs.confusionCount} > 1
-        THEN ${confusionPairs.deletedAt} ELSE ${now} END`,
-      updatedAt: now,
-    })
-    .where(eq(confusionPairs.id, pairId));
+/** Undoes `recordConfusion()`, for an answer that is taken back. If refused, call it again. */
+export async function takeBackConfusion(db: UserDrizzle, record: RecordedConfusion): Promise<void> {
+  if (!record.isPairTakenBack) {
+    const now = new Date().toISOString();
+    await db
+      .update(confusionPairs)
+      .set({
+        confusionCount: sql`MAX(${confusionPairs.confusionCount} - 1, 0)`,
+        deletedAt: sql`CASE WHEN ${confusionPairs.confusionCount} > 1
+          THEN ${confusionPairs.deletedAt} ELSE ${now} END`,
+        updatedAt: now,
+      })
+      .where(eq(confusionPairs.id, record.pairId));
+    record.isPairTakenBack = true;
+  }
+  if (record.eventId) {
+    await db.delete(confusionEvents).where(eq(confusionEvents.id, record.eventId));
+  }
 }
 
 async function logConfusionEvent(

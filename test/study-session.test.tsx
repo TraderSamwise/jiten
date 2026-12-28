@@ -137,13 +137,23 @@ describe("a tap or a key that lands when the next card is just up", () => {
     expect(await events(bench)).toEqual(["1:1", "2:1"]);
   });
 
-  it("does not rate it while a key is held down", async () => {
+  it.each(["2", " ", "Enter"])("does not rate it while a key is held down (%j)", async (held) => {
     const bench = await openBench({ mode: "srs", words: 9 });
     await openStudy();
     await look();
     for (let i = 0; i < 30; i++) {
-      key("2", i > 0);
+      key(held, i > 0);
       await wait(100);
+    }
+    // Space and Enter turn the card over first, and rate it when pressed again.
+    if (held !== "2") {
+      expect(await events(bench)).toEqual([]);
+      key(held);
+      await settle();
+      for (let i = 0; i < 10; i++) {
+        key(held, true);
+        await wait(100);
+      }
     }
     expect(await events(bench)).toEqual(["1:1"]);
   });
