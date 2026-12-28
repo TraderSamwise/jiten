@@ -1463,10 +1463,39 @@ export async function searchListEntries(
   return [...best.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }
 
+/** The small dictionary has common entries only. */
+export async function hasAllEntries(db: SQLite.SQLiteDatabase): Promise<boolean> {
+  const row = await db.getFirstAsync<{ found: number }>(
+    "SELECT EXISTS (SELECT 1 FROM entries WHERE common = 0) AS found",
+  );
+  return row?.found === 1;
+}
+
+/** A spelling that is only searched for, and how the page of its word writes it. */
+export interface SearchOnlySpelling {
+  text: string;
+  shown: string;
+}
+
+const getSearchOnlySpelling = (db: SQLite.SQLiteDatabase, kanjiChar: string) =>
+  db.getFirstAsync<SearchOnlySpelling>(
+    `SELECT k.text, COALESCE(
+       (SELECT text FROM kanji WHERE entry_id = e.id
+          AND (tags IS NULL OR tags NOT LIKE '%"sK"%') ORDER BY id LIMIT 1),
+       (SELECT text FROM kana WHERE entry_id = e.id
+          AND (tags IS NULL OR tags NOT LIKE '%"sk"%') ORDER BY id LIMIT 1)) AS shown
+     FROM kanji k
+     JOIN entries e ON k.entry_id = e.id
+     WHERE k.text LIKE ?
+     ORDER BY e.priority + (e.common * 50) DESC, k.id
+     LIMIT 1`,
+    [`%${kanjiChar}%`],
+  );
+
 export async function getWordsForKanjiAsync(
   db: SQLite.SQLiteDatabase,
   kanjiChar: string,
-): Promise<{ words: DictEntry[]; total: number }> {
+): Promise<{ words: DictEntry[]; total: number; searchOnly: SearchOnlySpelling | null }> {
   // A word page does not show a search-only spelling, so none makes it a word of this kanji.
   const rows = await db.getAllAsync<{ entry_id: number; total: number }>(
     `SELECT k.entry_id, COUNT(*) OVER () AS total
@@ -1483,7 +1512,12 @@ export async function getWordsForKanjiAsync(
     db,
     rows.map((r) => r.entry_id),
   );
-  return { words, total: rows[0]?.total ?? 0 };
+  // The small dictionary may only lack the words that are written with it.
+  const searchOnly =
+    rows.length === 0 && (await hasAllEntries(db))
+      ? await getSearchOnlySpelling(db, kanjiChar)
+      : null;
+  return { words, total: rows[0]?.total ?? 0, searchOnly };
 }
 
 export async function getEntry(

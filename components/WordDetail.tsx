@@ -19,8 +19,7 @@ import { PitchAccent } from "@/components/PitchAccent";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { PlayAudioButton } from "@/components/PlayAudioButton";
 import { useDatabase } from "@/db/provider";
-import { isDictFull } from "@/db/dict-download";
-import { getEntry } from "@/db/search";
+import { getEntry, hasAllEntries } from "@/db/search";
 import { getCountersForWord } from "@/db/counter-search";
 import { Bookmark } from "@/lib/icons";
 import { useAtomValue } from "jotai";
@@ -48,6 +47,13 @@ function isKanji(code: number): boolean {
 const NOT_YET_DOWNLOADED = "This entry will be available after the full dictionary downloads.";
 const NOT_IN_DICTIONARY = "This entry is not in the dictionary.";
 
+/** What was found for which id: an entry, or why there is none to show. */
+interface Found {
+  id: number;
+  entry: DictEntry | null;
+  absence?: string;
+}
+
 interface WordDetailProps {
   entryId: number;
 }
@@ -57,8 +63,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const { getToken } = useAuth();
   const navigation = useNavigation();
   const tabRouter = useTabRouter();
-  /** What was found for which id: an entry, or why there is none to show. */
-  const [found, setFound] = useState<{ id: number; entry: DictEntry | null; absence?: string }>();
+  const [found, setFound] = useState<Found>();
   const { entry = null, absence } = found && Object.is(found.id, entryId) ? found : {};
   const showRomaji = useAtomValue(showRomajiAtom);
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`e:${entryId}`));
@@ -92,20 +97,25 @@ export function WordDetail({ entryId }: WordDetailProps) {
   useEffect(() => {
     if (!dictDb || !isReady) return;
     let cancelled = false;
-    const load = async () => {
+    const load = async (): Promise<Found> => {
       const entry = entryId ? await getEntry(dictDb, entryId) : null;
       if (entry) return { id: entryId, entry };
-      const absence = (await isDictFull()) ? NOT_IN_DICTIONARY : NOT_YET_DOWNLOADED;
+      const absence = (await hasAllEntries(dictDb)) ? NOT_IN_DICTIONARY : NOT_YET_DOWNLOADED;
       return { id: entryId, entry, absence };
     };
     const task = InteractionManager.runAfterInteractions(() => {
       load()
-        .catch((err) => {
-          console.warn("[WordDetail] could not load the entry", err);
-          return { id: entryId, entry: null, absence: "This entry could not be loaded." };
-        })
         .then((result) => {
           if (!cancelled) setFound(result);
+        })
+        .catch((err) => {
+          console.warn("[WordDetail] could not load the entry", err);
+          if (cancelled) return;
+          const absence = "This entry could not be loaded.";
+          // The word may be on the screen already, from the dictionary that was open before.
+          setFound((shown) =>
+            shown?.entry && shown.id === entryId ? shown : { id: entryId, entry: null, absence },
+          );
         });
     });
     return () => {
