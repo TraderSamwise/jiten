@@ -39,6 +39,8 @@ export interface SyncOptions {
   userId: string;
   /** Nobody is waiting: changes from other devices may wait up to COMPARE_INTERVAL_MS. */
   background?: boolean;
+  /** Compare though nothing says that it is due: what is not sent now is deleted next. */
+  beforeClearing?: boolean;
   onProgress?: (progress: number) => void;
   onLabel?: (label: string) => void;
   onPullApplied?: (pulledRows: number) => void | Promise<void>;
@@ -677,11 +679,12 @@ const isClockSetBack = async (db: WrappedUserDb) =>
 
 /**
  * Have a sync compare if the clock was set back, as what is edited then looks as if it had been
- * sent. For before a try asks for anything: once one gets through the clock may have caught up.
+ * sent. For each edit, and before a try asks for anything, as the clock may soon have caught up.
  */
-export async function noteClockSetBack(db: WrappedUserDb): Promise<void> {
-  if (!(await isClockSetBack(db))) return;
+export async function noteClockSetBack(db: WrappedUserDb, turso: Client | null): Promise<void> {
   // Nor is an earlier compare to be gone on with, but one made since the clock was set back is.
+  if (turso && !lastFound.recent(turso)) lastFound.forget(turso);
+  if (!(await isClockSetBack(db))) return;
   // Without room for this a sync still sees it, if it gets through in time.
   await db
     .runAsync("DELETE FROM sync_meta WHERE key = ? OR (key = ? AND value > ?)", [
@@ -710,7 +713,14 @@ async function isCompareDue(
 export async function sync(
   localDb: WrappedUserDb,
   turso: Client,
-  { userId, background = false, onProgress, onLabel, onPullApplied }: SyncOptions,
+  {
+    userId,
+    background = false,
+    beforeClearing = false,
+    onProgress,
+    onLabel,
+    onPullApplied,
+  }: SyncOptions,
 ): Promise<SyncResult> {
   try {
     await requireOwner(localDb, userId);
@@ -741,7 +751,8 @@ export async function sync(
     // 2. If the server has changed, find what differs and take what is newer there
     const startedAt = new Date().toISOString();
     let found = background ? await foundBefore(localDb, turso) : null;
-    const comparing = !found && (await isCompareDue(localDb, version, background));
+    const comparing =
+      !found && (beforeClearing || (await isCompareDue(localDb, version, background)));
     if (comparing) found = await findDifference(localDb, turso, startedAt, version);
     const { pull, push }: Difference = found ?? { pull: new Map(), push: new Map() };
     log(comparing ? `compared at version ${version}` : `no compare at version ${version}`);
@@ -789,8 +800,9 @@ export async function sync(
     }
     // Sessions have no deleted state. Were all of them sent that the server lacks,
     // a history cleared on an older build would come back from another device.
+    const sessionsSince = beforeClearing ? EPOCH : lateBy(lastPushedAt);
     for (const table of CLOUD_APPEND_TABLES)
-      outgoing.push(...(await rowsToPush(run, table, lateBy(lastPushedAt), [])));
+      outgoing.push(...(await rowsToPush(run, table, sessionsSince, [])));
     let seen: number | null = found && known === version ? version : null;
     let pushed = 0;
     if (outgoing.length > 0) {

@@ -593,6 +593,51 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     });
   });
 
+  describe("with an edit that no sync was tried for before a slow clock was right again", () => {
+    const BEHIND = 20 * 60_000;
+    let name: string;
+    beforeEach(async () => {
+      h.hardSync = true;
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      vi.setSystemTime(Date.now() - BEHIND);
+      name = await edit("ann");
+      vi.setSystemTime(Date.now() + BEHIND);
+    });
+
+    it.each([20, 60_000])("sends it before a hard sync (%i ms later)", async (later) => {
+      await pass(later);
+      fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }));
+      await pass(20_000);
+      expect([h.alerts, h.questions]).toEqual([[], []]);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+      expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    });
+
+    it.each([20, 60_000])("warns before a switch, or has sent it (%i ms later)", async (later) => {
+      await pass(later);
+      setUser("ben");
+      await pass(20_000);
+      expect(h.questions).toHaveLength(1);
+      expect(/may not have been uploaded/.test(h.questions[0])).toBe(later === 20);
+      const sent = (await rows(h.clouds.ann.db)).filter((row) => row.endsWith(` ${name}`));
+      expect(sent).toEqual(later === 20 ? [] : inAll([name]));
+    });
+  });
+
+  it("sends an edit from before a slow clock was right again, though another came first", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await edit("ann");
+    vi.setSystemTime(Date.now() - 20 * 60_000);
+    const name = await edit("ann");
+    vi.setSystemTime(Date.now() + 20 * 60_000);
+    await pass(60_000);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
   it("keeps the changes if the user cancels, and uploads them on return", async () => {
     await start(platform);
     setUser("ann");
@@ -1712,6 +1757,62 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(await rows(h.clouds.ann.db)).not.toEqual(expect.arrayContaining(inAll([name])));
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  /** Rows that look as if they had been sent, and that nothing has noticed. */
+  const addUnnoticed = async () => {
+    const name = await add(h.device, "ann");
+    for (const table of Object.keys(TABLES))
+      await h.device.runAsync(`UPDATE ${table} SET updated_at = '2020-01-01' WHERE id = ?`, [name]);
+    await h.device.runAsync(
+      `INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms,
+        total_items, correct_count) VALUES (?, 'x', 'x', '2020-01-01', 1, 1, 1)`,
+      [name],
+    );
+    return name;
+  };
+  const sessions = (db: WrappedUserDb) =>
+    db.getAllAsync("SELECT id, started_at FROM practice_sessions");
+
+  it("sends before a hard sync what looks as if it had been sent", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const name = await addUnnoticed();
+    const [practiced] = await sessions(h.device);
+    // Behind another sync, whose request it joins.
+    void h.app.sync.triggerSync();
+    replace["a hard sync"]();
+    await pass(30_000);
+    expect([h.alerts, h.questions]).toEqual([[], []]);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    for (const db of [h.clouds.ann.db, h.device]) expect(await sessions(db)).toEqual([practiced]);
+  });
+
+  it.each([
+    ["the search for it is cut off", "batch", /SUM\(/, "Network request failed", /no connection/],
+    ["the server is full", "migrate", /./, "database or disk is full", /full/],
+  ])("clears nothing without asking if %s", async (_, call, query, message, reason) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await addUnnoticed();
+    const before = [await rows(h.device), await sessions(h.device)];
+    const { client } = h.clouds.ann;
+    const works = client[call];
+    client[call] = async (statements: unknown, mode: unknown) => {
+      if (query.test(JSON.stringify(statements))) throw new Error(message);
+      return works(statements, mode);
+    };
+    h.answer = false;
+    replace["a hard sync"]();
+    await pass(20_000);
+    expect(h.questions).toEqual([expect.stringMatching(/will be lost/)]);
+    expect(h.questions[0]).toMatch(reason);
+    expect([await rows(h.device), await sessions(h.device)]).toEqual(before);
   });
 
   it.each([
