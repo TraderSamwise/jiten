@@ -16,6 +16,7 @@ import {
   requireOwner,
   setDataOwner,
 } from "./data-owner";
+import { moveCardsInCloud } from "./moved-cards";
 import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
@@ -388,6 +389,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (!userDb) return;
       if (choice === "use-cloud") {
         await withoutSync(async () => {
+          await moveCardsInCloud(userDb, tursoRef.current);
           await resetLocalUserData(userDb);
           dirtyRef.current = false;
           setIsDirtyState(false);

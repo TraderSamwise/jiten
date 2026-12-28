@@ -5,6 +5,7 @@ import { mergeWordsAddedTwice } from "./added-twice";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
+import { moveCardsInCloud } from "./moved-cards";
 import { compare } from "./sync-compare";
 import {
   COMPARED_AT_KEY,
@@ -14,6 +15,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  MOVED_VERSION,
   PAGE_SIZE,
   placeholdersFor,
   setSyncMeta,
@@ -271,6 +273,15 @@ async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> 
   return n < wanted.length;
 }
 
+/**
+ * A card that was only moved elsewhere keeps what a repair did to it here, which goes undated
+ * and so is never sent.
+ */
+const takenOver = (table: string, col: string) =>
+  table === "srs_cards" && !["list_id", "updated_at"].includes(col)
+    ? `CASE WHEN excluded.updated_at = ${MOVED_VERSION} THEN ${table}.${col} ELSE excluded.${col} END`
+    : `excluded.${col}`;
+
 /** Write the server's rows here, where they are newer. */
 async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void> {
   if (rows.length === 0) return;
@@ -282,7 +293,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
   // built-in lists were made anew, gives way to the server's of the same date.
   const update = `ON CONFLICT(${pk}) DO UPDATE SET ${cols
     .filter((c) => c !== pk)
-    .map((c) => `${c} = excluded.${c}`)
+    .map((c) => `${c} = ${takenOver(name, c)}`)
     .join(", ")} WHERE excluded.${at} > ${name}.${at}
       OR (excluded.${at} = ${name}.${at} AND NOT COALESCE(${table.pushFilter ?? "1"}, 0))`;
   const insert = `INSERT OR IGNORE INTO ${name} (${cols.join(", ")}) VALUES (${placeholdersFor(cols)}) ${mutable ? update : ""}`;
@@ -619,6 +630,7 @@ export async function sync(
 
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
+    await moveCardsInCloud(localDb, turso);
     const { version, clearedUntil, hasAdded } = await settleClearedHistory(localDb, turso);
     const run: Run = {
       db: localDb,
