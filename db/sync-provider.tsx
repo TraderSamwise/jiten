@@ -17,7 +17,12 @@ import {
   setDataOwner,
 } from "./data-owner";
 import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
-import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
+import {
+  hasRefusedChanges,
+  hasUnsentChanges,
+  noteRemovedBooks,
+  queueUnsentChanges,
+} from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import type { Client } from "@libsql/client/web";
@@ -37,10 +42,10 @@ interface SyncContextType {
   isDirty: boolean;
   syncWithChoice: (choice: SyncChoice) => Promise<void>;
   /**
-   * Clear this device and download everything again. `mayClear` has the last word, once the
-   * cloud has answered. Throws if the cloud does not, or if the download fails.
+   * Clear this device and download everything again. Throws if the cloud does not answer, or
+   * something is changed here meanwhile, and nothing is cleared then. Or the download fails.
    */
-  replaceWithCloud: (mayClear?: () => Promise<boolean>) => Promise<void>;
+  replaceWithCloud: (options?: ReplaceOptions) => Promise<void>;
   withoutSync: <T>(task: () => Promise<T>) => Promise<T>;
   isSilentSync: boolean;
   tursoClient: Client | null;
@@ -52,6 +57,13 @@ interface SyncContextType {
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
   resolveFirstSyncChoice: (choice: SyncChoice) => void;
+}
+
+interface ReplaceOptions {
+  /** Aborted if the user has thought better of it. */
+  signal?: AbortSignal;
+  /** Given, what is unsent is sent first, and this asked if that did not work for all of it. */
+  mayLose?: (reason?: string) => Promise<boolean>;
 }
 
 interface SyncRequest {
@@ -68,6 +80,15 @@ interface QueuedSync {
   result: Promise<SyncResult>;
   settle: (result: Promise<SyncResult>) => void;
 }
+
+/** Fails if `work` takes longer. On Android a request has no limit of its own. */
+const withLimit = <T,>(work: Promise<T>): Promise<T> =>
+  Promise.race([
+    work,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Network request timed out")), CONNECT_LIMIT_MS),
+    ),
+  ]);
 
 /** Why a request to the cloud failed, for the user. */
 const reasonOf = (err: unknown) =>
@@ -204,12 +225,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   /** Also asked for during a sync, if the server refuses the token in use. */
   const requestToken = useCallback(
     (refused?: string): Promise<string> => {
-      const limit = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Network request timed out")), CONNECT_LIMIT_MS),
-      );
       // A token that comes too late is stored, and the next sync finds it.
-      const token = getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!, refused);
-      return Promise.race([token, limit]);
+      return withLimit(getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!, refused));
     },
     [userId],
   );
@@ -225,9 +242,10 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   /** Throws unless the cloud answers this account now. For before anything is cleared. */
   const requireCloud = useCallback(async () => {
     try {
-      await (await connect()).execute("SELECT 1");
+      const turso = await connect();
+      await withLimit(turso.execute("SELECT 1"));
     } catch (err) {
-      throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`);
+      throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
     }
   }, [connect]);
 
@@ -372,7 +390,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         setSettledDb(userDb);
       } catch (err) {
         if (!mountedRef.current) return;
-        captureException(err, { tags: { type: "first_sync_choice" } });
+        if (!isNetworkError((err as Error).cause))
+          captureException(err, { tags: { type: "first_sync_choice" } });
         const reason = err instanceof Error ? err.message : String(err);
         setSwitchError(`That did not work: ${reason}`);
         setNeedsFirstSyncChoice(true);
@@ -408,26 +427,51 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   );
 
   const replaceWithCloud = useCallback(
-    async (mayClear?: () => Promise<boolean>) => {
+    async ({ signal, mayLose }: ReplaceOptions = {}) => {
       if (!userDb) return;
-      // A sync still running would record as compared what is wiped here.
-      const cleared = await withoutSync(async () => {
-        await requireCloud();
-        if (mayClear && !(await mayClear())) return false;
-        await resetLocalUserData(userDb);
-        await hydrateUserStores(userDb);
-        return true;
-      });
+      // Nobody waits for it any more, and it must not speak to the next account.
+      const isOver = () => !!signal?.aborted || !mountedRef.current;
+      let cleared = false;
+      try {
+        let changes = changesRef.current;
+        if (mayLose) {
+          const sent = await doSyncRef.current({ asked: true, compareNow: true });
+          changes = changesRef.current;
+          if (isOver()) return;
+          if (!sent.ok || dirtyRef.current || (await hasRefusedChanges(userDb))) {
+            await requireCloud();
+            // Outside withoutSync(), as the answer can take any time.
+            if (isOver() || !(await mayLose(sent.error))) return;
+          }
+        }
+        // A sync still running would record as compared what is wiped here.
+        await withoutSync(async () => {
+          if (isOver()) return;
+          await requireCloud();
+          if (isOver()) return;
+          if (changesRef.current !== changes)
+            throw new Error(
+              "Nothing on this device was cleared, as something was changed on it meanwhile. Please try again.",
+            );
+          await resetLocalUserData(userDb);
+          cleared = true;
+          dirtyRef.current = false;
+          setIsDirtyState(false);
+          await hydrateUserStores(userDb);
+        });
+      } catch (err) {
+        if (isOver() && !cleared) return;
+        throw err;
+      }
       if (!cleared) return;
-      // Dirty, so that a download that fails is tried again at every tick.
-      markDirty();
-      const result = await doSyncRef.current({ asked: true, compareNow: true });
-      if (!result.ok)
-        throw new Error(
-          `This device was cleared, but the download failed: ${result.error} It is tried again while the app is open.`,
-        );
+      const { ok, error } = await doSyncRef.current({ asked: true, compareNow: true });
+      if (ok || !mountedRef.current || isClosedUserDbConnectionError(error)) return;
+      retryRef.current ??= { silent: true };
+      throw new Error(
+        `This device was cleared, but the download failed: ${error} It is tried again while the app is open.`,
+      );
     },
-    [userDb, withoutSync, requireCloud, markDirty],
+    [userDb, withoutSync, requireCloud],
   );
 
   const syncWithChoice = useCallback(
@@ -507,7 +551,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
         // A comparison reads the whole library, so only one more try makes it at once.
         // After a refused token (401) too, as nothing says when a new one can be had.
-        if (unreached || /HTTP status 401/.test(reason))
+        if (unreached || /HTTP status 401/.test(error))
           retryRef.current = { silent: true, compareNow: compareNow && !silent };
         const before = failureRef.current?.error === error ? failureRef.current : null;
         // No access is announced only if it lasts: a new account's database takes a moment.

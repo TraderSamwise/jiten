@@ -27,6 +27,12 @@ async function getMeta(db: WrappedUserDb, key: string): Promise<string | undefin
 const hasSynced = async (db: WrappedUserDb) =>
   (await getMeta(db, "remote_schema_version")) !== undefined;
 
+/** Whether the server refused rows of this device, which a sync that succeeds leaves out. */
+export async function hasRefusedChanges(db: WrappedUserDb): Promise<boolean> {
+  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
+  return refused.some((row) => row.startsWith("push "));
+}
+
 /**
  * Whether this device may hold changes the cloud does not have: edits since the
  * last push that the push would send, or rows the server refused. A book's text
@@ -37,8 +43,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;
   const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
   if (pushedAt > completedAt) return true;
-  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
-  if (refused.some((row) => row.startsWith("push "))) return true;
+  if (await hasRefusedChanges(db)) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;

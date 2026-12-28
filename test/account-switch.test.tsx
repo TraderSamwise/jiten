@@ -72,6 +72,8 @@ const h = vi.hoisted(() => ({
   /** Set, the screen is the dialog of the hard sync. */
   hardSync: false,
   HardSyncModal: null as any,
+  /** How often that dialog has closed. */
+  closed: 0,
 }));
 
 vi.stubGlobal("__DEV__", true);
@@ -215,7 +217,7 @@ vi.mock("@/components/AssociationBackfill", () => ({
     h.app = { sync: h.syncProvider.useSync(), db };
     useEffect(() => () => void (db && h.onLeave?.(db)), [db]);
     useEffect(() => () => void (h.app = { ...h.app, db: null }), []);
-    if (h.hardSync) return <h.HardSyncModal visible onClose={() => {}} />;
+    if (h.hardSync) return <h.HardSyncModal visible onClose={() => (h.closed += 1)} />;
     if (!h.deleteAccount) return null;
     return (
       <h.DeleteDataModal visible isSignedIn onClose={() => {}} deleteAccount={h.deleteAccount} />
@@ -421,6 +423,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       failSignOut: false,
       deleteAccount: null,
       hardSync: false,
+      closed: 0,
       hydrated: [],
       slow: null,
       offline: false,
@@ -1172,6 +1175,21 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await rows(h.clouds.ann.db)).toEqual(await rows(h.device));
     });
 
+    it("says nothing if the other one takes them while a cleared device downloads", async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const before = h.hydrated.length;
+      void runSyncChoice(() => h.app.sync.syncWithChoice("use-cloud"));
+      while (h.hydrated.length === before) await pass(1);
+      useElsewhere();
+      await pass(20_000);
+      expect(h.alerts).toEqual([]);
+      h.lock.takeDatabase();
+      await pass(60_000);
+      expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    });
+
     it("asks on coming back if the account changed meanwhile", async () => {
       await start(platform);
       setUser("ann");
@@ -1509,6 +1527,30 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   };
   const both = Object.entries(replace);
 
+  /** Keep the cloud from answering whether it is there, until this is called. */
+  const holdAnswer = () => {
+    const { client } = h.clouds.ann;
+    const { execute } = client;
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    client.execute = async (query: unknown) => {
+      if (query === "SELECT 1") await held;
+      return execute(query);
+    };
+    return answer;
+  };
+  /** Let the cloud fail at everything but that, until this is called. */
+  const failSyncs = () => {
+    const { client } = h.clouds.ann;
+    const works = { ...client };
+    for (const call of Object.keys(client))
+      client[call] = async (query: unknown) => {
+        if (query === "SELECT 1") return works[call](query);
+        throw new Error("the server is out of order");
+      };
+    return () => Object.assign(client, works);
+  };
+
   it.each(
     both.flatMap(([what, ask]) =>
       (["offline", "refused", "tokenStatus"] as const).map((trouble) => [what, trouble, ask]),
@@ -1552,6 +1594,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.questions).toEqual([]);
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    expect(h.closed).toBe(1);
   });
 
   it("does not send what the cloud's data is to replace", async () => {
@@ -1565,22 +1608,144 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 
-  it.each([true, false])("asks before a hard sync loses what cannot be sent (%s)", async (yes) => {
+  it.each([
+    ["yes", true],
+    ["no", true],
+    ["yes", false],
+  ])("asks before a hard sync loses what cannot be sent (%s, %s)", async (reply, isDirty) => {
     h.hardSync = true;
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    h.clouds.ann.client.migrate = async () => {
-      throw new Error("BLOCKED: writes are blocked");
-    };
-    const name = await edit("ann");
-    h.answer = yes;
+    if (isDirty) await edit("ann");
+    const before = await rows(h.device);
+    const repair = failSyncs();
+    h.answer = null;
+    replace["a hard sync"]();
+    await pass(10_000);
+    expect(h.questions).toEqual([
+      expect.stringMatching(/not have been uploaded.*will be lost.*out of order/),
+    ]);
+    expect(await rows(h.device)).toEqual(before);
+    repair();
+    const hydrated = h.hydrated.length;
+    h.reply!(reply === "yes");
+    await pass(10_000);
+    expect(h.hydrated.length > hydrated).toBe(reply === "yes");
+    expect(await rows(h.device)).toEqual(reply === "yes" ? await rows(h.clouds.ann.db) : before);
+    expect(h.closed).toBe(1);
+  });
+
+  it("asks before a hard sync loses a row that the server refused", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await h.clouds.ann.db.runAsync(
+      "CREATE TRIGGER refuse BEFORE INSERT ON course_progress BEGIN SELECT RAISE(IGNORE); END",
+    );
+    await edit("ann");
     replace["a hard sync"]();
     await pass(20_000);
-    expect(h.questions).toEqual([expect.stringMatching(/could not be uploaded.*will be lost/)]);
-    expect(h.questions[0]).toContain("writes are blocked");
-    if (yes) expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
-    else expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+    expect(h.questions).toEqual([expect.stringMatching(/will be lost if you go on\.$/)]);
+  });
+
+  it("asks nothing before a hard sync for a row from a device whose clock is ahead", async () => {
+    h.hardSync = true;
+    await start(platform);
+    const later = new Date(Date.now() + 86_400_000).toISOString();
+    await h.clouds.ann.db.runAsync(TABLES.lists, ["ann-ahead", later, later]);
+    setUser("ann");
+    await pass(20_000);
+    expect(await rows(h.device)).toContain("lists ann-ahead");
+    replace["a hard sync"]();
+    await pass(20_000);
+    expect(h.questions).toEqual([]);
+    expect(h.closed).toBe(1);
+  });
+
+  it("holds nothing up with its question, and clears no change made meanwhile", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    failSyncs();
+    h.answer = null;
+    replace["a hard sync"]();
+    await pass(10_000);
+    let ran = false;
+    await Promise.all([h.app.sync.withoutSync(async () => void (ran = true)), pass(1_000)]);
+    expect(ran).toBe(true);
+    const name = await edit("ann");
+    h.reply!(true);
+    await pass(20_000);
+    expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]);
+    expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each(both)("clears nothing changed after %s was asked for", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const answer = holdAnswer();
+    ask();
+    await pass(5_000);
+    const name = await edit("ann");
+    answer();
+    await pass(20_000);
+    expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]);
+    expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each(both)("gives up %s that the cloud never answers", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const before = await rows(h.device);
+    holdAnswer();
+    ask();
+    await pass(20_000);
+    expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*connection/i)]);
+    expect(await rows(h.device)).toEqual(before);
+    const name = await edit("ann");
+    await pass(40_000);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each(["answers", "never answers"])(
+    "says and clears nothing once a hard sync is cancelled, if the cloud %s",
+    async (what) => {
+      h.hardSync = true;
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const answer = holdAnswer();
+      replace["a hard sync"]();
+      await pass(5_000);
+      const hydrated = h.hydrated.length;
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      if (what === "answers") answer();
+      await pass(20_000);
+      expect(h.hydrated).toHaveLength(hydrated);
+      expect(h.alerts).toEqual([]);
+      expect(h.closed).toBe(1);
+    },
+  );
+
+  it.each(both)("tells the next account nothing of %s", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    holdAnswer();
+    ask();
+    await pass(5_000);
+    setUser("ben");
+    await pass(30_000);
+    expect(h.alerts).toEqual([]);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
   });
 
   it.each(both)("says that %s could not be downloaded, and goes on trying", async (_, ask) => {
@@ -1592,17 +1757,14 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await h.device.runAsync(
       "CREATE TRIGGER wipe AFTER DELETE ON lists BEGIN INSERT INTO wiped VALUES (OLD.id); END",
     );
-    const { client } = h.clouds.ann;
-    const works = { ...client };
+    await edit("ann");
     ask();
     while (!(await h.device.getFirstAsync("SELECT id FROM wiped"))) await pass(1);
-    for (const call of Object.keys(client))
-      client[call] = async () => {
-        throw new Error("the server is out of order");
-      };
+    const repair = failSyncs();
     await pass(20_000);
     expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*failed.*out of order/)]);
-    Object.assign(client, works);
+    expect(h.app.sync.isDirty).toBe(false);
+    repair();
     await pass(40_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
@@ -1622,6 +1784,19 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     h.choice.onChoice("use-cloud");
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("asks again at a first sign-in that the cloud never answers", async () => {
+    await start(platform);
+    const name = await edit("ann");
+    setUser("ann");
+    await pass(3_000);
+    holdAnswer();
+    h.choice.onChoice("use-cloud");
+    await pass(20_000);
+    expect(await rows(h.device)).toEqual(inAll([name]));
+    expect(h.choice.visible).toBe(true);
+    expect(h.choice.description).toMatch(/connection/);
   });
 
   it("answers a sync that waited for one whose own request for a token failed", async () => {

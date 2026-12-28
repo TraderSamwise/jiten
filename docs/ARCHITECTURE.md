@@ -1034,7 +1034,7 @@ Orchestrates when and how sync runs. Exposes `useSync()` hook with:
 - `syncStatus` — `"disabled" | "idle" | "syncing" | "error"`
 - `triggerSync(compareNow?)` — pass `true` when the user asked for the sync, so that it does not wait for the ten minutes between compares and says so if there is no connection. Resolves with the result of the sync that covers the request, also if it had to be queued, so never await it inside `withoutSync()`
 - `markDirty()` — marks data as changed, persists `sync_dirty` flag to `sync_meta`
-- `replaceWithCloud(mayClear?)` — clears this device and downloads everything again, if the cloud answers; see [Hard Sync](#hard-sync-componentshardsyncmodaltsx)
+- `replaceWithCloud({ signal, mayLose }?)` — clears this device and downloads everything again, if the cloud answers; see [Hard Sync](#hard-sync-componentshardsyncmodaltsx)
 - `withoutSync(task)` — waits for a running sync, then runs `task` with none until it is over. For anything that rewrites what a sync reads
 - `isSilentSync` — true when the current sync should not show progress UI
 
@@ -1068,7 +1068,7 @@ The sync system follows these rules exactly:
 | Rename list                       | `markDirty()`                  | No (deferred) |
 | Manual sync (settings)            | `triggerSync(true)`            | Yes           |
 | Delete data modal                 | `triggerSync()`                | Yes           |
-| Hard sync                         | `triggerSync(true)`            | Yes           |
+| Hard sync, Use Cloud Data         | `replaceWithCloud()`           | Yes           |
 | Loop tick (dirty, or a retry)     | `doSync({ silent: true })`     | No            |
 | Loop tick (force, every Nth)      | `doSync({ silent: true })`     | No            |
 | Return to foreground              | `doSync({ compareNow: true })` | Yes           |
@@ -1241,16 +1241,17 @@ Screens using this pattern:
 
 Available in Settings > Data when signed in. `resetLocalUserData()` wipes the local copy of what the cloud has, the in-memory stores are reloaded, and a sync then fetches everything. "Use Cloud Data" after a refresh does the same. Both go through `replaceWithCloud()` in the sync provider.
 
-- **Nothing is cleared before the cloud has answered.** `requireCloud()` connects and sends a query that needs nothing but a token the server takes. If that fails, the user is told why and the device stays as it is. The first sign-in's "Use Cloud Data" asks first too.
-- **Hard Sync sends what is unsent first**, with an ordinary sync. It is there to mend a device, not to undo the user's work, and the loop would have sent those changes within 30 seconds anyway. A sync that fails though the cloud answers does not stop it, or it could not mend what makes the sync fail. If changes are still unsent then, the user is asked, and told that they will be lost.
+- **Nothing is cleared before the cloud has answered.** `requireCloud()` connects and sends a query that needs nothing but a token the server takes. If that fails, or takes more than 10 seconds, the user is told why and the device stays as it is. The first sign-in's "Use Cloud Data" asks first too.
+- **Hard Sync sends what is unsent first**, with an ordinary sync. It is there to mend a device, not to undo the user's work, and the loop would have sent those changes within 30 seconds anyway. A sync that fails though the cloud answers does not stop it, or it could not mend what makes the sync fail. If that sync failed, or the server refused a row, or something was changed meanwhile, the user is asked, and told that such changes will be lost. The question holds nothing up. Books under Recent that were never saved are not sent, and the dialog says that they go.
 - **"Use Cloud Data" does not send them**: to drop them is what the user chose, over "Merge", and the dialog says so.
+- **What is changed after the user agreed is not lost.** They agreed to lose what there was, so nothing is cleared then, and they are told to try again. Nor is anything cleared once they cancel, or the account leaves, and nothing is said of it.
 
 - **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner, the note that nothing of an earlier build is unsent, and `sent_until`, see below). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
 - **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe. What the app saves during the wipe waits for its end (`userDb.alone()`), or it would be wiped too, or undone with a wipe that failed.
 - **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history and the device-only tables too (`wipeAccountData()`), as nobody knows whose they are.
 - **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next mount replaces the words of the default lists and creates what is missing, which mends a damaged one.
 - **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them. A lifted card with a change that was never sent goes, or it could outlive its list: the wipe notes in `sent_until` when the last push was, and keeps only cards from before. A restore clears that note.
-- **Then the download.** If the sync that follows fails, the user is told, and it is tried again at every tick.
+- **Then the download.** If the sync that follows fails, the user is told, and it is tried again at the next tick.
 
 ### Data deletion (`components/DeleteDataModal.tsx`)
 
