@@ -132,7 +132,7 @@ function cloudFor(db: TestDb): Client {
     for (const stmt of stmts) results.push(await execute(stmt));
     return results;
   };
-  return { execute, batch } as unknown as Client;
+  return { execute, batch, migrate: batch } as unknown as Client;
 }
 
 async function syncOk(db: TestDb, cloud: TestDb) {
