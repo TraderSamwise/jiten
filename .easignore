@@ -6,6 +6,10 @@
 .git
 .env*.local
 
+# Local server settings: a cloud build has no use for them. Leave .env.production
+# out of this list — the app's public settings reach the build only through it.
+.env
+
 # Ignore native projects entirely — EAS regenerates them from app.config.js via
 # prebuild (CNG). Uploading a local ios/android makes EAS SKIP prebuild and build
 # a STALE native project, so icon/splash/app.config changes silently don't apply.
