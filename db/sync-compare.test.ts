@@ -266,7 +266,7 @@ describe("a server that refuses writes", () => {
   }
   /** As SyncProvider does it. */
   const trySync = async (background = true, db: WrappedUserDb = a) => {
-    await noteClockSetBack(db);
+    await noteClockSetBack(db, app);
     const { ok } = await sync(db, app, { userId: "me", background });
     pass(MINUTE / 2);
     return ok;
@@ -627,6 +627,25 @@ describe("a server that refuses writes", () => {
       expect(compares).toBe(2);
       await expectSame();
     });
+
+    it.each(Object.entries(missing))(
+      "gets an edit made once there was room and the clock was set back %s",
+      async (_, lose) => {
+        await lose();
+        expect(await trySync(true, full())).toBe(false);
+        pass(-30 * MINUTE);
+        await note(a, "六", "edited");
+        const { execute } = app;
+        app.execute = async () => {
+          throw new Error("Network request failed");
+        };
+        expect(await trySync()).toBe(false);
+        app.execute = execute;
+        pass(34 * MINUTE);
+        expect(await trySync()).toBe(true);
+        await expectSame();
+      },
+    );
 
     it.each(Object.entries(missing))("gives all back after a hard sync %s", async (_, lose) => {
       await lose();

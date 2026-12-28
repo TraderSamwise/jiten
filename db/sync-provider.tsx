@@ -81,6 +81,8 @@ interface SyncRequest {
   silent?: boolean;
   /** Look for other devices' changes now, though it reads the whole library. */
   compareNow?: boolean;
+  /** Find all that was never sent, as this device is cleared next. */
+  beforeClearing?: boolean;
 }
 
 /** The requests made during a sync, as one, and what becomes of it. */
@@ -410,7 +412,10 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   const markDirty = useCallback(() => {
     changesRef.current++;
-    if (!userDb || dirtyRef.current) return;
+    if (!userDb) return;
+    // Now, as the clock can be right again before a sync is tried.
+    noteClockSetBack(userDb, tursoRef.current).catch(() => {});
+    if (dirtyRef.current) return;
     dirtyRef.current = true;
     setIsDirtyState(true);
     userDb
@@ -449,7 +454,11 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         // Before waiting for any sync, as one takes minutes to give up if the cloud never answers.
         await requireCloud();
         if (mayLose) {
-          const sent = await doSyncRef.current({ asked: true, compareNow: true });
+          const sent = await doSyncRef.current({
+            asked: true,
+            compareNow: true,
+            beforeClearing: true,
+          });
           if (isOver()) return;
           // Outside withoutSync(), as the answer can take any time.
           if (!sent.ok || (await hasRefusedChanges(userDb))) {
@@ -526,6 +535,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       asked = false,
       silent = false,
       compareNow = false,
+      beforeClearing = false,
     }: SyncRequest): Promise<SyncResult> => {
       if (!isRealUser || !userDb || !reconciled || !mountedRef.current) return noopResult;
 
@@ -536,6 +546,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           asked: asked || (prev?.request.asked ?? false),
           silent: silent && (prev?.request.silent ?? true),
           compareNow: compareNow || (prev?.request.compareNow ?? false),
+          beforeClearing: beforeClearing || (prev?.request.beforeClearing ?? false),
         };
         if (prev) {
           prev.request = request;
@@ -590,7 +601,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       let turso: Client;
       try {
         // Now, as there may be no connection for as long as the clock is behind.
-        await noteClockSetBack(userDb);
+        await noteClockSetBack(userDb, tursoRef.current);
         // That can wait for a long write, and the next account may be here by now.
         if (!mountedRef.current) {
           connectingRef.current = false;
@@ -607,7 +618,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       }
       connectingRef.current = false;
       // Work in withoutSync() does not wait for a connection, so it may have begun.
-      if (syncingRef.current) return doSyncRef.current({ asked, silent, compareNow });
+      if (syncingRef.current)
+        return doSyncRef.current({ asked, silent, compareNow, beforeClearing });
 
       syncingRef.current = true;
       try {
@@ -628,6 +640,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const result = await sync(userDb, turso, {
           userId,
           background: !compareNow,
+          beforeClearing,
           onProgress: setSyncProgress,
           onLabel: setSyncLabel,
           onPullApplied: async (pulledRows) => {

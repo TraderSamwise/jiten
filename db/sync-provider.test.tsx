@@ -674,7 +674,8 @@ describe("SyncProvider", () => {
     await settle();
     await advance(600);
     mockSync.mockClear();
-    mockClockCheck.mockRejectedValueOnce(new Error("disk I/O error"));
+    // For the change that it notes, and for the sync.
+    for (let i = 0; i < 2; i++) mockClockCheck.mockRejectedValueOnce(new Error("disk I/O error"));
     let answer: SyncResult | undefined;
     await act(async () => void result.current.triggerSync(true).then((r) => (answer = r)));
     await settle();
@@ -693,6 +694,7 @@ describe("SyncProvider", () => {
     await advance(600);
     mockSync.mockClear();
     let finishCheck!: () => void;
+    mockClockCheck.mockResolvedValueOnce();
     mockClockCheck.mockImplementationOnce(() => new Promise((resolve) => (finishCheck = resolve)));
     let answers = 0;
     await act(async () => {
