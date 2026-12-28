@@ -40,20 +40,20 @@ describe("a list without all of its cards", () => {
 
   it("gets one for each word, in the order of the list", async () => {
     expect(await countNewWords(db, "words")).toBe(3);
-    await addMissingCards(db, "words");
-    await addMissingCards(db, "words");
+    await addMissingCards(db, "words", false);
+    await addMissingCards(db, "words", false);
     expect(await cards("words")).toEqual(["二", "一", 7]);
     expect(await countNewWords(db, "words")).toBe(3);
   });
 
   it("keeps the ones it has, and none for a removed word", async () => {
-    await addMissingCards(db, "words");
+    await addMissingCards(db, "words", false);
     await db.runAsync("UPDATE srs_cards SET state = 2 WHERE entry_id = 7");
     await db.runAsync("UPDATE srs_cards SET deleted_at = 'now' WHERE kanji_literal IS NOT NULL");
     await db.runAsync("UPDATE list_entries SET deleted_at = 'now' WHERE kanji_literal = '一'");
     expect(await countNewWords(db, "words")).toBe(1);
-    await addMissingCards(db, "words");
-    expect(await cards("words")).toEqual([7, "二"]);
+    await addMissingCards(db, "words", false);
+    expect(await cards("words")).toEqual(["二", 7]); // in its old place
   });
 });
 
@@ -61,11 +61,11 @@ describe("a lesson of the kanji course", () => {
   it("is studied whole until the course has made its first card", async () => {
     await add(LESSON, 0, "一", 0);
     await add(LESSON, 0, "二", 1);
-    await addMissingCards(db, LESSON);
+    await addMissingCards(db, LESSON, false);
     expect(await cards(LESSON)).toEqual(["一", "二"]);
 
     await db.runAsync("DELETE FROM srs_cards WHERE kanji_literal = '二'");
-    await addMissingCards(db, LESSON);
+    await addMissingCards(db, LESSON, false);
     expect(await cards(LESSON)).toEqual(["一"]);
     expect(await countNewWords(db, LESSON)).toBe(1);
   });

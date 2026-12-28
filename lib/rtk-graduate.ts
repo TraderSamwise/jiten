@@ -16,8 +16,15 @@ export function lessonListId(unit: number): string {
   return makeDefaultListId(`RTK Lesson ${unit}`);
 }
 
+const LESSON_LIST_PREFIX = makeDefaultListId("RTK Lesson ");
+
 export function isRtkLessonList(listId: string): boolean {
-  return listId.startsWith(makeDefaultListId("RTK Lesson "));
+  return listId.startsWith(LESSON_LIST_PREFIX);
+}
+
+/** What comes before the kanji in the id of a lesson's card. */
+export function lessonCardIdPrefix(listId: string): string {
+  return `rtk-card:${listId.slice(LESSON_LIST_PREFIX.length)}:`;
 }
 
 /**
@@ -28,7 +35,7 @@ export function isRtkLessonList(listId: string): boolean {
  * is ignored.
  */
 function cardId(unit: number, literal: string): string {
-  return `rtk-card:${unit}:${literal}`;
+  return lessonCardIdPrefix(lessonListId(unit)) + literal;
 }
 
 function entryId(unit: number, literal: string): string {

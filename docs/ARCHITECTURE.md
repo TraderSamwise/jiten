@@ -1386,7 +1386,7 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
   - This naturally introduces new cards as the deque thins out
 - **One answer at a time**: taps go through `answer()`, which drops a second one while the first is being stored, and tells the learner if it could not be. Going back and rating again takes back every later answer: the card, its review log, its practice event and its timer
 - **Reloading the queue** mid-session (a setting saved, statistics cleared, the next batch) goes through `reloadQueue()`, an effect, so that it sees the settings just saved
-- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens
+- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens. Another device may do the same or have studied the word already, so the ids are derived from list and word and an unstudied card is dated 1970: any other copy replaces it, and it is not sent until it is studied. With an account, words that arrived since the last completed sync wait, because their cards may still be on the way (default lists do not: their words are never synced)
 - **Re-queue**: failed/learning cards push to back of the active deque (~10 cards away, not 300+)
 - Graduated cards (stage 1) pass in 1 correct answer → recalculate interval, removed from session
 - New/learning cards (stage 0) need 3 correct in a row to graduate, counted in

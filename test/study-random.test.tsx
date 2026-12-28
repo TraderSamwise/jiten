@@ -266,6 +266,13 @@ it.each(RUNS)(
   { timeout: 60_000 },
   async (mode, seed) => {
     const bench = await openBench({ mode, words: WORDS });
+    // Only a card under review can be rated Hard or Easy.
+    if (mode === "srs") {
+      await bench.db.runAsync(
+        `UPDATE srs_cards SET state = 2, stability = 5, difficulty = 5, reps = 3,
+           scheduled_days = 5, last_review = '2026-03-05T10:00:00.000Z' WHERE entry_id % 2`,
+      );
+    }
     const learner = new Learner(bench, mode, randomFrom(seed));
     await learner.start();
     try {

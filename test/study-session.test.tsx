@@ -12,6 +12,7 @@ import {
   press,
   settle,
   shown,
+  slowTaps,
   spellLikeWord1,
   storedList,
   tap,
@@ -184,6 +185,26 @@ describe("going back", () => {
     expect(shown()).toBe(2);
   });
 
+  it.each([
+    ["Again", 1],
+    ["Hard", 2],
+    ["Good", 3],
+    ["Easy", 4],
+  ])("to a card under review stores the new rating (%s)", async (label, rating) => {
+    const bench = await openBench({ mode: "srs", words: 3 });
+    await bench.db.runAsync(
+      `UPDATE srs_cards SET state = 2, stability = 5, difficulty = 5, reps = 3,
+         scheduled_days = 5, last_review = '2026-03-05T10:00:00.000Z'`,
+    );
+    await openStudy();
+    await press(label === "Good" ? "Hard" : "Good");
+    await back(1);
+    await press(label);
+    expect(await logs(bench)).toEqual([`card1:${rating}`]);
+    expect((await bench.card(1)).reps).toBe(4);
+    expect(shown()).toBe(2);
+  });
+
   it("takes the timers of the undone answers away", async () => {
     const bench = await openBench({ mode: "srs", words: 4 });
     await openStudy();
@@ -231,7 +252,68 @@ describe("going back", () => {
   );
 });
 
+describe("a rating changed at a bad moment", () => {
+  it("does not bring the card back for the answer it replaces", async () => {
+    const bench = await openBench({ mode: "srs", words: 4 });
+    await openStudy();
+    await press(/^Fail/); // word 1, back in a minute
+    await wait(MINUTE - 1);
+    await back(1);
+    tap(/^Pass/);
+    await wait(1); // the minute is over while the failure is being undone
+    const asked: (number | null)[] = [];
+    for (let i = 0; i < 3; i++) {
+      asked.push(shown());
+      await press(/^Pass/);
+    }
+    expect(asked).toEqual([2, 3, 4]);
+    expect(has("Learning in progress")).toBe(true);
+    expect(await logs(bench)).toEqual(["card1:3", "card2:3", "card3:3", "card4:3"]);
+  });
+
+  it("is stored once when tapped again before the next card is drawn", async () => {
+    const bench = await openBench({ mode: "srs", words: 3 });
+    await openStudy();
+    await press(/^Fail/);
+    await back(1);
+    await slowTaps(/^Pass/, /^Pass/);
+    expect(await logs(bench)).toEqual(["card1:3"]);
+    expect((await bench.card(1)).reps).toBe(1);
+    expect(shown()).toBe(2);
+  });
+
+  it("counts every answer once when the first try is refused half-way", async () => {
+    const bench = await openBench({ mode: "srs", words: 3, list: { learning_steps: '["1m"]' } });
+    await openStudy();
+    await press(/^Pass/);
+    await press(/^Pass/);
+    await back(2);
+    let updates = 0;
+    bench.refuse((sql) => sql.includes("UPDATE srs_cards") && ++updates === 2);
+    await press(/^Pass/);
+    expect(alerts).toHaveBeenCalledTimes(1);
+    bench.refuse(null);
+    for (let i = 0; i < 3; i++) await press(/^Pass/);
+    expect(await logs(bench)).toEqual(["card1:3", "card2:3", "card3:3"]);
+    expect(await sessions(bench)).toMatchObject([{ total_items: 3, correct_count: 3 }]);
+  });
+});
+
 describe("the session's summary", () => {
+  it("is one, though the last answer ends while a card is on its way back", async () => {
+    const bench = await openBench({ mode: "srs", words: 2, list: { learning_steps: '["1m"]' } });
+    await openStudy();
+    await press(/^Fail/);
+    const letThrough = bench.hold((sql) => /^SELECT[^]*FROM srs_cards WHERE id = /.test(sql));
+    await wait(MINUTE);
+    await press(/^Pass/);
+    letThrough();
+    await settle();
+    expect(shown()).toBe(1);
+    await press(/^Pass/);
+    expect(await sessions(bench)).toMatchObject([{ total_items: 3, correct_count: 2 }]);
+  });
+
   it("counts the wrong answers", async () => {
     const bench = await openBench({ mode: "simple_srs", words: 1 });
     await openStudy();
@@ -390,6 +472,57 @@ describe("a lookalike added to the review", () => {
     expect(has("Learning in progress")).toBe(true);
     expect(await logs(bench)).toEqual(expected);
     expect((await bench.card(other)).reps).toBe(2);
+  });
+
+  const failWord1 = async (mode: "srs" | "simple_srs", other: number, words = 4) => {
+    const bench = await openBench({ mode, words });
+    spellLikeWord1(other);
+    await bench.db.runAsync("UPDATE srs_cards SET reps = 5, lapses = 4 WHERE id = 'card1'");
+    await openStudy();
+    await press(/^Fail/);
+    return bench;
+  };
+
+  it.each([
+    ["srs", 2],
+    ["srs", 3],
+    ["simple_srs", 2],
+    ["simple_srs", 3],
+  ] as const)("is as it was once that failure is undone (%s, word %i)", async (mode, other) => {
+    const bench = await failWord1(mode, other);
+    await press("Add to review");
+    expect((await bench.card(other)).reps).toBe(1);
+    await back(1);
+    await press(/^Pass/);
+    expect(await bench.card(other)).toMatchObject({
+      reps: 0,
+      lapses: 0,
+      state: 0,
+      simpleStage: null,
+      simpleRun: 0,
+    });
+    expect((await logs(bench)).filter((log) => log.startsWith(`card${other}:`))).toEqual([]);
+    for (let i = 0; i < 3; i++) await press(/^Pass/);
+    expect((await bench.cards()).map((card) => card.reps)).toEqual([6, 1, 1, 1]);
+  });
+
+  it("stays added when only a later answer is undone", async () => {
+    const bench = await failWord1("srs", 3);
+    await press("Add to review");
+    await press(/^Pass/); // word 2
+    await back(1);
+    await press(/^Fail/);
+    expect(await logs(bench)).toEqual(["card1:1", "card3:1", "card2:1"]);
+  });
+
+  it("is offered again when the database refuses it", async () => {
+    const bench = await failWord1("srs", 3);
+    bench.refuse((sql) => sql.includes("UPDATE srs_cards"));
+    await press("Add to review");
+    expect(alerts).toHaveBeenCalledTimes(1);
+    bench.refuse(null);
+    await press("Add to review");
+    expect(await logs(bench)).toEqual(["card1:1", "card3:1"]);
   });
 });
 

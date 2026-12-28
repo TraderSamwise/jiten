@@ -139,7 +139,9 @@ vi.mock("@/db/provider", () => ({
   useDatabase: () => ({ dictDb: h.dictDb, audioDb: null, strokesDb: null }),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
-vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ markDirty: h.markDirty }) }));
+vi.mock("@/db/sync-provider", () => ({
+  useSync: () => ({ markDirty: h.markDirty, syncStatus: "disabled" }),
+}));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => ids.map(word),
 }));
@@ -210,6 +212,8 @@ export interface StudyBench {
   db: Raw;
   /** Refuses the writes this returns true for. */
   refuse: (when: ((sql: string) => boolean) | null) => void;
+  /** Keeps the statements this returns true for waiting, until the result is called. */
+  hold: (when: (sql: string) => boolean) => () => void;
   cards: () => Promise<SrsCardRow[]>;
   card: (word: number) => Promise<SrsCardRow>;
 }
@@ -255,10 +259,12 @@ export async function openBench(options: {
   }
 
   let refused: ((sql: string) => boolean) | null = null;
+  let held: { when: (sql: string) => boolean; until: Promise<void> } | null = null;
   const later =
-    <A extends unknown[], R>(run: (...args: A) => Promise<R>) =>
+    <A extends [sql: string, ...unknown[]], R>(run: (...args: A) => Promise<R>) =>
     async (...args: A) => {
       await tick();
+      if (held?.when(args[0])) await held.until;
       const result = await run(...args);
       await tick();
       return result;
@@ -281,6 +287,14 @@ export async function openBench(options: {
     db,
     refuse: (when) => {
       refused = when;
+    },
+    hold: (when) => {
+      let letThrough = () => {};
+      held = { when, until: new Promise((resolve) => (letThrough = resolve)) };
+      return () => {
+        held = null;
+        letThrough();
+      };
     },
     cards,
     card: async (id) => (await cards()).find((row) => row.entryId === id)!,
@@ -333,6 +347,17 @@ export function tap(label: string | RegExp) {
 
 export async function press(label: string | RegExp) {
   tap(label);
+  await settle();
+}
+
+/** Taps answered one after the other, with nothing drawn in between. */
+export async function slowTaps(...labels: (string | RegExp)[]) {
+  await act(async () => {
+    for (const label of labels) {
+      tap(label);
+      for (let i = 0; i < 40; i++) await tick();
+    }
+  });
   await settle();
 }
 
