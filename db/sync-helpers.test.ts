@@ -28,6 +28,10 @@ describe("sync helper table contracts", () => {
     await db.runAsync(
       "INSERT INTO sync_meta (key, value) VALUES ('data_owner', 'ann'), ('x', 'y')",
     );
+    await db.runAsync(
+      "INSERT INTO app_flags (key, value) VALUES ('simple_intervals_repaired', ?)",
+      [new Date().toISOString()],
+    );
     await wipeAccountData({
       ...db,
       runAsync: async (sql, params) => {
@@ -40,6 +44,7 @@ describe("sync helper table contracts", () => {
     );
     expect(wiped.sort()).toEqual(tables.map((table) => table.name).sort());
     expect(await db.getAllAsync("SELECT key FROM sync_meta")).toEqual([{ key: "data_owner" }]);
+    expect(await db.getAllAsync("SELECT key FROM app_flags")).toEqual([]);
     db.close();
   });
 
