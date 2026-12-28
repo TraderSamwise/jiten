@@ -24,6 +24,7 @@ import {
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
+import { COMPARED_VERSION_KEY, LAST_SEEN_PUSH_VERSION_KEY } from "./sync-local";
 import { DATA_CATEGORIES, deleteSelectedData, MUTABLE_TABLES } from "./sync-helpers";
 import { noteRemovedBooks } from "./unsent-changes";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
@@ -200,6 +201,34 @@ describe("rows of one day that are not the same rows", () => {
     await syncOn(a);
     const all = "SELECT literal, mnemonic, updated_at FROM user_kanji_notes ORDER BY literal";
     expect(server.prepare(all).all()).toEqual(await a.getAllAsync(all));
+  });
+});
+
+describe("rows that earlier builds left behind", () => {
+  it("reach the server with one compare after the update, also from the only device", async () => {
+    await a.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES (?, ?, ?)",
+      ["丈", "new", now()],
+    );
+    pass(600_000);
+    await syncOn(a);
+    server.exec(
+      "UPDATE user_kanji_notes SET mnemonic = 'old', updated_at = '2026-01-01T00:00:00.000Z'",
+    );
+    // The mark of those builds, which says that nothing differs.
+    await a.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+    await a.runAsync(
+      "INSERT INTO sync_meta (key, value) SELECT 'compared_version', value FROM sync_meta WHERE key = ?",
+      [LAST_SEEN_PUSH_VERSION_KEY],
+    );
+    vi.mocked(console.log).mockClear();
+    for (let time = 0; time < 3; time++) await syncOn(a);
+    expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").all()).toEqual([
+      { mnemonic: "new" },
+    ]);
+    const said = vi.mocked(console.log).mock.calls.join("\n");
+    expect(said.match(/ms compared at/g)).toHaveLength(1);
+    expect(said.match(/ms no compare at/g)).toHaveLength(2);
   });
 });
 
