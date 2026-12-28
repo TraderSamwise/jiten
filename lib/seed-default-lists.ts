@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "@/db/user-db";
+import { dropDoubledWords } from "@/lib/doubled-words";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { RTK_LESSON_COUNT } from "./rtk-course";
 
@@ -106,6 +107,9 @@ async function seedDefaultLists(
   dictDb: SQLite.SQLiteDatabase,
 ): Promise<boolean> {
   let seeded = false;
+
+  // Before a list is made anew, which leaves the place in it as it was counted.
+  await dropDoubledWords(userDb);
 
   // Seed kanji lists
   const kanjiFlag = await userDb.getFirstAsync<{ value: string }>(
