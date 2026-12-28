@@ -66,6 +66,8 @@ export interface WaveConfig {
 
 // ─── Game state ───
 
+export type PauseReason = "player" | "app" | "blur" | "exit";
+
 export interface GameState {
   phase: Phase;
   mode: GameMode;
@@ -94,8 +96,10 @@ export interface GameState {
   /** Play field dimensions in pixels */
   fieldWidth: number;
   fieldHeight: number;
-  /** Whether the game is paused */
-  paused: boolean;
+  /** What holds the game; it runs while there is nothing */
+  pausedFor: Set<PauseReason>;
+  /** When the first of those reasons came up (ms) */
+  pausedAt: number;
   /** Speed bonus threshold in ms */
   speedBonusThreshold: number;
   /** Speed preset for wave config scaling */

@@ -1,0 +1,302 @@
+// @vitest-environment jsdom
+
+/** Searches on the dictionary screen that end after the field, the mode or the dictionary changed. */
+import React from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useSearchStore, type SearchMode } from "@/stores/search";
+
+const h = vi.hoisted(() => ({
+  databases: { dictDb: null as unknown, extendedDb: null as unknown, isReady: true },
+  push: null as unknown as (path: string) => void,
+  /** What every query waits for before it answers. */
+  answer: Promise.resolve(),
+}));
+
+vi.mock("react-native", () => {
+  const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  return {
+    View: Box,
+    ScrollView: Box,
+    Pressable: ({ children, onPress }: { children?: React.ReactNode; onPress: () => void }) => (
+      <button onClick={onPress}>{children}</button>
+    ),
+    ActivityIndicator: () => <i>busy</i>,
+    SectionList: ({ sections, ListEmptyComponent }: any) => (
+      <div>
+        {sections.length === 0
+          ? ListEmptyComponent
+          : sections.flatMap((s: any) => s.data.map((e: any) => <p key={e.id}>{e.id}</p>))}
+      </div>
+    ),
+  };
+});
+vi.mock("@shopify/flash-list", () => ({
+  FlashList: ({ data, renderItem, keyExtractor, ListEmptyComponent }: any) => (
+    <div>
+      {data.length === 0
+        ? ListEmptyComponent
+        : data.map((item: any) => <p key={keyExtractor(item)}>{renderItem({ item })}</p>)}
+    </div>
+  ),
+}));
+vi.mock("expo-router", () => {
+  const router = { push: (path: string) => h.push(path), setParams() {} };
+  return { useRouter: () => router, useLocalSearchParams: () => ({}) };
+});
+vi.mock("@/components/ui/text", () => ({
+  Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+}));
+vi.mock("@/components/EntryCard", () => ({ EntryCard: () => null }));
+vi.mock("@/components/GlossGroupCard", () => ({ GlossGroupCard: () => null }));
+vi.mock("@/components/KanjiCard", () => ({ KanjiCard: ({ kanji }: any) => kanji.literal }));
+vi.mock("@/components/NameCard", () => ({ NameCard: ({ name }: any) => name.id }));
+vi.mock("@/components/CounterCard", () => ({
+  CounterCard: ({ counter }: any) => counter.counterId,
+}));
+vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
+vi.mock("@/db/search", () => ({
+  searchDictionary: async (_db: unknown, query: string) => {
+    await h.answer;
+    return { japanese: [{ id: `word ${query}` }], english: [] };
+  },
+}));
+vi.mock("@/db/name-search", () => ({
+  searchNames: async (_db: unknown, query: string) => {
+    await h.answer;
+    return [{ id: `name ${query}` }];
+  },
+}));
+vi.mock("@/db/counter-search", () => ({
+  searchCounters: async (_db: unknown, query: string) => {
+    await h.answer;
+    return [{ counterId: `counter ${query}` }];
+  },
+}));
+
+import SearchScreen from "@/app/(tabs)/dictionary/index";
+
+/** Two radicals, 猫 with the first of them, and 犬 for any other search. */
+const dictionary = () => ({
+  getFirstAsync: async (_sql: string, [literal]: string[]) => {
+    await h.answer;
+    return literal === "猫" ? { literal } : null;
+  },
+  getAllAsync: async (sql: string, params: unknown[] = []) => {
+    if (sql.includes("DISTINCT radical FROM")) return [{ radical: "艹" }, { radical: "田" }];
+    await h.answer;
+    if (sql.includes("kanji_radicals")) return [{ literal: params[0] === "艹" ? "猫" : "畑" }];
+    return [{ literal: "犬" }];
+  },
+});
+
+const push = vi.fn();
+const settle = () => act(() => vi.advanceTimersByTimeAsync(300));
+const text = () => document.body.textContent;
+const store = () => useSearchStore.getState();
+
+async function type(query: string) {
+  act(() => store().setQuery(query));
+  await settle();
+}
+
+async function open(mode: SearchMode) {
+  act(() => store().setSearchMode(mode));
+  const view = render(<SearchScreen />);
+  await settle();
+  return view;
+}
+
+/** Searches from now on are still running until the result is called. */
+function hold(): () => Promise<void> {
+  let release = () => {};
+  h.answer = new Promise((resolve) => (release = resolve));
+  return async () => {
+    release();
+    await settle();
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  h.databases = { dictDb: dictionary(), extendedDb: {}, isReady: true };
+  h.answer = Promise.resolve();
+  h.push = push.mockClear();
+});
+afterEach(() => {
+  cleanup();
+  act(() => store().clear());
+  vi.useRealTimers();
+});
+
+describe.each([
+  ["normal", "word neko", "Type to search the dictionary"],
+  ["kanji", "犬", "Search by English meaning or Japanese reading"],
+  ["names", "name neko", "Search Japanese names"],
+  ["counter", "counter neko", "Search counters by word, reading, or meaning"],
+] as const)("a search in %s mode", (mode, result, hint) => {
+  it("shows what it found", async () => {
+    await open(mode);
+    await type("neko");
+    expect(text()).toContain(result);
+    expect(text()).not.toContain("busy");
+  });
+
+  it("shows nothing once the field was cleared", async () => {
+    await open(mode);
+    const answer = hold();
+    await type("neko");
+    expect(text()).toContain("busy");
+    await type("");
+    expect(text()).not.toContain("busy");
+    await answer();
+    expect(text()).toContain(hint);
+    expect(text()).not.toContain(result);
+  });
+
+  it("leaves nothing behind once the mode was changed", async () => {
+    await open(mode);
+    const answer = hold();
+    await type("neko");
+    const next = mode === "kanji" ? "radical" : "kanji";
+    act(() => store().setSearchMode(next));
+    await settle();
+    await answer();
+    expect(text()).toContain(next === "radical" ? "Select radicals above" : "Search by English");
+    act(() => store().setSearchMode(mode));
+    await settle();
+    expect(text()).toContain(hint);
+    expect(text()).not.toContain(result);
+    expect(text()).not.toContain("busy");
+  });
+});
+
+it.each([
+  ["normal", () => store().setQuery("neko"), "word neko"],
+  ["kanji", () => store().setQuery("neko"), "犬"],
+  ["kanji", () => store().setQuery("猫"), "猫"],
+  ["radical", () => store().setSelectedRadicals(["艹"]), "猫"],
+] as const)(
+  "a screen closed during its search in %s mode leaves no spinner on the one below",
+  async (mode, search, result) => {
+    await open(mode);
+    act(search);
+    await settle();
+    const answer = hold();
+    const above = render(<SearchScreen />);
+    await settle();
+    expect(text()).toContain("busy");
+    above.unmount();
+    await answer();
+    expect(text()).toContain(result);
+    expect(text()).not.toContain("busy");
+  },
+);
+
+describe("a search by radicals", () => {
+  const radical = (name: string) => fireEvent.click(screen.getByText(name));
+
+  it("shows nothing once the radical was taken back", async () => {
+    await open("radical");
+    const answer = hold();
+    radical("艹");
+    await settle();
+    expect(text()).toContain("busy");
+    radical("艹");
+    await answer();
+    expect(text()).toContain("Select radicals above");
+    expect(text()).not.toContain("猫");
+  });
+
+  it("does not show an older answer over a newer one", async () => {
+    await open("radical");
+    const older = hold();
+    radical("艹");
+    radical("艹");
+    h.answer = Promise.resolve();
+    radical("田");
+    await settle();
+    expect(text()).toContain("畑");
+    await older();
+    expect(text()).toContain("畑");
+    expect(text()).not.toContain("猫");
+  });
+
+  it("leaves nothing in kanji mode once that was chosen", async () => {
+    await open("radical");
+    const answer = hold();
+    radical("艹");
+    await settle();
+    act(() => store().setSearchMode("kanji"));
+    await answer();
+    expect(text()).toContain("Search by English");
+    expect(text()).not.toContain("猫");
+  });
+});
+
+describe("a search for a single kanji", () => {
+  const PAGE = `/dictionary/kanji/${encodeURIComponent("猫")}`;
+
+  it("opens its page, and shows it on coming back", async () => {
+    await open("kanji");
+    await type("猫");
+    expect(push.mock.calls).toEqual([[PAGE]]);
+    expect(text()).toBe("猫");
+  });
+
+  it("does not say that nothing was found while it is running", async () => {
+    await open("kanji");
+    const answer = hold();
+    await type("猫");
+    expect(text()).not.toContain("No kanji found");
+    await answer();
+    expect(text()).toBe("猫");
+  });
+
+  it("says so if there is no such kanji", async () => {
+    await open("kanji");
+    await type("inu");
+    await type("㐂");
+    expect(push).not.toHaveBeenCalled();
+    expect(text()).toBe("No kanji found");
+  });
+
+  it("opens no page once the field was cleared", async () => {
+    await open("kanji");
+    const answer = hold();
+    await type("猫");
+    await type("");
+    await answer();
+    expect(push).not.toHaveBeenCalled();
+    expect(text()).toContain("Search by English");
+  });
+
+  it("opens its page once when the full dictionary arrives", async () => {
+    const view = await open("kanji");
+    await type("猫");
+    // An input method can report the same text again.
+    await type("猫");
+    h.databases = { ...h.databases, dictDb: dictionary() };
+    view.rerender(<SearchScreen />);
+    await settle();
+    expect(push).toHaveBeenCalledOnce();
+    expect(text()).toBe("猫");
+  });
+
+  it("opens its page once when the screen is built again, as after a hand-over on web", async () => {
+    const view = await open("kanji");
+    await type("猫");
+    view.unmount();
+    render(<SearchScreen />);
+    await settle();
+    expect(push).toHaveBeenCalledOnce();
+  });
+
+  it("opens its page again when it is typed again", async () => {
+    await open("kanji");
+    await type("猫");
+    await type("");
+    await type("猫");
+    expect(push).toHaveBeenCalledTimes(2);
+  });
+});

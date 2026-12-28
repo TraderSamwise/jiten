@@ -217,13 +217,15 @@ async function readWords(
 /**
  * The cards a session asks next, starting over past the end of the list. `show`
  * makes them, with null for a word that the dictionary lacks. Such a word is passed
- * over and owed: a fuller dictionary may be on its way.
+ * over and owed: a fuller dictionary may be on its way. Starting over changes the list row,
+ * which `onStartOver` hears of.
  */
 export function nextSequentialCards<T>(
   db: UserDrizzle,
   listId: string,
   limit: number,
   show: (rows: SequentialRow[]) => Promise<(T | null)[]>,
+  onStartOver?: () => void,
 ): Promise<T[]> {
   return inTurn(async () => {
     const start = await readPlace(db, listId);
@@ -236,8 +238,10 @@ export function nextSequentialCards<T>(
       const cards = shown.filter((card) => card !== null);
       lacking.push(...rows.filter((_, i) => shown[i] === null).map((row) => row.id));
       if (cards.length > 0) {
-        if (startedOver) await writePlace(db, listId, { after: null, owed: lacking });
-        else if (lacking.some((id) => !start.owed.includes(id))) {
+        if (startedOver) {
+          await writePlace(db, listId, { after: null, owed: lacking });
+          onStartOver?.();
+        } else if (lacking.some((id) => !start.owed.includes(id))) {
           const owed = [...new Set([...start.owed, ...lacking])];
           await writeNote(db, listId, { ...start, owed });
         }

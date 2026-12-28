@@ -146,6 +146,9 @@ async function openAudioDb(): Promise<SQLite.SQLiteDatabase> {
   return db;
 }
 
+type OptionalFile = keyof DatabaseContextType["optionalDataSource"];
+const OPEN_OPTIONAL = { audio: openAudioDb, strokes: openStrokesDb, extended: openExtendedDb };
+
 export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [dictDb, setDictDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [audioDb, setAudioDb] = useState<SQLite.SQLiteDatabase | null>(null);
@@ -168,10 +171,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const dictDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   /** The init that is opening the file, or did, until it fails or hands it over. */
   const dictOpenRef = useRef<object | null>(null);
-  const audioDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
-  const strokesDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
-  /** The open of the installed file. Cleared when that file is replaced or its handle closed. */
-  const extendedOpenRef = useRef<Promise<SQLite.SQLiteDatabase> | null>(null);
+  /** The open of each installed file. Dropped when that file is replaced or its handle closed. */
+  const optionalOpensRef = useRef<Partial<Record<OptionalFile, Promise<SQLite.SQLiteDatabase>>>>(
+    {},
+  );
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
 
@@ -183,18 +186,21 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /**
-   * The reader repaints for every new handle, so everyone who wants this file
-   * shares one open of it. False when the file was replaced or closed meanwhile.
+   * On web an open is a copy of the whole file in a memory of 2 GB, and pages read again
+   * for every new handle, so everyone who wants a file shares one open of it. False when
+   * the file was replaced or closed meanwhile.
    */
-  const ensureExtendedDb = useCallback(async () => {
-    const opening = (extendedOpenRef.current ??= openExtendedDb());
+  const ensureOptionalDb = useCallback(async (file: OptionalFile) => {
+    const opening = (optionalOpensRef.current[file] ??= OPEN_OPTIONAL[file]());
     try {
       const db = await opening;
-      if (extendedOpenRef.current !== opening) return false;
-      setExtendedDb(db);
+      if (optionalOpensRef.current[file] !== opening) return false;
+      if (file === "audio") setAudioDb(db);
+      else if (file === "strokes") setStrokesDb(db);
+      else setExtendedDb(db);
       return true;
     } catch (err) {
-      if (extendedOpenRef.current === opening) extendedOpenRef.current = null;
+      if (optionalOpensRef.current[file] === opening) delete optionalOpensRef.current[file];
       throw err;
     }
   }, []);
@@ -294,16 +300,17 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             await downloadAudio(m, (progress) => {
               updateBgItem("audio", { state: "downloading", progress });
             });
+            // Whatever is open predates the file just written.
+            delete optionalOpensRef.current.audio;
           } else {
             updateBgItem("audio", { state: "ready", progress: 1 });
           }
         }
-        const db = await openAudioDb();
-        audioDbRef.current = db;
-        setAudioDb(db);
-        setOptionalDataSource((prev) => ({ ...prev, audio: "manifest" }));
-        updateBgItem("audio", { state: "ready", progress: 1 });
-        console.log("[DB] Audio DB ready");
+        if (await ensureOptionalDb("audio")) {
+          setOptionalDataSource((prev) => ({ ...prev, audio: "manifest" }));
+          updateBgItem("audio", { state: "ready", progress: 1 });
+          console.log("[DB] Audio DB ready");
+        }
       } catch (err) {
         console.warn("[DB] Audio init failed (non-blocking):", err);
         updateBgItem("audio", { state: "error", progress: 0 });
@@ -320,14 +327,14 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               updateBgItem("strokes", { state: "downloading", progress });
             });
             await setStrokesVersion(strokesManifest.version);
+            delete optionalOpensRef.current.strokes;
           }
 
-          const sDb = await openStrokesDb();
-          strokesDbRef.current = sDb;
-          setStrokesDb(sDb);
-          setOptionalDataSource((prev) => ({ ...prev, strokes: "manifest" }));
-          updateBgItem("strokes", { state: "ready", progress: 1 });
-          console.log("[DB] Strokes DB ready");
+          if (await ensureOptionalDb("strokes")) {
+            setOptionalDataSource((prev) => ({ ...prev, strokes: "manifest" }));
+            updateBgItem("strokes", { state: "ready", progress: 1 });
+            console.log("[DB] Strokes DB ready");
+          }
         } catch (err) {
           console.warn("[DB] Strokes DB init failed (non-blocking):", err);
           updateBgItem("strokes", { state: "error", progress: 0 });
@@ -345,21 +352,21 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               updateBgItem("extended", { state: "downloading", progress });
             });
             await setExtendedVersion(extManifest.version);
-            // Whatever is open predates the file just written.
-            extendedOpenRef.current = null;
+            delete optionalOpensRef.current.extended;
           }
 
-          if (!(await ensureExtendedDb())) return;
-          setOptionalDataSource((prev) => ({ ...prev, extended: "manifest" }));
-          updateBgItem("extended", { state: "ready", progress: 1 });
-          console.log("[DB] Extended DB ready");
+          if (await ensureOptionalDb("extended")) {
+            setOptionalDataSource((prev) => ({ ...prev, extended: "manifest" }));
+            updateBgItem("extended", { state: "ready", progress: 1 });
+            console.log("[DB] Extended DB ready");
+          }
         } catch (err) {
           console.warn("[DB] Extended DB init failed (non-blocking):", err);
           updateBgItem("extended", { state: "error", progress: 0 });
         }
       }
     },
-    [ensureExtendedDb, updateBgItem],
+    [ensureOptionalDb, updateBgItem],
   );
 
   const initInstalledOptionalData = useCallback(async () => {
@@ -368,10 +375,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     if (await hasInstalledAudioDb()) {
       items.push({ key: "audio", label: "Audio", state: "pending", progress: 0 });
       try {
-        const db = await openAudioDb();
-        audioDbRef.current = db;
-        setAudioDb(db);
-        setOptionalDataSource((prev) => ({ ...prev, audio: "local" }));
+        if (await ensureOptionalDb("audio")) {
+          setOptionalDataSource((prev) => ({ ...prev, audio: prev.audio ?? "local" }));
+        }
         items[items.length - 1] = { ...items[items.length - 1], state: "ready", progress: 1 };
         console.log("[DB] Audio DB ready from local install");
       } catch (err) {
@@ -383,10 +389,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     if (await hasInstalledStrokesDb()) {
       items.push({ key: "strokes", label: "Stroke data", state: "pending", progress: 0 });
       try {
-        const db = await openStrokesDb();
-        strokesDbRef.current = db;
-        setStrokesDb(db);
-        setOptionalDataSource((prev) => ({ ...prev, strokes: "local" }));
+        if (await ensureOptionalDb("strokes")) {
+          setOptionalDataSource((prev) => ({ ...prev, strokes: prev.strokes ?? "local" }));
+        }
         items[items.length - 1] = { ...items[items.length - 1], state: "ready", progress: 1 };
         console.log("[DB] Strokes DB ready from local install");
       } catch (err) {
@@ -398,7 +403,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     if (await hasInstalledExtendedDb()) {
       items.push({ key: "extended", label: "Extended data", state: "pending", progress: 0 });
       try {
-        if (await ensureExtendedDb()) {
+        if (await ensureOptionalDb("extended")) {
           setOptionalDataSource((prev) => ({ ...prev, extended: prev.extended ?? "local" }));
         }
         items[items.length - 1] = { ...items[items.length - 1], state: "ready", progress: 1 };
@@ -415,7 +420,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return [...preserved, ...items];
       });
     }
-  }, [ensureExtendedDb]);
+  }, [ensureOptionalDb]);
 
   // Background downloads are deferred until sync completes (or is disabled).
   // SyncProvider calls triggerBackgroundDownloads() after initial sync attempt.
@@ -713,11 +718,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       // Cut off here, or failed before: the next open goes on with them.
       if (bgInitEverRequested.current) bgInitRequested.current = true;
       setDictDb(null);
-      audioDbRef.current = null;
+      optionalOpensRef.current = {};
       setAudioDb(null);
-      strokesDbRef.current = null;
       setStrokesDb(null);
-      extendedOpenRef.current = null;
       setExtendedDb(null);
       cancelOpenRetry();
     });

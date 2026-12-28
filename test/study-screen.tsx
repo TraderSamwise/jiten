@@ -16,8 +16,9 @@ const h = vi.hoisted(() => ({
   userDb: null as unknown,
   listId: "list",
   markDirty: () => {},
+  noteClock: () => {},
   goBack: () => {},
-  dictDb: {},
+  dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
   similar: {} as Record<string, string>,
   /** Until one fails. */
@@ -49,12 +50,15 @@ vi.mock("react-native", async () => {
     Text: ({ children }: Props) => React.createElement("span", null, children),
     Switch: () => null,
     KeyboardAvoidingView: box,
-    TextInput: ({ value, onChangeText, onKeyPress, placeholder }: Props) =>
+    TextInput: ({ value, onChangeText, onKeyPress, onSubmitEditing, placeholder }: Props) =>
       React.createElement("input", {
         value,
         placeholder,
         onChange: (event: Props) => onChangeText?.(event.target.value),
-        onKeyDown: (event: Props) => onKeyPress?.({ nativeEvent: { key: event.key } }),
+        onKeyDown: (event: Props) => {
+          onKeyPress?.({ nativeEvent: { key: event.key } });
+          if (event.key === "Enter") onSubmitEditing?.();
+        },
       }),
     Pressable: ({ children, onPress, onPressIn, onPressOut, disabled }: Props) =>
       React.createElement(
@@ -84,6 +88,7 @@ vi.mock("react-native-reanimated", async () => {
     useAnimatedStyle: (style: () => unknown) => style(),
     withTiming: still,
     withSequence: still,
+    cancelAnimation: still,
     interpolate: () => 0,
     runOnJS: still,
     Easing: { inOut: still, out: still, in: still, ease: 0, quad: 0 },
@@ -96,11 +101,14 @@ vi.mock("react-native-gesture-handler", async () => {
     pan[name] = () => pan;
   }
   return {
+    GestureHandlerRootView: ({ children }: { children: React.ReactNode }) => children,
     Gesture: {
       Pan: () => pan,
       Tap: () => ({ onEnd: (onTap: () => void) => onTap }),
       Exclusive: (_pan: unknown, onTap: () => void) => onTap,
     },
+    ScrollView: ({ children }: { children: React.ReactNode }) =>
+      React.createElement("div", null, children),
     GestureDetector: ({ gesture, children }: { gesture: () => void; children: React.ReactNode }) =>
       React.createElement("div", { "data-testid": "card", onClick: gesture }, children),
   };
@@ -142,9 +150,9 @@ vi.mock("@/db/provider", () => ({
   useDatabase: () => ({ dictDb: h.dictDb, audioDb: null, strokesDb: null }),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local" }) }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local", isSignedIn: true }) }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ markDirty: h.markDirty }),
+  useSync: () => ({ markDirty: () => h.markDirty(), noteClock: () => h.noteClock() }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => {
@@ -205,6 +213,16 @@ export function spellLikeWord1(other: number) {
 /** Words the installed dictionary does not have. */
 export function lackWords(...ids: number[]) {
   h.missing = ids;
+}
+
+/** What happens when the screen announces a change to the sync. */
+export function onMarkDirty(look: () => void) {
+  h.markDirty = look;
+}
+
+/** What happens when the screen has the clock looked at. */
+export function onNoteClock(look: () => void) {
+  h.noteClock = look;
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -324,10 +342,20 @@ export async function openBench(options: {
   };
 }
 
+let redraw = () => {};
+
 export async function openScreen(Screen: React.ComponentType) {
-  render(<Screen />);
+  const { rerender } = render(<Screen />);
+  redraw = () => rerender(<Screen />);
   await wait(100);
   lookedAt = Date.now();
+}
+
+/** Another window takes the dictionary, or hands it back. */
+export async function holdDictionary(held: boolean) {
+  h.dictDb = held ? {} : null;
+  redraw();
+  await settle();
 }
 
 export const openStudy = () => openScreen(StudyScreen);
@@ -336,6 +364,8 @@ export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
   h.missing = [];
+  h.dictDb = {};
+  h.noteClock = h.markDirty = () => {};
   cleanup();
   await settle();
 }

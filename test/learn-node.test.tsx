@@ -71,7 +71,8 @@ const h = vi.hoisted(() => {
     userDb: {},
     drizzle: {},
     goBack: vi.fn(),
-    markNodeSeen: vi.fn(async () => {}),
+    markDirty: vi.fn(),
+    markNodeSeen: vi.fn(async () => false),
     awardCrown: vi.fn(async (..._args: unknown[]) => {}),
     graduateFrames: vi.fn(async (..._args: unknown[]) => []),
     logPracticeEvent: vi.fn(async (..._args: unknown[]) => {}),
@@ -125,7 +126,7 @@ vi.mock("@/db/provider", () => ({
   }),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
-vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ markDirty: () => {} }) }));
+vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ markDirty: h.markDirty }) }));
 vi.mock("@/db/drizzle", () => ({ getUserDrizzle: () => h.drizzle }));
 vi.mock("@/db/kanji-search", () => ({ getSynonymsForKeywordAsync: async () => [] }));
 
@@ -725,5 +726,15 @@ describe("opening the node", () => {
   it("records it as seen", async () => {
     await open();
     expect(h.markNodeSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the sync if that was the first time", async () => {
+    h.markDirty.mockClear();
+    await open();
+    expect(h.markDirty).not.toHaveBeenCalled();
+    cleanup();
+    h.markNodeSeen.mockResolvedValueOnce(true);
+    await open();
+    expect(h.markDirty).toHaveBeenCalledTimes(1);
   });
 });

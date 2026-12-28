@@ -314,6 +314,179 @@ describe("searchDictionary on conjugated words", () => {
   });
 });
 
+describe("searchDictionary on text that begins many words", () => {
+  const TREE = 3000900;
+  beforeEach(() => {
+    const words = raw.transaction(() => {
+      for (let i = 0; i < 600; i++) {
+        const word = { kanji: `規${i}`, kana: `き${"あいうえおかきくけこ"[i % 10]}${i}` };
+        addWord(raw, 3000000 + i, { ...word, romaji: `ki${i}`, pos: ["n"], glosses: ["rule"] });
+      }
+      addWord(raw, TREE, { kanji: "木", kana: "き", romaji: "ki", pos: ["n"], glosses: ["tree"] });
+      addWord(raw, TREE + 1, {
+        kanji: "昨日",
+        kana: "きのう",
+        romaji: "kinou",
+        pos: ["n"],
+        glosses: ["yesterday"],
+      });
+      raw.prepare("UPDATE entries SET priority = 90 WHERE id = ?").run(TREE + 1);
+    });
+    words();
+  });
+
+  test.each(["き", "キ", "ki", "KI"])("%s lists the whole word first", async (query) => {
+    const found = (await searchDictionary(db, query)).japanese.map(getDisplayText);
+    expect(found.slice(0, 2)).toEqual(["木", "昨日"]);
+    expect(found).toHaveLength(50);
+  });
+
+  test("romaji lists only words that begin with it, however it is spelled", async () => {
+    const extra: [number, string, string, string][] = [
+      [3001000, "死", "し", "shi"],
+      [3001001, "車", "しゃ", "sha"],
+    ];
+    for (const [id, kanji, kana, romaji] of extra) {
+      addWord(raw, id, { kanji, kana, romaji, pos: ["n"], glosses: ["word"] });
+    }
+    const found = async (query: string) =>
+      (await searchDictionary(db, query)).japanese.map(getDisplayText);
+    expect(await found("shi")).toEqual(["死"]);
+    expect(await found("si")).toEqual(["死", "車"]);
+  });
+
+  test("a word that is only as long as the text is found inside a list", async () => {
+    expect(await searchListEntries(db, "き", new Set([TREE, 3000001]))).toEqual([TREE, 3000001]);
+  });
+
+  test("% and _ are not wildcards", async () => {
+    expect((await searchDictionary(db, "き%")).japanese).toEqual([]);
+    expect((await searchDictionary(db, "規_")).japanese).toEqual([]);
+    expect((await searchDictionary(db, "_")).japanese).toEqual([]);
+  });
+});
+
+describe("searchDictionary on other ways to write a word", () => {
+  beforeEach(() => {
+    const noun = (kana: string, romaji: string, gloss: string, kanji?: string): Word =>
+      ({ kanji, kana, romaji, pos: ["n"], glosses: [gloss] }) as Word;
+    const words = [
+      noun("テレビ", "terebi", "television"),
+      noun("てれびっこ", "terebikko", "child who watches a lot of television", "てれびっ子"),
+      noun("ティーシャツ", "teiishatsu", "T-shirt", "Ｔシャツ"),
+      noun("さんがつ", "sangatsu", "March", "３月"),
+      noun("ケーワイ", "keewai", "unable to read the situation", "ＫＹ"),
+      noun("きょう", "kyou", "today", "今日"),
+      noun("とうきょう", "toukyou", "Tokyo", "東京"),
+      noun("カフェ", "kafe", "café"),
+      noun("な", "na", "don't"),
+      noun("じ", "ji", "o'clock", "時"),
+      noun("どんたく", "dontaku", "Dontaku festival"),
+      { ...noun("たべる", "taberu", "to eat", "食べる"), pos: ["v1", "vt"] },
+      { ...noun("たかい", "takai", "high", "高い"), pos: ["adj-i"] },
+      { ...noun("しずか", "shizuka", "quiet", "静か"), pos: ["adj-na"] },
+      noun("おおさか", "oosaka", "Osaka", "大阪"),
+      noun("コーヒー", "koohii", "coffee"),
+      { ...noun("しぬ", "shinu", "to die", "ﾀﾋぬ"), pos: ["v5n", "vi"] },
+      noun("オビ＝ワン・ケノービ", "obi=wan/kenoobi", "Obi-Wan Kenobi"),
+      { ...noun("ただす", "tadasu", "to correct", "正す"), pos: ["v5s", "vt"] },
+      { ...noun("ただしい", "tadashii", "right", "正しい"), pos: ["adj-i"] },
+    ];
+    words.forEach((word, i) => addWord(raw, 4000000 + i, word));
+  });
+
+  const search = async (query: string) => {
+    const { japanese, englishMatches } = await searchDictionary(db, query);
+    return (englishMatches?.length ? englishMatches.map((m) => m.entry) : japanese).map(
+      getDisplayText,
+    );
+  };
+
+  test.each([
+    ["てれび", "テレビ"],
+    ["ﾃﾚﾋﾞ", "テレビ"],
+    ["Tシャツ", "Ｔシャツ"],
+    ["tシャツ", "Ｔシャツ"],
+    ["3月", "３月"],
+    ["KY", "ＫＹ"],
+    ["ｔａｂｅｒｕ", "食べる"],
+    ["食べる。", "食べる"],
+    ["「食べる」", "食べる"],
+    ["tōkyō", "東京"],
+    ["Ōsaka", "大阪"],
+    ["kōhī", "コーヒー"],
+    ["ﾀﾋぬ", "ﾀﾋぬ"],
+    ["ﾀﾋね", "ﾀﾋぬ"],
+    ["オビ＝ワン", "オビ＝ワン・ケノービ"],
+    ["【食べる】", "食べる"],
+    ["café", "カフェ"],
+    ["don't", "な"],
+    ["don’t", "な"],
+    ["o'clock", "時"],
+    ["食べすぎました", "食べる"],
+    ["高過ぎる", "高い"],
+    ["静かすぎて", "静か"],
+  ])("%s finds %s first", async (query, word) => {
+    expect((await search(query))[0]).toBe(word);
+  });
+
+  test("the word as it was typed comes before the same reading in katakana", async () => {
+    addWord(raw, 4000100, {
+      kanji: "照美",
+      kana: "てれび",
+      romaji: "terebi",
+      pos: ["n"],
+      glosses: ["x"],
+    });
+    expect(await search("てれび")).toEqual(["照美", "テレビ", "てれびっ子"]);
+  });
+
+  test("small letters are romaji and not a headword in capitals", async () => {
+    expect(await search("ky")).toEqual(["今日"]);
+  });
+
+  test("正しすぎる can be 正しい and 正す", async () => {
+    expect((await search("正しすぎる")).sort()).toEqual(["正しい", "正す"].sort());
+  });
+
+  test("a headword in full width does not cut the English list short", async () => {
+    const extra = ["ＴＶ", "画面", "消す"];
+    extra.forEach((kanji, i) => {
+      const word = { kanji, kana: `あ${i}`, romaji: `a${i}`, pos: ["n"] };
+      addWord(raw, 4000200 + i, { ...word, glosses: [["x", "TV", "wall of TVs"][i]] });
+    });
+    expect((await search("TV")).sort()).toEqual([...extra].sort());
+  });
+
+  test("shows the same meaning for full-width as for plain letters", async () => {
+    addWord(raw, 4000300, {
+      kanji: "丸",
+      kana: "まる",
+      romaji: "maru",
+      pos: ["n"],
+      glosses: ["yen", "circle"],
+    });
+    for (const query of ["circ", "ｃｉｒｃ"]) {
+      const { englishMatches } = await searchDictionary(db, query);
+      expect(englishMatches?.[0].matchedGloss).toBe("circle");
+    }
+  });
+
+  test("a sign on its own and a very long paste find nothing", async () => {
+    for (const query of [
+      "。",
+      "'",
+      "%",
+      "ki".repeat(5000),
+      "きの".repeat(5000),
+      "\0",
+      "\ufdfa".repeat(200),
+    ]) {
+      expect(await search(query)).toEqual([]);
+    }
+  });
+});
+
 describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictionaries", () => {
   let dictRaw: Database.Database;
   let extRaw: Database.Database;
@@ -342,6 +515,19 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     ["ググった", "ググる"],
     ["tabemashita", "食べる"],
   ])("%s offers %s", async (query, expected) => {
+    expect((await search(query)).japanese.map(getDisplayText)).toContain(expected);
+  });
+
+  // Each begins thousands of entries.
+  test.each([
+    ["き", "木"],
+    ["し", "死"],
+    ["こ", "子"],
+    ["は", "は"],
+    ["が", "が"],
+    ["ki", "木"],
+    ["shi", "四"],
+  ])("%s lists %s", async (query, expected) => {
     expect((await search(query)).japanese.map(getDisplayText)).toContain(expected);
   });
 

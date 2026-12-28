@@ -224,6 +224,7 @@ split and contributes nothing. Two consequences, both load-bearing:
 
 - **Never compare counts across spellings.** 高遠's 4 and 洋子's 267 say nothing
   about each other. The reader uses them only to order readings of one spelling.
+  Name search orders its list by them, where a wrong count only moves a row.
 - **Zero is not evidence against a reading**, only the absence of evidence —
   and most readings have none.
 
