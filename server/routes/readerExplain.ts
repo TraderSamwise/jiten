@@ -2,6 +2,7 @@ import { Hono } from "hono";
 
 import { ApiError } from "../../api/_shared/auth";
 import { createStructuredJson } from "../../api/_shared/openai";
+import { AI_UNUSABLE } from "../../lib/ai-errors";
 import { readerExplainRequestSchema } from "../../lib/api-contract";
 import { isReaderSentenceExplanation } from "../../lib/reader-explain";
 import { authMiddleware } from "../middleware/auth";
@@ -85,7 +86,7 @@ export const readerExplainRoute = new Hono<{ Variables: AppVariables }>().post(
 
     if (!isReaderSentenceExplanation(explanation)) {
       console.error("[explain-sentence] Malformed explanation response");
-      throw new ApiError(502, "Explanation response was malformed.");
+      throw new ApiError(502, AI_UNUSABLE);
     }
     return c.json({ explanation });
   },

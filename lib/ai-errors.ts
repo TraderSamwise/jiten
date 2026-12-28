@@ -4,6 +4,10 @@
  * twice for the same answer.
  */
 
+/** What the user reads, from the server or, if that is silent too, from the app. */
+export const AI_TOO_SLOW = "The AI took too long to answer. Try again in a moment.";
+export const AI_UNUSABLE = "The AI sent back no usable answer. Try again.";
+
 /** The daily AI quota is spent — stop generating, don't retry. */
 export class AiQuotaError extends Error {
   readonly code = "quota_exceeded";

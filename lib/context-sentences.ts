@@ -1,6 +1,5 @@
-import { AiQuotaError, AiUnusableResponseError } from "./ai-errors";
-import { createApiClient } from "./api-client";
-import { getApiErrorMessage } from "./api-error";
+import { AI_UNUSABLE, AiUnusableResponseError } from "./ai-errors";
+import { requestAi, type AiAccess } from "./ai-request";
 import {
   KANA_ONLY,
   matchesHeadword,
@@ -117,9 +116,6 @@ export function filterPlayableSentences(
 // against are the same strings the server echoed back.
 const MAX_WORDS_PER_REQUEST = 5;
 const MAX_WORD_LENGTH = 80;
-// Past the server's own 35s model timeout and its 60s function ceiling, so a
-// request that never answers surfaces as an error instead of an endless spinner.
-const REQUEST_TIMEOUT_MS = 70_000;
 
 export interface ContextSentenceRequestWord {
   word: string;
@@ -133,13 +129,10 @@ const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, Math.round(value)));
 
 export async function requestContextSentences({
-  apiBaseUrl,
-  getToken,
   words,
   sentencesPerWord,
-}: {
-  apiBaseUrl?: string;
-  getToken: () => Promise<string | null>;
+  ...access
+}: AiAccess & {
   words: ContextSentenceRequestWord[];
   sentencesPerWord?: number;
 }): Promise<ContextSentences> {
@@ -153,68 +146,41 @@ export async function requestContextSentences({
   if (trimmed.length > MAX_WORDS_PER_REQUEST) {
     throw new Error(`Request at most ${MAX_WORDS_PER_REQUEST} words at a time.`);
   }
-  if (!apiBaseUrl) {
-    throw new Error("API base URL is not configured.");
-  }
-
-  const token = await getToken();
-  if (!token) {
-    throw new Error("Sign in to generate sentences.");
-  }
 
   // Clamped rather than forwarded raw: these are range-validated server-side, so
   // an out-of-range value would 400 the whole batch.
   const perWord = sentencesPerWord == null ? undefined : clamp(sentencesPerWord, 1, 3);
 
-  const client = createApiClient(apiBaseUrl, token);
-
-  // AbortController + timer rather than AbortSignal.timeout: React Native
-  // polyfills the controller but not that static factory, so calling it throws
-  // "undefined is not a function" on device while working fine on web.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-  // Inferred through the IIFE: the RPC client's response type is a union of every
-  // status the route can return, which a plain `Response` annotation would widen away.
-  const response = await client.api.words["context-sentences"]
-    .$post(
-      {
-        json: {
-          words: trimmed.map((entry) => ({
-            word: entry.word,
-            reading: entry.reading ?? undefined,
-            glosses: entry.glosses ?? undefined,
-            partOfSpeech: entry.partOfSpeech ?? undefined,
-            jlptLevel: entry.jlptLevel == null ? undefined : clamp(entry.jlptLevel, 1, 5),
-          })),
-          sentencesPerWord: perWord,
+  const body = await requestAi(
+    access,
+    "Could not generate sentences. Try again in a moment.",
+    (client, options) =>
+      client.api.words["context-sentences"].$post(
+        {
+          json: {
+            words: trimmed.map((entry) => ({
+              word: entry.word,
+              reading: entry.reading ?? undefined,
+              glosses: entry.glosses ?? undefined,
+              partOfSpeech: entry.partOfSpeech ?? undefined,
+              jlptLevel: entry.jlptLevel == null ? undefined : clamp(entry.jlptLevel, 1, 5),
+            })),
+            sentencesPerWord: perWord,
+          },
         },
-      },
-      { init: { signal: controller.signal } },
-    )
-    .finally(() => clearTimeout(timer));
-  const body = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    const message = getApiErrorMessage(body, "Could not generate sentences.");
-    const code = (body as { code?: string } | null)?.code;
-    // Both mean "stop generating for today" — only the message differs.
-    if (code === "quota_exceeded" || code === "global_quota_exceeded") {
-      throw new AiQuotaError(message);
-    }
-    if (code === "unusable_response") throw new AiUnusableResponseError(message);
-    throw new Error(message);
-  }
+        options,
+      ),
+  );
 
   // Re-filtered here too: the renderer slices sentences by the target surface, so
   // an unplayable one must never reach it, whatever the server returned.
   const result = filterPlayableSentences(
-    (body as { result?: unknown } | null)?.result,
+    (body as { result?: unknown }).result,
     trimmed.map((entry) => entry.word),
     perWord,
   );
   if (result.items.length === 0) {
-    throw new AiUnusableResponseError("Sentence response was malformed.");
+    throw new AiUnusableResponseError(AI_UNUSABLE);
   }
   return result;
 }

@@ -427,6 +427,6 @@ describe("requestContextSentences", () => {
         getToken: async () => "token",
         words: [{ word: "食べる" }],
       }),
-    ).rejects.toThrow("malformed");
+    ).rejects.toThrow("no usable answer");
   });
 });

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
-  isWordExampleSentences,
   requestWordExampleSentences,
+  usableExamples,
   type WordExampleSentences,
 } from "./word-examples";
 
@@ -23,12 +23,12 @@ afterEach(() => {
 
 describe("word example sentence client", () => {
   test("validates example sentence payloads", () => {
-    expect(isWordExampleSentences(examples)).toBe(true);
+    expect(usableExamples(examples)).toEqual(examples);
     expect(
-      isWordExampleSentences({
+      usableExamples({
         examples: [{ japanese: "猫がいる。", english: "There is a cat.", note: "" }],
       }),
-    ).toBe(false);
+    ).toBeNull();
   });
 
   test("posts word context with auth and returns examples", async () => {
@@ -74,7 +74,7 @@ describe("word example sentence client", () => {
         getToken: async () => null,
         input: { word: "会う" },
       }),
-    ).rejects.toThrow("Sign in to generate example sentences.");
+    ).rejects.toThrow("Sign in to use this.");
   });
 
   test("formats quota limit errors", async () => {

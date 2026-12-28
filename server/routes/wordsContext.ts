@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 
 import { createStructuredJson } from "../../api/_shared/openai";
+import { AI_UNUSABLE } from "../../lib/ai-errors";
 import { wordsContextRequestSchema } from "../../lib/api-contract";
 import { filterPlayableSentences } from "../../lib/context-sentences";
 import { authMiddleware } from "../middleware/auth";
@@ -117,10 +118,7 @@ export const wordsContextRoute = new Hono<{ Variables: AppVariables }>().post(
       console.error("[word-context-sentences] No playable sentences in response");
       // Coded so the client can tell this apart from a transient failure: the
       // quota is already spent, so retrying would pay twice for the same answer.
-      return c.json(
-        { error: "No usable sentences were generated.", code: "unusable_response" },
-        502,
-      );
+      return c.json({ error: AI_UNUSABLE, code: "unusable_response" }, 502);
     }
     return c.json({ result: playable });
   },

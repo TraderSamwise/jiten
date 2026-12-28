@@ -56,7 +56,7 @@ describe("reader explanation client", () => {
         getToken: async () => null,
         input: { selectedText: "もう食べた" },
       }),
-    ).rejects.toThrow("Sign in to use sentence explanations.");
+    ).rejects.toThrow("Sign in to use this.");
   });
 
   test("formats quota limit errors", async () => {

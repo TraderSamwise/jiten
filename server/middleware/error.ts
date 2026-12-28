@@ -37,5 +37,5 @@ export function apiErrorResponse(err: unknown, c: Context) {
     return c.json({ error: err.message }, err.status);
   }
   console.error("[api] Unhandled error:", err);
-  return c.json({ error: "Internal error" }, 500);
+  return c.json({ error: "Something went wrong on our side. Try again in a moment." }, 500);
 }

@@ -1470,6 +1470,10 @@ sessions. Consequences worth knowing before changing it:
 - Failure classes are distinguished so quota is never spent twice on a settled answer.
   `AiQuotaError` and `AiUnusableResponseError` (a 200 whose sentences were all unplayable),
   both in `lib/ai-errors.ts`, are never retried; a transient failure is retried once.
+- Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
+  after 70s, the sign-in and the reading of the answer included, and what it throws is a
+  sentence for the user. Clerk has no token for someone who is offline, so a missing token
+  names the connection as well as the sign-in.
 
 ### Prefetch pump (`hooks/useBatchPrefetch.ts`)
 
