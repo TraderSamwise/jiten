@@ -7,6 +7,7 @@ import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
 import { MUTABLE_TABLES, softDelete } from "./sync-helpers";
+import { MOVED_VERSION, NEXT_VERSION } from "./sync-local";
 
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -50,8 +51,8 @@ describe("the date of an edit", () => {
   });
 
   it("comes after one in the future", () => {
-    expect(dated(FUTURE, NOW)).toBe("2026-03-13T10:00:00.251Z");
-    expect(dated(FUTURE, "2026-03-10T10:00:00.000Z")).toBe("2026-03-13T10:00:00.001Z");
+    expect(dated(FUTURE, NOW)).toBe("2026-03-13T10:00:00.300Z");
+    expect(dated(FUTURE, "2026-03-10T10:00:00.000Z")).toBe("2026-03-13T10:00:00.050Z");
   });
 
   it("stays if the row has none in the future, or an earlier one", () => {
@@ -108,16 +109,17 @@ describe("two devices, of which one had its clock ahead", () => {
       private engine: typeof import("./sync-engine"),
       private file: Database.Database,
       private isOld: boolean,
+      open: typeof createTestDb,
     ) {
-      this.db = createTestDb(file);
+      this.db = open(file);
     }
 
-    static async add(isOld = false) {
+    static async add(isOld = false, open = createTestDb) {
       vi.resetModules(); // the engine caches the server's columns per device
       const file = createMigratedDb();
       if (isOld)
         for (const table of triggers(file)) file.exec(`DROP TRIGGER ${table}_after_future_date`);
-      const device = new Device(await import("./sync-engine"), file, isOld);
+      const device = new Device(await import("./sync-engine"), file, isOld, open);
       await setDataOwner(device.db, "me");
       return device;
     }
@@ -144,6 +146,15 @@ describe("two devices, of which one had its clock ahead", () => {
            updated_at = excluded.updated_at, deleted_at = NULL`,
         [story, this.at(3141)],
       );
+    /** At a time that ends in that many milliseconds. */
+    review(reps: number, ms: number) {
+      const wait = 1000 + ((ms - (time % 1000) + 1000) % 1000);
+      return this.db.runAsync("UPDATE srs_cards SET reps = ?, updated_at = ?", [
+        reps,
+        this.at(wait),
+      ]);
+    }
+    reps = () => this.file.prepare("SELECT reps FROM srs_cards").pluck().get();
     delete() {
       this.at(3141);
       return softDelete(this.db, "user_kanji_notes", "literal = '水'", []);
@@ -219,5 +230,50 @@ describe("two devices, of which one had its clock ahead", () => {
     await a.write("a again");
     await settle(a, b);
     expect([b.story(), inCloud()]).toEqual(["a again", "a again"]);
+  });
+
+  // Of a card dated 5 ms after the one here, a sync takes only the list, as `MOVED_VERSION` says.
+  describe.each([
+    ["web", createTestDb],
+    ["native", createNativeTestDb as typeof createTestDb],
+  ])("take a review over from each other, whenever it is made (%s)", (_, open) => {
+    let a: Device;
+    let b: Device;
+    beforeEach(async () => {
+      [a, b] = [await Device.add(false, open), await Device.add(false, open)];
+      await a.db.runAsync(
+        "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'Own', ?, ?)",
+        [NOW, NOW],
+      );
+      await a.db.runAsync(
+        `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days, scheduled_days,
+           reps, lapses, state, created_at, updated_at)
+         VALUES ('c', 1, 'l', ?, 1, 1, 0, 0, 1, 0, 2, ?, ?)`,
+        [FUTURE, FUTURE, FUTURE],
+      );
+    });
+
+    it.each([0, 4, 9, 999])("at %i ms past the second", async (ms) => {
+      await settle(a, b);
+      await b.review(9, ms);
+      await settle(b, a);
+      expect([a.reps(), b.reps()]).toEqual([9, 9]);
+      await a.review(10, ms);
+      await settle(a, b);
+      expect([a.reps(), b.reps()]).toEqual([10, 10]);
+    });
+
+    it.each([
+      ["moved to another list", MOVED_VERSION],
+      ["changed for another reason", NEXT_VERSION],
+    ])("when the other's card was %s by the app", async (_what, version) => {
+      for (const ms of [0, 1, 2, 3, 4]) {
+        await settle(a, b);
+        await a.db.runAsync(`UPDATE srs_cards SET updated_at = ${version}`);
+        await b.review(20 + ms, ms);
+        await settle(b, a);
+        expect([ms, a.reps(), b.reps()]).toEqual([ms, 20 + ms, 20 + ms]);
+      }
+    });
   });
 });

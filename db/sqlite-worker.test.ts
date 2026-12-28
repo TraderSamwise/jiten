@@ -66,8 +66,8 @@ describe("the patched SQLite worker", () => {
     expect(await db.runAsync(all, [now])).toMatchObject({ changes: 2 });
     const dates = "SELECT updated_at AS at FROM user_kanji_notes ORDER BY at";
     expect(await db.getAllAsync(dates)).toEqual([
-      { at: "2999-01-01T00:00:00.251Z" },
-      { at: "2999-01-01T00:00:00.502Z" },
+      { at: "2999-01-01T00:00:00.300Z" },
+      { at: "2999-01-01T00:00:00.600Z" },
     ]);
   });
 

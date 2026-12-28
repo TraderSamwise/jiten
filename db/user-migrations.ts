@@ -31,8 +31,9 @@ const DATE_CONFUSION_PAIRS =
  * An edit made while the row has a date in the future, from a device whose clock was ahead,
  * is dated just after that. With its own, earlier date the sync would undo it.
  *
- * It moves on by 1 ms and the milliseconds of the edit's own date. Were it 1 ms alone, two
- * devices that each edit the row before they sync would give it one date, and stay different.
+ * It moves on by the edit's own milliseconds, or two devices that each edit the row before
+ * they sync would give it one date, and stay different. And by 50 ms, well past the 1 to 10 by
+ * which the app dates its own changes: 5 ms later a sync takes only a card's list from it.
  *
  * The time is looked at last, as nearly every edit has the later date. A date that is none
  * stays as the edit has it.
@@ -44,7 +45,7 @@ const dateAfterFutureOne = (table: string, pk = "id") =>
      AND OLD.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
    BEGIN
      UPDATE ${table} SET updated_at = COALESCE(
-       strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds',
+       strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.050 seconds',
          '+0' || substr(strftime('%f', NEW.updated_at), 3) || ' seconds'),
        NEW.updated_at)
      WHERE ${pk} = NEW.${pk};
