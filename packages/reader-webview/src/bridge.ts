@@ -9,6 +9,7 @@ import {
   replaceOffscreenContent,
   setLoadedEnd,
   prependBackSlice,
+  reportEndArrived,
   expandPageForHighlight,
   contractPageForHighlight,
 } from "./pagination";
@@ -106,6 +107,7 @@ export function setupMessageListener(): void {
       } else if (msg.type === "setNextContent") {
         replaceOffscreenContent(msg.replaceFromChar - state.sliceCharOffset, msg.html);
         state.loadedEndChar = msg.loadedEndChar;
+        reportEndArrived();
         resetBookmarkHighlightState();
       } else if (msg.type === "setPrevContent") {
         prependBackSlice(msg.html, msg.charCount);

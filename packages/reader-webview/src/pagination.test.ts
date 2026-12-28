@@ -25,8 +25,9 @@ describe("reportScroll isLastPage", () => {
     state.pageEl = document.getElementById("page");
     state.contentEl = state.pageEl;
     state.canonicalCharOffset = 42;
-    state.currentPage = 1;
-    state.totalPages = 1;
+    vi.spyOn(state.pageEl!, "scrollWidth", "get").mockReturnValue(700);
+    state.columnWidth = 100;
+    state.totalPages = 7;
     state.paginated = false;
     post = vi.fn();
     (window as unknown as { ReactNativeWebView: { postMessage: unknown } }).ReactNativeWebView = {
@@ -44,16 +45,14 @@ describe("reportScroll isLastPage", () => {
 
   it("reports the last page once measured and on the final page", () => {
     state.paginated = true;
-    state.currentPage = 7;
-    state.totalPages = 7;
+    state.pageEl!.scrollLeft = -600;
     reportScroll();
     expect(lastScrollMessage(post).isLastPage).toBe(true);
   });
 
   it("does not report the last page when measured mid-book", () => {
     state.paginated = true;
-    state.currentPage = 3;
-    state.totalPages = 7;
+    state.pageEl!.scrollLeft = -200;
     reportScroll();
     expect(lastScrollMessage(post).isLastPage).toBe(false);
   });

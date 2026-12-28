@@ -388,8 +388,21 @@ function updatePageInfo(): void {
   const globalChar = state.sliceCharOffset + firstChar;
   const pct = state.totalChars > 0 ? ((globalChar / state.totalChars) * 100).toFixed(1) : "0.0";
   state.pageNumEl!.textContent = pct + "%";
-  state.btnNext!.disabled = state.currentPage >= state.totalPages;
+  state.btnNext!.disabled = isAtLastOffset();
   state.btnPrev!.disabled = state.currentPage <= 1;
+}
+
+/** Pages need not start on the grid, so the last page number can come before the end. */
+function isAtLastOffset(): boolean {
+  const lastOffset = (state.totalPages - 1) * state.columnWidth;
+  return -state.pageEl!.scrollLeft >= lastOffset - 1;
+}
+
+/** Whether nothing of the content is still to come. The padding after it is not content. */
+function isEndShown(): boolean {
+  const padding = parseFloat(document.getElementById("end-spacer")?.style.width ?? "") || 0;
+  const shownTo = state.columnWidth - state.pageEl!.scrollLeft;
+  return isAtLastOffset() || shownTo >= state.pageEl!.scrollWidth - padding - 1;
 }
 
 // Helper: report last visible char to RN for streaming prefetch.
@@ -581,10 +594,19 @@ export function reportScroll(): void {
     type: "scroll",
     charOffset: globalChar,
     // Never claim last-page before the first measure — state defaults to 1/1.
-    isLastPage: state.paginated && state.currentPage >= state.totalPages,
+    isLastPage: state.paginated && isEndShown(),
     // Last page of what: more may be on its way here already.
     loadedEndChar: state.loadedEndChar,
   });
+}
+
+/**
+ * The rest of a book can arrive on a page already turned to, and no other turn
+ * would say that its end has been shown. One still to come says so itself.
+ */
+export function reportEndArrived(): void {
+  if (animTimer !== null || layoutDue || state.loadedEndChar < state.totalChars) return;
+  if (isEndShown()) reportScroll();
 }
 
 // Prepend content for backward navigation.

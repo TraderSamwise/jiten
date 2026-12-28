@@ -217,6 +217,34 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect((await reader.close()).charOffset).toBe(665);
   });
 
+  test("1: is finished from the page that shows its end, and no sooner", async () => {
+    for (let place = TEXT.length - PAGE * 3; place < TEXT.length; place += LINE) {
+      const reader = await open({ rawContent, charOffset: place });
+      const atEnd = shownText().includes(TEXT.at(-1)!);
+      expect(atEnd).toBe(place >= TEXT.length - PAGE);
+      const { readComplete = false } = await reader.close();
+      expect({ place, readComplete }).toEqual({ place, readComplete: atEnd });
+      vi.useRealTimers();
+    }
+  });
+
+  test.each([0, 1, 2, 3, 4])(
+    "1: is finished by turning pages to its end, from line %i",
+    async (line) => {
+      const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 4 + LINE * line });
+      for (
+        let i = 0;
+        i < 4 && !document.querySelector<HTMLButtonElement>("#btn-next")!.disabled;
+        i++
+      ) {
+        document.getElementById("btn-next")!.click();
+        await reader.settle();
+      }
+      expect(shownText()).toContain(TEXT.at(-1));
+      expect((await reader.close()).readComplete).toBe(true);
+    },
+  );
+
   test("3: left at its very start after turning back is saved there", async () => {
     const reader = await open({ rawContent, charOffset: PAGE * 2 + LINE });
     for (let i = 0; i < 4; i++) {
