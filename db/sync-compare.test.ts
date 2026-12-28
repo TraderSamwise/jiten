@@ -8,6 +8,7 @@ import type * as SQLite from "expo-sqlite";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createTestDb } from "@/test/test-db";
 import { importArticle } from "@/lib/article-import";
+import { importBackup } from "@/lib/data-backup";
 import { logSessionSummary } from "@/lib/practice-logger";
 import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
 import {
@@ -161,6 +162,44 @@ describe("rows of one day that are not the same rows", () => {
       ["x", "y"].map((key, i): [string, string] => [key, times[i]]),
     );
     expect(await differing(here, there)).toEqual([["y"], ["x"]]);
+  });
+
+  it.each(["00:00:00.000", "12:34:56.789"])(
+    "are found at %s though their keys add up to the same",
+    async (at) => {
+      const [here, there] = ["丈下", "三上"].map((keys) =>
+        [...keys].map((key): [string, string] => [key, at]),
+      );
+      expect(await differing(here, there)).toEqual([
+        ["丈", "下"],
+        ["三", "上"],
+      ]);
+    },
+  );
+
+  it("are found though they are the same node of two course units", async () => {
+    const at = "00:00:10.000";
+    expect(await differing([["rtk:12:10", at]], [["rtk:22:10", at]])).toEqual([
+      ["rtk:12:10"],
+      ["rtk:22:10"],
+    ]);
+  });
+
+  it("reach the server after a backup is restored", async () => {
+    const restore = (early: string, late: string, last: string) => {
+      const notes = [...early, ...late].map((literal, i) => {
+        const updated_at = `2026-0${i < 2 ? 2 : last}-02T00:00:00.000Z`;
+        return { literal, mnemonic: updated_at, updated_at, deleted_at: null };
+      });
+      return importBackup(a, JSON.stringify({ version: 1, tables: { user_kanji_notes: notes } }));
+    };
+    await restore("三上", "丈下", "1");
+    await syncOn(a);
+    pass(120_000);
+    await restore("丈下", "三上", "3");
+    await syncOn(a);
+    const all = "SELECT literal, mnemonic, updated_at FROM user_kanji_notes ORDER BY literal";
+    expect(server.prepare(all).all()).toEqual(await a.getAllAsync(all));
   });
 });
 
