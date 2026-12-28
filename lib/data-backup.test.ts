@@ -223,6 +223,24 @@ describe("backup across a schema change", () => {
     expect(result.tables.lists).toHaveLength(1);
     expect((result.tables.lists[0] as { name: string }).name).toBe("Core 8k");
   });
+
+  it("does not read the texts of all books at once to do it", async () => {
+    const db = new Database(":memory:");
+    db.exec("CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, raw_content TEXT)");
+    db.prepare("INSERT INTO books VALUES ('b', 'Botchan', '親譲り')").run();
+    const wrapped = wrap(db);
+    const queries: string[] = [];
+    const { tables, failed } = await attemptBackup({
+      ...wrapped,
+      getAllAsync: async (sql: string, args?: unknown[]) => {
+        queries.push(sql);
+        return wrapped.getAllAsync(sql, args as never);
+      },
+    } as never);
+    expect(failed).not.toContain("books");
+    expect(tables.books).toEqual([{ id: "b", title: "Botchan", raw_content: "親譲り" }]);
+    expect(queries.filter((sql) => /raw_content/.test(sql))).toEqual([]);
+  });
 });
 
 /**
@@ -255,7 +273,7 @@ describe("the backup's column lists", () => {
     const drift: string[] = [];
     for (const table of BACKUP_TABLES) {
       const exported = new Set(selected(table.query));
-      // Read one book at a time instead; "keeps the text of a book" covers it.
+      // Read one book at a time instead; "is restored, with where the book came from" covers it.
       if (table.name === "books") exported.add("raw_content");
       for (const col of TABLE_COLUMNS[table.name] ?? []) {
         if (!exported.has(col)) drift.push(`${table.name}.${col}`);
@@ -397,7 +415,11 @@ describe("restoring one table does not take its neighbours with it", () => {
 });
 
 describe("a row that will not go in does not take the table with it", () => {
-  it("survives a collision on a unique index other than the primary key", async () => {
+  // The id to keep is the one the cloud knows: this device's once it has synced.
+  it.each([
+    ["a device that has synced", true, "local"],
+    ["a device that never has", false, "incoming"],
+  ])("survives a collision on another unique index, on %s", async (_, synced, id) => {
     // `confusion_pairs` carries a unique index on its five content columns, so
     // a pair that already exists locally under a different id raises an error
     // the primary key's ON CONFLICT cannot absorb. That used to abort the table
@@ -406,10 +428,13 @@ describe("a row that will not go in does not take the table with it", () => {
     const now = "2026-04-05T00:00:00.000Z";
     await db.runAsync(
       `INSERT INTO confusion_pairs (id, entry_id_a, kanji_literal_a, entry_id_b,
-         kanji_literal_b, confusion_type, confusion_count, last_confused_at, created_at)
-       VALUES ('local', 1, '漢', 2, '字', 'meaning', 1, ?, ?)`,
-      [now, now],
+         kanji_literal_b, confusion_type, confusion_count, last_confused_at, created_at, updated_at)
+       VALUES ('local', 1, '漢', 2, '字', 'meaning', 1, ?, ?, ?)`,
+      [now, now, now],
     );
+    if (synced) {
+      await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('last_pulled_at', ?)", [now]);
+    }
 
     const result = await importBackup(
       db,
@@ -427,6 +452,7 @@ describe("a row that will not go in does not take the table with it", () => {
               confusion_count: 9,
               last_confused_at: now,
               created_at: now,
+              updated_at: "2026-04-06T00:00:00.000Z",
             },
             {
               id: "unrelated",
@@ -445,12 +471,11 @@ describe("a row that will not go in does not take the table with it", () => {
     );
 
     expect(result.failed).toEqual([]);
-    // The pair keeps the id it has here, because the cloud may know it by that,
-    // and takes the backup's count. The row behind it still landed.
+    // One pair, with the backup's newer count, and the row behind it landed.
     expect(
       await db.getAllAsync("SELECT id, confusion_count AS n FROM confusion_pairs ORDER BY id"),
     ).toEqual([
-      { id: "local", n: 9 },
+      { id, n: 9 },
       { id: "unrelated", n: 1 },
     ]);
   });

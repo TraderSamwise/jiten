@@ -837,17 +837,17 @@ Settings exports the user tables to one JSON file and restores it; the recovery 
 
 A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 
-| Row in the backup                      | Row on this device                     | After the restore                                         |
-| -------------------------------------- | -------------------------------------- | --------------------------------------------------------- |
-| live or deleted                        | absent, older, or an untouched default | as in the backup                                          |
-| live                                   | deleted later                          | **comes back**, stamped now so the cloud's deletion loses |
-| live or deleted                        | changed later                          | left alone, and counted as kept                           |
-| live, from a file with no `deleted_at` | the same version, deleted              | stays deleted                                             |
+| Row in the backup | Row on this device         | After the restore                                                              |
+| ----------------- | -------------------------- | ------------------------------------------------------------------------------ |
+| live or deleted   | absent or older            | as in the backup                                                               |
+| live              | deleted later              | **comes back** as it was when deleted, dated now so the cloud's deletion loses |
+| live or deleted   | changed later, or the same | left alone, and counted as kept                                                |
 
-- Files written before `deleted_at` was exported do not say which rows were deleted. Those rows come back live and dated a millisecond early, so a cloud copy that knows better wins the next sync.
-- A restored row keeps its own date, so a restore cannot overwrite newer work in the cloud. The cost is that a deletion this install has not heard of wins the next sync; restoring again after it brings the row back.
-- A restore clears the sync cursors. Restored rows are older than them, and would otherwise never be pushed.
-- `books.raw_content` is read one book at a time, so an unreadable text costs only itself (`failed` then has `book text`). A text is only ever filled in, never blanked.
+- **Dates.** On an install that has synced, a written row is dated now: this device already holds what the cloud holds, and other devices only pull rows newer than their last sync. On one that has not, the row keeps its date, so that newer work in the cloud wins the first sync. A deletion this install has not heard of wins it too; restoring again afterwards brings the row back.
+- **Seeded defaults.** A default list or book nobody has touched (`updated_at = created_at`) counts as older than anything, on either side.
+- **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
+- **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once.
+- **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
 
 ### Sync provider (`db/sync-provider.tsx`)
 

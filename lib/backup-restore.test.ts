@@ -3,12 +3,17 @@
  * backup, and what the next sync then makes of them. Runs the real backup,
  * restore and sync engine; the cloud is a second in-memory database.
  */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "@libsql/client/web";
 import { createTestDb } from "@/test/test-db";
 import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
-import { attemptBackup, importBackup, BOOK_TEXT } from "./data-backup";
+import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
+import { attemptBackup, importBackup, SOME_BOOKS } from "./data-backup";
 import { seedDefaultBookIfNeeded } from "./seed-default-lists";
 
 type TestDb = ReturnType<typeof createTestDb>;
@@ -24,11 +29,16 @@ function device(): TestDb {
   return db;
 }
 
+/** Every step happens a second after the one before it. */
+const tick = () => vi.setSystemTime(Date.now() + 1000);
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01T00:00:00.000Z") });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   while (open.length) open.pop()!.close();
 });
@@ -66,6 +76,7 @@ async function add(db: TestDb, id: string, at = T0) {
 const keyOf = (table: string) => (table === "user_kanji_notes" ? "literal" : "id");
 
 async function remove(db: TestDb, id: string) {
+  tick();
   for (const table of TABLES) await softDelete(db, table, `${keyOf(table)} = ?`, [id]);
 }
 
@@ -102,6 +113,13 @@ function asOldFile(json: string): string {
   return JSON.stringify(data);
 }
 
+async function restore(db: TestDb, file: string) {
+  tick();
+  const result = await importBackup(db, file);
+  expect(result.failed).toEqual([]);
+  return result;
+}
+
 function cloudFor(db: TestDb): Client {
   const execute = async (stmt: string | { sql: string; args?: any[] }) => {
     const { sql, args = [] } = typeof stmt === "string" ? { sql: stmt } : stmt;
@@ -118,6 +136,7 @@ function cloudFor(db: TestDb): Client {
 }
 
 async function syncOk(db: TestDb, cloud: TestDb) {
+  tick();
   expect(await sync(db, cloudFor(cloud))).toMatchObject({ ok: true });
 }
 
@@ -130,7 +149,7 @@ describe("a row deleted before the backup", () => {
     await remove(old, "gone");
     await syncOk(old, cloud);
 
-    await importBackup(fresh, await backupOf(old));
+    await restore(fresh, await backupOf(old));
     expect(await visible(fresh)).toEqual(all("keep"));
     await syncOk(fresh, cloud);
     expect(await visible(cloud)).toEqual(all("keep"));
@@ -144,7 +163,7 @@ describe("a row deleted before the backup", () => {
     await syncOk(old, cloud);
 
     // Nothing in an old file tells the two apart.
-    await importBackup(fresh, asOldFile(await backupOf(old)));
+    await restore(fresh, asOldFile(await backupOf(old)));
     expect(await visible(fresh)).toEqual(all("gone", "keep"));
     await syncOk(fresh, cloud);
     expect(await visible(fresh)).toEqual(all("keep"));
@@ -155,7 +174,7 @@ describe("a row deleted before the backup", () => {
     const db = device();
     await add(db, "gone");
     await remove(db, "gone");
-    await importBackup(db, asOldFile(await backupOf(db)));
+    await restore(db, asOldFile(await backupOf(db)));
     expect(await visible(db)).toEqual(all());
   });
 });
@@ -173,8 +192,7 @@ describe("a row deleted after the backup", () => {
     await syncOk(other, cloud);
     expect(await visible(other)).toEqual(all());
 
-    const result = await importBackup(db, file);
-    expect(result.failed).toEqual([]);
+    await restore(db, file);
     expect(await visible(db)).toEqual(all("back"));
     await syncOk(db, cloud);
     await syncOk(other, cloud);
@@ -188,7 +206,7 @@ describe("a row deleted after the backup", () => {
     const file = await backupOf(db);
     const ahead = "2999-01-01T00:00:00.000Z";
     await db.runAsync("UPDATE lists SET deleted_at = ?, updated_at = ?", [ahead, ahead]);
-    await importBackup(db, file);
+    await restore(db, file);
     expect(await db.getFirstAsync("SELECT deleted_at, updated_at FROM lists")).toEqual({
       deleted_at: null,
       updated_at: "2999-01-01T00:00:00.001Z",
@@ -196,20 +214,35 @@ describe("a row deleted after the backup", () => {
   });
 
   it("is deleted again by the cloud if this install had not heard", async () => {
-    // The restored row keeps its own date, so that it cannot overwrite newer
-    // work in the cloud either. Restoring again after the sync brings it back.
+    // An install that has never synced keeps the row's own date, so that it cannot
+    // overwrite newer work in the cloud. Restoring again after the sync brings it back.
     const [old, fresh, cloud] = [device(), device(), device()];
     await add(old, "back");
     const file = await backupOf(old);
     await remove(old, "back");
     await syncOk(old, cloud);
 
-    await importBackup(fresh, file);
+    await restore(fresh, file);
     await syncOk(fresh, cloud);
     expect(await visible(fresh)).toEqual(all());
-    await importBackup(fresh, file);
+    await restore(fresh, file);
     await syncOk(fresh, cloud);
     expect(await visible(cloud)).toEqual(all("back"));
+  });
+});
+
+describe("a deleted row", () => {
+  it("comes back as it was when it was deleted", async () => {
+    const db = device();
+    await add(db, "a");
+    const file = await backupOf(db);
+    await db.runAsync("UPDATE user_kanji_notes SET mnemonic = 'better', updated_at = ?", [T1]);
+    await remove(db, "a");
+    await restore(db, file);
+    expect(await db.getFirstAsync("SELECT mnemonic, deleted_at FROM user_kanji_notes")).toEqual({
+      mnemonic: "better",
+      deleted_at: null,
+    });
   });
 });
 
@@ -221,8 +254,9 @@ describe("a row changed after the backup", () => {
     await db.runAsync("UPDATE user_kanji_notes SET mnemonic = 'new', updated_at = ?", [T1]);
     await syncOk(db, cloud);
 
-    const result = await importBackup(db, file);
-    expect(result).toMatchObject({ keptRows: 1, totalRows: 4 });
+    const result = await restore(db, file);
+    // The other four are the same version, so there was nothing to write.
+    expect(result).toMatchObject({ keptRows: 5, totalRows: 0 });
     await syncOk(db, cloud);
     for (const side of [db, cloud]) {
       expect(await side.getFirstAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual({
@@ -236,28 +270,97 @@ describe("a row changed after the backup", () => {
     await seedDefaultBookIfNeeded(old);
     await old.runAsync("UPDATE books SET char_offset = 500, updated_at = ?", [T1]);
     await seedDefaultBookIfNeeded(fresh);
-    await importBackup(fresh, await backupOf(old));
+    await restore(fresh, await backupOf(old));
     expect(await fresh.getFirstAsync("SELECT char_offset FROM books")).toEqual({
       char_offset: 500,
     });
   });
 });
 
-it("uploads what it restores, on an install that has synced since", async () => {
-  const [old, fresh, cloud] = [device(), device(), device()];
-  await add(old, "a");
-  await add(fresh, "b", new Date().toISOString());
-  await syncOk(fresh, cloud);
-  await importBackup(fresh, await backupOf(old));
-  await syncOk(fresh, cloud);
-  expect(await visible(cloud)).toEqual(all("a", "b"));
+describe("defaults every install seeds for itself", () => {
+  it("do not outrank progress, whichever side they are on", async () => {
+    const [read, seeded] = [device(), device()];
+    await seedDefaultBookIfNeeded(read);
+    await read.runAsync("UPDATE books SET char_offset = 500, updated_at = ?", ["2026-03-02"]);
+    vi.setSystemTime(new Date("2026-04-01"));
+    await seedDefaultBookIfNeeded(seeded);
+    const [readFile, seededFile] = [await backupOf(read), await backupOf(seeded)];
+
+    await restore(read, seededFile);
+    await restore(seeded, readFile);
+    for (const db of [read, seeded]) {
+      expect(await db.getFirstAsync("SELECT char_offset FROM books")).toEqual({ char_offset: 500 });
+    }
+  });
+
+  it("still count as untouched after a restore", async () => {
+    const [old, here, cloud] = [device(), device(), device()];
+    await seedDefaultBookIfNeeded(old);
+    await syncOk(here, cloud);
+    await restore(here, await backupOf(old));
+    expect(await here.getFirstAsync("SELECT updated_at = created_at AS same FROM books")).toEqual({
+      same: 1,
+    });
+  });
+
+  it("are kept once they have been used", async () => {
+    const [old, used] = [device(), device()];
+    await seedDefaultBookIfNeeded(old);
+    await old.runAsync("UPDATE books SET char_offset = 500, updated_at = ?", ["2026-03-02"]);
+    await seedDefaultBookIfNeeded(used);
+    await used.runAsync("UPDATE books SET char_offset = 900, updated_at = ?", ["2026-03-03"]);
+    await restore(used, await backupOf(old));
+    expect(await used.getFirstAsync("SELECT char_offset FROM books")).toEqual({ char_offset: 900 });
+  });
+});
+
+describe("a row this device has never had", () => {
+  it("reaches the cloud and a device that has synced since", async () => {
+    const [old, here, other, cloud] = [device(), device(), device(), device()];
+    await add(old, "a");
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+
+    await restore(here, await backupOf(old));
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+    expect(await visible(cloud)).toEqual(all("a"));
+    expect(await visible(other)).toEqual(all("a"));
+  });
+
+  it("does not outrank newer work in a cloud this device has not seen", async () => {
+    const [old, fresh, cloud] = [device(), device(), device()];
+    await add(old, "a");
+    const file = await backupOf(old);
+    await old.runAsync("UPDATE user_kanji_notes SET mnemonic = 'new', updated_at = ?", [T1]);
+    await syncOk(old, cloud);
+    await restore(fresh, file);
+    await syncOk(fresh, cloud);
+    for (const db of [fresh, cloud]) {
+      expect(await db.getFirstAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual({
+        mnemonic: "new",
+      });
+    }
+  });
+
+  it("reaches the cloud even if the backup has no date for it", async () => {
+    const [old, fresh, cloud] = [device(), device(), device()];
+    await add(old, "a");
+    const file = JSON.parse(await backupOf(old));
+    for (const table of ["list_entries", "user_kanji_notes"]) {
+      for (const row of file.tables[table]) delete row.updated_at;
+    }
+    await restore(fresh, JSON.stringify(file));
+    await syncOk(fresh, cloud);
+    expect(await visible(cloud)).toEqual(all("a"));
+  });
 });
 
 describe("the text of a book", () => {
   it("is restored, with where the book came from", async () => {
     const [old, fresh] = [device(), device()];
     await add(old, "book");
-    await importBackup(fresh, await backupOf(old));
+    await restore(fresh, await backupOf(old));
     expect(
       await fresh.getFirstAsync(
         "SELECT raw_content, aozora_id, source_id, source_url, image_url FROM books",
@@ -275,18 +378,26 @@ describe("the text of a book", () => {
     const [full, empty] = [device(), device()];
     await add(full, "book");
     await add(empty, "book");
+    await add(empty, "other");
+    await empty.runAsync("UPDATE books SET raw_content = 'mine' WHERE id = 'other'");
+    await add(full, "other");
     // An earlier restore lost the text, and the book has been opened since.
-    await empty.runAsync("UPDATE books SET raw_content = NULL, updated_at = ?", [T1]);
+    await empty.runAsync("UPDATE books SET raw_content = NULL, updated_at = ? WHERE id = 'book'", [
+      T1,
+    ]);
     const [withText, without] = [await backupOf(full), await backupOf(empty)];
 
-    await importBackup(empty, withText);
-    await importBackup(full, without);
-    for (const db of [empty, full]) {
-      expect(await db.getFirstAsync("SELECT raw_content, updated_at FROM books")).toEqual({
-        raw_content: "bookの本文",
-        updated_at: T1,
-      });
-    }
+    await restore(empty, withText);
+    await restore(full, without);
+    const texts = "SELECT id, raw_content AS text FROM books ORDER BY id";
+    expect(await empty.getAllAsync(texts)).toEqual([
+      { id: "book", text: "bookの本文" },
+      { id: "other", text: "mine" },
+    ]);
+    expect(await full.getAllAsync(texts)).toEqual([
+      { id: "book", text: "bookの本文" },
+      { id: "other", text: "otherの本文" },
+    ]);
   });
 
   it("is left out for a deleted book", async () => {
@@ -296,29 +407,41 @@ describe("the text of a book", () => {
     expect((await attemptBackup(db)).tables.books[0]).not.toHaveProperty("raw_content");
   });
 
-  it("costs only itself when a damaged database cannot read it", async () => {
-    const db = device();
-    await add(db, "good");
-    await add(db, "bad");
-    const damaged = {
-      ...db,
-      getAllAsync: async (sql: string, params?: any[]) => {
-        if (/raw_content/.test(sql)) throw new Error("database disk image is malformed");
-        return db.getAllAsync(sql, params);
-      },
-      getFirstAsync: async (sql: string, params?: any[]) => {
-        if (/raw_content/.test(sql) && params?.[0] === "bad") {
-          throw new Error("database disk image is malformed");
-        }
-        return db.getFirstAsync(sql, params);
-      },
-    } as TestDb;
-    const { tables, succeeded, failed } = await attemptBackup(damaged);
-    expect(succeeded).toContain("books");
-    expect(failed).toEqual([BOOK_TEXT]);
-    expect(tables.books.map((book) => [book.id, book.raw_content])).toEqual([
-      ["good", "goodの本文"],
-      ["bad", undefined],
-    ]);
+  it("costs no other book when a damaged database cannot read it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jiten-damaged-"));
+    try {
+      const file = join(dir, "user.db");
+      const intact = new Database(file);
+      for (const sql of USER_DB_MIGRATIONS) intact.exec(sql);
+      const insert = intact.prepare(
+        "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      );
+      for (const id of ["a", "b", "c"]) insert.run(id, id, id.repeat(100_000), T0, T0);
+      intact.close();
+      // Blank a page in the middle of one text, which breaks the chain of pages
+      // that the columns after the text are read through.
+      const bytes = readFileSync(file);
+      const page = Math.floor(bytes.indexOf("b".repeat(4000)) / 4096) + 3;
+      bytes.fill(0, page * 4096, (page + 1) * 4096);
+      writeFileSync(file, bytes);
+
+      const damaged = new Database(file);
+      try {
+        const { tables, succeeded, failed } = await attemptBackup({
+          getAllAsync: async (sql: string) => damaged.prepare(sql).all(),
+          getFirstAsync: async (sql: string, args: unknown[]) => damaged.prepare(sql).get(...args),
+        } as never);
+        expect(succeeded).toContain("books");
+        expect(failed).toEqual([SOME_BOOKS]);
+        expect(tables.books.map((book) => [book.id, book.raw_content.length])).toEqual([
+          ["a", 100_000],
+          ["c", 100_000],
+        ]);
+      } finally {
+        damaged.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 });

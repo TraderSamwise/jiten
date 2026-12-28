@@ -7,7 +7,7 @@ import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
-import { resetLocalUserData, resetSyncCursors, hasLocalData } from "./sync-helpers";
+import { resetLocalUserData, hasLocalData } from "./sync-helpers";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { getLastUser, setLastUser } from "@/lib/last-user";
 import type { Client } from "@libsql/client/web";
@@ -22,6 +22,7 @@ interface SyncContextType {
   markDirty: () => void;
   isDirty: boolean;
   syncWithChoice: (choice: "merge" | "use-cloud" | "use-local") => Promise<void>;
+  withoutSync: <T>(task: () => Promise<T>) => Promise<T>;
   isSilentSync: boolean;
   tursoClient: Client | null;
   needsReconciliation: boolean;
@@ -34,6 +35,9 @@ const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
 export const FORCE_SYNC_EVERY_N = 10; // Every Nth tick, sync unconditionally (10 × 30s = 5 min)
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
+const LAST_PULLED_AT_KEY = "last_pulled_at";
+const LAST_PUSHED_AT_KEY = "last_pushed_at";
+const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
 
 /** Pure decision: should the sync loop fire on this tick? */
 export function shouldSyncOnTick(tick: number, isDirty: boolean, forceEveryN: number): boolean {
@@ -64,6 +68,7 @@ const SyncContext = createContext<SyncContextType>({
   markDirty: () => {},
   isDirty: false,
   syncWithChoice: async () => {},
+  withoutSync: (task) => task(),
   isSilentSync: false,
   tursoClient: null,
   needsReconciliation: false,
@@ -239,7 +244,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         await hydrateUserStores(userDb);
       } else if (choice === "use-local") {
         // Reset sync cursors so canonical state pushes fresh without keeping stale windows
-        await resetSyncCursors(userDb);
+        await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
+          LAST_PULLED_AT_KEY,
+          LAST_PUSHED_AT_KEY,
+          LAST_SEEN_PUSH_VERSION_KEY,
+          LAST_SYNC_COMPLETED_AT_KEY,
+        ]);
       }
       // "merge" — just proceed with normal sync (LWW + append)
       await setLastUser(userId);
@@ -269,7 +279,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         await hydrateUserStores(userDb);
       } else if (choice === "use-local") {
         // Reset sync cursors so everything pushes fresh
-        await resetSyncCursors(userDb);
+        await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
+          LAST_PULLED_AT_KEY,
+          LAST_PUSHED_AT_KEY,
+          LAST_SEEN_PUSH_VERSION_KEY,
+          LAST_SYNC_COMPLETED_AT_KEY,
+        ]);
       }
       // All paths: trigger a visible forced sync
       await doSyncRef.current(true);
@@ -389,6 +404,21 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     [userDb, isRealUser, resetInterval],
   );
 
+  // Run a task that rewrites the tables with no sync before it is over. A sync
+  // asked for meanwhile is queued, as it is behind another sync.
+  const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
+    while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
+    syncingRef.current = true;
+    try {
+      return await task();
+    } finally {
+      syncingRef.current = false;
+      const pending = pendingSyncRef.current;
+      pendingSyncRef.current = null;
+      if (pending) doSyncRef.current(pending);
+    }
+  }, []);
+
   // Public triggerSync: always marks dirty before syncing
   const triggerSync = useCallback((): Promise<SyncResult> => {
     markDirty();
@@ -477,6 +507,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         markDirty,
         isDirty: isDirtyState,
         syncWithChoice,
+        withoutSync,
         isSilentSync,
         tursoClient: tursoRef.current,
         needsReconciliation,

@@ -94,7 +94,7 @@ export default function SettingsScreen() {
   const [showHardSyncModal, setShowHardSyncModal] = useState(false);
   const { isSignedIn } = useAuth();
   const { user } = useUser();
-  const { syncStatus, triggerSync } = useSync();
+  const { syncStatus, triggerSync, withoutSync } = useSync();
   const {
     dictDb,
     audioDb,
@@ -436,7 +436,7 @@ export default function SettingsScreen() {
                     ? `Imported ${importResult?.totalRows ?? 0} rows`
                     : "Import Data"
               }
-              disabled={importStatus === "importing" || syncStatus === "syncing"}
+              disabled={importStatus === "importing"}
               onPress={async () => {
                 try {
                   const pickerResult = await DocumentPicker.getDocumentAsync({
@@ -462,12 +462,17 @@ export default function SettingsScreen() {
 
                   setImportStatus("importing");
                   setImportProgress(0);
-                  setImportLabel("");
+                  setImportLabel(syncStatus === "disabled" ? "" : "Syncing first...");
 
-                  const result = await importBackup(userDb, content, (pct, label) => {
-                    setImportProgress(pct);
-                    setImportLabel(label);
-                  });
+                  // First hear what other devices did, so that nothing newer in
+                  // the cloud is taken for missing here.
+                  await triggerSync();
+                  const result = await withoutSync(() =>
+                    importBackup(userDb, content, (pct, label) => {
+                      setImportProgress(pct);
+                      setImportLabel(label);
+                    }),
+                  );
                   setImportResult(result);
                   setImportStatus("done");
                   triggerSync();

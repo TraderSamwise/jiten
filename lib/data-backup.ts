@@ -1,6 +1,5 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import { LIST_POSITION_RANK } from "@/db/user-migrations";
-import { resetSyncCursors } from "@/db/sync-helpers";
 
 export interface BackupResult {
   tables: Record<string, any[]>;
@@ -17,8 +16,8 @@ export interface ImportResult {
   keptRows: number;
 }
 
-/** What `failed` calls a book whose row was read but whose text was not. */
-export const BOOK_TEXT = "book text";
+/** What `failed` says when some books, or their texts, could not be read. */
+export const SOME_BOOKS = "some books";
 
 export const BACKUP_TABLES: {
   name: string;
@@ -61,7 +60,7 @@ export const BACKUP_TABLES: {
   },
   {
     name: "books",
-    // `raw_content` is read separately, one book at a time — see attachBookText.
+    // `raw_content` is read separately, one book at a time — see readBookTexts.
     query:
       "SELECT id, title, author, aozora_id, source, source_id, source_url, image_url, scroll_position, char_offset, total_chars, font_size, last_read_at, is_default, saved, read_complete, created_at, updated_at, deleted_at FROM books",
   },
@@ -104,19 +103,11 @@ export const BACKUP_TABLES: {
  * schema by `lib/data-backup.test.ts`.
  */
 /**
- * Columns a restore must supply if the backup did not, because the schema makes
- * them NOT NULL with no default. Checked against `PRAGMA table_info` by
- * `lib/data-backup.test.ts`.
+ * The date of a restored row that has none, which sync would never push. One
+ * past the epoch: a first sync pushes `updated_at > epoch`, and any real date in
+ * the cloud must outrank it.
  */
-const REQUIRED_TIMESTAMPS: Record<string, string[]> = {
-  user_kanji_notes: ["updated_at"],
-};
-
-/**
- * When a restore stands in for a timestamp a backup never had. One past the
- * epoch: a first sync pushes `updated_at > epoch`, so the epoch never uploads.
- */
-const RESTORE_TIMESTAMP = new Date(1).toISOString();
+const UNKNOWN_DATE = new Date(1).toISOString();
 
 /** Unique indexes besides the primary key: two ids can name the same thing. */
 const UNIQUE_KEYS: Record<string, string[]> = {
@@ -338,12 +329,33 @@ export async function existingColumns(
   }
 }
 
+const isDamage = (err: unknown) => /malformed/i.test(String(err));
+
 /**
- * Add each live book's text to its row. One query per book, apart from the
- * table's own: the text is most of the database, so on a damaged one it is the
- * likeliest part to be unreadable, and must not cost the rows or other books.
+ * The books of a damaged database, one query each, or null if not even their ids
+ * can be read. A book's text is stored in the middle of its row, so one bad page
+ * of one text fails a query over the whole table.
  */
-async function attachBookText(db: WrappedUserDb, books: any[]): Promise<boolean> {
+async function rescueBooks(db: WrappedUserDb, query: string) {
+  try {
+    const ids = await db.getAllAsync<{ id: string }>("SELECT id FROM books");
+    const rows: any[] = [];
+    for (const { id } of ids) {
+      try {
+        const row = await db.getFirstAsync<any>(`${query} WHERE id = ?`, [id]);
+        if (row) rows.push(row);
+      } catch (err) {
+        console.error(`[Recovery] Failed to back up book ${id}:`, err);
+      }
+    }
+    return rows.length > 0 ? { rows, complete: rows.length === ids.length } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Add each live book's text to its row, and say whether all of them were read. */
+async function readBookTexts(db: WrappedUserDb, books: any[]): Promise<boolean> {
   let complete = true;
   for (const book of books) {
     if (book.deleted_at != null) continue;
@@ -365,12 +377,21 @@ async function attachBookText(db: WrappedUserDb, books: any[]): Promise<boolean>
 
 export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
   const result: BackupResult = { tables: {}, succeeded: [], failed: [] };
+  let allBooks = true;
   for (const table of BACKUP_TABLES) {
     try {
       const rows = await db.getAllAsync<any>(table.query);
       result.tables[table.name] = rows;
       result.succeeded.push(table.name);
     } catch (err) {
+      const rescued =
+        table.name === "books" && isDamage(err) ? await rescueBooks(db, table.query) : null;
+      if (rescued) {
+        result.tables.books = rescued.rows;
+        result.succeeded.push("books");
+        allBooks = rescued.complete;
+        continue;
+      }
       // This runs on a database that failed to open or migrate, which is
       // exactly when a column the query names may not exist yet. Falling back
       // to the columns the table really has rescues the rows instead of
@@ -399,8 +420,9 @@ export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
       result.failed.push(table.name);
     }
   }
-  if (result.tables.books && !(await attachBookText(db, result.tables.books))) {
-    result.failed.push(BOOK_TEXT);
+  if (result.tables.books) {
+    const allTexts = await readBookTexts(db, result.tables.books);
+    if (!allBooks || !allTexts) result.failed.push(SOME_BOOKS);
   }
   return result;
 }
@@ -425,31 +447,41 @@ const shift = (iso: string, ms: number) => {
   return Number.isNaN(time) ? iso : new Date(time + ms).toISOString();
 };
 
+/** Whether this install has pulled from the cloud, and so holds what it holds. */
+async function hasSynced(db: WrappedUserDb): Promise<boolean> {
+  try {
+    return !!(await db.getFirstAsync("SELECT 1 FROM sync_meta WHERE key = 'last_pulled_at'"));
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The row to write for a backed-up `row`, or null to leave this device's alone.
+ * What to do with a backed-up row: the row to write, `revive` this device's own
+ * deleted copy, or `keep` this device's as it is.
  *
  * The newest version wins, as in sync, except that a row live in the backup and
- * deleted here since comes back: that is what a restore is for. It is stamped
- * now, or the cloud's copy of the deletion would outrank it.
+ * deleted here since comes back: that is what a restore is for.
  */
-function resolveRow(row: any, local: LocalVersion | undefined, now: string): any | null {
+function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string | null) {
   // Backups from before `deleted_at` was exported cannot say which of their rows
   // were already deleted.
   const unmarked = row.deleted_at === undefined;
-  const theirs: string = row.updated_at ?? "";
+  const untouched = !!row.is_default && row.updated_at === row.created_at;
+  const theirs: string = untouched ? "" : (row.updated_at ?? "");
   const ours = local && !local.untouched ? (local.updated_at ?? "") : "";
 
-  if (local) {
-    // The same version, so this device knows what the backup could not say.
-    if (unmarked && local.updated_at === row.updated_at) return null;
-    if (ours >= theirs && local.deleted_at != null && row.deleted_at == null) {
-      const updatedAt = ours >= now ? shift(ours, 1) : now;
-      return { ...row, deleted_at: null, updated_at: updatedAt };
-    }
-    if (ours > theirs) return null;
+  if (local && ours >= theirs) {
+    // At the same date it is the same version, so an unmarked row was deleted.
+    const wasLive = row.deleted_at == null && !(unmarked && ours === theirs);
+    return local.deleted_at != null && wasLive ? "revive" : "keep";
   }
-  // A millisecond older than it says, so that the cloud's copy of this same
-  // version, which does know whether it was deleted, wins the next sync.
+  if (untouched) return row;
+  // The cloud has nothing newer than this device does, and the other devices
+  // only pull rows dated after their last sync.
+  if (syncedAt) return { ...row, deleted_at: row.deleted_at ?? null, updated_at: syncedAt };
+  // Otherwise the cloud may, so the row keeps its date. An unmarked one is a
+  // millisecond early, so that the cloud's copy, which knows, wins the tie.
   return unmarked && row.updated_at
     ? { ...row, deleted_at: null, updated_at: shift(row.updated_at, -1) }
     : row;
@@ -482,6 +514,7 @@ export async function importBackup(
   };
   let processedRows = 0;
   const now = new Date().toISOString();
+  const synced = await hasSynced(db);
 
   for (const tableName of IMPORT_ORDER) {
     const rows = data.tables[tableName];
@@ -518,12 +551,12 @@ export async function importBackup(
     // leaving the list with no words and its cards orphaned. An upsert touches
     // only the row named.
     const pk = PRIMARY_KEYS[tableName] ?? "id";
-    const upsert = (columns: string[]) => {
+    const upsert = (columns: string[], verb: string) => {
       const assignments = columns
         .filter((col) => col !== pk)
         .map((col) => `${col} = excluded.${col}`)
         .join(", ");
-      return `INSERT INTO ${tableName} (${columns.join(", ")})
+      return `${verb} INTO ${tableName} (${columns.join(", ")})
         VALUES (${columns.map(() => "?").join(", ")})
         ON CONFLICT(${pk}) ${assignments ? `DO UPDATE SET ${assignments}` : "DO NOTHING"}`;
     };
@@ -531,6 +564,7 @@ export async function importBackup(
     try {
       const rowErrors: string[] = [];
       let kept = 0;
+      let written = 0;
 
       const version = versionColumns(present);
       const locals = new Map<unknown, LocalVersion>();
@@ -541,37 +575,43 @@ export async function importBackup(
         for (const local of localRows) locals.set(local.pk, local);
       }
 
-      const restore = async (row: any) => {
-        const wanted = version ? resolveRow(row, locals.get(row[pk]), now) : row;
-        if (!wanted) {
-          kept++;
-          // A text never changes once imported, so one missing here is filled in
-          // however new the rest of the row is.
-          if (tableName === "books" && row.raw_content != null) {
-            await db.runAsync(
-              "UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL",
-              [row.raw_content, row.id],
-            );
-          }
-          return;
-        }
+      const write = async (row: any, verb = "INSERT") => {
         // A named NULL is written as NULL; an upsert does NOT fall back to the
         // column default. So a column the backup never had is left out of the
         // statement entirely, and takes its default.
-        const named = cols.filter((col) => wanted[col] !== undefined);
-        const values: unknown[] = named.map((col) => wanted[col]);
+        const dated = row.updated_at == null ? { ...row, updated_at: UNKNOWN_DATE } : row;
+        const named = cols.filter((col) => dated[col] !== undefined);
+        await db.runAsync(
+          upsert(named, verb),
+          named.map((col) => dated[col]),
+        );
+        written++;
+      };
 
-        // A timestamp a backup never carried is metadata, not the user's data,
-        // and the schema requires it: `user_kanji_notes.updated_at` is NOT NULL
-        // with no default, so every mnemonic in a pre-feature backup failed on
-        // it. Supplying one restores the row; leaving it out loses the lot.
-        for (const col of REQUIRED_TIMESTAMPS[tableName] ?? []) {
-          if (cols.includes(col) && wanted[col] === undefined) {
-            named.push(col);
-            values.push(RESTORE_TIMESTAMP);
-          }
+      const restore = async (row: any) => {
+        const local = locals.get(row[pk]);
+        const wanted = version ? resolveRow(row, local, synced ? now : null) : row;
+        if (wanted !== "keep" && wanted !== "revive") return write(wanted);
+
+        if (wanted === "revive") {
+          // As it was when it was deleted, which is no older than the backup.
+          // Dated after the deletion, or the cloud's copy of that would win.
+          const deleted = local?.updated_at ?? "";
+          await db.runAsync(
+            `UPDATE ${tableName} SET deleted_at = NULL, updated_at = ? WHERE ${pk} = ?`,
+            [deleted >= now ? shift(deleted, 1) : now, row[pk]],
+          );
+          written++;
+        } else {
+          kept++;
         }
-        await db.runAsync(upsert(named), values);
+        // A text never changes once imported, so one missing here is filled in.
+        if (tableName === "books" && row.raw_content != null) {
+          await db.runAsync(
+            "UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL",
+            [row.raw_content, row.id],
+          );
+        }
       };
 
       for (const row of rows) {
@@ -585,10 +625,15 @@ export async function importBackup(
             await restore(row);
           } catch (rowErr) {
             // This device has the same thing under another id, which the pk's
-            // ON CONFLICT cannot absorb. Restore onto that id: replacing it
-            // would leave the cloud's copy of it colliding on every later pull.
+            // ON CONFLICT cannot absorb. Two ids for it, one here and one in the
+            // cloud, fail every later pull, so keep the one the cloud has: this
+            // device's if it has synced, and the backup's if it has not.
             const key = UNIQUE_KEYS[tableName];
             if (!key || !/UNIQUE constraint failed/i.test(String(rowErr))) throw rowErr;
+            if (!synced) {
+              await write(row, "INSERT OR REPLACE");
+              continue;
+            }
             const twin = await db.getFirstAsync<{ pk: unknown }>(
               `SELECT ${pk} AS pk FROM ${tableName} WHERE ${key.map((col) => `${col} IS ?`).join(" AND ")}`,
               key.map((col) => row[col] ?? null),
@@ -614,7 +659,7 @@ export async function importBackup(
       }
 
       result.succeeded.push(tableName);
-      result.totalRows += rows.length - kept;
+      result.totalRows += written;
       result.keptRows += kept;
     } catch (err) {
       console.error(`[Import] Failed to import ${tableName}:`, err);
@@ -631,14 +676,6 @@ export async function importBackup(
     );
   } catch (err) {
     console.error("[Import] Failed to backfill list_entries.position:", err);
-  }
-
-  // Restored rows keep their old dates, which the cursors are already past: the
-  // next sync must compare everything, or none of them would reach the cloud.
-  try {
-    await resetSyncCursors(db);
-  } catch (err) {
-    console.error("[Import] Failed to reset the sync cursors:", err);
   }
 
   onProgress?.(100, "Done");
