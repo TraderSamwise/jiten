@@ -267,7 +267,7 @@ function placeInModel(
   window: number,
 ): number {
   const { source, charOffset, totalChars } = book;
-  if (totalChars === model.totalChars) return charOffset;
+  if (totalChars === model.totalChars) return Math.min(charOffset, model.totalChars);
   if (source !== "aozora" && RUBY_TAG.test(rawContent)) {
     // It was shown as markup, so its tags and readings were not counted.
     const markup = parseBookContent(rawContent.replace(/\r\n/g, "\n"), "html");

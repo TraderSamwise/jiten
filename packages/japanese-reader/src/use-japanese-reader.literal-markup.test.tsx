@@ -273,6 +273,14 @@ describe("an Aozora download without ruby", () => {
   });
 });
 
+test.each([0, REST.length])(
+  "a place past the end of the text is the end, saved with the total %i",
+  async (totalChars) => {
+    const page = await readThrough(REST, "import", { charOffset: 9999, totalChars });
+    expect(page.openedAt).toBe(REST.length);
+  },
+);
+
 describe("a book with ruby tags that is not an Aozora download", () => {
   const ruby = "<ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>";
 
@@ -299,10 +307,6 @@ describe("a book with ruby tags that is not an Aozora download", () => {
       expect(shown.text).toBe("犬（いぬ）と猫。");
       expect(shown.elements).toEqual(["RUBY", "RP", "RT", "BR"]);
     }
-  });
-
-  test("a place past the end of the text is the end", async () => {
-    expect((await readThrough(REST, "import", { charOffset: 9999 })).openedAt).toBe(REST.length);
   });
 
   /** It used to be shown whole, as markup, and its place counted the characters that showed. */
