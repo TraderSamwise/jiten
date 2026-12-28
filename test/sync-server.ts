@@ -23,8 +23,15 @@ function asReported(err: unknown) {
   };
 }
 
-/** A device's connection. `offline()` is asked before each request. */
-export function connect(db: Database.Database, offline: () => boolean = () => false): Client {
+/**
+ * A device's connection. `offline()` is asked before each request, and so is `giveUp`: if it
+ * says yes, the device hears nothing, and the request arrives whenever `arrive` is called.
+ */
+export function connect(
+  db: Database.Database,
+  offline: () => boolean = () => false,
+  giveUp: (arrive: () => void) => boolean = () => false,
+): Client {
   const run = (statement: InStatement | string) => {
     const { sql, args = [] } =
       typeof statement === "string" ? { sql: statement, args: [] } : statement;
@@ -42,6 +49,14 @@ export function connect(db: Database.Database, offline: () => boolean = () => fa
 
   const request = async <T>(work: () => T): Promise<T> => {
     if (offline()) throw new Error("Network request failed");
+    const arrive = () => {
+      try {
+        work();
+      } catch {
+        // The server tells only the one who asked, who no longer listens.
+      }
+    };
+    if (giveUp(arrive)) throw new Error("Network request timed out");
     return work();
   };
 
@@ -78,4 +93,64 @@ export function connect(db: Database.Database, offline: () => boolean = () => fa
         }
       }),
   } as unknown as Client;
+}
+
+const toWire = (value: unknown) =>
+  value === null
+    ? { type: "null" }
+    : typeof value !== "number"
+      ? { type: "text", value: String(value) }
+      : Number.isInteger(value)
+        ? { type: "integer", value: String(value) }
+        : { type: "float", value };
+
+/**
+ * The same server as the app's own client reaches it. Give it that client's requests, by
+ * standing in for `fetch`, to test what happens to them on the way.
+ */
+export function answerOverHttp(db: Database.Database, body: string): Response {
+  const texts = new Map<number, string>();
+  const run = ({ sql, sql_id, args = [] }: any) => {
+    const prepared = db.prepare(sql ?? texts.get(sql_id));
+    const values = args.map((arg: any) => (arg.type === "null" ? null : arg.value));
+    if (!prepared.reader)
+      return { cols: [], rows: [], affected_row_count: prepared.run(...values).changes };
+    const rows = prepared.raw().all(...values) as unknown[][];
+    const cols = prepared.columns().map(({ name }) => ({ name }));
+    return { cols, rows: rows.map((row) => row.map(toWire)), affected_row_count: 0 };
+  };
+  const batch = (steps: any[]) => {
+    const step_results: unknown[] = [];
+    const step_errors: unknown[] = [];
+    const holds = (condition: any): boolean =>
+      !condition ||
+      (condition.type === "not" ? !holds(condition.cond) : !!step_results[condition.step]);
+    steps.forEach(({ stmt, condition }, i) => {
+      step_results[i] = step_errors[i] = null;
+      if (!holds(condition)) return;
+      try {
+        step_results[i] = run(stmt);
+      } catch (err) {
+        step_errors[i] = asReported(err);
+      }
+    });
+    return { step_results, step_errors };
+  };
+  const results = JSON.parse(body).requests.map(({ type, ...request }: any) => {
+    try {
+      if (type === "store_sql") texts.set(request.sql_id, request.sql);
+      const result =
+        type === "execute"
+          ? run(request.stmt)
+          : type === "batch"
+            ? batch(request.batch.steps)
+            : undefined;
+      return { type: "ok", response: { type, result } };
+    } catch (err) {
+      return { type: "error", error: asReported(err) };
+    }
+  });
+  return new Response(JSON.stringify({ baton: null, base_url: null, results }), {
+    headers: { "content-type": "application/json" },
+  });
 }

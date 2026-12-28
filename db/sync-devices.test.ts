@@ -53,6 +53,8 @@ interface Device {
   db: TestDb;
   sync: Sync;
   old?: boolean;
+  /** Its connection, if requests are to be given up. */
+  turso?: Client;
 }
 
 const TABLES = {
@@ -98,7 +100,8 @@ async function addOldDevice() {
 
 async function syncOn(device: Device, onPull?: () => Promise<void>) {
   pass(1000);
-  const result = await device.sync(device.db, connect(server), { onPullApplied: onPull });
+  const turso = device.turso ?? connect(server);
+  const result = await device.sync(device.db, turso, { onPullApplied: onPull });
   pass(1000);
   return result;
 }
@@ -126,6 +129,15 @@ const noteOn = async ({ db }: Device, literal: string) =>
       [literal],
     )
   )?.mnemonic;
+
+const setPins = ({ db }: Device, many: number, reading: string) =>
+  db.runAsync(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+     INSERT INTO furigana_pins (id, book_id, surface, reading, created_at, updated_at)
+     SELECT 'many ' || i, 'many', i, ?, '2027', ? FROM n WHERE 1
+     ON CONFLICT(id) DO UPDATE SET reading = excluded.reading, updated_at = excluded.updated_at`,
+    [many, reading, now()],
+  );
 
 async function createList({ db }: Device, id: string, isDefault = 0) {
   await db.runAsync(
@@ -237,13 +249,67 @@ describe("two devices, one account", () => {
     expect(await count(b, "books WHERE saved = 1")).toBe(0);
   });
 
+  /** Lets `device` give up the first request that matches, and returns what makes it arrive. */
+  function giveUpFirst(device: Device, sent: RegExp) {
+    let late: (() => void) | undefined;
+    const turso = connect(
+      server,
+      () => false,
+      (arrive) => {
+        if (late || !sent.test(lastSent)) return false;
+        late = arrive;
+        return true;
+      },
+    );
+    let lastSent = "";
+    device.turso = Object.fromEntries(
+      Object.entries(turso).map(([call, send]) => [
+        call,
+        (what: unknown) => {
+          lastSent = JSON.stringify(what);
+          return send(what);
+        },
+      ]),
+    ) as unknown as Client;
+    return () => late!();
+  }
+
+  it("tells the others of rows that arrive though the rest of them never did", async () => {
+    const [a, b] = devices;
+    await settle();
+    await setPins(a, 600, "from a");
+    const arrive = giveUpFirst(a, /INSERT OR IGNORE INTO furigana_pins/);
+    expect((await syncOn(a)).ok).toBe(false);
+    arrive();
+    // The first device is not opened again.
+    await syncOn(b);
+    expect(await count(b, "furigana_pins")).toBe(500);
+  });
+
+  it("keeps the text of a book though another device's arrives after it", async () => {
+    const [a, b] = devices;
+    const book = `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+      VALUES ('b', 'B', ?, '2027', '2027-01-01T00:00:00.000Z')`;
+    await a.db.runAsync(book, ["from a"]);
+    await b.db.runAsync(book, ["from b"]);
+    const arrive = giveUpFirst(a, /UPDATE books SET raw_content/);
+    expect((await syncOn(a)).ok).toBe(false);
+    await syncOn(b);
+    arrive();
+    const c = await addDevice();
+    await syncOn(c);
+    expect(onServer("SELECT raw_content FROM books")).toEqual([{ raw_content: "from b" }]);
+    expect(await count(c, "books WHERE raw_content = 'from b'")).toBe(1);
+  });
+
   // Mixed edits and syncs, never overlapping. Replay one failure with its seed.
   it.each([
-    ["everywhere, whatever the order", false],
-    ["everywhere else beside an old version of the app", true],
+    ["everywhere, whatever the order", ""],
+    ["everywhere else beside an old version of the app", "old app"],
+    ["everywhere, though requests that were given up arrive later", "late requests"],
   ])(
     "ends with the newest edit %s",
-    async (_, besideOldApp) => {
+    async (_, beside) => {
       const wrong: string[] = [];
       for (let seed = 1; seed <= 10; seed++) {
         for (const { db } of devices.splice(0)) db.close();
@@ -251,8 +317,8 @@ describe("two devices, one account", () => {
         server = createSyncServer();
         await addDevice();
         await addDevice();
-        if (besideOldApp) await addOldDevice();
-        if (!(await newestEditWins(seed))) wrong.push(`seed ${seed}`);
+        if (beside === "old app") await addOldDevice();
+        if (!(await newestEditWins(seed, beside === "late requests"))) wrong.push(`seed ${seed}`);
       }
       expect(wrong).toEqual([]);
     },
@@ -1555,8 +1621,24 @@ function random(seed: number) {
   };
 }
 
-async function newestEditWins(seed: number): Promise<boolean> {
+/** With `isLossy`, some requests are given up and arrive at any later time, or never. */
+async function newestEditWins(seed: number, isLossy: boolean): Promise<boolean> {
   const next = random(seed);
+  const late: (() => void)[] = [];
+  const arrive = () => late.splice(Math.floor(next() * late.length), 1)[0]?.();
+  let isLosing = isLossy;
+  if (isLossy)
+    for (const device of devices)
+      device.turso = connect(
+        server,
+        () => false,
+        (request) => {
+          if (next() < 0.3) arrive();
+          if (!isLosing || next() > 0.15) return false;
+          late.push(request);
+          return true;
+        },
+      );
   const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)];
   const newest = new Map<string, string | null>();
   const literals = ["水", "火", "氷"];
@@ -1571,8 +1653,11 @@ async function newestEditWins(seed: number): Promise<boolean> {
     const { db } = device;
     const lists = await db.getAllAsync<{ id: string }>("SELECT id FROM lists ORDER BY id");
     const entry = 1 + Math.floor(next() * 3);
+    // Two devices without news of each other add a word twice, and the app then drops one.
+    const word = (from: Device) => (isLossy ? entry + 10 * devices.indexOf(from) : entry);
     const at = now();
-    const kind = pick(["note", "unnote", "pin", "unpin", "crown", "list", "word", "unword"]);
+    const kinds = ["note", "unnote", "pin", "unpin", "crown", "list", "word", "unword"];
+    const kind = pick(isLossy ? [...kinds, "pins"] : kinds);
     if (kind === "note") await saveNote(device, pick(literals), `${seed}-${step}`);
     if (kind === "unnote")
       await softDelete(db, "user_kanji_notes", "literal = ?", [pick(literals)]);
@@ -1582,9 +1667,11 @@ async function newestEditWins(seed: number): Promise<boolean> {
       await awardCrown(db, { course: "rtk", unit: 1, node: entry }, pick([1, 2, 3]));
     if (kind === "list") await createList(device, `list-${step}`);
     if (kind === "word" && lists.length)
-      await addEntryToList(getUserDrizzle(db), entry, pick(lists).id);
+      await addEntryToList(getUserDrizzle(db), word(device), pick(lists).id);
     if (kind === "unword" && lists.length)
-      await removeEntryFromList(getUserDrizzle(db), entry, pick(lists).id);
+      await removeEntryFromList(getUserDrizzle(db), word(pick(devices)), pick(lists).id);
+    // More than one request takes.
+    if (kind === "pins") await setPins(device, 300 + Math.floor(next() * 600), `${step}`);
 
     // The clock is frozen during an edit, so its date finds every row it wrote.
     for (const [table, pk] of Object.entries(TABLES))
@@ -1593,7 +1680,12 @@ async function newestEditWins(seed: number): Promise<boolean> {
       ]))
         newest.set(`${table}/${row[pk]}`, device.old ? null : JSON.stringify(row));
   }
+  isLosing = false;
   await settle();
+  if (late.length > 0) {
+    while (late.length > 0) arrive();
+    await settle();
+  }
   // The old app can get stuck, and then its edits stay on it. Whatever it did
   // send, the others have to agree on.
   for (const [table, pk] of Object.entries(TABLES)) {
