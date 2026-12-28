@@ -8,6 +8,7 @@ import React, { useEffect } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "@libsql/client/web";
+import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { dropStaleUnsaved } from "@/lib/saved-books";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { stubXhr } from "@/test/xhr-over-fetch";
@@ -586,13 +587,67 @@ describe("a chapter that is not as it was when it was downloaded", () => {
       expect(await read("川")).toMatchObject({ raw_content: "川の話、今の版" });
     });
 
-    it("is not dropped by the clean-up if it is an old recent one", async () => {
+    it("is marked if it was revised after the list was loaded", async () => {
       await h.db.runAsync("UPDATE books SET saved = 0");
       await openList(list);
+      press("川", "Import");
+      await waitFor(async () =>
+        expect(await books()).toEqual([
+          expect.objectContaining({ raw_content: "川の話、前の版", saved: 1, created_at: JANUARY }),
+        ]),
+      );
+      cleanup();
+      await openList(revised);
+      await waitFor(() => expect(card("川").textContent).toContain(REVISED));
+    });
+
+    it.each([list, revised])("outlasts the clean-up once it is opened (%#)", async (...shown) => {
+      await h.db.runAsync("UPDATE books SET saved = 0");
+      await openList(shown);
       await read("川");
+      await createJitenReaderBookSource(h.db, () => {}).markOpened!("other");
       await dropStaleUnsaved(h.db, "2026-03-01");
       expect(await books()).toHaveLength(1);
-      expect(card("川").textContent).not.toContain(REVISED);
+      await dropStaleUnsaved(h.db, "2999-01-01");
+      expect(await books()).toHaveLength(0);
+    });
+
+    it("is of the copy with the text of today, then of the last one read", async () => {
+      const add = async (id: string, createdAt: string, readAt: string | null) => {
+        await h.db.runAsync(
+          `INSERT INTO books (id, title, source, source_id, saved, last_read_at, created_at, updated_at)
+           VALUES (?, '山 — 川', 'syosetu', 'n1/2', 1, ?, ?, ?)`,
+          [id, readAt, createdAt, createdAt],
+        );
+        server.exec(`INSERT INTO books VALUES ('${id}', '${id}')`);
+      };
+      await add("read", JANUARY, "2026-03-02");
+      await openList(revised);
+      expect(await read("川")).toMatchObject({ raw_content: "read" });
+      cleanup();
+      await h.db.runAsync("UPDATE books SET raw_content = NULL");
+      await add("today", "2026-03-01", null);
+      await openList(revised);
+      expect(await read("川")).toMatchObject({ raw_content: "today" });
+    });
+
+    it("is the one a sync brought if the cloud then fails to answer", async () => {
+      await openList(list);
+      const answer = holdCloud();
+      fireEvent.click(card("川"));
+      await waitFor(() => expect(card("川").textContent).toContain("busy"));
+      await h.db.runAsync("UPDATE books SET raw_content = 'from the sync'");
+      offline = true;
+      await answer();
+      await waitFor(() => expect(h.push).toHaveBeenCalledWith("/reader/other"));
+      expect(isSiteAsked()).toBe(false);
+    });
+
+    it("is not of another book that had its number", async () => {
+      await h.db.runAsync("UPDATE books SET title = '山 — 海'");
+      await openList(list);
+      expect(await read("川")).toMatchObject({ raw_content: "川の話" });
+      expect(asked).toBe(0);
     });
 
     it("is put in the library if it is imported", async () => {

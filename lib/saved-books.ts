@@ -61,6 +61,8 @@ function isCopyOf({ title, createdAt }: StoredBook, { titleEnd = "", numberedAt 
   return isSameTitle && createdAt >= numberedAt;
 }
 
+const isOutdated = (createdAt: string, { revisedAt = "" }: SiteBook) => createdAt < revisedAt;
+
 /**
  * The copies in the library of these books of a site, by the site's id for them.
  * Of several copies, one with the text of today, then a saved one, then the last
@@ -78,9 +80,9 @@ export async function findDownloaded(
     const { id, sourceId, saved, createdAt, hasText } = stored;
     const book = listed.get(sourceId)!;
     if (!hasText || !isCopyOf(stored, book)) continue;
-    const isOutdated = createdAt < (book.revisedAt ?? "");
-    if (isOutdated && copies.get(sourceId)?.isOutdated === false) continue;
-    copies.set(sourceId, { id, sourceId, saved, isOutdated });
+    const copy = { id, sourceId, saved, isOutdated: isOutdated(createdAt, book) };
+    if (copy.isOutdated && copies.get(sourceId)?.isOutdated === false) continue;
+    copies.set(sourceId, copy);
   }
   return copies;
 }
@@ -112,28 +114,33 @@ export async function addFromCloud(
   saved: 0 | 1,
   textOf: (id: string) => Promise<string | null>,
 ): Promise<LibraryCopy | undefined> {
-  const copies = (await startsEdit(findStored(db, source, [book.sourceId]))).filter((stored) =>
-    isCopyOf(stored, book),
-  );
-  if (copies.some((copy) => copy.hasText)) return;
+  const stored = await startsEdit(findStored(db, source, [book.sourceId]));
+  const rank = ({ createdAt }: StoredBook) => Number(isOutdated(createdAt, book));
+  // In the order in which `findDownloaded()` prefers them.
+  const copies = stored
+    .reverse()
+    .filter((copy) => isCopyOf(copy, book))
+    .sort((a, b) => rank(a) - rank(b));
   const search = async () => {
-    for (const { id } of copies.reverse()) {
+    for (const { id } of copies) {
       const text = await textOf(id);
       if (text) return { id, text };
     }
   };
-  const found = await withLimit(search(), CLOUD_LIMIT_MS).catch((err) =>
-    console.warn("[Reader] The cloud gave no text:", err),
-  );
-  if (!found) return;
-  await db.runAsync(
-    // As a recent book of today, or the next clean-up would drop it. But the text is as old as
-    // the copy, so one that was revised since keeps its date, by which it is marked.
-    `UPDATE books SET raw_content = ?, created_at =
-       CASE WHEN saved = 0 AND created_at >= ? THEN MAX(created_at, ?) ELSE created_at END
-     WHERE id = ? AND raw_content IS NULL`,
-    [found.text, book.revisedAt ?? "", new Date().toISOString(), found.id],
-  );
+  if (!copies.some((copy) => copy.hasText)) {
+    const found = await withLimit(search(), CLOUD_LIMIT_MS).catch((err) =>
+      console.warn("[Reader] The cloud gave no text:", err),
+    );
+    if (found) {
+      // The text is as old as the copy, which keeps its date: that tells if it was revised since.
+      await db.runAsync(
+        `UPDATE books SET raw_content = ?
+         WHERE id = ? AND raw_content IS NULL AND deleted_at IS NULL`,
+        [found.text, found.id],
+      );
+    }
+  }
+  // Also one that a sync brought meanwhile.
   return takeStored(db, source, book, saved);
 }
 
@@ -240,11 +247,11 @@ export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 |
   ]);
 }
 
-/** Drop unsaved books and articles added before `cutoff`. */
+/** Drop unsaved books and articles added, and last opened, before `cutoff`. */
 export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
   await db.runAsync(
-    `DELETE FROM books WHERE saved = 0 AND created_at < ? AND deleted_at IS NULL
-     AND NOT ${UNSENT_REMOVAL}`,
+    `DELETE FROM books WHERE saved = 0 AND MAX(created_at, COALESCE(last_read_at, '')) < ?
+     AND deleted_at IS NULL AND NOT ${UNSENT_REMOVAL}`,
     [cutoff],
   );
 }
