@@ -91,6 +91,17 @@ async function migrateUserDb(): Promise<OpenUserDb> {
     }
   };
 
+  // A transaction is under way until it ends, however long its statements are apart.
+  let endTransaction: (() => void) | null = null;
+  const followTransaction = (sql: string) => {
+    if (/^\s*BEGIN\b/i.test(sql)) {
+      void trackWork(new Promise<void>((resolve) => (endTransaction = resolve)));
+    } else if (/^\s*(COMMIT|END|ROLLBACK)\b/i.test(sql)) {
+      endTransaction?.();
+      endTransaction = null;
+    }
+  };
+
   const wrapped: WrappedUserDb = {
     getAllAsync: <T,>(sql: string, params?: any[]) =>
       run("getAllAsync", sql, () => db.getAllAsync<T>(sql, params ?? [])),
@@ -101,6 +112,7 @@ async function migrateUserDb(): Promise<OpenUserDb> {
     runAsync: (sql: string, params?: any[]) =>
       run("runAsync", sql, async () => {
         const { changes, lastInsertRowId } = await db.runAsync(sql, params ?? []);
+        followTransaction(sql);
         return { changes, lastInsertRowId };
       }),
 

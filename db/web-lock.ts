@@ -96,7 +96,11 @@ function getChannel(): BroadcastChannel {
     document.addEventListener("visibilitychange", () => {
       if (!isVisible()) offer();
     });
-    window.addEventListener("pagehide", offer);
+    window.addEventListener("pagehide", (event) => {
+      offer();
+      // Kept for the back button, where it cannot answer and the user cannot close it.
+      if (event.persisted) handOver();
+    });
   }
   return channel;
 }
@@ -118,12 +122,14 @@ function receive(message: Message) {
 // ─── Handing over ───
 
 let closing: Promise<void> | null = null;
+let handOvers = 0;
 let closes = 0;
 
 function handOver() {
   if (claim) {
-    console.log("[web-lock] Another window takes the databases");
+    console.log("[web-lock] Handing over the databases");
     claim = null;
+    handOvers += 1;
     elsewhere = true;
     // Null out provider refs/state synchronously
     runAll(preReleaseCallbacks);
@@ -143,6 +149,7 @@ async function closeDatabases() {
     await new Promise((resolve) => setTimeout(resolve, WORK_PAUSE_MS));
   }
   closes += 1;
+  working = 0; // whatever is left was cut off
   try {
     await (globalThis as any).__expoSqliteCloseVFS?.();
   } catch (e) {
@@ -157,19 +164,26 @@ const isWorking = () => working > 0 || Date.now() - lastWorkAt < WORK_PAUSE_MS;
 
 /** Work on user.db that a hand-over lets finish, with whatever it goes on to do. */
 export async function trackWork<T>(work: Promise<T>): Promise<T> {
+  const cutOff = watchClose();
   working += 1;
   try {
     return await work;
   } finally {
-    working -= 1;
+    if (!cutOff()) working -= 1;
     lastWorkAt = Date.now();
   }
 }
 
-/** Call when opening a database; the result says whether it has been closed since. */
+/** The result says whether the databases have been closed here since. */
 export function watchClose(): () => boolean {
   const seen = closes;
   return () => closes !== seen;
+}
+
+/** As `watchClose`, but from the moment they are to be closed: nothing new should open then. */
+export function watchHandOver(): () => boolean {
+  const seen = handOvers;
+  return () => handOvers !== seen;
 }
 
 /**
@@ -276,7 +290,7 @@ export const isDatabaseElsewhere = () => elsewhere;
 export const wasEditRefused = () => editRefused;
 
 /** The sync's notes, a rebuildable index, and a batch that never began: its caller reports that. */
-const NOT_AN_EDIT = /\b(sync_meta|primitive_note_assoc)\b|^\s*(BEGIN|ROLLBACK)\b/i;
+const NOT_AN_EDIT = /\b(sync_meta|primitive_note_assoc)\b|^\s*(BEGIN|ROLLBACK|PRAGMA)\b/i;
 
 export function reportRefusedWrite(sql: string) {
   if (NOT_AN_EDIT.test(sql)) return;

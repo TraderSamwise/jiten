@@ -214,6 +214,20 @@ describe("one window in view", () => {
     expectElsewhere(a);
   });
 
+  it("leaves nothing locked by a page kept for the back button", async () => {
+    const a = await openWindow("A");
+    a.leave();
+    await wait(100);
+    expect(origin.holder).toBeNull();
+    const b = await openWindow("B");
+    expectInUse(b);
+
+    b.hide();
+    a.comeBack();
+    await wait(5000);
+    expectInUse(a);
+  });
+
   it("gives them to a frozen tab that comes back into view", async () => {
     const a = await openWindow("A");
     a.hide();
@@ -240,6 +254,40 @@ describe("work under way at a hand-over", () => {
     expectInUse(b);
     expect(a.text).not.toContain(NOT_SAVED);
     expect(a.reloads).toBe(0);
+  });
+
+  it("is not cut off where a transaction pauses", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    const batch = (async () => {
+      await db.runAsync("BEGIN");
+      await db.runAsync(INSERT, ["row-1"]);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await db.runAsync(INSERT, ["row-2"]);
+      await db.runAsync("COMMIT");
+    })();
+    await wait(50);
+    const b = await openWindow("B");
+    await wait(5000);
+    await batch;
+    expect(saved("row-")).toBe(2);
+    expectInUse(b);
+    expect(a.text).not.toContain(NOT_SAVED);
+  });
+
+  it("holds up no later hand-over once a transaction was given up", async () => {
+    const a = await openWindow("A");
+    const begun = a.userDb!.runAsync("BEGIN");
+    await wait(50);
+    await begun;
+    const b = await openWindow("B");
+    await wait(10_000);
+    a.press("Use Jiten here");
+    await wait(5000);
+    expectInUse(a);
+    b.press("Use Jiten here");
+    await wait(1500);
+    expectInUse(b);
   });
 
   it("is finished before the same window opens them again", async () => {
@@ -311,6 +359,27 @@ describe("work under way at a hand-over", () => {
     await wait(100);
     expect(a.text).not.toContain(NOT_SAVED);
   });
+});
+
+/** The dictionary tiers open one after another, for a second after the app is usable. */
+it("opens nothing for a window that lost the databases while it was opening them", async () => {
+  for (let after = 0; after <= 2000; after += 50) {
+    const a = await origin.open("A");
+    await wait(after);
+    const b = await origin.open("B");
+    await wait(400);
+    b.hide();
+    a.show();
+    await wait(6000);
+    expectInUse(a);
+    expect(a.openHandles, `${after} ms`).toBe(4);
+    b.show();
+    a.hide();
+    await wait(6000);
+    expectInUse(b);
+    a.crash();
+    b.crash();
+  }
 });
 
 /** Whatever the windows go through, one in view has the databases or can be given them. */

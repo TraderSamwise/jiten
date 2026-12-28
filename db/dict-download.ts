@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { installDbFile, type Transfer } from "./install-db-file";
-import { DatabaseElsewhereError, ensureLockAvailable, watchClose } from "./web-lock";
+import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
 
 export type DownloadStatus =
   | { state: "checking" }
@@ -436,12 +436,14 @@ async function openStoredWebDb(
   label: string,
 ): Promise<import("expo-sqlite").SQLiteDatabase | null> {
   await ensureLockAvailable();
-  const closedMeanwhile = watchClose();
+  const handedOver = watchHandOver();
   const data = await loadDbBytes(keyPrefix);
   if (!data) return null;
   // Opening now would take the lock back from the window it was handed to.
-  if (closedMeanwhile()) throw new DatabaseElsewhereError();
-  return deserializeWebDb(data, label);
+  if (handedOver()) throw new DatabaseElsewhereError();
+  const db = await deserializeWebDb(data, label);
+  if (handedOver()) throw new DatabaseElsewhereError();
+  return db;
 }
 
 /** Load raw bytes and return an in-memory SQLiteDatabase, or null. */

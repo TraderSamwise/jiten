@@ -185,6 +185,10 @@ class SqliteWorker {
     });
   }
 
+  get openDatabases() {
+    return this.databases.size;
+  }
+
   closeVfs() {
     return this.post(() => {
       this.databases.clear();
@@ -344,6 +348,10 @@ export class BrowserWindow {
     return this.dom.window.document.body.textContent ?? "";
   }
 
+  get openHandles(): number {
+    return this.worker.openDatabases;
+  }
+
   get userDb(): WrappedUserDb | null {
     return (this.dom.window as any).app.userDb;
   }
@@ -382,6 +390,21 @@ export class BrowserWindow {
   thaw() {
     this.frozen = false;
     for (const fn of this.heldBack.splice(0)) this.deliver(fn);
+  }
+
+  /** Another site is opened in this tab, and the page is kept for the back button. */
+  leave() {
+    const event = new this.dom.window.Event("pagehide");
+    this.dom.window.dispatchEvent(Object.defineProperty(event, "persisted", { value: true }));
+    this.hide();
+    // What the page already sent to its worker still arrives.
+    setTimeout(() => this.freeze(), 5);
+  }
+
+  /** The back button. */
+  comeBack() {
+    this.thaw();
+    this.show();
   }
 
   close() {

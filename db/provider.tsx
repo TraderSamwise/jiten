@@ -40,11 +40,10 @@ import {
 import {
   DatabaseElsewhereError,
   EDIT_REFUSED_MESSAGE,
-  isDatabaseElsewhere,
   onDatabaseOffered,
   onReleaseRequested,
   takeDatabase,
-  watchClose,
+  watchHandOver,
 } from "./web-lock";
 import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
@@ -719,6 +718,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     const m = manifest;
     if (!m) return;
 
+    const handedOver = watchHandOver();
     try {
       setDownloadStatus({ state: "downloading", progress: 0 });
 
@@ -732,7 +732,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       setDownloadStatus({ state: "preparing" });
       const db = await openDictDb();
-      const closedMeanwhile = watchClose();
       openRetryAttempt.current = 0;
 
       // After a fresh download, run client migrations if DICT_VERSION > base
@@ -745,7 +744,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         // Same as the client-migration path above: web re-applies rather than
         // serializing 120 MB back into IndexedDB.
         await setLocalVersion(Platform.OS === "web" ? m.version : finalVersion);
-        if (closedMeanwhile() || isDatabaseElsewhere()) return;
+        if (handedOver()) return;
       }
 
       dictDbRef.current = db;
@@ -757,7 +756,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       manifestForBg.current = m;
       maybeStartBackgroundDownloads();
     } catch (err) {
-      if (err instanceof DatabaseElsewhereError || isDatabaseElsewhere()) return;
+      if (err instanceof DatabaseElsewhereError || handedOver()) return;
       console.error("[DB] Download error:", err);
       setDownloadStatus({
         state: "error",
