@@ -203,6 +203,16 @@ describe("the end of what is loaded", () => {
       expectEndsAfter(11 + PER_PAGE);
     });
 
+    it("is not scrolled past when earlier content fills its pages", () => {
+      show(lines(7));
+      nextPage();
+      prependBackSlice(lines(3), 3 * PER_LINE);
+      expect(offset()).toBe(PAGE_WIDTH);
+      prevPage();
+      expect(offset()).toBe(0);
+      expectEndsAfter(10);
+    });
+
     it("moves with the padding before the start", () => {
       show(lines(9));
       alignToTargetChar(2 * PER_LINE);
