@@ -757,6 +757,18 @@ over a `BroadcastChannel`.
 `db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
 Only the worker, OPFS and IndexedDB are modelled there.
 
+### The journal of `user.db` on web
+
+`user.db` uses `PRAGMA journal_mode = TRUNCATE` with SQLite's default of flushing at every commit. Until JTN-68 the journal was in memory, so a page that died while it wrote left half a write behind and nothing to undo it with.
+
+- **Why.** Of 1,200 writes cut off at a random point, the journal in memory left 1,072 databases damaged after a crash of the page, and 909 after a power cut. 792 of the former no longer opened at all. With `TRUNCATE` it was none of 1,080. Without the full flushing (`synchronous = NORMAL`), 12 of 160 power cuts did damage.
+- **What it costs.** Measured in the same way: a review 0.4 ms instead of 0.2, a first sync of 40,000 cards the same 4 s, and a restore of them 10 s, which is less than before (13 s) as it is one transaction now. Starting takes as long as it did.
+- **Files.** expo-sqlite keeps a pool of six files, of which `user.db` and its journal take one each. The dictionaries are read into memory and take none. An old build's `dictionary.db` and its journal would make it four. If the pool were full, no write would work at all, so count again before anything else is stored there.
+- **The dictionaries** have their journal in memory. They are copies of a download in memory, never written back, so there is nothing to damage.
+- **Storage full.** Our patch to expo-sqlite's `AccessHandlePoolVFS` hands a failed write to SQLite as an error code; the exception that the browser throws would break off SQLite half way. SQLite then undoes the write, the user is told (`db/storage-full.ts`), and the app neither reloads nor offers to reset the database, also if a screen does not catch the error. An update of the app whose migration finds no room is the exception: it ends on the recovery screen, with the reason. The data is intact, and the update goes on once there is room. The journal needs room too, so with none left even a deletion is refused.
+
+`db/web-journal.test.ts` runs the provider on the patched worker itself and cuts its writes off.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
@@ -764,7 +776,8 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 `wrapUserDb()` (`db/user-db.ts`) sets `PRAGMA count_changes`, with which every accepted write returns one row, the number of rows it changed, even if that is 0. `runAsync()` throws if a write returns none, or if the row counts changes and the driver none, which is a write that failed as it was committed. The error says "constraint" but not which one, since the driver drops the reason, and it goes to Sentry rather than the recovery screen.
 
 - **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
-- **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN`, `COMMIT` or schema change, an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
+- **`writeForSure()`** (`db/sync-local.ts`) is for a transaction that must be stored whole or not at all: a restore, and a change of owner. It sets a mark in `sync_meta` first and looks for it after the commit. Any statement can make SQLite undo the transaction, even a read that needs room, and native says nothing of it; what follows would then be stored on its own. So `work` gets a database that looks for the mark after each read and each refused write, and does nothing more once it is gone. As native does not say why it refused a write either, the first refusal is followed by a large write that shows whether there is room.
+- **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN`, `COMMIT` or schema change (but see `writeForSure()`), an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
 - **Migrations** run on the driver directly, before the wrapper, so a migration that is refused on native is counted as done.
 
 ## Cloud Sync
@@ -948,6 +961,9 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **Seeded defaults.** A default list or book nobody has touched (`updated_at` is `created_at` or `UNTOUCHED_DATE`) counts as older than anything, on either side. In a backup so does a card dated `UNTOUCHED_DATE` that has no progress.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
 - **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. Importing a list does too: both open a transaction, and a connection can hold only one. If that sync fails, the restore goes ahead.
+- **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted.
+- **The app meanwhile.** All statements share one connection. A save made during a restore would be undone with it, and a read that finds no room would end its transaction. The restore therefore runs in `userDb.alone()` (`db/save-turns.ts`): whatever else the app reads or saves waits until it is over, so a screen opened meanwhile loads after it. Work in `alone()` must use the database it is given, as the app's own would wait for it for ever. Sign Out is off meanwhile, as a phone closes the database at once.
+- **Another window.** A hand-over waits 5 seconds for a restore. A longer one, such as 40,000 cards at about 10 seconds, is undone if the user turns to another window, and both the restore and the saves waiting for it are reported as not done.
 - **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
 
 ### Sync provider (`db/sync-provider.tsx`)
@@ -1040,9 +1056,9 @@ On mount, compares current `userId` against the owner of the data on the device:
 
 All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
 
-- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears. It then reads the owner back, because native does not say that a commit failed. Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
 - **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
-- **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On web a transaction under way ends first, because an edit already reported as saved may be in it; one with no statement for 2 seconds is undone, and the user is told. Native closes at once and undoes it. The next account's handle waits for the last one's statements. The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
+- **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On web a transaction under way ends first, because an edit already reported as saved may be in it; one with no statement for 2 seconds is undone, and the user is told. So does a restore, and then the saves that waited for it. Native closes at once and undoes it. The next account's handle waits for the last one's statements. The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
 - **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
 - **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused.
 - **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question.
@@ -1071,6 +1087,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
+| `last_change_stored`     | The mark of the last `writeForSure()`                        |
 
 ### Background downloads and sync ordering
 

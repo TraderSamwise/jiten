@@ -117,7 +117,7 @@ function asOldFile(json: string): string {
 
 async function restore(db: TestDb, file: string) {
   tick();
-  const result = await importBackup(db, file);
+  const result = await db.alone((own) => importBackup(own, file));
   expect(result.failed).toEqual([]);
   return result;
 }

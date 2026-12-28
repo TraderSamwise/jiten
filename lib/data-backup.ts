@@ -1,4 +1,6 @@
-import { isClosedUserDbConnectionError } from "@/db/db-errors";
+import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-errors";
+import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
+import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { UNTOUCHED_DATE } from "./seed-default-lists";
@@ -16,6 +18,8 @@ export interface ImportResult {
   totalRows: number;
   /** Rows left alone because this device holds the same or a newer version. */
   keptRows: number;
+  /** Rows the database refused, those of the tables in `failed` included. */
+  refusedRows: number;
 }
 
 /** What `failed` says when some books, or their texts, could not be read. */
@@ -506,6 +510,11 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
     : row;
 }
 
+/**
+ * Restore a backup in one transaction: if this throws, the database is as it was. Single
+ * rows it refuses are left out and counted. Run it in `db.alone()`, or what the app saves
+ * meanwhile joins the transaction.
+ */
 export async function importBackup(
   db: WrappedUserDb,
   jsonString: string,
@@ -524,33 +533,57 @@ export async function importBackup(
     if (rows?.length) totalRowCount += rows.length;
   }
 
+  const result = await writeForSure(db, (tx) =>
+    restoreTables(tx, data.tables, totalRowCount, onProgress),
+  );
+  onProgress?.(100, "Done");
+  return result;
+}
+
+/** What to tell the user about an error of `importBackup`. */
+export function describeFailedImport(err: unknown): string {
+  // It may have been stored just before the database went, so this claims nothing about that.
+  if (isClosedUserDbConnectionError(err)) return (err as Error).message;
+  const reason = isStorageFullError(err)
+    ? STORAGE_FULL_MESSAGE
+    : err instanceof Error
+      ? err.message
+      : "Invalid backup file.";
+  return `Nothing from the file was imported.\n\n${reason}`;
+}
+
+/** One refused row is left out, but without a database, room or transaction all of it is. */
+const endsRestore = (err: unknown) =>
+  isClosedUserDbConnectionError(err) || isStorageFullError(err) || err instanceof NotStoredError;
+
+async function restoreTables(
+  db: WrappedUserDb,
+  tables: Record<string, any[]>,
+  totalRowCount: number,
+  onProgress?: (percent: number, label: string) => void,
+): Promise<ImportResult> {
   const result: ImportResult = {
     succeeded: [],
     failed: [],
     skipped: [],
     totalRows: 0,
     keptRows: 0,
+    refusedRows: 0,
   };
   let processedRows = 0;
   const now = new Date().toISOString();
   const synced = await syncState(db, now);
 
   // The next sync compares everything, because rows that kept their dates are
-  // older than its cursors and would never be pushed. Before the first row,
-  // so that a restore cut short sends what it did write.
-  try {
-    await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
-    await db.runAsync(
-      // Before even the epoch, which older builds gave to notes with no date.
-      "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
-    );
-  } catch (err) {
-    if (isClosedUserDbConnectionError(err)) throw err;
-    console.error("[Import] Failed to reset the sync cursors:", err);
-  }
+  // older than its cursors and would never be pushed.
+  await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
+  await db.runAsync(
+    // Before even the epoch, which older builds gave to notes with no date.
+    "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
+  );
 
   for (const tableName of IMPORT_ORDER) {
-    const rows = data.tables[tableName];
+    const rows = tables[tableName];
     if (!rows || rows.length === 0) {
       result.skipped.push(tableName);
       continue;
@@ -684,14 +717,14 @@ export async function importBackup(
             }
           }
         } catch (rowErr) {
-          // No row after this one can go in either.
-          if (isClosedUserDbConnectionError(rowErr)) throw rowErr;
+          if (endsRestore(rowErr)) throw rowErr;
           // One bad row is not the table. Collect it and keep going, so a
           // truncated or hand-edited file costs that row and not the rest.
           rowErrors.push(String(rowErr));
         }
       }
 
+      result.refusedRows += rowErrors.length;
       // Every row failed, so the table did: report it as before, with the
       // first row's error rather than a wrapper around it.
       if (rowErrors.length === rows.length && rows.length > 0) {
@@ -706,9 +739,10 @@ export async function importBackup(
       result.totalRows += written;
       result.keptRows += kept;
     } catch (err) {
-      if (isClosedUserDbConnectionError(err)) throw err;
+      if (endsRestore(err)) throw err;
       console.error(`[Import] Failed to import ${tableName}:`, err);
       result.failed.push({ table: tableName, error: String(err) });
+      result.refusedRows += rows.length;
       processedRows += rows.length;
     }
   }
@@ -718,10 +752,9 @@ export async function importBackup(
   try {
     await db.runAsync(BACKFILL_LIST_POSITIONS);
   } catch (err) {
-    if (isClosedUserDbConnectionError(err)) throw err;
+    if (endsRestore(err)) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);
   }
 
-  onProgress?.(100, "Done");
   return result;
 }
