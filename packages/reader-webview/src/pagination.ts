@@ -122,7 +122,7 @@ export function paginate(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Edge spacers: keep scrollWidth an exact multiple of columnWidth so the page
+// Edge spacers: fill the content up to a multiple of columnWidth so the page
 // grid never produces partial-page scrolls at either end.
 // ---------------------------------------------------------------------------
 
@@ -151,7 +151,7 @@ function linesWidth(): number {
 /** Text past the last line, where a book gives a block less width than its lines take. */
 let runOutWidth = 0;
 
-/** How wide the content is, without the padding after it. */
+/** How wide the content is, without the padding after it. A lone page counts as full. */
 function contentWidth(): number {
   return linesWidth() + runOutWidth;
 }
@@ -168,8 +168,10 @@ function fitPagesToContent(): void {
   runOutWidth = past >= getLineW() ? past : 0;
   state.totalPages = Math.max(1, ceilPages(contentWidth(), state.columnWidth));
   spacer.style.width = Math.max(0, state.totalPages * state.columnWidth - lines) + "px";
-  // Without the padding the page may have been scrolled back. Setting it stops a smooth scroll.
-  if (state.pageEl!.scrollLeft !== scrollLeft) state.pageEl!.scrollLeft = scrollLeft;
+  // Without the padding the page may have been scrolled back. What sticks out is not scrolled to.
+  const kept = Math.max(scrollLeft, -lastOffset());
+  // Setting it, even to what it is, stops a smooth scroll.
+  if (state.pageEl!.scrollLeft !== kept) state.pageEl!.scrollLeft = kept;
 }
 
 /** Pad the BEGINNING (right side in vertical-rl) so the first page aligns
