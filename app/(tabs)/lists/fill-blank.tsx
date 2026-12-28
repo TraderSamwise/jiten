@@ -117,7 +117,9 @@ export default function FillBlankScreen() {
       durationMs: Date.now() - startTime,
       totalItems: correctCount + incorrectCount,
       correctCount,
-    }).catch(() => {});
+    })
+      .then(markDirty)
+      .catch(() => {});
     // Logged once, when the round ends
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);

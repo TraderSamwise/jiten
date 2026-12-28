@@ -63,6 +63,13 @@ describe("course progress", () => {
     expect((await getNodeProgress(db, ref))?.firstSeenAt).toBe(first);
   });
 
+  it("says whether there is anything new to send", async () => {
+    expect(await markNodeSeen(db, ref)).toBe(true);
+    expect(await markNodeSeen(db, ref)).toBe(false);
+    await db.runAsync("UPDATE course_progress SET deleted_at = '2026-01-01'");
+    expect(await markNodeSeen(db, ref)).toBe(true);
+  });
+
   it("makes one row per node, not one per visit", async () => {
     await markNodeSeen(db, ref);
     await markNodeSeen(db, ref);
