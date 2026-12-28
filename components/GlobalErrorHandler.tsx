@@ -17,10 +17,10 @@ function isDbError(error: CaughtError): boolean {
   if (error.source === "Database Error") return true;
   // Errors from expo-sqlite web worker — all flow through workerMessageHandler.
   // Also match common SQLite error strings as fallback in case function names get minified.
-  // The worker starts every message of SQLite with its code.
+  // The worker starts every message of SQLite with its code, and its client adds "Error: ".
   const text = `${error.message} ${error.stack ?? ""}`;
   return (
-    /^Error code \d+: /.test(error.message) ||
+    /^(Error: )*Error code \d+: /.test(error.message) ||
     text.includes("workerMessageHandler") ||
     text.includes("WorkerChannel") ||
     text.includes("expo-sqlite") ||

@@ -33,7 +33,8 @@ it("shows an unhandled rejection, but not of a query whose account has left", ()
 
 it("offers recovery for an error of the database whose stack names no function", () => {
   const reject = start();
-  const error = new Error("Error code 11: database disk image is malformed");
+  // The client of expo-sqlite's worker makes an error of the error that it is sent.
+  const error = new Error(String(new Error("Error code 11: database disk image is malformed")));
   error.stack = "@https://jiten.test/entry.js:1:2";
   reject(error);
   expect(screen.getByText("recovery")).toBeTruthy();
