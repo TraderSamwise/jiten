@@ -23,7 +23,7 @@ import { isRtkReviewList } from "@/lib/rtk-review";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
 import { loadSimpleQueuePools } from "@/db/simple-queue";
-import { addMissingCards } from "@/db/missing-cards";
+import { addMissingCards, mergeCards } from "@/db/missing-cards";
 import {
   getFaceText,
   getKanjiFaceText,
@@ -1052,7 +1052,7 @@ function StudyScreen() {
   const { dictDb, audioDb } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
-  const { markDirty, syncStatus } = useSync();
+  const { markDirty } = useSync();
   const sessionDirtyRef = useRef(false);
   const storeList = useListsStore((s) => s.lists.find((l) => l.id === listId));
   const setLists = useListsStore((s) => s.setLists);
@@ -1646,10 +1646,15 @@ function StudyScreen() {
     translateX.value = 0;
 
     try {
+      if (sessionMode !== "add_order") {
+        await mergeCards(userDb, scope).catch((err) =>
+          console.warn("could not merge the cards of a word:", err),
+        );
+      }
       // A single-list act: under a scope there is no one list to stamp the new
       // cards with. The cards there are can be studied without it.
       if (sessionMode !== "add_order" && !scope.multi) {
-        await addMissingCards(userDb, listId, syncStatus !== "disabled").catch((err) =>
+        await addMissingCards(userDb, listId).catch((err) =>
           console.warn("could not add the missing cards:", err),
         );
       }
@@ -2441,7 +2446,10 @@ function StudyScreen() {
       before: null,
       card: cardRow,
       reviewLogId: sessionMode === "srs" ? generateId() : null,
-      returnDue: pendingTimersRef.current.get(cardId)?.due ?? null,
+      returnDue:
+        pendingTimersRef.current.has(cardId) || returningRef.current.has(cardId)
+          ? new Date(cardRow.due)
+          : null,
       completed: completedSrsIdsRef.current.has(cardId),
       reviewed: reviewedSrsIdsRef.current.has(cardId),
     };

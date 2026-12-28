@@ -91,16 +91,6 @@ describe("graduating a node", () => {
     expect(await cards("一")).toBe(1);
   });
 
-  it("writes the same card id on every device, so two cannot double up", async () => {
-    await graduateFrames(db, frames, 1);
-    const rows = await rawDb.getAllAsync<{ id: string }>(
-      "SELECT id FROM srs_cards WHERE kanji_literal = ?",
-      ["一"],
-    );
-    // Derived, not random: a second device's write collides and is ignored.
-    expect(rows[0].id).toBe("rtk-card:1:一");
-  });
-
   it("cards a frame again after the learner removed it from the list", async () => {
     await graduateFrames(db, frames, 1);
     const now = new Date().toISOString();

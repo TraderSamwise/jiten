@@ -140,7 +140,7 @@ vi.mock("@/db/provider", () => ({
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ markDirty: h.markDirty, syncStatus: "disabled" }),
+  useSync: () => ({ markDirty: h.markDirty }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => ids.map(word),

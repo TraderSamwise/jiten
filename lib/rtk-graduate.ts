@@ -1,9 +1,10 @@
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import type { UserDrizzle } from "@/db/drizzle";
+import { generateId } from "@/db/helpers";
 import { listEntries, lists, srsCards } from "@/db/schema";
 import { createNewCard } from "@/stores/srs";
-import { makeDefaultListId } from "./seed-default-lists";
+import { makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 import type { CourseFrame } from "./rtk-course";
 
 /**
@@ -16,28 +17,11 @@ export function lessonListId(unit: number): string {
   return makeDefaultListId(`RTK Lesson ${unit}`);
 }
 
-const LESSON_LIST_PREFIX = makeDefaultListId("RTK Lesson ");
-
 export function isRtkLessonList(listId: string): boolean {
-  return listId.startsWith(LESSON_LIST_PREFIX);
+  return listId.startsWith(makeDefaultListId("RTK Lesson "));
 }
 
-/** What comes before the kanji in the id of a lesson's card. */
-export function lessonCardIdPrefix(listId: string): string {
-  return `rtk-card:${listId.slice(LESSON_LIST_PREFIX.length)}:`;
-}
-
-/**
- * Derived, not random. Two devices crowning the same node offline would
- * otherwise write two rows with different UUIDs, both push (default-list cards
- * DO sync), and nothing would reconcile them — the learner would review the
- * frame twice forever. With a derived primary key the second write collides and
- * is ignored.
- */
-function cardId(unit: number, literal: string): string {
-  return lessonCardIdPrefix(lessonListId(unit)) + literal;
-}
-
+/** Derived, so that an entry removed from the list can be found again. */
 function entryId(unit: number, literal: string): string {
   return `rtk-entry:${unit}:${literal}`;
 }
@@ -107,6 +91,17 @@ export async function graduateFrames(
     .onConflictDoNothing();
 
   for (const frame of frames) {
+    // Made by studying the lesson as a list. It would never be sent, and the
+    // learner's other devices are to know of this frame.
+    await db
+      .delete(srsCards)
+      .where(
+        and(
+          eq(srsCards.listId, listId),
+          eq(srsCards.kanjiLiteral, frame.literal),
+          eq(srsCards.updatedAt, UNTOUCHED_DATE),
+        ),
+      );
     if (await alreadyCarded(db, listId, frame.literal)) continue;
 
     // Usually already there from seeding, and there is no unique index on
@@ -132,42 +127,31 @@ export async function graduateFrames(
     }
 
     const card = createNewCard();
-    const fresh = {
-      due: card.due.toISOString(),
-      stability: card.stability,
-      difficulty: card.difficulty,
-      elapsedDays: card.elapsed_days,
-      scheduledDays: card.scheduled_days,
-      reps: card.reps,
-      lapses: card.lapses,
-      state: card.state,
-      lastReview: card.last_review?.toISOString() ?? null,
-      learningSteps: card.learning_steps,
-      simpleStage: null,
-      simpleN: null,
-      simpleInterval: null,
-      simpleRelearning: 0,
-      simpleRun: 0,
-      updatedAt: now,
-    };
+    // An id of its own: another device may have crowned this node and studied
+    // the card since, which one with the same id and a newer date would replace.
     await db
       .insert(srsCards)
       .values({
-        id: cardId(unit, frame.literal),
+        id: generateId(),
         entryId: 0,
         kanjiLiteral: frame.literal,
         listId,
+        due: card.due.toISOString(),
+        stability: card.stability,
+        difficulty: card.difficulty,
+        elapsedDays: card.elapsed_days,
+        scheduledDays: card.scheduled_days,
+        reps: card.reps,
+        lapses: card.lapses,
+        state: card.state,
+        lastReview: card.last_review?.toISOString() ?? null,
+        learningSteps: card.learning_steps,
         frontMode: "kanji",
         backMode: "english",
         createdAt: now,
-        ...fresh,
+        updatedAt: now,
       })
-      // The id is derived, so a card removed from the list still holds it.
-      .onConflictDoUpdate({
-        target: srsCards.id,
-        set: { ...fresh, deletedAt: null },
-        setWhere: isNotNull(srsCards.deletedAt),
-      });
+      .onConflictDoNothing();
 
     added.push(frame.literal);
   }

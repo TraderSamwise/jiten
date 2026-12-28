@@ -1,5 +1,6 @@
 import type { WrappedUserDb } from "./user-db";
-import { isRtkLessonList, lessonCardIdPrefix } from "@/lib/rtk-graduate";
+import type { ListScope } from "@/lib/list-scope";
+import { isRtkLessonList } from "@/lib/rtk-graduate";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 
 /**
@@ -15,49 +16,45 @@ async function isLessonUnderWay(userDb: WrappedUserDb, listId: string): Promise<
   return card != null;
 }
 
-/** For a lesson, the ids that crowning a node gives its cards. */
-const cardIdPrefix = (listId: string) =>
-  isRtkLessonList(listId) ? lessonCardIdPrefix(listId) : `card:${listId}:`;
+/**
+ * Leaves each word of a list one card. Two devices can each have made one before
+ * either saw the other's. The one with more answers stays, and every device picks
+ * the same.
+ */
+export async function mergeCards(userDb: WrappedUserDb, scope: ListScope): Promise<void> {
+  const superfluous = `SELECT id FROM (
+    SELECT id, ROW_NUMBER() OVER (
+      PARTITION BY list_id, entry_id, COALESCE(kanji_literal, '')
+      ORDER BY updated_at = '${UNTOUCHED_DATE}', reps DESC, id) AS place
+    FROM srs_cards WHERE ${scope.clause} AND deleted_at IS NULL)
+    WHERE place > 1`;
+  await userDb.runAsync(
+    `DELETE FROM srs_cards WHERE updated_at = '${UNTOUCHED_DATE}' AND id IN (${superfluous})`,
+    [...scope.args],
+  );
+  const now = new Date().toISOString();
+  await userDb.runAsync(
+    `UPDATE srs_cards SET deleted_at = ?, updated_at = ? WHERE id IN (${superfluous})`,
+    [now, now, ...scope.args],
+  );
+}
 
 /**
- * Gives every word of a list a card, which is what an SRS session studies: the
+ * Gives every word of a list one card, which is what an SRS session studies: the
  * default lists come without any, and adding a word can be cut off before its
  * card. One statement, so it cannot itself be cut off half way.
  *
- * Another device may do the same, or have studied the word already. So the id is
- * derived, and until the card is studied its date is older than any other copy,
- * which then replaces it.
+ * The word may have a card that a sync has yet to bring. So until it is studied
+ * the new one is dated as untouched: it is not sent, and gives way to any other.
  */
-export async function addMissingCards(
-  userDb: WrappedUserDb,
-  listId: string,
-  /** Whether there is an account, whose cards can still be on their way. */
-  syncs: boolean,
-): Promise<void> {
-  // Cards made before ids were derived, or by adding a word, arrive under others.
-  await userDb.runAsync(
-    `DELETE FROM srs_cards
-     WHERE list_id = ? AND updated_at = ?
-       AND (entry_id, COALESCE(kanji_literal, '')) IN (
-         SELECT entry_id, COALESCE(kanji_literal, '') FROM srs_cards
-         WHERE list_id = ? AND deleted_at IS NULL AND updated_at <> ?)`,
-    [listId, UNTOUCHED_DATE, listId, UNTOUCHED_DATE],
-  );
+export async function addMissingCards(userDb: WrappedUserDb, listId: string): Promise<void> {
   if (await isLessonUnderWay(userDb, listId)) return;
-
-  // A sync brings the words before their cards, and can stop in between. The
-  // words of a default list do not come from there.
-  const waits = syncs && !listId.startsWith("default-");
-  const arrived = waits
-    ? `AND COALESCE(updated_at, added_at) <=
-         COALESCE((SELECT value FROM sync_meta WHERE key = 'last_sync_completed_at'), '')`
-    : "";
   const now = new Date().toISOString();
   await userDb.runAsync(
-    `INSERT INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, front_mode, back_mode, created_at, updated_at)
-     SELECT ? || COALESCE(kanji_literal, entry_id), entry_id, kanji_literal, list_id, ?, 0, 0, 0, 0, 0, 0, 0, 'kanji', 'english', ?, ?
+    `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, front_mode, back_mode, created_at, updated_at)
+     SELECT lower(hex(randomblob(8))), entry_id, kanji_literal, list_id, ?, 0, 0, 0, 0, 0, 0, 0, 'kanji', 'english', ?, ?
      FROM list_entries
-     WHERE list_id = ? AND deleted_at IS NULL ${arrived}
+     WHERE list_id = ? AND deleted_at IS NULL
        AND (entry_id, COALESCE(kanji_literal, '')) IN (
          SELECT entry_id, COALESCE(kanji_literal, '') FROM list_entries
          WHERE list_id = ? AND deleted_at IS NULL
@@ -65,16 +62,8 @@ export async function addMissingCards(
          SELECT entry_id, COALESCE(kanji_literal, '') FROM srs_cards
          WHERE list_id = ? AND deleted_at IS NULL)
      GROUP BY entry_id, kanji_literal
-     ORDER BY MIN(position), MIN(added_at), id
-     -- A deleted card still holds its id. Its deletion may have been sent, so
-     -- coming back has to be newer than that.
-     ON CONFLICT(id) DO UPDATE SET
-       due = excluded.due, stability = 0, difficulty = 0, elapsed_days = 0, scheduled_days = 0,
-       reps = 0, lapses = 0, state = 0, last_review = NULL, learning_steps = 0,
-       simple_stage = NULL, simple_n = NULL, simple_interval = NULL, simple_relearning = 0,
-       simple_run = 0, updated_at = excluded.created_at, deleted_at = NULL
-     WHERE srs_cards.deleted_at IS NOT NULL`,
-    [cardIdPrefix(listId), now, now, UNTOUCHED_DATE, listId, listId, listId],
+     ORDER BY MIN(position), MIN(added_at), id`,
+    [now, now, UNTOUCHED_DATE, listId, listId, listId],
   );
 }
 

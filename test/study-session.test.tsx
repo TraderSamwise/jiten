@@ -506,6 +506,26 @@ describe("a lookalike added to the review", () => {
     expect((await bench.cards()).map((card) => card.reps)).toEqual([6, 1, 1, 1]);
   });
 
+  it("comes back on its timer after all, once that failure is undone", async () => {
+    const bench = await openBench({ mode: "srs", words: 3 });
+    spellLikeWord1(2);
+    await bench.db.runAsync("UPDATE srs_cards SET reps = 5, lapses = 4 WHERE id = 'card2'");
+    await openStudy();
+    await press(/^Fail/); // word 1, back in a minute
+    await press(/^Fail/); // word 2, which offers word 1
+    const letThrough = bench.hold((sql) => /^SELECT[^]*FROM srs_cards WHERE id = /.test(sql));
+    await wait(MINUTE); // word 1 is on its way back
+    tap("Add to review");
+    letThrough();
+    await settle();
+    await back(1);
+    await press(/^Pass/);
+    expect(await logs(bench)).toEqual(["card1:1", "card2:3"]);
+    await press(/^Pass/); // word 3
+    await press(/^Pass/);
+    expect(await logs(bench)).toEqual(["card1:1", "card2:3", "card3:3", "card1:3"]);
+  });
+
   it("stays added when only a later answer is undone", async () => {
     const bench = await failWord1("srs", 3);
     await press("Add to review");

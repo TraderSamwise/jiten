@@ -2,9 +2,12 @@
 import type { InStatement } from "@libsql/client/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
-import { addMissingCards } from "@/db/missing-cards";
+import { addMissingCards, mergeCards } from "@/db/missing-cards";
 import { getUserDrizzle } from "@/db/drizzle";
+import { singleList } from "@/lib/list-scope";
 import { addEntryToList } from "@/lib/quick-bookmark";
+import type { CourseFrame } from "@/lib/rtk-course";
+import { graduateFrames, lessonListId } from "@/lib/rtk-graduate";
 import { connect, createSyncServer } from "./sync-server";
 import { createTestDb } from "./test-db";
 
@@ -89,10 +92,27 @@ const cards = async ({ db }: Device, listId: string) =>
     )
   ).map((row) => `${row.entry_id}:${row.reps}`);
 
-const open = ({ db }: Device, listId: string) => addMissingCards(db, listId, true);
+/** What opening an SRS session does first. */
+async function open({ db }: Pick<Device, "db">, listId: string) {
+  await mergeCards(db, singleList(listId));
+  await addMissingCards(db, listId);
+}
+
+/** Both devices open the list again, which is when a word's cards become one. */
+async function settle(listId: string, ...devices: Device[]) {
+  for (let round = 0; round < 2; round++) {
+    for (const device of devices) await device.sync();
+    for (const device of devices) await open(device, listId);
+  }
+  for (const device of devices) await device.sync();
+}
 
 describe("opening a list while its cards are still to come", () => {
-  it("makes none beside them, during the sync", async () => {
+  const cutOff = async () => {
+    throw new Error("Network request failed");
+  };
+
+  it("leaves none beside them, during the sync", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await makeOwnList(a);
     await a.sync();
@@ -101,99 +121,131 @@ describe("opening a list while its cards are still to come", () => {
     expect(await cards(b, "own")).toEqual(["1:9", "2:0", "3:0"]);
   });
 
-  it("makes none beside them, after a sync that was cut off", async () => {
+  it("leaves none beside them, after a sync that was cut off", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await makeOwnList(a);
     await a.sync();
-    const cutOff = await b.sync(async () => {
-      throw new Error("Network request failed");
-    });
-    expect(cutOff.ok).toBe(false);
-    expect(
-      await b.db.getAllAsync("SELECT id FROM list_entries WHERE list_id = 'own'"),
-    ).toHaveLength(3);
+    expect((await b.sync(cutOff)).ok).toBe(false);
     await open(b, "own");
+    expect(await cards(b, "own")).toEqual(["1:0", "2:0", "3:0"]);
     await b.sync();
     await open(b, "own");
     expect(await cards(b, "own")).toEqual(["1:9", "2:0", "3:0"]);
   });
+
+  it("keeps the longer history of a word studied before its card came", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await makeOwnList(a);
+    await a.sync();
+    await b.sync(cutOff);
+    await open(b, "own");
+    await study(b, "own", 1, 1);
+    await study(b, "own", 2, 1);
+    await settle("own", a, b);
+    expect(await cards(a, "own")).toEqual(["1:9", "2:1", "3:0"]);
+    expect(await cards(b, "own")).toEqual(["1:9", "2:1", "3:0"]);
+  });
 });
 
 describe("a default list opened on two devices", () => {
-  it("keeps the progress of the one that studied it, whichever opened it later", async () => {
+  it.each([
+    [2, ["1:9", "2:4", "3:0"]],
+    [1, ["1:9", "2:0", "3:0"]], // the same word on both
+  ])("keeps the progress of both (word %i on the second)", async (word, expected) => {
     const [a, b] = [await addDevice(), await addDevice()];
     await open(a, DEFAULT);
     await study(a, DEFAULT, 1);
+    await a.sync();
     await open(b, DEFAULT); // later, and offline
-    await a.sync();
-    await b.sync();
-    await study(b, DEFAULT, 2, 4);
-    await b.sync();
-    await a.sync();
-    for (const device of [a, b]) {
-      expect(await cards(device, DEFAULT)).toEqual(["1:9", "2:4", "3:0"]);
-    }
-  });
-
-  it("drops its unstudied card for one that an earlier version made", async () => {
-    const [a, b] = [await addDevice(), await addDevice()];
-    await a.db.runAsync(
-      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
-         scheduled_days, reps, lapses, state, created_at, updated_at)
-       VALUES ('random', 1, ?, '', 0, 0, 0, 0, 0, 0, 0, '', ?)`,
-      [DEFAULT, new Date().toISOString()],
-    );
-    await study(a, DEFAULT, 1);
-    await open(b, DEFAULT);
-    for (const device of [a, b, a, b]) await device.sync();
-    await open(b, DEFAULT);
-    expect(await cards(b, DEFAULT)).toEqual(["1:9", "2:0", "3:0"]);
+    await study(b, DEFAULT, word, 4);
+    await settle(DEFAULT, b, a);
+    for (const device of [a, b]) expect(await cards(device, DEFAULT)).toEqual(expected);
   });
 
   it("has one card for each word once both have synced", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await open(a, DEFAULT);
     await open(b, DEFAULT);
-    for (const device of [a, b, a, b]) await device.sync();
+    await settle(DEFAULT, a, b);
     expect(await cards(a, DEFAULT)).toEqual(["1:0", "2:0", "3:0"]);
     expect(await cards(b, DEFAULT)).toEqual(["1:0", "2:0", "3:0"]);
   });
-});
 
-describe("a word whose card is lost", () => {
-  it("gets one after the next sync, or at once without an account", async () => {
-    const a = await addDevice();
-    await makeOwnList(a);
-    await a.db.runAsync("DELETE FROM srs_cards WHERE entry_id = 2");
-    await open(a, "own");
-    expect(await cards(a, "own")).toEqual(["1:9", "3:0"]);
-    await a.sync();
-    await open(a, "own");
-    expect(await cards(a, "own")).toEqual(["1:9", "2:0", "3:0"]);
-
-    await a.db.runAsync("DELETE FROM srs_cards WHERE entry_id = 3");
-    await a.db.runAsync("DELETE FROM sync_meta");
-    await addMissingCards(a.db, "own", false);
-    expect(await cards(a, "own")).toEqual(["1:9", "2:0", "3:0"]);
-  });
-
-  it("gets it back from the beginning if it was deleted, on every device", async () => {
+  it("begins again after its cards were deleted, without undoing what was studied since", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await open(a, DEFAULT);
-    await study(a, DEFAULT, 1);
-    const at = new Date().toISOString();
-    await a.db.runAsync("UPDATE srs_cards SET deleted_at = ?, updated_at = ? WHERE entry_id = 1", [
-      at,
-      at,
-    ]);
+    for (const word of WORDS) await study(a, DEFAULT, word);
     await a.sync();
     await b.sync();
     later();
-    await open(a, DEFAULT);
-    await a.sync();
+    const at = new Date().toISOString();
+    await b.db.runAsync("UPDATE srs_cards SET deleted_at = ?, updated_at = ?", [at, at]);
     await b.sync();
-    expect(await cards(a, DEFAULT)).toEqual(["1:0", "2:0", "3:0"]);
-    expect(await cards(b, DEFAULT)).toEqual(["1:0"]);
+    await a.sync();
+    await open(b, DEFAULT);
+    await study(b, DEFAULT, 1, 5);
+    later();
+    await open(a, DEFAULT);
+    await settle(DEFAULT, b, a);
+    expect(await cards(a, DEFAULT)).toEqual(["1:5", "2:0", "3:0"]);
+    expect(await cards(b, DEFAULT)).toEqual(["1:5", "2:0", "3:0"]);
+  });
+});
+
+describe("a kanji crowned on two devices", () => {
+  const LESSON = lessonListId(1);
+  const addLesson = async () => {
+    const device = await addDevice();
+    const { db } = device;
+    await db.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'L', 1, '', '')",
+      [LESSON],
+    );
+    await db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, added_at)
+       SELECT 'k' || entry_id, ?, 0, entry_id, '' FROM list_entries`,
+      [LESSON],
+    );
+    return device;
+  };
+  const crown = (device: Device, literal: string) =>
+    graduateFrames(
+      getUserDrizzle(device.db),
+      [{ literal, index: Number(literal) }] as CourseFrame[],
+      1,
+    );
+  const kanji = async ({ db }: Device) =>
+    (
+      await db.getAllAsync<{ card: string }>(
+        `SELECT kanji_literal || ':' || reps AS card FROM srs_cards
+         WHERE list_id = ? AND deleted_at IS NULL ORDER BY 1`,
+        [LESSON],
+      )
+    ).map((row) => row.card);
+
+  it("is sent, though its lesson was opened as a list before", async () => {
+    const [a, b] = [await addLesson(), await addLesson()];
+    await crown(a, "1");
+    await a.sync();
+    await open(b, LESSON);
+    await b.sync();
+    await crown(b, "2");
+    await b.sync();
+    await a.sync();
+    await open(b, LESSON);
+    expect(await kanji(a)).toEqual(["1:0", "2:0"]);
+    expect(await kanji(b)).toEqual(["1:0", "2:0", "3:0"]);
+  });
+
+  it("keeps what one of them had studied", async () => {
+    const [a, b] = [await addLesson(), await addLesson()];
+    await crown(a, "1");
+    await study(a, LESSON, 0);
+    await a.sync();
+    await crown(b, "1"); // later, and before its first sync
+    await settle(LESSON, b, a);
+    expect(await kanji(a)).toEqual(["1:9"]);
+    expect(await kanji(b)).toEqual(["1:9"]);
   });
 });
 
@@ -205,11 +257,11 @@ it("does not hold up a list of thousands", async () => {
      SELECT 'w' || value, ?, value, '' FROM json_each(?)`,
     [DEFAULT, words],
   );
-  await addMissingCards(db, DEFAULT, false);
+  await open({ db }, DEFAULT);
   await db.runAsync("UPDATE srs_cards SET updated_at = 'studied' WHERE entry_id < 4000");
   await db.runAsync("DELETE FROM srs_cards WHERE entry_id >= 4000");
   const started = performance.now();
-  await addMissingCards(db, DEFAULT, false);
+  await open({ db }, DEFAULT);
   expect(performance.now() - started).toBeLessThan(150);
   expect(await cards({ db } as Device, DEFAULT)).toHaveLength(8003);
 });
