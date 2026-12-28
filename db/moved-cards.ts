@@ -1,7 +1,6 @@
-import type { Client, InStatement } from "@libsql/client/web";
+import type { Client } from "@libsql/client/web";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
-import { NEXT_VERSION } from "./default-ids";
-import { CARDS_MOVED_KEY, getSyncMeta, setSyncMeta } from "./sync-local";
+import { CARDS_MOVED_KEY, getSyncMeta, NEXT_VERSION, setSyncMeta } from "./sync-local";
 import { BUMP_IF_CHANGED, MARK_CHANGES } from "./sync-schema";
 import type { WrappedUserDb } from "./user-db";
 
@@ -11,16 +10,21 @@ import type { WrappedUserDb } from "./user-db";
  * latest review stays, whichever device it is from. Every device takes them from there.
  *
  * Which list an old id stood for is known from the cards that this device moved, or from the
- * list itself, which the builds of 7 March 2026 sent.
+ * list itself, which the builds of 7 March 2026 sent. So this comes before anything that
+ * replaces the cards here: a pull, or a hard sync, which must not go on if this fails.
  */
-export async function moveCardsInCloud(db: WrappedUserDb, turso: Client): Promise<void> {
+export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null): Promise<void> {
   if (await getSyncMeta(db, CARDS_MOVED_KEY)) return;
-  const { rows: lists } = await turso.execute(
-    "SELECT id, name FROM lists WHERE is_default = 1 AND id NOT LIKE 'default-%'",
-  );
-  const { rows: cards } = await turso.execute(
-    `SELECT id, list_id FROM srs_cards WHERE list_id NOT LIKE 'default-%'
-       AND list_id NOT IN (SELECT id FROM lists)`,
+  if (!turso) throw new Error("There is no connection to the cloud.");
+  const inOldList = `list_id NOT LIKE 'default-%'
+    AND list_id NOT IN (SELECT id FROM lists WHERE is_default IS NOT 1)`;
+  const [{ rows: lists }, { rows: cards }, { rows: sessions }] = await turso.batch(
+    [
+      "SELECT id, name FROM lists WHERE is_default = 1 AND id NOT LIKE 'default-%'",
+      `SELECT id, list_id FROM srs_cards WHERE ${inOldList}`,
+      `SELECT DISTINCT list_id FROM practice_sessions WHERE ${inOldList}`,
+    ],
+    "read",
   );
   const movedHere = await db.getAllAsync<{ id: string; list_id: string }>(
     `SELECT id, list_id FROM srs_cards
@@ -35,14 +39,23 @@ export async function moveCardsInCloud(db: WrappedUserDb, turso: Client): Promis
     const fixedId = listHere.get(String(card.id));
     if (fixedId) fixedIds.set(String(card.list_id), fixedId);
   }
-  const moves = [...fixedIds].flatMap(([oldId, fixedId]): InStatement[] => [
-    {
-      sql: `UPDATE srs_cards SET list_id = ?, updated_at = ${NEXT_VERSION} WHERE list_id = ?`,
-      args: [fixedId, oldId],
-    },
-    { sql: "UPDATE practice_sessions SET list_id = ? WHERE list_id = ?", args: [fixedId, oldId] },
-  ]);
-  // Without foreign keys, as the cloud never has a built-in list.
-  if (moves.length > 0) await turso.migrate([MARK_CHANGES, ...moves, BUMP_IF_CHANGED]);
+  const inUse = new Set([...cards, ...sessions].map((row) => String(row.list_id)));
+  const moves = [...fixedIds].filter(([oldId]) => inUse.has(oldId));
+  if (moves.length > 0) {
+    // In one statement for each table, as each reads the whole table.
+    const args = Array(2).fill(JSON.stringify(Object.fromEntries(moves)));
+    const move = (table: string, alsoSet = "") => ({
+      sql: `UPDATE ${table} SET list_id = (SELECT value FROM json_each(?) WHERE key = list_id)${alsoSet}
+        WHERE list_id IN (SELECT key FROM json_each(?))`,
+      args,
+    });
+    // Without foreign keys, as the cloud never has a built-in list.
+    await turso.migrate([
+      MARK_CHANGES,
+      move("srs_cards", `, updated_at = ${NEXT_VERSION}`),
+      move("practice_sessions"),
+      BUMP_IF_CHANGED,
+    ]);
+  }
   await setSyncMeta(db, CARDS_MOVED_KEY, "1");
 }

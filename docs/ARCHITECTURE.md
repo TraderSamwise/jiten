@@ -931,7 +931,9 @@ Built-in lists and the starter book had random ids until March 2026. `giveDefaul
 - **Two starter books on a device that has never synced**: one gets the fixed id, if possible one without a reading place. The other is dropped if it has no place and no pinned readings, and is then no longer marked as built in, so that it does not look like one the user deleted. Otherwise it stays under its own id as an ordinary book, which syncs with its text. A place never moves between ids, or two devices that know both would lose one.
 - **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other. If it made one between a hard sync and the next launch, that one goes, as it was never sent.
 - **Its changes are dated just after the version seen**, not today. What was read on another device since then wins.
-- **Cards that move to a fixed id** are dated so too, and the next sync compares, since cards do sync though their list does not. Builds before JTN-87 left the date alone, so the cloud kept the old list id, and after a hard sync or on another device the cards were in no list. Once per device, before a sync, `moveCardsInCloud()` (`db/moved-cards.ts`) moves such cards in the cloud itself, with whatever review is the latest there. It knows what an old id stood for from the cards this device has moved, or from the row of the list, which the builds of 7 March 2026 sent. If neither is left, as when the only device has done a hard sync since, the cards stay as they are.
+- **Cards that move to a fixed id** are dated so too, and the next sync compares, since cards do sync though their list does not. Builds before JTN-87 left the date alone, so the cloud kept the old list id, and after a hard sync or on another device the cards were in no list. `moveCardsInCloud()` (`db/moved-cards.ts`) moves such cards in the cloud itself, with whatever review is the latest there. It knows what an old id stood for from the cards this device has moved, or from the row of the list, which the builds of 7 March 2026 sent. So it runs once per device before anything replaces the cards here, and if it fails, that sync or hard sync stops before it changes a card, and the next one tries again.
+- **What a repair changed without a date** stays when a card has only been moved. A pulled card dated just after the one here brings its list and whether it is deleted, and nothing else.
+- **Out of reach** are cards whose old list id nobody can explain: the cloud has no row of the list, and no device that updates still has the card in its built-in list, as when the only device has done a hard sync since. Those stay as they are. A device that has not updated can also send an old id again with a new review. That card is in no list on the others until that device updates too.
 
 #### Column exclusions
 
@@ -1114,6 +1116,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
+| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run                                 |
 | `last_change_stored`     | The mark of the last `writeForSure()`                        |
 
 ### Background downloads and sync ordering

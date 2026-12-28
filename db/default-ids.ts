@@ -7,16 +7,9 @@ import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
 import { getUserDrizzle } from "./drizzle";
 import { generateId } from "./helpers";
-import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY, writeForSure } from "./sync-local";
+import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY, NEXT_VERSION, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isDatabaseElsewhere } from "./web-lock";
-
-/**
- * Just after the version seen here. A device back after months must not win over what was
- * read on another since, which dating its changes today would do.
- */
-export const NEXT_VERSION =
-  "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)";
 
 /**
  * Gives the built-in lists and the starter book, which used to get random ids, their

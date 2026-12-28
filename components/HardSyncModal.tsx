@@ -4,6 +4,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
+import { moveCardsInCloud } from "@/db/moved-cards";
 import { resetLocalUserData } from "@/db/sync-helpers";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { alert } from "@/lib/confirm";
@@ -15,7 +16,7 @@ interface HardSyncModalProps {
 
 export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
   const userDb = useUserDb();
-  const { triggerSync, withoutSync } = useSync();
+  const { triggerSync, withoutSync, tursoClient } = useSync();
   const [syncing, setSyncing] = useState(false);
   const cancelledRef = useRef(false);
 
@@ -32,6 +33,7 @@ export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
       // A sync still running would record as compared what is wiped here.
       const cleared = await withoutSync(async () => {
         if (cancelledRef.current) return false;
+        await moveCardsInCloud(userDb, tursoClient);
         await resetLocalUserData(userDb);
         await hydrateUserStores(userDb);
         return true;

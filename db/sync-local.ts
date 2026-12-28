@@ -13,6 +13,13 @@ export const COMPARED_AT_KEY = "compared_at";
 /** `moveCardsInCloud` has looked for cards that the cloud has under an old list id. */
 export const CARDS_MOVED_KEY = "cards_moved_in_cloud";
 
+/**
+ * Just after the version seen here. A device back after months must not win over what was
+ * read on another since, which dating its changes today would do.
+ */
+export const NEXT_VERSION =
+  "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)";
+
 /** The mark of the last `writeForSure`. */
 export const STORED_KEY = "last_change_stored";
 /** Something large that `writeForSure` stores for a moment, to see that it can. */

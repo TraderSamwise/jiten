@@ -21,6 +21,7 @@ import { dropSpareCards } from "./missing-cards";
 import { moveCardsInCloud } from "./moved-cards";
 import { sync } from "./sync-engine";
 import { DATA_OWNER_KEY, resetLocalUserData } from "./sync-helpers";
+import { CARDS_MOVED_KEY, shifted } from "./sync-local";
 import { queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as native from "./user-provider.native";
@@ -499,6 +500,11 @@ describe.each([
       };
       const updates = (file: Database.Database) =>
         file.exec("DELETE FROM app_flags WHERE key = 'default_ids_migrated'");
+      /** The builds before JTN-87 sync, but do not look for such cards. */
+      const olderBuildSyncs = async (db: WrappedUserDb) => {
+        await onlySyncs(db);
+        await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+      };
       const review = (file: Database.Database, reps: number) =>
         file.exec(
           `UPDATE srs_cards SET reps = ${reps}, updated_at = '${new Date().toISOString()}'`,
@@ -556,14 +562,56 @@ describe.each([
         ],
       ])("is mended where an earlier build kept it to itself: %s", async (_what, change, reps) => {
         const [file, other] = [older(), oldDb()];
-        for (const each of [file, other]) await launch(each, onlySyncs);
+        for (const each of [file, other]) await launch(each, olderBuildSyncs);
         change(file, other);
-        await launch(other, onlySyncs);
+        await launch(other, olderBuildSyncs);
         for (const each of [file, other]) await launch(each, appSyncs);
         for (const each of [server, file, other])
           expect(cards(each)).toEqual([`a ${WORDS} ${reps}`]);
         await launch(file, appHardSyncs);
         expect(cards(file)).toEqual([`a ${WORDS} ${reps}`]);
+      });
+
+      it("keeps what a repair did to it on each device, which went undated", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, olderBuildSyncs);
+        movedBefore(file);
+        for (const [n, each] of [file, other].entries())
+          each.exec(`UPDATE srs_cards SET simple_interval = ${n + 3}, simple_relearning = 1`);
+        for (const each of [file, other, file]) await launch(each, appSyncs);
+        const repaired = (each: Database.Database) =>
+          live(each, "srs_cards", "id, list_id, simple_interval, simple_relearning, updated_at");
+        const moved = shifted(day(1), 1);
+        expect(repaired(file)).toEqual([`a ${WORDS} 3 1 ${moved}`]);
+        expect(repaired(other)).toEqual([`a ${WORDS} 4 1 ${moved}`]);
+      });
+
+      it("is still deleted elsewhere as a spare one, which dates it like a move", async () => {
+        const [file, other] = [older(), oldDb()];
+        file.exec("UPDATE srs_cards SET state = 0");
+        for (const each of [file, other]) await launch(each, appSyncs);
+        file.exec(
+          `UPDATE srs_cards SET deleted_at = '${day(9)}', updated_at = '${shifted(day(1), 1)}'`,
+        );
+        file.exec("DELETE FROM sync_meta WHERE key = 'compared_version'");
+        for (const each of [file, other]) await launch(each, appSyncs);
+        for (const each of [server, file, other]) expect(cards(each)).toEqual([]);
+      });
+
+      it("is mended by the next sync if the cloud fails the first", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, olderBuildSyncs);
+        movedBefore(file);
+        review(other, 9);
+        await launch(other, olderBuildSyncs);
+        await launch(file, async (db) => {
+          const cloud = connect(server);
+          vi.spyOn(cloud, "migrate").mockRejectedValueOnce(new Error("HTTP status 502"));
+          expect(await sync(db, cloud, { userId: "user" })).toMatchObject({ ok: false });
+          expect(cards(file)).toEqual([`a ${WORDS} 4`]);
+          expect(await sync(db, cloud, { userId: "user" })).toMatchObject({ ok: true });
+        });
+        for (const each of [server, file]) expect(cards(each)).toEqual([`a ${WORDS} 9`]);
       });
 
       it("is found by the list that the first builds sent, on a device that has no other hint", async () => {
@@ -602,18 +650,20 @@ describe.each([
         ]);
       });
 
-      it("asks the cloud once", async () => {
+      it("asks the cloud once, and writes nothing if no card is in an old list", async () => {
         const file = older();
-        movedBefore(file);
         await launch(file, appSyncs);
+        updates(file);
+        await launch(file, appSyncs);
+        // It stays there, though its cards have moved.
+        addList(server, "one", 3);
         const cloud = connect(server);
-        const migrate = vi.spyOn(cloud, "migrate");
+        const [batch, migrate] = [vi.spyOn(cloud, "batch"), vi.spyOn(cloud, "migrate")];
         await launch(file, async (db) => {
-          await moveCardsInCloud(db, cloud);
-          const execute = vi.spyOn(cloud, "execute");
-          await moveCardsInCloud(db, cloud);
-          expect(execute).not.toHaveBeenCalled();
+          await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+          for (let i = 0; i < 2; i++) await moveCardsInCloud(db, cloud);
         });
+        expect(batch).toHaveBeenCalledOnce();
         expect(migrate).not.toHaveBeenCalled();
       });
     });
