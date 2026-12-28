@@ -183,15 +183,20 @@ vi.mock("@/components/rtk/MeetFrame", () => ({
   MeetFrame: ({
     frame,
     onSave,
+    saving,
+    saveError,
     canGenerate,
   }: {
     frame: CourseFrame;
     onSave: (s: string) => void;
+    saving?: boolean;
+    saveError?: string | null;
     canGenerate: boolean;
   }) => (
     <div>
       <span>{`MEET:${frame.literal}`}</span>
       <span>{`CANGEN:${canGenerate}`}</span>
+      <span>{saving ? "SAVING" : (saveError ?? "")}</span>
       <button onClick={() => onSave("a story")}>save</button>
     </div>
   ),
@@ -482,6 +487,21 @@ describe("a node's first visit", () => {
     });
     // Two taps on an async write would advance twice and skip the next frame.
     expect(h.saveMnemonic).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/^DRILL:/)).toBeTruthy();
+  });
+
+  it("holds the frame while the story is being saved, and lets go of it if that fails", async () => {
+    h.crown = 0;
+    h.only = 1;
+    let refuse!: (err: Error) => void;
+    h.saveMnemonic.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+    render(<LearnNodeScreen />);
+    fireEvent.click(await screen.findByText("save"));
+    expect(screen.getByText("SAVING")).toBeTruthy();
+    await act(async () => refuse(new Error("refused")));
+    expect(screen.queryByText("SAVING")).toBeNull();
+    expect(screen.getByText(/did not save/)).toBeTruthy();
+    fireEvent.click(screen.getByText("save"));
     expect(await screen.findByText(/^DRILL:/)).toBeTruthy();
   });
 });

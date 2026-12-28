@@ -28,6 +28,8 @@ interface Props {
   canGenerate: boolean;
   onGenerate: (fresh: boolean) => void;
   onSave: (story: string) => void;
+  /** The story is being stored, and the page moves on after it. What is typed then would be lost. */
+  saving?: boolean;
   /** Saves the learner's own keyword for this frame, replacing Heisig's. */
   onKeyword: (keyword: string) => void;
   /** Moves on from a frame that already has a story: met, not skipped. */
@@ -94,6 +96,7 @@ export function MeetFrame({
   onKeyword,
   onKeep,
   onSkip,
+  saving = false,
   saveError,
 }: Props) {
   // Only the learner's intent is state. The draft is derived, so no render ever
@@ -139,7 +142,11 @@ export function MeetFrame({
         <Text className="text-xs text-muted-foreground">Frame {frame.index}</Text>
         <Text className="text-7xl text-foreground">{frame.literal}</Text>
         {keywordDraft === null ? (
-          <Pressable onPress={() => setKeywordDraft(shown)} className="active:opacity-70">
+          <Pressable
+            onPress={() => setKeywordDraft(shown)}
+            disabled={saving}
+            className="active:opacity-70"
+          >
             <Text className="mt-1 text-xl font-semibold text-foreground">{shown}</Text>
           </Pressable>
         ) : (
@@ -180,7 +187,7 @@ export function MeetFrame({
                 setAsked(true);
                 onGenerate(true);
               }}
-              disabled={!canGenerate || loading}
+              disabled={!canGenerate || loading || saving}
               className="rounded-lg border border-border px-3 py-1.5 active:opacity-70"
             >
               <Text className="text-xs font-medium text-foreground">
@@ -193,7 +200,12 @@ export function MeetFrame({
             literal={frame.literal}
             initialValue={draft}
             primitives={primitives}
-            onSave={onSave}
+            saving={saving}
+            onSave={(text) => {
+              // On a phone a tap on Save leaves the focus in the keyword field.
+              commitKeyword();
+              onSave(text);
+            }}
             onCancel={() => setDismissed(editorKey)}
           />
         </View>

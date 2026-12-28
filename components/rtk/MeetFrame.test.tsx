@@ -71,11 +71,22 @@ vi.mock("@/components/MnemonicText", () => ({
 // Each mount reports a fresh instance id, which is how a remount is detected.
 let mounts = 0;
 vi.mock("@/components/MnemonicEditor", () => ({
-  MnemonicEditor: ({ initialValue, onCancel }: { initialValue: string; onCancel: () => void }) => {
+  MnemonicEditor: ({
+    initialValue,
+    onSave,
+    onCancel,
+    saving,
+  }: {
+    initialValue: string;
+    onSave: (text: string) => void;
+    onCancel: () => void;
+    saving?: boolean;
+  }) => {
     const id = React.useMemo(() => ++mounts, []);
     return (
       <span>
         <span>{`EDITOR#${id}:${initialValue}`}</span>
+        <button onClick={() => onSave("typed")}>{saving ? "Saving..." : "Save"}</button>
         <button onClick={onCancel}>Cancel</button>
       </span>
     );
@@ -475,5 +486,46 @@ describe("moving on", () => {
     view(nothing);
     expect(control("Skip for now").className).toContain("border");
     expect(control("Generate").className).toContain("bg-primary");
+  });
+});
+
+describe("while the story is being saved", () => {
+  const ready = { literal: "親", story: "the needle", attempt: 1, loading: false, message: null };
+  const page = (saving: boolean, onKeyword = vi.fn(), onSave = vi.fn()) => (
+    <MeetFrame
+      frame={frame}
+      primitives={[]}
+      keyword={null}
+      story={null}
+      generation={ready}
+      canGenerate
+      onGenerate={() => {}}
+      onSave={onSave}
+      saving={saving}
+      onKeyword={onKeyword}
+      onKeep={() => {}}
+      onSkip={() => {}}
+    />
+  );
+  const isDisabled = (label: string) =>
+    screen.getByText(label).closest<HTMLButtonElement>("button")!.disabled;
+
+  it("takes no other text, as the page is about to move on", () => {
+    const { rerender } = render(page(false));
+    expect([isDisabled("parent"), isDisabled("Regenerate")]).toEqual([false, false]);
+    rerender(page(true));
+    expect(screen.getByText("Saving...")).toBeTruthy();
+    expect([isDisabled("parent"), isDisabled("Regenerate")]).toEqual([true, true]);
+  });
+
+  it("saves the keyword still in its field too", () => {
+    const [onKeyword, onSave] = [vi.fn(), vi.fn()];
+    render(page(false, onKeyword, onSave));
+    fireEvent.click(screen.getByText("parent"));
+    fireEvent.change(screen.getByLabelText("keyword"), { target: { value: "folks" } });
+    // On a phone the tap does not take the focus from the field.
+    fireEvent.click(screen.getByText("Save"));
+    expect(onKeyword).toHaveBeenCalledExactlyOnceWith("folks");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("typed");
   });
 });

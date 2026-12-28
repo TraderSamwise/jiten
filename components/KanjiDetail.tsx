@@ -118,6 +118,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   // The editor holds the only copy of the text until it is stored.
   const commitStory = async (text: string) => {
     setSavingStory(true);
+    setStoryError(null);
     try {
       if (text !== mnemonicDraft) await saveMnemonic(text);
       setEditingMnemonic(false);
@@ -142,6 +143,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     // tracking the dictionary rather than freezing a redundant override.
     const trimmed = keywordDraft.trim();
     setSavingKeyword(true);
+    setKeywordError(null);
     try {
       if (trimmed !== keywordBefore) {
         await saveKeyword(trimmed !== (kanji?.heisigKeyword ?? "") ? trimmed : "");

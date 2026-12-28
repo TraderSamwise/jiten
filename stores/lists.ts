@@ -3,7 +3,7 @@ import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList, ListItem } from "@/db/types";
 import { parseFaces } from "@/lib/card-faces";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
-import { readBetweenChanges } from "@/stores/bookmark-changes";
+import { noteListChange, readBetweenChanges } from "@/stores/bookmark-changes";
 import type { SortMode } from "@/stores/list-sort";
 
 type ListEntryRow = { entry_id: number; kanji_literal: string | null };
@@ -123,12 +123,20 @@ export const useListsStore = create<ListsState>((set, get) => ({
       },
     ),
   setLists: (lists) => set({ lists, listsLoaded: true }),
-  addList: (list) => set((state) => ({ lists: [...state.lists, list] })),
-  removeList: (id) => set((state) => ({ lists: state.lists.filter((l) => l.id !== id) })),
-  updateList: (id, updates) =>
+  addList: (list) => {
+    noteListChange();
+    set((state) => ({ lists: [...state.lists.filter((l) => l.id !== list.id), list] }));
+  },
+  removeList: (id) => {
+    noteListChange();
+    set((state) => ({ lists: state.lists.filter((l) => l.id !== id) }));
+  },
+  updateList: (id, updates) => {
+    noteListChange();
     set((state) => ({
       lists: state.lists.map((l) => (l.id === id ? { ...l, ...updates } : l)),
-    })),
+    }));
+  },
   scrollCache: {},
   setScrollCache: (listId, partial) =>
     set((state) => ({

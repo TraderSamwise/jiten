@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** What the list page, the bookmark menu and the kanji page show, against a real user database. */
+/** What the list pages, the bookmark menu and the kanji page show, against a real user database. */
 import React from "react";
 import {
   act,
@@ -35,6 +35,7 @@ vi.mock("react-native", () => {
     View,
     ScrollView: View,
     Modal: View,
+    RefreshControl: () => null,
     ActivityIndicator: () => null,
     Pressable: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) => (
       <div
@@ -106,6 +107,13 @@ vi.mock("@shopify/flash-list", () => ({
   ),
 }));
 vi.mock("@/lib/navigation", () => ({ useTabRouter: () => ({}) }));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: h.span },
+  useSharedValue: (value: number) => ({ value }),
+  useAnimatedStyle: () => ({}),
+  withTiming: (value: number) => value,
+}));
+vi.mock("expo-document-picker", () => ({}));
 vi.mock("@/lib/icons", () => {
   const Icon = () => null;
   return {
@@ -114,14 +122,31 @@ vi.mock("@/lib/icons", () => {
     Plus: Icon,
     FolderOpen: Icon,
     Bookmark: Icon,
+    ChevronDown: Icon,
+    BarChart3: Icon,
     Pencil: () => <i>pencil</i>,
     Check: () => <i>tick</i>,
   };
 });
 vi.mock("@/components/ui/text", () => ({ Text: h.span }));
-vi.mock("@/components/ui/button", () => ({ Button: h.span }));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress, disabled }: any) => (
+    <button onClick={onPress} disabled={disabled}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
 vi.mock("@/components/ui/badge", () => ({ Badge: h.span }));
-vi.mock("@/components/ui/card", () => ({ PressableCard: h.span, Card: h.span }));
+vi.mock("@/components/ui/card", () => ({
+  PressableCard: h.span,
+  Card: h.span,
+  CardTitle: h.span,
+  CardDescription: h.span,
+}));
+vi.mock("@/components/ProgressBar", () => ({ StudyProgressBar: () => null }));
+vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
+vi.mock("@/lib/seed-default-lists", () => ({ seedDefaultListsIfNeeded: async () => false }));
 vi.mock("@/components/SwipeableRow", () => ({
   SwipeableRow: ({ actions, children }: any) => (
     <div>
@@ -158,7 +183,7 @@ vi.mock("@/db/provider", () => ({
   useDatabase: () => ({ dictDb: h.dictDb, strokesDb: null, isReady: true }),
 }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ lastSyncAt: h.lastSyncAt, markDirty: h.markDirty }),
+  useSync: () => ({ lastSyncAt: h.lastSyncAt, markDirty: h.markDirty, triggerSync() {} }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (db: { missing: number }, ids: number[]) => {
@@ -194,6 +219,7 @@ vi.mock("@/db/kanji-search", () => {
   };
 });
 
+import ListsIndexScreen from "@/app/(tabs)/lists/index";
 import ListDetailScreen from "@/app/(tabs)/lists/[id]";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { KanjiDetail } from "@/components/KanjiDetail";
@@ -228,6 +254,12 @@ async function show(element: React.ReactElement) {
   return page;
 }
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+/** What the app asks of the database waits, as during a restore, until it is released. */
+function holdDatabase() {
+  let release!: () => void;
+  h.userDb.alone(() => new Promise<void>((resolve) => (release = resolve)));
+  return () => act(async () => release());
+}
 
 beforeEach(async () => {
   h.userDb = createTestDb();
@@ -394,6 +426,19 @@ describe("the list page", () => {
       expect(words()).toEqual([2, 3, 4]);
     });
 
+    it("shows no word of a list that a sync empties while it runs", async () => {
+      const release = hold("searching");
+      type("another word");
+      // The pause after typing, before the search starts.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+      for (const id of [1, 2, 3, 4]) await removeWord(id);
+      await comeBack();
+      h.searching = undefined;
+      await act(async () => release());
+      await settle();
+      expect(words()).toEqual([]);
+    });
+
     it("shows the whole list if it is cleared while it runs again", async () => {
       const release = hold("searching");
       await addWord(5, later());
@@ -438,6 +483,50 @@ describe("the list page", () => {
     h.dictDb = { missing: 0 };
     page.rerender(<ListDetailScreen />);
     await waitFor(() => expect(words()).toEqual([1, 2, 3]));
+  });
+});
+
+describe("the page of all lists", () => {
+  const nameField = () => screen.getByPlaceholderText<HTMLInputElement>("List name...");
+
+  it("takes no other name while a list is being created, as that would be lost", async () => {
+    await show(<ListsIndexScreen />);
+    await screen.findByText("One");
+    const release = holdDatabase();
+    fireEvent.click(screen.getByText("New List"));
+    fireEvent.change(nameField(), { target: { value: "N5" } });
+    fireEvent.click(screen.getByText("Create"));
+    await settle();
+    expect(nameField().readOnly).toBe(true);
+    expect(screen.getByText<HTMLButtonElement>("Creating...").disabled).toBe(true);
+    expect(screen.getByText<HTMLButtonElement>("Cancel").disabled).toBe(true);
+    await release();
+    await screen.findByText("N5");
+    expect(screen.queryByPlaceholderText("List name...")).toBeNull();
+    fireEvent.click(screen.getByText("New List"));
+    expect(nameField().readOnly).toBe(false);
+    expect(nameField().value).toBe("");
+  });
+
+  it("lets a name be changed and tried again after it was refused", async () => {
+    await show(<ListsIndexScreen />);
+    await screen.findByText("One");
+    const write = h.userDb.runAsync;
+    h.userDb.runAsync = async () => {
+      throw new Error("refused");
+    };
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    fireEvent.click(screen.getByText("New List"));
+    fireEvent.change(nameField(), { target: { value: "N5" } });
+    fireEvent.click(screen.getByText("Create"));
+    await settle();
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).toHaveBeenCalledOnce();
+    h.userDb.runAsync = write;
+    expect(nameField().readOnly).toBe(false);
+    fireEvent.click(screen.getByText("Create"));
+    await screen.findByText("N5");
   });
 });
 
@@ -510,6 +599,21 @@ describe("the bookmark menu", () => {
     ]);
     expect(screen.getAllByText("N5")).toHaveLength(1);
   });
+
+  it("takes no other name while a list is being created, as that would be lost", async () => {
+    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+    await screen.findByText("One");
+    const release = holdDatabase();
+    fireEvent.click(screen.getByText("New List..."));
+    const name = screen.getByPlaceholderText<HTMLInputElement>("List name...");
+    fireEvent.change(name, { target: { value: "N5" } });
+    fireEvent.click(screen.getByText("Create"));
+    await settle();
+    expect(name.readOnly).toBe(true);
+    expect(screen.getByText("Creating...")).toBeTruthy();
+    await release();
+    await screen.findByText("N5");
+  });
 });
 
 it.each([
@@ -535,7 +639,11 @@ describe("the kanji page", () => {
     fireEvent.click(screen.getByText("save story"));
     await screen.findByText(/did not save/);
     h.userDb.runAsync = write;
+    const release = holdDatabase();
     fireEvent.click(screen.getByText("save story"));
+    await settle();
+    expect(screen.queryByText(/did not save/)).toBeNull();
+    await release();
     await waitFor(() => expect(screen.queryByText("save story")).toBeNull());
     expect(await h.userDb.getAllAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual([
       { mnemonic: "My story" },
@@ -597,7 +705,11 @@ describe("the kanji page", () => {
     await screen.findByText(/did not save/);
     expect(screen.getByDisplayValue("dine")).toBeTruthy();
     h.userDb.runAsync = write;
+    const release = holdDatabase();
     fireEvent.blur(screen.getByPlaceholderText("eat"));
+    await settle();
+    expect(screen.queryByText(/did not save/)).toBeNull();
+    await release();
     await screen.findByText("dine");
     expect(await h.userDb.getAllAsync("SELECT keyword FROM user_kanji_notes")).toEqual([
       { keyword: "dine" },

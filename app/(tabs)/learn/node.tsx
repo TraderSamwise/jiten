@@ -111,10 +111,12 @@ function MeetStep({
   // Saving is an async write; two taps would advance the queue twice and the
   // next frame would be marked answered without ever being shown.
   const saving = useRef(false);
+  const [showSaving, setShowSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   return (
     <MeetFrame
+      saving={showSaving}
       saveError={saveError}
       frame={frame}
       primitives={primitives}
@@ -127,6 +129,7 @@ function MeetStep({
       onSave={(text) => {
         if (saving.current) return;
         saving.current = true;
+        setShowSaving(true);
         setSaveError(null);
         saveMnemonic(text)
           .then(() => onDone("saved"))
@@ -135,6 +138,7 @@ function MeetStep({
             // report the frame as met, with the learner's text gone.
             console.warn("[learn] could not save the story", err);
             saving.current = false;
+            setShowSaving(false);
             setSaveError("That did not save. Try again.");
           });
       }}

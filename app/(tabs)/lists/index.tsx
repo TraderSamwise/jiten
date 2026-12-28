@@ -22,7 +22,7 @@ import { useUserDb } from "@/db/user-provider";
 import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
-import { createList } from "@/lib/create-list";
+import { useCreateList } from "@/hooks/useCreateList";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
@@ -44,6 +44,7 @@ export default function ListsIndexScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
   const [newName, setNewName] = useState("");
+  const { create, creating } = useCreateList();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const renameInputRef = useRef<TextInput>(null);
@@ -139,7 +140,7 @@ export default function ListsIndexScreen() {
   }
 
   async function handleCreateList() {
-    if (!userDb || !(await createList(userDb, newName))) return;
+    if (!(await create(newName))) return;
     setNewName("");
     setShowCreate(false);
     triggerSync();
@@ -329,6 +330,7 @@ export default function ListsIndexScreen() {
             size="sm"
             label={showCreate ? "Cancel" : "New List"}
             onPress={() => setShowCreate(!showCreate)}
+            disabled={creating}
           />
         </View>
       </View>
@@ -340,10 +342,16 @@ export default function ListsIndexScreen() {
             placeholder="List name..."
             value={newName}
             onChangeText={setNewName}
+            editable={!creating}
             onSubmitEditing={handleCreateList}
             autoFocus
           />
-          <Button size="sm" label="Create" onPress={handleCreateList} />
+          <Button
+            size="sm"
+            label={creating ? "Creating..." : "Create"}
+            onPress={handleCreateList}
+            disabled={creating}
+          />
         </View>
       )}
 

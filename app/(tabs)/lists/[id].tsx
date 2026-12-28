@@ -317,11 +317,11 @@ export default function ListDetailScreen() {
       setHasKanji(false);
       allRowsRef.current = rows;
       setTotalCount(0);
-      setSearchResults((prev) => prev && []);
       isShownRef.current = true;
       setItems([]);
       loadedCountRef.current = 0;
       setLoading(false);
+      if (searchRef.current.trim()) runSearch(searchRef.current);
       if (Platform.OS === "web") {
         useListsStore.getState().clearScrollCache(id);
       }
