@@ -45,11 +45,13 @@ vi.mock("react-native", async () => {
       visible ? React.createElement("div", null, children) : null,
     Text: ({ children }: Props) => React.createElement("span", null, children),
     Switch: () => null,
-    TextInput: ({ value, onChangeText, placeholder }: Props) =>
+    KeyboardAvoidingView: box,
+    TextInput: ({ value, onChangeText, onKeyPress, placeholder }: Props) =>
       React.createElement("input", {
         value,
         placeholder,
         onChange: (event: Props) => onChangeText?.(event.target.value),
+        onKeyDown: (event: Props) => onKeyPress?.({ nativeEvent: { key: event.key } }),
       }),
     Pressable: ({ children, onPress, onPressIn, onPressOut, disabled }: Props) =>
       React.createElement(
@@ -100,10 +102,13 @@ vi.mock("react-native-gesture-handler", async () => {
       React.createElement("div", { "data-testid": "card", onClick: gesture }, children),
   };
 });
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({}) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ listId: h.listId }),
   useRouter: () => ({ push: () => {} }),
+  useFocusEffect: () => {},
   usePathname: () => "/lists/study",
 }));
 vi.mock("@/lib/navigation", () => ({
@@ -145,11 +150,17 @@ vi.mock("@/db/kanji-search", () => ({
   getPrimitivesForKanjiAsync: async () => [],
 }));
 
+vi.stubGlobal("__DEV__", false);
+
 import StudyScreen from "@/app/(tabs)/lists/study";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { useListsStore } from "@/stores/lists";
 
 export const LIST = "list";
+
+/** Kana, so that it can be typed. */
+export const reading = (id: number) =>
+  "な" + [...String(id)].map((digit) => "あいうえおかきくけこ"[Number(digit)]).join("");
 
 function word(id: number): DictEntry {
   return {
@@ -157,7 +168,7 @@ function word(id: number): DictEntry {
     common: true,
     jlptLevel: null,
     kanji: [{ text: h.spelling[id] ?? `word${id}`, common: true, tags: [] }],
-    kana: [{ text: `reading${id}`, romaji: null, common: true, tags: [] }],
+    kana: [{ text: reading(id), romaji: null, common: true, tags: [] }],
     senses: [
       {
         partOfSpeech: [],
@@ -276,10 +287,12 @@ export async function openBench(options: {
   };
 }
 
-export async function openStudy() {
-  render(<StudyScreen />);
+export async function openScreen(Screen: React.ComponentType) {
+  render(<Screen />);
   await wait(100);
 }
+
+export const openStudy = () => openScreen(StudyScreen);
 
 export async function leaveStudy() {
   h.spelling = {};

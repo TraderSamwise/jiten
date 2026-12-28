@@ -59,7 +59,12 @@ import {
 } from "@/stores/settings";
 import { PitchAccent, splitMorae } from "@/components/PitchAccent";
 import { playEntryAudio } from "@/lib/audio";
-import { logPracticeEvent, logSessionSummary, recordConfusion } from "@/lib/practice-logger";
+import {
+  deleteSessionAnswer,
+  logPracticeEvent,
+  logSessionSummary,
+  recordConfusion,
+} from "@/lib/practice-logger";
 import { findReadingConfusion, findMeaningConfusion } from "@/lib/confused-words";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { useSync } from "@/db/sync-provider";
@@ -614,6 +619,8 @@ export default function TypingGameScreen() {
     setTypedRomaji("");
     setTypedKana("");
     setStartTime(Date.now());
+    // The first word keeps index 0, so the effect that times a word does not run.
+    wordStartTime.current = Date.now();
     setEndTime(0);
     setPhase("playing");
 
@@ -641,7 +648,11 @@ export default function TypingGameScreen() {
 
   // ─── Advance to next word (or next batch / done) ───
 
+  /** The last word of a page stays current until the next page is up. */
+  const isAnswered = words[currentWordIndex]?.completed ?? true;
+
   function advanceWord(raw: string, isCorrect: boolean) {
+    if (isAnswered) return;
     const wasAssisted = autoFuriganaRevealed;
     answers.current[currentWordIndex] = raw;
 
@@ -753,7 +764,7 @@ export default function TypingGameScreen() {
   // ─── Handle Typing ───
 
   function handleInput(raw: string) {
-    if (phase !== "playing" || currentWordIndex >= words.length) return;
+    if (phase !== "playing" || isAnswered) return;
 
     // Detect kana keyboard: if raw text ends with kana, user is on a kana/flick keyboard
     if (raw.length > 0) {
@@ -810,7 +821,7 @@ export default function TypingGameScreen() {
   function handleKeyPress(e: NativeSyntheticEvent<TextInputKeyPressEventData>) {
     if (e.nativeEvent.key !== "Backspace") return;
     if (typedRomaji !== "" || currentWordIndex === 0) return;
-    if (phase !== "playing") return;
+    if (phase !== "playing" || isAnswered) return;
 
     const prevIndex = currentWordIndex - 1;
     const prevRomaji = answers.current[prevIndex] || "";
@@ -825,6 +836,9 @@ export default function TypingGameScreen() {
         setAssistedCount((c) => c - 1);
       } else {
         setIncorrectCount((c) => c - 1);
+      }
+      if (drizzleDb) {
+        deleteSessionAnswer(drizzleDb, sessionIdRef.current, prevWord.entry.id).catch(() => {});
       }
     }
 

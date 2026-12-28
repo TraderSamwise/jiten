@@ -56,6 +56,17 @@ export async function deletePracticeEvent(db: UserDrizzle, id: string): Promise<
   await db.delete(practiceEvents).where(eq(practiceEvents.id, id));
 }
 
+/** As above, where a session asks each word once. */
+export async function deleteSessionAnswer(
+  db: UserDrizzle,
+  sessionId: string,
+  entryId: number,
+): Promise<void> {
+  await db
+    .delete(practiceEvents)
+    .where(and(eq(practiceEvents.sessionId, sessionId), eq(practiceEvents.entryId, entryId)));
+}
+
 export async function logSessionSummary(
   db: UserDrizzle,
   summary: {
