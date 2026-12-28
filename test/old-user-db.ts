@@ -186,6 +186,7 @@ function fillBuiltIn(db: Database.Database, release: number) {
     insert(db, "books", {
       id: fixed ? "default-yume-juuya" : "random",
       title: "夢十夜",
+      raw_content: "text",
       is_default: 1,
       ...at,
     });

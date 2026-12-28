@@ -4,8 +4,8 @@ import type { WrappedUserDb } from "./user-db";
 import { UserDbContext } from "./user-db-context";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
+import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
-import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
@@ -149,11 +149,22 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
   };
 }
 
-async function openAndMigrateUserDb(): Promise<OpenUserDb> {
-  await waitForLastAccount(lastClosed);
-  // Proactively ask other windows to release OPFS locks before opening.
-  await ensureLockAvailable();
-  return trackWork(migrateUserDb());
+/** Settles once the last open is over, whether or not it worked. */
+let lastOpened: Promise<void> = Promise.resolve();
+
+/** One at a time: opens share a connection, and must not start inside another's transaction. */
+function openAndMigrateUserDb(): Promise<OpenUserDb> {
+  const opened = lastOpened.then(async () => {
+    await waitForLastAccount(lastClosed);
+    // Proactively ask other windows to release OPFS locks before opening.
+    await ensureLockAvailable();
+    return trackWork(migrateUserDb());
+  });
+  lastOpened = opened.then(
+    () => {},
+    () => {},
+  );
+  return opened;
 }
 
 async function migrateUserDb(): Promise<OpenUserDb> {
@@ -189,44 +200,7 @@ async function migrateUserDb(): Promise<OpenUserDb> {
   const lifted = await repairRatchetedIntervals(wrapped);
   if (lifted > 0) console.log(`[UserDB Web] Lifted ${lifted} ratcheted cards`);
 
-  // Programmatic migration: rename random default IDs → deterministic slugs
-  // Disable FKs during migration — UPDATE on PK internally does DELETE+INSERT
-  // which triggers CASCADE and destroys the FK references we just updated.
-  const migrated = await wrapped.getFirstAsync<{ value: string }>(
-    "SELECT value FROM app_flags WHERE key = 'default_ids_migrated'",
-  );
-  if (!migrated) {
-    await db.execAsync("PRAGMA foreign_keys = OFF");
-    const defaults = await wrapped.getAllAsync<{ id: string; name: string }>(
-      "SELECT id, name FROM lists WHERE is_default = 1",
-    );
-    for (const list of defaults) {
-      const newId = makeDefaultListId(list.name);
-      if (list.id === newId) continue;
-      await wrapped.runAsync("UPDATE list_entries SET list_id = ? WHERE list_id = ?", [
-        newId,
-        list.id,
-      ]);
-      await wrapped.runAsync("UPDATE srs_cards SET list_id = ? WHERE list_id = ?", [
-        newId,
-        list.id,
-      ]);
-      await wrapped.runAsync("UPDATE lists SET id = ? WHERE id = ?", [newId, list.id]);
-    }
-    // Also migrate default books
-    const defaultBooks = await wrapped.getAllAsync<{ id: string; title: string }>(
-      "SELECT id, title FROM books WHERE is_default = 1",
-    );
-    for (const book of defaultBooks) {
-      const newId = makeDefaultListId("yume-juuya");
-      if (book.id === newId) continue;
-      await wrapped.runAsync("UPDATE books SET id = ? WHERE id = ?", [newId, book.id]);
-    }
-    await wrapped.runAsync(
-      "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
-    );
-    await db.execAsync("PRAGMA foreign_keys = ON");
-  }
+  await giveDefaultsFixedIds(wrapped);
 
   // One-time conversion of legacy mnemonic markup (**x**/*x*) to the new grammar.
   // Best-effort: a failure must not brick init; the flag is set last so it retries.
