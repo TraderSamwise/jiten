@@ -18,7 +18,8 @@ export async function getTursoToken(
 
   // Get Clerk session token to authenticate with our API
   const clerkToken = await getClerkToken();
-  if (!clerkToken) throw new Error("Your sign-in could not be confirmed.");
+  // This is how Clerk says that there is no connection.
+  if (!clerkToken) throw new Error("Network request failed");
 
   const response = await fetch(`${apiBaseUrl}/api/turso-token`, {
     method: "POST",

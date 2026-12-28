@@ -57,6 +57,7 @@ interface QueuedSync {
 
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
+const CONNECT_LIMIT_MS = 10_000; // Clerk alone can go on trying for minutes
 export const FORCE_SYNC_EVERY_N = 10; // Every Nth tick, sync unconditionally (10 × 30s = 5 min)
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
 const LAST_PULLED_AT_KEY = "last_pulled_at";
@@ -152,11 +153,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const syncingRef = useRef(false);
   const queuedUnsentRef = useRef(false);
   const tursoRef = useRef<Client | null>(null);
+  const [tursoClient, setTursoClient] = useState<Client | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
   const dirtyRef = useRef(false);
   /** Counts changes, so that a sync can tell whether one was made while it ran. */
   const changesRef = useRef(0);
+  /** A sync waits for its connection. Unlike `syncingRef` it holds nothing else up. */
+  const connectingRef = useRef(false);
   /** A sync that did not get through, to be tried again at the next tick. */
   const retryRef = useRef<SyncRequest | null>(null);
   /** The last failure, so that the loop does not announce it again at every tick. */
@@ -179,10 +183,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   /** The account's database in the cloud. Each sync asks for a token until it has one. */
   const connect = useCallback(async (): Promise<Client> => {
-    tursoRef.current ??= createTursoClient(
-      userId,
-      await getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!),
+    if (tursoRef.current) return tursoRef.current;
+    const limit = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Network request timed out")), CONNECT_LIMIT_MS),
     );
+    // A token that comes too late is stored, and the next sync finds it.
+    const token = getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!);
+    tursoRef.current = createTursoClient(userId, await Promise.race([token, limit]));
+    setTursoClient(tursoRef.current);
     return tursoRef.current;
   }, [userId]);
 
@@ -403,6 +411,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     if (intervalRef.current) clearInterval(intervalRef.current);
     loopTickRef.current = 0;
     intervalRef.current = setInterval(() => {
+      // A sync queued here would start as the running one fails, and hide the reason.
+      if (syncingRef.current || connectingRef.current) return;
       loopTickRef.current += 1;
       const due = dirtyRef.current || !!retryRef.current;
       if (shouldSyncOnTick(loopTickRef.current, due, FORCE_SYNC_EVERY_N)) {
@@ -425,7 +435,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (!isRealUser || !userDb || !reconciled || !mountedRef.current) return noopResult;
 
       // If sync in progress, queue this request (len-1 queue, sticky non-silent)
-      if (syncingRef.current) {
+      if (syncingRef.current || connectingRef.current) {
         const prev = pendingSyncRef.current;
         const request = {
           asked: asked || (prev?.request.asked ?? false),
@@ -442,7 +452,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         return result;
       }
 
-      syncingRef.current = true;
       setIsSilentSync(silent);
       setSyncStatus("syncing");
       setSyncProgress(0);
@@ -452,7 +461,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const offline = isNetworkError(err);
         const reason = err instanceof Error ? err.message : String(err);
         const error = offline ? "There is no connection to the cloud." : reason;
-        if (offline || !tursoRef.current) retryRef.current = { silent: true, compareNow };
+        // A comparison reads the whole library, so only one more try makes it at once.
+        if (offline || !tursoRef.current)
+          retryRef.current = { silent: true, compareNow: compareNow && !silent };
         const before = failureRef.current?.error === error ? failureRef.current : null;
         // No access is announced only if it lasts: a new account's database takes a moment.
         const worthTelling = before ? !before.told || !silent : !!tursoRef.current;
@@ -468,10 +479,25 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         return { ok: false, error, pulled: 0, pushed: 0 };
       };
 
+      retryRef.current = null;
+      connectingRef.current = true;
+      let turso: Client;
       try {
-        retryRef.current = null;
+        turso = await connect();
+      } catch (err) {
+        connectingRef.current = false;
+        setIsSilentSync(false);
+        const failed = fail(err);
+        if (!syncingRef.current) runQueuedSync();
+        return failed;
+      }
+      connectingRef.current = false;
+      // Work in withoutSync() does not wait for a connection, so it may have begun.
+      if (syncingRef.current) return doSyncRef.current({ asked, silent, compareNow });
+
+      syncingRef.current = true;
+      try {
         const changesBefore = changesRef.current;
-        const turso = await connect();
         if (!mountedRef.current) return noopResult;
         await requireOwner(userDb, userId);
         try {
@@ -616,7 +642,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         syncWithChoice,
         withoutSync,
         isSilentSync,
-        tursoClient: tursoRef.current,
+        tursoClient,
         needsReconciliation,
         hasUnsentChanges: unsentChanges,
         switchError,

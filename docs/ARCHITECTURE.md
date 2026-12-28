@@ -1038,7 +1038,7 @@ Loop and background syncs pass `silent: true` to suppress the progress banner. F
 
 #### Sync queue
 
-A length-1 queue handles overlapping sync requests. If a sync is in progress when a new request arrives:
+A length-1 queue handles overlapping sync requests. The loop queues nothing: a tick during a sync is skipped. If a sync is in progress when another request arrives:
 
 - The request is queued (not dropped), and its promise settles with the queued sync's result
 - `asked` is sticky-true: if the user asked for either, they are told if there is no connection
@@ -1048,13 +1048,13 @@ The queue drains in the `finally` block after the current sync completes.
 
 #### Offline resilience
 
-A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
+A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. It gets 10 seconds, as Clerk goes on trying for minutes, and holds up nothing that waits in `withoutSync()`. A token that comes later is stored for the next try. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
 
-- No connection: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
+- No connection, which includes a request that timed out and Clerk giving no session token: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
 - No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
 - Anything else: the error banner, for 15 seconds
 
-A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the reason under Sync Now until a sync gets through.
+A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
 
 No external dependencies (NetInfo, exponential backoff). Nothing remembers being offline: each tick finds out for itself.
 

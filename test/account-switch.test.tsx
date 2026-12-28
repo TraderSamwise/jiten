@@ -56,6 +56,8 @@ const h = vi.hoisted(() => ({
   handOvers: 0,
   /** Nothing outside the device answers. */
   offline: false,
+  /** The sign-in service's word for who this is. */
+  getToken: async (): Promise<string | null> => "t",
   /** What the server answers a request for a token with. */
   tokenStatus: 200,
   /** A statement the browser's database takes long over. */
@@ -111,7 +113,13 @@ vi.mock("@/lib/auth", () => {
     useAuth: () => {
       const subscribe = (tell: () => void) => (h.onUser.add(tell), () => h.onUser.delete(tell));
       const userId = useSyncExternalStore(subscribe, () => h.user);
-      return { isLoaded: true, isSignedIn: !!userId, userId, signOut, getToken: async () => "t" };
+      return {
+        isLoaded: true,
+        isSignedIn: !!userId,
+        userId,
+        signOut,
+        getToken: () => h.getToken(),
+      };
     },
   };
 });
@@ -406,6 +414,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       hydrated: [],
       slow: null,
       offline: false,
+      getToken: async () => "t",
       tokenStatus: 200,
     });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
@@ -1131,6 +1140,72 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await announced(40)).toBe(0);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     expect(h.app.sync.lastError).toBeNull();
+  });
+
+  it("holds nothing up while the sign-in service gives no answer", async () => {
+    await start(platform);
+    h.getToken = () => new Promise(() => {});
+    setUser("ann");
+    await pass(1_000);
+    const name = await edit("ann");
+    let began = 0;
+    const work = h.app.sync.withoutSync(async () => {
+      began = Date.now();
+      await pass(20_000);
+    });
+    const asked = Date.now();
+    void h.app.sync.triggerSync(true);
+    await work;
+    expect(began - asked).toBeLessThan(200);
+    await pass(11_000);
+    expect(h.app.sync.lastError).toContain("connection");
+    expect(h.app.sync.syncStatus).toBe("error");
+    h.getToken = async () => "t";
+    await pass(40_000);
+    expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null });
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it("begins no sync within work that began while it was connecting", async () => {
+    await start(platform);
+    let answer!: (token: string) => void;
+    h.getToken = () => new Promise((resolve) => (answer = resolve));
+    setUser("ann");
+    await pass(1_000);
+    const before = await rows(h.device);
+    let after: string[] = [];
+    await h.app.sync.withoutSync(async () => {
+      answer("t");
+      await pass(5_000);
+      after = await rows(h.device);
+    });
+    expect(after).toEqual(before);
+    await pass(5_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    expect(h.app.sync.lastError).toBeNull();
+  });
+
+  it("says nothing of a sign-in service that cannot be reached", async () => {
+    await start(platform);
+    h.getToken = async () => null;
+    setUser("ann");
+    expect(await announced(120)).toBe(0);
+    expect(h.app.sync.lastError).toBeNull();
+    h.getToken = async () => "t";
+    await pass(40_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("has the cloud at hand for a deletion soon after a sync", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    setUser(null);
+    await pass(100);
+    setUser("ann");
+    await pass(3_000);
+    expect(h.app.sync.lastSyncAt).toBeNull();
+    expect(h.app.sync.tursoClient).toBeTruthy();
   });
 
   it("announces once that a sync fails on the server, though the loop goes on trying", async () => {
