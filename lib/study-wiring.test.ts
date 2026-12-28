@@ -1,9 +1,9 @@
 /**
  * The study screen's wiring, checked in its source.
  *
- * This is a guard, not a behavioural test, and it exists because review proved
- * the same thing three rounds running: no test imports
- * `app/(tabs)/lists/study.tsx`, so the whole fix is one-line revertable with the
+ * This is a guard, not a behavioural test: `test/study-session.test.tsx` is that.
+ * It exists because review proved the same thing three rounds running: no test
+ * imported `app/(tabs)/lists/study.tsx` then, so the whole fix is one-line revertable with the
  * full suite green. Moving the SQL into `db/simple-queue.ts` gated the SQL; it
  * did not gate the screen *calling* it, and the commit message that claimed
  * otherwise was wrong.

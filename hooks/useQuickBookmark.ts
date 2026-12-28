@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo, useRef } from "react";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
+import { useListsStore } from "@/stores/lists";
 import {
   lastUsedListId,
   lastQuickActionEntryId,
@@ -29,8 +30,9 @@ export function useQuickBookmark(entryId: number, isBookmarked: boolean) {
       return;
     }
 
-    // First time in session → show modal
-    if (lastUsedListId === null) {
+    // First time in session, or that list has been deleted since → show modal
+    const lists = useListsStore.getState().lists;
+    if (lastUsedListId === null || !lists.some((list) => list.id === lastUsedListId)) {
       didAddDuringSession.current = false;
       setPopoverVisible(true);
       return;
@@ -92,8 +94,9 @@ export function useQuickBookmarkKanji(kanjiLiteral: string, isBookmarked: boolea
       return;
     }
 
-    // First time in session → show modal
-    if (lastUsedListId === null) {
+    // First time in session, or that list has been deleted since → show modal
+    const lists = useListsStore.getState().lists;
+    if (lastUsedListId === null || !lists.some((list) => list.id === lastUsedListId)) {
       didAddDuringSession.current = false;
       setPopoverVisible(true);
       return;

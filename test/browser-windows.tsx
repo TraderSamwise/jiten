@@ -76,7 +76,6 @@ const STUBS: Record<string, string> = {
     };`,
   "@/lib/env": `export const env = { DICT_MANIFEST_URL: "https://example.com/dict-manifest.json" };`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
-  "@/lib/data-backup": `export const BACKUP_TABLES = []; export const attemptBackup = async () => ({});`,
   "@/lib/file-transfer": `export const saveAndShareFile = async () => {};`,
 };
 

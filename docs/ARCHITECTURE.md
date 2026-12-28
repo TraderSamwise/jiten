@@ -154,6 +154,8 @@ act(() => {
 
 **Mocking heavy providers:** SyncProvider imports ~10 modules. Mock them all with `vi.mock()` before the import. Use `let mockUserDb` + `createTestDb()` for the real SQLite database (enables testing actual DB reads/writes in the provider). See `sync-provider.test.tsx` for the full mock setup.
 
+**The study screen:** `test/study-screen.tsx` renders `app/(tabs)/lists/study.tsx` itself on a local database: `openBench()` makes a list, `openStudy()` opens it, `tap()`, `flip()` and `wait()` act on it, and `shown()` says which word is in view. `test/study-random.test.tsx` studies at random with it and compares the cards, the review log and the statistics with a plain record of the answers. Raise its `SEEDS` after a change to the screen.
+
 **Platform-specific module resolution:** `user-provider` has `.native.tsx` and `.web.tsx` variants with no bare `.ts` file. Vitest can't resolve the bare import, so an alias is added in `vitest.config.ts` pointing to the web variant.
 
 ## Platform Polymorphism
@@ -1010,7 +1012,7 @@ No external dependencies (NetInfo, exponential backoff) — offline detection is
 
 #### Account change detection
 
-On mount, compares current `userId` against `lastUser` stored in AsyncStorage:
+On mount, compares current `userId` against the owner of the data on the device:
 
 | Scenario                     | Action                                |
 | ---------------------------- | ------------------------------------- |
@@ -1018,6 +1020,19 @@ On mount, compares current `userId` against `lastUser` stored in AsyncStorage:
 | First sign-in, no local data | Save user, proceed                    |
 | First sign-in, has user data | Prompt: use cloud / use local / merge |
 | Different user               | Prompt: wipe local data or sign out   |
+
+All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
+
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears. It then reads the owner back, because native does not say that a commit failed. Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
+- **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
+- **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On web a transaction under way ends first, because an edit already reported as saved may be in it; one with no statement for 2 seconds is undone, and the user is told. Native closes at once and undoes it. The next account's handle waits for the last one's statements. The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
+- **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
+- **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused.
+- **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question.
+- **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for an update from a build whose unsent changes are not queued yet. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
+- **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes).
+- **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
+- **Deleting the account wipes the device too**, cursors included. If the deletion fails, the owner is put back and the next sync brings back what the cloud has.
 
 The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
@@ -1032,6 +1047,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `refused_pull`           | Rows this device could not take, by table (JSON) |
 | `refused_push`           | Rows the server would not take, by table (JSON)  |
 | `losing_pairs`           | Ids to delete with the next push (JSON)          |
+| `data_owner`             | User id of the account the local data belongs to |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync   |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere      |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                   |
@@ -1118,7 +1134,7 @@ Screens using this pattern:
 
 ### Hard Sync (`components/HardSyncModal.tsx`)
 
-Available in Settings > Data when signed in. Wipes all local user data (`resetLocalUserData()` — clears all tables, `sync_meta`, and `app_flags`), reloads in-memory stores, then forces a full sync pull from Turso. Since `app_flags` are cleared, default lists and books are re-seeded on next mount.
+Available in Settings > Data when signed in. Wipes the local copy of what the cloud has (`resetLocalUserData()` — clears the synced and history tables, `app_flags`, and `sync_meta` but for the owner and the note that nothing of an earlier build is unsent), reloads in-memory stores, then forces a full sync pull from Turso. Since `app_flags` are cleared, default lists and books are re-seeded on next mount.
 
 ### Data deletion (`components/DeleteDataModal.tsx`)
 
@@ -1341,7 +1357,7 @@ The app uses a configurable "day reset hour" (default 3am, range 0–6) to defin
 - **Stats and streaks** — daily activity, streaks, and heatmap data bin by logical day.
 - **Review marks** — marks are deduplicated per logical day.
 
-The cutoff is timezone-agnostic: it uses local time, so traveling across timezones shifts it naturally.
+All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 
 Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Reset Time".
 
@@ -1351,7 +1367,8 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | ------------------------------------- | ---------------------- | ----------------------------------------------------- |
 | `endOfLogicalDayEpochDays(resetHour)` | `stores/simple-srs.ts` | Due cutoff for Simple SRS queries (epoch days)        |
 | `endOfLogicalDayISO(resetHour)`       | `stores/simple-srs.ts` | Due cutoff for FSRS queries (ISO string)              |
-| `getDayStart(date, resetHour)`        | `lib/day-boundary.ts`  | Start of logical day                                  |
+| `getDayLabel(date, resetHour)`        | `lib/day-boundary.ts`  | Logical day of a time, as a label                     |
+| `shiftDay(day, delta)`                | `lib/day-boundary.ts`  | The day so many days later or earlier                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
 
@@ -1398,6 +1415,9 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     due at once; `DueCardsSection` applies the same cap to its "due today" count
   - When active deque drops below 10 pending cards, pulls more from due pool first, then new pool
   - This naturally introduces new cards as the deque thins out
+- **One answer at a time**: taps go through `answer()`, which drops a second one while the first is being stored, and tells the learner if it could not be. Going back and rating again takes back every later answer: the card, its review log, its practice event and its timer
+- **Reloading the queue** mid-session (a setting saved, statistics cleared, the next batch) goes through `reloadQueue()`, an effect, so that it sees the settings just saved
+- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens. Another device may have made one too, or a sync may still be bringing it. So until it is studied such a card is dated 1970: it is not sent, and it gives way to any other card for the word. `dropSpareCards()` does that before every SRS session, for any card without progress. Two cards with progress both stay: devices choosing between them could each delete the other's
 - **Re-queue**: failed/learning cards push to back of the active deque (~10 cards away, not 300+)
 - Graduated cards (stage 1) pass in 1 correct answer → recalculate interval, removed from session
 - New/learning cards (stage 0) need 3 correct in a row to graduate, counted in
