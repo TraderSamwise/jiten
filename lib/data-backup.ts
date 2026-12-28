@@ -663,6 +663,27 @@ export function describeFailedImport(err: unknown): string {
 const endsRestore = (err: unknown) =>
   isClosedUserDbConnectionError(err) || isStorageFullError(err) || err instanceof NotStoredError;
 
+/**
+ * The backup of a damaged database can hold a row twice. The one changed last stays, with a
+ * book's text if only the other has it, as in `dropOlderDoubles`.
+ */
+function newestOfEach(rows: any[], pk: string): any[] {
+  const newest = new Map<unknown, any>();
+  for (const row of rows) {
+    const id = row?.[pk] ?? Symbol("a damaged row, which costs only itself");
+    const other = newest.get(id);
+    if (!other) {
+      newest.set(id, row);
+      continue;
+    }
+    const isOlder = (row.updated_at ?? "") < (other.updated_at ?? "");
+    const [kept, dropped] = isOlder ? [other, row] : [row, other];
+    const hasText = kept.raw_content != null || dropped.raw_content == null;
+    newest.set(id, hasText ? kept : { ...kept, raw_content: dropped.raw_content });
+  }
+  return [...newest.values()];
+}
+
 async function restoreTables(
   db: WrappedUserDb,
   tables: Record<string, any[]>,
@@ -690,8 +711,9 @@ async function restoreTables(
   );
 
   for (const tableName of IMPORT_ORDER) {
-    const rows = tables[tableName];
-    if (!rows || rows.length === 0) {
+    const pk = PRIMARY_KEYS[tableName] ?? "id";
+    const rows = newestOfEach(tables[tableName] ?? [], pk);
+    if (rows.length === 0) {
       result.skipped.push(tableName);
       continue;
     }
@@ -723,7 +745,6 @@ async function restoreTables(
     // `lists` alone emptied `list_entries` and set `srs_cards.list_id` to NULL,
     // leaving the list with no words and its cards orphaned. An upsert touches
     // only the row named.
-    const pk = PRIMARY_KEYS[tableName] ?? "id";
     const upsert = (columns: string[]) => {
       const assignments = columns
         .filter((col) => col !== pk)

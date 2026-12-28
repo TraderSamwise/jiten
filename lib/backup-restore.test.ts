@@ -594,6 +594,38 @@ describe("the text of a book", () => {
     expect(failed).toEqual(["some lists"]);
   });
 
+  it.each([
+    ["first", [T1, T0]],
+    ["last", [T0, T1]],
+  ])("is restored with the newest of a book that a file has twice (%s)", async (_name, dates) => {
+    const db = device();
+    const books = dates.map((at) => ({
+      id: "a",
+      title: `from ${at}`,
+      raw_content: at === T0 ? "text" : null,
+      created_at: T0,
+      updated_at: at,
+      deleted_at: null,
+    }));
+    await importBackup(db, JSON.stringify({ version: 1, tables: { books } }));
+    expect(await db.getAllAsync("SELECT title, raw_content, updated_at FROM books")).toEqual([
+      { title: `from ${T1}`, raw_content: "text", updated_at: T1 },
+    ]);
+  });
+
+  it("brings back no deleted row that a file also has from before", async () => {
+    const db = device();
+    const lists = [T1, T0].map((at) => ({
+      id: "a",
+      name: "a",
+      created_at: T0,
+      updated_at: at,
+      deleted_at: at === T1 ? T1 : null,
+    }));
+    await importBackup(db, JSON.stringify({ version: 1, tables: { lists } }));
+    expect(await db.getAllAsync("SELECT deleted_at FROM lists")).toEqual([{ deleted_at: T1 }]);
+  });
+
   it("costs no other book when a damaged database cannot read it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "jiten-damaged-"));
     try {
