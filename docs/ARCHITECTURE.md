@@ -868,7 +868,7 @@ The same `hashUserId()` function is duplicated in `db/turso-client.ts` (client-s
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient(userId)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token does not expire and is kept on the device. If the server answers 401, because the token was revoked or is another account's, the client asks for a new one, for up to 10 seconds, and sends the request again. If there is none, the server's refusal is what the sync reports, and the client asks again after a minute at the earliest. If the new one is refused too, it stops asking until the client is made anew. A token that the device has no room to store is used all the same. `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
 
 **Client-side env vars**:
 
@@ -1100,16 +1100,16 @@ No external dependencies (NetInfo, exponential backoff). Nothing remembers being
 
 On mount, compares current `userId` against the owner of the data on the device:
 
-| Scenario                     | Action                                |
-| ---------------------------- | ------------------------------------- |
-| Same user                    | Proceed to sync                       |
-| First sign-in, no local data | Save user, proceed                    |
-| First sign-in, has user data | Prompt: use cloud / use local / merge |
-| Different user               | Prompt: wipe local data or sign out   |
+| Scenario                     | Action                              |
+| ---------------------------- | ----------------------------------- |
+| Same user                    | Proceed to sync                     |
+| First sign-in, no local data | Save user, proceed                  |
+| First sign-in, has user data | Prompt: merge / use cloud           |
+| Different user               | Prompt: wipe local data or sign out |
 
 All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
 
-- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it. They noted `local` if the session ended while the first sign-in's choice was open, or the question about another account's data. It counts as no owner. As the data can be another account's, the next one is then also asked if all there is are marked words, associations or progress in built-in lists (`mayBeAnothers()`).
 - **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
 - **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On both a transaction under way ends first, and then the saves that waited for it. The next account's handle waits for all that, about 3 seconds for a list of 3,000 words. After half a second the banner says why (`db/last-account.ts`). The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
 - **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
@@ -1120,7 +1120,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
 - **Deleting the account wipes the device too**, cursors included. If the deletion fails, the owner is put back and the next sync brings back what the cloud has.
 
-The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
+The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
 ### Sync metadata (`sync_meta` table)
 
@@ -1230,7 +1230,7 @@ Available in Settings > Data when signed in. `resetLocalUserData()` wipes the lo
 
 - **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner, the note that nothing of an earlier build is unsent, and `sent_until`, see below). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
 - **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe. What the app saves during the wipe waits for its end (`userDb.alone()`), or it would be wiped too, or undone with a wipe that failed.
-- **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history too (`wipeLocalData()`), as nobody knows whose it is.
+- **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history and the device-only tables too (`wipeAccountData()`), as nobody knows whose they are.
 - **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next mount replaces the words of the default lists and creates what is missing, which mends a damaged one.
 - **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them. A lifted card with a change that was never sent goes, or it could outlive its list: the wipe notes in `sent_until` when the last push was, and keeps only cards from before. A restore clears that note.
 - **Then the download.** If the sync that follows fails, the dialog says so. It is tried again like any other.

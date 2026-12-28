@@ -32,7 +32,7 @@ import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { isElsewhereError } from "@/db/web-lock";
-import { useSync } from "@/db/sync-provider";
+import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
 
@@ -95,7 +95,7 @@ export default function ListsIndexScreen() {
   }, [syncStatus, isDirty, triggerSync, userDb]);
 
   const handleSyncChoice = useCallback(
-    async (choice: "merge" | "use-cloud" | "use-local") => {
+    async (choice: SyncChoice) => {
       setShowSyncChoice(false);
       setRefreshing(true);
       await runSyncChoice(async () => {
