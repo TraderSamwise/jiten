@@ -216,6 +216,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const queuedUnsentRef = useRef(false);
   const tursoRef = useRef<Client | null>(null);
   const [tursoClient, setTursoClient] = useState<Client | null>(null);
+  /** Counts how often the cloud was cleared. */
+  const clearingsRef = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
   const dirtyRef = useRef(false);
@@ -264,9 +266,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   /** The account's database in the cloud. Each sync asks for a token until it has one. */
   const connect = useCallback(async (): Promise<Client> => {
     if (tursoRef.current) return tursoRef.current;
-    tursoRef.current = createTursoClient(userId, await requestToken(), requestToken);
-    setTursoClient(tursoRef.current);
-    return tursoRef.current;
+    const clearings = clearingsRef.current;
+    const client = createTursoClient(userId, await requestToken(), requestToken);
+    // Asked for before the cloud was cleared, it could outlive the account.
+    if (clearings !== clearingsRef.current) throw new SyncPausedError();
+    tursoRef.current = client;
+    setTursoClient(client);
+    return client;
   }, [userId, requestToken]);
 
   /** Throws unless the cloud does this for the account now. For before anything is cleared. */
@@ -317,7 +323,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const elapsed = lastSyncRow ? Date.now() - new Date(lastSyncRow.value).getTime() : Infinity;
         if (elapsed < SYNC_INTERVAL_MS) {
           // Deleting data needs the client before the next sync does.
-          connect().catch(() => (retryRef.current ??= { silent: true }));
+          requireNoSyncPause(userDb)
+            .then(connect)
+            .catch(() => (retryRef.current ??= { silent: true }));
           return;
         }
         doSyncRef.current({ compareNow: true });
@@ -504,6 +512,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           await requireCloud((turso) => moveCardsInCloud(userDb, turso));
           if (isOver()) return;
           await resetLocalUserData(userDb, async (tx) => {
+            await requireNoSyncPause(tx);
             if (await hasChangedSince(tx, asked))
               throw new Error(
                 "Nothing on this device was cleared, as something was changed on it meanwhile. Please try again.",
@@ -548,6 +557,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       throw new Error(reasonOf(err), { cause: err });
     }
     // From here on only an account that still exists gets to the cloud.
+    clearingsRef.current += 1;
     tursoRef.current = null;
     setTursoClient(null);
     await forgetTursoToken(userId);

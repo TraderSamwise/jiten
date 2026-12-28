@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 const cacheKeyOf = (userId: string) => `turso_token_${userId}`;
 /** Raised by each sign-out, so that a token asked for before it is not stored after it. */
 let signOuts = 0;
+export const signOutsSoFar = () => signOuts;
 
 /** For a user who signs out or deletes the account, not for a session that ends by itself. */
 export async function forgetTursoToken(userId: string): Promise<void> {

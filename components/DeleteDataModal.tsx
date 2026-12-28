@@ -9,7 +9,7 @@ import { DATA_CATEGORIES, deleteSelectedData, wipeAccountData } from "@/db/sync-
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { confirm, alert } from "@/lib/confirm";
 import { changeDataOwner } from "@/db/data-owner";
-import { endSyncPause } from "@/db/sync-pause";
+import { endSyncPause, pauseSync } from "@/db/sync-pause";
 import type { WrappedUserDb } from "@/db/user-db";
 import { UnclearAccountError, type AccountDeletion } from "@/lib/delete-account";
 
@@ -35,6 +35,10 @@ export function DeleteDataModal({
   const [selected, setSelected] = useState<Set<string>>(new Set(CATEGORY_KEYS));
   const [deleteAcc, setDeleteAcc] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  /** Nobody may sign out before the outcome is known, see `lib/delete-account.ts`. */
+  const isLocked = deleting && deleteAcc;
+  const close = isLocked ? () => {} : onClose;
 
   const allDataSelected = CATEGORY_KEYS.every((k) => selected.has(k));
 
@@ -66,6 +70,8 @@ export function DeleteDataModal({
     }
     let isDeleted = false;
     try {
+      // Anew, as clearing the cloud can have taken most of it.
+      await pauseSync(db);
       await changeDataOwner(db, null, async (tx) => {
         await wipeAccountData(tx);
         // In here, so that the device keeps its data if this fails. If it works, the account's
@@ -125,8 +131,8 @@ export function DeleteDataModal({
       : "Delete";
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable className="flex-1 justify-center px-6 bg-black/50" onPress={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
+      <Pressable className="flex-1 justify-center px-6 bg-black/50" onPress={close}>
         <Pressable onPress={() => {}}>
           <View
             className="rounded-2xl border border-border bg-background p-5"
@@ -173,14 +179,20 @@ export function DeleteDataModal({
                       Permanently deletes your account and all cloud data.
                     </Text>
                   </View>
-                  <Switch value={deleteAcc} onValueChange={setDeleteAcc} />
+                  <Switch value={deleteAcc} onValueChange={setDeleteAcc} disabled={deleting} />
                 </View>
               </>
             )}
 
             {/* Actions */}
             <View className="flex-row gap-2 mt-4">
-              <Button className="flex-1" variant="outline" label="Cancel" onPress={onClose} />
+              <Button
+                className="flex-1"
+                variant="outline"
+                label="Cancel"
+                onPress={close}
+                disabled={isLocked}
+              />
               <Button
                 className="flex-1"
                 variant="destructive"

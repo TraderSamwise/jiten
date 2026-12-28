@@ -233,7 +233,7 @@ vi.mock("@/components/AssociationBackfill", () => ({
         visible
         isSignedIn
         onClose={() => {}}
-        accountDeletion={{ check: () => h.checkAccount(), run: h.deleteAccount }}
+        accountDeletion={{ check: () => h.checkAccount(), run: () => h.deleteAccount!() }}
       />
     );
   },
@@ -283,7 +283,11 @@ vi.mock("react-native", () => ({
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => children ?? null }));
 vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
+  Button: ({ label, onPress, disabled }: any) => (
+    <button onClick={onPress} disabled={disabled}>
+      {label}
+    </button>
+  ),
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-font", () => ({ useFonts: () => [true, null] }));
@@ -1664,6 +1668,58 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(h.alerts).toEqual(["it is gone if you deleted it before"]);
     });
 
+    it("deletes it after the new sign-in that Clerk wants, and loses nothing until then", async () => {
+      let signedInAt = Date.now();
+      const minutes = () => Math.floor((Date.now() - signedInAt) / 60_000);
+      const { accountDeletion } = await import("@/lib/delete-account");
+      const clerk = {
+        get user() {
+          if (!h.user) return null;
+          return {
+            id: "ann",
+            deleteSelfEnabled: true,
+            delete: async () => {
+              if (minutes() >= 10) throw Object.assign(new Error("refused"), { status: 403 });
+              setUser(null);
+            },
+          };
+        },
+        session: { getToken: async () => `a.${btoa(JSON.stringify({ fva: [minutes(), -1] }))}.c` },
+      };
+      h.checkAccount = () => accountDeletion(clerk).check();
+      h.deleteAccount = () => accountDeletion(clerk).run();
+      await signIn();
+      await pass(12 * 60_000);
+      const removal = vi.spyOn(h.clouds.ann.client, "migrate");
+      const before = await rows(h.device);
+      await deleteAccount();
+      expect(h.alerts).toEqual([
+        expect.stringMatching(/^Your account was not deleted.*sign out, sign in again/),
+      ]);
+      expect(removal).not.toHaveBeenCalled();
+      expect(await rows(h.clouds.ann.db)).toEqual(before);
+
+      // As the message says, with something changed in between.
+      const { questions } = h;
+      questions.length = 0;
+      await act(async () => h.app.sync.markDirty());
+      setUser(null);
+      await pass(5_000);
+      const added = await edit("ann");
+      signedInAt = Date.now();
+      setUser("ann");
+      await pass(2_000);
+      expect(h.choice.visible).toBe(false);
+      expect(questions).toEqual([]);
+      expect(await rows(h.device)).toEqual([...before, ...inAll([added])].sort());
+      h.alerts = [];
+      await deleteAccount();
+      expect(h.alerts).toEqual([]);
+      expect(h.user).toBeNull();
+      expect(await inCloud()).toEqual([]);
+      expect(await rows(h.device)).toEqual([]);
+    });
+
     it("touches nothing if the account cannot be deleted now", async () => {
       await signIn();
       const cloud = vi.spyOn(h.clouds.ann.client, "migrate");
@@ -1715,6 +1771,70 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(6 * 60_000);
       expect(await rows(db)).toEqual(before);
       expect(h.app.sync.lastError).toBeNull();
+    });
+
+    it("does not get to the cloud during the pause, for later", async () => {
+      await signIn();
+      h.deleteAccount = () => unclear("may or may not have been deleted");
+      h.app.sync.markDirty();
+      await pass(35_000);
+      const boxes = screen.getAllByRole("checkbox");
+      fireEvent.click(boxes[boxes.length - 1]);
+      await pass(10);
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(5_000);
+      expect(h.alerts).toHaveLength(1);
+      // Everything starts anew, so soon after a sync that none is due.
+      setUser(null);
+      await pass(2_000);
+      setUser("ann");
+      await pass(15_000);
+      expect([...h.storage.keys()]).toEqual([]);
+      // Only then does the account go.
+      h.getToken = async () => {
+        throw new Error("no such session");
+      };
+      await pass(20 * 60_000);
+      expect(await inCloud()).toEqual([]);
+    });
+
+    it("does not keep a connection to the cloud that was asked for before", async () => {
+      await signIn();
+      setUser(null);
+      await pass(3_000);
+      const requests: ((token: string) => void)[] = [];
+      h.getToken = () => new Promise((resolve) => requests.push(resolve));
+      h.storage.clear();
+      setUser("ann");
+      while (!requests[0]) await pass(1);
+      await pass(1_000);
+      h.getToken = async () => "t";
+      h.deleteAccount = () => unclear("may or may not have been deleted");
+      const boxes = screen.getAllByRole("checkbox");
+      fireEvent.click(boxes[boxes.length - 1]);
+      await pass(10);
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(5_000);
+      expect(h.alerts).toHaveLength(1);
+      requests.forEach((answer) => answer("t"));
+      await pass(1_000);
+      h.getToken = async () => {
+        throw new Error("no such session");
+      };
+      await pass(20 * 60_000);
+      expect(await inCloud()).toEqual([]);
+    });
+
+    it("cannot be left before it is over", async () => {
+      let refuseIt!: (err: Error) => void;
+      h.deleteAccount = () => new Promise<void>((_, reject) => (refuseIt = reject));
+      await signIn();
+      await deleteAccount();
+      const cancel = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
+      expect(cancel().disabled).toBe(true);
+      refuseIt(new Error("no"));
+      await pass(1_000);
+      expect(cancel().disabled).toBe(false);
     });
 
     it("lets no hard sync clear the device while the cloud is empty", async () => {

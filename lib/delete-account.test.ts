@@ -4,25 +4,42 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountDeletion, UnclearAccountError } from "./delete-account";
+import { forgetTursoToken } from "./turso-token";
+
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { removeItem: async () => {} },
+}));
 
 const net = vi.hoisted(() => ({
   /** What becomes of the request that deletes the account. */
-  fate: "answered" as "answered" | "refused" | "unsent" | "answer lost" | "never answered",
+  fate: "answered" as
+    | "answered"
+    | "answered without the client"
+    | "refused"
+    | "session ended"
+    | "unsent"
+    | "answer lost"
+    | "never answered",
+  /** The account can still be there without it. */
+  hasSession: true,
   refusal: { code: "x", long_message: "Not allowed" },
   down: false,
   online: true,
   exists: true,
   canDeleteSelf: true,
+  /** What Clerk's tokens say of the minutes since each factor was verified. */
+  ages: undefined as unknown,
   sent: [] as string[],
 }));
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const seconds = Math.floor(Date.now() / 1000);
-const jwt = [
-  encode({ alg: "RS256", typ: "JWT" }),
-  encode({ sub: "ann", sid: "s1", iat: seconds, nbf: seconds - 5, exp: seconds + 60, iss: "x" }),
-  "c2ln",
-].join(".");
+const claims = { sub: "ann", sid: "s1", iat: seconds, nbf: seconds - 5, exp: seconds + 60 };
+const newToken = (extra = {}) =>
+  [encode({ alg: "RS256", typ: "JWT" }), encode({ ...claims, iss: "x", ...extra }), "c2ln"].join(
+    ".",
+  );
+const jwt = newToken();
 function client() {
   const now = Date.now();
   const dates = { created_at: now, updated_at: now };
@@ -38,7 +55,7 @@ function client() {
     last_active_token: { object: "token", jwt },
     public_user_data: {},
   };
-  const sessions = net.exists ? [session] : [];
+  const sessions = net.exists && net.hasSession ? [session] : [];
   return { ...dates, object: "client", id: "c", sessions, last_active_session_id: sessions[0]?.id };
 }
 const json = (body: unknown, status = 200) =>
@@ -59,15 +76,20 @@ async function answer(to: string | URL) {
   if (net.down) throw new TypeError("Network request failed");
   if (pathname.endsWith("/environment")) return json(environment);
   if (pathname.endsWith("/tokens"))
-    return net.exists
-      ? json({ jwt })
+    return net.exists && net.hasSession
+      ? json({ jwt: newToken({ name: "一ü?>", fva: net.ages }) })
       : json({ errors: [{ code: "resource_not_found", message: "gone" }] }, 404);
   if (pathname.endsWith("/me")) {
     if (net.fate === "refused") return json({ errors: [net.refusal] }, 403);
+    if (net.fate === "session ended") {
+      net.hasSession = false;
+      return json({ errors: [{ code: "authentication_invalid", message: "no session" }] }, 401);
+    }
     if (net.fate === "never answered") return new Promise<Response>(() => {});
     if (net.fate !== "unsent") net.exists = false;
-    if (net.fate !== "answered") throw new TypeError("Network request failed");
-    return json({ response: { object: "user", id: "ann", deleted: true }, client: client() });
+    if (!net.fate.startsWith("answered")) throw new TypeError("Network request failed");
+    const response = { object: "user", id: "ann", deleted: true };
+    return json({ response, client: net.fate === "answered" ? client() : null });
   }
   return json({ response: client() });
 }
@@ -89,6 +111,8 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     Object.assign(net, { fate: "answered", down: false, online: true, exists: true, sent: [] });
     Object.assign(net, {
       canDeleteSelf: true,
+      ages: undefined,
+      hasSession: true,
       refusal: { code: "x", long_message: "Not allowed" },
     });
     vi.stubGlobal("fetch", answer);
@@ -116,6 +140,12 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     expect(clerk.user).toBeFalsy();
   });
 
+  it("is over too if Clerk's answer does not say who is still signed in", async () => {
+    net.fate = "answered without the client";
+    await accountDeletion(clerk).run();
+    expect(net.exists).toBe(false);
+  });
+
   it("passes a refusal on", async () => {
     net.fate = "refused";
     const failure = await accountDeletion(clerk)
@@ -138,12 +168,65 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     expect(wasAsked()).toBe(true);
   });
 
-  it.each([true, false])("finds out if only the answer was lost (online: %s)", async (on) => {
+  it.each([true, false])("claims nothing false if the answer was lost (online: %s)", async (on) => {
     net.fate = "answer lost";
     net.online = on;
-    await accountDeletion(clerk).run();
+    const failure = await accountDeletion(clerk)
+      .run()
+      .catch((err: Error) => err);
+    // Only a browser that is online says that there was no answer. The others go on to ask.
+    if (platform === "web" && on) expect(failure).toBeInstanceOf(UnclearAccountError);
+    else expect(failure).toBeUndefined();
     expect(net.exists).toBe(false);
   });
+
+  it("does not take a session that ended for a deleted account", async () => {
+    net.fate = "session ended";
+    await expect(accountDeletion(clerk).run()).rejects.toThrow(UnclearAccountError);
+    expect(net.exists).toBe(true);
+  });
+
+  it("does not ask for it if the session ended before", async () => {
+    net.hasSession = false;
+    await expect(accountDeletion(clerk).run()).rejects.toThrow(UnclearAccountError);
+    expect(wasAsked()).toBe(false);
+  });
+
+  it("does not ask for it without a connection", async () => {
+    vi.useFakeTimers();
+    net.down = true;
+    const outcome = accountDeletion(clerk)
+      .run()
+      .catch((err: Error) => err);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await outcome).toBeInstanceOf(Error);
+    expect(await outcome).not.toBeInstanceOf(UnclearAccountError);
+    expect(wasAsked()).toBe(false);
+  });
+
+  it.each(["unsent", "never answered"] as const)(
+    "does not take a sign-out meanwhile for a deleted account (%s)",
+    async (fate) => {
+      vi.useFakeTimers();
+      net.fate = fate;
+      net.online = false;
+      const { user } = clerk;
+      const askFor = user.delete;
+      user.delete = async () => {
+        // As `signOut()` of lib/auth.tsx does it.
+        await forgetTursoToken("ann");
+        net.hasSession = false;
+        await clerk.signOut();
+        return askFor();
+      };
+      const outcome = accountDeletion(clerk)
+        .run()
+        .catch((err: Error) => err);
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(clerk.user).toBeFalsy();
+      expect(await outcome).toBeInstanceOf(UnclearAccountError);
+    },
+  );
 
   it("does not wait for ever", async () => {
     vi.useFakeTimers();
@@ -177,6 +260,40 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     it("says so if the account may be gone already", async () => {
       net.exists = false;
       await expect(accountDeletion(clerk).check()).rejects.toThrow(UnclearAccountError);
+    });
+
+    it.each([
+      ["just now", [0, -1]],
+      ["with both factors", [5, 5]],
+    ])("goes on after a sign-in %s", async (_, ages) => {
+      net.ages = ages;
+      await accountDeletion(clerk).check();
+    });
+
+    it.each([
+      ["a while ago", [6, -1]],
+      ["with a second factor a while ago", [0, 6]],
+      ["days ago", [5000, 5000]],
+    ])("wants a new sign-in after one %s", async (_, ages) => {
+      net.ages = ages;
+      await expect(accountDeletion(clerk).check()).rejects.toThrow(/sign out, sign in again/);
+      expect(wasAsked()).toBe(false);
+    });
+
+    it.each([undefined, null, "7", [], [7], ["7", "7"], [null, null], [-1, -1], { 0: 7, 1: 7 }])(
+      "leaves it to the server if the token does not tell (%j)",
+      async (ages) => {
+        net.ages = ages;
+        await accountDeletion(clerk).check();
+      },
+    );
+
+    it("leaves it to the server if the token cannot be read", async () => {
+      const token = vi.spyOn(clerk.session, "getToken");
+      for (const unreadable of ["t", "a.%%%.c", `a.${btoa("null")}.c`, `a.${btoa("{")}.c`]) {
+        token.mockResolvedValueOnce(unreadable);
+        await accountDeletion(clerk).check();
+      }
     });
 
     it("fails if users cannot delete themselves", async () => {
