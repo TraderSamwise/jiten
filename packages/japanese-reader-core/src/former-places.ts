@@ -1,4 +1,10 @@
-import { hasAozoraMarkup, stripAozoraBoilerplate } from "./aozora-parser";
+import {
+  hasAozoraMarkup,
+  NOTE_TAGS,
+  showAozoraMarkup,
+  stripAozoraBoilerplate,
+} from "./aozora-parser";
+import { readLine } from "./book-notation";
 import {
   parseBookContent,
   parseStoredBook,
@@ -7,7 +13,9 @@ import {
   shipsOwnRuby,
   shownBefore,
   sliceContent,
+  storedMarkup,
   storedText,
+  visibleTextLength,
   type TextModel,
 } from "./reader-model";
 
@@ -66,7 +74,8 @@ function formerLength({ rawText }: TextModel, { counted }: FormerCount): number 
 
 /** How long a book was before JTN-72, when a place was last kept as the share of it. */
 export function lengthBeforeBars(source: string, rawContent: string): number {
-  const former = shipsOwnRuby(source, rawContent) ? null : formerModel(source, rawContent);
+  if (shipsOwnRuby(source, rawContent)) return visibleTextLength(storedMarkup(rawContent));
+  const former = formerModel(source, rawContent);
   if (former) return formerLength(former, WITHOUT_BARS);
   return parseStoredBook(source, rawContent).totalChars;
 }
@@ -103,6 +112,40 @@ function formerPlace({ rawText }: TextModel, { counted }: FormerCount, index: nu
   return place + counted(line).filter((at) => at < index - lineStart).length;
 }
 
+/** Where the text is `length` characters on from `from`, as the page of then counted them. */
+function formerPageIndex({ rawText }: TextModel, from: number, length: number): number {
+  let lineStart = rawText.lastIndexOf("\n", from - 1) + 1;
+  let left = length;
+  for (const line of rawText.slice(lineStart).split("\n")) {
+    if (line.trim() !== "") {
+      // It showed what was counted, and all else that is no notation.
+      const shown = new Set(WITH_BARS.counted(line));
+      for (const { start, end, text } of readLine(line, "aozora"))
+        if (text.length === end - start) for (let i = start; i < end; i++) shown.add(i);
+      const places = [...shown].filter((i) => lineStart + i >= from).sort((a, b) => a - b);
+      if (left < places.length) return lineStart + places[left];
+      left -= places.length;
+    }
+    lineStart += line.length + 1;
+  }
+  return rawText.length;
+}
+
+/**
+ * Where a place is now in a book with ruby of its own. Versions before JTN-143 showed the notes in it, and
+ * counted them, as the page counts all of such a book. The length tells which count it was.
+ */
+function placeInMarkup(model: TextModel, rawContent: string, place: number, length: number) {
+  const former = parseBookContent(storedMarkup(rawContent), "html");
+  const isOff = (total: number) => Math.abs(total - length);
+  if (length > 0 && isOff(model.totalChars) <= isOff(former.totalChars)) return place;
+  let at = rawIndexOf(former, place);
+  // A place in a note is now where the note was.
+  for (const { index, 0: note } of former.rawText.matchAll(NOTE_TAGS))
+    if (index < at && at < index + note.length) at = index;
+  return visibleTextLength(showAozoraMarkup(former.rawText.slice(0, at)));
+}
+
 /**
  * Where a place is now that a version which counted the book differently saved. The page has
  * always counted what it showed, so only what is before the slice it had loaded was off.
@@ -118,6 +161,8 @@ export function placeNow(
   // The start is the start, whatever the text begins with.
   if (totalChars === model.totalChars || charOffset <= 0)
     return Math.min(charOffset, model.totalChars);
+  if (model.format === "html")
+    return Math.min(placeInMarkup(model, rawContent, charOffset, totalChars), model.totalChars);
   const former = formerModel(source, rawContent);
   const count = former && totalChars === formerLength(former, WITH_BARS) ? WITH_BARS : WITHOUT_BARS;
   const length = former ? formerLength(former, count) : model.totalChars;
@@ -139,9 +184,9 @@ export function placeNow(
   place = Math.min(place, length);
   if (!former) return place;
   const from = formerIndex(former, count, Math.max(0, place - window));
-  const { charOffset: start } = sliceContent(former, shownBefore(former, from), 0, count.longest);
-  const shown = start + place - formerPlace(former, count, rawIndexOf(former, start));
+  const slice = sliceContent(former, shownBefore(former, from), 0, count.longest);
+  const start = rawIndexOf(former, slice.charOffset);
+  const index = formerPageIndex(former, start, place - formerPlace(former, count, start));
   // The text of then was cut from this one at characters that are not blank, so it is in it.
-  const index = model.rawText.indexOf(former.rawText) + rawIndexOf(former, shown);
-  return shownBefore(model, index);
+  return shownBefore(model, model.rawText.indexOf(former.rawText) + index);
 }

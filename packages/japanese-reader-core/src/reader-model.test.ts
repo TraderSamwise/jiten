@@ -198,6 +198,32 @@ describe("a place that an earlier version saved", () => {
     expect(now(line.repeat(5), 120 * 2 + 18, 120 * 5)).toBe(180 * 2 + 18);
   });
 
+  describe("in an Aozora book with ruby, as before JTN-143, when its notes were shown", () => {
+    const note = '<span class="notes">［＃改ページ］</span>';
+    const line = `${note}<br /><ruby><rb>猫</rb><rp>（</rp><rt>ねこ</rt><rp>）</rp></ruby>と犬。`;
+    const text = line.repeat(20);
+    // The page counted the brackets around a reading, and still does.
+    const [then, today] = ["［＃改ページ］猫（）と犬。".length, "猫（）と犬。".length];
+
+    test.each([
+      ["after the notes before it", then * 10 + 7 + 4, today * 10 + 4],
+      ["in a note, which is gone", then * 10 + 3, today * 10],
+      ["at the end", then * 20, today * 20],
+    ])("%s", (_name, place, expected) => {
+      expect(lengthBeforeBars("aozora", text)).toBe(then * 20);
+      expect(now(text, place, then * 20, 0, "aozora")).toBe(expected);
+      expect(now(text, place, 0, 0, "aozora")).toBe(expected);
+      // As the page counted it since, which can differ a little from the count here.
+      expect(now(text, expected, today * 20 + 1, 0, "aozora")).toBe(expected);
+    });
+  });
+
+  test("in the count of then, which took part of a note in a note for text", () => {
+    const line = "山※［＃「石」、U+25954］［＃「※［＃「石」、U+25954］」に傍点］だ。\n";
+    // It counted 山※」に傍点］だ。, and today it is 山𥥔だ。 with a kanji of two units.
+    expect(now(line.repeat(10), 9 * 5, 9 * 10)).toBe(5 * 5);
+  });
+
   describe("without the bars before a reading, as before JTN-72", () => {
     // It counted 犬猫と山猫 / a|b / 鳥魚虫, 11 characters.
     const text = "犬|猫と｜山猫《やまねこ》\na|b\n鳥|魚｜虫《むし》";

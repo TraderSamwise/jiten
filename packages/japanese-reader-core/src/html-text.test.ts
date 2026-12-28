@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { aozoraXhtmlToText, parseAozoraToHtml } from "./aozora-parser";
+import { aozoraXhtmlToText, parseAozoraToHtml, showAozoraMarkup } from "./aozora-parser";
+import { describedCharacter } from "./gaiji";
 import {
   decodeHtmlEntities,
   escapeHtmlText,
@@ -123,10 +124,62 @@ describe("aozoraXhtmlToText", () => {
     expect(aozoraXhtmlToText(text)).toBe(text);
   });
 
-  it("marks a gaiji and drops an illustration", () => {
+  it("describes a gaiji as Aozora's text does, and drops an illustration", () => {
     const gaiji = `<img src="../../../gaiji/1-94/1-94-50.png" alt="※(「魚＋覃」、第3水準1-94-50)" class="gaiji" />`;
     expect(aozoraXhtmlToText(`鮪と${gaiji}<img class="illustration" src="a.png" />。`)).toBe(
-      "鮪と※。",
+      "鮪と※［＃「魚＋覃」、第3水準1-94-50］。",
     );
+  });
+});
+
+describe("describedCharacter", () => {
+  it.each([
+    ["［＃「目＋爭」、第3水準1-88-85］", "睜"],
+    ["［＃「廴＋囘」、第4水準2-12-11］", "𢌞"],
+    ["［＃感嘆符疑問符、1-8-78］", "⁉"],
+    ["［＃始め二重山括弧、1-1-52］", "《"],
+    ["［＃「穴かんむり／石」、U+25954、165-12］", "𥥔"],
+    ["［＃「口＋它」、470-10］", "※"],
+    ["［＃「口＋它」、165-1-12］", "※"],
+    ["［＃「口＋它」、U+FFFFFF］", "※"],
+    ["［＃「口＋它」、1-99-99］", "※"],
+    ["", "※"],
+  ])("%s is %s", (note, character) => {
+    expect(describedCharacter(note)).toBe(character);
+  });
+});
+
+describe("showAozoraMarkup", () => {
+  const note = (text: string) => `<span class="notes">［＃${text}］</span>`;
+  const ruby = (word: string) => `<ruby><rb>${word}</rb><rp>（</rp><rt>よみ</rt><rp>）</rp></ruby>`;
+  const gaiji =
+    '<img src="../../../gaiji/1-88/1-88-85.png" alt="※(「目＋爭」、第3水準1-88-85)" class="gaiji" />';
+
+  it.each([
+    ["a gaiji is its character", ruby(gaiji), ruby("睜")],
+    ["so is one that only a note describes", `墓※${note("「石」、U+25954、1-2")}。`, "墓𥥔。"],
+    [
+      "also in a word with a reading, which the notes come after",
+      `${ruby("墓※と※")}${note("「石」、U+25954、1-2")}${note("「目＋爭」、第3水準1-88-85")}`,
+      ruby("墓𥥔と睜"),
+    ],
+    [
+      "but not the one in a correction",
+      `${ruby("墓※")}${note("「墓」は底本では「睜、U+775C」")}`,
+      ruby("墓※"),
+    ],
+    [
+      "other notes are gone",
+      `一${note("改ページ")}<br />二${note(`「${gaiji}」はママ`)}`,
+      "一<br />二",
+    ],
+    [
+      "also one with a note in it",
+      `一※${note("「石」、U+25954、1-2")}${note(`「※${note("「石」、U+25954、1-2")}」に「二」の注記`)}三`,
+      "一𥥔三",
+    ],
+    ["and so are other pictures", '一<img class="illustration" src="a.png" alt="図" />', "一"],
+  ])("%s", (_name, html, shown) => {
+    expect(showAozoraMarkup(html)).toBe(shown);
   });
 });

@@ -4,7 +4,6 @@ import {
   calcCharsPerPage,
   generateReaderHtml,
   getReaderProgressFlushMode,
-  keepBookMarkup,
   isBookFinished,
   bookTextToHtml,
   parseStoredBook,
@@ -1431,26 +1430,35 @@ export function useJapaneseReader({
           hasSourceFuriganaRef.current = true;
           setHasSourceFurigana(true);
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "generatingPages");
+          const markup = parseStoredBook(nextBook.source, rawContent);
+          const charOffset = placeNow(markup, nextBook.source, rawContent, nextBook, 0);
           const { content, hasFuri } = await renderPreformattedReaderContent({
-            rawContent: keepBookMarkup(rawContent),
+            rawContent: markup.rawText,
             sourceDefault,
             showNames,
             showCounters,
             ruleLevels,
           });
           if (overtaken()) return;
+          if (charOffset !== nextBook.charOffset) {
+            const { totalChars } = markup;
+            const readComplete = !!nextBook.readComplete;
+            await bookSource.saveProgress({ bookId, charOffset, totalChars, readComplete });
+            if (overtaken()) return;
+            lastPersistedCharOffsetRef.current = charOffset;
+          }
           const bootSlice = newSlice({
             startChar: 0,
             endChar: 0,
             html: content,
             hasFurigana: hasFuri,
           });
-          scrollPosRef.current = nextBook.charOffset;
+          scrollPosRef.current = charOffset;
           wholeBookCharsRef.current = nextBook.totalChars;
           const readerHtml = generateReaderHtml(content, {
             fontSize: nextBook.fontSize,
             isDark: currentIsDark,
-            targetLocalChar: nextBook.charOffset,
+            targetLocalChar: charOffset,
             sliceId: bootSlice.id,
             hasFurigana: hasFuri,
             pageAnimations: currentPageAnimations,
@@ -1590,7 +1598,7 @@ export function useJapaneseReader({
         if (hasRubyTags) {
           updateReaderLoadStage(load.token, load.stages, "generatingPages");
           const { content, hasFuri } = await renderPreformattedReaderContent({
-            rawContent: keepBookMarkup(rawContent),
+            rawContent: parseStoredBook(book.source, rawContent).rawText,
             sourceDefault: sourceFuriganaEnabled,
             showNames: readerNameFurigana,
             showCounters: readerCounterFurigana,

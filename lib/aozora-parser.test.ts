@@ -35,7 +35,7 @@ describe("Ruby annotations", () => {
   });
 
   test.each([
-    ["a described character", "眼を※［＃「目＋爭」、第3水準1-88-85］《みは》って", "※", "みは"],
+    ["a described character", "眼を※［＃「目＋爭」、第3水準1-88-85］《みは》って", "睜", "みは"],
     ["one after a kanji", "と躊※［＃「足へん＋厨」］《ちゅうちょ》する", "躊※", "ちゅうちょ"],
     ["two of them", "と※［＃「口＋它」］※［＃「口＋它」］《たた》と", "※※", "たた"],
     ["a repeated kanji", "と人々《ひとびと》は", "人々", "ひとびと"],
@@ -98,6 +98,16 @@ describe("Emphasis dots (bouten)", () => {
     expect(
       parseAozoraToHtml("絶対［＃「絶対」に傍点］に必要<［＃「必要<」に傍点］です、絶対に"),
     ).toBe(`<p>${dots("絶対")}に${dots("必要&lt;")}です、絶対に</p>`);
+  });
+
+  test("a note that quotes a described character puts dots on it, and is not shown", () => {
+    const gaiji = "※［＃「目＋爭」、第3水準1-88-85］";
+    expect(parseAozoraToHtml(`眼を${gaiji}る［＃「${gaiji}る」に傍点］と`)).toBe(
+      `<p>眼を${dots("睜る")}と</p>`,
+    );
+    expect(parseAozoraToHtml(`山${gaiji}［＃「${gaiji}」に「（節）」の注記］。`)).toBe(
+      "<p>山睜。</p>",
+    );
   });
 
   test("a note with its word elsewhere adds nothing", () => {

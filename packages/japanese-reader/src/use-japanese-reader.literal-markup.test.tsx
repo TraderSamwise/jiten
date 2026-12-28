@@ -297,7 +297,7 @@ test("a book with notes on its words shows each word once, and skips nothing", a
     "眼を※［＃「目＋爭」、第3水準1-88-85］《みは》り、つうや［＃「つうや」に傍点］と人々《ひとびと》。";
   const page = await readThrough(lead + REST, "import");
   expect(page.atEnd, "the last slice was loaded").toBe(true);
-  expect(page.text).toBe(`眼を※り、つうやと人々。${REST}`);
+  expect(page.text).toBe(`眼を睜り、つうやと人々。${REST}`);
   expect(page.elements).toEqual(["P", "EM"]);
 });
 
@@ -361,9 +361,9 @@ describe("an Aozora download without ruby", () => {
     expect(page.atEnd, "the last slice was loaded").toBe(true);
     expect(page.paragraphs.filter((text) => text !== "").slice(0, 2)).toEqual([
       "一",
-      "　犬と※猫&鳥。",
+      "　犬と〻猫&鳥。",
     ]);
-    expect(page.text).toHaveLength("一　犬と※猫&鳥。".length + REST.length);
+    expect(page.text).toHaveLength("一　犬と〻猫&鳥。".length + REST.length);
     expect(page.elements).toEqual(["P"]);
   });
 
@@ -439,6 +439,25 @@ describe("a book with bars before its readings", () => {
     });
     expect(page.openedAt).toBe("<ruby>犬</ruby><b>犬</b>と山猫".length);
   });
+});
+
+/** JTN-143: they were on the page, and every place after one counted them. */
+test("an Aozora book opens where it was left before its notes were taken out", async () => {
+  const line =
+    '<span class="notes">［＃改ページ］</span><br />墓※<span class="notes">［＃「石」、U+25954］</span>と' +
+    "<ruby><rb>猫</rb><rp>（</rp><rt>ねこ</rt><rp>）</rp></ruby>がいた。";
+  const then = "［＃改ページ］墓※［＃「石」、U+25954］と猫（）がいた。".length;
+  const now = "墓𥥔と猫（）がいた。".length;
+  const left = { charOffset: then * 30 + then - 4, totalChars: then * 40 };
+  const page = await readThrough(line.repeat(40), "aozora", left);
+  expect(page.openedOn).toBe("がいた。墓");
+  expect(page.saves[0]).toMatchObject({ charOffset: now * 30 + now - 4, totalChars: now * 40 });
+  expect(page.text!.startsWith("墓𥥔と猫（）がいた。墓")).toBe(true);
+  // Saved like that, it opens there again.
+  cleanup();
+  const again = await readThrough(line.repeat(40), "aozora", page.saves[0]);
+  expect(again.openedOn).toBe("がいた。墓");
+  expect(again.saves.filter(({ charOffset }) => charOffset !== undefined)).toEqual([]);
 });
 
 test.each([0, REST.length])(

@@ -1,4 +1,5 @@
-import { readLine, type Piece, type TextFormat } from "./book-notation";
+import { readLine, textOf, type Piece, type TextFormat } from "./book-notation";
+import { describedCharacter } from "./gaiji";
 import { escapeHtmlText, htmlToText } from "./html-text";
 
 /**
@@ -40,19 +41,54 @@ export function stripAozoraBoilerplate(rawText: string): string {
   return text.trim();
 }
 
-/**
- * The text of a book as Aozora Bunko publishes it, which is XHTML even when it
- * has no ruby. A gaiji is a picture there; ※ is how Aozora's own text marks one.
- */
-export function aozoraXhtmlToText(xhtml: string): string {
-  return htmlToText(xhtml.replace(/<img\b[^>]*\bclass="gaiji"[^>]*>/gi, "※"));
+/** Each gaiji, which is a picture in Aozora's XHTML, by the note that Aozora's text has on it. */
+function replaceGaiji(xhtml: string, character: (note: string) => string): string {
+  return xhtml.replace(/<img\b[^>]*\bclass="gaiji"[^>]*>/gi, (img) => {
+    const described = /\balt="※[(（]([^"]*)[)）]"/i.exec(img)?.[1];
+    return character(described ? `［＃${described}］` : "");
+  });
 }
 
-/** The markup for a note, after `html`, the part of the paragraph before it. */
-function withNote(html: string, note: string, before: Piece | undefined): string {
+/**
+ * The text of a book as Aozora Bunko publishes it, which is XHTML even when it
+ * has no ruby, in the notation of Aozora's own text.
+ */
+export function aozoraXhtmlToText(xhtml: string): string {
+  return htmlToText(replaceGaiji(xhtml, (note) => `※${note}`));
+}
+
+const NO_SPAN = "(?:(?!</?span)[\\s\\S])*";
+/** A note can quote a word that has a note of its own. */
+const NOTE_TAG = `<span class="notes">${NO_SPAN}(?:<span[^>]*>${NO_SPAN}</span\\s*>${NO_SPAN})*</span\\s*>`;
+/** What the editors of a book with ruby of its own noted in it. */
+export const NOTE_TAGS = new RegExp(NOTE_TAG, "gi");
+/** The notes on a ※ in a word with a reading come after all of the word. */
+const WITH_NOTES = new RegExp(
+  `(<ruby\\b(?:(?!</ruby)[\\s\\S])*</ruby\\s*>|※)((?:${NOTE_TAG})+)`,
+  "gi",
+);
+
+/**
+ * The markup of an Aozora book as the page shows it: with a character for each gaiji, and
+ * without the editors' notes and the other pictures, which a download does not have.
+ */
+export function showAozoraMarkup(html: string): string {
+  return replaceGaiji(html, describedCharacter)
+    .replace(WITH_NOTES, (_match, word: string, notes: string) => {
+      // One that tells of a mistake can name a character too, which is not the one here.
+      const described = notes.match(NOTE_TAGS)!.filter((note) => !/底本|ママ/.test(note));
+      return word.replace(/※/g, () => describedCharacter(described.shift() ?? ""));
+    })
+    .replace(NOTE_TAGS, "")
+    .replace(/<img\b[^>]*>/gi, "");
+}
+
+/** The markup for a note, after `html`, the part of the paragraph before it, which ends in `text`. */
+function withNote(html: string, note: string, text: string): string {
   // The dots go on the word before the note, which only repeats it.
-  const word = /^［＃「([^」]+)」に傍点］$/.exec(note)?.[1];
-  if (word && before && !before.reading && before.text.endsWith(word)) {
+  const quoted = /^［＃「(.+)」に傍点］$/.exec(note)?.[1] ?? "";
+  const word = textOf(readLine(quoted, "aozora"));
+  if (word && text.endsWith(word)) {
     const plain = escapeHtmlText(word);
     return `${html.slice(0, -plain.length)}<em class="bouten">${plain}</em>`;
   }
@@ -63,11 +99,14 @@ function withNote(html: string, note: string, before: Piece | undefined): string
 
 function piecesToHtml(pieces: Piece[]): string {
   let html = "";
-  pieces.forEach(({ text, word, reading, note }, i) => {
-    if (note) html = withNote(html, note, pieces[i - 1]);
+  /** What `html` ends in, up to where any markup is. */
+  let plain = "";
+  for (const { text, word, reading, note } of pieces) {
+    if (note) html = withNote(html, note, plain);
     else if (word) html += `<ruby>${piecesToHtml(word)}<rt>${escapeHtmlText(reading!)}</rt></ruby>`;
     else html += escapeHtmlText(text);
-  });
+    plain = note || word ? "" : plain + text;
+  }
   return html;
 }
 
