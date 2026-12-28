@@ -14,7 +14,7 @@ import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { withLimit } from "@/lib/with-limit";
-import { sync, isNetworkError, type SyncResult } from "./sync-engine";
+import { sync, isNetworkError, noteClockSetBack, type SyncResult } from "./sync-engine";
 import {
   changeDataOwner,
   getDataOwner,
@@ -588,6 +588,10 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       connectingRef.current = true;
       let turso: Client;
       try {
+        // Now, as there may be no connection for as long as the clock is behind.
+        await noteClockSetBack(userDb).catch((err) =>
+          console.warn("[SyncProvider] Checking the clock failed:", err),
+        );
         turso = await connect();
       } catch (err) {
         connectingRef.current = false;
