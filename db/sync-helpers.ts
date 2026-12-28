@@ -1,4 +1,4 @@
-import { REPAIRED_HERE, REPAIR_FLAG } from "./simple-repair";
+import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
 import { STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
@@ -144,11 +144,11 @@ async function clearTables(
       `DELETE FROM ${name}${kept[name] ? ` WHERE (${kept[name]}) IS NOT TRUE` : ""}`,
     );
   // Nothing that an earlier build failed to send is left either.
-  await db.runAsync("DELETE FROM sync_meta WHERE key NOT IN (?, ?, ?)", [
-    DATA_OWNER_KEY,
-    STORED_KEY,
-    UNSENT_QUEUED_KEY,
-  ]);
+  await db.runAsync(
+    `DELETE FROM sync_meta
+     WHERE key NOT IN (?, ?, ?) AND (${kept.sync_meta ?? "FALSE"}) IS NOT TRUE`,
+    [DATA_OWNER_KEY, STORED_KEY, UNSENT_QUEUED_KEY],
+  );
 }
 
 /**
@@ -161,6 +161,7 @@ const ONLY_HERE = {
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
+  sync_meta: `key = '${SENT_UNTIL_KEY}'`,
 };
 
 /**
@@ -173,9 +174,14 @@ export const resetLocalUserData = (db: WrappedUserDb) =>
     // SQLite ignores this pragma inside a transaction, so it goes around it.
     await own.runAsync("PRAGMA foreign_keys = OFF");
     try {
-      await writeForSure(own, (tx) =>
-        clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE),
-      );
+      await writeForSure(own, async (tx) => {
+        await tx.runAsync(
+          `INSERT OR REPLACE INTO sync_meta (key, value)
+           SELECT ?, value FROM sync_meta WHERE key = 'last_pushed_at' AND value != ''`,
+          [SENT_UNTIL_KEY],
+        );
+        await clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE);
+      });
     } finally {
       await own.runAsync("PRAGMA foreign_keys = ON");
     }

@@ -1785,6 +1785,8 @@ describe("taking everything from the cloud again", () => {
     );
     await syncOn(b);
 
+    // Twice, as when the sync after the first one found no network.
+    await resetLocalUserData(a.db);
     await resetLocalUserData(a.db);
     expect((await cards()).map((card) => card.id)).toEqual(["ratcheted", "reviewed elsewhere"]);
     await syncOn(a);
@@ -1794,10 +1796,18 @@ describe("taking everything from the cloud again", () => {
     expect(after[3].simple_interval).toBe(9);
   });
 
-  it("keeps no repaired card that was never sent", async () => {
+  it.each([
+    ["since the last push", (a: Device) => syncOn(a)],
+    ["as there never was a push", async () => {}],
+    [
+      "as a restore says",
+      (a: Device) =>
+        a.db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', '')"),
+    ],
+  ])("keeps no repaired card that was never sent, %s", async (_, before) => {
     const [a] = devices;
     vi.setSystemTime(vi.getRealSystemTime() - 90 * 86_400_000);
-    await syncOn(a);
+    await before(a);
     await createList(a, "l");
     await review(a, "unsent", 1 / 3);
     vi.setSystemTime(vi.getRealSystemTime());

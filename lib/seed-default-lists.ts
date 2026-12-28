@@ -57,8 +57,8 @@ export function makeDefaultListId(name: string): string {
 
 /**
  * Take the words out of these lists. The list itself stays, with its settings, its
- * cards and the user's place, unless its id is from before they were fixed. One
- * the user deleted is made anew, without the place.
+ * cards and the user's place, unless its id is from before they were fixed. One the
+ * user deleted is made anew, without the place, and dated so that a backup's wins.
  */
 async function clearDefaultLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<void> {
   const lists = await userDb.getAllAsync<{ id: string; name: string }>(
@@ -69,7 +69,8 @@ async function clearDefaultLists(userDb: WrappedUserDb, defs: { name: string }[]
     await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [id]);
     await userDb.runAsync(
       id === makeDefaultListId(name)
-        ? "UPDATE lists SET deleted_at = NULL, study_position = 0 WHERE id = ? AND deleted_at IS NOT NULL"
+        ? `UPDATE lists SET deleted_at = NULL, study_position = 0, updated_at = created_at
+           WHERE id = ? AND deleted_at IS NOT NULL`
         : "DELETE FROM lists WHERE id = ?",
       [id],
     );

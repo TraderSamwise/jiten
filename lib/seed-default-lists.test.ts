@@ -7,6 +7,7 @@ import {
   makeDefaultListId,
   seedDefaultListsIfNeeded,
 } from "./seed-default-lists";
+import { deleteSelectedData } from "@/db/sync-helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import type * as SQLite from "expo-sqlite";
 
@@ -207,18 +208,35 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(await count("list_entries")).toEqual(await count("lists"));
   });
 
+  const dictDb = {
+    getAllAsync: async (sql: string) =>
+      sql.includes("FROM entries")
+        ? [{ id: 1 }, { id: 2 }]
+        : [{ literal: "日" }, { literal: "月" }],
+    getFirstAsync: async () => null,
+  } as unknown as SQLite.SQLiteDatabase;
+
+  test("lets a backup win over a list made anew after the user deleted it", async () => {
+    await seedDefaultListsIfNeeded(db, dictDb);
+    const id = makeDefaultListId("JLPT N5 Kanji");
+    await db.runAsync("UPDATE lists SET study_position = 1, updated_at = ? WHERE id = ?", [
+      new Date().toISOString(),
+      id,
+    ]);
+    const { tables } = await attemptBackup(db);
+    await deleteSelectedData(db, null, new Set(["lists"]));
+    await seedDefaultListsIfNeeded(db, dictDb);
+    const place = () => db.getFirstAsync("SELECT study_position FROM lists WHERE id = ?", [id]);
+    expect(await place()).toEqual({ study_position: 0 });
+    await db.alone((own) => importBackup(own, JSON.stringify({ version: 1, tables })));
+    expect(await place()).toEqual({ study_position: 1 });
+  });
+
   // The app has no way to add or remove words in a built-in list, so they are the dictionary's.
   test.each([
     ["web", createTestDb],
     ["native", createNativeTestDb],
   ])("leaves built-in lists from a backup as they were on %s", async (_, open) => {
-    const dictDb = {
-      getAllAsync: async (sql: string) =>
-        sql.includes("FROM entries")
-          ? [{ id: 1 }, { id: 2 }]
-          : [{ literal: "日" }, { literal: "月" }],
-      getFirstAsync: async () => null,
-    } as unknown as SQLite.SQLiteDatabase;
     const contents = async (device: WrappedUserDb) => ({
       lists: await device.getAllAsync("SELECT * FROM lists ORDER BY id"),
       cards: await device.getAllAsync("SELECT * FROM srs_cards ORDER BY id"),

@@ -47,16 +47,18 @@ export const REPAIR_RATCHETED_INTERVALS = `UPDATE srs_cards SET
    WHERE simple_stage = 1 AND simple_interval <= 0.34 AND lapses > 0 AND reps >= 12
      AND deleted_at IS NULL`;
 
+/** `sync_meta` key: the last push before the last hard sync, which clears the cursors. */
+export const SENT_UNTIL_KEY = "sent_until";
+
 /**
  * Cards that are still as the repair left them. The cloud has them as they were
  * before, under the same date, so a copy from there would undo it for good. They
  * count from a moment after their own date, where an answer gives both at once.
- * One changed since the last push goes, like any change that was not sent.
+ * One that was never sent as it is goes, like any change that was not.
  */
 export const REPAIRED_HERE = `simple_stage = 1
    AND simple_n - simple_interval > julianday(updated_at) - julianday('2001-01-01') + 0.01
-   AND updated_at <= COALESCE(
-     (SELECT NULLIF(value, '') FROM sync_meta WHERE key = 'last_pushed_at'), updated_at)`;
+   AND updated_at <= (SELECT value FROM sync_meta WHERE key = '${SENT_UNTIL_KEY}')`;
 
 /**
  * Run the repair if this device has not. Returns how many cards were lifted, or
