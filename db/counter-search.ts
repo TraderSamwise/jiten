@@ -74,7 +74,8 @@ export async function searchCounters(
 ): Promise<CounterEntry[]> {
   const trimmed = normalizeQuery(query)
     .replace(/[%_]/g, "")
-    .replace(/^(\d+)\s+/, "$1");
+    // 3 本, but not "100 mon", which is part of a meaning.
+    .replace(/^(\d+)\s+(?![!-~])/, "$1");
   if (!trimmed) return [];
 
   try {
