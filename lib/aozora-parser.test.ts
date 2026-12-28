@@ -177,6 +177,27 @@ describe("Header and footer stripping", () => {
     expect(html).not.toContain("底本：");
   });
 
+  test("keeps all of a text that is not from Aozora", () => {
+    const rule = "-".repeat(60);
+    const text = [
+      "第一場《だいいちば》",
+      rule,
+      "第二場",
+      rule,
+      "第三場",
+      "底本：という語がある。",
+      "",
+      "この底本：は続く。",
+      "",
+      "終わり",
+    ].join("\n");
+    const html = parseAozoraToHtml(text);
+    for (const line of ["第二場", "第三場", "という語がある。", "は続く。", "終わり"]) {
+      expect(html).toContain(line);
+    }
+    expect(html).toContain("<ruby>第一場<rt>だいいちば</rt></ruby>");
+  });
+
   test("text without header/footer is preserved", () => {
     const text = "普通のテキストです。";
     const html = parseAozoraToHtml(text);
