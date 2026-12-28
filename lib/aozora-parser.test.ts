@@ -40,7 +40,6 @@ describe("Ruby annotations", () => {
     ["two of them", "と※［＃「口＋它」］※［＃「口＋它」］《たた》と", "※※", "たた"],
     ["a repeated kanji", "と人々《ひとびと》は", "人々", "ひとびと"],
     ["a kanji outside the basic plane", "と𠮟《しか》る", "𠮟", "しか"],
-    ["Latin letters", "とＸ《エッキス》は", "Ｘ", "エッキス"],
   ])("a reading on %s, with no delimiter", (_name, text, base, reading) => {
     const html = parseAozoraToHtml(text);
     expect(html).toContain(`<ruby>${base}<rt>${reading}</rt></ruby>`);
@@ -48,8 +47,8 @@ describe("Ruby annotations", () => {
     expect(visibleTextLength(html)).toBe(visibleAozoraTextLength(text));
   });
 
-  test("brackets after kana or punctuation are not a reading", () => {
-    const text = "彼は《スキル》を使う。《源氏物語》";
+  test("brackets after anything but kanji are not a reading", () => {
+    const text = "彼は《スキル》を使う。《源氏物語》※《注意》ＨＰ《１００》";
     expect(parseAozoraToHtml(text)).toBe(`<p>${text}</p>`);
   });
 
@@ -103,6 +102,13 @@ describe("Emphasis dots (bouten)", () => {
 
   test("a note with its word elsewhere adds nothing", () => {
     expect(parseAozoraToHtml("［＃「重要」に傍点］な事だ")).toBe("<p>な事だ</p>");
+  });
+
+  test("a note with a reading in it leaves no half of a ruby tag", () => {
+    expect(parseAozoraToHtml("｜私［＃「あ《い》」に傍点］と漢字")).toBe("<p>｜私と漢字</p>");
+    expect(parseAozoraToHtml("｜私あ《い》［＃「あ《い》」に傍点］と")).toBe(
+      "<p><ruby>私あ<rt>い</rt></ruby>と</p>",
+    );
   });
 });
 

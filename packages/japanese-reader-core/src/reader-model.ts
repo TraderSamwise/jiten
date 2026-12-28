@@ -275,7 +275,7 @@ function visibleCharToRawIndex(
  * What is said of the word before: its reading, with what may stand between them,
  * and any note that quotes it. None of it is counted.
  */
-const NOTES_ON_WORD_BEFORE = /^(?:(?:［＃[^］]*］|[｜|])*《[^》]*》|［＃「[^］]*］)+/;
+const NOTES_ON_WORD_BEFORE = /^(?:［＃「[^］]*］|(?:［＃[^］]*］|[｜|])*《[^》]*》)+/;
 
 /**
  * The part of a line that a cut at `at` would break: a ruby group, or a line of
