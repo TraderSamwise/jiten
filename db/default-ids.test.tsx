@@ -18,8 +18,11 @@ import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb } from "@/test/test-db";
 import { getUserDrizzle } from "./drizzle";
 import { dropSpareCards } from "./missing-cards";
+import { moveCardsInCloud } from "./moved-cards";
 import { sync } from "./sync-engine";
 import { DATA_OWNER_KEY, resetLocalUserData } from "./sync-helpers";
+import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY, shifted } from "./sync-local";
+import { queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as native from "./user-provider.native";
 import * as web from "./user-provider.web";
@@ -323,20 +326,30 @@ describe.each([
   });
 
   it.each([
-    ["a write", "SELECT RAISE(ABORT, 'disk is full')"],
-    // A word of no list: noticed only as the transaction ends.
-    [
-      "the commit",
-      "INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES ('x', 'x', 1, '')",
-    ],
-  ])("opens if %s is refused, changes nothing, and tries again", async (_what, failure) => {
+    ["a write", "UPDATE books"],
+    ["the commit", "COMMIT"],
+  ])("opens if %s is refused, changes nothing, and tries again", async (_what, refused) => {
     const file = oldDb();
     addList(file, "one", 3);
     addWord(file, "one", 1, 1);
     addBook(file, "book", 3);
-    file.exec(`CREATE TRIGGER fails BEFORE UPDATE ON books BEGIN ${failure}; END`);
     const before = contents(file).slice(0, 5);
-    const opened = await launch(file, async (db) => {
+    // A full disk ends the transaction as well.
+    const full = () => {
+      file.exec("ROLLBACK");
+      throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+    };
+    const fullDevice = new Proxy(file, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target);
+        if (key !== "prepare") return typeof value === "function" ? value.bind(target) : value;
+        return (sql: string) =>
+          target.inTransaction && sql.trim().startsWith(refused)
+            ? { reader: false, run: full }
+            : target.prepare(sql);
+      },
+    });
+    const opened = await launch(fullDevice, async (db) => {
       expect(file.inTransaction).toBe(false);
       expect(await db.getFirstAsync("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
     });
@@ -344,7 +357,6 @@ describe.each([
     expect(contents(file).slice(0, 5)).toEqual(before);
     expect(mocks.notifyDbError).not.toHaveBeenCalled();
 
-    file.exec("DROP TRIGGER fails");
     expect(await launch(file)).not.toBeNull();
     expect(live(file, "lists")).toEqual([WORDS]);
     expect(live(file, "list_entries", "list_id")).toEqual([WORDS]);
@@ -474,6 +486,285 @@ describe.each([
         expect(live(each, "srs_cards", "id, reps")).toEqual(["a 4", "b 30"]);
       }
       expect(live(stale, "books", BOOK)).toEqual([`${STARTER} 7 1`, `two ${place} 1`]);
+    });
+
+    describe("the cards of a list that got its fixed id", () => {
+      const FLAGS = `INSERT OR REPLACE INTO app_flags (key, value)
+        VALUES ('default_ids_migrated', '1'), ('default_book_seeded', '1')`;
+      /** As a build of 7 March 2026 left it: random ids, and the lists were not sent. */
+      const older = () => {
+        const file = oldDb();
+        file.exec(FLAGS);
+        addList(file, "one", 3);
+        addWord(file, "one", 1, 1);
+        addCard(file, "a", "one", 4);
+        return file;
+      };
+      /** As builds from then until JTN-87 did it, which kept the date of the cards. */
+      const movedBefore = (file: Database.Database) => {
+        file.pragma("foreign_keys = OFF");
+        for (const table of ["list_entries", "srs_cards"])
+          file.exec(`UPDATE ${table} SET list_id = '${WORDS}' WHERE list_id = 'one'`);
+        file.exec(`UPDATE lists SET id = '${WORDS}' WHERE id = 'one'`);
+      };
+      const updates = (file: Database.Database) =>
+        file.exec("DELETE FROM app_flags WHERE key = 'default_ids_migrated'");
+      /** The builds before JTN-87 sync, but do not look for such cards. */
+      const olderBuildSyncs = async (db: WrappedUserDb) => {
+        await onlySyncs(db);
+        await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+      };
+      const review = (file: Database.Database, reps: number) =>
+        file.exec(
+          `UPDATE srs_cards SET reps = ${reps}, updated_at = '${new Date().toISOString()}'`,
+        );
+      /** As SyncProvider does it. */
+      const appSyncs = async (db: WrappedUserDb) => {
+        await queueUnsentChanges(db, connect(server));
+        await onlySyncs(db);
+      };
+      const appHardSyncs = async (db: WrappedUserDb) => {
+        await appSyncs(db);
+        await resetLocalUserData(db);
+        await onlySyncs(db);
+      };
+      const cards = (file: Database.Database) => live(file, "srs_cards", "id, list_id, reps");
+
+      it("is known to the cloud and to other devices", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, appSyncs);
+        expect(cards(server)).toEqual(["a one 4"]);
+        updates(file);
+        for (const each of [file, other]) await launch(each, appSyncs);
+        for (const each of [server, file, other]) expect(cards(each)).toEqual([`a ${WORDS} 4`]);
+        await launch(file, appHardSyncs);
+        expect(cards(file)).toEqual([`a ${WORDS} 4`]);
+      });
+
+      it("keeps a later review from a device that knows the list by its old id", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other, file]) await launch(each, appSyncs);
+        review(other, 9);
+        await launch(other, onlySyncs);
+        updates(file);
+        for (const each of [file, other]) await launch(each, appSyncs);
+        for (const each of [server, file, other]) expect(cards(each)).toEqual([`a ${WORDS} 9`]);
+      });
+
+      it.each([
+        ["on the device that moved them", (file: Database.Database) => movedBefore(file), 4],
+        [
+          "and a later review from a device that has not",
+          (file: Database.Database, other: Database.Database) => {
+            movedBefore(file);
+            review(other, 9);
+          },
+          9,
+        ],
+        [
+          "and a later review on the device that has",
+          (file: Database.Database) => {
+            movedBefore(file);
+            review(file, 7);
+          },
+          7,
+        ],
+      ])("is mended where an earlier build kept it to itself: %s", async (_what, change, reps) => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, olderBuildSyncs);
+        change(file, other);
+        await launch(other, olderBuildSyncs);
+        for (const each of [file, other]) await launch(each, appSyncs);
+        for (const each of [server, file, other])
+          expect(cards(each)).toEqual([`a ${WORDS} ${reps}`]);
+        await launch(file, appHardSyncs);
+        expect(cards(file)).toEqual([`a ${WORDS} ${reps}`]);
+      });
+
+      it("keeps what a repair did to it on each device, which went undated", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, olderBuildSyncs);
+        movedBefore(file);
+        for (const [n, each] of [file, other].entries())
+          each.exec(`UPDATE srs_cards SET simple_interval = ${n + 3}, simple_relearning = 1`);
+        for (const each of [file, other, file]) await launch(each, appSyncs);
+        const repaired = (each: Database.Database) =>
+          live(each, "srs_cards", "id, list_id, simple_interval, simple_relearning, updated_at");
+        const moved = shifted(day(1), 5);
+        expect(repaired(file)).toEqual([`a ${WORDS} 3 1 ${moved}`]);
+        expect(repaired(other)).toEqual([`a ${WORDS} 4 1 ${moved}`]);
+      });
+
+      it("is still deleted elsewhere as a spare one, which dates it nearly like a move", async () => {
+        const [file, other] = [older(), oldDb()];
+        file.exec("UPDATE srs_cards SET state = 0");
+        for (const each of [file, other]) await launch(each, appSyncs);
+        file.exec(
+          `UPDATE srs_cards SET deleted_at = '${day(9)}', updated_at = '${shifted(day(1), 1)}'`,
+        );
+        file.prepare("DELETE FROM sync_meta WHERE key = ?").run(COMPARED_VERSION_KEY);
+        for (const each of [file, other]) await launch(each, appSyncs);
+        for (const each of [server, file, other]) expect(cards(each)).toEqual([]);
+      });
+
+      it("is mended by the next sync if the cloud fails the first", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, olderBuildSyncs);
+        movedBefore(file);
+        review(other, 9);
+        await launch(other, olderBuildSyncs);
+        await launch(file, async (db) => {
+          const cloud = connect(server);
+          vi.spyOn(cloud, "migrate").mockRejectedValueOnce(new Error("HTTP status 502"));
+          expect(await sync(db, cloud, { userId: "user" })).toMatchObject({ ok: false });
+          expect(cards(file)).toEqual([`a ${WORDS} 4`]);
+          expect(await sync(db, cloud, { userId: "user" })).toMatchObject({ ok: true });
+        });
+        for (const each of [server, file]) expect(cards(each)).toEqual([`a ${WORDS} 9`]);
+      });
+
+      it.each([
+        ["", 1],
+        [", also when another has pushed since", 2],
+      ])("leaves the list its words though the cloud has the old one%s", async (_when, syncs) => {
+        const file = older();
+        await launch(file, appSyncs);
+        addList(server, "one", 3);
+        updates(file);
+        for (let i = 0; i < syncs; i++) {
+          await launch(file, appSyncs);
+          server.exec("UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'");
+        }
+        expect(live(file, "list_entries", "id, list_id")).toEqual([`one-1 ${WORDS}`]);
+        expect(cards(file)).toEqual([`a ${WORDS} 4`]);
+      });
+
+      it("leaves the list a word it had twice, when a second device has synced", async () => {
+        const [file, other] = [older(), oldDb()];
+        await launch(file, appSyncs);
+        addList(server, "one", 3);
+        // As a build sent it that did not make one of the two.
+        for (const each of [file, server])
+          insert(each, "list_entries", {
+            ...{ id: "again", list_id: "one", entry_id: 1, position: 2 },
+            ...{ added_at: day(1), updated_at: day(1) },
+          });
+        updates(file);
+        for (const each of [file, other, file]) await launch(each, appSyncs);
+        expect(live(file, "list_entries", "entry_id, list_id")).toContain(`1 ${WORDS}`);
+      });
+
+      it("is found by the list that the first builds sent, on a device that has no other hint", async () => {
+        const [file, other] = [older(), oldDb()];
+        insert(file, "practice_sessions", {
+          ...{ id: "s", session_id: "s", list_id: "one", practice_mode: "x", started_at: day(4) },
+          ...{ duration_ms: 1, total_items: 1, correct_count: 1 },
+        });
+        await launch(file, onlySyncs);
+        addList(server, "one", 3);
+        addList(server, "made with it", 3, { name: "JLPT N4 Words" });
+        other.exec(FLAGS);
+        for (let i = 0; i < 2; i++) await launch(other, appSyncs);
+        for (const each of [server, other]) expect(cards(each)).toEqual([`a ${WORDS} 4`]);
+        expect(server.prepare("SELECT list_id FROM practice_sessions").pluck().all()).toEqual([
+          WORDS,
+        ]);
+      });
+
+      it("stays in a list of the user's own that the cloud has marked as built in", async () => {
+        const other = oldDb();
+        await launch(other, onlySyncs);
+        for (const [id, name] of [
+          ["one", "JLPT N5 Kanji"],
+          ["two", "JLPT N4 Kanji"],
+        ])
+          addList(server, id, 3, { name });
+        // As old releases marked it for its name. The built-in ones were made together.
+        addList(server, "own", 3, { created_at: day(2) });
+        addCard(server, "a", "one", 4);
+        addCard(server, "mine", "own", 4);
+        await launch(other, async (db) => {
+          await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+          await appSyncs(db);
+        });
+        for (const each of [server, other])
+          expect(cards(each)).toEqual(["a default-jlpt-n5-kanji 4", "mine own 4"]);
+      });
+
+      it("does not keep its list from its fixed id by coming from the cloud first", async () => {
+        const file = older();
+        for (const id of ["b", "c"]) {
+          file.pragma("foreign_keys = OFF");
+          addCard(file, id, WORDS, 4);
+        }
+        await launch(file, appSyncs);
+        updates(file);
+        await launch(file, appSyncs);
+        expect(live(file, "lists")).toEqual([WORDS]);
+        expect(live(file, "list_entries", "list_id")).toEqual([WORDS]);
+        for (const each of [server, file])
+          expect(cards(each)).toEqual(["a", "b", "c"].map((id) => `${id} ${WORDS} 4`));
+      });
+
+      it("takes all of a card that another device has only filled in", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, appSyncs);
+        // As `resendColumns` does it, or as a restored card without `deleted_at` finds it.
+        server.exec(`UPDATE srs_cards SET simple_run = 3, updated_at = '${shifted(day(1), 1)}';
+          UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'`);
+        await launch(other, appSyncs);
+        expect(live(other, "srs_cards", "id, simple_run")).toEqual(["a 3"]);
+      });
+
+      it("brings columns that are new to a device, though it was moved since", async () => {
+        const [file, other] = [older(), oldDb()];
+        for (const each of [file, other]) await launch(each, appSyncs);
+        server.exec(`UPDATE srs_cards SET simple_run = 3, updated_at = '${shifted(day(1), 5)}';
+          UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'`);
+        other.exec(`UPDATE srs_cards SET updated_at = '${day(1)}';
+          UPDATE sync_meta SET value = replace(value, ',"simple_run"', '')
+          WHERE key = 'columns_cache'`);
+        await launch(other, appSyncs);
+        expect(live(other, "srs_cards", "id, simple_run")).toEqual(["a 3"]);
+      });
+
+      it("leaves the user's own cards alone, and those never studied unsent", async () => {
+        const file = older();
+        addList(file, "mine", 3, { name: "Mine", is_default: 0 });
+        addList(file, "gone", 3, { name: "Gone", is_default: 0, deleted_at: day(4) });
+        for (const list of ["mine", "gone"]) addCard(file, `of ${list}`, list, 4);
+        addCard(file, "new", "one", 0);
+        file.exec(`UPDATE srs_cards SET state = 0, updated_at = '${UNTOUCHED_DATE}'
+          WHERE id = 'new'`);
+        await launch(file, appSyncs);
+        updates(file);
+        await launch(file, appSyncs);
+        expect(cards(server)).toEqual([`a ${WORDS} 4`, "of gone gone 4", "of mine mine 4"]);
+        const dates = "SELECT id, updated_at FROM srs_cards WHERE id != 'a' ORDER BY id";
+        expect(file.prepare(dates).raw().all()).toEqual([
+          ["new", UNTOUCHED_DATE],
+          ["of gone", day(1)],
+          ["of mine", day(1)],
+        ]);
+      });
+
+      it("asks the cloud once, and writes nothing if no card is in an old list", async () => {
+        const file = older();
+        await launch(file, appSyncs);
+        updates(file);
+        await launch(file, appSyncs);
+        // It stays there, though its cards have moved.
+        addList(server, "one", 3);
+        addList(server, "made with it", 3, { name: "JLPT N4 Words" });
+        const cloud = connect(server);
+        const [batch, migrate] = [vi.spyOn(cloud, "batch"), vi.spyOn(cloud, "migrate")];
+        await launch(file, async (db) => {
+          await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+          for (let i = 0; i < 2; i++) await moveCardsInCloud(db, cloud);
+        });
+        expect(batch).toHaveBeenCalledOnce();
+        expect(migrate).not.toHaveBeenCalled();
+      });
     });
 
     /** Without a look at the library until the next launch. */

@@ -932,7 +932,7 @@ One row must not stop the others, and on web a failed local statement also reloa
 
 **Mutable tables** (lists, list_entries, srs_cards, books, furigana_pins, user_kanji_notes, confusion_pairs): Last-Write-Wins (LWW) based on `updated_at` timestamp. Both pull and push use `INSERT ... ON CONFLICT DO UPDATE SET`, and only replace an older version — this avoids DELETE+INSERT cycles that break FK cascades and preserves local-only columns (like `raw_content`) that aren't part of the regular sync.
 
-Rows with the same date count as the same version, and each side keeps its own. So what the app changes here without moving the date, as a migration does, stays; two edits made in the same millisecond stay apart until the next edit.
+Rows with the same date count as the same version, and each side keeps its own. So what the app changes here without moving the date, as a migration does, stays; two edits made in the same millisecond stay apart until the next edit. The exception is a row that the push leaves out here, such as a card that lost its list: it gives way to the server's. A word of a built-in list does not, since the cloud can still have it under the list's old id.
 
 **Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible. Only `practice_sessions` goes to the cloud. Its cursor column is an expression, the time the session **ended**: syncs run during a session, so a row picked by its start time would already be behind the cursor when it is written.
 
@@ -967,6 +967,9 @@ Built-in lists and the starter book had random ids until March 2026. `giveDefaul
 - **Two starter books on a device that has never synced**: one gets the fixed id, if possible one without a reading place. The other is dropped if it has no place and no pinned readings, and is then no longer marked as built in, so that it does not look like one the user deleted. Otherwise it stays under its own id as an ordinary book, which syncs with its text. A place never moves between ids, or two devices that know both would lose one.
 - **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other, also if the user deleted the one there was. If it made one because a hard sync had not brought the books back yet, that one goes at the next launch, as it was never sent, unless the other one was deleted.
 - **Its changes are dated just after the version seen**, not today. What was read on another device since then wins.
+- **Cards that move to a fixed id** are dated so too, by 5 ms (`MOVED_VERSION`) where any other such change to a card is dated by 1, and the next sync compares, since cards do sync though their list does not. Builds before JTN-87 left the date alone, so the cloud kept the old list id, and after a hard sync or on another device the cards were in no list. `moveCardsInCloud()` (`db/moved-cards.ts`) moves such cards in the cloud itself, with whatever review is the latest there. It knows what an old id stood for from the cards this device has moved, or from the row of the list, which the builds of 7 March 2026 sent. So it runs once per device before anything replaces the cards here, and if it fails, that sync or hard sync stops before it changes a card, and the next one tries again. A marked list that was made alone is left alone, as is one that is still here under its old id: the user's own, which old releases marked by its name, or one that has yet to get its fixed id. The search runs again after `giveDefaultsFixedIds()`. That runs with foreign keys off, since cards from the cloud can have a fixed id before their list does.
+- **What a repair changed without a date** stays when a card has only been moved. A pulled card dated 5 ms after the one here brings its list and nothing else. Any other step, such as the 1 ms of a dropped spare card or of `resendColumns()`, brings the whole card.
+- **Out of reach** are cards whose old list id nobody can explain: the cloud has no row of the list or only one that was made alone, and no device that updates still has the card in its built-in list, as when the only device has done a hard sync since. Those stay as they are. A device that has not updated can also send an old id again with a new review. That card is in no list on the others until that device updates too.
 
 #### Column exclusions
 
@@ -1153,6 +1156,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
+| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run                                 |
 | `last_change_stored`     | The mark of the last `writeForSure()`                        |
 
 ### Background downloads and sync ordering
