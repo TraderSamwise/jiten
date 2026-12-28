@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /** The games whose sentences the server writes, played to the end. */
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   has,
@@ -41,8 +41,12 @@ vi.mock("@/hooks/useContextSentences", () => ({
 }));
 vi.mock("@/hooks/useFillBlankQuestions", () => ({ useFillBlankQuestions: batch }));
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
+const openWord = vi.hoisted(() => ({ press: () => {} }));
 vi.mock("@/components/context-game/SentenceView", () => ({
-  SentenceView: ({ reading }: { reading: string }) => `shows ${reading}`,
+  SentenceView: ({ reading, onPressTarget }: { reading: string; onPressTarget?: () => void }) => {
+    if (onPressTarget) openWord.press = onPressTarget;
+    return `shows ${reading}`;
+  },
 }));
 vi.mock("@/components/fill-blank/BlankSentence", () => ({ BlankSentence: () => null }));
 
@@ -89,6 +93,16 @@ it("the context game takes another reading after a pause as well", async () => {
   expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([]);
   await wait(500);
   expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
+});
+
+it("the context game takes no answer behind the page of the word", async () => {
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  await typeAnswer("nihon");
+  await act(async () => openWord.press());
+  await wait(3_000);
+  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([]);
 });
 
 it("the context game says so when no sentence is left to play", async () => {
