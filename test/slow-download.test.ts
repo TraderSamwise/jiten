@@ -58,13 +58,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The proxy first waits a little for all of an answer. */
+const hearsFirst = () =>
+  vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(6), { timeout: 10_000 });
+
 const start = () => download("https://ncode.syosetu.com/n1/1/", "Failed");
 
 it("hears of each part as the site sends it", async () => {
   const whole = start();
   await vi.waitFor(() => expect(site).toBeDefined());
   send("一。");
-  await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(6));
+  await hearsFirst();
   send("二。");
   await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(12));
   site!.close();
@@ -76,7 +80,7 @@ it("does not take part of a page for all of it", async () => {
   const outcome = expect(whole).rejects.toThrow("The connection to the site was lost.");
   await vi.waitFor(() => expect(site).toBeDefined());
   send("一。");
-  await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(6));
+  await hearsFirst();
   site!.error(new Error("terminated"));
   await outcome;
 });
@@ -100,7 +104,7 @@ it("lets go of the site when it gives up on it", async () => {
   const outcome = expect(start()).rejects.toThrow("The site stopped answering.");
   await vi.waitFor(() => expect(site).toBeDefined());
   send("一。");
-  await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(6));
+  await hearsFirst();
   expect(gaveUp.aborted).toBe(false);
   await vi.advanceTimersByTimeAsync(SILENCE_MS);
   await outcome;

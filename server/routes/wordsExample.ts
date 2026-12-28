@@ -42,9 +42,9 @@ const WORD_EXAMPLES_SCHEMA = {
 
 export const wordsExampleRoute = new Hono<{ Variables: AppVariables }>().post(
   "/api/words/example-sentences",
-  maxBodyBytes(MAX_BODY_BYTES),
   authMiddleware,
   entitlement("word_example_sentences"),
+  maxBodyBytes(MAX_BODY_BYTES),
   jsonBody(wordsExampleRequestSchema),
   rateLimit("word_example_sentences"),
   async (c) => {

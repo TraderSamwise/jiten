@@ -3,13 +3,18 @@ import { Webhook } from "svix";
 
 import { ApiError } from "../../api/_shared/auth";
 import { hashUserId } from "../lib/hashUserId";
+import { maxBodyBytes } from "../middleware/bodySize";
 import type { AppVariables } from "../types";
+
+/** Far above what Clerk says about a user, which is a few KB. */
+const MAX_BODY_BYTES = 256 * 1024;
 
 // Clerk webhook (user.created) → provision a Turso child DB for the new user.
 // The signature is verified against the RAW request body (svix requires the exact
 // payload bytes), so this route is unauthenticated by bearer token by design.
 export const provisionDbRoute = new Hono<{ Variables: AppVariables }>().post(
   "/api/provision-db",
+  maxBodyBytes(MAX_BODY_BYTES),
   async (c) => {
     const secret = process.env.CLERK_WEBHOOK_SECRET;
     if (!secret) {
