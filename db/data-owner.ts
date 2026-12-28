@@ -33,6 +33,12 @@ export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
   return old;
 }
 
+/** Refuse to go on unless this device's data is recorded as belonging to `userId`. */
+export async function requireOwner(db: WrappedUserDb, userId: string): Promise<void> {
+  if ((await getDataOwner(db)) !== userId)
+    throw new Error("The data on this device belongs to another account.");
+}
+
 export async function setDataOwner(db: WrappedUserDb, userId: string): Promise<void> {
   await setSyncMeta(db, DATA_OWNER_KEY, userId);
   await AsyncStorage.removeItem(OLD_KEY);

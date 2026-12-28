@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getUserDrizzle } from "@/db/drizzle";
-import { REFUSED_PUSH_KEY, sync } from "@/db/sync-engine";
+import { REFUSED_KEY, sync } from "@/db/sync-engine";
 import { setSyncMeta } from "@/db/sync-local";
 import { softDelete } from "@/db/sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "@/db/unsent-changes";
@@ -15,6 +15,8 @@ import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-boo
 import { makeDefaultListId, seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { cloudFor } from "@/test/local-cloud";
 import { createTestDb } from "@/test/test-db";
+
+vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -44,7 +46,7 @@ afterEach(() => {
 
 async function oldSyncOk(db: TestDb, cloud: TestDb, onPulled?: () => Promise<void>) {
   pass(1);
-  const result = await sync(db, cloudFor(cloud), undefined, undefined, onPulled);
+  const result = await sync(db, cloudFor(cloud), { userId: "me", onPullApplied: onPulled });
   expect(result).toMatchObject({ ok: true });
   pass(1);
 }
@@ -90,7 +92,7 @@ describe("practice sessions", () => {
 
     // Sent once, not on every sync after it.
     pass(30);
-    expect(await sync(a, cloudFor(cloud))).toMatchObject({ pushed: 0 });
+    expect(await sync(a, cloudFor(cloud), { userId: "me" })).toMatchObject({ pushed: 0 });
   });
 
   it("are sent when the clock was set back during the session", async () => {
@@ -351,6 +353,8 @@ describe("cards of a marked-for-review session", () => {
 /** What the app does at the first sync after the update. */
 async function updateAndSync(db: TestDb, cloud: TestDb) {
   pass(1);
+  // That build knew nothing of comparing.
+  await db.runAsync("DELETE FROM sync_meta WHERE key LIKE 'compared%'");
   await queueUnsentChanges(db, cloudFor(cloud));
   await syncOk(db, cloud);
 }
@@ -394,7 +398,7 @@ describe("what an earlier build left unsent", () => {
     expect(await ids(b, "srs_cards", "reps = 7")).toEqual(await ids(a, "srs_cards"));
   });
 
-  it("imported cards do not join, or replace, those another device has made since", async () => {
+  it("imported cards do not replace those another device has made since", async () => {
     const [a, b, cloud] = [device(), device(), device()];
     const listId = await importedByOldBuild(a, cloud);
     await syncOk(b, cloud);
@@ -407,11 +411,34 @@ describe("what an earlier build left unsent", () => {
     await syncOk(b, cloud);
     await updateAndSync(a, cloud);
     expect(
-      await cloud.getAllAsync("SELECT entry_id, reps FROM srs_cards ORDER BY entry_id"),
+      await cloud.getAllAsync("SELECT entry_id, reps FROM srs_cards ORDER BY entry_id, reps"),
     ).toEqual([
       { entry_id: 1, reps: 1 },
+      { entry_id: 1, reps: 7 },
       { entry_id: 2, reps: 7 },
     ]);
+  });
+
+  it("cards made for words nobody has studied stay where they are", async () => {
+    const [a, b, cloud] = [device(), device(), device()];
+    await importedByOldBuild(a, cloud);
+    const untouched = "1970-01-01T00:00:00.000Z";
+    await a.runAsync(
+      "UPDATE srs_cards SET state = 0, simple_stage = NULL, updated_at = ? WHERE entry_id = 1",
+      [untouched],
+    );
+    await updateAndSync(a, cloud);
+    // Another device's news makes it compare once more.
+    await b.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('水', 'm', ?)",
+      [now()],
+    );
+    await syncOk(b, cloud);
+    await syncOk(a, cloud);
+    expect(await a.getAllAsync("SELECT updated_at FROM srs_cards WHERE entry_id = 1")).toEqual([
+      { updated_at: untouched },
+    ]);
+    expect(await cloud.getAllAsync("SELECT entry_id FROM srs_cards")).toEqual([{ entry_id: 2 }]);
   });
 
   it("an imported card already on the server is not dated over a newer review", async () => {
@@ -497,7 +524,7 @@ describe("hasUnsentChanges", () => {
     await importListToDb(db, await studiedList(), false);
     expect(await hasUnsentChanges(db)).toBe(true);
     pass(1);
-    expect((await sync(db, cloudFor(cloud))).ok).toBe(true);
+    expect((await sync(db, cloudFor(cloud), { userId: "me" })).ok).toBe(true);
     expect(await hasUnsentChanges(db)).toBe(false);
   });
 
@@ -515,29 +542,35 @@ describe("hasUnsentChanges", () => {
       if (/SET raw_content/.test(stmt.sql)) throw new Error("Failed to fetch");
       return execute(stmt);
     }) as any;
-    expect((await sync(db, turso)).ok).toBe(false);
+    expect((await sync(db, turso, { userId: "me" })).ok).toBe(false);
     expect(await hasUnsentChanges(db)).toBe(true);
 
     turso.execute = execute;
     pass(1);
-    expect((await sync(db, turso)).ok).toBe(true);
+    expect((await sync(db, turso, { userId: "me" })).ok).toBe(true);
     expect(await hasUnsentChanges(db)).toBe(false);
   });
 
   it("is true until what an earlier build left unsent has been queued", async () => {
     const [db, cloud] = [device(), device()];
     const turso = cloudFor(cloud);
-    expect((await sync(db, turso)).ok).toBe(true);
+    expect((await sync(db, turso, { userId: "me" })).ok).toBe(true);
     expect(await hasUnsentChanges(db)).toBe(true);
     await queueUnsentChanges(db, turso);
     expect(await hasUnsentChanges(db)).toBe(false);
+    await db.runAsync("DELETE FROM sync_meta WHERE key = 'compared_version'");
+    expect(await hasUnsentChanges(db)).toBe(true);
   });
 
   it("is true while the server refuses a row", async () => {
     const db = device();
-    await setSyncMeta(db, REFUSED_PUSH_KEY, JSON.stringify({ lists: ["l"] }));
-    expect(await hasUnsentChanges(db)).toBe(true);
-    await setSyncMeta(db, REFUSED_PUSH_KEY, "{}");
-    expect(await hasUnsentChanges(db)).toBe(false);
+    for (const [refused, unsent] of [
+      [["push lists l 2026"], true],
+      [["pull lists l 2026"], false],
+      [[], false],
+    ] as const) {
+      await setSyncMeta(db, REFUSED_KEY, JSON.stringify(refused));
+      expect(await hasUnsentChanges(db)).toBe(unsent);
+    }
   });
 });

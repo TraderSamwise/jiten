@@ -6,8 +6,7 @@ export function cloudFor(db: WrappedUserDb): Client {
   const execute = async (stmt: string | { sql: string; args?: any[] }) => {
     const { sql, args = [] } = typeof stmt === "string" ? { sql: stmt } : stmt;
     if (/^\s*(SELECT|PRAGMA)/i.test(sql)) return { rows: await db.getAllAsync(sql, args) };
-    await db.runAsync(sql, args);
-    return { rows: [] };
+    return { rows: [], rowsAffected: (await db.runAsync(sql, args)).changes };
   };
   const batch = async (stmts: any[]) => {
     const results = [];
