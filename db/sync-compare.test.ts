@@ -462,6 +462,18 @@ describe("a server that refuses writes", () => {
       await expectSame();
     });
 
+    it("and compares once in ten minutes while the server refuses writes", async () => {
+      refuses = true;
+      for (let i = 0; i < 15; i++) {
+        await note(a, "六七八"[i % 3], `edit ${i}`);
+        expect(await trySync()).toBe(false);
+      }
+      expect(compares).toBe(1);
+      refuses = false;
+      expect(await trySync()).toBe(true);
+      await expectSame();
+    });
+
     it("on a device that is full itself, which compares once", async () => {
       await note(a, "六", "edited");
       for (let i = 0; i < 10; i++) expect(await trySync(true, full())).toBe(false);
@@ -479,23 +491,26 @@ describe("a server that refuses writes", () => {
     });
   });
 
-  it("gets what was edited offline after a clock was set back that ran right at the compare", async () => {
-    await reasons["news from another device"]();
-    refuses = true;
-    expect(await trySync()).toBe(false);
-    pass(-30 * MINUTE);
-    await note(a, "六", "edited");
-    const { execute } = app;
-    app.execute = async () => {
-      throw new Error("Network request failed");
-    };
-    expect(await trySync()).toBe(false);
-    app.execute = execute;
-    pass(34 * MINUTE);
-    refuses = false;
-    expect(await trySync()).toBe(true);
-    await expectSame();
-  });
+  it.each(Object.keys(reasons) as (keyof typeof reasons)[])(
+    "gets an edit made offline once the clock was set back after the compare for %s",
+    async (reason) => {
+      await reasons[reason]();
+      refuses = true;
+      expect(await trySync()).toBe(false);
+      pass(-30 * MINUTE);
+      await note(a, "六", "edited");
+      const { execute } = app;
+      app.execute = async () => {
+        throw new Error("Network request failed");
+      };
+      expect(await trySync()).toBe(false);
+      app.execute = execute;
+      pass(34 * MINUTE);
+      refuses = false;
+      expect(await trySync()).toBe(true);
+      await expectSame();
+    },
+  );
 
   describe("goes on where it was cut off", () => {
     const many = (n: number) =>

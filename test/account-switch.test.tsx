@@ -1130,6 +1130,29 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     ]);
   });
 
+  it("asks for no token once its account has left, though a sync still waits to begin", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    setUser(null);
+    await pass(100);
+    h.storage.clear();
+    h.offline = true;
+    setUser("ann");
+    await pass(3_000);
+    h.offline = false;
+    const working = writeForSure(h.app.db, async (tx) => {
+      for (let i = 0; i < 300; i++) await tx.runAsync("UPDATE lists SET name = name");
+    });
+    void h.app.sync.triggerSync(true);
+    await pass(10);
+    h.answer = null;
+    setUser("ben");
+    await pass(20_000);
+    await working;
+    expect([...h.storage.keys()].filter((key) => key.includes("ann"))).toEqual([]);
+  });
+
   it("says why the next account waits for a large import of the last one", async () => {
     await start(platform);
     setUser("ann");

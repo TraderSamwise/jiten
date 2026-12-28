@@ -589,9 +589,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       let turso: Client;
       try {
         // Now, as there may be no connection for as long as the clock is behind.
-        await noteClockSetBack(userDb).catch((err) =>
-          console.warn("[SyncProvider] Checking the clock failed:", err),
-        );
+        await noteClockSetBack(userDb);
+        // That can wait for a long write, and the next account may be here by now.
+        if (!mountedRef.current) {
+          connectingRef.current = false;
+          runQueuedSync();
+          return noopResult;
+        }
         turso = await connect();
       } catch (err) {
         connectingRef.current = false;

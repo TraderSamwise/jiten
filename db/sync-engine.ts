@@ -669,7 +669,11 @@ async function findDifference(
 }
 
 const isClockSetBack = async (db: WrappedUserDb) =>
-  ((await getSyncMeta(db, LAST_PUSHED_AT_KEY)) ?? "") > new Date().toISOString();
+  !!(await db.getFirstAsync("SELECT 1 FROM sync_meta WHERE key IN (?, ?) AND value > ?", [
+    LAST_PUSHED_AT_KEY,
+    COMPARED_AT_KEY,
+    new Date().toISOString(),
+  ]));
 
 /**
  * Have a sync compare if the clock was set back, as what is edited then looks as if it had been
@@ -677,8 +681,15 @@ const isClockSetBack = async (db: WrappedUserDb) =>
  */
 export async function noteClockSetBack(db: WrappedUserDb): Promise<void> {
   if (!(await isClockSetBack(db))) return;
-  // Without room for that a sync still sees it, if it gets through in time.
-  await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]).catch(() => {});
+  // Nor is an earlier compare to be gone on with, but one made since the clock was set back is.
+  // Without room for this a sync still sees it, if it gets through in time.
+  await db
+    .runAsync("DELETE FROM sync_meta WHERE key = ? OR (key = ? AND value > ?)", [
+      COMPARED_VERSION_KEY,
+      COMPARED_AT_KEY,
+      new Date().toISOString(),
+    ])
+    .catch(() => {});
 }
 
 /** Whether to compare now, given that the server is at `version`. */
