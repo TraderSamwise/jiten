@@ -91,6 +91,31 @@ describe("seedDefaultBookIfNeeded", () => {
     expect(book).toEqual({ char_offset: 500, updated_at: "then", has_text: 1 });
   });
 
+  test("gives its text to one that a sync brings later, under any id", async () => {
+    await seedDefaultBookIfNeeded(db);
+    await db.runAsync("UPDATE books SET raw_content = NULL, char_offset = 43");
+    await db.runAsync(`INSERT INTO books (id, title, is_default, created_at, updated_at)
+      VALUES ('old', '夢十夜', 1, 'then', 'then'), ('user''s', 'x', 0, 'then', 'then')`);
+    await seedDefaultBookIfNeeded(db);
+
+    const books = await db.getAllAsync(
+      "SELECT id, length(raw_content) > 0 AS has_text, char_offset FROM books ORDER BY id",
+    );
+    expect(books).toEqual([
+      { id: makeDefaultListId("yume-juuya"), has_text: 1, char_offset: 43 },
+      { id: "old", has_text: 1, char_offset: 0 },
+      { id: "user's", has_text: null, char_offset: 0 },
+    ]);
+  });
+
+  test("does not keep the library from showing if that text cannot be stored", async () => {
+    await seedDefaultBookIfNeeded(db);
+    await db.runAsync("UPDATE books SET raw_content = NULL");
+    await db.runAsync(`CREATE TRIGGER disk_full BEFORE UPDATE ON books
+      BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`);
+    await expect(seedDefaultBookIfNeeded(db)).resolves.toBeUndefined();
+  });
+
   test("leaves a text that is already there", async () => {
     await db.runAsync(
       `INSERT INTO books (id, title, raw_content, is_default, created_at, updated_at)

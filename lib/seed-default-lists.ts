@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "@/db/user-db";
+import { dropDoubledWords } from "@/lib/doubled-words";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { RTK_LESSON_COUNT } from "./rtk-course";
 
@@ -107,6 +108,9 @@ async function seedDefaultLists(
 ): Promise<boolean> {
   let seeded = false;
 
+  // Before a list is made anew, which leaves the place in it as it was counted.
+  await dropDoubledWords(userDb);
+
   // Seed kanji lists
   const kanjiFlag = await userDb.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
@@ -184,7 +188,18 @@ async function seedKanjiLists(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDataba
   }
 }
 
+/** For each time the library is shown: a sync can bring a starter book at any time. */
 export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<void> {
+  // Built-in books come from the cloud without their text, and cannot be opened like that.
+  // If it cannot be stored, which the database reports, the library still has to show.
+  await userDb
+    .runAsync(
+      `UPDATE books SET raw_content = ?
+       WHERE is_default = 1 AND raw_content IS NULL AND deleted_at IS NULL`,
+      [STARTER_BOOK_CONTENT],
+    )
+    .catch(() => {});
+
   const flag = await userDb.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
     [BOOK_FLAG_KEY],
