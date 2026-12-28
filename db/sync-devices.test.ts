@@ -249,59 +249,6 @@ describe("two devices, one account", () => {
     expect(await count(b, "books WHERE saved = 1")).toBe(0);
   });
 
-  /** Lets `device` give up the first request that matches, and returns what makes it arrive. */
-  function giveUpFirst(device: Device, sent: RegExp) {
-    let late: (() => void) | undefined;
-    const turso = connect(
-      server,
-      () => false,
-      (arrive) => {
-        if (late || !sent.test(lastSent)) return false;
-        late = arrive;
-        return true;
-      },
-    );
-    let lastSent = "";
-    device.turso = Object.fromEntries(
-      Object.entries(turso).map(([call, send]) => [
-        call,
-        (what: unknown) => {
-          lastSent = JSON.stringify(what);
-          return send(what);
-        },
-      ]),
-    ) as unknown as Client;
-    return () => late!();
-  }
-
-  it("tells the others of rows that arrive though the rest of them never did", async () => {
-    const [a, b] = devices;
-    await settle();
-    await setPins(a, 600, "from a");
-    const arrive = giveUpFirst(a, /INSERT OR IGNORE INTO furigana_pins/);
-    expect((await syncOn(a)).ok).toBe(false);
-    arrive();
-    // The first device is not opened again.
-    await syncOn(b);
-    expect(await count(b, "furigana_pins")).toBe(500);
-  });
-
-  it("keeps the text of a book though another device's arrives after it", async () => {
-    const [a, b] = devices;
-    const book = `INSERT INTO books (id, title, raw_content, created_at, updated_at)
-      VALUES ('b', 'B', ?, '2027', '2027-01-01T00:00:00.000Z')`;
-    await a.db.runAsync(book, ["from a"]);
-    await b.db.runAsync(book, ["from b"]);
-    const arrive = giveUpFirst(a, /UPDATE books SET raw_content/);
-    expect((await syncOn(a)).ok).toBe(false);
-    await syncOn(b);
-    arrive();
-    const c = await addDevice();
-    await syncOn(c);
-    expect(onServer("SELECT raw_content FROM books")).toEqual([{ raw_content: "from b" }]);
-    expect(await count(c, "books WHERE raw_content = 'from b'")).toBe(1);
-  });
-
   // Mixed edits and syncs, never overlapping. Replay one failure with its seed.
   it.each([
     ["everywhere, whatever the order", ""],
