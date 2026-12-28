@@ -196,6 +196,19 @@ describe("recordConfusion", () => {
     },
   );
 
+  test("can be taken back though its event was refused", async () => {
+    const run = rawDb.runAsync;
+    rawDb.runAsync = async (sql, params) => {
+      if (sql.includes("confusion_events")) throw new Error("Refused");
+      return run(sql, params);
+    };
+    const record = await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+    rawDb.runAsync = run;
+    await takeBackConfusion(db, record);
+    const live = "SELECT id FROM confusion_pairs WHERE deleted_at IS NULL";
+    expect(await rawDb.getAllAsync(live)).toEqual([]);
+  });
+
   test("orders entry IDs consistently for dedup", async () => {
     // Pass B before A — should still store as A=1001, B=1002
     await recordConfusion(db, { entryId: 1002 }, { entryId: 1001 }, "reading");

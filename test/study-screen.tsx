@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   dictDb: {},
   spelling: {} as Record<number, string>,
   similar: {} as Record<string, string>,
+  /** Until one fails. */
+  lookups: Infinity,
   missing: [] as number[],
 }));
 
@@ -145,8 +147,10 @@ vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ markDirty: h.markDirty }),
 }));
 vi.mock("@/db/search", () => ({
-  getEntries: async (_db: unknown, ids: number[]) =>
-    ids.filter((id) => !h.missing.includes(id)).map(word),
+  getEntries: async (_db: unknown, ids: number[]) => {
+    if (--h.lookups === 0) throw new Error("Lookup failed");
+    return ids.filter((id) => !h.missing.includes(id)).map(word);
+  },
 }));
 vi.mock("@/db/kanji-search", () => ({
   getKanjiBatchAsync: async () => [],
@@ -185,6 +189,11 @@ function word(id: number): DictEntry {
     ],
     pitchAccents: [],
   };
+}
+
+/** The dictionary fails to answer once, at this lookup from now. */
+export function failLookup(which: number) {
+  h.lookups = which;
 }
 
 /** Makes word 1 and another one easily mixed up. */
