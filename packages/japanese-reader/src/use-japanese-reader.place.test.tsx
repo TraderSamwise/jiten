@@ -245,6 +245,26 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     },
   );
 
+  test("2: finished elsewhere, does not write over a newer place on leaving", async () => {
+    const reader = await open({ rawContent, charOffset: 1200, readComplete: true });
+    Object.assign(reader.book, { charOffset: 300, readComplete: false });
+    expect(await reader.close()).toMatchObject({ charOffset: 300, readComplete: false });
+    expect(reader.saves.filter((save) => save.charOffset !== undefined)).toEqual([]);
+  });
+
+  test("2: a finished book whose place is converted is saved once, on opening", async () => {
+    const reader = await open({ rawContent, charOffset: 1300, totalChars: 1, readComplete: true });
+    Object.assign(reader.book, { charOffset: 300 });
+    expect(await reader.close()).toMatchObject({ charOffset: 300, readComplete: true });
+  });
+
+  test("2: is no longer finished once a page is turned back", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE, readComplete: true });
+    reader.back();
+    await reader.settle();
+    expect((await reader.close()).readComplete).toBe(false);
+  });
+
   test("3: left at its very start after turning back is saved there", async () => {
     const reader = await open({ rawContent, charOffset: PAGE * 2 + LINE });
     for (let i = 0; i < 4; i++) {

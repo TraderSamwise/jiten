@@ -1567,6 +1567,7 @@ export function useJapaneseReader({
               readComplete: !!nextBook.readComplete,
             });
             if (overtaken()) return;
+            lastPersistedCharOffsetRef.current = charOffset;
           }
           // The document reports its position only once it has laid itself out.
           scrollPosRef.current = charOffset;
@@ -1867,7 +1868,11 @@ export function useJapaneseReader({
             loadedEndChar: msg.loadedEndChar,
             totalChars: modelRef.current?.totalChars ?? 0,
           });
-          pendingReadCompleteRef.current = finished;
+          // A finished book opened where more of it fits after its place has not been unread.
+          const staysFinished =
+            lastPersistedReadCompleteRef.current &&
+            msg.charOffset === lastPersistedCharOffsetRef.current;
+          pendingReadCompleteRef.current = finished || staysFinished;
           const flushMode = getReaderProgressFlushMode({
             initialScrollHandled: initialScrollFiredRef.current,
             isLastPage: finished,
