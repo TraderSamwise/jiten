@@ -27,9 +27,7 @@ export function createMigratedDb(): Database.Database {
   return db;
 }
 
-export function createTestDb(): WrappedUserDb & { close: () => void } {
-  const db = createMigratedDb();
-
+export function createTestDb(db = createMigratedDb()): WrappedUserDb & { close: () => void } {
   const statements = {
     getAllAsync: async <T>(sql: string, params?: any[]): Promise<T[]> => {
       const stmt = db.prepare(sql);
@@ -54,3 +52,13 @@ export function createTestDb(): WrappedUserDb & { close: () => void } {
   };
   return { ...withTurns(statements, statements), close: () => db.close() };
 }
+
+/** `db` with some of its statements replaced, for the app and for what runs in `alone`. */
+export const withStatements = (
+  db: WrappedUserDb,
+  replace: (db: WrappedUserDb) => Partial<WrappedUserDb>,
+): WrappedUserDb => ({
+  ...db,
+  ...replace(db),
+  alone: (work) => db.alone((own) => work(withStatements(own, replace))),
+});
