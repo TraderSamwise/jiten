@@ -734,8 +734,8 @@ export async function sync(
     await moveCardsInCloud(localDb, turso, background);
     const { version, clearedUntil, hasAdded, unsent } = await settleClearedHistory(localDb, turso);
     if (unsent && isNetworkError(unsent.reason)) throw unsent.reason;
-    // For good, as this sync can still fail.
-    if (hasAdded) knownRows.delete(localDb);
+    // For good, as this sync can still fail. An empty date is from `takeNothingAsSent`.
+    if (hasAdded || !(await getSyncMeta(localDb, LAST_PUSHED_AT_KEY))) knownRows.delete(localDb);
     const run: Run = {
       db: localDb,
       turso,

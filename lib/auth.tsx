@@ -1,15 +1,23 @@
 import React, { createContext, useContext } from "react";
-import { ClerkProvider, useAuth as useClerkAuth, useUser as useClerkUser } from "@clerk/clerk-expo";
+import {
+  ClerkProvider,
+  useAuth as useClerkAuth,
+  useClerk,
+  useUser as useClerkUser,
+} from "@clerk/clerk-expo";
 import { tokenCache } from "@clerk/clerk-expo/token-cache";
 
+import { accountDeletion, type AccountDeletion } from "@/lib/delete-account";
 import { env } from "@/lib/env";
+import { forgetTursoToken } from "@/lib/turso-token";
 
 export interface AuthState {
   isSignedIn: boolean;
   isLoaded: boolean;
   userId: string | null;
   signOut: () => Promise<void>;
-  getToken: () => Promise<string | null>;
+  /** `skipCache` asks the server, which knows whether the account still exists. */
+  getToken: (options?: { skipCache?: boolean }) => Promise<string | null>;
 }
 
 /** true when no Clerk key is configured — app runs fully local */
@@ -38,9 +46,12 @@ function useClerkAuthAdapter(): AuthState {
     isLoaded: isLoaded ?? false,
     userId: userId ?? null,
     signOut: async () => {
+      // Before, as on the web Clerk loads the page anew. After, as a sync may have asked again.
+      if (userId) await forgetTursoToken(userId);
       await signOut();
+      if (userId) await forgetTursoToken(userId);
     },
-    getToken: async () => getToken() ?? null,
+    getToken: async (options) => getToken(options) ?? null,
   };
 }
 
@@ -81,5 +92,13 @@ export function useUser() {
   if (LOCAL_MODE) return { user: null };
   const { user } = useClerkUser();
   return { user: user ?? null };
+}
+
+/** Undefined when Clerk is absent or user is not signed in. */
+export function useAccountDeletion(): AccountDeletion | undefined {
+  if (LOCAL_MODE) return undefined;
+  const clerk = useClerk();
+  const { user } = useClerkUser();
+  return user ? accountDeletion(clerk) : undefined;
 }
 /* eslint-enable react-hooks/rules-of-hooks */

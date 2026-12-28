@@ -1,5 +1,5 @@
 import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
-import { STORED_KEY, writeForSure } from "./sync-local";
+import { COMPARED_AT_KEY, STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isUpToDate } from "./user-migrations";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
@@ -199,6 +199,21 @@ export const resetLocalUserData = (
     { anyParent: true },
   );
 
+/**
+ * Have the next sync compare, and send all that the cloud lacks. For rows that kept their dates,
+ * which are older than the sync cursors, and for a cloud that has lost its own.
+ */
+export async function takeNothingAsSent(tx: WrappedUserDb) {
+  await tx.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?, ?)", [
+    COMPARED_AT_KEY,
+    SENT_UNTIL_KEY,
+  ]);
+  await tx.runAsync(
+    // Before even the epoch, which older builds gave to notes with no date.
+    "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
+  );
+}
+
 /** Of one account, but never sent: a refresh from the cloud must not lose them. */
 const DEVICE_ONLY_TABLES = ["review_marks", "primitive_note_assoc"];
 
@@ -211,15 +226,27 @@ export async function wipeAccountData(db: WrappedUserDb) {
   await clearTables(db, [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]);
 }
 
-/** Maps user-facing category keys to their underlying tables */
+/** Maps user-facing category keys to their underlying tables. `local` never leaves the device. */
 export const DATA_CATEGORIES: Record<
   string,
-  { label: string; mutable: string[]; append: string[] }
+  { label: string; mutable: string[]; append: string[]; local?: string[] }
 > = {
   lists: { label: "Study Lists", mutable: ["lists", "list_entries"], append: [] },
   flashcards: { label: "Flashcards", mutable: ["srs_cards"], append: ["review_logs"] },
   books: { label: "Books", mutable: ["books", "furigana_pins"], append: [] },
-  notes: { label: "Kanji Notes", mutable: ["user_kanji_notes"], append: [] },
+  notes: {
+    label: "Kanji Notes",
+    mutable: ["user_kanji_notes"],
+    append: [],
+    // Made from the notes, to suggest what the user linked before.
+    local: ["primitive_note_assoc"],
+  },
+  marks: {
+    label: "Words Marked for Review",
+    mutable: [],
+    append: [],
+    local: ["review_marks"],
+  },
   practice: {
     label: "Practice History",
     mutable: [],
@@ -266,8 +293,8 @@ export async function deleteSelectedData(
     // First, so that nothing is deleted here only
     if (cat.append.includes("practice_sessions")) await noteHistoryCleared(db, now);
 
-    // Hard-delete append tables locally
-    for (const table of cat.append) {
+    // Hard-delete append tables, and those of this device only
+    for (const table of [...cat.append, ...(cat.local ?? [])]) {
       await db.runAsync(`DELETE FROM ${table}`);
     }
   }

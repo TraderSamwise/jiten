@@ -174,8 +174,12 @@ Polymorphic modules use Metro/webpack's platform extension resolution (`.web.ts`
 | Module                                   | Purpose                                                                                                               |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `lib/confirm.{web,native}.ts`            | `confirm(title, msg)` and `alert(title, msg)` — wraps `window.confirm`/`window.alert` on web, `Alert.alert` on native |
+| `lib/apply-theme.{web,native}.ts`        | Light, dark or the device's own colours. On web NativeWind's `"system"` would take away the class for dark            |
 | `db/user-provider.{web,native}.tsx`      | SQLite database provider — uses `expo-sqlite` web adapter vs native                                                   |
 | `components/ReaderView.{web,native}.tsx` | WebView reader component                                                                                              |
+| `lib/audio-player.{web,native}.ts`       | Plays a word's MP3 for `playEntryAudio()` (`lib/audio.ts`), which drops all but the last one asked for                |
+
+On web one audio element plays every sound, and it is loaded in each click or key press until a sound has played. Safari may only let an element play outside a click if it was used in one before, and by the time a word is read from the database its click is over. `expo-audio` is for native only: on web it drops the promise of `play()`, so a sound that has to give way to the next would bring up the error screen. On native a player only ends with `release()`: after `remove()` alone it plays on.
 
 ### ESLint enforcement
 
@@ -853,6 +857,8 @@ Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
+`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
+
 ### Database provisioning (`api/provision-db.ts`)
 
 A Vercel serverless function handles Clerk's `user.created` webhook:
@@ -1178,7 +1184,16 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
-- **Deleting the account wipes the device too**, cursors included. If the deletion fails, the owner is put back and the next sync brings back what the cloud has.
+- **Deleting the account** (`deleteWholeAccount()` in `components/DeleteDataModal.tsx`, `lib/delete-account.ts`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
+  1. `check()` asks Clerk's server for a new session token, not its own copy, and whether users may delete themselves. Clerk only deletes an account within 10 minutes of a sign-in, so the token's claim `fva` must not say that the last one was more than 5 minutes ago. Otherwise the user is asked to sign out and in again, which clears nothing on the device. A token that says nothing of it leaves that to the server in step 3. If any of this fails, as without a connection, nothing has been touched.
+  2. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, and so does the database itself. If this fails, the account stays, and so does the data on the device.
+  3. The device is cleared and the account deleted in one transaction, the account last, with 30 seconds for the request. If that fails, the transaction is undone, so the device still has everything while the cloud has nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has a later sync send it all again, unless the user tries again first.
+  - **Whether the account is gone.** Clerk's `user.delete()` also ends without an error if the request failed on a phone, or in a browser that is offline. So it counts as done only if it ended without an error, Clerk's server knew the session just before, nobody signed out meanwhile, and the user or the session is gone afterwards. The dialog cannot be closed until then. If the server refuses, the account is still there, and the user reads why. The data is then sent again within half a minute. Anything else is unclear (`UnclearAccountError`), also a session that has ended: the user is told so, and the device keeps its data.
+  - **No sync for five minutes** after the cloud was told to remove the rows, and again from just before the account is asked to go (`db/sync-pause.ts`), unless Clerk refuses. It is kept in the database, so it also holds after a restart and in another window. A sync before a late request arrives would compare and take the cloud to have it all, and one before a late deletion would send the data of an account that is about to go.
+  - **After that a sync has to connect anew**, with a new session token, which only an account that still exists gets. Nothing connects during the pause but another try to delete the account, and a connection asked for before the pause is not used. What remains: if the account is deleted later than those five minutes after an unclear answer, and the device has synced by then, what it sent stays in the cloud.
+  - **What stays on the device.** If the app ends just after the account is gone, or the outcome was unclear, the device keeps the data and the note of whose it is. The next account to sign in is asked before it goes.
+  - **Other devices** hear nothing of it, as the server's version stays the same: a new one would have them compare and send everything again. A device that is still signed in keeps its data, sends what is changed on it, and sends all of it if it had yet to see something that others sent before. That ends when Clerk ends its session.
+  - **Late requests.** The statements that remove the rows carry a date by the server's clock, two minutes on, after which they do nothing. So one that arrives later than that cannot empty the cloud after all.
 
 The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
@@ -1194,6 +1209,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `last_seen_push_version` | As older builds use it, for a rollback                       |
 | `remote_schema_version`  | Last remote migration confirmed on the server                |
 | `columns_cache`          | Columns both sides have, by table (JSON)                     |
+| `sync_paused_until`      | No sync before that, after an account deletion began         |
 | `refused_rows`           | Versions of rows one side would not take (JSON)              |
 | `losing_pairs`           | Ids to delete with the next push (JSON)                      |
 | `data_owner`             | User id of the account the local data belongs to             |
@@ -1323,11 +1339,16 @@ Users can selectively delete data by category from Settings:
 | Flashcards | srs_cards            | review_logs                        |
 | Books      | books, furigana_pins | —                                  |
 | Notes      | user_kanji_notes     | —                                  |
+| Marks      | —                    | —                                  |
 | Practice   | —                    | practice_events, practice_sessions |
 | Games      | —                    | game_scores                        |
 | Confusion  | confusion_pairs      | confusion_events                   |
 
 Mutable tables are soft-deleted (syncs to remote). Append tables are hard-deleted here, and what early builds sent of them also on the server. `practice_sessions` is on the server and on other devices too: the next sync deletes them there by date, and the others hear of it as described under [Cleared practice history](#cleared-practice-history). A sync runs after deletion to propagate changes.
+
+Tables that never leave the device are listed as `local` and cleared here only: `review_marks` under Marks, and `primitive_note_assoc`, which is made from the notes, under Notes. `db/sync-helpers.test.ts` fails when a table is in no category.
+
+A row that is marked deleted keeps its content, in the cloud too, as [restoring a backup](#backup-and-restore-libdata-backupts) brings it back from there. Only deleting the account removes it, see [Account change detection](#account-change-detection).
 
 ### Key files
 

@@ -56,6 +56,8 @@ const h = vi.hoisted(() => ({
   channel: null as any,
   /** Reads that native ends without a row or a word. */
   failReads: null as RegExp | null,
+  /** A build that syncs with nothing. */
+  syncOff: false,
   /** The database cannot store a transaction, which native says nothing of. */
   failCommit: false,
   /** How often this window has given its databases up. */
@@ -67,12 +69,14 @@ const h = vi.hoisted(() => ({
   /** Stands for the cloud's web address, for a test with the app's own client. */
   toCloud: null as ((request: Request, init?: RequestInit) => Promise<Response>) | null,
   /** The sign-in service's word for who this is. */
-  getToken: async (): Promise<string | null> => "t",
+  getToken: async (_options?: { skipCache?: boolean }): Promise<string | null> => "t",
   /** What the server answers a request for a token with. */
   tokenStatus: 200,
   /** A statement the browser's database takes long over. */
   slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
+  /** What Clerk says before that. */
+  checkAccount: async (): Promise<void> => {},
   DeleteDataModal: null as any,
   /** Set, the screen is the dialog of the hard sync. */
   hardSync: false,
@@ -129,7 +133,7 @@ vi.mock("@/lib/auth", () => {
         isSignedIn: !!userId,
         userId,
         signOut,
-        getToken: () => h.getToken(),
+        getToken: (options?: { skipCache?: boolean }) => h.getToken(options),
       };
     },
   };
@@ -205,7 +209,8 @@ vi.mock("@/db/user-provider", () => ({
   useUserDb: () => h.userProvider.useUserDb(),
 }));
 vi.mock("@/db/turso-client", () => ({
-  isSyncEnabled: () => true,
+  isSyncEnabled: () => !h.syncOff,
+  REQUEST_LIMIT_MS: 120_000,
   createTursoClient: (user: string) => h.clouds[user].client,
 }));
 
@@ -224,7 +229,12 @@ vi.mock("@/components/AssociationBackfill", () => ({
     if (h.hardSync) return <h.HardSyncModal visible onClose={() => (h.closed += 1)} />;
     if (!h.deleteAccount) return null;
     return (
-      <h.DeleteDataModal visible isSignedIn onClose={() => {}} deleteAccount={h.deleteAccount} />
+      <h.DeleteDataModal
+        visible
+        isSignedIn
+        onClose={() => {}}
+        accountDeletion={{ check: () => h.checkAccount(), run: () => h.deleteAccount!() }}
+      />
     );
   },
 }));
@@ -273,7 +283,11 @@ vi.mock("react-native", () => ({
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => children ?? null }));
 vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
 vi.mock("@/components/ui/button", () => ({
-  Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
+  Button: ({ label, onPress, disabled }: any) => (
+    <button onClick={onPress} disabled={disabled}>
+      {label}
+    </button>
+  ),
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-font", () => ({ useFonts: () => [true, null] }));
@@ -426,6 +440,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     Object.assign(h, {
       failSignOut: false,
       deleteAccount: null,
+      checkAccount: async () => {},
       hardSync: false,
       closed: 0,
       hydrated: [],
@@ -448,6 +463,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       handOvers: 0,
       failCommit: false,
       failReads: null,
+      syncOff: false,
       dbErrors: [],
     });
     random = Math.random;
@@ -1456,21 +1472,438 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
   });
 
-  it("goes on syncing an account that could not be deleted", async () => {
-    h.deleteAccount = async () => {
-      throw new Error("offline");
+  describe("deleting the account", () => {
+    const seen = () => h.alerts.join();
+    /** What the cloud holds of the account, in whichever table. */
+    const inCloud = async () => {
+      const { db } = h.clouds.ann;
+      const found: string[] = [];
+      for (const { name } of await db.getAllAsync(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'sync_meta'",
+      ))
+        if ((await db.getAllAsync(`SELECT 1 FROM ${name} LIMIT 1`)).length > 0) found.push(name);
+      return found.sort();
     };
-    await start(platform);
-    setUser("ann");
-    await pass(20_000);
-    await deleteAccount();
-    expect(h.alerts).toEqual([expect.stringContaining("offline")]);
-    expect(await getDataOwner(h.device)).toBe("ann");
-    const name = await edit("ann");
-    await pass(60_000);
-    expect(h.app.sync.lastError).toBeNull();
-    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
-    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    async function signIn() {
+      h.deleteAccount ??= async () => setUser(null);
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await edit("ann");
+      await pass(60_000);
+    }
+
+    it("leaves none of its rows in the cloud, whatever is ticked", async () => {
+      await signIn();
+      expect(await inCloud()).toEqual(expect.arrayContaining(Object.keys(TABLES)));
+      await deleteAccount();
+      expect(h.user).toBeNull();
+      expect(h.alerts).toEqual([]);
+      expect(await inCloud()).toEqual([]);
+      expect([...h.storage.keys()]).toEqual([]);
+    });
+
+    it.each([
+      ["the device is offline", { offline: true }, "no connection"],
+      ["the cloud refuses", { refused: true }, "401"],
+    ])("keeps the account and the device's data if %s", async (_, trouble, reason) => {
+      await signIn();
+      const before = [await rows(h.device), await marks(), await rows(h.clouds.ann.db)];
+      Object.assign(h, trouble);
+      await deleteAccount();
+      expect(h.user).toBe("ann");
+      expect(h.alerts).toHaveLength(1);
+      expect(seen()).toContain("Your account was not deleted");
+      expect(seen()).toContain(reason);
+      expect([await rows(h.device), await marks(), await rows(h.clouds.ann.db)]).toEqual(before);
+      expect(await getDataOwner(h.device)).toBe("ann");
+      expect([...h.storage.keys()]).toEqual(["turso_token_ann"]);
+
+      Object.assign(h, { offline: false, refused: false });
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(20_000);
+      expect(h.user).toBeNull();
+      expect(await inCloud()).toEqual([]);
+    });
+
+    it("keeps the account if some of its rows are still in the cloud", async () => {
+      await signIn();
+      const { db } = h.clouds.ann;
+      await db.runAsync(
+        "CREATE TRIGGER keep BEFORE DELETE ON books BEGIN SELECT RAISE(IGNORE); END",
+      );
+      const before = await rows(h.device);
+      await deleteAccount();
+      expect(h.user).toBe("ann");
+      expect(seen()).toMatch(/Your account was not deleted.*still in the cloud/);
+      expect(await rows(h.device)).toEqual(before);
+      // As when only the answer was lost, what went comes back with the next sync.
+      await db.runAsync("DROP TRIGGER keep");
+      await pass(6 * 60_000);
+      expect(await rows(db)).toEqual(before);
+    });
+
+    it("says so if the account is deleted and this device cannot be cleared", async () => {
+      h.deleteAccount = async () => {
+        h.failCommit = true;
+        setUser(null);
+      };
+      await signIn();
+      await deleteAccount();
+      expect(h.user).toBeNull();
+      expect(await inCloud()).toEqual([]);
+      expect(h.alerts).toEqual([
+        expect.stringMatching(/account and its cloud data were deleted, but .* this device/),
+      ]);
+      // The next account is asked before any of it goes, and gets none of it.
+      expect(await getDataOwner(h.device)).toBe("ann");
+      expect([...h.storage.keys()]).toEqual([]);
+    });
+
+    it("says what is left if only the account itself cannot be deleted", async () => {
+      let left: string[] | undefined;
+      h.deleteAccount = async () => {
+        left = await inCloud();
+        throw new Error("try later");
+      };
+      await signIn();
+      // Ended just before the last sync, so that the cloud is known to have it.
+      await h.device.runAsync(
+        "INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms, total_items, correct_count) VALUES ('s', 's', 'x', ?, 0, 1, 1)",
+        [new Date().toISOString()],
+      );
+      h.app.sync.markDirty();
+      await pass(60_000);
+      const before = [await rows(h.device), await marks()];
+      await deleteAccount();
+      expect(h.alerts).toHaveLength(1);
+      expect(seen()).toContain("Your account was not deleted: try later");
+      expect(seen()).toContain("no longer in the cloud");
+      expect(left).toEqual([]);
+      expect([await rows(h.device), await marks()]).toEqual(before);
+      expect(await getDataOwner(h.device)).toBe("ann");
+
+      // The account goes on as before if it is not tried again, and need not wait for that.
+      await pass(60_000);
+      expect(h.app.sync.lastError).toBeNull();
+      expect(await rows(h.clouds.ann.db)).toEqual(before[0]);
+      expect(await inCloud()).toContain("practice_sessions");
+      const texts = "SELECT id, raw_content FROM books WHERE is_default = 0 ORDER BY id";
+      expect(await h.clouds.ann.db.getAllAsync(texts)).toEqual(await h.device.getAllAsync(texts));
+
+      h.deleteAccount = async () => setUser(null);
+      act(() => h.app.sync.markDirty());
+      await pass(40_000);
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(20_000);
+      expect(h.user).toBeNull();
+      expect(await inCloud()).toEqual([]);
+      expect(await rows(h.device)).toEqual([]);
+    });
+
+    const unclear = async (message: string) => {
+      // The app's own, as each test loads the modules anew.
+      const { UnclearAccountError } = await import("@/lib/delete-account");
+      throw new UnclearAccountError(message);
+    };
+    /** The account is gone or not, and the app has heard of neither. */
+    async function loseTheAnswer({ isGone }: { isGone: boolean }) {
+      h.deleteAccount = async () => {
+        if (isGone) {
+          // Clerk's own copy of the session token stays good for a minute.
+          h.getToken = async (options?: { skipCache?: boolean }) => {
+            if (options?.skipCache) throw new Error("no such session");
+            return "t";
+          };
+        }
+        return unclear("may or may not have been deleted");
+      };
+      await signIn();
+      const before = [await rows(h.device), await marks()];
+      await deleteAccount();
+      expect(h.alerts).toEqual(["may or may not have been deleted"]);
+      expect([await rows(h.device), await marks()]).toEqual(before);
+      expect([...h.storage.keys()]).toEqual([]);
+      expect(await inCloud()).toEqual([]);
+      return before[0];
+    }
+
+    it("sends nothing for an account that may be gone, and is", async () => {
+      const before = await loseTheAnswer({ isGone: true });
+      h.app.sync.markDirty();
+      await pass(30 * 60_000);
+      expect(await inCloud()).toEqual([]);
+      expect([...h.storage.keys()]).toEqual([]);
+      // Clerk finds out in the end, or at the next start.
+      setUser(null);
+      await pass(5_000);
+      expect(await rows(h.device)).toEqual(before);
+      expect(await getDataOwner(h.device)).toBe("ann");
+    });
+
+    it("goes on with an account that may be gone, and is not", async () => {
+      const before = await loseTheAnswer({ isGone: false });
+      await pass(4 * 60_000);
+      expect(await inCloud()).toEqual([]);
+      await pass(3 * 60_000);
+      expect(await rows(h.clouds.ann.db)).toEqual(before);
+      expect(h.app.sync.lastError).toBeNull();
+
+      h.deleteAccount = async () => setUser(null);
+      act(() => h.app.sync.markDirty());
+      await pass(40_000);
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(20_000);
+      expect(h.user).toBeNull();
+      expect(await inCloud()).toEqual([]);
+      expect(await rows(h.device)).toEqual([]);
+    });
+
+    it("does not say that the account is still there if it went at the last try", async () => {
+      await loseTheAnswer({ isGone: true });
+      h.alerts = [];
+      h.checkAccount = () => unclear("it is gone if you deleted it before");
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(20_000);
+      expect(h.alerts).toEqual(["it is gone if you deleted it before"]);
+    });
+
+    it("deletes it after the new sign-in that Clerk wants, and loses nothing until then", async () => {
+      let signedInAt = Date.now();
+      const minutes = () => Math.floor((Date.now() - signedInAt) / 60_000);
+      const { accountDeletion } = await import("@/lib/delete-account");
+      const clerk = {
+        get user() {
+          if (!h.user) return null;
+          return {
+            id: "ann",
+            deleteSelfEnabled: true,
+            delete: async () => {
+              if (minutes() >= 10) throw Object.assign(new Error("refused"), { status: 403 });
+              setUser(null);
+            },
+          };
+        },
+        setActive: async () => {},
+        session: { getToken: async () => `a.${btoa(JSON.stringify({ fva: [minutes(), -1] }))}.c` },
+      };
+      h.checkAccount = () => accountDeletion(clerk).check();
+      h.deleteAccount = () => accountDeletion(clerk).run();
+      await signIn();
+      await pass(12 * 60_000);
+      const removal = vi.spyOn(h.clouds.ann.client, "migrate");
+      const before = await rows(h.device);
+      await deleteAccount();
+      expect(h.alerts).toEqual([
+        expect.stringMatching(/^Your account was not deleted.*sign out, sign in again/),
+      ]);
+      expect(removal).not.toHaveBeenCalled();
+      expect(await rows(h.clouds.ann.db)).toEqual(before);
+
+      // As the message says, with something changed in between.
+      const { questions } = h;
+      questions.length = 0;
+      await act(async () => h.app.sync.markDirty());
+      setUser(null);
+      await pass(5_000);
+      const added = await edit("ann");
+      signedInAt = Date.now();
+      setUser("ann");
+      await pass(2_000);
+      expect(h.choice.visible).toBe(false);
+      expect(questions).toEqual([]);
+      expect(await rows(h.device)).toEqual([...before, ...inAll([added])].sort());
+      h.alerts = [];
+      await deleteAccount();
+      expect(h.alerts).toEqual([]);
+      expect(h.user).toBeNull();
+      expect(await inCloud()).toEqual([]);
+      expect(await rows(h.device)).toEqual([]);
+    });
+
+    it("touches nothing if the account cannot be deleted now", async () => {
+      await signIn();
+      const cloud = vi.spyOn(h.clouds.ann.client, "migrate");
+      const before = [await rows(h.device), await marks(), await rows(h.clouds.ann.db)];
+      const notes = await h.device.getAllAsync("SELECT * FROM sync_meta ORDER BY key");
+      h.checkAccount = async () => {
+        throw new Error("no sign-in service");
+      };
+      await deleteAccount();
+      expect(h.alerts).toEqual(["Your account was not deleted. no sign-in service"]);
+      expect(cloud).not.toHaveBeenCalled();
+      expect([await rows(h.device), await marks(), await rows(h.clouds.ann.db)]).toEqual(before);
+      expect(await h.device.getAllAsync("SELECT * FROM sync_meta ORDER BY key")).toEqual(notes);
+      expect([...h.storage.keys()]).toEqual(["turso_token_ann"]);
+    });
+
+    it("does not delete the account without its data in the cloud if sync is off", async () => {
+      await signIn();
+      h.syncOff = true;
+      setUser(null);
+      await pass(3_000);
+      setUser("ann");
+      await pass(3_000);
+      await deleteAccount();
+      expect(h.user).toBe("ann");
+      expect(seen()).toMatch(/Your account was not deleted.*sync/);
+      expect(await inCloud()).not.toEqual([]);
+    });
+
+    it("does not send the data again while the emptying may still arrive", async () => {
+      await signIn();
+      const { db, client } = h.clouds.ann;
+      const { migrate } = client;
+      let arrive!: () => Promise<unknown>;
+      client.migrate = async (statements: unknown) => {
+        arrive = () => migrate(statements);
+        throw new TypeError("Network request failed");
+      };
+      const before = await rows(h.device);
+      await deleteAccount();
+      expect(seen()).toContain("Your account was not deleted");
+      client.migrate = migrate;
+      h.app.sync.markDirty();
+      await pass(40_000);
+      const arrival = arrive();
+      await pass(1_000);
+      await arrival;
+      expect(await rows(db)).toEqual([]);
+      await pass(6 * 60_000);
+      expect(await rows(db)).toEqual(before);
+      expect(h.app.sync.lastError).toBeNull();
+    });
+
+    it("does not get to the cloud during the pause, for later", async () => {
+      await signIn();
+      h.deleteAccount = () => unclear("may or may not have been deleted");
+      h.app.sync.markDirty();
+      await pass(35_000);
+      const boxes = screen.getAllByRole("checkbox");
+      fireEvent.click(boxes[boxes.length - 1]);
+      await pass(10);
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(5_000);
+      expect(h.alerts).toHaveLength(1);
+      // Everything starts anew, so soon after a sync that none is due.
+      setUser(null);
+      await pass(2_000);
+      setUser("ann");
+      await pass(15_000);
+      expect([...h.storage.keys()]).toEqual([]);
+      // Only then does the account go.
+      h.getToken = async () => {
+        throw new Error("no such session");
+      };
+      await pass(20 * 60_000);
+      expect(await inCloud()).toEqual([]);
+    });
+
+    it("does not keep a connection to the cloud that was asked for before", async () => {
+      await signIn();
+      setUser(null);
+      await pass(3_000);
+      const requests: ((token: string) => void)[] = [];
+      h.getToken = () => new Promise((resolve) => requests.push(resolve));
+      h.storage.clear();
+      setUser("ann");
+      while (!requests[0]) await pass(1);
+      await pass(1_000);
+      h.getToken = async () => "t";
+      h.deleteAccount = () => unclear("may or may not have been deleted");
+      const boxes = screen.getAllByRole("checkbox");
+      fireEvent.click(boxes[boxes.length - 1]);
+      await pass(10);
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(5_000);
+      expect(h.alerts).toHaveLength(1);
+      requests.forEach((answer) => answer("t"));
+      await pass(1_000);
+      h.getToken = async () => {
+        throw new Error("no such session");
+      };
+      await pass(20 * 60_000);
+      expect(await inCloud()).toEqual([]);
+    });
+
+    it("does not sync with it either if the emptying may still arrive", async () => {
+      await signIn();
+      setUser(null);
+      await pass(3_000);
+      const requests: ((token: string) => void)[] = [];
+      h.getToken = () => new Promise((resolve) => requests.push(resolve));
+      h.storage.clear();
+      setUser("ann");
+      while (!requests[0]) await pass(1);
+      await pass(1_000);
+      h.getToken = async () => "t";
+      const { db, client } = h.clouds.ann;
+      const before = await rows(h.device);
+      const { migrate } = client;
+      let arrive!: () => Promise<unknown>;
+      client.migrate = async (statements: unknown) => {
+        arrive = () => migrate(statements);
+        throw new TypeError("Network request failed");
+      };
+      const boxes = screen.getAllByRole("checkbox");
+      fireEvent.click(boxes[boxes.length - 1]);
+      await pass(10);
+      fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+      await pass(4_000);
+      expect(seen()).toContain("Your account was not deleted");
+      client.migrate = migrate;
+      requests.forEach((answer) => answer("t"));
+      await pass(20_000);
+      const arrival = arrive();
+      await pass(1_000);
+      await arrival;
+      expect(await rows(db)).toEqual([]);
+      await pass(6 * 60_000);
+      expect(await rows(db)).toEqual(before);
+    });
+
+    it("cannot be left before it is over", async () => {
+      let refuseIt!: (err: Error) => void;
+      h.deleteAccount = () => new Promise<void>((_, reject) => (refuseIt = reject));
+      await signIn();
+      await deleteAccount();
+      const cancel = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
+      expect(cancel().disabled).toBe(true);
+      refuseIt(new Error("no"));
+      await pass(1_000);
+      expect(cancel().disabled).toBe(false);
+    });
+
+    it("lets no hard sync clear the device while the cloud is empty", async () => {
+      const before = await loseTheAnswer({ isGone: false });
+      const refused = h.app.sync.replaceWithCloud().catch((err: Error) => err.message);
+      await pass(20_000);
+      expect(await refused).toMatch(/Nothing on this device was cleared.*deleting your account/);
+      expect(await rows(h.device)).toEqual(before);
+    });
+
+    if (platform === "web")
+      it("sends nothing from another window that takes over meanwhile", async () => {
+        let answer!: () => void;
+        h.deleteAccount = () => new Promise<void>((resolve) => (answer = resolve));
+        await signIn();
+        await deleteAccount();
+        useElsewhere();
+        await pass(10_000);
+        h.lock.takeDatabase();
+        await pass(60_000);
+        expect(h.app.db).toBeTruthy();
+        h.app.sync.markDirty();
+        await pass(60_000);
+        expect(await inCloud()).toEqual([]);
+        h.getToken = async () => {
+          throw new Error("no such session");
+        };
+        answer();
+        await pass(10 * 60_000);
+        expect(await inCloud()).toEqual([]);
+        expect(await rows(h.device)).not.toEqual([]);
+      });
   });
 
   it("syncs a new account on a device whose last one was deleted", async () => {
