@@ -16,6 +16,8 @@ import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { attemptBackup, importBackup, SOME_BOOKS } from "./data-backup";
 import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "./seed-default-lists";
 
+vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
+
 type TestDb = ReturnType<typeof createTestDb>;
 
 const T0 = "2026-01-01T00:00:00.000Z";
@@ -115,14 +117,14 @@ function asOldFile(json: string): string {
 
 async function restore(db: TestDb, file: string) {
   tick();
-  const result = await importBackup(db, file);
+  const result = await db.alone((own) => importBackup(own, file));
   expect(result.failed).toEqual([]);
   return result;
 }
 
 async function syncOk(db: TestDb, cloud: TestDb) {
   tick();
-  expect(await sync(db, cloudFor(cloud))).toMatchObject({ ok: true });
+  expect(await sync(db, cloudFor(cloud), { userId: "me" })).toMatchObject({ ok: true });
 }
 
 describe("a row deleted before the backup", () => {
@@ -392,6 +394,44 @@ describe("a restore long after the last sync, as when offline", () => {
         mnemonic: "newer",
       });
     }
+  });
+
+  it("does not outrank newer work that the sync just before it left for later", async () => {
+    const [here, other, cloud] = [device(), device(), device()];
+    await add(here, "a");
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+    await syncOk(here, cloud);
+    const edit = async (mnemonic: string) => {
+      tick();
+      await other.runAsync("UPDATE user_kanji_notes SET mnemonic = ?, updated_at = ?", [
+        mnemonic,
+        new Date().toISOString(),
+      ]);
+    };
+    await edit("backed up");
+    const file = await backupOf(other);
+    await edit("newest");
+    await syncOk(other, cloud);
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    // In the background, so it does not compare again yet.
+    expect((await sync(here, cloudFor(cloud), { userId: "me", background: true })).ok).toBe(true);
+    await restore(here, file);
+    await syncOk(here, cloud);
+    expect(await cloud.getFirstAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual({
+      mnemonic: "newest",
+    });
+  });
+
+  it("does not upload a card the app made for a word nobody has studied", async () => {
+    const [old, here, cloud] = [device(), device(), device()];
+    await add(old, "a");
+    await old.runAsync("UPDATE srs_cards SET updated_at = ?", [UNTOUCHED_DATE]);
+    await syncOk(here, cloud);
+    await restore(here, await backupOf(old));
+    await syncOk(here, cloud);
+    expect((await visible(here)).srs_cards).toEqual(["a"]);
+    expect(await visible(cloud)).toEqual({ ...all("a"), srs_cards: [] });
   });
 
   it("brings a deleted row back everywhere the deletion had reached", async () => {

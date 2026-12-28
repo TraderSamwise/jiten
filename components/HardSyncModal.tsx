@@ -15,15 +15,18 @@ interface HardSyncModalProps {
 
 export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
   const userDb = useUserDb();
-  const { triggerSync } = useSync();
+  const { triggerSync, withoutSync } = useSync();
   const [syncing, setSyncing] = useState(false);
 
   async function handleHardSync() {
     if (!userDb) return;
     setSyncing(true);
     try {
-      await resetLocalUserData(userDb);
-      await hydrateUserStores(userDb);
+      // A sync still running would record as compared what is wiped here.
+      await withoutSync(async () => {
+        await resetLocalUserData(userDb);
+        await hydrateUserStores(userDb);
+      });
       await triggerSync();
       onClose();
     } catch (err) {

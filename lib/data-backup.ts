@@ -465,10 +465,11 @@ async function syncState(db: WrappedUserDb, now: string) {
       return null;
     }
   };
-  const completed = await read("last_sync_completed_at");
-  const age = completed ? Date.parse(now) - Date.parse(completed.value) : Infinity;
+  // Not when a sync last completed: one in the background may leave news for later.
+  const pulled = await read("last_pulled_at");
+  const age = pulled ? Date.parse(now) - Date.parse(pulled.value) : Infinity;
   return {
-    ever: !!(await read("last_pulled_at")),
+    ever: !!pulled,
     justNow: Math.abs(age) < 60_000,
     pushedAt: (await read("last_pushed_at"))?.value ?? "",
   };
@@ -485,7 +486,11 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
   // Backups from before `deleted_at` was exported cannot say which of their rows
   // were already deleted.
   const unmarked = row.deleted_at === undefined;
-  const untouched = !!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at);
+  // Dated 1970, a card without progress was made by the app, and stays here.
+  const isSpareCard =
+    row.updated_at === UNTOUCHED_DATE && row.state === 0 && row.simple_stage == null;
+  const untouched =
+    isSpareCard || (!!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at));
   const theirs: string = untouched ? "" : (row.updated_at ?? "");
   const ours = local && !local.untouched ? (local.updated_at ?? "") : "";
 
