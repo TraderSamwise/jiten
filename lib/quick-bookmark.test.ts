@@ -61,6 +61,26 @@ describe("addEntryToList", () => {
   });
 });
 
+describe("where a new word goes", () => {
+  test("after words that came from the cloud without a position", async () => {
+    await createList("my-list", "My List");
+    for (const id of ["a", "b"])
+      await rawDb.runAsync(
+        "INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES (?, 'my-list', 1, 'then')",
+        [id],
+      );
+    await addEntryToList(db, 1001, "my-list");
+    await addEntryToList(db, 1002, "my-list");
+    const positions = await rawDb.getAllAsync(
+      "SELECT entry_id, position FROM list_entries WHERE entry_id > 1000 ORDER BY position",
+    );
+    expect(positions).toEqual([
+      { entry_id: 1001, position: 2 },
+      { entry_id: 1002, position: 3 },
+    ]);
+  });
+});
+
 describe("removeEntryFromList", () => {
   test("removes entry and clears bookmark store when no lists remain", async () => {
     await createList("my-list", "My List");

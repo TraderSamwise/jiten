@@ -2,7 +2,7 @@ import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-error
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
-import { LIST_POSITION_RANK } from "@/db/user-migrations";
+import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
@@ -745,9 +745,7 @@ async function restoreTables(
   // Pre-feature backups have no position — assign one deterministically so
   // restored entries keep their added_at order instead of piling at the top.
   try {
-    await db.runAsync(
-      `UPDATE list_entries SET position = ${LIST_POSITION_RANK} WHERE position IS NULL`,
-    );
+    await db.runAsync(BACKFILL_LIST_POSITIONS);
   } catch (err) {
     if (endsRestore(err)) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);
