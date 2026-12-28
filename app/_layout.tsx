@@ -34,23 +34,24 @@ SplashScreen.preventAutoHideAsync();
 initSentry();
 
 function ReconciliationCheck() {
-  const { needsReconciliation, hasUnsentChanges, resolveReconciliation } = useSync();
+  const { needsReconciliation, hasUnsentChanges, switchError, resolveReconciliation } = useSync();
   const prompted = useRef(false);
 
   useEffect(() => {
     if (!needsReconciliation || prompted.current) return;
     prompted.current = true;
 
-    confirm(
-      "Different account",
-      hasUnsentChanges
-        ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync. Continue?"
-        : "This device has data from a different account. Signing in will replace local data with your cloud data. Continue?",
-    ).then((proceed) => {
-      resolveReconciliation(proceed);
-      prompted.current = false;
-    });
-  }, [needsReconciliation, hasUnsentChanges, resolveReconciliation]);
+    const question = hasUnsentChanges
+      ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync. Continue?"
+      : "This device has data from a different account. Signing in will replace local data with your cloud data. Continue?";
+    // One dialog for both: on Android a second one would close the first.
+    confirm("Different account", switchError ? `${switchError}\n\n${question}` : question).then(
+      (proceed) => {
+        resolveReconciliation(proceed);
+        prompted.current = false;
+      },
+    );
+  }, [needsReconciliation, hasUnsentChanges, switchError, resolveReconciliation]);
 
   return null;
 }

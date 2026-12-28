@@ -11,7 +11,6 @@ import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import { getDataOwner, setDataOwner } from "./data-owner";
 import { resetLocalUserData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
-import { alert } from "@/lib/confirm";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import type { Client } from "@libsql/client/web";
@@ -32,6 +31,8 @@ interface SyncContextType {
   needsReconciliation: boolean;
   /** With `needsReconciliation`: the other account may have changes the cloud lacks. */
   hasUnsentChanges: boolean;
+  /** With `needsReconciliation`: why the last answer could not be carried out. */
+  switchError: string | null;
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
   resolveFirstSyncChoice: (choice: "use-cloud" | "use-local" | "merge") => void;
@@ -79,6 +80,7 @@ const SyncContext = createContext<SyncContextType>({
   tursoClient: null,
   needsReconciliation: false,
   hasUnsentChanges: false,
+  switchError: null,
   resolveReconciliation: () => {},
   needsFirstSyncChoice: false,
   resolveFirstSyncChoice: () => {},
@@ -113,6 +115,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const [lastError, setLastError] = useState<string | null>(null);
   const [needsReconciliation, setNeedsReconciliation] = useState(false);
   const [unsentChanges, setUnsentChanges] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [accountChecks, setAccountChecks] = useState(0);
   const [needsFirstSyncChoice, setNeedsFirstSyncChoice] = useState(false);
   // The database found to hold this account's data. Until then the screens get none:
@@ -267,9 +270,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         if (!mountedRef.current) return;
         captureException(err, { tags: { type: "account_switch" } });
         const reason = err instanceof Error ? err.message : String(err);
-        alert(
-          proceed ? "Could not switch accounts" : "Could not sign out",
-          proceed ? `The other account's data could not be cleared. ${reason}` : reason,
+        setSwitchError(
+          proceed ? `The data could not be cleared: ${reason}` : `Could not sign out: ${reason}`,
         );
         setAccountChecks((n) => n + 1);
       }
@@ -570,6 +572,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         tursoClient: tursoRef.current,
         needsReconciliation,
         hasUnsentChanges: unsentChanges,
+        switchError,
         resolveReconciliation,
         needsFirstSyncChoice,
         resolveFirstSyncChoice,

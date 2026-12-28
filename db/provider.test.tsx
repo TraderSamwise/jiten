@@ -229,6 +229,18 @@ describe("DatabaseProvider", () => {
       expect(extendedDbMocks.openExtendedDb).toHaveBeenCalledOnce();
     });
 
+    it("checks the files once, however many accounts ask", async () => {
+      extendedDownloadMocks.isExtendedReady.mockResolvedValue(true);
+      const { result } = await mountWithExtended();
+      act(() => result.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(result.current.optionalDataSource.extended).toBe("manifest"));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+      act(() => result.current.triggerBackgroundDownloads());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(extendedDownloadMocks.isExtendedReady).toHaveBeenCalledOnce();
+    });
+
     it("opens a new handle when a new file was downloaded", async () => {
       extendedDownloadMocks.isExtendedReady.mockResolvedValue(false);
       const { result } = await mountWithExtended();

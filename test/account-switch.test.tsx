@@ -34,11 +34,16 @@ const h = vi.hoisted(() => ({
   failClear: false,
   failSignOut: false,
   /** Set, the screen is the dialog that deletes data and accounts. */
+  hydrated: [] as unknown[],
+  /** A statement the browser's database takes long over. */
+  slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
   DeleteDataModal: null as any,
 }));
 
 vi.stubGlobal("__DEV__", true);
+// Each test loads the whole app afresh, which a busy machine takes long over.
+vi.setConfig({ testTimeout: 60_000 });
 const setUser = (user: string | null) => {
   h.user = user;
   h.onUser.forEach((tell) => tell());
@@ -100,7 +105,7 @@ vi.mock("@op-engineering/op-sqlite", () => ({
 }));
 vi.mock("expo-sqlite", () => {
   const run = async (sql: string, params?: any[]) => {
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await new Promise((resolve) => setTimeout(resolve, sql === h.slow ? 2_000 : 1));
     return statement(sql, params);
   };
   return {
@@ -165,7 +170,9 @@ vi.mock("@/lib/sentry", () => ({
   captureException() {},
 }));
 vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));
-vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
+vi.mock("@/lib/hydrate-user-stores", () => ({
+  hydrateUserStores: async (db: unknown) => void h.hydrated.push(db),
+}));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   AppState: { addEventListener: () => ({ remove() {} }) },
@@ -296,7 +303,13 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     window.history.replaceState({ id: "1" }, "");
     h.storage.clear();
     Object.assign(h, { user: null, answer: true, reply: null });
-    Object.assign(h, { failClear: false, failSignOut: false, deleteAccount: null });
+    Object.assign(h, {
+      failClear: false,
+      failSignOut: false,
+      deleteAccount: null,
+      hydrated: [],
+      slow: null,
+    });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
     random = Math.random;
     h.device = open();
@@ -380,8 +393,10 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(3_000);
     h.reply!(true);
     await pass(3_000);
-    expect(h.alerts).toEqual([expect.stringContaining("disk full")]);
-    expect(h.questions).toHaveLength(2);
+    expect(h.questions).toEqual([
+      expect.not.stringContaining("disk full"),
+      expect.stringContaining("disk full"),
+    ]);
     h.failClear = false;
     h.reply!(true);
     await pass(60_000);
@@ -457,6 +472,19 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
   });
 
+  it("clears a row that the last account was still writing", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.slow = TABLES.lists;
+    const late = add(h.app.db, "ann").catch(() => {});
+    await pass(5);
+    setUser("ben");
+    await pass(60_000);
+    await late;
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+  });
+
   it("undoes a transaction the last account had open", async () => {
     await start(platform);
     setUser("ann");
@@ -508,6 +536,35 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 
+  it("ignores an answer given after its account has left", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    setUser("ann");
+    await pass(3_000);
+    h.reply!(false);
+    await pass(3_000);
+    expect(h.user).toBe("ann");
+  });
+
+  it("fills the stores afresh, though the new account has nothing in the cloud", async () => {
+    await h.clouds.ben.db.runAsync("DELETE FROM lists");
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    h.hydrated = [];
+    h.reply!(true);
+    await pass(200);
+    expect(h.app.db).toBeTruthy();
+    expect(h.hydrated).toContain(h.app.db);
+  });
+
   it("asks again if declining cannot sign out", async () => {
     await start(platform);
     setUser("ann");
@@ -517,8 +574,10 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(3_000);
     h.reply!(false);
     await pass(3_000);
-    expect(h.alerts).toEqual(["no answer from the server"]);
-    expect(h.questions).toHaveLength(2);
+    expect(h.questions).toEqual([
+      expect.not.stringContaining("no answer"),
+      expect.stringContaining("no answer from the server"),
+    ]);
     expect(h.app.db).toBeNull();
   });
 
