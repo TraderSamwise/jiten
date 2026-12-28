@@ -432,6 +432,7 @@ async function send(
   run: Run,
   outgoing: Outgoing[],
   onProgress?: (progress: number) => void,
+  onTaken?: (rows: SentRow[]) => void,
 ): Promise<{ left: SentRow[]; version: number; pushed: number }> {
   const left: SentRow[] = [];
   let version = NaN;
@@ -447,8 +448,10 @@ async function send(
       try {
         const statements = [...before, ...chunk.map((o) => o.statement), ...after];
         const results = await run.turso.migrate(statements);
+        const isTaken = (_: unknown, j: number) => results[before.length + j].rowsAffected > 0;
+        onTaken?.(chunk.filter(isTaken).flatMap(({ row }) => row ?? []));
         chunk.forEach(({ row }, j) => {
-          const taken = results[before.length + j].rowsAffected > 0;
+          const taken = isTaken(row, j);
           if (taken) pushed++;
           if (row && (taken || !row.mutable)) run.known.set(nameOf(row.table, row.key), row.at);
           else if (row) left.push(row);
@@ -588,24 +591,29 @@ const isRecent = (at: string) => {
   return age >= 0 && age < COMPARE_INTERVAL_MS;
 };
 
-/** What a compare found, when it began, and the server's version then. */
+/** What a compare found, less what has arrived since. */
 interface Found extends Difference {
+  /** When it began, and the server's version then. */
   at: string;
   version: number;
+  /** What was stored under COMPARED_AT_KEY after it. */
+  mark: string;
+  /** Rows of `pull` that this device refused. */
+  refused: Set<string>;
 }
 
 /** Kept until a sync gets through, for the account that the client is of. */
 const lastFound = new WeakMap<Client, Found>();
 
 /**
- * What a sync that then failed found shortly before. Other than a new compare it reads nothing
- * on the server. What was edited since goes by its date. A restore and a hard sync clear
- * COMPARED_AT_KEY, as they change more than that.
+ * What a sync that then failed found shortly before, to go on with instead of a new compare.
+ * What was edited since goes by its date. A restore changes more than that, and so does a hard
+ * sync: both clear COMPARED_AT_KEY.
  */
 async function foundBefore(db: WrappedUserDb, turso: Client): Promise<Found | null> {
   const last = lastFound.get(turso);
   if (!last || !isRecent(last.at)) return null;
-  return (await getSyncMeta(db, COMPARED_AT_KEY)) === last.at ? last : null;
+  return (await getSyncMeta(db, COMPARED_AT_KEY)) === last.mark ? last : null;
 }
 
 async function findDifference(
@@ -614,10 +622,12 @@ async function findDifference(
   at: string,
   version: number,
 ): Promise<Found> {
-  const found = { ...(await compare(db, turso)), at, version };
-  // A device without room can still send. It only compares again at the next try.
+  const difference = await compare(db, turso);
+  // A device without room keeps the mark it has, and can still send.
   await setSyncMeta(db, COMPARED_AT_KEY, at).catch(() => {});
-  lastFound.set(turso, found);
+  const mark = await getSyncMeta(db, COMPARED_AT_KEY);
+  const found = { ...difference, at, version, mark: mark ?? "", refused: new Set<string>() };
+  if (mark !== null) lastFound.set(turso, found);
   return found;
 }
 
@@ -676,12 +686,16 @@ export async function sync(
     onLabel?.("Downloading...");
     const wanted = [...pull.values()].reduce((n, keys) => n + keys.length, 0);
     let done = 0;
-    for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES])
-      await pullRows(run, table, pull.get(table.name) ?? [], (n) =>
-        onProgress?.(0.1 + (0.4 * (done += n)) / wanted),
-      );
+    for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
+      const keys = pull.get(table.name) ?? [];
+      await pullRows(run, table, [...keys], (n) => {
+        keys.splice(0, n);
+        for (const row of run.refused) found?.refused.add(row);
+        onProgress?.(0.1 + (0.4 * (done += n)) / wanted);
+      });
+    }
     if (found) {
-      pull.clear(); // the next try need not take them again
+      for (const row of found.refused) run.refused.add(row);
       const merged = await mergeWordsAddedTwice(localDb);
       push.set("list_entries", [...(push.get("list_entries") ?? []), ...merged]);
       run.pulled += merged.length;
@@ -699,8 +713,8 @@ export async function sync(
       statement: { sql: "DELETE FROM confusion_pairs WHERE id = ?", args: [id] },
     }));
     // A compare has found what was missing there, so do not send the whole library.
-    const all = lastPushedAt <= EPOCH || lastPushedAt > startedAt;
-    const since = lateBy(found && all ? found.at : lastPushedAt);
+    const isUnknown = lastPushedAt <= EPOCH || (found && lastPushedAt > found.at);
+    const since = lateBy(found && isUnknown ? found.at : lastPushedAt);
     for (const table of MUTABLE_TABLES) {
       const rows = await rowsToPush(run, table, since, push.get(table.name) ?? []);
       // A compare tries refused rows again; until then they would fail each time.
@@ -715,7 +729,14 @@ export async function sync(
     let seen: number | null = found && known === version ? version : null;
     let pushed = 0;
     if (outgoing.length > 0) {
-      const sent = await send(run, outgoing, (p) => onProgress?.(0.5 + p * 0.5));
+      const onTaken = (rows: SentRow[]) => {
+        const taken = new Set(rows.map((row) => nameOf(row.table, row.key)));
+        for (const table of MUTABLE_TABLES) {
+          const left = push.get(table.name)?.filter((key) => !taken.has(nameOf(table, key)));
+          if (left) push.set(table.name, left);
+        }
+      };
+      const sent = await send(run, outgoing, (p) => onProgress?.(0.5 + p * 0.5), onTaken);
       await localDb.runAsync("DELETE FROM sync_meta WHERE key = ?", [LOSING_PAIRS_KEY]);
       for (const table of MUTABLE_TABLES) {
         const left = sent.left.filter((row) => row.table === table);

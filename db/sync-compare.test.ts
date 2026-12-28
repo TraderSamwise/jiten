@@ -24,7 +24,7 @@ import {
 } from "@/lib/smart-review";
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
-import { sync } from "./sync-engine";
+import { REFUSED_KEY, sync } from "./sync-engine";
 import { COMPARED_AT_KEY, COMPARED_VERSION_KEY, LAST_SEEN_PUSH_VERSION_KEY } from "./sync-local";
 import {
   DATA_CATEGORIES,
@@ -279,6 +279,18 @@ describe("a server that refuses writes", () => {
   const expectSame = async () =>
     expect(server.prepare(NOTES).all()).toEqual(await a.getAllAsync(NOTES));
 
+  /** Rows that only a compare finds, which is due then. */
+  const dateBack = async (db: TestDb, table: string) => {
+    await db.runAsync(`UPDATE ${table} SET updated_at = '2026-06-01T00:00:00.000Z'`);
+    await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+  };
+  /** Direction, table and key of each row that is noted as refused. */
+  const refusedRows = async () => {
+    const query = "SELECT value FROM sync_meta WHERE key = ?";
+    const noted = await a.getFirstAsync<{ value: string }>(query, [REFUSED_KEY]);
+    return (JSON.parse(noted?.value ?? "[]") as string[]).map((row) => row.split(" ", 3));
+  };
+
   /** Why a compare is due, each with a row that only a compare finds. */
   const reasons = {
     "an update": async () => {
@@ -373,6 +385,142 @@ describe("a server that refuses writes", () => {
     app.execute = execute;
     expect(await trySync()).toBe(true);
     expect(compares).toBe(1);
+    await expectSame();
+  });
+
+  it.each([1, 25])("records, over failed tries, the %i rows refused by this device", async (n) => {
+    for (let i = 0; i < n; i++) await createList(b, `theirs-${i}`);
+    await syncOn(b);
+    await a.runAsync(
+      "CREATE TRIGGER no_lists BEFORE INSERT ON lists BEGIN SELECT RAISE(ABORT, 'constraint'); END",
+    );
+    refuses = true;
+    for (let i = 0; i < 3; i++) {
+      await note(a, "六", `edit ${i}`);
+      expect(await trySync()).toBe(false);
+    }
+    refuses = false;
+    // Past a number of them the user is told, once what this device has is sent.
+    expect(await trySync()).toBe(n === 1);
+    expect(compares).toBe(1);
+    expect(
+      server.prepare("SELECT mnemonic FROM user_kanji_notes WHERE literal = '六'").all(),
+    ).toEqual([{ mnemonic: "edit 2" }]);
+    expect((await refusedRows()).sort()).toEqual(
+      Array.from({ length: n }, (_, i) => ["pull", "lists", `theirs-${i}`]).sort(),
+    );
+  });
+
+  it("gets an edit made just after the compare though a clock that was fast was set right", async () => {
+    pass(8 * MINUTE);
+    await note(a, "一", "by the fast clock");
+    expect(await trySync()).toBe(true);
+    pass(-8 * MINUTE);
+    await note(b, "五", "theirs");
+    await syncOn(b);
+    refuses = true;
+    await note(a, "七", "before the compare");
+    expect(await trySync()).toBe(false);
+    await note(a, "六", "after it");
+    for (let i = 0; i < 17; i++) expect(await trySync()).toBe(false);
+    refuses = false;
+    for (let i = 0; i < 2; i++) expect(await trySync()).toBe(true);
+    await expectSame();
+  });
+
+  describe("goes on where it was cut off", () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) => String.fromCharCode(0x5000 + i));
+
+    it("with a download", async () => {
+      for (const literal of many(3500)) await note(b, literal, "theirs");
+      await dateBack(b, "user_kanji_notes");
+      await syncOn(b);
+      const { execute } = app;
+      let [pages, fetched] = [0, 0];
+      app.execute = async (statement: InStatement) => {
+        const { sql, args } = statement as { sql: string; args: unknown[] };
+        if (/FROM user_kanji_notes WHERE literal IN/.test(sql)) {
+          if (++pages % 2 === 0) throw new Error("Network request failed");
+          fetched += args.length;
+        }
+        return execute(statement);
+      };
+      for (let i = 0; i < 3; i++) expect(await trySync()).toBe(false);
+      expect(await trySync()).toBe(true);
+      expect([compares, fetched]).toEqual([1, 3500]);
+      await expectSame();
+    });
+
+    it("with an upload", async () => {
+      await importBackup(a, file(Object.fromEntries(many(9).map((key) => [key, "restored"]))));
+      for (const literal of many(1700)) await note(a, literal, "mine");
+      await dateBack(a, "user_kanji_notes");
+      const { migrate } = app;
+      let [batches, sent] = [0, 0];
+      app.migrate = async (statements) => {
+        if (++batches % 2 === 0) throw new Error("Network request failed");
+        sent += statements.filter((s) => /user_kanji_notes/.test(JSON.stringify(s))).length;
+        return migrate(statements);
+      };
+      for (let i = 0; i < 3; i++) expect(await trySync()).toBe(false);
+      expect(await trySync()).toBe(true);
+      expect(compares).toBe(1);
+      expect(sent).toBeLessThan(1710);
+      await expectSame();
+    });
+  });
+
+  it("gets a word that was made one of two while it refused them", async () => {
+    await createList(a, "mine");
+    expect(await trySync()).toBe(true);
+    await syncOn(b);
+    for (const [db, id] of [
+      [a, "one"],
+      [b, "two"],
+    ] as const) {
+      await createEntry(db, id, "mine");
+      await dateBack(db, "list_entries");
+    }
+    await syncOn(b);
+    pass(20 * MINUTE);
+    refuses = true;
+    for (let i = 0; i < 19; i++) expect(await trySync()).toBe(false);
+    refuses = false;
+    expect(await trySync()).toBe(true);
+    const live = "SELECT id, updated_at FROM list_entries WHERE deleted_at IS NULL ORDER BY id";
+    expect(await a.getAllAsync(live)).toHaveLength(1);
+    expect(server.prepare(live).all()).toEqual(await a.getAllAsync(live));
+  });
+
+  it("gets a row it once refused for itself, and that is no longer noted", async () => {
+    server.exec("CREATE TRIGGER no_lists BEFORE INSERT ON lists BEGIN SELECT RAISE(IGNORE); END");
+    await createList(a, "mine");
+    expect(await trySync()).toBe(true);
+    expect(await refusedRows()).toEqual([["push", "lists", "mine"]]);
+    await reasons["an update"]();
+    refuses = true;
+    expect(await trySync()).toBe(false);
+    server.exec("DROP TRIGGER no_lists");
+    refuses = false;
+    expect(await trySync()).toBe(true);
+    expect(serverIds("lists")).toEqual(["mine"]);
+    expect(await refusedRows()).toEqual([]);
+  });
+
+  it("is not compared with at every try of a device that is full itself", async () => {
+    await reasons["news from another device"]();
+    const full = withStatements(a, () => ({
+      runAsync: async () => {
+        throw new Error("database or disk is full");
+      },
+    }));
+    for (let i = 0; i < 19; i++) {
+      expect((await sync(full, app, { userId: "me", background: true })).ok).toBe(false);
+      pass(MINUTE / 2);
+    }
+    expect(compares).toBe(1);
+    expect(await trySync()).toBe(true);
     await expectSame();
   });
 
