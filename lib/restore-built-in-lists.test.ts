@@ -10,7 +10,7 @@ import { attemptBackup, importBackup } from "./data-backup";
 import { dropDoubledWords } from "./doubled-words";
 import { graduateFrames } from "./rtk-graduate";
 import { makeDefaultListId, seedDefaultListsIfNeeded } from "./seed-default-lists";
-import { answerInPlace, nextSequentialCards } from "./study-place";
+import { answerInPlace, nextSequentialCards, undoInPlace } from "./study-place";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/sentry", () => ({ captureException: () => {}, captureMessage: () => {} }));
@@ -396,6 +396,19 @@ describe.each([
       expect(await words(here)).toEqual(KANJI);
       await dropDoubledWords(here);
       expect(await everything(here)).toEqual(once);
+    });
+
+    test("keep the place when an answer from before the repair is taken back", async () => {
+      const here = await device();
+      await double(here);
+      const drizzle = getUserDrizzle(here);
+      const next = () => nextSequentialCards(drizzle, N5, 9, async (rows) => rows);
+      const entries = await next();
+      for (const { id } of entries.slice(0, 4)) await answerInPlace(drizzle, N5, id, true);
+      const last = await answerInPlace(drizzle, N5, entries[4].id, true);
+      await dropDoubledWords(here);
+      await undoInPlace(drizzle, N5, last);
+      expect((await next()).map((row) => row.kanji_literal)).toEqual(["火", "水"]);
     });
 
     test("keep the place when the two copies are in different orders", async () => {

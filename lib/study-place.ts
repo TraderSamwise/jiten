@@ -83,6 +83,9 @@ async function countTo(db: UserDrizzle, listId: string, after: string | null): P
   return (await firstValue<number>(db, count)) ?? 0;
 }
 
+const isThere = async (db: UserDrizzle, entryId: string) =>
+  !!(await firstValue(db, sql`SELECT 1 FROM list_entries WHERE id = ${entryId}`));
+
 async function readPlace(db: UserDrizzle, listId: string): Promise<Note> {
   const { count, at } = await startsEdit(readList(db, listId));
   const value = await firstValue<string>(
@@ -93,7 +96,7 @@ async function readPlace(db: UserDrizzle, listId: string): Promise<Note> {
   const owed = note?.owed ?? [];
   if (note?.after && note.count === count && note.at === at) {
     const { after } = note;
-    if (await firstValue(db, sql`SELECT 1 FROM list_entries WHERE id = ${after}`)) {
+    if (await isThere(db, after)) {
       return { after, owed, count, at };
     }
   }
@@ -128,8 +131,8 @@ async function writePlace(db: UserDrizzle, listId: string, { after, owed }: Stud
 }
 
 /**
- * Takes an answer back. If another device moved the place since, that stands, and only
- * the word is asked again. One that got to the very same word cannot be told apart.
+ * Takes an answer back. If another device moved the place since, or the entry before it was
+ * a double and is gone, the place stands, and only the word is asked again. One that got to the very same word cannot be told apart.
  */
 export function undoInPlace(
   db: UserDrizzle,
@@ -138,7 +141,7 @@ export function undoInPlace(
 ): Promise<void> {
   return inTurn(async () => {
     const now = await readPlace(db, listId);
-    const movedSince = now.after !== to;
+    const movedSince = now.after !== to || (from !== null && !(await isThere(db, from)));
     const owed = now.owed.filter((id) => id !== entryId);
     if (wasOwed || movedSince) owed.push(entryId);
     if (movedSince || from === to) await writeNote(db, listId, { ...now, owed });
