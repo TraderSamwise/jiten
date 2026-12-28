@@ -94,9 +94,9 @@ function startWorker() {
     open: (nativeDatabaseId = 1) =>
       send("open", { nativeDatabaseId, databasePath: "user.db", options: {} }),
     exec: (source: string, nativeDatabaseId = 1) => send("exec", { nativeDatabaseId, source }),
-    async count(nativeDatabaseId = 1) {
-      const statement = { nativeDatabaseId, nativeStatementId: 900 + nextId };
-      await send("prepare", { ...statement, source: "SELECT count(*) FROM t" });
+    async count(where = "1") {
+      const statement = { nativeDatabaseId: 1, nativeStatementId: 900 + nextId };
+      await send("prepare", { ...statement, source: `SELECT count(*) FROM t WHERE ${where}` });
       await send("run", {
         ...statement,
         bindParams: {},
@@ -175,21 +175,19 @@ describe("the patched SQLite worker", () => {
   it("rolls back a transaction that is cut off, even with a statement left open", async () => {
     const a = startWorker();
     await a.open();
-    await a.exec("PRAGMA journal_mode = MEMORY; CREATE TABLE t (x); INSERT INTO t VALUES (1)");
+    const row = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)";
+    await a.exec("PRAGMA journal_mode = MEMORY; CREATE TABLE t (x, y)");
+    await a.exec(`INSERT INTO t ${row} SELECT 'old', hex(zeroblob(200)) FROM n`);
     // More than the page cache holds, so part of it is in the file before the commit.
-    await a.exec("PRAGMA cache_size = 5; BEGIN");
-    await a.exec(
-      "INSERT INTO t WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) SELECT hex(randomblob(200)) FROM n",
-    );
-    await a.send("prepare", {
-      nativeDatabaseId: 1,
-      nativeStatementId: 1,
-      source: "SELECT x FROM t",
-    });
+    await a.exec("PRAGMA cache_size = 5; BEGIN; UPDATE t SET x = 'new'");
+    // As left by a query that the hand-over cut off between two of its messages.
+    const query = { nativeDatabaseId: 1, nativeStatementId: 1 };
+    await a.send("prepare", { ...query, source: "SELECT x FROM t" });
+    await a.send("step", query);
     await a.closeVfs();
 
     const b = startWorker();
     await b.open();
-    expect(await b.count()).toBe(1);
+    expect(await b.count("x = 'old'")).toBe(2000);
   });
 });
