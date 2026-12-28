@@ -1,0 +1,287 @@
+/**
+ * A sync after the built-in lists got their fixed ids, cut off at each of its requests, and
+ * the next one, which goes on with what the first had found.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type Database from "better-sqlite3";
+import type { Client } from "@libsql/client/web";
+import { connect, createSyncServer } from "@/test/sync-server";
+import { createMigratedDb, createTestDb } from "@/test/test-db";
+import { giveDefaultsFixedIds } from "./default-ids";
+import { compare } from "./sync-compare";
+import { sync } from "./sync-engine";
+import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY } from "./sync-local";
+
+vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
+vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
+
+const day = (n: number) => new Date(Date.UTC(2026, 2, n)).toISOString();
+const WORDS = "default-jlpt-n5-words";
+
+type Row = Record<string, string | number>;
+function insert(file: Database.Database, table: string, row: Row) {
+  const names = Object.keys(row);
+  file
+    .prepare(`INSERT INTO ${table} (${names}) VALUES (${names.map((name) => `@${name}`)})`)
+    .run(row);
+}
+const addList = (file: Database.Database, id: string, name: string, is_default: number) =>
+  insert(file, "lists", { id, name, is_default, created_at: day(1), updated_at: day(3) });
+const addWord = (file: Database.Database, id: string, list_id: string, entry_id: number) =>
+  insert(file, "list_entries", {
+    ...{ id, list_id, entry_id, position: entry_id, added_at: day(1), updated_at: day(1) },
+  });
+const addCard = (file: Database.Database, id: string, list_id: string) =>
+  insert(file, "srs_cards", {
+    ...{ id, entry_id: 1, list_id, due: day(1), stability: 0, difficulty: 0 },
+    ...{ elapsed_days: 0, scheduled_days: 0, reps: 4, lapses: 0, state: 2 },
+    ...{ created_at: day(1), updated_at: day(1) },
+  });
+const addNote = (file: Database.Database, literal: string) =>
+  insert(file, "user_kanji_notes", { literal, mnemonic: "m", updated_at: day(2) });
+const review = (file: Database.Database, id: string, reps: number) =>
+  file
+    .prepare("UPDATE srs_cards SET reps = ?, updated_at = ? WHERE id = ?")
+    .run(reps, new Date().toISOString(), id);
+const live = (file: Database.Database, columns: string, from: string) =>
+  file
+    .prepare(`SELECT ${columns} FROM ${from} AND deleted_at IS NULL ORDER BY 1`)
+    .raw()
+    .all()
+    .map((row) => (row as unknown[]).join(" "));
+
+/** Every open of a file is another connection to the app, as its caches go by that. */
+const open = (file: Database.Database) => createTestDb(file);
+const syncs = (file: Database.Database, cloud: Client) =>
+  sync(open(file), cloud, { userId: "me", background: true });
+
+let server: Database.Database;
+beforeEach(() => {
+  for (const level of ["log", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+});
+afterEach(() => void vi.restoreAllMocks());
+
+/** Two devices on a build before JTN-87, and what only a compare finds, on either side. */
+async function twoDevices() {
+  server = createSyncServer();
+  const [file, other] = [createMigratedDb(), createMigratedDb()];
+  file.exec("INSERT INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')");
+  addList(file, "one", "JLPT N5 Words", 1);
+  addList(file, "mine", "Mine", 0);
+  for (const list of ["one", "mine"])
+    for (const n of [1, 2]) addWord(file, `${list}-${n}`, list, n);
+  for (const id of ["a", "b", "c"]) addCard(file, id, "one");
+  addCard(file, "of mine", "mine");
+  for (const each of [file, other])
+    expect(await syncs(each, connect(server))).toMatchObject({ ok: true });
+  review(other, "b", 9);
+  expect(await syncs(other, connect(server))).toMatchObject({ ok: true });
+  // As the builds of 7 March 2026 sent it, and builds that did not make one of two words.
+  addList(server, "one", "JLPT N5 Words", 1);
+  for (const list of ["one", "mine"]) addWord(server, `${list}-again`, list, 1);
+  addNote(server, "水");
+  addNote(file, "火");
+  for (const each of [file, other])
+    each
+      .prepare("DELETE FROM sync_meta WHERE key IN (?, ?)")
+      .run(COMPARED_VERSION_KEY, CARDS_MOVED_KEY);
+  return [file, other];
+}
+const getsFixedIds = async (file: Database.Database) => {
+  file.exec("DELETE FROM app_flags WHERE key = 'default_ids_migrated'");
+  await giveDefaultsFixedIds(open(file));
+};
+/** As builds before JTN-87 did it, which kept the date of the cards. */
+const gotFixedIds = async (file: Database.Database) => {
+  file.pragma("foreign_keys = OFF");
+  for (const table of ["list_entries", "srs_cards"])
+    file.exec(`UPDATE ${table} SET list_id = '${WORDS}' WHERE list_id = 'one'`);
+  file.exec(`UPDATE lists SET id = '${WORDS}' WHERE id = 'one'`);
+  file.pragma("foreign_keys = ON");
+};
+
+/** The connection of one app, which is lost at request `n`, or just after the server did it. */
+function cutOffAt(n: number, answered: boolean) {
+  const cloud = connect(server);
+  const seen = { requests: 0, compares: 0, armed: true };
+  for (const name of ["execute", "batch", "migrate"] as const) {
+    const request = cloud[name].bind(cloud) as (statements: unknown) => Promise<never>;
+    cloud[name] = (async (statements: unknown) => {
+      const isLost = seen.requests++ === n && seen.armed;
+      if (isLost && !answered) throw new Error("Network request failed");
+      const answer = await request(statements);
+      if (isLost) throw new Error("Network request failed");
+      // Its last request. One that is itself cut off begins again.
+      if (/ AS pk, updated_at AS at /.test(JSON.stringify(statements))) seen.compares++;
+      return answer;
+    }) as never;
+  }
+  return { cloud, seen };
+}
+
+describe.each([
+  ["just now", getsFixedIds],
+  ["by an earlier build", gotFixedIds],
+])("a sync after a list got its fixed id %s", (_when, move) => {
+  it.each([
+    ["before the server did it", false],
+    ["after the server did it", true],
+  ])("can be cut off at any request, %s", async (_which, answered) => {
+    let cut = 0;
+    for (let ok = false; !ok; cut++) {
+      const [file, other] = await twoDevices();
+      await move(file);
+      const { cloud, seen } = cutOffAt(cut, answered);
+      ok = (await syncs(file, cloud)).ok;
+      seen.armed = false;
+      review(file, "c", 7);
+      expect(await syncs(file, cloud)).toMatchObject({ ok: true });
+      const at = `cut off at request ${cut}`;
+      expect(seen.compares, at).toBe(1);
+
+      for (const each of [other, file, other])
+        expect(await syncs(each, connect(server))).toMatchObject({ ok: true });
+      for (const each of [server, file, other]) {
+        expect(live(each, "id, list_id, reps", "srs_cards WHERE 1"), at).toEqual([
+          ...[`a ${WORDS} 4`, `b ${WORDS} 9`, `c ${WORDS} 7`],
+          "of mine mine 4",
+        ]);
+        expect(live(each, "entry_id", "list_entries WHERE list_id = 'mine'"), at).toEqual([
+          "1",
+          "2",
+        ]);
+        expect(live(each, "literal", "user_kanji_notes WHERE 1"), at).toEqual(["水", "火"]);
+      }
+      expect(live(file, "id", `list_entries WHERE list_id = '${WORDS}'`), at).toEqual([
+        "one-1",
+        "one-2",
+      ]);
+      const { pull, push } = await compare(open(file), connect(server));
+      expect([...pull, ...push], at).toEqual([]);
+    }
+  });
+});
+
+it("goes on with what it found though the list only then gets it", async () => {
+  const [file, other] = await twoDevices();
+  const cloud = connect(server);
+  const { migrate } = cloud;
+  cloud.migrate = async () => {
+    throw new Error("Network request failed");
+  };
+  // The list still has its old id, so there is nothing to move in the cloud yet.
+  expect(await syncs(file, cloud)).toMatchObject({ ok: false });
+  cloud.migrate = migrate;
+  await getsFixedIds(file);
+  for (const each of [file, other, file])
+    expect(await syncs(each, each === file ? cloud : connect(server))).toMatchObject({
+      ok: true,
+    });
+  for (const each of [server, file, other])
+    expect(live(each, "id, list_id, reps", "srs_cards WHERE list_id != 'mine'")).toEqual([
+      ...[`a ${WORDS} 4`, `b ${WORDS} 9`, `c ${WORDS} 4`],
+    ]);
+  expect(live(file, "id", `list_entries WHERE list_id = '${WORDS}'`)).toEqual(["one-1", "one-2"]);
+});
+
+describe("a server that refuses writes", () => {
+  const MINUTE = 60_000;
+  let device: Database.Database;
+  let cloud: Client;
+  let refuses: boolean;
+  let seen: { searches: number; compares: number };
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ now: new Date("2026-06-01T10:00:00Z"), toFake: ["Date"] });
+    [device] = await twoDevices();
+    cloud = connect(server);
+    refuses = true;
+    seen = { searches: 0, compares: 0 };
+    const { batch, migrate } = cloud;
+    cloud.batch = async (statements, mode) => {
+      const text = JSON.stringify(statements);
+      if (/SELECT id, list_id FROM srs_cards/.test(text)) seen.searches++;
+      if (/ AS pk, updated_at AS at /.test(text)) seen.compares++;
+      return batch(statements, mode);
+    };
+    cloud.migrate = async (statements) => {
+      if (refuses) throw new Error("database or disk is full");
+      return migrate(statements);
+    };
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  /** The app tries every 30 seconds. */
+  async function tries(n: number, background = true) {
+    const results: boolean[] = [];
+    for (let i = 0; i < n; i++) {
+      results.push((await sync(open(device), cloud, { userId: "me", background })).ok);
+      vi.setSystemTime(Date.now() + MINUTE / 2);
+    }
+    return results;
+  }
+  const none = (n: number) => Array(n).fill(false);
+  const cardsThere = () => live(server, "id, list_id", "srs_cards WHERE list_id != 'mine'");
+  const MOVED = [`a ${WORDS}`, `b ${WORDS}`, `c ${WORDS}`];
+
+  it("is searched once in ten minutes for cards to move", async () => {
+    await gotFixedIds(device);
+    expect(await tries(20)).toEqual(none(20));
+    expect(seen).toEqual({ searches: 1, compares: 0 });
+    expect(await tries(20)).toEqual(none(20));
+    expect(seen).toEqual({ searches: 2, compares: 0 });
+  });
+
+  it("is searched once if there is none to move", async () => {
+    await gotFixedIds(device);
+    server.pragma("foreign_keys = OFF");
+    server.exec(`UPDATE srs_cards SET list_id = '${WORDS}' WHERE list_id = 'one'`);
+    server.pragma("foreign_keys = ON");
+    expect(await tries(20)).toEqual(none(20));
+    expect(seen).toEqual({ searches: 1, compares: 1 });
+  });
+
+  it("gets the cards moved at the first try after it takes writes again", async () => {
+    await gotFixedIds(device);
+    await tries(5);
+    refuses = false;
+    expect(await tries(1)).toEqual([true]);
+    expect(cardsThere()).toEqual(MOVED);
+    // Once more for what came after the first search, and never again.
+    await tries(5);
+    expect(seen.searches).toBe(2);
+  });
+
+  it("is searched each time the user asks", async () => {
+    await gotFixedIds(device);
+    await tries(3);
+    await tries(3, false);
+    expect(seen.searches).toBe(4);
+  });
+
+  it("gets the cards of a list moved that has its fixed id only since the search", async () => {
+    addList(device, "two", "JLPT N4 Words", 1);
+    addCard(device, "d", "two");
+    server.pragma("foreign_keys = OFF");
+    addList(server, "two", "JLPT N4 Words", 1);
+    addCard(server, "d", "two");
+    server.pragma("foreign_keys = ON");
+    await gotFixedIds(device);
+    await tries(2);
+    refuses = false;
+    await getsFixedIds(device);
+    expect(await tries(2)).toEqual([true, true]);
+    expect(cardsThere()).toEqual([...MOVED, "d default-jlpt-n4-words"]);
+  });
+
+  it("gets a card moved that another device sent under an old id since the search", async () => {
+    await gotFixedIds(device);
+    await tries(2);
+    refuses = false;
+    addList(server, "other", "JLPT N4 Words", 1);
+    addCard(server, "d", "other");
+    expect(await tries(2)).toEqual([true, true]);
+    expect(cardsThere()).toEqual([...MOVED, "d default-jlpt-n4-words"]);
+  });
+});

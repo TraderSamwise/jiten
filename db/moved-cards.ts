@@ -1,23 +1,21 @@
-import type { Client } from "@libsql/client/web";
+import type { Client, Row } from "@libsql/client/web";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
+import { LastFound } from "./last-found";
 import { CARDS_MOVED_KEY, getSyncMeta, MOVED_VERSION, setSyncMeta } from "./sync-local";
 import { BUMP_IF_CHANGED, MARK_CHANGES, prepareServer } from "./sync-schema";
 import type { WrappedUserDb } from "./user-db";
 
-/**
- * Builds before JTN-87 gave the built-in lists their fixed ids without a word to the cloud,
- * where the cards stayed in a list that no longer exists. Moves them there, as they are: the
- * latest review stays, whichever device it is from. Every device takes them from there.
- *
- * Which list an old id stood for is known from the cards that this device moved, or from the
- * list itself, which the builds of 7 March 2026 sent. So this comes before anything that
- * replaces the cards here: a pull, or a hard sync, which must not go on if this fails.
- */
-export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null): Promise<void> {
-  if (await getSyncMeta(db, CARDS_MOVED_KEY)) return;
-  if (!turso) throw new Error("There is no connection to the cloud.");
-  // Before a hard sync, no sync may have done so yet. It asks for nothing once it is done.
-  await prepareServer(db, turso);
+/** What the cloud has under old list ids. */
+interface Search {
+  at: string;
+  lists: Row[];
+  cards: Row[];
+  sessions: Row[];
+}
+const lastSearch = new LastFound<Search>();
+
+async function search(turso: Client): Promise<Search> {
+  const at = new Date().toISOString();
   const inOldList = `list_id NOT LIKE 'default-%'
     AND list_id NOT IN (SELECT id FROM lists WHERE is_default IS NOT 1)`;
   const [{ rows: lists }, { rows: cards }, { rows: sessions }] = await turso.batch(
@@ -32,6 +30,31 @@ export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null):
     ],
     "read",
   );
+  return lastSearch.keep(turso, { at, lists, cards, sessions });
+}
+
+/**
+ * Builds before JTN-87 gave the built-in lists their fixed ids without a word to the cloud,
+ * where the cards stayed in a list that no longer exists. Moves them there, as they are: the
+ * latest review stays, whichever device it is from. Every device takes them from there.
+ *
+ * Which list an old id stood for is known from the cards that this device moved, or from the
+ * list itself, which the builds of 7 March 2026 sent. So this comes before anything that
+ * replaces the cards here: a pull, or a hard sync, which must not go on if this fails.
+ *
+ * In the background, a try after one that failed goes on with what that found in the cloud.
+ */
+export async function moveCardsInCloud(
+  db: WrappedUserDb,
+  turso: Client | null,
+  background = false,
+): Promise<void> {
+  if (await getSyncMeta(db, CARDS_MOVED_KEY)) return;
+  if (!turso) throw new Error("There is no connection to the cloud.");
+  // Before a hard sync, no sync may have done so yet. It asks for nothing once it is done.
+  await prepareServer(db, turso);
+  const before = background ? lastSearch.recent(turso) : null;
+  const { lists, cards, sessions } = before ?? (await search(turso));
   const movedHere = await db.getAllAsync<{ id: string; list_id: string }>(
     `SELECT id, list_id FROM srs_cards
      WHERE list_id LIKE 'default-%' AND id IN (SELECT value FROM json_each(?))`,
@@ -71,5 +94,7 @@ export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null):
       BUMP_IF_CHANGED,
     ]);
   }
-  await setSyncMeta(db, CARDS_MOVED_KEY, "1");
+  // What the cloud got since an earlier search is unknown, so the next sync searches again.
+  if (!before || moves.length === 0) await setSyncMeta(db, CARDS_MOVED_KEY, "1");
+  lastSearch.forget(turso);
 }

@@ -4,6 +4,7 @@ import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
 import { requireOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
+import { isRecent, LastFound } from "./last-found";
 import { moveCardsInCloud } from "./moved-cards";
 import { compare, type Difference } from "./sync-compare";
 import {
@@ -60,8 +61,6 @@ interface SyncTable {
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
 const LOSING_PAIRS_KEY = "losing_pairs";
 export const REFUSED_KEY = "refused_rows";
-/** A compare reads every row on the server, which is what the hosting bills for. */
-export const COMPARE_INTERVAL_MS = 10 * 60_000;
 /** Past this many newly refused rows the fault is not in the rows, and the user is told. */
 const MAX_REFUSED_ROWS = 20;
 const PUSH_SIZE = 500;
@@ -597,11 +596,6 @@ export function isNetworkError(err: unknown): boolean {
   );
 }
 
-const isRecent = (at: string) => {
-  const age = Date.now() - Date.parse(at);
-  return age >= 0 && age < COMPARE_INTERVAL_MS;
-};
-
 /** What a compare found, less what has arrived since. */
 interface Found extends Difference {
   /** When it began, and the server's version then. */
@@ -613,8 +607,7 @@ interface Found extends Difference {
   refused: Set<string>;
 }
 
-/** Kept until a sync gets through, for the account that the client is of. */
-const lastFound = new WeakMap<Client, Found>();
+const lastFound = new LastFound<Found>();
 
 /**
  * What a sync that then failed found shortly before, to go on with instead of a new compare.
@@ -622,9 +615,8 @@ const lastFound = new WeakMap<Client, Found>();
  * sync: both clear COMPARED_AT_KEY.
  */
 async function foundBefore(db: WrappedUserDb, turso: Client): Promise<Found | null> {
-  const last = lastFound.get(turso);
-  if (!last || !isRecent(last.at)) return null;
-  return (await getSyncMeta(db, COMPARED_AT_KEY)) === last.mark ? last : null;
+  const last = lastFound.recent(turso);
+  return last && (await getSyncMeta(db, COMPARED_AT_KEY)) === last.mark ? last : null;
 }
 
 async function findDifference(
@@ -638,7 +630,7 @@ async function findDifference(
   await setSyncMeta(db, COMPARED_AT_KEY, at).catch(() => {});
   const mark = await getSyncMeta(db, COMPARED_AT_KEY);
   const found = { ...difference, at, version, mark: mark ?? "", refused: new Set<string>() };
-  if (mark !== null) lastFound.set(turso, found);
+  if (mark !== null) lastFound.keep(turso, found);
   return found;
 }
 
@@ -672,7 +664,7 @@ export async function sync(
 
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
-    await moveCardsInCloud(localDb, turso);
+    await moveCardsInCloud(localDb, turso, background);
     const run: Run = {
       db: localDb,
       turso,
@@ -769,7 +761,7 @@ export async function sync(
       // For a build from before the compare, should the app be rolled back to one.
       await setSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY, String(seen));
     }
-    lastFound.delete(turso);
+    lastFound.forget(turso);
     // This device holds all that the server had then. A restore goes by it.
     if (known === version) await setSyncMeta(localDb, LAST_PULLED_AT_KEY, startedAt);
     onProgress?.(1);
