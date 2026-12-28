@@ -1083,6 +1083,18 @@ describe("a row that cannot simply be written", () => {
     expect(await count(b, REFUSED)).toBe(0);
   });
 
+  it("dates a pair that has no date when it settles it", async () => {
+    await pairUnderBothIds(["id-1", "id-2"]);
+    const [a] = devices;
+    const same = "UPDATE confusion_pairs SET last_confused_at = '2025-01-01', created_at = ''";
+    server.exec(same);
+    await a.db.runAsync(`${same}, updated_at = NULL`);
+    await syncOn(a);
+    const dated = "SELECT id FROM confusion_pairs WHERE updated_at > '2026'";
+    expect(await a.db.getAllAsync(dated)).toEqual([{ id: "id-1" }]);
+    expect(onServer(dated)).toEqual([{ id: "id-1" }]);
+  });
+
   it("keeps the merged pair when the server's own copy of it arrives after", async () => {
     await pairUnderBothIds(["id-2", "id-1"]);
     const [, b] = devices;
