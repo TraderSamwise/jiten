@@ -55,15 +55,16 @@ export async function moveCardsInCloud(
   await prepareServer(db, turso);
   const before = background ? lastSearch.recent(turso) : null;
   const { lists, cards, sessions } = before ?? (await search(turso));
+  // Past the indexes, of which damage may have left one that cannot be read or has lost a row.
   const movedHere = await db.getAllAsync<{ id: string; list_id: string }>(
-    `SELECT id, list_id FROM srs_cards
+    `SELECT id, list_id FROM srs_cards NOT INDEXED
      WHERE list_id LIKE 'default-%' AND id IN (SELECT value FROM json_each(?))`,
     [JSON.stringify(cards.map((card) => card.id))],
   );
   // The user's own by what this device knows, or one that has yet to get its fixed id here,
   // along with its cards. `giveDefaultsFixedIds` has the cloud looked through again then.
   const keptHere = await db.getAllAsync<{ id: string }>(
-    `SELECT id FROM lists WHERE (is_default = 0 OR deleted_at IS NULL)
+    `SELECT id FROM lists NOT INDEXED WHERE (is_default = 0 OR deleted_at IS NULL)
        AND id IN (SELECT value FROM json_each(?))`,
     [JSON.stringify(lists.map((list) => list.id))],
   );

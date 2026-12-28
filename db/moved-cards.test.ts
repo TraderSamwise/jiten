@@ -3,11 +3,13 @@
  * the next one, which goes on with what the first had found.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import SQLite from "better-sqlite3";
 import type Database from "better-sqlite3";
 import type { Client } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { giveDefaultsFixedIds } from "./default-ids";
+import { moveCardsInCloud } from "./moved-cards";
 import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
 import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY } from "./sync-local";
@@ -283,5 +285,58 @@ describe("a server that refuses writes", () => {
     addCard(server, "d", "other");
     expect(await tries(2)).toEqual([true, true]);
     expect(cardsThere()).toEqual([...MOVED, "d default-jlpt-n4-words"]);
+  });
+});
+
+describe("on a damaged database", () => {
+  const ID_INDEX = "sqlite_autoindex_srs_cards_1";
+  const rootOf = (file: Database.Database, name: string) =>
+    file.prepare("SELECT rootpage FROM sqlite_master WHERE name = ?").pluck().get(name) as number;
+
+  /** Has the table's index by id lose these. */
+  function loseIds(file: Database.Database, table: string, ids: string[]) {
+    const lost = ids.map((id) => `'${id}'`).join(", ");
+    file.exec(`CREATE INDEX part ON ${table}(id) WHERE id NOT IN (${lost})`);
+    const byId = `sqlite_autoindex_${table}_1`;
+    const [index, part] = [rootOf(file, byId), rootOf(file, "part")];
+    file.unsafeMode().exec(`PRAGMA writable_schema = ON;
+      UPDATE sqlite_master SET rootpage = ${part} WHERE name = '${byId}';
+      UPDATE sqlite_master SET rootpage = ${index} WHERE name = 'part';
+      PRAGMA writable_schema = RESET; DROP INDEX part`);
+  }
+
+  it("moves the cards though the index by id cannot be read", async () => {
+    const [file] = await twoDevices();
+    await gotFixedIds(file);
+    const bytes = file.serialize();
+    const [pageSize, page] = [bytes.readUInt16BE(16), rootOf(file, ID_INDEX)];
+    bytes.fill(0, (page - 1) * pageSize, page * pageSize);
+    await moveCardsInCloud(open(new SQLite(bytes)), connect(server));
+    expect(live(server, "id, list_id", "srs_cards WHERE id != 'of mine'")).toEqual([
+      ...[`a ${WORDS}`, `b ${WORDS}`, `c ${WORDS}`],
+    ]);
+  });
+
+  it("knows a list from a card that the index by id has lost", async () => {
+    const [file] = await twoDevices();
+    await gotFixedIds(file);
+    // Only the cards say what the old id stood for.
+    server.pragma("foreign_keys = OFF");
+    server.exec("DELETE FROM lists WHERE id = 'one'");
+    loseIds(file, "srs_cards", ["a", "b", "c"]);
+    await moveCardsInCloud(open(file), connect(server));
+    expect(live(server, "id, list_id", "srs_cards WHERE id != 'of mine'")).toEqual([
+      ...[`a ${WORDS}`, `b ${WORDS}`, `c ${WORDS}`],
+    ]);
+  });
+
+  it("does not take the user's own list for a built-in one if the index has lost it", async () => {
+    const [file] = await twoDevices();
+    await gotFixedIds(file);
+    // Marked by its name by an old release, and since put right on this device only.
+    server.exec("UPDATE lists SET is_default = 1 WHERE id = 'mine'");
+    loseIds(file, "lists", ["mine"]);
+    await moveCardsInCloud(open(file), connect(server));
+    expect(live(server, "id, list_id", "srs_cards WHERE id = 'of mine'")).toEqual(["of mine mine"]);
   });
 });
