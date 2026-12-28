@@ -40,13 +40,16 @@ vi.mock("react-native", () => ({
     onChangeText,
     onSubmitEditing,
     onBlur,
+    editable,
   }: {
     value?: string;
     onChangeText?: (t: string) => void;
     onSubmitEditing?: () => void;
     onBlur?: () => void;
+    editable?: boolean;
   }) => (
     <input
+      readOnly={editable === false}
       aria-label="keyword"
       value={value ?? ""}
       onChange={(e) => onChangeText?.(e.target.value)}
@@ -121,7 +124,7 @@ function view(
       canGenerate
       onGenerate={() => {}}
       onSave={() => {}}
-      onKeyword={() => {}}
+      onKeyword={async () => {}}
       onKeep={() => {}}
       onSkip={() => {}}
     />,
@@ -192,7 +195,7 @@ describe("regenerating", () => {
         canGenerate
         onGenerate={() => {}}
         onSave={() => {}}
-        onKeyword={() => {}}
+        onKeyword={async () => {}}
         onKeep={() => {}}
         onSkip={() => {}}
       />,
@@ -221,7 +224,7 @@ describe("regenerating", () => {
         canGenerate
         onGenerate={() => {}}
         onSave={() => {}}
-        onKeyword={() => {}}
+        onKeyword={async () => {}}
         onKeep={() => {}}
         onSkip={() => {}}
       />,
@@ -250,7 +253,7 @@ describe("regenerating", () => {
         canGenerate
         onGenerate={() => {}}
         onSave={() => {}}
-        onKeyword={() => {}}
+        onKeyword={async () => {}}
         onKeep={() => {}}
         onSkip={() => {}}
       />,
@@ -277,7 +280,7 @@ describe("the keyword", () => {
         canGenerate
         onGenerate={() => {}}
         onSave={() => {}}
-        onKeyword={() => {}}
+        onKeyword={async () => {}}
         onKeep={() => {}}
         onSkip={() => {}}
       />,
@@ -377,7 +380,7 @@ describe("a story landing while the learner is writing their own", () => {
     canGenerate: true,
     onGenerate: () => {},
     onSave: () => {},
-    onKeyword: () => {},
+    onKeyword: async () => {},
     onKeep: () => {},
     onSkip: () => {},
   });
@@ -394,7 +397,7 @@ describe("a story landing while the learner is writing their own", () => {
 
     // They tapped Generate, then opened the editor themselves while it ran.
     fireEvent.click(screen.getByText("Write it"));
-    expect(editor()).toBeTruthy();
+    const theirs = editor();
 
     rerender(
       <MeetFrame
@@ -409,7 +412,24 @@ describe("a story landing while the learner is writing their own", () => {
     );
     // The editor is not re-seeded with the machine's story, so whatever they
     // typed is still what is in front of them.
-    expect(editor()).not.toContain("the machine's");
+    expect(editor()).toBe(theirs);
+    // Not even while they wait for another, once they ask for one.
+    fireEvent.click(screen.getByText("Regenerate"));
+    expect(editor()).toBe(theirs);
+    const later = { literal: "親", story: "the next", attempt: 2, loading: false, message: null };
+    rerender(<MeetFrame {...props(later)} />);
+    expect(editor()).toContain("the next");
+  });
+
+  it("shows it when they ask for one after closing their own", () => {
+    const { rerender } = render(<MeetFrame {...props(nothing)} />);
+    fireEvent.click(screen.getByText("Write it"));
+    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(screen.getByText("Generate"));
+    expect(editor()).toBeNull();
+    const story = { literal: "親", story: "the needle", attempt: 1, loading: false, message: null };
+    rerender(<MeetFrame {...props(story)} />);
+    expect(editor()).toContain("the needle");
   });
 
   it("does replace it when they ask for a regenerate", () => {
@@ -442,7 +462,7 @@ describe("without the strokes tier", () => {
         canGenerate={false}
         onGenerate={() => {}}
         onSave={() => {}}
-        onKeyword={() => {}}
+        onKeyword={async () => {}}
         onKeep={() => {}}
         onSkip={() => {}}
       />,
@@ -490,6 +510,7 @@ describe("moving on", () => {
 });
 
 describe("while the story is being saved", () => {
+  const field = () => screen.getByLabelText<HTMLInputElement>("keyword");
   const ready = { literal: "親", story: "the needle", attempt: 1, loading: false, message: null };
   const page = (saving: boolean, onKeyword = vi.fn(), onSave = vi.fn()) => (
     <MeetFrame
@@ -518,14 +539,32 @@ describe("while the story is being saved", () => {
     expect([isDisabled("parent"), isDisabled("Regenerate")]).toEqual([true, true]);
   });
 
-  it("saves the keyword still in its field too", () => {
+  it("hands over the keyword still in its field, and keeps it there", () => {
     const [onKeyword, onSave] = [vi.fn(), vi.fn()];
-    render(page(false, onKeyword, onSave));
+    const { rerender } = render(page(false, onKeyword, onSave));
     fireEvent.click(screen.getByText("parent"));
-    fireEvent.change(screen.getByLabelText("keyword"), { target: { value: "folks" } });
+    fireEvent.change(field(), { target: { value: "folks" } });
     // On a phone the tap does not take the focus from the field.
     fireEvent.click(screen.getByText("Save"));
-    expect(onKeyword).toHaveBeenCalledExactlyOnceWith("folks");
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("typed");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("typed", "folks");
+    rerender(page(true, onKeyword, onSave));
+    expect(field().readOnly).toBe(true);
+    fireEvent.blur(field());
+    expect(onKeyword).not.toHaveBeenCalled();
+    expect(field().value).toBe("folks");
+  });
+
+  it("keeps a refused keyword in its field, and says so", async () => {
+    const onKeyword = vi.fn().mockRejectedValueOnce(new Error("refused"));
+    render(page(false, onKeyword));
+    fireEvent.click(screen.getByText("parent"));
+    fireEvent.change(field(), { target: { value: "folks" } });
+    fireEvent.blur(field());
+    expect(field().readOnly).toBe(true);
+    await screen.findByText(/did not save/);
+    expect(field().value).toBe("folks");
+    fireEvent.blur(field());
+    expect(screen.queryByText(/did not save/)).toBeNull();
+    await screen.findByText("parent");
   });
 });

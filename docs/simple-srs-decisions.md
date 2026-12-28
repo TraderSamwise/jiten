@@ -245,6 +245,10 @@ Accepted trades, written down because they are real:
   push a ratcheted interval back, and nothing lifts it again. That is the better trade — one
   stale card against repeatedly burying hard words — and it is why the repair is not a
   migration keyed to `PRAGMA user_version` either.
+- A hard sync keeps the flag, and the repaired cards nobody has reviewed since, because the
+  cloud still has their old interval. Without the flag the next launch would lift the honest
+  cards again. With it but without those cards, they would stay at the floor for good. Another
+  account's data coming in clears both.
 - Cards arriving after the repair has run are never repaired: a backup restore, a list
   import, **and a sync pull**, which is the common one. The flag is only written once the
   device has seen a simple-SRS deck, so a fresh install does not spend its one run on an

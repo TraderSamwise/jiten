@@ -23,6 +23,8 @@ import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
+import { changeList } from "@/lib/study-place";
+import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
@@ -47,6 +49,8 @@ export default function ListsIndexScreen() {
   const { create, creating } = useCreateList();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  /** The list whose new name is being stored, which can take as long as a restore. */
+  const [savingNameOf, setSavingNameOf] = useState<string | null>(null);
   const renameInputRef = useRef<TextInput>(null);
   const [importing, setImporting] = useState<number | null>(null);
   const [defaultsExpanded, setDefaultsExpanded] = useState(false);
@@ -153,19 +157,27 @@ export default function ListsIndexScreen() {
   }
 
   async function handleRenameSubmit(id: string) {
+    if (savingNameOf === id) return;
     if (!renameValue.trim() || !userDb) {
       setRenamingId(null);
       return;
     }
-    const now = new Date().toISOString();
-    await userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
-      renameValue.trim(),
-      now,
-      id,
-    ]);
-    updateList(id, { name: renameValue.trim(), updatedAt: now });
-    markDirty();
-    setRenamingId(null);
+    setSavingNameOf(id);
+    try {
+      const updatedAt = await changeList(getUserDrizzle(userDb), id, (now) =>
+        userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
+          renameValue.trim(),
+          now,
+          id,
+        ]),
+      );
+      updateList(id, { name: renameValue.trim(), updatedAt });
+      markDirty();
+      // Another list may be being renamed by now.
+      setRenamingId((current) => (current === id ? null : current));
+    } finally {
+      setSavingNameOf((current) => (current === id ? null : current));
+    }
   }
 
   async function doDeleteList(id: string) {
@@ -262,6 +274,7 @@ export default function ListsIndexScreen() {
             className="text-lg font-semibold text-card-foreground bg-transparent p-0"
             value={renameValue}
             onChangeText={setRenameValue}
+            editable={savingNameOf !== item.id}
             onSubmitEditing={() => handleRenameSubmit(item.id)}
             onBlur={() => handleRenameSubmit(item.id)}
             autoFocus

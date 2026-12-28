@@ -33,7 +33,9 @@ const h = vi.hoisted(() => {
     // Null is "this frame has no story"; a test can give it one to reach cloze.
     story: null as string | null,
     glyphOrigin: null as string | null,
+    noteLoaded: true,
     saveMnemonic: vi.fn(async () => {}),
+    saveKeyword: vi.fn(async (_text: string) => {}),
     // A test can take the strokes tier away, as a user without it has.
     noStrokes: false,
     strokesStatus: null as string | null,
@@ -164,9 +166,9 @@ vi.mock("@/hooks/useKanjiMnemonic", () => ({
   useKanjiMnemonic: () => ({
     mnemonic: h.story,
     keyword: null,
-    loaded: true,
+    loaded: h.noteLoaded,
     saveMnemonic: h.saveMnemonic,
-    saveKeyword: async () => {},
+    saveKeyword: h.saveKeyword,
   }),
 }));
 
@@ -188,7 +190,7 @@ vi.mock("@/components/rtk/MeetFrame", () => ({
     canGenerate,
   }: {
     frame: CourseFrame;
-    onSave: (s: string) => void;
+    onSave: (s: string, keyword: string | null) => void;
     saving?: boolean;
     saveError?: string | null;
     canGenerate: boolean;
@@ -197,7 +199,8 @@ vi.mock("@/components/rtk/MeetFrame", () => ({
       <span>{`MEET:${frame.literal}`}</span>
       <span>{`CANGEN:${canGenerate}`}</span>
       <span>{saving ? "SAVING" : (saveError ?? "")}</span>
-      <button onClick={() => onSave("a story")}>save</button>
+      <button onClick={() => onSave("a story", null)}>save</button>
+      <button onClick={() => onSave("a story", "mine")}>save both</button>
     </div>
   ),
 }));
@@ -315,6 +318,7 @@ afterEach(() => {
   h.strokesStatus = null;
   h.crown = 1;
   h.story = null;
+  h.noteLoaded = true;
 });
 
 beforeEach(() => {
@@ -503,6 +507,29 @@ describe("a node's first visit", () => {
     expect(screen.getByText(/did not save/)).toBeTruthy();
     fireEvent.click(screen.getByText("save"));
     expect(await screen.findByText(/^DRILL:/)).toBeTruthy();
+  });
+
+  it("moves on only once the keyword is stored as well", async () => {
+    h.crown = 0;
+    h.only = 1;
+    h.saveKeyword.mockRejectedValueOnce(new Error("refused"));
+    render(<LearnNodeScreen />);
+    fireEvent.click(await screen.findByText("save both"));
+    expect(await screen.findByText(/did not save/)).toBeTruthy();
+    fireEvent.click(screen.getByText("save both"));
+    expect(await screen.findByText(/^DRILL:/)).toBeTruthy();
+    expect(h.saveKeyword).toHaveBeenLastCalledWith("mine");
+  });
+
+  it("offers no editor before it knows whether there is a story to replace", async () => {
+    h.crown = 0;
+    h.noteLoaded = false;
+    const page = render(<LearnNodeScreen />);
+    await screen.findByText(/ of \d+$/);
+    expect(screen.queryByText(/^MEET:/)).toBeNull();
+    h.noteLoaded = true;
+    page.rerender(<LearnNodeScreen />);
+    expect(await screen.findByText(/^MEET:/)).toBeTruthy();
   });
 });
 

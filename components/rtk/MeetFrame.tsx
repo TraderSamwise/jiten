@@ -27,11 +27,12 @@ interface Props {
    */
   canGenerate: boolean;
   onGenerate: (fresh: boolean) => void;
-  onSave: (story: string) => void;
+  /** With the keyword still in its field, if there is one. */
+  onSave: (story: string, keywordDraft: string | null) => void;
   /** The story is being stored, and the page moves on after it. What is typed then would be lost. */
   saving?: boolean;
-  /** Saves the learner's own keyword for this frame, replacing Heisig's. */
-  onKeyword: (keyword: string) => void;
+  /** Saves the learner's own keyword for this frame, replacing Heisig's. Rejects if it was not stored. */
+  onKeyword: (keyword: string) => Promise<void>;
   /** Moves on from a frame that already has a story: met, not skipped. */
   onKeep: () => void;
   /** Shown when a save failed, so the learner knows their text is still here. */
@@ -105,8 +106,11 @@ export function MeetFrame({
   // The editor instance the learner dismissed; a new one reopens on its own.
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [keywordDraft, setKeywordDraft] = useState<string | null>(null);
-  // Set by Regenerate: an ask from inside the editor, which may replace the text.
-  const [asked, setAsked] = useState(false);
+  const [savingKeyword, setSavingKeyword] = useState(false);
+  const [keywordFailed, setKeywordFailed] = useState(false);
+  // Set by Regenerate: an ask from inside the editor, so a story later than this
+  // attempt may replace the text.
+  const [askedAfter, setAskedAfter] = useState<number | null>(null);
 
   const shown = keyword ?? frame.keyword;
   const mine = generation.literal === frame.literal;
@@ -117,24 +121,35 @@ export function MeetFrame({
   // A story that lands while the learner is writing their OWN must not replace
   // it: they opened the editor themselves and nothing warned them. Regenerate,
   // from inside the editor, is an explicit ask — that one does replace.
-  const theirs = opened > 0 && !asked;
+  const theirs = opened > 0 && (askedAfter === null || generation.attempt <= askedAfter);
   const takeGenerated = generated && !theirs;
 
   const draft = takeGenerated ? generation.story! : (story ?? "");
   // Remounting on a new attempt is what lets a regenerate replace the text:
   // MnemonicEditor reads initialValue once. A regenerate therefore discards
   // tweaks when the new story lands — but not while it is still on its way.
-  const editorKey = `${frame.literal}:${generated ? generation.attempt : 0}:${opened}`;
+  const editorKey = `${frame.literal}:${takeGenerated ? generation.attempt : 0}:${opened}`;
   // Not `|| loading`: on the FIRST generate there is no story yet, and an empty
   // editor while waiting is worse than the spinner. A regenerate keeps the
   // editor because the hook keeps the story it already has.
   const editing = (opened > 0 || generated) && dismissed !== editorKey;
 
   // Commits on blur as well as submit, like the kanji page: tapping away must
-  // not discard what was typed.
-  const commitKeyword = () => {
-    if (keywordDraft !== null) onKeyword(keywordDraft);
-    setKeywordDraft(null);
+  // not discard what was typed. The field holds the only copy until it is stored.
+  const commitKeyword = async () => {
+    // With the story being saved, the keyword goes with it.
+    if (keywordDraft === null || savingKeyword || saving) return;
+    setSavingKeyword(true);
+    setKeywordFailed(false);
+    try {
+      await onKeyword(keywordDraft);
+      setKeywordDraft(null);
+    } catch (err) {
+      console.warn("[learn] could not save the keyword", err);
+      setKeywordFailed(true);
+    } finally {
+      setSavingKeyword(false);
+    }
   };
   return (
     <View className="flex-1 p-4">
@@ -154,12 +169,16 @@ export function MeetFrame({
             className="mt-1 rounded-lg bg-secondary/50 px-3 py-1 text-xl font-semibold text-foreground"
             value={keywordDraft}
             onChangeText={setKeywordDraft}
+            editable={!saving && !savingKeyword}
             autoFocus
             returnKeyType="done"
             onSubmitEditing={commitKeyword}
             onBlur={commitKeyword}
           />
         )}
+        {keywordFailed && !saving ? (
+          <Text className="text-sm text-destructive">That did not save. Try again.</Text>
+        ) : null}
       </View>
 
       <PrimitiveChips primitives={primitives} className="mt-4" />
@@ -184,7 +203,7 @@ export function MeetFrame({
             <Pressable
               onPress={() => {
                 setDismissed(null);
-                setAsked(true);
+                setAskedAfter(mine ? generation.attempt : 0);
                 onGenerate(true);
               }}
               disabled={!canGenerate || loading || saving}
@@ -202,9 +221,8 @@ export function MeetFrame({
             primitives={primitives}
             saving={saving}
             onSave={(text) => {
-              // On a phone a tap on Save leaves the focus in the keyword field.
-              commitKeyword();
-              onSave(text);
+              setKeywordFailed(false);
+              onSave(text, keywordDraft);
             }}
             onCancel={() => setDismissed(editorKey)}
           />
@@ -243,6 +261,8 @@ export function MeetFrame({
               disabled={!canGenerate || loading}
               onPress={() => {
                 setDismissed(null);
+                // Nothing is being typed, so the story has nothing to spare.
+                setOpened(0);
                 onGenerate(false);
               }}
             />

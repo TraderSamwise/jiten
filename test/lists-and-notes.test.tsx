@@ -37,9 +37,18 @@ vi.mock("react-native", () => {
     Modal: View,
     RefreshControl: () => null,
     ActivityIndicator: () => null,
-    Pressable: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) => (
+    Pressable: ({
+      children,
+      onPress,
+      disabled,
+    }: {
+      children?: React.ReactNode;
+      onPress?: () => void;
+      disabled?: boolean;
+    }) => (
       <div
         role="button"
+        aria-disabled={disabled}
         onClick={(e) => {
           e.stopPropagation();
           onPress?.();
@@ -530,6 +539,34 @@ describe("the page of all lists", () => {
   });
 });
 
+describe("renaming a list", () => {
+  const rename = (name: string) =>
+    fireEvent.click(screen.getByText(name).parentElement!.parentElement!.querySelector("button")!);
+
+  it("takes no typing while the name is stored, and leaves another list's field open", async () => {
+    await addList("two", "Two");
+    await show(<ListsIndexScreen />);
+    await screen.findByText("One");
+    const release = holdDatabase();
+    rename("One");
+    fireEvent.change(screen.getByDisplayValue("One"), { target: { value: "Uno" } });
+    fireEvent.blur(screen.getByDisplayValue("Uno"));
+    await settle();
+    expect(screen.getByDisplayValue<HTMLInputElement>("Uno").readOnly).toBe(true);
+    rename("Two");
+    fireEvent.change(screen.getByDisplayValue("Two"), { target: { value: "Dos" } });
+    expect(screen.getByDisplayValue<HTMLInputElement>("Dos").readOnly).toBe(false);
+    await release();
+    await screen.findByText("Uno");
+    fireEvent.blur(screen.getByDisplayValue("Dos"));
+    await screen.findByText("Dos");
+    expect(await h.userDb.getAllAsync("SELECT name FROM lists ORDER BY id")).toEqual([
+      { name: "Uno" },
+      { name: "Dos" },
+    ]);
+  });
+});
+
 describe("the bookmark menu", () => {
   it("shows a list together with its tick, and never those of the last word", async () => {
     await addList("two", "Two");
@@ -610,7 +647,7 @@ describe("the bookmark menu", () => {
     fireEvent.click(screen.getByText("Create"));
     await settle();
     expect(name.readOnly).toBe(true);
-    expect(screen.getByText("Creating...")).toBeTruthy();
+    expect(screen.getByText("Creating...").closest('[aria-disabled="true"]')).not.toBeNull();
     await release();
     await screen.findByText("N5");
   });

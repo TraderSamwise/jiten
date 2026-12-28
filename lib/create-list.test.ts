@@ -59,7 +59,10 @@ it("keeps a name that is changed while they load", async () => {
   expect(names()).toEqual(["Uno"]);
 });
 
-it("shows a list once that its own page read as well", async () => {
-  useListsStore.getState().addList(shown()[0]);
-  expect(names()).toEqual(["One"]);
+it("keeps the list it has when the list's own page read it as well", async () => {
+  const studyProgress = { learned: 1, learning: 0, unlearned: 0 };
+  useListsStore.getState().updateList(shown()[0].id, { studyProgress });
+  // The page reads no progress.
+  useListsStore.getState().addList({ ...shown()[0], studyProgress: undefined });
+  expect(shown().map((list) => list.studyProgress)).toEqual([studyProgress]);
 });
