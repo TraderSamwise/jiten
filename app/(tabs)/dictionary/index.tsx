@@ -63,10 +63,17 @@ function RadicalSearchView() {
       return;
     }
 
+    let dropped = false;
+    const show = (found: KanjiCharacter[]) => {
+      if (!dropped) setKanjiResults(found);
+    };
     setIsSearching(true);
     searchByRadicalsAsync(dictDb, selectedRadicals)
-      .then(setKanjiResults)
-      .catch(() => setKanjiResults([]));
+      .then(show)
+      .catch(() => show([]));
+    return () => {
+      dropped = true;
+    };
   }, [dictDb, isReady, selectedRadicals]);
 
   return (
@@ -144,8 +151,16 @@ export default function SearchScreen() {
   const setNameFilter = useSearchStore((s) => s.setNameFilter);
   const counterResults = useSearchStore((s) => s.counterResults);
   const setCounterResults = useSearchStore((s) => s.setCounterResults);
+  const setOpenedKanji = useSearchStore((s) => s.setOpenedKanji);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchGenRef = useRef(0);
+  /** For a search that the field, the mode or the dictionary has moved on from. */
+  const dropSearch = useCallback(() => {
+    searchGenRef.current++;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+  }, []);
+  // The flag is shared with a dictionary screen below this one, whose search has ended.
+  useEffect(() => () => setIsSearching(false), [setIsSearching]);
   const router = useRouter();
   const params = useLocalSearchParams<{ q?: string }>();
   const initializedRef = useRef(false);
@@ -170,8 +185,7 @@ export default function SearchScreen() {
       return;
     }
 
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    const gen = ++searchGenRef.current;
+    const gen = searchGenRef.current;
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
@@ -187,9 +201,7 @@ export default function SearchScreen() {
       router.setParams(query.trim() ? { q: query.trim() } : { q: "" });
     }, 200);
 
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    return dropSearch;
   }, [dictDb, extendedDb, isReady, query, searchMode]);
 
   // Kanji mode search
@@ -203,20 +215,27 @@ export default function SearchScreen() {
       return;
     }
 
-    // Single kanji → navigate to detail
+    // Single kanji → navigate to detail, and list it for when the user comes back
     if (isSingleKanji(trimmed)) {
+      const gen = searchGenRef.current;
+      setIsSearching(true);
       getKanjiAsync(dictDb, trimmed)
         .then((k) => {
-          if (k) {
-            router.push(`/dictionary/kanji/${encodeURIComponent(trimmed)}`);
-          }
+          if (gen !== searchGenRef.current) return;
+          setKanjiResults(k ? [k] : []);
+          if (!k || useSearchStore.getState().openedKanji === trimmed) return;
+          setOpenedKanji(trimmed);
+          router.push(`/dictionary/kanji/${encodeURIComponent(trimmed)}`);
         })
-        .catch((err) => console.error("Kanji lookup error:", err));
-      return;
+        .catch((err) => {
+          if (gen !== searchGenRef.current) return;
+          console.error("Kanji lookup error:", err);
+          setKanjiResults([]);
+        });
+      return dropSearch;
     }
 
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    const gen = ++searchGenRef.current;
+    const gen = searchGenRef.current;
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
@@ -230,9 +249,7 @@ export default function SearchScreen() {
       }
     }, 200);
 
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    return dropSearch;
   }, [dictDb, isReady, query, searchMode]);
 
   // Names mode search
@@ -246,8 +263,7 @@ export default function SearchScreen() {
       return;
     }
 
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    const gen = ++searchGenRef.current;
+    const gen = searchGenRef.current;
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
@@ -261,9 +277,7 @@ export default function SearchScreen() {
       }
     }, 200);
 
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    return dropSearch;
   }, [extendedDb, isReady, query, searchMode, nameFilter]);
 
   // Counter mode search
@@ -277,8 +291,7 @@ export default function SearchScreen() {
       return;
     }
 
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    const gen = ++searchGenRef.current;
+    const gen = searchGenRef.current;
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
@@ -292,9 +305,7 @@ export default function SearchScreen() {
       }
     }, 200);
 
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    return dropSearch;
   }, [extendedDb, isReady, query, searchMode]);
 
   const sections = useMemo<Section[]>(() => {
