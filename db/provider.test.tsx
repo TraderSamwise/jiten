@@ -528,6 +528,25 @@ describe("DatabaseProvider", () => {
       await waitFor(() => expect(extendedDownloadMocks.isExtendedReady).toHaveBeenCalledTimes(2));
     });
 
+    it("tries a failed download again when another window hands the databases back", async () => {
+      extendedDownloadMocks.isExtendedReady.mockResolvedValue(false);
+      extendedDownloadMocks.downloadExtendedDb.mockRejectedValueOnce(new Error("offline"));
+      let offered = () => {};
+      webLockMocks.onOffered = (take) => (offered = take);
+      const { result } = await mountWithExtended();
+      act(() => result.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(extendedDownloadMocks.downloadExtendedDb).toHaveBeenCalledOnce());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+      // Both windows are in view, so the page is not told that it is shown again.
+      act(() => webLockMocks.release());
+      act(() => offered());
+      act(() => result.current.triggerBackgroundDownloads());
+      await waitFor(() =>
+        expect(extendedDownloadMocks.downloadExtendedDb).toHaveBeenCalledTimes(2),
+      );
+    });
+
     it("opens a new handle when a new file was downloaded", async () => {
       extendedDownloadMocks.isExtendedReady.mockResolvedValue(false);
       const { result } = await mountWithExtended();

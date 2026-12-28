@@ -710,8 +710,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       console.log("[DB] Releasing dict DB for another window");
       dictDbRef.current = null;
       dictOpenRef.current = null;
-      // Cut off here, so the next open goes on with them.
-      if (bgInitStarted.current) bgInitRequested.current = true;
+      // Cut off here, or failed before: the next open goes on with them.
+      if (bgInitEverRequested.current) bgInitRequested.current = true;
       setDictDb(null);
       audioDbRef.current = null;
       setAudioDb(null);
