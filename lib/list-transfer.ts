@@ -381,7 +381,7 @@ export async function importListToDb(
         const cardId = generateId();
         const kanjiLiteral = card.kanjiLiteral ?? null;
         const entryId = kanjiLiteral != null ? 0 : card.entryId;
-        await userDb.runAsync(
+        const { changes } = await userDb.runAsync(
           `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, last_review, front_mode, back_mode, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -404,6 +404,8 @@ export async function importListToDb(
             now, // the file's date is older than the last sync, so it would never be sent
           ],
         );
+        // Skipped for lacking a value it must have, so its reviews have no card.
+        if (changes === 0) continue;
 
         for (const log of card.reviewLogs) {
           await userDb.runAsync(
