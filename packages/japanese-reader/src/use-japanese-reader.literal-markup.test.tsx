@@ -390,18 +390,18 @@ describe("a book with bars before its readings", () => {
     expect((await page.lookAfterJumpTo(place)).at).toBe("鳥と山猫が");
   });
 
-  test("opens at the same character if it was saved before they were counted", async () => {
-    const uncounted = shown.replaceAll("|", "");
-    const saved = {
-      charOffset: uncounted.length * 300 + uncounted.indexOf("山"),
-      totalChars: uncounted.length * 400,
-    };
+  /** The page counted the bars even then, so only what is before the slice was off. */
+  test.each([
+    ["with the length of then", shown.length - 2],
+    ["with no length", 0],
+  ])("opens where it did if saved before they were counted, %s", async (_name, perLine) => {
+    const back = (SLICE / 3) * 10;
+    const place = shown.length * 300 + back;
+    const saved = { charOffset: (shown.length - 2) * 300 + back, totalChars: perLine * 400 };
     const page = await readThrough(lines, "import", saved);
-    expect(page.openedOn).toBe("山猫がいた");
-    expect(page.saves[0]).toMatchObject({
-      charOffset: shown.length * 300 + shown.indexOf("山"),
-      totalChars: shown.length * 400,
-    });
+    expect(page.openedAt).toBe(place);
+    expect(page.openedOn).toBe(shown.repeat(400).slice(place).slice(0, 5));
+    expect(page.saves[0]).toMatchObject({ charOffset: place, totalChars: shown.length * 400 });
   });
 });
 

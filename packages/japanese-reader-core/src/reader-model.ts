@@ -103,35 +103,35 @@ export function visibleAozoraTextLength(line: string): number {
 }
 
 /**
- * Where a place saved before JTN-72 is in `model`, or null if `savedTotal` is not
- * the length the book had then. A bar on the page was not counted if there was a
- * 《 anywhere after it in its line.
+ * Until JTN-72 a bar on the page was not counted if a 《 followed in its line. How many
+ * such bars are before the slice that a version of then began at `start`, in its own
+ * count: it began one that would cut a word, or such a bar from its reading, before them.
  */
-export function placeBeforeBarsCounted(
-  model: TextModel,
-  savedPlace: number,
-  savedTotal: number,
-): number | null {
-  if (model.format !== "aozora") return null;
-  let place = savedPlace;
-  let count = 0;
+export function barsNotCounted(model: TextModel, start = Infinity): number {
+  if (model.format !== "aozora") return 0;
+  let counted = 0;
   let missed = 0;
   for (const line of model.rawText.split("\n")) {
     if (line.trim() === "") continue;
     const lastReading = line.lastIndexOf("《");
+    let sinceReading = 0;
     for (let i = 0; i < line.length; ) {
+      if (line[i] === "《") {
+        if (counted > start) return missed;
+        missed += sinceReading;
+        sinceReading = 0;
+      }
       const next = skipAozoraNotation(line, i);
       if (next === i) {
-        if ((line[i] === "｜" || line[i] === "|") && i < lastReading) {
-          missed++;
-          if (count < place) place++;
-        }
-        count++;
+        if ((line[i] === "｜" || line[i] === "|") && i < lastReading) sinceReading++;
+        else counted++;
       }
       i = Math.max(next, i + 1);
     }
+    if (counted > start) return missed;
+    missed += sinceReading;
   }
-  return missed > 0 && savedTotal === count - missed ? Math.min(place, count) : null;
+  return missed;
 }
 
 /**

@@ -42,6 +42,14 @@ describe("saving progress in a book", () => {
     expect(await source().loadBook("b1")).toMatchObject({ charOffset: 0, totalChars: 10 });
   });
 
+  it("takes such a place in the count of then, which left out some bars", async () => {
+    await db.runAsync(
+      "UPDATE books SET raw_content = ?, char_offset = 0, scroll_position = 0.5, source = 'import'",
+      ["犬|犬《いぬ》\n一二三四五六七八"],
+    );
+    expect(await source().loadBook("b1")).toMatchObject({ charOffset: 5, totalChars: 10 });
+  });
+
   it.each(["\n", "\r\n"])(
     "counts an Aozora book with its own ruby as the page does",
     async (end) => {

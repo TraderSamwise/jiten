@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { parseAozoraToHtml, plainTextToHtml } from "./aozora-parser";
 import {
+  barsNotCounted,
   parseBookContent,
-  placeBeforeBarsCounted,
   sliceContent,
   visibleTextLength,
   type BookFormat,
@@ -114,26 +114,22 @@ test("only the last of many bars belongs to the word", () => {
   expect(sliceContent(model, 999, 1).text).toBe("|鳥《とり》");
 });
 
-describe("a place saved when a bar before any reading was not counted", () => {
-  // On the page: 犬|猫と山猫 / a|b / 鳥|魚
+describe("the bars a version before JTN-72 did not count", () => {
+  // It counted 犬猫と山猫 / a|b / 鳥魚虫, 11 characters.
   const model = parseBookContent("犬|猫と｜山猫《やまねこ》\na|b\n鳥|魚｜虫《むし》", "aozora");
-  const shown = "犬|猫と山猫a|b鳥|魚虫";
-  const before = "犬猫と山猫a|b鳥魚虫";
 
-  test("is at the same character", () => {
-    expect(model.totalChars).toBe(shown.length);
-    for (const char of before) {
-      const place = placeBeforeBarsCounted(model, before.indexOf(char), before.length);
-      // An uncounted bar opened with the character after it, and still does.
-      expect(shown.slice(place!).replace(/^\|/, "")[0], char).toBe(char === "|" ? "b" : char);
-    }
-    expect(placeBeforeBarsCounted(model, before.length, before.length)).toBe(shown.length);
+  test.each([
+    ["none, at the start of the text", 0, 0],
+    ["none, inside the words up to the reading, as the slice began before the bar", 4, 0],
+    ["one, after the reading", 5, 1],
+    ["no more for a bar in a line with no reading", 9, 1],
+    ["all, at the end", 11, 2],
+    ["all, in the whole book", Infinity, 2],
+  ])("%s", (_name, start, bars) => {
+    expect(barsNotCounted(model, start)).toBe(bars);
   });
 
-  test("is told by the length the book had", () => {
-    expect(placeBeforeBarsCounted(model, 3, shown.length)).toBeNull();
-    expect(placeBeforeBarsCounted(model, 3, 0)).toBeNull();
-    const noBars = parseBookContent("犬《いぬ》と猫", "aozora");
-    expect(placeBeforeBarsCounted(noBars, 2, noBars.totalChars)).toBeNull();
+  test("none in a book without notation", () => {
+    expect(barsNotCounted(parseBookContent("犬|猫|《鳥》", "plain"))).toBe(0);
   });
 });
