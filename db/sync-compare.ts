@@ -66,8 +66,10 @@ const both = (a: Condition, b: Condition): Condition => ({
 const ALSO: Record<string, string> = {
   // An entry outlives its list only by accident, and no screen shows it.
   list_entries: "list_id IN (SELECT id FROM lists)",
-  // The starter book, until somebody opens it.
+  // The app dates 1970 what it made itself: the starter book until somebody opens
+  // it, and a word's card until it is studied. Notes restored long ago can be too.
   books: `updated_at > '${EPOCH}'`,
+  srs_cards: `NOT (updated_at = '${EPOCH}' AND state = 0 AND simple_stage IS NULL)`,
 };
 
 function pushable(name: string): Condition {

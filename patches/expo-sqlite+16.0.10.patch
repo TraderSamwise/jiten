@@ -12,15 +12,55 @@ index 717c987..fff9b57 100644
 +  if (!worker) return;
 +  await invokeWorkerAsync(getWorker(), 'closeVFS' as any, {});
 +};
+diff --git a/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js b/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
+index cbb68f3..12bbf9c 100644
+--- a/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
++++ b/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
+@@ -53,7 +53,13 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+ 
+   static async create(name, module) {
+     const vfs = new AccessHandlePoolVFS(name, module);
+-    await vfs.isReady();
++    try {
++      await vfs.isReady();
++    } catch (error) {
++      // jiten patch: give back the handles it did get, which nothing else could close.
++      await vfs.close();
++      throw error;
++    }
+     return vfs;
+   }
+ 
+@@ -299,7 +305,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+     }
+ 
+     // Open access handles in parallel, separating associated and unassociated.
+-    await Promise.all(
++    // jiten patch: wait for every handle, even once one has failed.
++    const acquired = await Promise.allSettled(
+       files.map(async ([name, handle]) => {
+         const accessHandle = await handle.createSyncAccessHandle();
+         this.#mapAccessHandleToName.set(accessHandle, name);
+@@ -311,6 +318,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+         }
+       })
+     );
++    const failed = acquired.find(({ status }) => status === 'rejected');
++    if (failed) throw failed.reason;
+   }
+ 
+   #releaseAccessHandles() {
 diff --git a/node_modules/expo-sqlite/web/worker.ts b/node_modules/expo-sqlite/web/worker.ts
-index deaf721..0d0f2dd 100644
+index deaf721..15c96ab 100644
 --- a/node_modules/expo-sqlite/web/worker.ts
 +++ b/node_modules/expo-sqlite/web/worker.ts
-@@ -61,7 +61,23 @@ const sessionIdMap = new Map<number, SessionEntity>();
+@@ -61,7 +61,25 @@ const sessionIdMap = new Map<number, SessionEntity>();
  
  class SQLiteErrorException extends Error {}
  
 -self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
++const TAKES_HANDLES = new Set<string>(['open', 'deleteDatabase', 'importAssetDatabase']);
++
 +// jiten patch: run one message at a time.
 +//
 +// This handler is async, and without a queue every incoming message starts its
@@ -41,7 +81,7 @@ index deaf721..0d0f2dd 100644
    let result: ResultType | null = null;
    let error: Error | null = null;
    try {
-@@ -83,7 +99,7 @@ self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
+@@ -83,7 +101,7 @@ self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
      error,
      syncTrait,
    });
@@ -50,13 +90,31 @@ index deaf721..0d0f2dd 100644
  
  async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
    type,
-@@ -227,6 +243,26 @@ async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
+@@ -91,6 +109,13 @@ async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
+ }: MessageTypeMap[T]): Promise<ResultType> {
+   let result: ResultType | undefined;
+ 
++  // jiten patch: with no database open there is nothing to run a statement on, and
++  // starting up for it would take the OPFS handles from the tab they were released to.
++  if (!_sqlite3 && !TAKES_HANDLES.has(type)) {
++    if (type === 'close' || type === 'closeVFS') return result;
++    throw new Error('Database not found - every database here was closed');
++  }
++
+   switch (type) {
+     case 'backupDatabase': {
+       await backupDatabase(
+@@ -227,6 +252,30 @@ async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
        break;
      }
  
 +    case 'closeVFS': {
-+      // Close all open databases
++      // Close all open databases. One with a statement left refuses to close, and
++      // would leave a cut-off transaction half written instead of rolling it back.
 +      if (_sqlite3) {
++        for (const [, stmt] of statementIdMap) {
++          try { await _sqlite3.finalize(stmt.pointer); } catch {}
++        }
 +        for (const [, dbEntity] of databaseIdMap) {
 +          try { await _sqlite3.close(dbEntity.pointer); } catch {}
 +        }
@@ -77,3 +135,28 @@ index deaf721..0d0f2dd 100644
      default: {
        throw new Error(`Unknown message type: ${type}`);
      }
+@@ -772,7 +821,23 @@ async function maybeFinalizeAllStatements(nativeDatabaseId: number) {
+   if (error) throw error;
+ }
+ 
+-async function maybeInitAsync(): Promise<{
++// jiten patch: a start that failed, because another tab has the OPFS handles, is
++// undone, so that the next open starts afresh instead of finding half of it.
++async function maybeInitAsync(): ReturnType<typeof initAsync> {
++  try {
++    return await initAsync();
++  } catch (error) {
++    if (_vfs == null || _vfsMemory == null) {
++      await _vfs?.close();
++      _vfs = null;
++      _vfsMemory = null;
++      _sqlite3 = null;
++    }
++    throw error;
++  }
++}
++
++async function initAsync(): Promise<{
+   sqlite3: SQLiteAPI;
+   vfs: AccessHandlePoolVFS;
+   vfsMemory: MemoryVFS;

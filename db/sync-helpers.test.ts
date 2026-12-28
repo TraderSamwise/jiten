@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createTestDb } from "@/test/test-db";
-import { CLOUD_APPEND_TABLES, LOCAL_APPEND_TABLES, hasLocalData } from "./sync-helpers";
+import {
+  CLOUD_APPEND_TABLES,
+  LOCAL_APPEND_TABLES,
+  hasLocalData,
+  wipeAccountData,
+} from "./sync-helpers";
 
 describe("sync helper table contracts", () => {
   it("keeps only practice session summaries in live cloud append sync", () => {
@@ -15,6 +20,33 @@ describe("sync helper table contracts", () => {
       "confusion_events",
       "game_scores",
     ]);
+  });
+
+  it("wipes every table there is before another account comes in", async () => {
+    const db = createTestDb();
+    const wiped: string[] = [];
+    await db.runAsync(
+      "INSERT INTO sync_meta (key, value) VALUES ('data_owner', 'ann'), ('x', 'y')",
+    );
+    await wipeAccountData({
+      ...db,
+      runAsync: async (sql, params) => {
+        wiped.push(...(/(?<=^DELETE FROM )\w+/.exec(sql) ?? []));
+        return db.runAsync(sql, params);
+      },
+    });
+    const tables = await db.getAllAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    );
+    expect(wiped.sort()).toEqual(tables.map((table) => table.name).sort());
+    expect(await db.getAllAsync("SELECT key FROM sync_meta")).toEqual([{ key: "data_owner" }]);
+    db.close();
+  });
+
+  it("does not take a read that failed for a device without data", async () => {
+    const db = { ...createTestDb(), getFirstAsync: async () => null };
+    await expect(hasLocalData(db)).rejects.toThrow("could not be read");
+    db.close();
   });
 
   it("does not treat default seeded SRS cards as meaningful local data", async () => {

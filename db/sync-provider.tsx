@@ -8,8 +8,8 @@ import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
-import { getDataOwner, requireOwner, setDataOwner } from "./data-owner";
-import { resetLocalUserData, hasLocalData } from "./sync-helpers";
+import { changeDataOwner, getDataOwner, requireOwner, setDataOwner } from "./data-owner";
+import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
@@ -32,7 +32,7 @@ interface SyncContextType {
   needsReconciliation: boolean;
   /** With `needsReconciliation`: the other account may have changes the cloud lacks. */
   hasUnsentChanges: boolean;
-  /** With `needsReconciliation`: why the last answer could not be carried out. */
+  /** Why the last answer to either question could not be carried out. */
   switchError: string | null;
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
@@ -272,8 +272,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         // Not the database of the render that asked: it may be closed by now.
         const db = userDbRef.current;
         if (!db) throw new Error("The database is not open.");
-        await resetLocalUserData(db);
-        await setDataOwner(db, userId);
+        await changeDataOwner(db, userId, () => wipeAccountData(db));
         await hydrateUserStores(db);
         setSettledDb(db);
       } catch (err) {
@@ -292,23 +291,32 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const resolveFirstSyncChoice = useCallback(
     async (choice: "use-cloud" | "use-local" | "merge") => {
       if (!userDb) return;
-      if (choice === "use-cloud") {
-        // Wipe local, pull from cloud
-        await resetLocalUserData(userDb);
-        await hydrateUserStores(userDb);
-      } else if (choice === "use-local") {
-        // Reset sync cursors so canonical state pushes fresh without keeping stale windows
-        await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
-          LAST_PULLED_AT_KEY,
-          LAST_PUSHED_AT_KEY,
-          LAST_SEEN_PUSH_VERSION_KEY,
-          LAST_SYNC_COMPLETED_AT_KEY,
-        ]);
-      }
-      // "merge" — just proceed with normal sync (LWW + append)
-      await setDataOwner(userDb, userId);
       setNeedsFirstSyncChoice(false);
-      setSettledDb(userDb);
+      try {
+        await changeDataOwner(userDb, userId, async () => {
+          if (choice === "use-cloud") {
+            // Wipe local, pull from cloud
+            await resetLocalUserData(userDb);
+          } else if (choice === "use-local") {
+            // Reset sync cursors so canonical state pushes fresh without keeping stale windows
+            await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
+              LAST_PULLED_AT_KEY,
+              LAST_PUSHED_AT_KEY,
+              LAST_SEEN_PUSH_VERSION_KEY,
+              LAST_SYNC_COMPLETED_AT_KEY,
+            ]);
+          }
+          // "merge" — just proceed with normal sync (LWW + append)
+        });
+        if (choice === "use-cloud") await hydrateUserStores(userDb);
+        setSettledDb(userDb);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        captureException(err, { tags: { type: "first_sync_choice" } });
+        const reason = err instanceof Error ? err.message : String(err);
+        setSwitchError(`That did not work: ${reason}`);
+        setNeedsFirstSyncChoice(true);
+      }
     },
     [userId, userDb],
   );
@@ -417,7 +425,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, turso);
           await noteRemovedBooks(userDb, turso);
         } catch (err) {
-          if (isNetworkError(err)) throw err;
+          if (isNetworkError(err) || isClosedUserDbConnectionError(err)) throw err;
           // Anything else must not stop the sync, which may be what repairs it.
           console.warn("[SyncProvider] Preparing the sync failed:", err);
           captureException(err, { tags: { type: "sync" } });

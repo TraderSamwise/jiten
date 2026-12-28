@@ -5,14 +5,15 @@
  *
  * @vitest-environment jsdom
  */
-import React, { useSyncExternalStore } from "react";
+import React, { useEffect, useSyncExternalStore } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
-import type { WrappedUserDb } from "@/db/user-db";
+import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
 import { cloudFor } from "@/test/local-cloud";
-import { createTestDb } from "@/test/test-db";
+import { likeOpSqlite } from "@/test/native-user-db";
+import { createMigratedDb, createTestDb } from "@/test/test-db";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -23,6 +24,8 @@ const h = vi.hoisted(() => ({
   user: null as string | null,
   onUser: new Set<() => void>(),
   device: null as any,
+  /** The native driver over the same database. */
+  driver: null as any,
   clouds: {} as Record<string, any>,
   delay: async (): Promise<void> => {},
   questions: [] as string[],
@@ -31,10 +34,24 @@ const h = vi.hoisted(() => ({
   alerts: [] as string[],
   storage: new Map<string, string>(),
   app: null as any,
-  failClear: false,
   failSignOut: false,
   /** Set, the screen is the dialog that deletes data and accounts. */
   hydrated: [] as unknown[],
+  /** What would bring up the recovery screen. */
+  dbErrors: [] as string[],
+  /** What a screen saves as it closes. */
+  onLeave: null as ((db: any) => void) | null,
+  /** What the first sign-in's dialog was given. */
+  choice: null as any,
+  /** The real lock between windows, and what another window is heard by. */
+  lock: null as any,
+  channel: null as any,
+  /** Reads that native ends without a row or a word. */
+  failReads: null as RegExp | null,
+  /** The database cannot store a transaction, which native says nothing of. */
+  failCommit: false,
+  /** How often this window has given its databases up. */
+  handOvers: 0,
   /** A statement the browser's database takes long over. */
   slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
@@ -44,6 +61,24 @@ const h = vi.hoisted(() => ({
 vi.stubGlobal("__DEV__", true);
 // Each test loads the whole app afresh, which a busy machine takes long over.
 vi.setConfig({ testTimeout: 60_000 });
+vi.stubGlobal(
+  "BroadcastChannel",
+  class {
+    constructor() {
+      h.channel = this;
+    }
+    postMessage() {}
+  },
+);
+vi.stubGlobal("__expoSqliteCloseVFS", async () => {
+  h.handOvers += 1;
+  await h.device.runAsync("ROLLBACK").catch(() => {});
+});
+/** Another window in view asks for the databases, and this one says where they are. */
+const useElsewhere = () =>
+  h.channel.onmessage({
+    data: { type: "please-release", claim: { visible: true, at: Date.now() + 1, id: 1 } },
+  });
 const setUser = (user: string | null) => {
   h.user = user;
   h.onUser.forEach((tell) => tell());
@@ -81,7 +116,6 @@ vi.mock("@/lib/confirm", () => ({
 // The drivers. Native closes its connection when the account changes, and what
 // still uses it fails. On web every account shares one that stays open.
 const statement = async (sql: string, params: any[] = []) => {
-  if (h.failClear && sql === "DELETE FROM srs_cards") throw new Error("disk full");
   if (/^\s*(SELECT|PRAGMA \w+$|PRAGMA table_info)/i.test(sql))
     return { rows: await h.device.getAllAsync(sql, params), rowsAffected: 0 };
   return { rows: [], rowsAffected: (await h.device.runAsync(sql, params)).changes };
@@ -90,26 +124,34 @@ vi.mock("@op-engineering/op-sqlite", () => ({
   open: () => {
     let closed = false;
     return {
+      ...h.driver,
       close: () => {
         closed = true;
-        void h.device.runAsync("ROLLBACK").catch(() => {});
+        h.driver.executeSync("ROLLBACK");
       },
-      sync() {},
       execute: async (sql: string, params?: any[]) => {
         await new Promise((resolve) => setTimeout(resolve, 1));
         if (closed) throw new Error("Null connection");
-        return statement(sql, params);
+        if (h.failCommit && sql === "COMMIT") sql = "ROLLBACK";
+        if (h.failReads?.test(sql)) return { rows: [], rowsAffected: 0 };
+        return h.driver.executeSync(sql, params);
       },
     };
   },
 }));
 vi.mock("expo-sqlite", () => {
-  const run = async (sql: string, params?: any[]) => {
-    await new Promise((resolve) => setTimeout(resolve, sql === h.slow ? 2_000 : 1));
-    return statement(sql, params);
-  };
-  return {
-    openDatabaseAsync: async () => ({
+  const open = () => {
+    const { handOvers } = h;
+    const run = async (sql: string, params?: any[]) => {
+      await new Promise((resolve) => setTimeout(resolve, sql === h.slow ? 2_000 : 1));
+      if (h.handOvers !== handOvers) throw new Error("Database not found");
+      if (h.failCommit && sql === "COMMIT") {
+        await statement("ROLLBACK");
+        throw new Error("disk full");
+      }
+      return statement(sql, params);
+    };
+    return {
       execAsync: run,
       runAsync: async (sql: string, params?: any[]) => ({
         changes: (await run(sql, params)).rowsAffected,
@@ -118,13 +160,10 @@ vi.mock("expo-sqlite", () => {
       getAllAsync: async (sql: string, params?: any[]) => (await run(sql, params)).rows,
       getFirstAsync: async (sql: string, params?: any[]) =>
         (await run(sql, params)).rows[0] ?? null,
-    }),
+    };
   };
+  return { openDatabaseAsync: async () => open() };
 });
-vi.mock("@/db/web-lock", () => ({
-  ensureLockAvailable: async () => true,
-  onReleaseRequested: () => () => {},
-}));
 vi.mock("@/db/user-provider", () => ({
   UserDatabaseProvider: (props: any) => <h.userProvider.UserDatabaseProvider {...props} />,
   useUserDb: () => h.userProvider.useUserDb(),
@@ -135,7 +174,7 @@ vi.mock("@/db/turso-client", () => ({
 }));
 vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
 
-const passThrough = ({ children }: any) => children ?? null;
+const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
 vi.mock("@/db/provider", () => ({
   DatabaseProvider: passThrough,
   useDatabase: () => ({ triggerBackgroundDownloads() {} }),
@@ -143,19 +182,29 @@ vi.mock("@/db/provider", () => ({
 vi.mock("@/components/AssociationBackfill", () => ({
   // Stands for a screen: it sees what any screen sees.
   AssociationBackfill: () => {
-    h.app = { sync: h.syncProvider.useSync(), db: h.userProvider.useUserDb() };
+    const db = h.userProvider.useUserDb();
+    h.app = { sync: h.syncProvider.useSync(), db };
+    useEffect(() => () => void (db && h.onLeave?.(db)), [db]);
+    useEffect(() => () => void (h.app = { ...h.app, db: null }), []);
     if (!h.deleteAccount) return null;
     return (
       <h.DeleteDataModal visible isSignedIn onClose={() => {}} deleteAccount={h.deleteAccount} />
     );
   },
 }));
-vi.mock("@/components/DictDownloadGate", () => ({ DictDownloadGate: passThrough }));
+vi.mock("@/components/DictDownloadGate", () => ({
+  DictDownloadGate: ({ children }: any) => {
+    const { subscribeToHandOver, isDatabaseElsewhere } = h.lock;
+    return useSyncExternalStore(subscribeToHandOver, isDatabaseElsewhere) ? null : children;
+  },
+}));
 vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: () => null }));
-vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
+vi.mock("@/components/SyncChoiceModal", () => ({
+  SyncChoiceModal: (props: any) => ((h.choice = props), null),
+}));
 vi.mock("@/components/GlobalErrorHandler", () => ({
   GlobalErrorHandler: passThrough,
-  notifyDbError() {},
+  notifyDbError: (err: Error) => h.dbErrors.push(err.message),
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
 vi.mock("@/components/DbRecoveryScreen", () => ({
@@ -244,8 +293,15 @@ async function add(db: WrappedUserDb, owner: string) {
   const now = new Date().toISOString();
   for (const sql of Object.values(TABLES))
     await db.runAsync(sql, [name, now, now].slice(0, sql.split("?").length - 1));
+  await db.runAsync("INSERT INTO review_marks (id, entry_id, marked_at) VALUES (?, 1, ?)", [
+    name,
+    now,
+  ]);
   return name;
 }
+/** Words marked for review, which stay on the device. */
+const marks = async () =>
+  (await h.device.getAllAsync("SELECT id FROM review_marks")).map((row: any) => row.id);
 async function rows(db: WrappedUserDb) {
   const found: string[] = [];
   for (const table of Object.keys(TABLES)) {
@@ -262,6 +318,13 @@ const inAll = (names: string[]) =>
 const foreign = async (db: WrappedUserDb, owner: string) =>
   (await rows(db)).filter((row) => !row.includes(` ${owner}-`));
 
+/** Let the database fail to store one kind of write, as when the disk is full. */
+const refuse = (write: string) =>
+  h.device.runAsync(
+    `CREATE TRIGGER refuse BEFORE ${write} BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+  );
+const accept = () => h.device.runAsync("DROP TRIGGER refuse");
+
 /** An edit on screen, waiting for the app's clock as it does. */
 async function edit(owner: string) {
   const done = add(h.app.db, owner);
@@ -274,8 +337,7 @@ async function start(platform: "web" | "native") {
     ? vi.importActual("@/db/user-provider.web")
     : import("@/db/user-provider.native"));
   h.syncProvider = await import("@/db/sync-provider");
-  // The web provider loads this lazily, and loading takes real time, not the fake clock's.
-  await import("@/db/web-lock");
+  h.lock = await import("@/db/web-lock");
   h.DeleteDataModal = (await import("@/components/DeleteDataModal")).DeleteDataModal;
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
@@ -304,15 +366,26 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     h.storage.clear();
     Object.assign(h, { user: null, answer: true, reply: null });
     Object.assign(h, {
-      failClear: false,
       failSignOut: false,
       deleteAccount: null,
       hydrated: [],
       slow: null,
     });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
+    Object.assign(h, {
+      onLeave: null,
+      handOvers: 0,
+      failCommit: false,
+      failReads: null,
+      dbErrors: [],
+    });
     random = Math.random;
-    h.device = open();
+    if (platform === "native") {
+      const raw = createMigratedDb();
+      h.driver = likeOpSqlite(raw);
+      h.device = { ...wrapUserDb(h.driver), close: () => raw.close() };
+      opened.push(h.device);
+    } else h.device = open();
     await h.device.runAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
     for (const user of USERS) {
       const db = open();
@@ -353,6 +426,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
     expect(await foreign(h.device, "ben")).toEqual([]);
+    expect(await marks()).toEqual([]);
     expect(await rows(h.clouds.ann.db)).toEqual(kept);
   });
 
@@ -387,17 +461,17 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    h.failClear = true;
+    await refuse("DELETE ON srs_cards");
     h.answer = null;
     setUser("ben");
     await pass(3_000);
     h.reply!(true);
     await pass(3_000);
     expect(h.questions).toEqual([
-      expect.not.stringContaining("disk full"),
-      expect.stringContaining("disk full"),
+      expect.not.stringContaining("could not be cleared"),
+      expect.stringMatching(/could not be cleared: .*(disk full|Write refused)/),
     ]);
-    h.failClear = false;
+    await accept();
     h.reply!(true);
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
@@ -418,6 +492,162 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(await getDataOwner(h.device)).toBe("ben");
     expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+  });
+
+  it("opens for its owner though the older build's note cannot be moved", async () => {
+    await add(h.device, "ann");
+    h.storage.set("last_signed_in_user", "ann");
+    h.user = "ann";
+    await refuse("INSERT ON sync_meta");
+    await start(platform);
+    expect(h.app.db).toBeTruthy();
+    expect(h.storage.get("last_signed_in_user")).toBe("ann");
+    await accept();
+    await pass(6 * 60_000);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("says why a first sign-in's choice failed, and lets the user choose again", async () => {
+    await start(platform);
+    const name = await add(h.device, "ann");
+    setUser("ann");
+    await pass(3_000);
+    expect(h.choice.visible).toBe(true);
+    await refuse("INSERT ON sync_meta");
+    h.choice.onChoice("use-local");
+    await pass(3_000);
+    expect(h.choice.visible).toBe(true);
+    expect(h.choice.description).toMatch(/disk full|Write refused/);
+    expect(h.app.db).toBeNull();
+    await accept();
+    h.choice.onChoice("use-local");
+    await pass(60_000);
+    expect(h.choice.visible).toBe(false);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it("replaces the local data with the cloud's whole or not at all", async () => {
+    await start(platform);
+    const name = await add(h.device, "ann");
+    setUser("ann");
+    await pass(3_000);
+    await refuse("DELETE ON books");
+    h.choice.onChoice("use-cloud");
+    await pass(3_000);
+    expect(h.choice.visible).toBe(true);
+    expect(await rows(h.device)).toEqual(inAll([name]));
+    await accept();
+    h.choice.onChoice("use-cloud");
+    await pass(60_000);
+    expect(h.choice.visible).toBe(false);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    expect(await rows(h.device)).not.toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it("does not warn of changes that the cloud's data has replaced", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const replaced = h.app.sync.syncWithChoice("use-cloud");
+    await pass(20_000);
+    await replaced;
+    setUser("ben");
+    await pass(20_000);
+    expect(h.questions).toEqual([expect.not.stringContaining("uploaded")]);
+  });
+
+  it("keeps the error of a statement that outlives its account from the next one", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.slow = "DELETE FROM nowhere";
+    const failed = expect(h.app.db.runAsync(h.slow)).rejects.toThrow();
+    setUser("ben");
+    await pass(20_000);
+    await failed;
+    expect(h.dbErrors).toEqual([]);
+  });
+
+  it.runIf(platform === "native")("lets nobody in if it cannot read whose data it is", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const before = await rows(h.device);
+    h.failReads = /AS owner/;
+    setUser("ben");
+    await pass(60_000);
+    expect(h.app.db).toBeNull();
+    expect(h.app.sync.lastError).toContain("whose data");
+    expect(await rows(h.device)).toEqual(before);
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+  });
+
+  it("acts once on a first sign-in's choice made twice", async () => {
+    await start(platform);
+    await add(h.device, "ann");
+    setUser("ann");
+    await pass(3_000);
+    h.choice.onChoice("use-cloud");
+    await pass(1);
+    expect(h.choice.visible).toBe(false);
+    await pass(60_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("asks again if the wipe cannot be committed", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await edit("ann");
+    const before = await rows(h.device);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    h.failCommit = true;
+    h.reply!(true);
+    await pass(60_000);
+    expect(h.questions).toEqual([
+      expect.not.stringContaining("could not be cleared"),
+      expect.stringContaining("could not be cleared"),
+    ]);
+    expect(h.app.db).toBeNull();
+    expect(await rows(h.device)).toEqual(before);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+    h.failCommit = false;
+    h.reply!(true);
+    await pass(60_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+  });
+
+  it("does not delete the account if the wipe cannot be committed", async () => {
+    h.deleteAccount = async () => setUser(null);
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.failCommit = true;
+    await deleteAccount();
+    expect(h.user).toBe("ann");
+    expect(h.alerts).toHaveLength(1);
+    expect(await getDataOwner(h.device)).toBe("ann");
+  });
+
+  it("does not delete the account if the device cannot be cleared", async () => {
+    h.deleteAccount = async () => setUser(null);
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await refuse("DELETE ON books");
+    await deleteAccount();
+    expect(h.user).toBe("ann");
+    expect(h.alerts).toEqual([expect.stringMatching(/disk full|Write refused/)]);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    await accept();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+    await pass(20_000);
+    expect(h.user).toBeNull();
+    expect(await rows(h.device)).toEqual([]);
   });
 
   it("does not sync data the database says is another account's", async () => {
@@ -485,6 +715,93 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
   });
 
+  it.runIf(platform === "web")("keeps what a screen saves as its account leaves", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db } = h.app;
+    const before = await rows(h.device);
+    h.onLeave = (leaving) => {
+      h.onLeave = null;
+      void leaving.runAsync(TABLES.lists, ["ann-last", "", ""]);
+    };
+    setUser(null);
+    await pass(1_000);
+    expect(await rows(h.device)).toEqual([...before, "lists ann-last"].sort());
+    await expect(db.runAsync("DELETE FROM lists")).rejects.toThrow("Null connection");
+  });
+
+  it("keeps everything if the user cancels after a wipe that failed", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const name = await edit("ann");
+    const before = await rows(h.device);
+    setUser(null);
+    await pass(1_000);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    await refuse("DELETE ON srs_cards");
+    h.reply!(true);
+    await pass(3_000);
+    await accept();
+    h.reply!(false);
+    await pass(3_000);
+    expect(await rows(h.device)).toEqual(before);
+    setUser("ann");
+    await pass(6 * 60_000);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  // Native closes its connection at once, and loses such an edit.
+  it.runIf(platform === "web")(
+    "keeps an edit made while a sync writes what it pulled",
+    async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { db } = h.app;
+      const pull = (async () => {
+        await db.runAsync("BEGIN");
+        for (let i = 0; i < 1_000; i++) await db.runAsync("UPDATE lists SET name = name");
+        await db.runAsync("COMMIT");
+        await db.runAsync("DELETE FROM lists");
+      })();
+      const cut = expect(pull).rejects.toThrow("Null connection");
+      await pass(50);
+      const name = await edit("ann");
+      h.answer = null;
+      setUser("ben");
+      await pass(20_000);
+      await cut;
+      expect(h.questions).toEqual([expect.stringContaining("may not have been uploaded")]);
+      expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+      h.reply!(false);
+      await pass(1_000);
+      setUser("ann");
+      await pass(6 * 60_000);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+      expect(h.alerts).toEqual([]);
+    },
+  );
+
+  it("begins no transaction once its account is leaving", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db } = h.app;
+    const work = (async () => {
+      await db.runAsync("UPDATE lists SET name = name");
+      await db.runAsync("BEGIN");
+    })();
+    const cut = expect(work).rejects.toThrow("Null connection");
+    setUser(null);
+    await pass(5_000);
+    await cut;
+    expect(h.alerts).toEqual([]);
+  });
+
   it("undoes a transaction the last account had open", async () => {
     await start(platform);
     setUser("ann");
@@ -495,12 +812,99 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await open;
     Object.assign(h, { answer: null });
     setUser("ben");
-    await pass(3_000);
+    await pass(6_000);
     expect(await rows(h.device)).toEqual(before);
+    if (platform === "web")
+      expect(h.alerts).toEqual([expect.stringContaining("may not have been saved")]);
     h.reply!(true);
     await pass(60_000);
     expect(h.app.sync.lastError).toBeNull();
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+  });
+
+  describe.runIf(platform === "web")("with a second window", () => {
+    it("asks nothing when the same account's databases come back", async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const name = await edit("ann");
+      useElsewhere();
+      await pass(10_000);
+      expect(h.app.db).toBeNull();
+      h.lock.takeDatabase();
+      await pass(60_000);
+      expect(h.app.db).toBeTruthy();
+      expect(h.questions).toEqual([]);
+      expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+      expect(await rows(h.clouds.ann.db)).toEqual(await rows(h.device));
+    });
+
+    it("asks on coming back if the account changed meanwhile", async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { db } = h.app;
+      await edit("ann");
+      const before = await rows(h.device);
+      useElsewhere();
+      await pass(10_000);
+      setUser("ben");
+      await pass(10_000);
+      expect(h.questions).toEqual([]);
+
+      h.answer = null;
+      h.lock.takeDatabase();
+      await pass(3_000);
+      expect(h.questions).toEqual([expect.stringContaining("may not have been uploaded")]);
+      expect(h.app.db).toBeNull();
+      expect(await rows(h.device)).toEqual(before);
+      h.reply!(true);
+      await pass(60_000);
+      await expect(add(db, "ann")).rejects.toThrow("another window");
+      expect(await foreign(h.device, "ben")).toEqual([]);
+      expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
+    });
+
+    it("finishes the last account's work before the next one opens them", async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { db } = h.app;
+      const work = (async () => {
+        await db.runAsync("BEGIN");
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        await add(db, "ann");
+        await db.runAsync("COMMIT");
+      })();
+      await pass(20);
+      useElsewhere();
+      await pass(20);
+      h.answer = null;
+      setUser("ben");
+      h.lock.takeDatabase();
+      await pass(10_000);
+      await work;
+      h.reply!(true);
+      await pass(60_000);
+      expect(await foreign(h.device, "ben")).toEqual([]);
+      expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+      expect(h.alerts).toEqual([]);
+    });
+
+    it("hands over at once though the last account left a transaction open", async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const begun = h.app.db.runAsync("BEGIN");
+      await pass(20);
+      await begun;
+      setUser(null);
+      await pass(5_000);
+      useElsewhere();
+      await pass(500);
+      expect(h.handOvers).toBe(1);
+      expect(h.lock.wasEditRefused()).toBe(false);
+    });
   });
 
   it("leaves nothing of a deleted account to the next one", async () => {
@@ -512,6 +916,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await deleteAccount();
     expect(h.user).toBeNull();
     expect(await rows(h.device)).toEqual([]);
+    expect(await marks()).toEqual([]);
     setUser("ben");
     await pass(60_000);
     expect(h.questions).toHaveLength(1);
@@ -597,6 +1002,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await edit("ann");
     await pass(60_000);
     expect(h.app.sync.lastError).toBeNull();
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8])("mixes nothing in a random sequence (%i)", async (seed) => {
@@ -606,13 +1012,18 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await start(platform);
     for (let i = 0; i < 25; i++) {
       const step = random();
-      if (step < 0.4) setUser(pick([...USERS, null]));
+      if (platform === "web" && step > 0.85) {
+        if (h.lock.isDatabaseElsewhere()) h.lock.takeDatabase();
+        else useElsewhere();
+      } else if (step < 0.4) setUser(pick([...USERS, null]));
       else if (h.user && h.app.db) await edit(h.user);
       await pass(pick([1, 5, 60, 300, 1_000, 2_500, 35_000]));
     }
     if (!h.user) setUser("ann");
+    if (h.lock.isDatabaseElsewhere()) h.lock.takeDatabase();
     await pass(6 * 60_000);
     for (const user of USERS) expect(await foreign(h.clouds[user].db, user)).toEqual([]);
     expect(await rows(h.device)).toEqual(await rows(h.clouds[h.user!].db));
+    expect((await marks()).filter((name: string) => !name.startsWith(h.user!))).toEqual([]);
   });
 });

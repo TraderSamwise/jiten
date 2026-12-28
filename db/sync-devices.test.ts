@@ -18,7 +18,7 @@ import { importListToDb } from "@/lib/list-transfer";
 import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
 import { setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
-import { clearDataOwner, setDataOwner } from "./data-owner";
+import { changeDataOwner, setDataOwner } from "./data-owner";
 import type { SyncOptions, SyncResult } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 import { awardCrown } from "./rtk-progress";
@@ -1322,7 +1322,7 @@ describe("whose data it is", () => {
     expect((await a.sync(a.db, turso)).error).toMatch(/belongs to another account/);
     for (const request of requests) expect(request).not.toHaveBeenCalled();
     expect(server.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
-    await clearDataOwner(a.db);
+    await changeDataOwner(a.db, null, async () => {});
     expect((await a.sync(a.db, turso)).ok).toBe(false);
   });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyOpenError, isClosedUserDbConnectionError } from "./db-errors";
+import { DatabaseElsewhereError } from "./web-lock";
 
 describe("classifyOpenError", () => {
   it("treats a raw SQLITE_IOERR (code 10) as transient io, not fatal", () => {
@@ -37,5 +38,14 @@ describe("isClosedUserDbConnectionError", () => {
   it("matches the benign reconnect-race message", () => {
     expect(isClosedUserDbConnectionError(new Error("Null connection"))).toBe(true);
     expect(isClosedUserDbConnectionError(new Error("disk I/O error"))).toBe(false);
+    const cause = new Error("Null connection");
+    expect(isClosedUserDbConnectionError(new Error("Failed query", { cause }))).toBe(true);
+    expect(isClosedUserDbConnectionError(undefined)).toBe(false);
+  });
+
+  it("matches a database that another window has now", () => {
+    const cause = new DatabaseElsewhereError();
+    expect(isClosedUserDbConnectionError(cause)).toBe(true);
+    expect(isClosedUserDbConnectionError(new Error("Failed query", { cause }))).toBe(true);
   });
 });

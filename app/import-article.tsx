@@ -7,17 +7,13 @@ import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { importArticle } from "@/lib/article-import";
+import { alert } from "@/lib/confirm";
+import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
 
 export default function ImportArticleScreen() {
-  const params = useLocalSearchParams<{
-    title: string;
-    content: string;
-    url: string;
-    byline: string;
-    imageUrl: string;
-  }>();
+  const params = useLocalSearchParams<Record<string, string>>();
   const router = useRouter();
   const navigation = useNavigation();
   const userDb = useUserDb();
@@ -29,20 +25,33 @@ export default function ImportArticleScreen() {
     if (!drizzleDb || imported.current) return;
     imported.current = true;
 
-    const title = params.title || "";
-    const content = params.content || "";
-    const articleUrl = params.url || "";
-    const byline = params.byline || "";
-
-    if (!content && !title) {
+    const refuse = (title: string, reason: string) => {
+      alert(title, reason);
       router.replace("/reader" as any);
+    };
+
+    let article: SharedArticle;
+    try {
+      article = articleFromLink(params);
+    } catch {
+      refuse("Article not saved", "It did not arrive whole. Please share it again.");
+      return;
+    }
+    const { title = "", content = "", url = "", byline = "", imageUrl = "", cut } = article;
+
+    if (!content.trim()) {
+      refuse("Nothing to read", "No text was found on that page, so it was not saved.");
       return;
     }
 
-    const imageUrl = params.imageUrl || "";
-
-    importArticle(drizzleDb, { title, content, url: articleUrl, byline, imageUrl })
+    importArticle(drizzleDb, { title, content, url, byline, imageUrl })
       .then((bookId) => {
+        if (cut) {
+          alert(
+            "Article cut short",
+            "It was too long to share whole. Only its beginning was saved.",
+          );
+        }
         // Set library to articles tab so going back lands on the right tab
         setLibraryTab("articles");
         // Reset the entire navigation tree atomically so the reader tab has
@@ -79,7 +88,7 @@ export default function ImportArticleScreen() {
       })
       .catch((e) => {
         console.error("Article import failed:", e);
-        router.replace("/reader" as any);
+        refuse("Article not saved", e instanceof Error ? e.message : "Unknown error");
       });
   }, [userDb]);
 

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { aozoraXhtmlToText } from "./aozora-parser";
-import { decodeHtmlEntities, escapeHtmlText, htmlToText, keepBookMarkup } from "./html-text";
+import { aozoraXhtmlToText, parseAozoraToHtml } from "./aozora-parser";
+import {
+  decodeHtmlEntities,
+  escapeHtmlText,
+  htmlToText,
+  keepBookMarkup,
+  rubyToNotation,
+  webPageToText,
+} from "./html-text";
 
 describe("escapeHtmlText", () => {
   it("is undone by decoding, whatever the text spells out", () => {
@@ -32,6 +39,59 @@ describe("htmlToText", () => {
 
   it("does not take an escaped tag for a tag", () => {
     expect(htmlToText("&lt;b&gt;猫&lt;/b&gt;")).toBe("<b>猫</b>");
+  });
+});
+
+describe("rubyToNotation", () => {
+  it.each([
+    ["with brackets", "<ruby>猫<rp>(</rp><rt>ねこ</rt><rp>)</rp></ruby>", "｜猫《ねこ》"],
+    [
+      "one for each character",
+      "<ruby>日<rt>に</rt>本<rt>ほん</rt></ruby>",
+      "｜日《に》｜本《ほん》",
+    ],
+    [
+      "words first",
+      "<ruby><rb>日</rb><rb>本</rb><rt>に</rt><rt>ほん</rt></ruby>",
+      "｜日本《にほん》",
+    ],
+    ["with text after it", "<ruby>食<rt>た</rt>べる</ruby>", "｜食《た》べる"],
+    ["with no reading", "<ruby>猫<rt></rt></ruby>", "猫"],
+    ["with no word", "<ruby><rt>ねこ</rt></ruby>", ""],
+    ["on a word in brackets", "<ruby>《猫》<rt>ねこ</rt></ruby>", "《猫》"],
+    ["on escaped text", "<ruby>A&amp;B<rt>エービー</rt></ruby>", "｜A&amp;B《エービー》"],
+  ])("writes a reading %s", (_name, html, text) => {
+    expect(rubyToNotation(`前${html}後`)).toBe(`前${text}後`);
+  });
+
+  it("is ruby again in the reader, also after a bar in the text", () => {
+    const text = htmlToText(rubyToNotation("犬 | 猫、<ruby>食<rt>た</rt></ruby>べる"));
+    expect(parseAozoraToHtml(text)).toBe("<p>犬 | 猫、<ruby>食<rt>た</rt></ruby>べる</p>");
+  });
+});
+
+describe("webPageToText", () => {
+  it("keeps the lines apart", () => {
+    expect(
+      webPageToText("<div><h1>題</h1><p>一。</p><p>二。<br>三。</p><ul><li>四</li></ul></div>"),
+    ).toBe("題\n\n一。\n\n二。\n三。\n\n四");
+    expect(webPageToText("<table><tr><td>猫</td><td>cat</td></tr></table>")).toBe("猫 cat");
+  });
+
+  it("does not break a line where only the source does", () => {
+    expect(webPageToText("<p>\n  長い\n  文。\n  An English\n  line.\n</p>")).toBe(
+      "長い文。 An English line.",
+    );
+  });
+
+  it("shows markup that the text spells out, and nothing of a script", () => {
+    expect(webPageToText("<script>let a;</script><p>&lt;b&gt;と書く</p><!-- <p>x</p> -->")).toBe(
+      "<b>と書く",
+    );
+  });
+
+  it("keeps the space a paragraph begins with", () => {
+    expect(webPageToText("<p>　一。</p>\n<p>　二。</p>")).toBe("　一。\n\n　二。");
   });
 });
 

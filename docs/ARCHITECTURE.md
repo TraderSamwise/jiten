@@ -417,19 +417,30 @@ Font size is per-book (stored in `books` table). Furigana levels and page animat
 #### Aozora Bunko (`lib/aozora-api.ts`)
 
 - Downloads CSV catalog ZIP (~20K public domain books), caches in memory
-- `searchBooks()` — case-insensitive search on title/author
-- `fetchBookContent()` — downloads XHTML, strips boilerplate, returns raw text
+- `searchBooks()` — case-insensitive search on title (with subtitle) and on everyone named: author, translator, editor
+- `fetchBookContent()` — downloads XHTML, strips boilerplate, returns raw text. It throws if the page was cut off or does not hold the book, so that part of one is never stored
+- Pages are read with `decodeText()` (`lib/decode-text.ts`): about a hundred books are on other sites, some in UTF-8
 
 #### Syosetu (`lib/syosetu-api.ts`)
 
 - `searchNovels()` — queries `api.syosetu.com` for web novels by title/author
-- `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`
-- `fetchChapterText()` — scrapes chapter text from novel HTML
+- `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0
+- `fetchChapterText()` — scrapes chapter text from novel HTML, with its readings in Aozora's notation
+
+#### Storing a download (`hooks/useDownloadedBooks.ts`, `lib/saved-books.ts`)
+
+Both sites' screens open and save books through `useDownloadedBooks()`. It looks in the database at each tap, since the clean-up of recent books and a sync change what the list shows. `addDownloaded()` keeps one copy per `source_id`, with the place that was reached in it.
+
+#### Shared articles (`lib/share-extension/`, `ShareExtension.tsx`, `app/import-article.tsx`)
+
+- `preprocessing-src.js` runs in the web page: Readability finds the article, and `webPageToText()` gives its lines and readings. `yarn build:preprocessing` bundles it. It is part of the native build, so an OTA update does not change it
+- `articleLink()` (`lib/share-extension/article-link.ts`) hands the article to the app in a link, with up to 200,000 characters of text; the user is told if it was cut. expo-router decodes a link several times and reads it as a query again in between, so what is in it has to survive that
+- `importArticle()` opens the copy already here if the address and text are the same
 
 #### File import
 
 - Uses `DocumentPicker` (native) or file input (web) for `.txt` files
-- Auto-detects UTF-8, falls back to Shift_JIS if garbled
+- Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused
 - Saved as `raw_content` with `source: 'import'`
 
 #### Personal ebook OCR import
@@ -712,6 +723,32 @@ style={Platform.OS === "web" ? { maxWidth: 500, width: "100%", alignSelf: "cente
 | `components/CustomHeaderScreen.tsx` | `useWebBackdrop`, `CustomHeaderScreen`, `HeaderPlaceholder`, `NavigatingOverlay` |
 | `lib/use-container-width.ts`        | `useContainerWidth()` — capped width hook                                        |
 
+## Several Windows On Web
+
+The browser lets one window at a time open the databases: the SQLite worker holds exclusive OPFS
+handles, for the dictionary as well as for `user.db`. `db/web-lock.ts` decides which window that is,
+over a `BroadcastChannel`.
+
+- A window claims the databases when it first opens them, when it comes into view, and when the user
+  taps "Use Jiten here". The latest claim wins, except that a window out of view never takes them
+  from one in view.
+- The window that loses them closes them and shows "Jiten is open in another window"
+  (`DictDownloadGate`). It does not take them back by itself while the other is in view.
+- It does take them back when it comes into view, or, if it is in view, a second after the other
+  window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
+- Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is
+  finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
+  with `DatabaseElsewhereError`, and the user is told, once for a run of them. A refused read is not
+  reported, as screens read for themselves, so wrap the read that an edit starts with in `startsEdit()`.
+- Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
+  they are leaving.
+- Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
+  handles. Without it, one failed open or one late query locks every window out until a reload.
+  `db/sqlite-worker.test.ts` runs the patched worker itself.
+
+`db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
+Only the worker, OPFS and IndexedDB are modelled there.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
@@ -805,7 +842,7 @@ A date says when a row was edited, not when it reached the server, so no record 
 
 - **When.** The server raises `push_version` with every push that changed something. A device compares when that is not the version it last knew: at once when the app is opened or the user asks, and otherwise at most every ten minutes (`COMPARE_INTERVAL_MS`). It also does the first time after an update, after a repair or a restored backup, and when the clock was set back. After its own push it knows the new version without comparing, if nobody else pushed in between. So a single device never compares again after the first time.
 - **Cost.** A compare reads every row on the server, and Turso bills rows read. Between compares, a push takes the rows edited since `last_pushed_at`, which costs no reads. It looks back five minutes further, because rows written together can carry the time at which the writing began.
-- **What takes part.** What the push filters let through, on both sides. An unsaved book on the server takes part as well, unless this device had it and dropped it to make room. The starter book does not until it is opened, nor does an entry whose list is gone.
+- **What takes part.** What the push filters let through, on both sides. An unsaved book on the server takes part as well, unless this device had it and dropped it to make room. The starter book does not until it is opened, nor does a card dated 1970 (`UNTOUCHED_DATE`) that has no progress, nor an entry whose list is gone.
 - **Rows removed outright**, not marked deleted, look as if they had been missed. Any new code that deletes rows of a synced table has to be covered in `db/sync-compare.test.ts`.
 - **Practice sessions** have no deleted state. They are pulled by compare but only pushed by date, or a history cleared on one device would return from another. One cleared while offline does come back.
 - **Older builds** use dates. They can still replace a newer row; a device that has it finds the difference and sends it again.
@@ -994,12 +1031,15 @@ On mount, compares current `userId` against the owner of the data on the device:
 
 All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
 
-- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `resetLocalUserData()`, and changes only when the user has agreed: `setDataOwner()` runs after the wipe, or after the first sign-in's choice. Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears. It then reads the owner back, because native does not say that a commit failed. Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
 - **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
-- **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left, and undoes a transaction left open. A sync or import still running can then write nothing. The next account's handle waits for the last one's statements.
+- **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On web a transaction under way ends first, because an edit already reported as saved may be in it; one with no statement for 2 seconds is undone, and the user is told. Native closes at once and undoes it. The next account's handle waits for the last one's statements. The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
+- **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
+- **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused.
 - **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question.
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
-- **A wipe or sign-out that fails** has the question asked again, with the reason.
+- **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes).
+- **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
 - **Deleting the account wipes the device too**, cursors included. If the deletion fails, the owner is put back and the next sync brings back what the cloud has.
 
 The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
@@ -1104,7 +1144,7 @@ Screens using this pattern:
 
 ### Hard Sync (`components/HardSyncModal.tsx`)
 
-Available in Settings > Data when signed in. Wipes all local user data (`resetLocalUserData()` — clears all tables, `sync_meta`, and `app_flags`), reloads in-memory stores, then forces a full sync pull from Turso. Since `app_flags` are cleared, default lists and books are re-seeded on next mount.
+Available in Settings > Data when signed in. Wipes the local copy of what the cloud has (`resetLocalUserData()` — clears the synced and history tables, `app_flags`, and `sync_meta` but for the owner and the note that nothing of an earlier build is unsent), reloads in-memory stores, then forces a full sync pull from Turso. Since `app_flags` are cleared, default lists and books are re-seeded on next mount.
 
 ### Data deletion (`components/DeleteDataModal.tsx`)
 

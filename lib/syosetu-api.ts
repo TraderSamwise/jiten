@@ -1,4 +1,4 @@
-import { htmlToText } from "@tradersamwise/jiten-reader-core";
+import { htmlToText, rubyToNotation } from "@tradersamwise/jiten-reader-core";
 import { proxyUrl } from "./proxy";
 
 export interface SyosetuNovel {
@@ -12,6 +12,7 @@ export interface SyosetuNovel {
 }
 
 export interface SyosetuChapter {
+  /** 0 for a story in one part, which has no chapters and is on the page of the novel. */
   number: number;
   title: string;
 }
@@ -44,38 +45,41 @@ export async function searchNovels(query: string): Promise<SyosetuNovel[]> {
     story: item.story ?? "",
     totalChapters: item.general_all_no ?? 0,
     length: item.length ?? 0,
-    isComplete: item.end === 1,
+    // The API says 1 for a novel that is still being written.
+    isComplete: item.end === 0,
   }));
 }
 
-export async function fetchChapterText(ncode: string, chapter: number): Promise<string> {
-  const url = `https://ncode.syosetu.com/${ncode}/${chapter}/`;
-  const resp = await fetch(proxyUrl(url));
-  if (!resp.ok) throw new Error(`Failed to fetch chapter ${chapter}: ${resp.status}`);
+async function fetchPage(path: string, name: string): Promise<string> {
+  const resp = await fetch(proxyUrl(`https://ncode.syosetu.com/${path}`));
+  if (!resp.ok) throw new Error(`Failed to fetch ${name}: ${resp.status}`);
 
   const html = await resp.text();
+  if (!/<\/html\s*>/i.test(html)) throw new Error("The download was cut off. Please try again.");
+  return html;
+}
 
-  // Extract main text from <div class="js-novel-text p-novel__text"> (without --preface/--afterword modifiers)
-  const match = html.match(/<div\s+class="js-novel-text p-novel__text">([\s\S]*?)<\/div>/);
+// <div class="js-novel-text p-novel__text">, without a --preface or --afterword modifier
+const NOVEL_TEXT = /<div\s+class="js-novel-text p-novel__text">([\s\S]*?)<\/div>/;
+
+export async function fetchChapterText(ncode: string, chapter: number): Promise<string> {
+  const path = chapter === 0 ? `${ncode}/` : `${ncode}/${chapter}/`;
+  const html = await fetchPage(path, chapter === 0 ? "the text" : `chapter ${chapter}`);
+
+  const match = html.match(NOVEL_TEXT);
   if (!match) return "";
 
-  return htmlToText(match[1]).trim();
+  return htmlToText(rubyToNotation(match[1])).trim();
 }
 
 export async function fetchTableOfContents(ncode: string): Promise<SyosetuTocSection[]> {
   const sections: SyosetuTocSection[] = [];
-  let page = 1;
+  // A volume can go on over several pages, and only the first of them has its title.
+  let currentSection: SyosetuTocSection | null = null;
 
-  while (true) {
-    const url =
-      page === 1
-        ? `https://ncode.syosetu.com/${ncode}/`
-        : `https://ncode.syosetu.com/${ncode}/?p=${page}`;
-
-    const resp = await fetch(proxyUrl(url));
-    if (!resp.ok) throw new Error(`Failed to fetch ToC page ${page}: ${resp.status}`);
-
-    const html = await resp.text();
+  for (let page = 1; ; page++) {
+    const path = page === 1 ? `${ncode}/` : `${ncode}/?p=${page}`;
+    const html = await fetchPage(path, `ToC page ${page}`);
 
     // Parse chapter entries: volume titles and chapter links
     // Volume title: <div class="p-eplist__chapter-title">Title</div>
@@ -83,7 +87,6 @@ export async function fetchTableOfContents(ncode: string): Promise<SyosetuTocSec
     const entryPattern =
       /<div\s+class="p-eplist__chapter-title">([\s\S]*?)<\/div>|<a\s+href="\/[^/]+\/(\d+)\/"[^>]*class="p-eplist__subtitle"[^>]*>([\s\S]*?)<\/a>/g;
 
-    let currentSection: SyosetuTocSection | null = null;
     let match: RegExpExecArray | null;
     let foundEntries = false;
 
@@ -91,31 +94,27 @@ export async function fetchTableOfContents(ncode: string): Promise<SyosetuTocSec
       foundEntries = true;
       if (match[1] !== undefined) {
         // Volume title
-        currentSection = {
-          volumeTitle: match[1].replace(/<[^>]+>/g, "").trim(),
-          chapters: [],
-        };
+        currentSection = { volumeTitle: htmlToText(match[1]).trim(), chapters: [] };
         sections.push(currentSection);
       } else if (match[2] !== undefined && match[3] !== undefined) {
         // Chapter link
-        const chapterNum = parseInt(match[2], 10);
-        const chapterTitle = match[3].replace(/<[^>]+>/g, "").trim();
-
         if (!currentSection) {
           currentSection = { volumeTitle: null, chapters: [] };
           sections.push(currentSection);
         }
-        currentSection.chapters.push({ number: chapterNum, title: chapterTitle });
+        const title = htmlToText(match[3]).trim();
+        currentSection.chapters.push({ number: parseInt(match[2], 10), title });
       }
     }
 
-    if (!foundEntries) break;
+    if (!foundEntries) {
+      if (page === 1 && NOVEL_TEXT.test(html)) {
+        const title = html.match(/<h1\s+class="p-novel__title[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "";
+        return [{ volumeTitle: null, chapters: [{ number: 0, title: htmlToText(title).trim() }] }];
+      }
+      throw new Error("The page that was downloaded does not have a list of chapters.");
+    }
 
-    // Check for next page link
-    const hasNextPage = html.includes(`?p=${page + 1}`);
-    if (!hasNextPage) break;
-    page++;
+    if (!html.includes(`?p=${page + 1}`)) return sections;
   }
-
-  return sections;
 }

@@ -5,12 +5,11 @@ import {
   MUTABLE_TABLES,
   REMOVED_BOOK,
   REMOVED_BOOK_KEY,
+  UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
 import { REFUSED_KEY } from "./sync-engine";
 import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
-
-const DONE_KEY = "unsent_changes_queued";
 
 const chunks = <T>(items: T[], size = 500): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
@@ -39,7 +38,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
   if (refused.some((row) => row.startsWith("push "))) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
-  const found = (await getMeta(db, DONE_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
+  const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
@@ -57,7 +56,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
  * to lose. If this fails it can simply run again.
  */
 export async function queueUnsentChanges(db: WrappedUserDb, turso: Client): Promise<void> {
-  if (await getMeta(db, DONE_KEY)) return;
+  if (await getMeta(db, UNSENT_QUEUED_KEY)) return;
 
   await db.runAsync(
     `UPDATE books SET updated_at = ?
@@ -68,7 +67,9 @@ export async function queueUnsentChanges(db: WrappedUserDb, turso: Client): Prom
     await sendSessions(db, turso, (await getMeta(db, "last_pushed_at")) ?? "");
     await queueRemovedBooks(db, turso);
   }
-  await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, '1')", [DONE_KEY]);
+  await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, '1')", [
+    UNSENT_QUEUED_KEY,
+  ]);
 }
 
 /** Their dates cannot change, so they are sent from here. The server ignores those it has. */

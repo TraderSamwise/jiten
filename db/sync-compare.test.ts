@@ -10,7 +10,11 @@ import { createTestDb } from "@/test/test-db";
 import { importArticle } from "@/lib/article-import";
 import { logSessionSummary } from "@/lib/practice-logger";
 import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
-import { seedDefaultBookIfNeeded, seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
+import {
+  seedDefaultBookIfNeeded,
+  seedDefaultListsIfNeeded,
+  UNTOUCHED_DATE,
+} from "@/lib/seed-default-lists";
 import {
   cleanupOrphanedSmartLists,
   getOrCreateSmartList,
@@ -250,6 +254,23 @@ describe("rows held here that do not take part", () => {
     await compareAfterNews();
     expect(serverIds("books")).toEqual([]);
     await expectNoDifference(a);
+  });
+
+  it("include a card dated 1970 until it is studied, in a list of any kind", async () => {
+    await createList(a, "own");
+    await createList(a, "default-l", 1);
+    for (const list of ["own", "default-l"]) await createCard(a, `in-${list}`, list);
+    await a.runAsync("UPDATE srs_cards SET updated_at = ?", [UNTOUCHED_DATE]);
+    await compareAfterNews();
+    expect(serverIds("srs_cards")).toEqual([]);
+    await expectNoDifference(a);
+    // Restored by an old build, say: with progress it is the learner's own.
+    await a.runAsync("UPDATE srs_cards SET state = 2 WHERE id = 'in-own'");
+    await compareAfterNews();
+    expect(serverIds("srs_cards")).toEqual(["in-own"]);
+    await a.runAsync("UPDATE srs_cards SET reps = 1, updated_at = ?", [now()]);
+    await syncOn(a);
+    expect(serverIds("srs_cards")).toEqual(["in-default-l", "in-own"]);
   });
 
   it("are neither sent nor asked for if the server has an older version", async () => {

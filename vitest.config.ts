@@ -35,7 +35,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // More specific than the "@/" prefix below, so they must come first. These are
+      // More specific than the "@/" prefix below, so these must come first. They are
       // platform-specific (.native / .web) — resolve to web for tests.
       "@/db/user-provider": path.resolve(__dirname, "db/user-provider.web.tsx"),
       "@/lib/confirm": path.resolve(__dirname, "lib/confirm.web.ts"),

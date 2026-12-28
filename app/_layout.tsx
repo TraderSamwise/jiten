@@ -57,9 +57,15 @@ function ReconciliationCheck() {
 }
 
 function FirstSyncCheck() {
-  const { needsFirstSyncChoice, resolveFirstSyncChoice } = useSync();
+  const { needsFirstSyncChoice, switchError, resolveFirstSyncChoice } = useSync();
 
-  return <SyncChoiceModal visible={needsFirstSyncChoice} onChoice={resolveFirstSyncChoice} />;
+  return (
+    <SyncChoiceModal
+      visible={needsFirstSyncChoice}
+      onChoice={resolveFirstSyncChoice}
+      description={switchError ? `${switchError}\n\nPlease choose again.` : undefined}
+    />
+  );
 }
 
 function AppShell({ children }: { children: React.ReactNode }) {

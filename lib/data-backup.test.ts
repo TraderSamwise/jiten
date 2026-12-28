@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { createTestDb } from "@/test/test-db";
+import { DatabaseElsewhereError } from "@/db/web-lock";
 import {
   attemptBackup,
   importBackup,
@@ -414,6 +415,32 @@ describe("restoring one table does not take its neighbours with it", () => {
   });
 });
 
+describe("a restore whose account leaves before it is done", () => {
+  it("fails, and leaves what it wrote to be sent", async () => {
+    const db = createTestDb();
+    const at = "2026-04-05T00:00:00.000Z";
+    await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', ?)", [at]);
+    const rows = ["a", "b", "c"].map((id) => ({
+      ...{ id, name: id, is_default: 0, study_position: 0 },
+      ...{ created_at: at, updated_at: at },
+    }));
+    const leaving = {
+      ...db,
+      runAsync: async (sql: string, params?: any[]) => {
+        if (params?.includes("b")) throw new Error("Null connection");
+        return db.runAsync(sql, params);
+      },
+    };
+
+    await expect(
+      importBackup(leaving, JSON.stringify({ version: 1, tables: { lists: rows } })),
+    ).rejects.toThrow("Null connection");
+    expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: "a" }]);
+    expect(await db.getAllAsync("SELECT value FROM sync_meta")).toEqual([{ value: "" }]);
+    db.close();
+  });
+});
+
 describe("a row that will not go in does not take the table with it", () => {
   // The id to keep is the one the cloud knows: this device's once it has synced.
   it.each([
@@ -524,6 +551,42 @@ describe("a row that will not go in does not take the table with it", () => {
     );
     expect(result.failed).toEqual([]);
     expect(await db.getAllAsync<{ id: string }>("SELECT id FROM lists")).toEqual([{ id: "good" }]);
+  });
+
+  it("fails when another window takes the databases half way", async () => {
+    const db = createTestDb();
+    let left = 1;
+    const cutOff = {
+      ...db,
+      runAsync: async (sql: string, params?: any[]) => {
+        if (left-- <= 0) throw new DatabaseElsewhereError();
+        return db.runAsync(sql, params);
+      },
+    };
+    const lists = ["a", "b", "c"].map((id) => ({
+      id,
+      name: id,
+      created_at: "2026-04-05T00:00:00.000Z",
+      updated_at: "2026-04-05T00:00:00.000Z",
+    }));
+    const backup = JSON.stringify({ version: 1, tables: { lists } });
+    await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
+  });
+
+  it.each([
+    ["before the next sync is told to compare everything", "sync_meta"],
+    ["before every entry has a position", "SET position"],
+  ])("fails when the databases go %s", async (_, statement) => {
+    const db = createTestDb();
+    const cutOff = {
+      ...db,
+      runAsync: async (sql: string, params?: any[]) => {
+        if (sql.includes(statement)) throw new DatabaseElsewhereError();
+        return db.runAsync(sql, params);
+      },
+    };
+    const backup = JSON.stringify({ version: 1, tables: { lists: [] } });
+    await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
   });
 
   it("builds valid SQL for a row that carries only its primary key", async () => {

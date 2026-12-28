@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ErrorScreen, checkForUpdates } from "@/components/ErrorScreen";
 import { DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { captureException } from "@/lib/sentry";
+import { isClosedUserDbConnectionError } from "@/db/db-errors";
+import { isDatabaseElsewhere } from "@/db/web-lock";
 
 interface CaughtError {
   message: string;
@@ -93,9 +95,6 @@ function setupGlobalHandlers() {
   const originalRejection = (global as any).onunhandledrejection;
   (global as any).onunhandledrejection = (event: any) => {
     const reason = event?.reason;
-    captureException(reason instanceof Error ? reason : new Error(String(reason)), {
-      tags: { type: "unhandled_rejection" },
-    });
     const message =
       reason instanceof Error
         ? reason.message
@@ -103,11 +102,16 @@ function setupGlobalHandlers() {
           ? reason
           : JSON.stringify(reason);
     const stack = reason instanceof Error ? reason.stack : undefined;
-    globalErrorSetter?.({
-      message,
-      stack,
-      source: "Unhandled Promise Rejection",
+    const error = { message, stack, source: "Unhandled Promise Rejection" };
+    // A query of a screen that has gone, along with the database it was meant for: its
+    // account has left, or another window has the databases, which the gate tells the user.
+    if (isClosedUserDbConnectionError(reason) || (isDatabaseElsewhere() && isDbError(error))) {
+      return;
+    }
+    captureException(reason instanceof Error ? reason : new Error(String(reason)), {
+      tags: { type: "unhandled_rejection" },
     });
+    globalErrorSetter?.(error);
     originalRejection?.(event);
   };
 }

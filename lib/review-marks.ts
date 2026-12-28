@@ -1,6 +1,7 @@
 import { eq, and, sql } from "drizzle-orm";
 import { reviewMarks } from "@/db/schema";
 import type { UserDrizzle } from "@/db/drizzle";
+import { startsEdit } from "@/db/web-lock";
 import { getLogicalToday, sqlDayExpr } from "./day-boundary";
 
 // ─── Types ───
@@ -63,7 +64,7 @@ export async function markForReview(
   listId: string | null,
   resetHour: number,
 ): Promise<boolean> {
-  const already = await isMarkedToday(db, entryId, kanjiLiteral, resetHour);
+  const already = await startsEdit(isMarkedToday(db, entryId, kanjiLiteral, resetHour));
   if (already) return false;
 
   const id = `${entryId}-${kanjiLiteral ?? ""}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -96,16 +97,18 @@ export async function unmarkForReview(
       ? sql`${reviewMarks.kanjiLiteral} = ${kanjiLiteral}`
       : sql`${reviewMarks.kanjiLiteral} IS NULL`;
 
-  const existing = await db
-    .select({ id: reviewMarks.id })
-    .from(reviewMarks)
-    .where(
-      and(
-        eq(reviewMarks.entryId, entryId),
-        sql`${kanjiFilter}`,
-        sql`${sql.raw(dayExpr)} = ${today}`,
+  const existing = await startsEdit(
+    db
+      .select({ id: reviewMarks.id })
+      .from(reviewMarks)
+      .where(
+        and(
+          eq(reviewMarks.entryId, entryId),
+          sql`${kanjiFilter}`,
+          sql`${sql.raw(dayExpr)} = ${today}`,
+        ),
       ),
-    );
+  );
 
   if (existing.length === 0) return false;
 
