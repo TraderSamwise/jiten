@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 
 import { MnemonicEditor } from "@/components/MnemonicEditor";
@@ -108,6 +108,8 @@ export function MeetFrame({
   const [keywordDraft, setKeywordDraft] = useState<string | null>(null);
   const [savingKeyword, setSavingKeyword] = useState(false);
   const [keywordFailed, setKeywordFailed] = useState(false);
+  const storingKeyword = useRef<Promise<boolean> | null>(null);
+  const leaving = useRef(false);
   // Set by Regenerate: an ask from inside the editor, so a story later than this
   // attempt may replace the text.
   const [askedAfter, setAskedAfter] = useState<number | null>(null);
@@ -136,21 +138,38 @@ export function MeetFrame({
 
   // Commits on blur as well as submit, like the kanji page: tapping away must
   // not discard what was typed. The field holds the only copy until it is stored.
-  const commitKeyword = async () => {
-    // With the story being saved, the keyword goes with it.
-    if (keywordDraft === null || savingKeyword || saving) return;
+  const storeKeyword = async (text: string) => {
     setSavingKeyword(true);
     setKeywordFailed(false);
     try {
-      await onKeyword(keywordDraft);
+      await onKeyword(text);
       setKeywordDraft(null);
+      return true;
     } catch (err) {
       console.warn("[learn] could not save the keyword", err);
       setKeywordFailed(true);
+      return false;
     } finally {
+      storingKeyword.current = null;
       setSavingKeyword(false);
     }
   };
+  const commitKeyword = () => {
+    // With the story being saved, the keyword goes with it.
+    if (keywordDraft === null || saving) return;
+    storingKeyword.current ??= storeKeyword(keywordDraft);
+  };
+  /** On a phone the tap that moves on leaves the focus in the keyword field. */
+  const leave = async (moveOn: () => void) => {
+    commitKeyword();
+    if (!storingKeyword.current) return moveOn();
+    // Two taps would skip the next frame.
+    if (leaving.current) return;
+    leaving.current = true;
+    if (await storingKeyword.current) moveOn();
+    else leaving.current = false;
+  };
+
   return (
     <View className="flex-1 p-4">
       <View className="items-center">
@@ -252,7 +271,10 @@ export function MeetFrame({
           <View className="flex-row gap-3">
             <Action
               label={story ? "Edit it" : "Write it"}
-              onPress={() => setOpened((n) => n + 1)}
+              onPress={() => {
+                setAskedAfter(null);
+                setOpened((n) => n + 1);
+              }}
             />
             <Action
               label="Generate"
@@ -272,9 +294,9 @@ export function MeetFrame({
               without one it is still a button, not a line of small print. */}
           <View className="flex-row">
             <Action
-              label={story ? "Next frame" : "Skip for now"}
+              label={savingKeyword ? "Saving..." : story ? "Next frame" : "Skip for now"}
               primary={!!story}
-              onPress={story ? onKeep : onSkip}
+              onPress={() => leave(story ? onKeep : onSkip)}
             />
           </View>
         </View>

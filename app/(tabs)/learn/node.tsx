@@ -109,7 +109,8 @@ function MeetStep({
   onGenerate: (frame: CourseFrame, keyword: string | null, fresh: boolean) => void;
   onDone: (outcome: "saved" | "skipped") => void;
 }) {
-  const { mnemonic, keyword, loaded, saveMnemonic, saveKeyword } = useKanjiMnemonic(frame.literal);
+  const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
+    useKanjiMnemonic(frame.literal);
   // Saving is an async write; two taps would advance the queue twice and the
   // next frame would be marked answered without ever being shown.
   const saving = useRef(false);
@@ -126,6 +127,19 @@ function MeetStep({
     return (
       <Centred>
         <ActivityIndicator size="large" />
+      </Centred>
+    );
+  }
+  if (readFailed) {
+    return (
+      <Centred>
+        <Text className="text-center text-base text-foreground">Your story could not be read.</Text>
+        <Pressable onPress={reload} className="mt-6 rounded-xl bg-primary px-6 py-3">
+          <Text className="text-base font-semibold text-primary-foreground">Try again</Text>
+        </Pressable>
+        <Pressable onPress={() => onDone("skipped")} className="mt-3 px-6 py-3">
+          <Text className="text-base text-muted-foreground">Skip for now</Text>
+        </Pressable>
       </Centred>
     );
   }

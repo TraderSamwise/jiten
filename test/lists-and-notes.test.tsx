@@ -567,6 +567,26 @@ describe("renaming a list", () => {
   });
 });
 
+it("keeps a refused name of a list in its field, to be tried again", async () => {
+  await show(<ListsIndexScreen />);
+  fireEvent.click(await screen.findByText("Rename"));
+  fireEvent.change(screen.getByDisplayValue("One"), { target: { value: "Uno" } });
+  const write = h.userDb.runAsync;
+  h.userDb.runAsync = async () => {
+    throw new Error("refused");
+  };
+  const unhandled = vi.fn();
+  process.on("unhandledRejection", unhandled);
+  fireEvent.blur(screen.getByDisplayValue("Uno"));
+  await settle();
+  process.off("unhandledRejection", unhandled);
+  expect(unhandled).toHaveBeenCalledOnce();
+  h.userDb.runAsync = write;
+  expect(screen.getByDisplayValue<HTMLInputElement>("Uno").readOnly).toBe(false);
+  fireEvent.blur(screen.getByDisplayValue("Uno"));
+  await screen.findByText("Uno");
+});
+
 describe("the bookmark menu", () => {
   it("shows a list together with its tick, and never those of the last word", async () => {
     await addList("two", "Two");

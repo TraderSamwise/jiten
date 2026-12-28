@@ -34,6 +34,8 @@ const h = vi.hoisted(() => {
     story: null as string | null,
     glyphOrigin: null as string | null,
     noteLoaded: true,
+    noteUnreadable: false,
+    reload: vi.fn(),
     saveMnemonic: vi.fn(async () => {}),
     saveKeyword: vi.fn(async (_text: string) => {}),
     // A test can take the strokes tier away, as a user without it has.
@@ -167,6 +169,8 @@ vi.mock("@/hooks/useKanjiMnemonic", () => ({
     mnemonic: h.story,
     keyword: null,
     loaded: h.noteLoaded,
+    readFailed: h.noteUnreadable,
+    reload: h.reload,
     saveMnemonic: h.saveMnemonic,
     saveKeyword: h.saveKeyword,
   }),
@@ -319,6 +323,7 @@ afterEach(() => {
   h.crown = 1;
   h.story = null;
   h.noteLoaded = true;
+  h.noteUnreadable = false;
 });
 
 beforeEach(() => {
@@ -530,6 +535,19 @@ describe("a node's first visit", () => {
     h.noteLoaded = true;
     page.rerender(<LearnNodeScreen />);
     expect(await screen.findByText(/^MEET:/)).toBeTruthy();
+  });
+
+  it("nor when the story could not be read, which can be tried again or skipped", async () => {
+    h.crown = 0;
+    h.noteUnreadable = true;
+    render(<LearnNodeScreen />);
+    await screen.findByText(/could not be read/);
+    expect(screen.queryByText(/^MEET:/)).toBeNull();
+    fireEvent.click(screen.getByText("Try again"));
+    expect(h.reload).toHaveBeenCalledOnce();
+    h.noteUnreadable = false;
+    fireEvent.click(screen.getByText("Skip for now"));
+    expect(await screen.findByText("MEET:二")).toBeTruthy();
   });
 });
 

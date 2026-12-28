@@ -7,7 +7,7 @@
  * otherwise a regenerate throws away the tweaks the learner just made.
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MeetFrame } from "@/components/rtk/MeetFrame";
@@ -421,6 +421,17 @@ describe("a story landing while the learner is writing their own", () => {
     expect(editor()).toContain("the next");
   });
 
+  it("nor when they had asked for another before they began their own", () => {
+    const ready = { literal: "親", story: "the first", attempt: 1, loading: false, message: null };
+    const { rerender } = render(<MeetFrame {...props(ready)} />);
+    fireEvent.click(screen.getByText("Regenerate"));
+    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(screen.getByText("Write it"));
+    const theirs = editor();
+    rerender(<MeetFrame {...props({ ...ready, story: "the second", attempt: 2 })} />);
+    expect(editor()).toBe(theirs);
+  });
+
   it("shows it when they ask for one after closing their own", () => {
     const { rerender } = render(<MeetFrame {...props(nothing)} />);
     fireEvent.click(screen.getByText("Write it"));
@@ -566,5 +577,54 @@ describe("while the story is being saved", () => {
     fireEvent.blur(field());
     expect(screen.queryByText(/did not save/)).toBeNull();
     await screen.findByText("parent");
+  });
+});
+
+describe("moving on with a keyword still in its field", () => {
+  const field = () => screen.getByLabelText<HTMLInputElement>("keyword");
+  function open(onKeyword: (keyword: string) => Promise<void>) {
+    const onKeep = vi.fn();
+    render(
+      <MeetFrame
+        frame={frame}
+        primitives={[]}
+        keyword={null}
+        story="a [tree] stands"
+        generation={nothing}
+        canGenerate
+        onGenerate={() => {}}
+        onSave={() => {}}
+        onKeyword={onKeyword}
+        onKeep={onKeep}
+        onSkip={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByText("parent"));
+    fireEvent.change(field(), { target: { value: "folks" } });
+    return onKeep;
+  }
+
+  it("stores it first, and moves on once", async () => {
+    let stored!: () => void;
+    const onKeyword = vi.fn(() => new Promise<void>((resolve) => (stored = resolve)));
+    const onKeep = open(onKeyword);
+    // In a browser the click ends the editing first, on a phone it does not.
+    fireEvent.blur(field());
+    fireEvent.click(screen.getByText("Saving..."));
+    fireEvent.click(screen.getByText("Saving..."));
+    expect(onKeep).not.toHaveBeenCalled();
+    await act(async () => stored());
+    expect(onKeep).toHaveBeenCalledOnce();
+    expect(onKeyword).toHaveBeenCalledExactlyOnceWith("folks");
+  });
+
+  it("stays while it is refused", async () => {
+    const onKeep = open(vi.fn().mockRejectedValueOnce(new Error("refused")));
+    fireEvent.click(screen.getByText("Next frame"));
+    await screen.findByText(/did not save/);
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(field().value).toBe("folks");
+    await act(async () => void fireEvent.click(screen.getByText("Next frame")));
+    expect(onKeep).toHaveBeenCalledOnce();
   });
 });
