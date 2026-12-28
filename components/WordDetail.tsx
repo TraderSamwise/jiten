@@ -120,9 +120,8 @@ export function WordDetail({ entryId }: WordDetailProps) {
       setWordParts([]);
       return;
     }
-    const word = entry.kanji[0]?.text ?? entry.kana[0]?.text ?? "";
     let cancelled = false;
-    decomposeWord(word, dictDb).then((parts) => {
+    decomposeWord(entry, dictDb).then((parts) => {
       if (!cancelled) setWordParts(parts);
     });
     return () => {
