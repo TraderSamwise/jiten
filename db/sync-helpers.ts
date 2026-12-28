@@ -1,3 +1,4 @@
+import { STORED_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
 /** Soft-delete a row: set deleted_at and updated_at */
@@ -140,8 +141,9 @@ export async function resetLocalUserData(db: WrappedUserDb) {
     await db.runAsync(`DELETE FROM ${table}`);
   }
   // Nothing that an earlier build failed to send is left either.
-  await db.runAsync("DELETE FROM sync_meta WHERE key NOT IN (?, ?)", [
+  await db.runAsync("DELETE FROM sync_meta WHERE key NOT IN (?, ?, ?)", [
     DATA_OWNER_KEY,
+    STORED_KEY,
     UNSENT_QUEUED_KEY,
   ]);
   // Clear seeding flags so defaults re-create for the new user
