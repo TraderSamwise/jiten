@@ -27,10 +27,12 @@ const KANJI = "[々〆ヶ\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff\\u{20000}
 const NOTATION: Record<TextFormat, RegExp> = {
   aozora: new RegExp(
     `[｜|](?<word>(?:${NOTE}|(?!［＃)[^｜|《])+)《(?<reading>[^》]+)》|` +
-      `(?<kanji>(?:${KANJI}|※(?:${NOTE}))+)《(?<kanjiReading>[^》]+)》|${NOTE}`,
+      `(?<kanji>(?:${KANJI}|※(?:${NOTE}))+)《(?<kanjiReading>[^》]+)》|` +
+      // A long run is taken at once, or each kanji in it would start another search.
+      `(?<text>${KANJI}{20,})|${NOTE}`,
     "gu",
   ),
-  marked: /｜(?<word>[^｜|《》]+)《(?<reading>[^｜|《》]+)》/gu,
+  marked: /｜(?<word>[^｜|《》\n]+)《(?<reading>[^｜|《》\n]+)》/gu,
   plain: /(?!)/g,
 };
 
@@ -53,6 +55,7 @@ export function readLine(line: string, format: TextFormat): Piece[] {
 
   for (const match of line.matchAll(NOTATION[format])) {
     const { index: start, groups = {} } = match;
+    if (groups.text) continue;
     const reading = groups.reading ?? groups.kanjiReading;
     if (!reading) add(start, start + match[0].length, { text: "", note: match[0] });
     else {

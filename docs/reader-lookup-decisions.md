@@ -2057,11 +2057,21 @@ Read through by the shipping hook, a line being cut or gone if it is not on the 
 `yarn sweep:render`: 0 of 100 chunks changed. `yarn check:tap-consistency`: 98.1% of 11,364,
 the same output before and after. Neither calls the parser.
 
+Reading a line by one regular expression costs more than two loops did: a book of 300,000
+characters is parsed in about 100 ms under Node, where it took 20. A slice takes 1 ms, where
+it took 15, since the model keeps where each line starts. A run of 20 kanji or more is taken
+at once: without that, 40,000 in a row took 8 seconds.
+
+Accepted: an unclosed `［＃` with a note later in its line hides what is between them.
+
 **Saved places.** `placeNow()` (`former-places.ts`) converts a place that was saved with
 another length, and took over what `barsNotCounted()` did for JTN-72. The page always counted
 what it showed from the start of the slice it had loaded. So it finds where the slice began
 that the old version opens for the place, and counts on from there as the page did. The place
-is where that version would open it. Marks and pins are kept by word and not by place.
+is where that version would open it. It takes a slice to begin with its paragraph, as since
+JTN-134, unless the place is from before JTN-72. The one update between those two counted
+alike but cut inside paragraphs, so its places can be off by the names in part of one. The
+start of a book stays its start. Marks and pins are kept by word and not by place.
 
 Sessions of up to 6 pages in the version before this, each opened somewhere in the text, and
 how far from the character it was left on the book then opens, in characters:
@@ -2070,17 +2080,17 @@ how far from the character it was left on the book then opens, in characters:
 | ------------------------------------------- | ------------- | ------------- |
 | n3652gg, chapter 3                          | 73% exact, 10 | 73% exact, 10 |
 | n6169dz, chapter 2, as saved before marking | 21% exact, 27 | 73% exact, 3  |
-| 6,000 made-up characters as a chapter       | 31% exact, 56 | 35% exact, 33 |
-| the same as a file of 37,000                | 5% exact, 707 | 17% exact, 50 |
+| 6,000 made-up characters as a chapter       | 31% exact, 56 | 39% exact, 33 |
+| the same as a file of 37,000                | 5% exact, 707 | 18% exact, 50 |
 
 A page is about 240 characters. What is left comes from the old version itself: it skipped
 text after about three pages, and nothing it saved says where. Counting on from 2 pages back
-and not 10 is nearer after sessions of up to 19 pages, 24 against 81 in the last text, but
-further off after short ones, 54 against 50 there and 24 against 10 in the real chapter.
+and not 10 is nearer after sessions of up to 19 pages, 24 against 82 in the last text, but
+further off after short ones, 54 against 50 there and 23 against 10 in the real chapter.
 
 Accepted: a device that has not updated scales the part of a new place before its last ten
 pages by length. It opens 9 to 30 characters off in the made-up texts, 0.7 and 1.7 in two
-real ones. That adds up if a book goes to and fro without being read, to 142 after five
+real ones. That adds up if a book goes to and fro without being read, to 144 after five
 rounds in the worst, and ends when both devices have updated.
 
 ## Rejected

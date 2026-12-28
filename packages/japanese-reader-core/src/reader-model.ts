@@ -138,9 +138,18 @@ function lastLine({ lines }: TextModel, isBefore: (line: TextModel["lines"][0]) 
   return low;
 }
 
-function readLineAt({ rawText, format }: TextModel, index: number): Piece[] {
+/** The line of a book that was read last. A cut looks at one several times, and it can be the book. */
+const lastRead = new WeakMap<TextModel, { index: number; pieces: Piece[] }>();
+
+function readLineAt(model: TextModel, index: number): Piece[] {
+  const known = lastRead.get(model);
+  if (known?.index === index) return known.pieces;
+  const { rawText, format } = model;
   const end = rawText.indexOf("\n", index);
-  return readLine(rawText.slice(index, end < 0 ? rawText.length : end), format as TextFormat);
+  const line = rawText.slice(index, end < 0 ? rawText.length : end);
+  const pieces = readLine(line, format as TextFormat);
+  lastRead.set(model, { index, pieces });
+  return pieces;
 }
 
 function textPlaceToRawIndex(model: TextModel, target: number): number {
@@ -301,7 +310,7 @@ function cutAt(
   const lineStart = rawText.lastIndexOf("\n", index - 1) + 1;
   const lineEnd = rawText.indexOf("\n", index);
   const line = rawText.slice(lineStart, lineEnd < 0 ? rawText.length : lineEnd);
-  const pieces = readLine(line, format);
+  const pieces = readLineAt(model, lineStart);
   let at = index - lineStart;
   // Looked up again, so that a place is cut at one index however it was reached.
   const moveTo = (from: number, to: number) =>

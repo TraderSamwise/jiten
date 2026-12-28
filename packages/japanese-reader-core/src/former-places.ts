@@ -1,5 +1,4 @@
 import { hasAozoraMarkup, stripAozoraBoilerplate } from "./aozora-parser";
-import { readLine } from "./book-notation";
 import {
   parseBookContent,
   parseStoredBook,
@@ -19,8 +18,10 @@ import {
 interface FormerCount {
   /** Where in a line the characters are that it counted. */
   counted(line: string): number[];
-  /** What it kept whole when it cut the text, besides what is kept now. */
+  /** What it kept whole when it cut the text, besides words with a reading. */
   whole: RegExp;
+  /** Up to what length it kept a paragraph whole, if not as now. */
+  longest?: number;
 }
 
 const WITH_BARS: FormerCount = {
@@ -48,6 +49,7 @@ const WITHOUT_BARS: FormerCount = {
     return WITH_BARS.counted(line).filter((i) => i > lastReading || !/[｜|]/.test(line[i]));
   },
   whole: /[｜|][^《]*《/g,
+  longest: 0,
 };
 
 /** The text of a book as those versions took it, if they found notation in it. */
@@ -69,28 +71,36 @@ export function lengthBeforeBars(source: string, rawContent: string): number {
   return parseStoredBook(source, rawContent).totalChars;
 }
 
-/** Where the slice began that such a version opened at `start`, and how much it had counted there. */
-function formerSliceStart({ rawText }: TextModel, count: FormerCount, start: number) {
+/** Where the text is that such a version counted as character number `place`. */
+function formerIndex({ rawText }: TextModel, { counted, whole }: FormerCount, place: number) {
   let before = 0;
   let lineStart = 0;
   for (const line of rawText.split("\n")) {
     if (line.trim() !== "") {
-      const counted = count.counted(line);
-      if (start < before + counted.length) {
-        let at = start > before ? counted[start - before] : 0;
-        const wholes = readLine(line, "aozora").filter(({ word }) => word);
-        for (const { index, 0: whole } of line.matchAll(count.whole))
-          wholes.push({ start: index, end: index + whole.length, text: whole });
-        for (const { start, end } of wholes) if (start < at && at < end) at = start;
-        // Nor did it leave a blank part of a line on either side.
-        if (line.slice(0, at).trim() === "" || line.slice(at).trim() === "") at = 0;
-        return { index: lineStart + at, counted: before + counted.filter((i) => i < at).length };
+      if (place <= before) return lineStart;
+      const places = counted(line);
+      if (place < before + places.length) {
+        const at = places[place - before];
+        for (const { index, 0: kept } of line.matchAll(whole))
+          if (index < at && at < index + kept.length) return lineStart + index;
+        return lineStart + at;
       }
-      before += counted.length;
+      before += places.length;
     }
     lineStart += line.length + 1;
   }
-  return { index: rawText.length, counted: before };
+  return rawText.length;
+}
+
+/** What such a version had counted up to there. */
+function formerPlace({ rawText }: TextModel, { counted }: FormerCount, index: number): number {
+  const lineStart = rawText.lastIndexOf("\n", index - 1) + 1;
+  const line = rawText.slice(lineStart).split("\n", 1)[0];
+  let place = 0;
+  for (const before of rawText.slice(0, lineStart).split("\n"))
+    if (before.trim() !== "") place += counted(before).length;
+  if (line.trim() === "") return place;
+  return place + counted(line).filter((at) => at < index - lineStart).length;
 }
 
 /**
@@ -105,7 +115,9 @@ export function placeNow(
   { charOffset, totalChars }: { charOffset: number; totalChars: number },
   window: number,
 ): number {
-  if (totalChars === model.totalChars) return Math.min(charOffset, model.totalChars);
+  // The start is the start, whatever the text begins with.
+  if (totalChars === model.totalChars || charOffset <= 0)
+    return Math.min(charOffset, model.totalChars);
   const former = formerModel(source, rawContent);
   const count = former && totalChars === formerLength(former, WITH_BARS) ? WITH_BARS : WITHOUT_BARS;
   const length = former ? formerLength(former, count) : model.totalChars;
@@ -126,8 +138,10 @@ export function placeNow(
   }
   place = Math.min(place, length);
   if (!former) return place;
-  const start = formerSliceStart(former, count, Math.max(0, place - window));
-  const shown = shownBefore(former, start.index) + place - start.counted;
+  const from = formerIndex(former, count, Math.max(0, place - window));
+  const { charOffset: start } = sliceContent(former, shownBefore(former, from), 0, count.longest);
+  const shown = start + place - formerPlace(former, count, rawIndexOf(former, start));
+  // The text of then was cut from this one at characters that are not blank, so it is in it.
   const index = model.rawText.indexOf(former.rawText) + rawIndexOf(former, shown);
   return shownBefore(model, index);
 }

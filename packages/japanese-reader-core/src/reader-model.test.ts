@@ -68,6 +68,11 @@ test("text of any kind is counted as the page counts it, wherever it is cut", ()
   }
 });
 
+test("a long run of kanji is read in one go", () => {
+  const model = parseBookContent(`猫《ねこ》${"鳥".repeat(200_000)}`, "aozora");
+  expect(model.totalChars).toBe(200_001);
+}, 5_000);
+
 /** Up to what length a paragraph or sentence is kept whole: none, some of these, and all. */
 const CASES = [0, 5, undefined].flatMap((longest) =>
   TEXTS.map(([name, format, text]) => ({ name, format, text, longest })),
@@ -166,6 +171,32 @@ describe("a place that an earlier version saved", () => {
     window = 0,
     source = "import",
   ) => placeNow(parseStoredBook(source, text), source, text, { charOffset, totalChars }, window);
+
+  test.each([
+    ["an indent, in an article", "article", "　｜山猫《やまねこ》がいた。\n終"],
+    [
+      "what looks like Aozora's header",
+      "article",
+      `題\n${"-".repeat(55)}\n：ルビ\n${"-".repeat(55)}\n《名》。`,
+    ],
+    ["lines of only a name in brackets", "import", "《第一話》\n《出会い》\n本文。"],
+    ["such a line, in a chapter", "syosetu", "《第一話》\n本文。"],
+  ])("a book that was never opened starts at its start, before %s", (_name, source, text) => {
+    expect(now(text, 0, 0, 0, source)).toBe(0);
+  });
+
+  test("at a line of only a name in brackets, which the slice of then began with", () => {
+    // It counted nothing in the second line, and the page showed it.
+    const text = "本文。\n《名》\n終わり。\n".repeat(20);
+    expect(now(text, 7 * 4 + 3, 7 * 20)).toBe(10 * 4 + 3);
+    expect(now(text, 7 * 4 + 3 + 2, 7 * 20, 2)).toBe(10 * 4 + 3 + 2);
+  });
+
+  test("in a long paragraph, which the slice of then took in whole", () => {
+    const line = `${"彼は《技》を使う。".repeat(20)}\n`;
+    // Two sentences into the third line; the page had shown the names in it.
+    expect(now(line.repeat(5), 120 * 2 + 18, 120 * 5)).toBe(180 * 2 + 18);
+  });
 
   describe("without the bars before a reading, as before JTN-72", () => {
     // It counted 犬猫と山猫 / a|b / 鳥魚虫, 11 characters.
