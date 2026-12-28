@@ -149,6 +149,26 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(second).toBe(false);
   });
 
+  test("makes lists again that an old build deleted behind the flag", async () => {
+    const dictDb = {
+      getAllAsync: async (sql: string) =>
+        sql.includes("FROM entries") ? [{ id: 1 }] : [{ literal: "日" }],
+      getFirstAsync: async () => null,
+    } as unknown as SQLite.SQLiteDatabase;
+    await seedDefaultListsIfNeeded(db, dictDb);
+    const names = () => db.getAllAsync("SELECT name FROM lists ORDER BY name");
+    const all = await names();
+    // Deleted by the user, so it stays that way.
+    const id = makeDefaultListId("JLPT N5 Kanji");
+    await db.runAsync("UPDATE lists SET deleted_at = 'then' WHERE id = ?", [id]);
+    expect(await seedDefaultListsIfNeeded(db, dictDb)).toBe(false);
+
+    await db.runAsync("DELETE FROM lists WHERE name NOT LIKE 'RTK%'");
+    expect(await seedDefaultListsIfNeeded(db, dictDb)).toBe(true);
+    expect(await names()).toEqual(all);
+    expect(await seedDefaultListsIfNeeded(db, dictDb)).toBe(false);
+  });
+
   test("skips if flags already set", async () => {
     await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('default_lists_seeded_v3', '1')");
     await db.runAsync(

@@ -55,6 +55,18 @@ export function makeDefaultListId(name: string): string {
   return "default-" + name.toLowerCase().replace(/\s+/g, "-");
 }
 
+/**
+ * Builds of early March 2026 deleted the built-in lists at every launch and kept
+ * the flag that says they were made. A list the user deleted still has its row.
+ */
+async function haveLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<boolean> {
+  const row = await userDb.getFirstAsync(
+    `SELECT 1 FROM lists WHERE is_default = 1 AND name IN (${defs.map(() => "?").join(",")}) LIMIT 1`,
+    defs.map((def) => def.name),
+  );
+  return row !== null;
+}
+
 export async function seedDefaultListsIfNeeded(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
@@ -66,7 +78,7 @@ export async function seedDefaultListsIfNeeded(
     "SELECT value FROM app_flags WHERE key = ?",
     [FLAG_KEY],
   );
-  if (!kanjiFlag) {
+  if (!kanjiFlag || !(await haveLists(userDb, KANJI_LIST_DEFS))) {
     // Delete old default kanji lists (JLPT levels changed in v18)
     const oldKanjiListNames = KANJI_LIST_DEFS.map((d) => d.name);
     const ph = oldKanjiListNames.map(() => "?").join(",");
@@ -84,7 +96,8 @@ export async function seedDefaultListsIfNeeded(
       FLAG_KEY,
       "1",
     ]);
-    seeded = true;
+    // With no such kanji in the dictionary there is nothing to remake.
+    seeded = !kanjiFlag || (await haveLists(userDb, KANJI_LIST_DEFS));
   }
 
   // Seed vocab lists (separate flag so existing users also get them)
@@ -92,7 +105,7 @@ export async function seedDefaultListsIfNeeded(
     "SELECT value FROM app_flags WHERE key = ?",
     [VOCAB_FLAG_KEY],
   );
-  if (!vocabFlag) {
+  if (!vocabFlag || !(await haveLists(userDb, VOCAB_LIST_DEFS))) {
     // Delete old default vocab lists (JLPT levels changed in v19)
     const oldVocabListNames = VOCAB_LIST_DEFS.map((d) => d.name);
     const vph = oldVocabListNames.map(() => "?").join(",");
@@ -110,7 +123,7 @@ export async function seedDefaultListsIfNeeded(
       VOCAB_FLAG_KEY,
       "1",
     ]);
-    seeded = true;
+    seeded ||= !vocabFlag || (await haveLists(userDb, VOCAB_LIST_DEFS));
   }
 
   // Seed RTK lesson lists (separate flag)

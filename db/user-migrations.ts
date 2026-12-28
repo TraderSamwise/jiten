@@ -3,12 +3,20 @@
  * Both user-provider.native.tsx and user-provider.web.tsx import this array.
  */
 
-/** Ranks each list_entries row within its list by (added_at, then id) — a stable
- *  0-based order. Shared by the position backfill migration and backup restore. */
-export const LIST_POSITION_RANK =
-  "(SELECT COUNT(*) FROM list_entries AS le2 WHERE le2.list_id = list_entries.list_id" +
-  " AND (le2.added_at < list_entries.added_at" +
-  " OR (le2.added_at = list_entries.added_at AND le2.id < list_entries.id)))";
+/** Gives entries with no position the place their list showed them in: by added_at,
+ *  then as they were inserted, since an import dates many words alike. Ranked in one
+ *  pass, because counting the entries before each one takes minutes on a long list. */
+export const BACKFILL_LIST_POSITIONS = `UPDATE list_entries SET position = ranked.place
+   FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY list_id ORDER BY added_at, rowid) - 1 AS place
+     FROM list_entries) AS ranked
+   WHERE ranked.id = list_entries.id AND list_entries.position IS NULL`;
+
+/** Takes the built-in mark off a list the user made under a built-in list's name.
+ *  Built-in lists were always made several at a time, with one date. */
+const unmarkOwnLists = (names: string) =>
+  `UPDATE lists SET is_default = 0 WHERE is_default = 1 AND name IN (${names})
+     AND created_at NOT IN (SELECT created_at FROM lists WHERE is_default = 1
+       GROUP BY created_at HAVING COUNT(*) > 1)`;
 
 export const USER_DB_MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS lists (
@@ -96,8 +104,12 @@ export const USER_DB_MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_srs_cards_kanji ON srs_cards(kanji_literal)`,
   `CREATE TABLE IF NOT EXISTS app_flags (key TEXT PRIMARY KEY, value TEXT)`,
   `ALTER TABLE lists ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0`,
-  `UPDATE lists SET is_default = 1 WHERE name IN ('JLPT N5 Kanji','JLPT N4 Kanji','JLPT N3 Kanji','JLPT N2 Kanji','JLPT N1 Kanji','Jouyou Grade 1','Jouyou Grade 2','Jouyou Grade 3','Jouyou Grade 4','Jouyou Grade 5','Jouyou Grade 6')`,
-  `UPDATE lists SET is_default = 1 WHERE name IN ('JLPT N5 Words','JLPT N4 Words','JLPT N3 Words','JLPT N2 Words','JLPT N1 Words')`,
+  // These two used to mark lists by name, and the re-seed below then deleted the
+  // user's own along with the built-in ones, which are marked as they are made.
+  unmarkOwnLists(
+    "'JLPT N5 Kanji','JLPT N4 Kanji','JLPT N3 Kanji','JLPT N2 Kanji','JLPT N1 Kanji','Jouyou Grade 1','Jouyou Grade 2','Jouyou Grade 3','Jouyou Grade 4','Jouyou Grade 5','Jouyou Grade 6'",
+  ),
+  unmarkOwnLists("'JLPT N5 Words','JLPT N4 Words','JLPT N3 Words','JLPT N2 Words','JLPT N1 Words'"),
   `ALTER TABLE books ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS user_kanji_notes (literal TEXT PRIMARY KEY, mnemonic TEXT NOT NULL, updated_at TEXT NOT NULL)`,
   `ALTER TABLE user_kanji_notes ADD COLUMN keyword TEXT`,
@@ -205,11 +217,11 @@ export const USER_DB_MIGRATIONS = [
     PRIMARY KEY (literal, word, target)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_pna_word ON primitive_note_assoc(word)`,
-  // Explicit per-list ordering (added_at was shown reversed). ALTER runs on the
-  // remote too; the backfill UPDATE runs locally on each device (sync skips
-  // UPDATEs) and the bumped updated_at delta-syncs the values; index is local.
+  // Explicit per-list ordering. Each device ranks its own rows, and leaves their
+  // `updated_at` alone: moved on, a device back after months would win over every
+  // removal and reordering made on the others since.
   `ALTER TABLE list_entries ADD COLUMN position INTEGER`,
-  `UPDATE list_entries SET position = ${LIST_POSITION_RANK}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE position IS NULL`,
+  BACKFILL_LIST_POSITIONS,
   `CREATE INDEX IF NOT EXISTS idx_list_entries_list_position ON list_entries(list_id, position)`,
   // A reading the reader pins over one kanji run, for one book. `reading` is
   // the rt text, and '' is a pin meaning "no furigana here". No FK to books:
