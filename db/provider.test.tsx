@@ -200,6 +200,63 @@ describe("DatabaseProvider", () => {
     ]);
   });
 
+  describe("the dictionary on returning to a web tab", () => {
+    const finishOpens: (() => void)[] = [];
+    const returnToTab = () =>
+      act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+
+    beforeEach(() => {
+      finishOpens.length = 0;
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      dictDownloadMocks.loadWebDictDb.mockImplementation(
+        () => new Promise((resolve) => finishOpens.push(() => resolve({ ...mockOpenDictDb }))),
+      );
+    });
+    afterEach(() => void vi.restoreAllMocks());
+
+    async function mountOpening() {
+      const hook = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(finishOpens).toHaveLength(1));
+      return hook;
+    }
+
+    it("is not opened again while it is still opening", async () => {
+      const { result } = await mountOpening();
+      await returnToTab();
+      await returnToTab();
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(result.current.dictDb).not.toBeNull());
+      expect(dictDownloadMocks.loadWebDictDb).toHaveBeenCalledOnce();
+    });
+
+    it("is opened again when another tab took it while it was opening", async () => {
+      await mountOpening();
+      act(() => webLockMocks.release());
+      await returnToTab();
+      await waitFor(() => expect(finishOpens).toHaveLength(2));
+      // The first one ending does not let a third begin.
+      await act(async () => finishOpens[0]());
+      act(() => webLockMocks.release());
+      await returnToTab();
+      await waitFor(() => expect(finishOpens).toHaveLength(3));
+      await act(async () => finishOpens[1]());
+    });
+
+    it("is opened again when another tab took it while the optional data was opening", async () => {
+      let finishAudio = () => {};
+      dictDownloadMocks.loadWebAudioDb.mockImplementationOnce(
+        () => new Promise((resolve) => (finishAudio = () => resolve(mockAudioDb))),
+      );
+      const { result } = await mountOpening();
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(result.current.dictDb).not.toBeNull());
+      act(() => webLockMocks.release());
+      await returnToTab();
+      await waitFor(() => expect(finishOpens).toHaveLength(2));
+      await act(async () => finishAudio());
+    });
+  });
+
   /** The reader resolves the open page again for every new handle. */
   describe("the extended DB on returning to the app", () => {
     const manifest = {

@@ -158,6 +158,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [backgroundStatus, setBackgroundStatus] = useState<BackgroundDownloadItem[]>([]);
   const [manifest, setManifest] = useState<DictManifest | null>(null);
   const dictDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
+  /** The init that is opening the dictionary, until it has, fails, or is told to let go. */
+  const dictOpenRef = useRef<object | null>(null);
   const audioDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   const strokesDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   /** The open of the installed file. Cleared when that file is replaced or its handle closed. */
@@ -440,6 +442,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
+    const opening = {};
+    dictOpenRef.current = opening;
+    const doneOpening = () => {
+      if (dictOpenRef.current === opening) dictOpenRef.current = null;
+    };
     try {
       const ready = await isDictReady();
 
@@ -473,6 +480,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         const db = await openDictDb();
         openRetryAttempt.current = 0;
         dictDbRef.current = db;
+        doneOpening();
         setDictDb(db);
         setIsDownloaded(true);
         setDownloadStatus({ state: "ready" });
@@ -547,6 +555,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
           openRetryAttempt.current = 0;
           dictDbRef.current = db;
+          doneOpening();
           setDictDb(db);
           setIsDownloaded(true);
           setDownloadStatus({ state: "ready" });
@@ -566,6 +575,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           const db = await openDictDb();
           openRetryAttempt.current = 0;
           dictDbRef.current = db;
+          doneOpening();
           setDictDb(db);
           setIsDownloaded(true);
           setDownloadStatus({ state: "ready" });
@@ -612,6 +622,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               ? err.message
               : "Failed to initialize",
       });
+    } finally {
+      doneOpening();
     }
   }, [initInstalledOptionalData, maybeStartBackgroundDownloads]);
 
@@ -641,7 +653,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     if (Platform.OS !== "web") {
       const sub = AppState.addEventListener("change", (next) => {
         if (next !== "active") return;
-        if (!dictDbRef.current) {
+        if (!dictDbRef.current && !dictOpenRef.current) {
           console.log("[DB] App active, reacquiring dict DB...");
           cancelOpenRetry();
           runInit();
@@ -658,6 +670,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       unsubscribe = onReleaseRequested(() => {
         console.log("[DB] Releasing dict DB for another tab");
         dictDbRef.current = null;
+        dictOpenRef.current = null;
         setDictDb(null);
         audioDbRef.current = null;
         setAudioDb(null);
@@ -673,7 +686,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     // Reacquire DB when tab becomes visible again, and retry background downloads
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        if (!dictDbRef.current) {
+        if (!dictDbRef.current && !dictOpenRef.current) {
           console.log("[DB] Tab visible, reacquiring dict DB...");
           cancelReacquire();
           cancelOpenRetry();
