@@ -63,10 +63,10 @@ const MITAI_STEM = /(?!生)[し\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u
 /** 友達と + いたい and これくらい + たくさん, not 問う and 食らう. */
 const ITAI_STEM = /^(?![かま]$)(?!.*(?:[はとに]|[くぐ]ら)$)/u;
 /** A particle or adverb in front of する: 何か + したい, だから + したくない. */
-const SURU_STEM = /^(?!(?:[がもはかだり]|から|だけ|かり|あまり|[もそこ]う)$)/u;
+const SURU_STEM = /^(?!(?:[がもはかだり]|から|だけ|かり|[はなき]り|[あつ]まり|[もそこ]う)$)/u;
 /** The same before ～ません and ～ます, with 人は + いません and どう + いたします. */
 const POLITE_STEM =
-  /^(?!(?:[がもはかだり]|から|かり|だけ|あまり|[もそこ]う)し$|[はかと]い$|.*[ぁ-ん]いたし$)/u;
+  /^(?!(?:[がもはかだり]|から|かり|だけ|[はなき]り|[あつ]まり|[もそこ]う)し$|[はかと]い$|.*[ぁ-ん]いたし$)/u;
 /** 尽きたい is 尽きる; the furigana would take 尽く, the adverb ことごとく. */
 const KITAI_STEM = /[^尽]$/u;
 /** 彼で + なきゃ, not 出る. */
