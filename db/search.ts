@@ -775,6 +775,9 @@ async function searchEnglishFts(
   return allResults;
 }
 
+/** The stored JSON without its key, so that a search for "text" does not match every sense. */
+const GLOSS_TEXT = `LOWER(REPLACE(s.glosses, '"text":', ''))`;
+
 async function searchEnglishLike(
   db: SQLite.SQLiteDatabase,
   input: string,
@@ -792,16 +795,20 @@ async function searchEnglishLike(
   const seenIds = new Set<number>();
   const allResults: ScoredEntry[] = [];
 
-  // Tier 0: Exact word LIKE — ensures entries with the exact word aren't
+  // GLOB can say "no letter before or after", as in "dog (Canis familiaris)" and "to hurry".
+  // It has to look at every character, so LIKE sorts out most of the rows first.
+  const literal = cleaned.replace(/[*?[]/g, "[$&]");
+
+  // Tier 0: Exact word — ensures entries with the exact word aren't
   // drowned by prefix matches (e.g. "go" vs "good", "going", ...)
   const tier0Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
     `SELECT DISTINCT s.entry_id, e.priority, e.common
      FROM senses s
      JOIN entries e ON s.entry_id = e.id
-     WHERE s.glosses LIKE ? OR s.glosses LIKE ? OR s.glosses LIKE ? OR s.glosses LIKE ?
+     WHERE s.glosses LIKE ? AND ${GLOSS_TEXT} GLOB ?
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT ?`,
-    [`%"${cleaned}"%`, `%"${cleaned}",%`, `% ${cleaned} %`, `% ${cleaned},%`, limit * 2],
+    [`%${cleaned}%`, `*[^a-z0-9]${literal}[^a-z0-9]*`, limit * 2],
   );
   const tier0 = await applyGlossBonus(db, tier0Rows, input, 1500);
   for (const r of tier0) {
@@ -814,10 +821,10 @@ async function searchEnglishLike(
     `SELECT DISTINCT s.entry_id, e.priority, e.common
      FROM senses s
      JOIN entries e ON s.entry_id = e.id
-     WHERE s.glosses LIKE ? OR s.glosses LIKE ?
+     WHERE s.glosses LIKE ? AND ${GLOSS_TEXT} GLOB ?
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT ?`,
-    [`% ${cleaned}%`, `%"${cleaned}%`, limit * 4],
+    [`%${cleaned}%`, `*[^a-z0-9]${literal}*`, limit * 4],
   );
   const tier1 = await applyGlossBonus(db, tier1Rows, input, 1000);
   for (const r of tier1) {

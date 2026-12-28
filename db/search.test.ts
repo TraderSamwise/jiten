@@ -487,6 +487,48 @@ describe("searchDictionary on other ways to write a word", () => {
   });
 });
 
+describe("searchDictionary without full-text search, as on web", () => {
+  const search = async (query: string) => {
+    // The search remembers whether the database has full-text search.
+    vi.resetModules();
+    const web = await import("./search");
+    const withoutFts = {
+      getAllAsync: async (sql: string, params: unknown[]) => {
+        if (sql.includes("MATCH")) throw new Error("no such module: fts5");
+        return raw.prepare(sql).all(...params);
+      },
+    } as unknown as SQLiteDatabase;
+    const { englishMatches } = await web.searchDictionary(withoutFts, query);
+    return englishMatches?.map((match) => getDisplayText(match.entry)) ?? [];
+  };
+
+  beforeEach(() => {
+    const words: [string, string, number][] = [
+      ["犬", "dog (Canis familiaris)", 80],
+      ["ワン子", "dog", 1],
+      ["急ぐ", "to hurry", 80],
+      ["急ぎ", "hurry", 1],
+      ["教義", "dogma", 90],
+      ["本文", "text (of a book)", 1],
+      ["何", "what?", 1],
+    ];
+    words.forEach(([kanji, gloss, priority], i) => {
+      const word = { kanji, kana: `か${i}`, romaji: `ka${i}`, pos: ["n"], glosses: [gloss] };
+      addWord(raw, 5000000 + i, word);
+      raw.prepare("UPDATE entries SET priority = ? WHERE id = ?").run(priority, 5000000 + i);
+    });
+  });
+
+  test.each([
+    ["dog", ["犬", "ワン子", "教義"]],
+    ["hurry", ["急ぐ", "急ぎ"]],
+    ["text", ["本文"]],
+    ["what?", ["何"]],
+  ])("%s finds whole words first", async (query, words) => {
+    expect((await search(query)).slice(0, words.length)).toEqual(words);
+  });
+});
+
 describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictionaries", () => {
   let dictRaw: Database.Database;
   let extRaw: Database.Database;

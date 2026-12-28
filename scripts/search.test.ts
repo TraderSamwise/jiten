@@ -354,10 +354,12 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
     });
 
     test("'dog' → 犬", async () => {
-      const results = await searchDictionary(db, "dog");
-      // Known fault: without full-text search ワン子 comes first, as only its gloss is just "dog".
-      if (mode === "LIKE") expect(results[1].kanjiTexts).toContain("犬");
-      else expectFirstKanji(results, "犬");
+      expectFirstKanji(await searchDictionary(db, "dog"), "犬");
+    });
+
+    test("'text' → 本文, 条文", async () => {
+      const [first, second] = await searchDictionary(db, "text");
+      expect([first.kanjiTexts[0], second.kanjiTexts[0]].sort()).toEqual(["本文", "条文"].sort());
     });
 
     test("'cat' → 猫", async () => {
