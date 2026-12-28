@@ -105,17 +105,26 @@ export function visibleAozoraTextLength(line: string): number {
 /**
  * Until JTN-72 a bar on the page was not counted if a 《 followed in its line. How many
  * such bars are before the slice that a version of then began at `start`, in its own
- * count: it began one that would cut a word, or such a bar from its reading, before them.
+ * count. It began one that would cut a word, or such a bar from its reading, before them,
+ * and one that would begin in the blank end of a line, where the line does.
  */
 export function barsNotCounted(model: TextModel, start = Infinity): number {
-  if (model.format !== "aozora") return 0;
+  if (model.format !== "aozora" || start <= 0) return 0;
   let counted = 0;
   let missed = 0;
   for (const line of model.rawText.split("\n")) {
     if (line.trim() === "") continue;
     const lastReading = line.lastIndexOf("《");
+    const blankEnd = line.trimEnd().length;
+    const missedBefore = missed;
     let sinceReading = 0;
+    let lastCounted = 0;
     for (let i = 0; i < line.length; ) {
+      if (i === blankEnd && start >= counted && start < counted + line.length - i) {
+        // Any other note there is, for a place right before it, not blank.
+        const notes = line.slice(lastCounted, i).replace(NOTES_ON_WORD_BEFORE, "");
+        if (start > counted || notes === "") return missedBefore;
+      }
       if (line[i] === "《") {
         if (counted > start) return missed;
         missed += sinceReading;
@@ -124,7 +133,10 @@ export function barsNotCounted(model: TextModel, start = Infinity): number {
       const next = skipAozoraNotation(line, i);
       if (next === i) {
         if ((line[i] === "｜" || line[i] === "|") && i < lastReading) sinceReading++;
-        else counted++;
+        else {
+          counted++;
+          lastCounted = i + 1;
+        }
       }
       i = Math.max(next, i + 1);
     }

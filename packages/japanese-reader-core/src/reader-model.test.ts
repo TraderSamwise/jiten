@@ -129,6 +129,11 @@ describe("the bars a version before JTN-72 did not count", () => {
     expect(barsNotCounted(model, start)).toBe(bars);
   });
 
+  test("none of a line whose blank end it began in, as the slice began with the line", () => {
+    const ends = parseBookContent("犬|猫《ねこ》|鳥|魚《さかな》　\n虫", "aozora");
+    expect([3, 4, 5].map((start) => barsNotCounted(ends, start))).toEqual([0, 0, 1]);
+  });
+
   test("none in a book without notation", () => {
     expect(barsNotCounted(parseBookContent("犬|猫|《鳥》", "plain"))).toBe(0);
   });
