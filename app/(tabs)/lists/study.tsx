@@ -111,7 +111,7 @@ import {
 import {
   answerInPlace,
   moveToPlace,
-  nextSequentialWords,
+  nextSequentialCards,
   type SequentialRow,
   type StudyPlace,
 } from "@/lib/study-place";
@@ -1251,24 +1251,32 @@ function StudyScreen() {
   /** Once for the answers given so far, whether the session is done or was left. */
   async function storeSummary() {
     const session = sessionRef.current;
-    const durationMs = Date.now() - new Date(session.startedAt).getTime();
     const practiceMode = summaryModeRef.current();
-    // The last answer may still be on its way to the database.
-    await answeringRef.current;
+    // The last answer may still be on its way to the database. Without one, waiting
+    // even for nothing would be too late when the database is about to be closed.
+    if (answeringRef.current) await answeringRef.current;
     if (session.answered <= 0 || !drizzleDb || !listId) return;
     const { id: sessionId, startedAt, answered: totalItems, correct: correctCount } = session;
+    const durationMs = Date.now() - new Date(startedAt).getTime();
     session.answered = 0;
     session.correct = 0;
-    await logSessionSummary(drizzleDb, {
-      sessionId,
-      listId,
-      practiceMode,
-      startedAt,
-      durationMs,
-      totalItems,
-      correctCount,
-    }).catch((err) => console.error("could not store the session's summary:", err));
-    markDirty();
+    try {
+      await logSessionSummary(drizzleDb, {
+        sessionId,
+        listId,
+        practiceMode,
+        startedAt,
+        durationMs,
+        totalItems,
+        correctCount,
+      });
+      markDirty();
+    } catch (err) {
+      // Tried again when the screen is left.
+      session.answered += totalItems;
+      session.correct += correctCount;
+      console.error("could not store the session's summary:", err);
+    }
   }
 
   useEffect(() => {
@@ -1467,6 +1475,28 @@ function StudyScreen() {
       setUnresolvableCount(unresolvableIdsRef.current.size);
     }
     return items;
+  }
+
+  /** The words of a sequential list as cards, less those the dictionary lacks. */
+  async function resolveWords(rows: SequentialRow[]): Promise<QueueItem[]> {
+    if (!dictDb) return [];
+    const wordIds = rows.filter((r) => r.kanji_literal == null).map((r) => r.entry_id);
+    const literals = rows.map((r) => r.kanji_literal).filter((literal) => literal != null);
+    const [entries, kanji] = await Promise.all([
+      wordIds.length > 0 ? getEntries(dictDb, wordIds) : [],
+      literals.length > 0 ? getKanjiBatchAsync(dictDb, literals) : [],
+    ]);
+    const entryMap = new Map(entries.map((entry) => [entry.id, entry]));
+    const kanjiMap = new Map(kanji.map((k) => [k.literal, k]));
+    return rows.flatMap((row): QueueItem[] => {
+      const listEntryId = row.id;
+      if (row.kanji_literal != null) {
+        const found = kanjiMap.get(row.kanji_literal);
+        return found ? [{ kind: "kanji", kanji: found, listEntryId }] : [];
+      }
+      const found = entryMap.get(row.entry_id);
+      return found ? [{ kind: "entry", entry: found, listEntryId }] : [];
+    });
   }
 
   /** Set resolved items into card state and reset cursor */
@@ -1687,42 +1717,12 @@ function StudyScreen() {
       }
 
       if (sessionMode === "add_order") {
-        const rows = await nextSequentialWords(getUserDrizzle(userDb), listId, SEQUENTIAL_BATCH);
-
-        if (rows.length === 0) {
-          setCards([]);
-          setCursor(0);
-          setOriginalCardCount(0);
-          setSessionPhase("done");
-          setLoading(false);
-          return;
-        }
-
-        const wordIds = rows
-          .filter((r: SequentialRow) => r.kanji_literal == null)
-          .map((r: SequentialRow) => r.entry_id);
-        const kanjiLits = rows
-          .filter((r: SequentialRow) => r.kanji_literal != null)
-          .map((r: SequentialRow) => r.kanji_literal!);
-
-        const [wordEntries, kanjiEntries] = await Promise.all([
-          wordIds.length > 0 ? getEntries(dictDb, wordIds) : Promise.resolve([]),
-          kanjiLits.length > 0 ? getKanjiBatchAsync(dictDb, kanjiLits) : Promise.resolve([]),
-        ]);
-        const entryMap = new Map(wordEntries.map((e: DictEntry) => [e.id, e]));
-        const kanjiMap = new Map(kanjiEntries.map((k: KanjiCharacter) => [k.literal, k]));
-
-        const items: QueueItem[] = [];
-        for (const r of rows) {
-          if (r.kanji_literal != null) {
-            const k = kanjiMap.get(r.kanji_literal);
-            if (k) items.push({ kind: "kanji", kanji: k, listEntryId: r.id });
-          } else {
-            const e = entryMap.get(r.entry_id);
-            if (e) items.push({ kind: "entry", entry: e, listEntryId: r.id });
-          }
-        }
-
+        const items = await nextSequentialCards(
+          getUserDrizzle(userDb),
+          listId,
+          SEQUENTIAL_BATCH,
+          resolveWords,
+        );
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
         setOriginalCardCount(items.length);

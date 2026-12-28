@@ -228,6 +228,7 @@ async function unwriteEntryFromList(db: UserDrizzle, entryId: number, listId: st
           eq(listEntries.listId, listId),
           eq(listEntries.entryId, entryId),
           isNull(listEntries.kanjiLiteral),
+          notDeleted(listEntries.deletedAt),
         ),
       ),
   );
@@ -317,7 +318,13 @@ async function unwriteKanjiFromList(db: UserDrizzle, kanjiLiteral: string, listI
     db
       .update(listEntries)
       .set(withSoftDelete())
-      .where(and(eq(listEntries.listId, listId), eq(listEntries.kanjiLiteral, kanjiLiteral))),
+      .where(
+        and(
+          eq(listEntries.listId, listId),
+          eq(listEntries.kanjiLiteral, kanjiLiteral),
+          notDeleted(listEntries.deletedAt),
+        ),
+      ),
   );
   await db
     .update(srsCards)
