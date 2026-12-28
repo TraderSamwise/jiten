@@ -37,6 +37,16 @@ import {
   downloadExtendedDb,
   setExtendedVersion,
 } from "./extended-download";
+import {
+  DatabaseElsewhereError,
+  EDIT_REFUSED_MESSAGE,
+  isDatabaseElsewhere,
+  onDatabaseOffered,
+  onReleaseRequested,
+  takeDatabase,
+  watchHandOver,
+} from "./web-lock";
+import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
 
 function isOpfsLockError(err: unknown): boolean {
@@ -66,6 +76,8 @@ interface DatabaseContextType {
   startDownload: () => Promise<void>;
   retryManifest: () => Promise<void>;
   triggerBackgroundDownloads: () => void;
+  /** Web: move the databases here from the window that has them. */
+  takeDatabaseHere: () => void;
 }
 
 const DatabaseContext = createContext<DatabaseContextType>({
@@ -85,10 +97,10 @@ const DatabaseContext = createContext<DatabaseContextType>({
   startDownload: async () => {},
   retryManifest: async () => {},
   triggerBackgroundDownloads: () => {},
+  takeDatabaseHere: () => {},
 });
 
 const DICT_OPEN_RETRY_LIMIT = 6;
-const WEB_REACQUIRE_AFTER_RELEASE_MS = 1000;
 
 export function useDatabase() {
   return useContext(DatabaseContext);
@@ -102,8 +114,7 @@ export function useDictDb() {
 
 /**
  * Open the dict DB. On native, checks isDictFull() to open the full DB
- * file (dictionary-full.db) vs the mini (dictionary.db). On web,
- * proactively asks other tabs to release OPFS locks first.
+ * file (dictionary-full.db) vs the mini (dictionary.db).
  */
 async function openDictDb(): Promise<SQLite.SQLiteDatabase> {
   if (Platform.OS !== "web") {
@@ -119,9 +130,6 @@ async function openDictDb(): Promise<SQLite.SQLiteDatabase> {
     }
     return SQLite.openDatabaseAsync("dictionary.db");
   }
-
-  const { ensureLockAvailable } = await import("./web-lock");
-  await ensureLockAvailable();
 
   const db = await loadWebDictDb();
   if (!db) throw new Error("Dictionary data missing");
@@ -162,7 +170,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const strokesDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
   /** The open of the installed file. Cleared when that file is replaced or its handle closed. */
   const extendedOpenRef = useRef<Promise<SQLite.SQLiteDatabase> | null>(null);
-  const reacquireTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Bumped by every init and by a hand-over, so an older init that is still running stops. */
+  const initRun = useRef(0);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
 
@@ -446,6 +455,19 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
+    const run = ++initRun.current;
+    // Native has no other window, and its first start may be the one that succeeds.
+    const superseded = () => Platform.OS === "web" && run !== initRun.current;
+    const openForThisRun = async () => {
+      if (superseded()) throw new DatabaseElsewhereError();
+      const db = await openDictDb();
+      if (superseded()) {
+        // The newer run opens its own copy, and each is the whole file in memory.
+        await db.closeAsync().catch(() => {});
+        throw new DatabaseElsewhereError();
+      }
+      return db;
+    };
     try {
       const ready = await isDictReady();
 
@@ -476,7 +498,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           );
         }
 
-        const db = await openDictDb();
+        const db = await openForThisRun();
         openRetryAttempt.current = 0;
         dictDbRef.current = db;
         setDictDb(db);
@@ -532,7 +554,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             `[DB] Running client migrations: v${action.fromVersion} → v${action.toVersion}`,
           );
 
-          const db = await openDictDb();
+          const db = await openForThisRun();
           const finalVersion = await runClientDictMigrations(
             db,
             action.fromVersion,
@@ -550,6 +572,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // against a 120 MB write; `inMemory` is what keeps the rest, which
           // would have to grow the image, from running at all.
           await setLocalVersion(Platform.OS === "web" ? action.fromVersion : finalVersion);
+          if (superseded()) return;
 
           openRetryAttempt.current = 0;
           dictDbRef.current = db;
@@ -569,7 +592,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         } else {
           // action.type === "none" — should not normally reach here,
           // but handle gracefully by opening the DB
-          const db = await openDictDb();
+          const db = await openForThisRun();
           openRetryAttempt.current = 0;
           dictDbRef.current = db;
           setDictDb(db);
@@ -582,6 +605,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } catch (err) {
+      if (superseded() || err instanceof DatabaseElsewhereError) return;
       const attempt = openRetryAttempt.current;
       const kind = classifyOpenError(err);
       if (
@@ -621,25 +645,19 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     }
   }, [initInstalledOptionalData, maybeStartBackgroundDownloads]);
 
-  const cancelReacquire = useCallback(() => {
-    if (reacquireTimer.current) {
-      clearTimeout(reacquireTimer.current);
-      reacquireTimer.current = null;
-    }
-  }, []);
-
-  const scheduleWebReacquire = useCallback(() => {
-    if (Platform.OS !== "web") return;
-
-    cancelReacquire();
-    reacquireTimer.current = setTimeout(() => {
-      reacquireTimer.current = null;
-      if (document.visibilityState !== "visible" || dictDbRef.current) return;
-
-      console.log("[DB] Reacquiring dict DB after release...");
+  /** True if an edit was refused while another window had the databases. */
+  const takeAndReopen = useCallback(() => {
+    const editRefused = takeDatabase();
+    if (!dictDbRef.current) {
+      console.log("[DB] Reacquiring dict DB...");
+      cancelOpenRetry();
       runInit();
-    }, WEB_REACQUIRE_AFTER_RELEASE_MS);
-  }, [cancelReacquire, runInit]);
+    }
+    return editRefused;
+  }, [cancelOpenRetry, runInit]);
+
+  // The screen this is pressed on has already told of a refused edit.
+  const takeDatabaseHere = useCallback(() => void takeAndReopen(), [takeAndReopen]);
 
   useEffect(() => {
     runInit();
@@ -659,32 +677,25 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
     // Register pre-release callback to null out refs/state.
     // The actual VFS close (OPFS handle release) is handled by web-lock.ts.
-    let unsubscribe: (() => void) | undefined;
-    import("./web-lock").then(({ onReleaseRequested }) => {
-      unsubscribe = onReleaseRequested(() => {
-        console.log("[DB] Releasing dict DB for another tab");
-        dictDbRef.current = null;
-        setDictDb(null);
-        audioDbRef.current = null;
-        setAudioDb(null);
-        strokesDbRef.current = null;
-        setStrokesDb(null);
-        extendedOpenRef.current = null;
-        setExtendedDb(null);
-        cancelOpenRetry();
-        scheduleWebReacquire();
-      });
+    const stopReleasing = onReleaseRequested(() => {
+      console.log("[DB] Releasing dict DB for another window");
+      initRun.current += 1;
+      dictDbRef.current = null;
+      setDictDb(null);
+      audioDbRef.current = null;
+      setAudioDb(null);
+      strokesDbRef.current = null;
+      setStrokesDb(null);
+      extendedOpenRef.current = null;
+      setExtendedDb(null);
+      cancelOpenRetry();
     });
+    const stopTaking = onDatabaseOffered(takeDatabaseHere);
 
     // Reacquire DB when tab becomes visible again, and retry background downloads
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        if (!dictDbRef.current) {
-          console.log("[DB] Tab visible, reacquiring dict DB...");
-          cancelReacquire();
-          cancelOpenRetry();
-          runInit();
-        }
+        if (takeAndReopen()) alert("Change not saved", EDIT_REFUSED_MESSAGE);
         // Retry any incomplete background downloads on visibility reacquire
         retryBackgroundDownloads();
       }
@@ -692,12 +703,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
-      unsubscribe?.();
-      cancelReacquire();
+      stopReleasing();
+      stopTaking();
       cancelOpenRetry();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [runInit, retryBackgroundDownloads, scheduleWebReacquire, cancelReacquire, cancelOpenRetry]);
+  }, [runInit, retryBackgroundDownloads, takeAndReopen, takeDatabaseHere, cancelOpenRetry]);
 
   const retryManifest = useCallback(async () => {
     setDownloadStatus({ state: "checking" });
@@ -719,6 +730,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     const m = manifest;
     if (!m) return;
 
+    let handedOver = () => false;
     try {
       setDownloadStatus({ state: "downloading", progress: 0 });
 
@@ -732,6 +744,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       setDownloadStatus({ state: "preparing" });
       const db = await openDictDb();
+      handedOver = watchHandOver();
       openRetryAttempt.current = 0;
 
       // After a fresh download, run client migrations if DICT_VERSION > base
@@ -744,6 +757,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         // Same as the client-migration path above: web re-applies rather than
         // serializing 120 MB back into IndexedDB.
         await setLocalVersion(Platform.OS === "web" ? m.version : finalVersion);
+        if (handedOver()) return;
       }
 
       dictDbRef.current = db;
@@ -755,6 +769,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       manifestForBg.current = m;
       maybeStartBackgroundDownloads();
     } catch (err) {
+      // Whoever takes the databases back starts from what was downloaded.
+      if (err instanceof DatabaseElsewhereError || handedOver() || isDatabaseElsewhere()) return;
       console.error("[DB] Download error:", err);
       setDownloadStatus({
         state: "error",
@@ -782,6 +798,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         startDownload,
         retryManifest,
         triggerBackgroundDownloads,
+        takeDatabaseHere,
       }}
     >
       {children}

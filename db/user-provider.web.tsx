@@ -11,12 +11,21 @@ import { setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
 import { classifyOpenError } from "./db-errors";
+import {
+  DatabaseElsewhereError,
+  ensureLockAvailable,
+  isDatabaseElsewhere,
+  onReleaseRequested,
+  reportRefusedWrite,
+  trackTransaction,
+  trackWork,
+  watchClose,
+} from "./web-lock";
 
 // Retries re-run the whole open, and openAndMigrateUserDb() re-calls
 // ensureLockAvailable() each time — so every attempt re-asks the holder to
 // release, giving a busy tab (mid heavy work) more chances to hand off.
 const OPEN_RETRY_LIMIT = 6;
-const WEB_REACQUIRE_AFTER_RELEASE_MS = 1000;
 
 export { useUserDb } from "./user-db-context";
 
@@ -26,72 +35,106 @@ interface UserDbState {
   error?: string;
 }
 
+interface AccountHandle {
+  wrapped: WrappedUserDb;
+  close: () => void;
+}
+
+interface OpenUserDb extends AccountHandle {
+  raw: SQLite.SQLiteDatabase;
+}
+
 /** Settles once the last account's handle has let go of the connection. */
 let lastClosed: Promise<void> = Promise.resolve();
 
 /**
- * One account's use of the connection, which stays open for the next one. Once
- * closed it fails as a closed native connection does, so that a sync or an import
- * still running cannot write into another account's data.
+ * One account's use of the connection, which stays open for the next one. Once the
+ * account has left it fails as a closed native connection does, so that a sync or an
+ * import still running cannot write into another account's data.
  */
-function accountHandle(db: SQLite.SQLiteDatabase): { wrapped: WrappedUserDb; close: () => void } {
-  let closed = false;
+function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): AccountHandle {
+  let left = false;
   const running = new Set<Promise<unknown>>();
 
-  async function run<T>(name: string, sql: string, call: () => Promise<T>): Promise<T> {
-    if (closed) throw new Error("Null connection: the account has changed");
-    const result = call();
-    running.add(result);
+  // A statement after the hand-over must not reach the worker, which would take
+  // the database back for it. Nor is it a database error to recover from.
+  const run = async <T,>(name: string, sql: string, statement: () => Promise<T>): Promise<T> => {
+    if (left) throw new Error("Null connection: the account has changed");
+    let work: Promise<T> | null = null;
     try {
-      return await result;
+      if (handedOver()) throw new DatabaseElsewhereError();
+      work = trackWork(statement());
+      running.add(work);
+      return await work;
     } catch (err) {
+      if (handedOver() || isDatabaseElsewhere()) {
+        if (name === "runAsync") reportRefusedWrite(sql);
+        throw handedOver() ? new DatabaseElsewhereError() : err;
+      }
       console.error(`[UserDB Web] ${name} FAILED:`, String(err), "\n  SQL:", sql.slice(0, 200));
-      if (!closed) notifyDbError(err, sql);
+      if (!left) notifyDbError(err, sql);
       throw err;
     } finally {
-      running.delete(result);
+      if (work) running.delete(work);
     }
-  }
+  };
+
+  // A transaction is under way until it ends, however long its statements are apart.
+  let endTransaction: (() => void) | null = null;
+  const followTransaction = (sql: string) => {
+    if (/^\s*BEGIN\b/i.test(sql)) {
+      endTransaction = trackTransaction();
+    } else if (/^\s*(COMMIT|END|ROLLBACK)\b/i.test(sql)) {
+      endTransaction?.();
+      endTransaction = null;
+    }
+  };
+
+  const letGo = async () => {
+    // The screens close after this, in the same step, and may save as they do.
+    await null;
+    left = true;
+    await Promise.allSettled(running);
+    // A transaction cut short must not stay open on the connection. With none
+    // open the rollback fails, which is fine.
+    for (const sql of ["ROLLBACK", "PRAGMA foreign_keys = ON"]) {
+      if (!handedOver()) await db.execAsync(sql).catch(() => {});
+    }
+    followTransaction("ROLLBACK");
+  };
 
   return {
     wrapped: {
       getAllAsync: <T,>(sql: string, params?: any[]) =>
         run("getAllAsync", sql, () => db.getAllAsync<T>(sql, params ?? [])),
+
       getFirstAsync: <T,>(sql: string, params?: any[]) =>
         run("getFirstAsync", sql, () => db.getFirstAsync<T>(sql, params ?? [])),
+
       runAsync: (sql: string, params?: any[]) =>
         run("runAsync", sql, async () => {
           const { changes, lastInsertRowId } = await db.runAsync(sql, params ?? []);
+          followTransaction(sql);
           return { changes, lastInsertRowId };
         }),
+
       sync: () => {},
     },
     close: () => {
-      lastClosed = (async () => {
-        // The screens close after this, in the same step, and may save as they do.
-        await null;
-        closed = true;
-        await Promise.allSettled(running);
-        // A transaction cut short must not stay open on the connection. With none
-        // open the rollback fails, which is fine.
-        await db.execAsync("ROLLBACK").catch(() => {});
-        await db.execAsync("PRAGMA foreign_keys = ON").catch(() => {});
-      })();
+      lastClosed = letGo();
     },
   };
 }
 
-async function openAndMigrateUserDb(): Promise<{
-  raw: SQLite.SQLiteDatabase;
-  wrapped: WrappedUserDb;
-  close: () => void;
-}> {
+async function openAndMigrateUserDb(): Promise<OpenUserDb> {
   await lastClosed;
-  // Proactively ask other tabs to release OPFS locks before opening.
-  // Shares the same promise as provider.tsx so only one request is sent.
-  const { ensureLockAvailable } = await import("./web-lock");
+  // Proactively ask other windows to release OPFS locks before opening.
   await ensureLockAvailable();
+  return trackWork(migrateUserDb());
+}
 
+async function migrateUserDb(): Promise<OpenUserDb> {
+  const handedOver = watchClose();
   const db = await SQLite.openDatabaseAsync("user.db");
   await db.execAsync("PRAGMA journal_mode = MEMORY");
   await db.execAsync("PRAGMA temp_store = MEMORY");
@@ -112,7 +155,7 @@ async function openAndMigrateUserDb(): Promise<{
     await db.execAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
   }
 
-  const { wrapped, close } = accountHandle(db);
+  const { wrapped, close } = accountHandle(db, handedOver);
 
   // Once per device, flag-keyed rather than `user_version`-keyed — see
   // db/simple-repair.ts for why it is neither a migration nor per-launch. The
@@ -181,9 +224,8 @@ export function UserDatabaseProvider({
     isReady: false,
   });
   const rawDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
-  const closeRef = useRef<() => void>(() => {});
+  const closeRef = useRef<(() => void) | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reacquireTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped whenever a fresh init lifecycle starts (mount, userId change,
   // visibility reacquire, release) or on unmount. Every runInit attempt captures
   // its generation and no-ops after an await if a newer lifecycle superseded it,
@@ -194,13 +236,6 @@ export function UserDatabaseProvider({
     if (retryTimer.current) {
       clearTimeout(retryTimer.current);
       retryTimer.current = null;
-    }
-  }, []);
-
-  const cancelReacquire = useCallback(() => {
-    if (reacquireTimer.current) {
-      clearTimeout(reacquireTimer.current);
-      reacquireTimer.current = null;
     }
   }, []);
 
@@ -227,6 +262,7 @@ export function UserDatabaseProvider({
       console.log("[UserDB Web] Initialized successfully");
     } catch (err) {
       if (gen !== generation.current) return; // superseded while failing
+      if (err instanceof DatabaseElsewhereError) return; // the gate says so
       const kind = classifyOpenError(err);
       // Transient OPFS contention — retry with backoff (each attempt re-asks the
       // holder to release) before surfacing anything. Suppress the recovery
@@ -254,19 +290,6 @@ export function UserDatabaseProvider({
     }
   }, []);
 
-  const scheduleReacquire = useCallback(() => {
-    cancelReacquire();
-    reacquireTimer.current = setTimeout(() => {
-      reacquireTimer.current = null;
-      if (document.visibilityState !== "visible" || rawDbRef.current) return;
-
-      console.log("[UserDB Web] Reacquiring user DB after release...");
-      generation.current += 1;
-      cancelRetry();
-      runInit(0, generation.current);
-    }, WEB_REACQUIRE_AFTER_RELEASE_MS);
-  }, [cancelReacquire, cancelRetry, runInit]);
-
   useEffect(() => {
     generation.current += 1;
     cancelRetry();
@@ -274,18 +297,17 @@ export function UserDatabaseProvider({
 
     // Register pre-release callback to null out refs/state.
     // The actual VFS close (OPFS handle release) is handled by web-lock.ts.
-    let unsubscribe: (() => void) | undefined;
-    import("./web-lock").then(({ onReleaseRequested }) => {
-      unsubscribe = onReleaseRequested(() => {
-        console.log("[UserDB Web] Releasing user DB for another tab");
-        // Invalidate any in-flight/scheduled init: we're giving up the DB.
-        generation.current += 1;
-        cancelRetry();
-        rawDbRef.current = null;
-        setRecoveryDb(null);
-        setState({ userDb: null, isReady: true });
-        scheduleReacquire();
-      });
+    // provider.tsx takes the databases back; its gate then mounts this again.
+    const stopReleasing = onReleaseRequested(() => {
+      console.log("[UserDB Web] Releasing user DB for another window");
+      // Invalidate any in-flight/scheduled init: we're giving up the DB.
+      generation.current += 1;
+      cancelRetry();
+      rawDbRef.current = null;
+      // The work under way may finish, so the handle ends with the hand-over instead.
+      closeRef.current = null;
+      setRecoveryDb(null);
+      setState({ userDb: null, isReady: true });
     });
 
     // Reacquire DB when tab becomes visible again — starts a fresh generation so
@@ -295,7 +317,6 @@ export function UserDatabaseProvider({
         console.log("[UserDB Web] Tab visible, reacquiring user DB...");
         generation.current += 1;
         cancelRetry();
-        cancelReacquire();
         runInit(0, generation.current);
       }
     };
@@ -303,14 +324,14 @@ export function UserDatabaseProvider({
 
     return () => {
       generation.current += 1; // invalidate any in-flight/scheduled work
-      closeRef.current();
+      closeRef.current?.();
+      closeRef.current = null;
       setRecoveryDb(null);
-      unsubscribe?.();
+      stopReleasing();
       cancelRetry();
-      cancelReacquire();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [userId, runInit, cancelRetry, scheduleReacquire, cancelReacquire]);
+  }, [userId, runInit, cancelRetry]);
 
   if (state.error && state.error !== "opfs-lock") {
     return (

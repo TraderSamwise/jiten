@@ -712,6 +712,32 @@ style={Platform.OS === "web" ? { maxWidth: 500, width: "100%", alignSelf: "cente
 | `components/CustomHeaderScreen.tsx` | `useWebBackdrop`, `CustomHeaderScreen`, `HeaderPlaceholder`, `NavigatingOverlay` |
 | `lib/use-container-width.ts`        | `useContainerWidth()` — capped width hook                                        |
 
+## Several Windows On Web
+
+The browser lets one window at a time open the databases: the SQLite worker holds exclusive OPFS
+handles, for the dictionary as well as for `user.db`. `db/web-lock.ts` decides which window that is,
+over a `BroadcastChannel`.
+
+- A window claims the databases when it first opens them, when it comes into view, and when the user
+  taps "Use Jiten here". The latest claim wins, except that a window out of view never takes them
+  from one in view.
+- The window that loses them closes them and shows "Jiten is open in another window"
+  (`DictDownloadGate`). It does not take them back by itself while the other is in view.
+- It does take them back when it comes into view, or, if it is in view, a second after the other
+  window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
+- Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is
+  finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
+  with `DatabaseElsewhereError`, and the user is told, once for a run of them. A refused read is not
+  reported, as screens read for themselves, so wrap the read that an edit starts with in `startsEdit()`.
+- Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
+  they are leaving.
+- Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
+  handles. Without it, one failed open or one late query locks every window out until a reload.
+  `db/sqlite-worker.test.ts` runs the patched worker itself.
+
+`db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
+Only the worker, OPFS and IndexedDB are modelled there.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
@@ -983,6 +1009,8 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed: `setDataOwner()` runs after the wipe, or after the first sign-in's choice. Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
 - **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
 - **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left, and undoes a transaction left open. A sync or import still running can then write nothing. The next account's handle waits for the last one's statements.
+- **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
+- **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused.
 - **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question.
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for an update from a build whose unsent changes are not queued yet. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes).

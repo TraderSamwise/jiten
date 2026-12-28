@@ -1,8 +1,11 @@
+import { isElsewhereError } from "./web-lock";
+
 /**
- * The database is gone from under the caller, as when its account has left. Nothing
- * is wrong with it. Also as the cause of the error that Drizzle wraps around it.
+ * The database is gone from under the caller: its account has left, or another window
+ * has it now. Nothing is wrong with it. Also as the cause of Drizzle's error around it.
  */
 export function isClosedUserDbConnectionError(err: unknown): boolean {
+  if (isElsewhereError(err)) return true;
   const cause = (err as { cause?: unknown } | null | undefined)?.cause;
   return [err, cause].some((e) =>
     (e instanceof Error ? e.message : String(e)).includes("Null connection"),
