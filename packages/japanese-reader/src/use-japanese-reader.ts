@@ -1831,7 +1831,7 @@ export function useJapaneseReader({
           const finished = isBookFinished({
             isLastPageOfWindow: !!msg.isLastPage,
             loadedEndChar: msg.loadedEndChar,
-            totalChars: modelRef.current?.totalChars ?? wholeBookCharsRef.current,
+            totalChars: modelRef.current?.totalChars ?? 0,
           });
           pendingReadCompleteRef.current = finished;
           const flushMode = getReaderProgressFlushMode({

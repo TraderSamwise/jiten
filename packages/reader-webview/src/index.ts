@@ -166,15 +166,15 @@ declare const window: Window & {
 
   // Set canonical global offset — preserved until user navigates to a new page.
   // This prevents drift from spacer/prepend shifting column boundaries on reload.
-  if (targetLocalChar > 0 || state.sliceCharOffset > 0) {
-    state.canonicalCharOffset = state.sliceCharOffset + targetLocalChar;
-  }
+  state.canonicalCharOffset = state.sliceCharOffset + targetLocalChar;
 
   // Initial setup
   setupContent();
   setLoadedEnd(window.__READER_CONFIG__.loadedEndChar);
   updateSizing();
   requestAnimationFrame(function () {
+    // Content sent since boot has its own place, and this one is not in it.
+    if (state.sliceId !== window.__READER_CONFIG__.sliceId) return;
     updateSizing();
     paginate();
     if (targetLocalChar > 0) {

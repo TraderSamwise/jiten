@@ -218,6 +218,50 @@ describe("a book given to the page whole, with its own ruby", () => {
     expect(document.getElementById("content")!.style.fontSize).toBe("30px");
   });
 
+  /** The hook compares what it hears with what is stored, and saves a difference. */
+  it.each([
+    ["the start, before blank lines", 0],
+    ["a line ending", 1],
+    ["the end, after the last text", -1],
+  ])("reports the place it was given while no page is turned: %s", async (_where, place) => {
+    const html = "<br />\r\n".repeat(2) + BOOK + "<br />\r\n".repeat(3);
+    await boot(0, html);
+    const target = place < 0 ? lastScroll().loadedEndChar + place : place;
+    await boot(target, html);
+    expect(scrolls().map((scroll) => scroll.charOffset)).toEqual([target]);
+  });
+
+  it("says nothing of where it booted once it has been sent the book again", async () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));
+    await boot(40);
+    receive({
+      type: "reloadContent",
+      html: BOOK,
+      sliceId: 2,
+      sliceCharOffset: 0,
+      loadedEndChar: 0,
+      targetLocalChar: 420,
+    });
+    for (const frame of frames) frame();
+    expect(scrolls().map((scroll) => scroll.charOffset)).toEqual([420]);
+  });
+
+  it("keeps the place when it is sent the book while nothing is laid out", async () => {
+    await boot(420);
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    receive({
+      type: "reloadContent",
+      html: BOOK,
+      sliceId: 2,
+      sliceCharOffset: 0,
+      loadedEndChar: 0,
+      targetLocalChar: 420,
+    });
+    receive({ type: "setFontSize", size: 12 });
+    expect(lastScroll().charOffset).toBe(420);
+  });
+
   it("does not call a page with no width the last one", async () => {
     contentWidth = 0;
     vi.spyOn(window, "getComputedStyle").mockImplementation(

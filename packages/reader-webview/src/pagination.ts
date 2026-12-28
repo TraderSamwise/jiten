@@ -174,9 +174,10 @@ export function alignToTargetChar(targetLocalChar: number): void {
   range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
   const charRect = range.getBoundingClientRect();
 
+  // The place asked for stays the place, though it is not a character that shows.
+  state.canonicalCharOffset = state.sliceCharOffset + targetLocalChar;
   if (charRect.width < 1 && charRect.height < 1) {
     goToPage(1);
-    state.canonicalCharOffset = -1;
     return;
   }
 
@@ -190,7 +191,6 @@ export function alignToTargetChar(targetLocalChar: number): void {
   state.pageEl!.scrollLeft = -offset;
   state.currentPage = Math.round(offset / state.columnWidth) + 1;
   state.currentPage = Math.max(1, Math.min(state.currentPage, state.totalPages));
-  state.canonicalCharOffset = state.sliceCharOffset + alignTarget;
   updatePageInfo();
   reportScroll();
 }
