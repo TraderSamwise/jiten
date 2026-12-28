@@ -8,6 +8,9 @@ const ADJ = 4; // i-adjective
 const SURU = 8; // suru verb
 const KURU = 16; // kuru verb
 const IKU = 32; // iku verb (special te-form)
+// A conjugated ～たい that cannot be a past tense: 尋ねたくて is, but the たく of
+// 尋ねたくらい is 尋ねた + くらい, so the bare adverbial does not carry this bit.
+const TAI = 64;
 
 /**
  * Undoing ～ておく is a guess about a contraction, so the lookup lets a reading
@@ -48,9 +51,30 @@ const RAW = 0x80;
  */
 const ANY_OUTPUT = ANY & ~RAW;
 
-/** An ichidan stem's last character: an え/い-row kana, or any kanji. */
+/** What くださる, なさる, いらっしゃる, おっしゃる and ござる keep before い. */
+const V5ARU_STEM = /[ゃさざ仰座]$/u;
+/** Ichidan 降りる, 下りる, 足りる and 借りる share a stem with a godan verb, so 降りたく + せに is theirs. */
+const GODAN_RI_STEM = /(?![降下足借])[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u;
+/**
+ * みたい after kana is the "like" of 子どもみたい, bar the し of 楽しみたい; after 生
+ * it is 学生みたい. Neither is 揉む or 生む.
+ */
+const MITAI_STEM = /(?!生)[し\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u;
+/** 友達と + いたい and これくらい + たくさん, not 問う and 食らう. */
+const ITAI_STEM = /^(?![かま]$)(?!.*(?:[はとに]|[くぐ]ら)$)/u;
+/** A particle or adverb in front of する: 何か + したい, だから + したくない. */
+const SURU_STEM = /^(?!(?:[がもはかだり]|から|だけ|かり|あまり|[もそこ]う)$)/u;
+/** The same before ～ません and ～ます, with 人は + いません and どう + いたします. */
+const POLITE_STEM =
+  /^(?!(?:[がもはかだり]|から|かり|だけ|あまり|[もそこ]う)し$|[はかと]い$|.*[ぁ-ん]いたし$)/u;
+/** 尽きたい is 尽きる; the furigana would take 尽く, the adverb ことごとく. */
+const KITAI_STEM = /[^尽]$/u;
+/** 彼で + なきゃ, not 出る. */
+const NAKYA_STEM = /^(?!で$)/u;
+
+/** An ichidan stem ends in an え/い-row kana, or any kanji. */
 const V1_STEM =
-  /[えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
+  /[えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u;
 
 // Passive, causative, and potential forms are themselves ichidan verbs.
 // When they conjugate (past, negative, etc.), the V1 deinflection strips
@@ -75,11 +99,11 @@ interface DeinflectRule {
    */
   guess?: boolean;
   /**
-   * What the character before the ending has to be. Only an え/い-row kana or a
-   * kanji can be an ichidan stem, so without it お小遣い**が**なくて deinflects
-   * to がる and answers a particle with a verb.
+   * What has to be in front of the ending. Only an え/い-row kana or a kanji can
+   * end an ichidan stem, so without it お小遣い**が**なくて deinflects to がる and
+   * answers a particle with a verb.
    */
-  stemEnd?: RegExp;
+  stem?: RegExp;
 }
 
 // ─── Deinflection rules ───
@@ -348,6 +372,16 @@ const RULES: DeinflectRule[] = [
   { from: "来ている", to: "来る", typeIn: KURU, typeOut: KURU, reason: "te-iru" },
   { from: "来てる", to: "来る", typeIn: KURU, typeOut: KURU, reason: "te-iru (casual)" },
 
+  // ── ～たい conjugated ──
+  // Above the adjective rules, which reach the same ～たい: the first rule to
+  // reach a word owns its type, and only these mark it TAI.
+  { from: "たくない", to: "たい", typeIn: ADJ, typeOut: ADJ | TAI, reason: "negative" },
+  { from: "たくなかった", to: "たい", typeIn: ADJ, typeOut: ADJ | TAI, reason: "negative past" },
+  { from: "たくもない", to: "たい", typeIn: ADJ, typeOut: ADJ | TAI, reason: "negative" },
+  { from: "たかった", to: "たい", typeIn: ADJ, typeOut: ADJ | TAI, reason: "past" },
+  { from: "たくて", to: "たい", typeIn: ADJ, typeOut: ADJ | TAI, reason: "te-form" },
+  { from: "たければ", to: "たい", typeIn: ADJ, typeOut: ADJ | TAI, reason: "conditional" },
+
   // ── i-adjective ──
   { from: "くない", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "negative" },
   { from: "くもない", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "negative" },
@@ -397,7 +431,7 @@ const RULES: DeinflectRule[] = [
     typeOut: V1,
     reason: "negative",
     minStem: 1,
-    stemEnd: V1_STEM,
+    stem: V1_STEM,
     guess: true,
   },
   { from: "せぬ", to: "する", typeIn: RAW, typeOut: SURU, reason: "negative", guess: true },
@@ -494,7 +528,7 @@ const RULES: DeinflectRule[] = [
     typeOut: V1,
     reason: "negative",
     minStem: 1,
-    stemEnd: V1_STEM,
+    stem: V1_STEM,
     guess: true,
   },
   { from: "しなく", to: "する", typeIn: RAW, typeOut: SURU, reason: "negative", guess: true },
@@ -588,7 +622,7 @@ const RULES: DeinflectRule[] = [
     typeOut: V1,
     reason: "negative te-form",
     minStem: 1,
-    stemEnd: V1_STEM,
+    stem: V1_STEM,
     guess: true,
   },
   {
@@ -613,6 +647,83 @@ const RULES: DeinflectRule[] = [
   { from: "てる", to: "て", typeIn: ANY, typeOut: ANY_OUTPUT, reason: "te-iru (casual)" },
   { from: "でいる", to: "で", typeIn: ANY, typeOut: ANY_OUTPUT, reason: "te-iru" },
   { from: "でる", to: "で", typeIn: ANY, typeOut: ANY_OUTPUT, reason: "te-iru (casual)" },
+
+  // ── Endings that sit on an already inflected form, whatever the verb class ──
+  // ～ませんでした may land on an expression, 済みません, so it alone emits ANY; no
+  // RAW rule ends in ん. する is a guess so をしませんでした stops short of を.
+  {
+    from: "しませんでした",
+    to: "する",
+    typeIn: RAW,
+    typeOut: SURU,
+    reason: "negative past polite",
+    guess: true,
+    stem: SURU_STEM,
+  },
+  {
+    from: "ませんでした",
+    to: "ません",
+    typeIn: RAW,
+    typeOut: ANY,
+    reason: "past",
+    stem: POLITE_STEM,
+  },
+  // Ahead of ～ます, whose ichidan rule would read kana いきましょう as 生きる.
+  {
+    from: "きましょう",
+    to: "く",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "polite volitional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ましょう",
+    to: "ます",
+    typeIn: RAW,
+    typeOut: ANY_OUTPUT,
+    reason: "volitional",
+    guess: true,
+    stem: POLITE_STEM,
+  },
+  {
+    from: "かったら",
+    to: "かった",
+    typeIn: RAW,
+    typeOut: ANY_OUTPUT,
+    reason: "conditional",
+    guess: true,
+  },
+  { from: "かったり", to: "かった", typeIn: RAW, typeOut: ANY_OUTPUT, reason: "tari", guess: true },
+  {
+    from: "なきゃ",
+    to: "なければ",
+    typeIn: RAW,
+    typeOut: ANY_OUTPUT,
+    reason: "contraction",
+    guess: true,
+    stem: NAKYA_STEM,
+  },
+
+  // ── くださる, なさる, いらっしゃる, おっしゃる, ござる: い before ～ます, not り ──
+  { from: "います", to: "る", typeIn: V5, typeOut: V5, reason: "polite", stem: V5ARU_STEM },
+  {
+    from: "いました",
+    to: "る",
+    typeIn: V5,
+    typeOut: V5,
+    reason: "past polite",
+    stem: V5ARU_STEM,
+  },
+  {
+    from: "いません",
+    to: "る",
+    typeIn: V5,
+    typeOut: V5,
+    reason: "negative polite",
+    stem: V5ARU_STEM,
+  },
 
   // ── ～なさい: the polite imperative, built on the masu-stem ──
   // Spelled out per row rather than stripping なさい and leaving the stem to the
@@ -747,10 +858,256 @@ const RULES: DeinflectRule[] = [
     minStem: 1,
   },
 
-  // ── たい (want to) ── applies to masu-stem, which looks like ichidan
-  { from: "たい", to: "る", typeIn: V1, typeOut: V1, reason: "tai (want)" },
+  // ── たい (want to) ──
+  // Its own endings are undone first and arrive typed ADJ. A row takes only TAI
+  // where a bare たく is usually something else: 尋ねた + くらい, より + たくさん.
+  // Ties go to the first row: 降りたい is 降りる, not 降る, but kana いきたい is 行く.
+  {
+    from: "きたい",
+    to: "く",
+    typeIn: ADJ,
+    typeOut: V5,
+    reason: "tai (want)",
+    minStem: 1,
+    stem: KITAI_STEM,
+  },
+  { from: "たい", to: "る", typeIn: TAI, typeOut: V1, reason: "tai (want)" },
+  // One step rather than two, which is what lets 見たくない close its own い to a tap.
   { from: "たくない", to: "る", typeIn: V1, typeOut: V1, reason: "tai negative" },
   { from: "たかった", to: "る", typeIn: V1, typeOut: V1, reason: "tai past" },
+  {
+    from: "いたい",
+    to: "う",
+    typeIn: ADJ,
+    typeOut: V5,
+    reason: "tai (want)",
+    minStem: 1,
+    stem: ITAI_STEM,
+  },
+  { from: "ぎたい", to: "ぐ", typeIn: ADJ, typeOut: V5, reason: "tai (want)", minStem: 1 },
+  {
+    from: "したい",
+    to: "す",
+    typeIn: TAI,
+    typeOut: V5,
+    reason: "tai (want)",
+    minStem: 1,
+    stem: SURU_STEM,
+    guess: true,
+  },
+  {
+    from: "したい",
+    to: "する",
+    typeIn: TAI,
+    typeOut: SURU,
+    reason: "tai (want)",
+    stem: SURU_STEM,
+    guess: true,
+  },
+  { from: "ちたい", to: "つ", typeIn: ADJ, typeOut: V5, reason: "tai (want)", minStem: 1 },
+  { from: "にたい", to: "ぬ", typeIn: ADJ, typeOut: V5, reason: "tai (want)", minStem: 1 },
+  { from: "びたい", to: "ぶ", typeIn: ADJ, typeOut: V5, reason: "tai (want)", minStem: 1 },
+  {
+    from: "みたい",
+    to: "む",
+    typeIn: ADJ,
+    typeOut: V5,
+    reason: "tai (want)",
+    minStem: 1,
+    stem: MITAI_STEM,
+  },
+  { from: "りたい", to: "る", typeIn: TAI, typeOut: V5, reason: "tai (want)", minStem: 1 },
+  {
+    from: "りたい",
+    to: "る",
+    typeIn: ADJ,
+    typeOut: V5,
+    reason: "tai (want)",
+    minStem: 1,
+    stem: GODAN_RI_STEM,
+  },
+  { from: "きたい", to: "くる", typeIn: TAI, typeOut: KURU, reason: "tai (want)" },
+  { from: "来たい", to: "来る", typeIn: TAI, typeOut: KURU, reason: "tai (want)" },
+
+  // ── Short causative passive: 歌わされる, "made to sing" ──
+  // A guess, so a ～す verb of its own wins: 知らされる is 知らす, 遣わされる 遣わす.
+  {
+    from: "わされる",
+    to: "う",
+    typeIn: V5_OR_V1,
+    typeOut: V5,
+    reason: "causative passive",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "かされる",
+    to: "く",
+    typeIn: V5_OR_V1,
+    typeOut: V5,
+    reason: "causative passive",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "がされる",
+    to: "ぐ",
+    typeIn: V5_OR_V1,
+    typeOut: V5,
+    reason: "causative passive",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "たされる",
+    to: "つ",
+    typeIn: V5_OR_V1,
+    typeOut: V5,
+    reason: "causative passive",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "なされる",
+    to: "ぬ",
+    typeIn: V5_OR_V1,
+    typeOut: V5,
+    reason: "causative passive",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ばされる",
+    to: "ぶ",
+    typeIn: V5_OR_V1,
+    typeOut: V5,
+    reason: "causative passive",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "まされる",
+    to: "む",
+    typeIn: V5_OR_V1,
+    typeOut: V5,
+    reason: "causative passive",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "らされる",
+    to: "る",
+    typeIn: V5_OR_V1,
+    typeOut: V5,
+    reason: "causative passive",
+    minStem: 1,
+    guess: true,
+  },
+
+  // ── ながら (while) ──
+  // A guess, because いながら, さりながら and はばかりながら are entries of their own.
+  {
+    from: "きながら",
+    to: "く",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ながら",
+    to: "る",
+    typeIn: RAW,
+    typeOut: V1,
+    reason: "while",
+    minStem: 1,
+    stem: V1_STEM,
+    guess: true,
+  },
+  {
+    from: "いながら",
+    to: "う",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ぎながら",
+    to: "ぐ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "しながら",
+    to: "す",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ちながら",
+    to: "つ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "にながら",
+    to: "ぬ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "びながら",
+    to: "ぶ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "みながら",
+    to: "む",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "りながら",
+    to: "る",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "しながら",
+    to: "する",
+    typeIn: RAW,
+    typeOut: SURU,
+    reason: "while",
+    guess: true,
+    stem: SURU_STEM,
+  },
+  { from: "きながら", to: "くる", typeIn: RAW, typeOut: KURU, reason: "while", guess: true },
+  { from: "来ながら", to: "来る", typeIn: RAW, typeOut: KURU, reason: "while", guess: true },
 
   // ── Godan masu-stem as standalone (noun form) ──
   { from: "い", to: "う", typeIn: V5, typeOut: V5, reason: "masu-stem" },
@@ -806,7 +1163,8 @@ const RULES: DeinflectRule[] = [
  * Three rules emit it — stripping する off a suru-verb noun, ずに, and ている —
  * so a constrained chain that ends at one of those is unconstrained from here
  * on. Their outputs end in て, で or ず and are not headwords, so nothing is
- * let through that a dictionary lookup would find anyway.
+ * let through that a dictionary lookup would find anyway. ～ませんでした emits it
+ * too, for the opposite reason: 済みません is a headword and no word class.
  */
 export const ANY_TYPE_MASK = ANY;
 
@@ -889,11 +1247,7 @@ export function deinflect(word: string): DeinflectCandidate[] {
       const stemLen = current.word.length - rule.from.length;
       if (stemLen + rule.to.length <= 0) continue;
       if (rule.minStem != null && stemLen < rule.minStem) continue;
-      // By code point: a surrogate pair indexed as a code unit tests half a
-      // kanji, and the guard would refuse a legitimate stem.
-      if (rule.stemEnd && !rule.stemEnd.test([...current.word.slice(0, stemLen)].pop() ?? "")) {
-        continue;
-      }
+      if (rule.stem && !rule.stem.test(current.word.slice(0, stemLen))) continue;
       if (!(current.typeMask & rule.typeIn)) continue;
 
       const base = current.word.slice(0, stemLen) + rule.to;

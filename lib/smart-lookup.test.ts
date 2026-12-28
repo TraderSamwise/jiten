@@ -962,17 +962,17 @@ describeWithDb("Production counter-aware lookup", () => {
 
   test("tap lookup prefers 照らす over single-kanji name 照 in 照らされながら", async () => {
     const text = "照らされながら";
-    for (const tapOffset of [0, 1, 2, 3]) {
+    for (const tapOffset of [0, 1, 2, 3, 4, 5, 6]) {
       const hits = await smartLookupWithOffset(text, tapOffset, dictDbAsync, extendedDbAsync);
       expect(hits.length).toBeGreaterThan(0);
-      expect(hits[0].matchedText).toBe("照らされ");
+      expect(hits[0].matchedText).toBe("照らされながら");
       expect(hits[0].entries[0].kanji.some((kanji) => kanji.text === "照らす")).toBe(true);
     }
 
     const autoHits = await autoLookupWithOffset(text, 0, dictDbAsync, extendedDbAsync);
     expect(autoHits.length).toBeGreaterThan(0);
     expect(autoHits[0].lookupKind).toBe("word");
-    expect(autoHits[0].matchedText).toBe("照らされ");
+    expect(autoHits[0].matchedText).toBe("照らされながら");
   });
 
   test("tap lookup prefers 終わる over 終=つい in 終わらなければ", async () => {
@@ -1572,13 +1572,10 @@ describeWithDb("spans that start inside a word's okurigana", () => {
     expect(await tap("虫やーい。と囃したからである", 9)).toBe("から");
   });
 
-  test("云いながら: tapping い reaches 云い, not いながら", async () => {
-    expect(await tap("おりますからと云いながら革鞄を", 8)).toBe("云い");
-  });
-
-  /** The tail closes where the word ends: ながら is its own word, not okurigana. */
-  test("云いながら: tapping な still gives ながら", async () => {
-    expect(await tap("おりますからと云いながら革鞄を", 9)).toBe("ながら");
+  /** ～ながら is an ending of 云う, so い and な both answer with the whole form. */
+  test("云いながら: tapping い or な reaches the verb, not いながら", async () => {
+    expect(await tap("おりますからと云いながら革鞄を", 8)).toBe("云いながら");
+    expect(await tap("おりますからと云いながら革鞄を", 9)).toBe("云いながら");
   });
 
   /**
