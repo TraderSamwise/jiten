@@ -31,7 +31,6 @@ export function likeOpSqlite(db: Database.Database): DB {
   } as unknown as DB;
 }
 
-export function createNativeTestDb() {
-  const db = createMigratedDb();
+export function createNativeTestDb(db = createMigratedDb()) {
   return { ...wrapUserDb(likeOpSqlite(db)), close: () => db.close() };
 }
