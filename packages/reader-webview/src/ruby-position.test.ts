@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyFuriganaPinsToSourceRuby, stripRubyTags } from "../../japanese-reader/src/furigana";
 
 /**
  * A book that ships its own ruby is given to the page whole, in Aozora's
@@ -303,5 +304,97 @@ describe("a book given to the page whole, with its own ruby", () => {
     );
     await boot(40);
     expect(lastScroll().isLastPage).toBe(false);
+  });
+
+  it.each([
+    ["furigana turned off", stripRubyTags(BOOK)],
+    ["a reading pinned", applyFuriganaPinsToSourceRuby(BOOK, new Map([["親譲", "しんじょう"]]))],
+    ["a reading hidden", applyFuriganaPinsToSourceRuby(BOOK, new Map([["親譲", ""]]))],
+  ])(
+    "opens a place at the same text with %s, and the other way round",
+    async (_what, html) => {
+      expect(html).not.toBe(BOOK);
+      for (const [saved, reopened] of [
+        [BOOK, html],
+        [html, BOOK],
+      ]) {
+        await boot(0, saved);
+        const pages: (Scroll & { line: string })[] = [];
+        while (!lastScroll().isLastPage) {
+          press("ArrowLeft");
+          pages.push({ ...lastScroll(), line: firstLine() });
+        }
+        expect(pages.length).toBeGreaterThan(20);
+        for (const page of pages.filter((_, i) => i % 8 === 7)) {
+          await boot(page.charOffset, reopened);
+          expect({ ...lastScroll(), line: firstLine() }).toEqual(page);
+        }
+      }
+    },
+    20_000,
+  );
+
+  describe("a tap", () => {
+    /** Tap a character of the `nth` text node holding `text`, where a browser puts the caret. */
+    function tap(text: string, offset: number, nth = 0) {
+      const node = [...layOut().lines.keys()].filter((n) => n.textContent!.includes(text))[nth];
+      const range = document.createRange();
+      range.setStart(node, node.textContent!.indexOf(text) + offset);
+      Object.assign(document, { caretRangeFromPoint: () => range, elementFromPoint: () => null });
+      document
+        .getElementById("content")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 50 }));
+      return post.mock.calls.map(([raw]) => JSON.parse(raw)).findLast((m) => m.type === "tap");
+    }
+    const highlighted = () =>
+      Array.from(document.querySelectorAll("ruby.highlight, span.highlight"), (el) =>
+        [...el.childNodes]
+          .filter((child) => !/^(RT|RP)$/.test(child.nodeName))
+          .map((child) => child.textContent)
+          .join(""),
+      ).join("");
+
+    it.each([
+      ["with ruby", BOOK],
+      ["with furigana turned off", stripRubyTags(BOOK)],
+    ])("looks up what the reader sees, and highlights it: %s", async (_what, html) => {
+      await boot(0, html);
+      const sent = tap("無鉄砲", 0);
+      expect(sent.text.slice(sent.tapOffset)).toMatch(/^無鉄砲で\s+あ親譲りの/);
+      expect(sent.text.slice(0, sent.tapOffset)).toBe("　親譲りの");
+      expect(sent).toMatchObject({ run: "親譲りの無鉄砲で", runOffset: 4 });
+      receive({ type: "highlight", placementId: 1, start: -4, length: 8 });
+      expect(highlighted()).toBe("親譲りの無鉄砲で");
+    });
+
+    it.each([
+      ["with ruby", BOOK],
+      ["with furigana turned off", stripRubyTags(BOOK)],
+    ])("keeps the page still when the word before it is on the last one: %s", async (_w, html) => {
+      const scrollTo = vi.fn();
+      Element.prototype.scrollTo = scrollTo;
+      Range.prototype.getClientRects = function () {
+        return [rangeRect.call(this)] as unknown as DOMRectList;
+      };
+      await boot(0, html);
+      const before = [...layOut().lines.keys()].filter((n) => n.textContent!.endsWith("親譲"));
+      const starts = [...layOut().lines].filter(([n]) => n.textContent!.startsWith("りの"));
+      const nth = starts.findIndex(
+        ([, lines], i) => lines[0] % 5 === 0 && layOut().lines.get(before[i])!.at(-1)! < lines[0],
+      );
+      expect(nth).toBeGreaterThanOrEqual(0);
+      for (let turned = 0; turned < starts[nth][1][0] / 5; turned++) press("ArrowLeft");
+      expect(tap("りの", 0, nth).tapOffset).toBeGreaterThan(0);
+      receive({ type: "highlight", placementId: 7, start: 0, length: 2 });
+      expect(scrollTo).not.toHaveBeenCalled();
+      const bounds = post.mock.calls.map(([raw]) => JSON.parse(raw)).at(-1);
+      expect(bounds).toMatchObject({ type: "highlightBounds", placementId: 7, selectionTop: 0 });
+    });
+
+    it("on the far half of a word's last character is on the one after it", async () => {
+      await boot(0, stripRubyTags(BOOK));
+      const sent = tap("親譲", 2);
+      expect(sent.text.slice(sent.tapOffset)).toMatch(/^りの無鉄砲で/);
+    });
   });
 });

@@ -86,6 +86,7 @@ async function readThrough(
   rawContent: string,
   source: ReaderBookRecord["source"],
   saved: Partial<ReaderBookRecord> = {},
+  initialSettings = SETTINGS,
 ) {
   const book: ReaderBookRecord = {
     id: "b1",
@@ -112,7 +113,7 @@ async function readThrough(
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
       }),
-    { initialProps: SETTINGS },
+    { initialProps: initialSettings },
   );
   result.current.readerViewRef.current = {
     postMessage: (data: string) => window.dispatchEvent(new MessageEvent("message", { data })),
@@ -151,7 +152,7 @@ async function readThrough(
     /** What the page shows once a furigana setting has changed under it. */
     lookAfterSettingChange: async () => {
       const { sliceId } = state;
-      rerender({ ...SETTINGS, readerCounterFurigana: true });
+      rerender({ ...initialSettings, readerCounterFurigana: true });
       await waitFor(() => expect(state.sliceId).not.toBe(sliceId));
       return look();
     },
@@ -302,7 +303,12 @@ describe("a book with ruby tags that is not an Aozora download", () => {
   });
 
   test("an Aozora download shows its ruby, and only markup that lays out text", async () => {
-    const page = await readThrough(`${ruby}<button title="x">と</button>猫。<br />`, "aozora");
+    const page = await readThrough(
+      `${ruby}<button title="x">と</button>猫。<br />`,
+      "aozora",
+      {},
+      { ...SETTINGS, sourceFuriganaEnabled: true },
+    );
     for (const shown of [page, await page.lookAfterSettingChange()]) {
       expect(shown.text).toBe("犬（いぬ）と猫。");
       expect(shown.elements).toEqual(["RUBY", "RP", "RT", "BR"]);

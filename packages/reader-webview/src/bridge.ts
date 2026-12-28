@@ -1,6 +1,6 @@
 import { state } from "./state";
 import { clearHighlight, applyHighlight } from "./highlight";
-import { absoluteToNodeOffset, getAbsRangeBounds } from "./text";
+import { absoluteToChar, getAbsRangeBounds } from "./text";
 import {
   onNextFrame,
   paginate,
@@ -40,7 +40,7 @@ function peekForHighlight(absStart: number, absEnd: number): void {
   const range = document.createRange();
 
   // Check start of highlight (could be off-screen to the right = earlier in book)
-  const startPos = absoluteToNodeOffset(absStart);
+  const startPos = absoluteToChar(absStart);
   if (startPos) {
     range.setStart(startPos.node, startPos.offset);
     range.setEnd(startPos.node, Math.min(startPos.offset + 1, startPos.node.textContent!.length));
@@ -53,7 +53,7 @@ function peekForHighlight(absStart: number, absEnd: number): void {
 
   // Check end of highlight (could be off-screen to the left = later in book)
   const endChar = absEnd - 1;
-  const endPos = absoluteToNodeOffset(endChar);
+  const endPos = absoluteToChar(endChar);
   if (endPos) {
     range.setStart(endPos.node, endPos.offset);
     range.setEnd(endPos.node, Math.min(endPos.offset + 1, endPos.node.textContent!.length));

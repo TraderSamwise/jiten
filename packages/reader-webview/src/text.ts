@@ -1,10 +1,13 @@
 import { state } from "./state";
 
-/** Check if a node is inside an <rt> (ruby annotation) element. */
-function isInsideRt(node: Node): boolean {
+const READINGS = ["RT"];
+/** An `<rp>` holds the brackets a browser without ruby would show. None here does. */
+const NOT_TEXT = ["RT", "RP"];
+
+function isInside(node: Node, tags: string[]): boolean {
   let parent = node.parentNode;
   while (parent && parent !== state.pageEl) {
-    if ((parent as Element).tagName === "RT") return true;
+    if (tags.includes((parent as Element).tagName)) return true;
     parent = parent.parentNode;
   }
   return false;
@@ -18,17 +21,12 @@ function isBookmarkedWordElement(node: Node | null): node is Element {
   );
 }
 
-/** Find the base (non-rt) text node inside a <ruby> element. */
 function firstVisibleTextNode(root: Node): { node: Node; offset: number } | null {
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(n: Node) {
-      return isInsideRt(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
-    },
-  });
+  const w = textWalker(root);
   return w.nextNode() ? { node: w.currentNode, offset: 0 } : null;
 }
 
-/** Find the base (non-rt) text node inside a <ruby> element. */
+/** Find the base text node inside a <ruby> element. */
 function rubyBaseText(ruby: Element): { node: Node; offset: number } | null {
   return firstVisibleTextNode(ruby);
 }
@@ -64,7 +62,7 @@ export function resolveCaretForRuby(
   offset: number,
 ): { node: Node; offset: number } | null {
   // Case 1: text node inside <rt> — map to the base text in parent <ruby>
-  if (node.nodeType === Node.TEXT_NODE && isInsideRt(node)) {
+  if (node.nodeType === Node.TEXT_NODE && isInside(node, READINGS)) {
     let ruby: Node | null = node.parentNode;
     while (ruby && (ruby as Element).tagName !== "RUBY") ruby = ruby.parentNode;
     if (ruby) return rubyBaseText(ruby as Element);
@@ -81,6 +79,19 @@ export function resolveCaretForRuby(
     if (ruby) return rubyBaseText(ruby);
   }
   return null;
+}
+
+/**
+ * A word whose ruby was taken away ends its text node, with only its hidden
+ * brackets between it and the next. A caret there is before the next character.
+ */
+function pastHiddenBrackets(node: Node, offset: number): { node: Node; offset: number } {
+  let next = node.nextSibling;
+  if (offset === node.textContent!.length && next?.nodeName === "RP") {
+    while (next?.nodeName === "RP") next = next.nextSibling;
+    if (next?.nodeType === Node.TEXT_NODE) return { node: next, offset: 0 };
+  }
+  return { node, offset };
 }
 
 /**
@@ -111,7 +122,7 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
         if (ruby) return rubyBaseText(ruby);
       }
     }
-    if (node.nodeType === Node.TEXT_NODE) return { node, offset };
+    if (node.nodeType === Node.TEXT_NODE) return pastHiddenBrackets(node, offset);
   }
   // No range at all — try elementFromPoint
   const el = document.elementFromPoint(x, y);
@@ -127,13 +138,25 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
   return null;
 }
 
-/** Create a TreeWalker that skips text nodes inside <rt> elements. */
-export function textWalker(root: Node): TreeWalker {
+function walkerSkipping(root: Node, tags: string[]): TreeWalker {
   return document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node: Node) {
-      return isInsideRt(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      return isInside(node, tags) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
     },
   });
+}
+
+/** The text the reader sees: what is looked up, selected and highlighted. */
+export function textWalker(root: Node): TreeWalker {
+  return walkerSkipping(root, NOT_TEXT);
+}
+
+/**
+ * The characters a place in the book counts. `<rp>` is among them, because
+ * every place saved so far counted it.
+ */
+export function placeWalker(): TreeWalker {
+  return walkerSkipping(state.pageEl!, READINGS);
 }
 
 // Convert a node/offset to an absolute character offset within contentEl
@@ -149,7 +172,18 @@ export function nodeOffsetToAbsolute(targetNode: Node, targetOffset: number): nu
 
 // Resolve absolute offset to node/offset pair (survives DOM changes)
 export function absoluteToNodeOffset(absOffset: number): { node: Node; offset: number } | null {
-  const walker = textWalker(state.pageEl!);
+  return nodeOffsetIn(textWalker(state.pageEl!), absOffset);
+}
+
+/** As above, for an offset that counts what a place does. */
+export function placeToNodeOffset(place: number): { node: Node; offset: number } | null {
+  return nodeOffsetIn(placeWalker(), place);
+}
+
+function nodeOffsetIn(
+  walker: TreeWalker,
+  absOffset: number,
+): { node: Node; offset: number } | null {
   let remaining = absOffset;
   while (walker.nextNode()) {
     const len = walker.currentNode.textContent!.length;
@@ -161,8 +195,24 @@ export function absoluteToNodeOffset(absOffset: number): { node: Node; offset: n
 
 /** The character at this offset. The offset itself may resolve to the end of the node before. */
 export function absoluteToChar(absOffset: number): { node: Node; offset: number } | null {
-  const end = absoluteToNodeOffset(absOffset + 1);
+  return charBefore(absoluteToNodeOffset(absOffset + 1));
+}
+
+/** The character at this place. */
+export function placeToChar(place: number): { node: Node; offset: number } | null {
+  return charBefore(placeToNodeOffset(place + 1));
+}
+
+function charBefore(end: { node: Node; offset: number } | null) {
   return end && { node: end.node, offset: end.offset - 1 };
+}
+
+/** How many characters the page holds, counted as a place counts them. */
+export function countPlaces(): number {
+  const walker = placeWalker();
+  let count = 0;
+  while (walker.nextNode()) count += walker.currentNode.textContent!.length;
+  return count;
 }
 
 export type AbsRangeBounds = {
@@ -176,7 +226,7 @@ export type AbsRangeBounds = {
 
 // Bounds for the actual visible selection range, excluding ruby annotation text.
 export function getAbsRangeBounds(absStart: number, absEnd: number): AbsRangeBounds | null {
-  const start = absoluteToNodeOffset(absStart);
+  const start = absoluteToChar(absStart);
   const end = absoluteToNodeOffset(absEnd);
   if (!start || !end) return null;
 

@@ -69,11 +69,13 @@ A report can cross on the bridge with a message that changes what it describes, 
 - `reloadContent` gives the page a new `sliceId`, and `ready`, `scroll`, `pageRendered` and `backPrefetchDone` send back the one the page holds. RN ignores a report about a slice it has replaced.
 - Positions on the bridge are global, because a prepend moves local ones within the same slice.
 - `scroll` says where its loaded content ends (`loadedEndChar`), because a forward prefetch moves the end after the page last looked.
-- A book that ships its own ruby is sent whole, with no `loadedEndChar`. The page counts it and reports the length, because only `textWalker()` counts it the way positions are counted (`<rp>` text, line endings as parsed).
+- A book that ships its own ruby is sent whole, with no `loadedEndChar`. The page counts it and reports the length, because only `placeWalker()` counts it the way positions are counted (`<rp>` text, line endings as parsed).
 
 ## Text Walker
 
-`textWalker()` in `text.ts` creates a `TreeWalker` that visits text nodes while **skipping `<rt>` elements** (ruby annotations / furigana). This is critical — without it, furigana text would be counted as visible characters and corrupt all char-offset calculations.
+`textWalker()` in `text.ts` creates a `TreeWalker` that visits text nodes while **skipping `<rt>` and `<rp>` elements** (ruby annotations / furigana, and the brackets a browser without ruby would show). It is the text the reader sees: what a tap looks up, and what is selected and highlighted.
+
+`placeWalker()` skips only `<rt>`. It is what a place in the book counts, and `pagination.ts` uses nothing else. The two differ only in a book that ships its own ruby: Aozora hides two `<rp>` brackets around every reading, and every place saved so far counted them. So whatever takes a reading away or replaces it (`stripRubyTags`, `applyFuriganaPinsToSourceRuby`) leaves the `<rp>` text where it was, and a saved place means the same text with furigana on, off or pinned.
 
 All char-offset functions use `state.pageEl` as the walker root (not `contentEl`). This was a significant bug fix — whitespace text nodes between `#content` and `#page` in the HTML caused char count mismatches between functions using different roots.
 
@@ -82,16 +84,20 @@ All char-offset functions use `state.pageEl` as the walker root (not `contentEl`
 | Function                                   | Purpose                                |
 | ------------------------------------------ | -------------------------------------- |
 | `absoluteToNodeOffset(n)`                  | Resolve char index → DOM node + offset |
+| `absoluteToChar(n)`                        | The character at a char index          |
 | `nodeOffsetToAbsolute(node, offset)`       | DOM position → char index              |
 | `getTextFromPosition(node, offset, max)`   | Extract text forward from position     |
 | `getTextBeforePosition(node, offset, max)` | Extract text backward from position    |
 | `getAbsText(start, end)`                   | Extract text between absolute offsets  |
+| `placeToNodeOffset(n)`                     | Resolve a place → DOM node + offset    |
+| `placeToChar(n)`                           | The character at a place               |
+| `countPlaces()`                            | How long the loaded text is, in places |
 
 ## Character Measurement
 
 ### measureFirstVisibleChar (MFVC)
 
-Walks all text nodes via `textWalker`, measures each character's bounding rect, and returns the index of the first char whose horizontal center falls within `pageEl`'s viewport bounds. Used to determine the reading position on the current page.
+Walks all text nodes via `placeWalker`, measures each character's bounding rect, and returns the index of the first char whose horizontal center falls within `pageEl`'s viewport bounds. Used to determine the reading position on the current page.
 
 **Important**: Uses `pageEl.getBoundingClientRect()` for viewport bounds, NOT `contentEl`. The 16px padding on `contentEl` extends beyond `pageEl`, and using `contentEl` bounds would pick up characters from adjacent clipped columns.
 

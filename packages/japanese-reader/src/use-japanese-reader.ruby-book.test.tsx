@@ -48,7 +48,8 @@ const CONTENT =
   );
 /** What the page counts. Not what the hook could: the page alone knows its text. */
 const PAGE_CHARS = 1000;
-const NOTHING_PINNED = new Map<string, string>();
+/** Every kind of furigana turned off. */
+const NO_FURIGANA = { ...SETTINGS, sourceFuriganaEnabled: false };
 
 type Posted = {
   type: string;
@@ -58,13 +59,24 @@ type Posted = {
   fontSize?: number;
 };
 
+/** The book's text as the page parses it: all of it, or without what no browser shows. */
+function pageText(html: string, { hidden }: { hidden: boolean }) {
+  const page = new DOMParser().parseFromString(html, "text/html");
+  const root = page.getElementById("raw") ?? page.body;
+  for (const el of root.querySelectorAll(hidden ? "rt" : "rt, rp")) el.remove();
+  return root.textContent!;
+}
+
 const configOf = (html: string, field: string) =>
   Number(new RegExp(`__READER_CONFIG__=\\{[^<]*?\\b${field}:([\\d.]+)`).exec(html)![1]);
 
 afterEach(cleanup);
 
 /** One row of the library, and the reader opened on it as often as asked. */
-function library(row: Partial<ReaderBookRecord> = {}) {
+function library(
+  row: Partial<ReaderBookRecord> = {},
+  { settings = SETTINGS, pins = new Map<string, string>() } = {},
+) {
   const book: ReaderBookRecord = {
     id: "b1",
     title: "t",
@@ -87,7 +99,7 @@ function library(row: Partial<ReaderBookRecord> = {}) {
   };
   const backend = {
     furiganaPins: {
-      list: async () => NOTHING_PINNED,
+      list: async () => pins,
       set: async () => {},
       clear: async () => {},
       clearAll: async () => {},
@@ -101,7 +113,7 @@ function library(row: Partial<ReaderBookRecord> = {}) {
         bookId: "b1",
         bookSource,
         backend,
-        settings: SETTINGS,
+        settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
       }),
@@ -266,5 +278,91 @@ describe("a book that ships its own ruby", () => {
     await reader.report(950, { isLastPage: true });
     await reader.close();
     expect(book.readComplete).toBe(true);
+  });
+
+  test("the slider goes where it is moved to, and that is saved", async () => {
+    const { book, open } = library({ charOffset: 100, readComplete: true });
+    const reader = await open();
+    await act(async () => reader.hook.result.current.jumpToPercent(75));
+    expect(reader.reloads()).toHaveLength(1);
+    expect(reader.reloads()[0]).toMatchObject({ targetLocalChar: 750 });
+    expect(reader.reloads()[0].html).toContain("<rt>おやゆず</rt>");
+    // Left before the page answers: it is where the reader was going.
+    await reader.close();
+    expect(book).toMatchObject({ charOffset: 750, readComplete: false });
+  });
+
+  test("what the page reported before the slider moved it is not saved", async () => {
+    const { book, open } = library({ charOffset: 100 });
+    const reader = await open();
+    const beforeJump = { sliceId: configOf(reader.hook.result.current.html!, "sliceId") };
+    await act(async () => reader.hook.result.current.jumpToPercent(75));
+    await reader.report(100, beforeJump);
+    await reader.close();
+    expect(book.charOffset).toBe(750);
+  });
+
+  test("the slider does nothing until the page has counted the book", async () => {
+    const reader = await library({ charOffset: 0 }).open();
+    await reader.report(0, { loadedEndChar: 0 });
+    await act(async () => reader.hook.result.current.jumpToPercent(75));
+    expect(reader.reloads()).toHaveLength(0);
+  });
+});
+
+describe("a book that ships its own ruby, with all furigana off", () => {
+  const withoutBrackets = (html: string) => html.replace(/<rp>.*?<\/rp>/g, "");
+
+  test.each([
+    ["with rb and rp", CONTENT],
+    ["without them", withoutBrackets(CONTENT).replace(/<\/?rb>/g, "")],
+    ["with rp only", CONTENT.replace(/<\/?rb>/g, "")],
+    ["with a reading for each character", "<ruby>親<rt>おや</rt>譲<rt>ゆず</rt></ruby>りの"],
+    ["with attributes", '<ruby class="x">親譲<rt lang="ja">おやゆず</rt></ruby>りの'],
+    ["with end tags left out", "<ruby>親譲<rt>おやゆず</ruby>りの"],
+    ["with brackets left open", "<ruby>親譲<rp>（<rt>おやゆず<rp>）</ruby>りの"],
+    [
+      "with a tag inside each part",
+      "<ruby>親譲<rp><b>（</b></rp><rt><b>おやゆず</b></rt><rp><b>）</b></rp></ruby>りの",
+    ],
+  ])("shows the text without the ruby: markup %s", async (_what, rawContent) => {
+    const reader = await library({ rawContent }, { settings: NO_FURIGANA }).open();
+    const html = reader.hook.result.current.html!;
+    const raw = html.slice(html.indexOf('<div id="raw"'), html.indexOf('<div id="content"'));
+    expect(raw).not.toMatch(/<\/?(ruby|rb|rt)\b/);
+    expect(pageText(html, { hidden: false })).toBe(pageText(rawContent, { hidden: false }));
+    // The page counts places in this, so it is the same with furigana on and off.
+    expect(pageText(html, { hidden: true })).toBe(pageText(rawContent, { hidden: true }));
+  });
+
+  test("opens a book with thousands of ruby words at once", async () => {
+    const rawContent = CONTENT.repeat(50);
+    const { open } = library({ rawContent }, { settings: NO_FURIGANA });
+    const start = performance.now();
+    await open();
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  test("still shows a reading the reader pinned, and no other", async () => {
+    const rawContent = CONTENT + CONTENT.replace(/親譲/g, "無闇").replace(/おやゆず/g, "むやみ");
+    const pins = new Map([["親譲", "おやゆずり"]]);
+    const reader = await library({ rawContent }, { settings: NO_FURIGANA, pins }).open();
+    const html = reader.hook.result.current.html!;
+    const readings = new Set(Array.from(html.matchAll(/<rt>(.*?)<\/rt>/g), (match) => match[1]));
+    expect(readings).toEqual(new Set(["おやゆずり"]));
+    expect(pageText(html, { hidden: true })).toBe(pageText(rawContent, { hidden: true }));
+  });
+});
+
+describe("a pinned reading in a book that ships its own ruby", () => {
+  test.each([
+    ["another reading", "おやゆずり"],
+    ["no reading", ""],
+  ])("leaves every character where it was: %s", async (_what, reading) => {
+    const pins = new Map([["親譲", reading]]);
+    const reader = await library({}, { pins }).open();
+    const html = reader.hook.result.current.html!;
+    expect(html).not.toContain("<rt>おやゆず</rt>");
+    expect(pageText(html, { hidden: true })).toBe(pageText(CONTENT, { hidden: true }));
   });
 });
