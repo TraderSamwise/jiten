@@ -456,6 +456,20 @@ describe("a chapter that is not as it was when it was downloaded", () => {
     expect(await books()).toHaveLength(1);
   });
 
+  it("is not marked in a row of another device that got the text of today", async () => {
+    await h.db.runAsync(
+      `INSERT INTO books (id, title, source, source_id, saved, created_at, updated_at)
+       VALUES ('other', '山 — 川', 'syosetu', 'n1/2', 1, '2026-01-01', '2026-01-01')`,
+    );
+    const [{ raw_content: _, ...row }] = await books();
+    await openList([{ title: "山" }, { title: "川", revised: "2026/02/01 09:00" }]);
+    expect(await read("川")).toEqual({ ...row, raw_content: "川の話" });
+    expect(card("川").textContent).not.toContain(REVISED);
+    // A later revision is told.
+    await openList([{ title: "山" }, { title: "川", revised: "2099/01/01 09:00" }]);
+    expect(card("川").textContent).toContain(REVISED);
+  });
+
   it("is offered again when the author revises it once more", async () => {
     await importSecond();
     await openList([{ title: "山" }, { title: "川", revised: "2026/02/01 09:00" }]);

@@ -34,30 +34,38 @@ export interface LibraryCopy {
 
 interface StoredBook extends Omit<LibraryCopy, "isOutdated"> {
   title: string;
-  createdAt: string;
+  /** When its text was downloaded. */
+  textAt: string;
   hasText: 0 | 1;
 }
 
 // The first builds noted only the Aozora number.
 const SOURCE_ID = "CAST(COALESCE(source_id, aozora_id) AS TEXT)";
 
+/**
+ * `sync_meta` key prefix for when this device downloaded the text of a book that had
+ * come without it. Not in the book, whose dates the other devices get.
+ */
+const TEXT_AT_KEY = "book_text_at:";
+
 /** Everything stored under these ids of a site, also what is of another book by now. */
 function findStored(db: WrappedUserDb, source: DownloadSource, sourceIds: string[]) {
   return db.getAllAsync<StoredBook>(
-    `SELECT id, ${SOURCE_ID} AS sourceId, saved, title, created_at AS createdAt,
+    `SELECT id, ${SOURCE_ID} AS sourceId, saved, title,
+       COALESCE((SELECT value FROM sync_meta WHERE key = ? || id), created_at) AS textAt,
        raw_content IS NOT NULL AS hasText
      FROM books
      WHERE source = ? AND ${SOURCE_ID} IN (${sourceIds.map(() => "?").join(",")})
        AND deleted_at IS NULL
      ORDER BY saved, last_read_at`,
-    [source, ...sourceIds],
+    [TEXT_AT_KEY, source, ...sourceIds],
   );
 }
 
-function isCopyOf({ title, createdAt }: StoredBook, { titleEnd = "", numberedAt = "" }: SiteBook) {
+function isCopyOf({ title, textAt }: StoredBook, { titleEnd = "", numberedAt = "" }: SiteBook) {
   // Builds before 28 December 2026 stored a title with its entities, such as &amp;.
   const isSameTitle = title.endsWith(titleEnd) || decodeHtmlEntities(title).endsWith(titleEnd);
-  return isSameTitle && createdAt >= numberedAt;
+  return isSameTitle && textAt >= numberedAt;
 }
 
 /**
@@ -74,10 +82,10 @@ export async function findDownloaded(
   const listed = new Map(books.map((book) => [book.sourceId, book]));
   const copies = new Map<string, LibraryCopy>();
   for (const stored of await findStored(db, source, [...listed.keys()])) {
-    const { id, sourceId, saved, createdAt, hasText } = stored;
+    const { id, sourceId, saved, textAt, hasText } = stored;
     const book = listed.get(sourceId)!;
     if (!hasText || !isCopyOf(stored, book)) continue;
-    const isOutdated = createdAt < (book.revisedAt ?? "");
+    const isOutdated = textAt < (book.revisedAt ?? "");
     if (isOutdated && copies.get(sourceId)?.isOutdated === false) continue;
     copies.set(sourceId, { id, sourceId, saved, isOutdated });
   }
@@ -99,11 +107,17 @@ export async function addDownloaded(
     .filter((stored) => !isCopyOf(stored, book))
     .map((stored) => stored.id);
   const isAnother = `id IN (${others.map(() => "?").join(",")})`;
+  const withoutText = `source = ? AND ${SOURCE_ID} = ? AND deleted_at IS NULL
+    AND raw_content IS NULL AND NOT ${isAnother}`;
+  await db.runAsync(
+    `INSERT OR REPLACE INTO sync_meta (key, value)
+     SELECT ? || id, ? FROM books WHERE ${withoutText}`,
+    [TEXT_AT_KEY, createdAt, source, sourceId, ...others],
+  );
   await db.runAsync(
     // As a recent book of today, or the next clean-up of old ones would drop it.
     `UPDATE books SET raw_content = ?, created_at = CASE saved WHEN 0 THEN ? ELSE created_at END
-     WHERE source = ? AND ${SOURCE_ID} = ? AND deleted_at IS NULL AND raw_content IS NULL
-       AND NOT ${isAnother}`,
+     WHERE ${withoutText}`,
     [rawContent, createdAt, source, sourceId, ...others],
   );
   // In one statement, so that two downloads of a book cannot both find none.
