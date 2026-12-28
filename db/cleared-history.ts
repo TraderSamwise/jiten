@@ -112,6 +112,11 @@ export interface ClearedHistory {
   clearedUntil: string;
   /** The server may lack sessions that it is known to have had. */
   hasAdded: boolean;
+  /**
+   * Why the server did not take what is noted here, which stays noted. The sync can go on to
+   * fetch, but not to send: sessions brought in may still have an id that is cleared.
+   */
+  unsent?: { reason: unknown };
 }
 
 /**
@@ -139,25 +144,24 @@ export async function settleClearedHistory(
   /** None is later than now, or it would outdo whatever comes until then. */
   const byServerClock = (at: string) => shifted(at < now ? at : now, slowBy - fastBy);
 
+  let isDropped = false;
   if (clearedHere || added) {
-    // In one batch, as another device may be doing the same.
-    const clearing = clearedHere
-      ? sendClearing(
-          shifted(clearedHere < now ? clearedHere : now, -fastBy),
-          byServerClock(clearedHere),
-        )
-      : [];
+    const at = clearedHere && shifted(clearedHere < now ? clearedHere : now, -fastBy);
+    const clearing = at ? sendClearing(at, byServerClock(clearedHere)) : [];
     const adding = added ? [raiseTo(SESSIONS_ADDED_AT_KEY, byServerClock(added.at))] : [];
-    const results = await turso.batch([READ_SERVER, ...clearing, ...adding, READ_SERVER], "write");
+    // In one batch, as another device may be doing the same.
+    const batch = [READ_SERVER, ...clearing, ...adding, READ_SERVER];
+    let results;
+    try {
+      results = await turso.batch(batch, "write");
+    } catch (reason) {
+      const clearedUntil = [at ?? EPOCH, until ?? EPOCH].sort()[1];
+      return { version, clearedUntil, hasAdded: false, unsent: { reason } };
+    }
     const [before, after] = [results[0].rows[0], results[results.length - 1].rows[0]];
     until = after.cleared == null ? null : String(after.cleared);
-    // Another device has brought a history in since. This one takes it as well.
-    if (clearedHere && byServerClock(clearedHere) <= String(before.added ?? ""))
-      // Not by what a sync that failed had found before.
-      await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [
-        COMPARED_VERSION_KEY,
-        COMPARED_AT_KEY,
-      ]);
+    // Another device has brought a history in since.
+    isDropped = !!clearedHere && byServerClock(clearedHere) <= String(before.added ?? "");
   }
 
   const settled = writeForSure(db, async (tx) => {
@@ -166,6 +170,12 @@ export async function settleClearedHistory(
       await tx.runAsync(`DELETE FROM ${SESSIONS} WHERE ${IS_CLEARED}`, [shifted(until, -slowBy)]);
       await setSyncMeta(tx, SESSIONS_CLEARED_UNTIL_KEY, until);
     }
+    // This device takes that history too, and not by what a sync that failed had found before.
+    if (isDropped)
+      await tx.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [
+        COMPARED_VERSION_KEY,
+        COMPARED_AT_KEY,
+      ]);
     // Unless there is a new one meanwhile.
     for (const [key, value] of [
       [SESSIONS_CLEARED_HERE_KEY, clearedHere],

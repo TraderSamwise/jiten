@@ -674,7 +674,8 @@ export async function sync(
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
     await moveCardsInCloud(localDb, turso);
-    const { version, clearedUntil, hasAdded } = await settleClearedHistory(localDb, turso);
+    const { version, clearedUntil, hasAdded, unsent } = await settleClearedHistory(localDb, turso);
+    if (unsent && isNetworkError(unsent.reason)) throw unsent.reason;
     // For good, as this sync can still fail.
     if (hasAdded) knownRows.delete(localDb);
     const run: Run = {
@@ -720,6 +721,7 @@ export async function sync(
     onProgress?.(0.5);
 
     // 3. Send what is newer here. A compare has found everything up to its start.
+    if (unsent) throw unsent.reason;
     onLabel?.("Uploading...");
     await requireOwner(localDb, userId);
     const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;

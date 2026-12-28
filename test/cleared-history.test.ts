@@ -1,7 +1,7 @@
 /** What is left of the practice history on each device once one of them has cleared it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
-import type { Client } from "@libsql/client/web";
+import { type Client, LibsqlError } from "@libsql/client/web";
 import { changeDataOwner, setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
 import { deleteSelectedData, resetLocalUserData, wipeAccountData } from "@/db/sync-helpers";
@@ -656,6 +656,123 @@ it("a request to clear that arrives late leaves alone what was put back since", 
   await expectEverywhere([a, b], ["old"]);
 });
 
+describe("while the server refuses writes", () => {
+  const refuseWrites = () => {
+    network = async (statement, work) => {
+      if (/INSERT INTO|INSERT OR|DELETE FROM/.test(statement))
+        throw new LibsqlError("database or disk is full", "SQLITE_FULL");
+      return work();
+    };
+  };
+  const waiting: Record<string, [(b: Device, file: string) => Promise<void>, string[], string[]]> =
+    {
+      "a clearing": [(b) => clear(b, { online: false }), ["news"], ["news"]],
+      "a clearing and a hard sync": [
+        async (b) => {
+          await clear(b, { online: false });
+          await on(b, () => resetLocalUserData(b.db));
+        },
+        ["news"],
+        ["news"],
+      ],
+      "a restored backup": [restore, ["news", "old"], ["news", "old"]],
+      "a session from before the first sign-in": [
+        async (b) => {
+          await b.db.runAsync("DELETE FROM sync_meta");
+          await practise(b, "own");
+          await setDataOwner(b.db, "me");
+        },
+        ["news", "old", "own"],
+        ["news", "old", "own"],
+      ],
+    };
+
+  it.each(Object.keys(waiting))("a device that has %s to send still downloads", async (what) => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    const [prepare, meanwhile, afterwards] = waiting[what];
+    await practise(a, "old");
+    await settle(a, b);
+    await prepare(b, await backUp(b));
+    await practise(a, "news");
+    await a.sync();
+    refuseWrites();
+    for (const background of [false, true, true]) {
+      await b.sync({ background, mayFail: true });
+      expect(await sessions(b)).toEqual(meanwhile);
+    }
+    network = (_, work) => work();
+    await settle(b, a);
+    await expectEverywhere([a, b], afterwards);
+  });
+});
+
+/** `device`'s database, in which `runAsync` fails with `reason` while it gives one. */
+const failing = ({ db }: Device, reason: (sql: string) => string | null) =>
+  withStatements(db, (own) => ({
+    runAsync: async (sql, params) => {
+      const why = reason(sql);
+      if (why) throw new Error(why);
+      return own.runAsync(sql, params);
+    },
+  }));
+
+it("a device without room for it sends nothing under an id that is cleared", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "old");
+  await settle(a, b);
+  const file = await backUp(a);
+  await clear(a);
+  await a.sync();
+  await restore(b, file);
+  const { sync } = await import("@/db/sync-engine");
+  const full = failing(b, (sql) => (sql === "BEGIN" ? "database or disk is full" : null));
+  expect(await sync(full, connect(server), { userId: "me" })).toMatchObject({ ok: false });
+  expect(onServer()).toEqual([]);
+  await settle(b, a);
+  await expectEverywhere([a, b], ["old"]);
+});
+
+it("a clearing that cannot be carried out for another reason is reported", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "old");
+  await settle(a, b);
+  await clear(a);
+  await a.sync();
+  const { sync } = await import("@/db/sync-engine");
+  const broken = failing(b, (sql) => (/DELETE FROM practice_sessions/.test(sql) ? "broken" : null));
+  const result = await sync(broken, connect(server), { userId: "me" });
+  expect(result).toMatchObject({ ok: false, error: "broken" });
+  await settle(b, a);
+  await expectEverywhere([a, b], []);
+});
+
+it("a device without room whose clearing is dropped still sends, and compares once", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "old");
+  await settle(a, b);
+  await clear(b, { online: false });
+  await restore(a, await backUp(a));
+  await a.sync();
+  await practise(b, "new");
+  let compares = 0;
+  network = (statement, work) => {
+    if (statement.includes("SUM(")) compares++;
+    return work();
+  };
+  const { sync } = await import("@/db/sync-engine");
+  const full = failing(b, (sql) => (sql === "BEGIN" ? "database or disk is full" : null));
+  const client = overNetwork(connect(server));
+  for (let time = 0; time < 4; time++) {
+    await sync(full, client, { userId: "me", background: true });
+    pass(MINUTE / 2);
+  }
+  expect(onServer()).toEqual(["new", "old"]);
+  expect(compares).toBeLessThan(2);
+  network = (_, work) => work();
+  await settle(b, a);
+  await expectEverywhere([a, b], ["new", "old"]);
+});
+
 it("a device without room hears of a clearing, and can still send", async () => {
   const [a, b] = [await addDevice(), await addDevice()];
   await practise(a, "old");
@@ -664,18 +781,106 @@ it("a device without room hears of a clearing, and can still send", async () => 
   await a.sync();
   await practise(b, "new");
   let isFull = true;
-  const full = withStatements(b.db as ReturnType<typeof createTestDb>, (db) => ({
-    runAsync: async (sql, params) => {
-      if (isFull) throw new Error("database or disk is full");
-      return db.runAsync(sql, params);
-    },
-  }));
+  const full = failing(b, () => (isFull ? "database or disk is full" : null));
   const { sync } = await import("@/db/sync-engine");
   await sync(full, connect(server), { userId: "me" });
   expect(onServer()).toContain("new");
   isFull = false;
   await settle(b, a);
   for (const device of [a, b]) expect(await sessions(device)).toEqual(["new"]);
+});
+
+describe("a request that was given up, and arrives after newer ones,", () => {
+  /** The next request with `text` gets no answer, and arrives when this is called. */
+  const giveUpNext = (text: string) => {
+    let arrive: (() => Promise<unknown>) | undefined;
+    network = async (statement, work) => {
+      if (arrive || !statement.includes(text)) return work();
+      arrive = work;
+      throw new Error("Network request timed out");
+    };
+    return async () => {
+      expect(arrive).toBeDefined();
+      await arrive!();
+    };
+  };
+  const SENDS_CLEARING = "DELETE FROM practice_sessions";
+  const SENDS_ADDITION = "INSERT INTO sync_meta";
+  const readServer = () =>
+    server.prepare("SELECT * FROM sync_meta WHERE key LIKE 'sessions_%' ORDER BY key").all();
+
+  let a: Device;
+  let b: Device;
+  let file: string;
+  beforeEach(async () => {
+    [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await settle(a, b);
+    file = await backUp(a);
+  });
+
+  it("does no harm if it is a clearing, and the history was cleared again since", async () => {
+    await clear(a, { online: false });
+    const arrive = giveUpNext(SENDS_CLEARING);
+    await a.sync({ mayFail: true });
+    await practise(b, "between");
+    await clear(b, { online: false });
+    await practise(b, "new");
+    await settle(b, a);
+    const before = readServer();
+    await arrive();
+    expect(readServer()).toEqual(before);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["new"]);
+  });
+
+  it.each([
+    ["the same device", true],
+    ["another", false],
+  ])("does no harm if it is a clearing, and %s put the history back since", async (_, same) => {
+    await clear(a, { online: false });
+    const arrive = giveUpNext(SENDS_CLEARING);
+    await a.sync({ mayFail: true });
+    const device = same ? a : b;
+    await restore(device, file);
+    await practise(device, "new");
+    await device.sync();
+    await arrive();
+    expect(onServer()).toEqual(["new", "old"]);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["new", "old"]);
+  });
+
+  it("does no harm if it is an addition, and the history was cleared since", async () => {
+    await restore(b, file);
+    const arrive = giveUpNext(SENDS_ADDITION);
+    await b.sync({ mayFail: true });
+    await clear(a, { online: false });
+    await practise(a, "new");
+    await a.sync();
+    await arrive();
+    await settle(b, a);
+    await expectEverywhere([a, b], ["new"]);
+    await clear(b, { online: false });
+    await settle(b, a);
+    await expectEverywhere([a, b], []);
+  });
+
+  it("does no harm if it is both, and arrives twice", async () => {
+    await clear(a, { online: false });
+    await restore(a, file);
+    const arrive = giveUpNext(SENDS_CLEARING);
+    await a.sync({ mayFail: true });
+    await arrive();
+    await settle(a, b);
+    await expectEverywhere([a, b], ["old"]);
+    await clear(b, { online: false });
+    await practise(b, "new");
+    await settle(b, a);
+    await arrive();
+    await settle(a, b);
+    await expectEverywhere([a, b], ["new"]);
+  });
 });
 
 describe("a clearing is not undone", () => {
