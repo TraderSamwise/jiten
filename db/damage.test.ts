@@ -8,6 +8,7 @@ import { Origin, type BrowserWindow } from "@/test/browser-windows";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
@@ -241,6 +242,42 @@ describe("a database damaged by an earlier build", () => {
     await onWorker(opfs, async (worker) => expect(await isIntact(worker)).toBe(true));
   }, 60_000);
 
+  it("is repaired before the built-in rows get their fixed ids", async () => {
+    const opfs = await damagedIndexes();
+    await onWorker(opfs, async (worker) => {
+      // The starter book is one that the index has lost, so that SQLite cannot rename it yet.
+      await worker.execAsync(`
+        UPDATE books SET is_default = 1 WHERE rowid IN (SELECT rowid FROM books NOT INDEXED
+          WHERE id NOT IN (SELECT id FROM books INDEXED BY sqlite_autoindex_books_1 ORDER BY id));
+        DELETE FROM sync_meta WHERE key = 'remote_schema_version';
+        DELETE FROM app_flags WHERE key = 'default_ids_migrated';
+        INSERT INTO lists (id, name, is_default, created_at, updated_at)
+          VALUES ('one', 'RTK Lesson 1', 1, '${T}', '${T}'), ('two', 'RTK Lesson 1', 1, '${T}', '${T}');
+        INSERT INTO list_entries (id, list_id, entry_id, added_at, position)
+          VALUES ('a', 'one', 1, '${T}', 0), ('b', 'two', 2, '${T}', 0);`);
+      expect(await isIntact(worker)).toBe(false);
+    });
+    const page = await openApp(opfs);
+    expect(page.text).toBe("App");
+    page.crash();
+    await onWorker(opfs, async (worker) => {
+      expect(await isIntact(worker)).toBe(true);
+      expect(await worker.getAllAsync("PRAGMA foreign_key_check")).toEqual([]);
+      const flag = "SELECT value FROM app_flags WHERE key = 'default_ids_migrated'";
+      expect(await worker.getAllAsync(flag)).toHaveLength(1);
+      expect(await worker.getAllAsync("SELECT id FROM books WHERE is_default = 1")).toEqual([
+        { id: makeDefaultListId("yume-juuya") },
+      ]);
+      const lists = "SELECT id FROM lists WHERE is_default = 1 AND deleted_at IS NULL";
+      const id = makeDefaultListId("RTK Lesson 1");
+      expect(await worker.getAllAsync(lists)).toEqual([{ id }]);
+      expect(await worker.getAllAsync("SELECT id, list_id FROM list_entries ORDER BY id")).toEqual([
+        { id: "a", list_id: id },
+        { id: "b", list_id: id },
+      ]);
+    });
+  }, 60_000);
+
   it("is as it was, or repaired, if the repair is cut off", async () => {
     const before = await damagedIndexes();
     const opfs = before.copy();
@@ -457,6 +494,55 @@ describe("the recovery screen", () => {
     },
     60_000,
   );
+
+  it("comes up if the page is hidden and shown while a repair is tried", async () => {
+    const page = await browser(await damagedTable()).open("A");
+    const sqlite = page.worker;
+    const open = sqlite.open.bind(sqlite);
+    let shownAgain = false;
+    sqlite.open = async (file: string) => {
+      const db = await open(file);
+      const execAsync = async (sql: string) => {
+        await db.execAsync(sql);
+        if (shownAgain || !sql.startsWith("BEGIN")) return;
+        shownAgain = true;
+        page.hide();
+        page.show();
+        // Time for the second opening to get as far as this one.
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      };
+      return { ...db, execAsync } as never;
+    };
+    await vi.waitFor(() => expect(isSettled(page)).toBe(true), 10_000);
+    expect(shownAgain).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(page.text).toContain(RECOVERY);
+    expect(page.userDb).toBeNull();
+  }, 60_000);
+
+  it("resets for good while the database is still being opened and repaired", async () => {
+    const before = await damagedIndexes();
+    for (const at of [1, 8, 20, 45]) {
+      const opfs = before.copy();
+      const page = await browser(opfs).open("A");
+      let changes = 0;
+      let wasOpening = false;
+      opfs.onChange = () => {
+        if (++changes !== at) return;
+        wasOpening = page.userDb === null;
+        page.reportUnhandled("no such table: lists");
+      };
+      await vi.waitFor(() => page.press("Reset Database"), 10_000);
+      await vi.waitFor(() => expect(page.reloads).toBe(1));
+      page.crash();
+      expect(wasOpening).toBe(true);
+      const { userDb } = await openApp(opfs);
+      expect(await idsIn(userDb!, "srs_cards")).toEqual([]);
+      expect(await userDb!.getAllAsync("PRAGMA integrity_check")).toEqual([
+        { integrity_check: "ok" },
+      ]);
+    }
+  }, 60_000);
 
   it("warns of a reset if it is not known whether the cloud has anything", async () => {
     const opfs = await damagedTable();
