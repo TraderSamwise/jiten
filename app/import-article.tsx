@@ -7,6 +7,7 @@ import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { importArticle } from "@/lib/article-import";
+import { alert } from "@/lib/confirm";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
 
@@ -17,6 +18,7 @@ export default function ImportArticleScreen() {
     url: string;
     byline: string;
     imageUrl: string;
+    cut?: string;
   }>();
   const router = useRouter();
   const navigation = useNavigation();
@@ -34,7 +36,8 @@ export default function ImportArticleScreen() {
     const articleUrl = params.url || "";
     const byline = params.byline || "";
 
-    if (!content && !title) {
+    if (!content.trim()) {
+      alert("Nothing to read", "No text was found on that page, so it was not saved.");
       router.replace("/reader" as any);
       return;
     }
@@ -43,6 +46,12 @@ export default function ImportArticleScreen() {
 
     importArticle(drizzleDb, { title, content, url: articleUrl, byline, imageUrl })
       .then((bookId) => {
+        if (params.cut) {
+          alert(
+            "Article cut short",
+            "It was too long to share whole. Only its beginning was saved.",
+          );
+        }
         // Set library to articles tab so going back lands on the right tab
         setLibraryTab("articles");
         // Reset the entire navigation tree atomically so the reader tab has
@@ -79,6 +88,7 @@ export default function ImportArticleScreen() {
       })
       .catch((e) => {
         console.error("Article import failed:", e);
+        alert("Article not saved", e instanceof Error ? e.message : "Unknown error");
         router.replace("/reader" as any);
       });
   }, [userDb]);
