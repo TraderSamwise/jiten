@@ -1866,9 +1866,65 @@ Accepted:
 - A place saved in a file with `\r\n` can land a little further on, once: one
   character for each line before the loaded slice, which starts ten pages back.
 
-Not fixed: a slice that ends inside the indent of a line comes up short, because
-what is left of that line is blank and is dropped. That is the 2 of 44, and it
-can happen in any indented text.
+The 2 of 44 were slices that ended inside the indent of a line. That is the next
+entry.
+
+### A slice is cut where the page and the model agree, not at the exact character
+
+2026-12-28, JTN-44. A slice used to be cut at whatever character its budget ran
+out on. Three of those cuts are counted differently by the page and the model:
+
+- **Inside an indent, or the blank end of a line.** What is left of the line is
+  blank, and a blank line is not rendered, so the page came up short and nothing
+  more was loaded.
+- **Between a word and its reading.** The next slice began with `《すわ》`, which
+  the page showed as text, and as many characters of the book were skipped at
+  the end of that slice.
+- **Inside a `｜` group.** The cut moved out of the group, but the place it was
+  reported at did not.
+
+`sliceContent` now takes in the whole of what such a cut would break, the line or
+the group, and says where the slice really starts and ends. The hook uses those
+places. A start only moves back and an end only moves on. Moving an end back was
+tried: in a paragraph of several pages it could end the slice before the place
+being opened, and the reader then lost that place. Nothing about how a character
+is counted has changed, so a saved place means what it did.
+
+A slice can now end with a word and its reading, so the page no longer deletes
+that reading when the next slice arrives (`replaceOffscreenContent`).
+
+Every character of a book tried as the end of a slice of 300 (the first 20,000
+characters of a longer one), and every book read through at 16 slice sizes:
+
+|                                            | cuts short | cuts long       | reads that stalled |
+| ------------------------------------------ | ---------- | --------------- | ------------------ |
+| Starter book, 15,995 cuts                  | 120 → 0    | 1,291 → 602     | 1 → 0 of 16        |
+| 11 Aozora text files with notation, 94,522 | 517 → 0    | 11,055 → 10,305 | 9 → 0 of 176       |
+| 4 without notation, 7,784                  | 70 → 0     | 0               | 0 of 64            |
+| 11 Aozora downloads without ruby, 18,207   | 116 → 0    | 0               | 1 → 0 of 176       |
+| Made-up text indented with spaces, 14,684  | 1,335 → 0  | 0               | 10 → 0 of 16       |
+
+What is left in "long" is notation the page itself shows differently, below. With
+its two readings of that kind taken out, the starter book has no long cut either,
+and reads as the same text at every slice size.
+
+A saved place was opened at every second or third character of those text files.
+98.8% open on the same character as before. The rest used to open up to 11
+characters out, because the slice they opened in began at a bad cut, and now
+open nearer: exactly at their place unless notation below comes in between.
+
+Not fixed, because the ways to do it change what a book shows or what its saved
+places mean:
+
+- `※［＃…］《みは》`, a reading on a character that is only described, is shown
+  as text. The model does not count it. So is a reading after kana with no `｜`.
+  The starter book has two, 9 characters in all, and up to that many characters
+  of the book are skipped where the slice holding them ends. Rendering it as ruby
+  on the `※` would make the page agree with the model.
+- `［＃「つうや」に傍点］` shows the word a second time.
+- A line with text and `［＃改ページ］` shows only the page break, and the model
+  counts its text, so the page comes up short there. None of the sampled books
+  uses that note.
 
 ## Rejected
 

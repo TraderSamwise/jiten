@@ -337,14 +337,15 @@ export function measureFirstVisibleChar(): number {
 // Replace content after localCharIndex with new HTML.
 // localCharIndex is 0-based within the current WebView content.
 export function replaceOffscreenContent(localCharIndex: number, newHtml: string): void {
-  const pos = placeToNodeOffset(localCharIndex);
-  if (!pos) return;
-
-  // Delete everything from this position to end of #page
-  const range = document.createRange();
-  range.setStart(pos.node, pos.offset);
-  range.setEndAfter(state.pageEl!.lastChild!);
-  range.deleteContents();
+  // Delete everything from this character to end of #page. From the end of the one
+  // before it, that would take the reading of a word that ends there.
+  const next = placeToChar(localCharIndex);
+  if (next) {
+    const range = document.createRange();
+    range.setStart(next.node, next.offset);
+    range.setEndAfter(state.pageEl!.lastChild!);
+    range.deleteContents();
+  }
 
   // Parse new HTML and append children to #page
   const temp = document.createElement("div");

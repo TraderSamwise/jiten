@@ -129,13 +129,22 @@ async function readThrough(
   });
   boot(result.current.html!);
   const openedAt = openingPosition(result.current.html!);
-  for (let loaded = -1; loaded !== state.loadedEndChar; ) {
-    loaded = state.loadedEndChar;
-    await act(async () => {
-      goToPage(1);
-      while (handled.length > 0) await handled.shift();
-    });
-  }
+  const openedOn = state.pageEl!.textContent!.slice(openedAt - state.sliceCharOffset).slice(0, 5);
+  const loadAll = async () => {
+    for (let loaded = ""; loaded !== `${state.sliceCharOffset}-${state.loadedEndChar}`; ) {
+      loaded = `${state.sliceCharOffset}-${state.loadedEndChar}`;
+      await act(async () => {
+        goToPage(1);
+        while (handled.length > 0) await handled.shift();
+      });
+    }
+  };
+  await act(async () => {
+    goToPage(1);
+    while (handled.length > 0) await handled.shift();
+  });
+  const afterOneTurn = { end: state.loadedEndChar, text: state.pageEl!.textContent };
+  await loadAll();
   const look = () => ({
     text: state.pageEl!.textContent,
     paragraphs: [...state.pageEl!.querySelectorAll("p")].map((p) => p.textContent),
@@ -146,9 +155,21 @@ async function readThrough(
   });
   return {
     openedAt,
+    /** The text at that place, as the page counts to it. */
+    openedOn,
+    afterOneTurn,
     saves,
     ...look(),
     atEnd: state.loadedEndChar === state.totalChars,
+    /** What the page shows of the place gone to, and once all is loaded from there. */
+    lookAfterJumpTo: async (place: number) => {
+      const { sliceId } = state;
+      await act(() => result.current.jumpToPercent((place / state.totalChars) * 100));
+      expect(state.sliceId).not.toBe(sliceId);
+      const at = state.pageEl!.textContent!.slice(place - state.sliceCharOffset).slice(0, 5);
+      await loadAll();
+      return { at, ...look() };
+    },
     /** What the page shows once a furigana setting has changed under it. */
     lookAfterSettingChange: async () => {
       const { sliceId } = state;
@@ -217,6 +238,77 @@ describe("a book with Windows line endings", () => {
     expect(page.atEnd, "the last slice was loaded").toBe(true);
     expect(page.text).toBe(`犬。猫。${REST}`);
   });
+});
+
+/**
+ * JTN-44: what a cut leaves of an indent is a blank line, and the page has none.
+ * Each text is cut at `|` by the end of the first slice, and again on the way
+ * back from a place further on, by the start of the slice that opened there.
+ */
+describe.each([
+  ["inside an indent", "犬。\n　|　猫。\n"],
+  ["after an indent", "犬。\n　　|猫。\n"],
+  ["inside an indent of spaces", "犬。\n  |  猫。\n"],
+  ["inside an indent, in text with ruby notation", "犬《いぬ》。\n　|　猫。\n"],
+  ["inside the blank end of a line", "犬。　|　\n　猫。\n"],
+  ["between a word and its reading", "犬|《いぬ》と猫。\n"],
+  ["inside a word marked for its reading", "　犬と｜山|猫《やまねこ》。\n"],
+])("a book cut %s", (_name, marked) => {
+  const [head, tail] = marked.split("|");
+  const shown = (text: string) => text.replace(/《.*?》|｜|\n/g, "");
+  const cutAt = (place: number) => {
+    const lead = "あ".repeat(place - shown(head).length);
+    return `${lead}\n${head}${tail}${REST}`;
+  };
+
+  test("is read to its end", async () => {
+    const text = cutAt(SLICE);
+    const page = await readThrough(text, "import");
+    expect(page.atEnd, "the last slice was loaded").toBe(true);
+    expect(page.text).toBe(shown(text));
+  });
+
+  test("says where the next slice really ends", async () => {
+    const { afterOneTurn } = await readThrough(cutAt(SLICE * 2), "import");
+    expect(afterOneTurn.end).toBeGreaterThanOrEqual(SLICE * 2);
+    expect(afterOneTurn.end).toBe(afterOneTurn.text!.length);
+  });
+
+  /** Far enough on that the slice before the one that opens starts at the cut. */
+  test.each([10, 20])("is read both ways from a place %i pages on", async (pages) => {
+    const text = cutAt(SLICE * 2) + REST.repeat(3);
+    const place = SLICE * 2 + (SLICE / 3) * pages;
+    const saved = { charOffset: place, totalChars: shown(text).length };
+    const page = await readThrough(text, "import", saved);
+    expect(page.openedAt).toBe(place);
+    expect(page.openedOn).toBe(shown(text).slice(place, place + 5));
+    expect(page.atEnd, "the last slice was loaded").toBe(true);
+    expect(page.text).toBe(shown(text));
+
+    const after = await page.lookAfterJumpTo(place);
+    expect(after.at).toBe(shown(text).slice(place, place + 5));
+    expect(after.text).toBe(shown(text));
+  });
+});
+
+/** The page shows this reading, which the model does not count, so it is three ahead. */
+test("a slice that starts before the end of the page takes its place there", async () => {
+  const lead = `※［＃「目＋爭」］《み》${"あ".repeat(SLICE - 1)}`;
+  const page = await readThrough(`${lead}犬鳥｜山猫《やまねこ》${REST}`, "import");
+  // Three characters on is inside the group, so the slice starts at 山, two on.
+  expect(page.text).toBe(`※《み》${"あ".repeat(SLICE - 2)}山猫${REST}`);
+});
+
+test.each([
+  ["a long line cut in its blank end", (line: string) => `${line.slice(1)}　　\n${REST}`],
+  ["a stray bar", (line: string) => `|${line}猫《ねこ》${REST}`],
+])("%s does not end the slice before the place it opens at", async (_name, make) => {
+  const charOffset = SLICE * 4;
+  // The line starts a slice before the place, well after the slice that opens does.
+  const text = `${"あ".repeat(charOffset - SLICE)}\n${make("犬".repeat(SLICE * 2))}`;
+  const page = await readThrough(text, "import", { charOffset, totalChars: 0 });
+  expect(page.openedAt).toBe(charOffset);
+  expect(page.openedOn).toBe("犬犬犬犬犬");
 });
 
 /** What an Aozora download without ruby looks like: XHTML, though no part of it is text. */
