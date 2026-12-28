@@ -339,6 +339,31 @@ describe("when the site cannot be reached", () => {
     expect(screen.queryByText("Try again")).toBeNull();
   });
 
+  it("an earlier search for the same words does not undo the last", async () => {
+    const word = (url: string) => new URL(url).searchParams.get("word")!;
+    answers = (url) => JSON.stringify([{ allcount: 1 }, { ncode: "n1", title: word(url) }]);
+    h.params = {};
+    render(<BrowseSyosetuScreen />);
+    const type = (value: string) =>
+      fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+    let first = true;
+    hold = (url) => word(url) === "山" && first;
+    broken = hold;
+    type("山");
+    await waitFor(() => expect(held.size).toBe(1));
+    const breakOff = held.get([...held.keys()][0])!;
+    first = false;
+    type("山田");
+    await waitFor(() => expect(card("山田")).toBeTruthy());
+    type("山");
+    await waitFor(() => expect(card("山")).toBeTruthy());
+    first = true;
+    await act(async () => breakOff());
+    await settle();
+    expect(card("山")).toBeTruthy();
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
   it("a chapter can be tapped again", async () => {
     await openNovel();
     broken = () => true;

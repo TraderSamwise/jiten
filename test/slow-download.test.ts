@@ -81,6 +81,20 @@ it("does not take part of a page for all of it", async () => {
   await outcome;
 });
 
+it("does not take a page that broke off at once for all of it", async () => {
+  vi.stubGlobal("fetch", async () => {
+    let read = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (read++) controller.error(new Error("terminated"));
+        else controller.enqueue(new TextEncoder().encode("一。"));
+      },
+    });
+    return new Response(body);
+  });
+  await expect(start()).rejects.toThrow("The connection to the site was lost.");
+});
+
 it("lets go of the site when it gives up on it", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const outcome = expect(start()).rejects.toThrow("The site stopped answering.");

@@ -39,7 +39,7 @@ export default function BrowseAozoraScreen() {
   const [searching, setSearching] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestSearch = useRef("");
+  const latestSearch = useRef(0);
 
   useEffect(() => {
     lookUp(results.map((book) => String(book.bookId)));
@@ -48,7 +48,7 @@ export default function BrowseAozoraScreen() {
   const doSearch = useCallback(
     async (q: string) => {
       const trimmed = q.trim();
-      latestSearch.current = trimmed;
+      const search = ++latestSearch.current;
       setFailure(null);
       router.setParams(trimmed ? { q: trimmed } : { q: "" });
       if (!trimmed) {
@@ -67,17 +67,17 @@ export default function BrowseAozoraScreen() {
       try {
         const books = await searchBooks(trimmed);
         // An answer that was slow must not take the place of a later one.
-        if (latestSearch.current !== trimmed) return;
+        if (latestSearch.current !== search) return;
         cachedQuery = trimmed;
         cachedResults = books;
         setResults(books);
       } catch (err) {
-        if (latestSearch.current !== trimmed) return;
+        if (latestSearch.current !== search) return;
         // What is listed answers another search.
         setResults([]);
         setFailure(`Search failed. ${err instanceof Error ? err.message : "Network error"}`);
       } finally {
-        if (latestSearch.current === trimmed) setSearching(false);
+        if (latestSearch.current === search) setSearching(false);
       }
     },
     [router],

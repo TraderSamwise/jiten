@@ -18,7 +18,10 @@ export function download(url: string, failure: string): Promise<Uint8Array> {
     let silence: ReturnType<typeof setTimeout> | undefined;
     const heard = () => {
       clearTimeout(silence);
+      const since = Date.now();
       silence = setTimeout(() => {
+        // Much too late means the app was asleep, and what came in meanwhile is yet to be told.
+        if (Date.now() - since > SILENCE_MS * 1.2) return heard();
         reject(new Error(STOPPED));
         request.abort();
       }, SILENCE_MS);

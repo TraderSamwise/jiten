@@ -3,6 +3,7 @@ import { vi } from "vitest";
 /**
  * An XMLHttpRequest that gets its answer from the `fetch` a test stubs: enough of
  * one for lib/download.ts, so that a test can say what a site sends, and when.
+ * As on iOS and Android, only `progress` tells of each part that comes in.
  */
 export class XhrOverFetch {
   readyState = 0;
@@ -47,13 +48,13 @@ export class XhrOverFetch {
     const answer = await fetch(this.url);
     this.status = answer.status;
     this.become(2);
+    this.become(3);
     const chunks: Uint8Array[] = [];
     const reader = answer.body?.getReader();
     for (;;) {
       const { done, value } = (await reader?.read()) ?? { done: true };
       if (done || !value) break;
       chunks.push(value);
-      this.become(3);
       if (!this.aborted) this.onprogress?.();
     }
     this.response = await new Blob(chunks as BlobPart[]).arrayBuffer();

@@ -414,7 +414,7 @@ Font size is per-book (stored in `books` table). Furigana levels and page animat
 
 ### Book discovery
 
-Everything from Aozora and Syosetu comes in through `download()` (`lib/download.ts`). It gives up when a site has sent nothing for 30 seconds, not after a set time in all, so a slow download that still comes in is left alone. It listens for progress with an XMLHttpRequest, since `fetch` on iOS and Android does not report any. On web the proxy passes each part on as it arrives, so keep it streaming. A list that could not be loaded shows `LoadFailed` with a button to try again.
+Everything from Aozora and Syosetu comes in through `download()` (`lib/download.ts`). It gives up when a site has sent nothing for 30 seconds, not after a set time in all, so a slow download that still comes in is left alone. It listens for progress with an XMLHttpRequest, since `fetch` on iOS and Android does not report any. On web the proxy passes each part on as it arrives, so keep it streaming; there `maxDuration` in `vercel.json` ends any download after 60 seconds. A list that could not be loaded shows `LoadFailed` with a button to try again.
 
 #### Aozora Bunko (`lib/aozora-api.ts`)
 

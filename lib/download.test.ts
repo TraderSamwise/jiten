@@ -50,6 +50,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe.each<[string, () => Promise<unknown>]>([
@@ -101,6 +102,27 @@ describe.each<[string, () => Promise<unknown>]>([
     await vi.advanceTimersByTimeAsync(SECOND);
     expect(again.state).toBe("waiting");
   });
+});
+
+it("a download is not given up for the time the app was asleep", async () => {
+  const site = openSite();
+  const outcome = follow(syosetu.fetchChapterText("n1", 1));
+  // The clock went on while the timers stood still.
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now + 10 * MINUTE);
+  await vi.advanceTimersByTimeAsync(30 * SECOND);
+  expect(outcome.state).toBe("waiting");
+  site.answer();
+  site.send(CHAPTER);
+  site.end();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(outcome.state).toBe("山の話。");
+
+  openSite();
+  const silent = follow(syosetu.fetchChapterText("n1", 1));
+  vi.mocked(Date.now).mockReturnValue(now + 20 * MINUTE);
+  await vi.advanceTimersByTimeAsync(MINUTE);
+  expect(silent.state).toBe("The site stopped answering. Please try again.");
 });
 
 it("a slow download is not given up while it comes in, however long that takes", async () => {
