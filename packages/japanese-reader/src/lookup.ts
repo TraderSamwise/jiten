@@ -1717,6 +1717,8 @@ export async function nameLookupWithOffset(
 
 const SURU_VERB_POS = /^vs-/;
 const INFLECTED_POS = /^(v[1-5]|v[knrz]|vs-|adj-ix?$)/;
+/** Endings that are words of their own: 男らしい, 安っぽい. */
+const SUFFIX = /^(らしい|っぽい)$/;
 const hasPos = (entry: ReaderDictEntry, wanted: RegExp) =>
   entry.senses.some((sense) => sense.partOfSpeech.some((pos) => wanted.test(pos)));
 
@@ -1732,20 +1734,66 @@ function readingOfPart(part: string, dictForm: string, kana: string): string {
   return asSpoken(kana.slice(0, kana.length - ending.length) + part.slice(same));
 }
 
-/** How well a part's reading suits its place in the word: 2, 1 with a sound change (ほん + ばこ), or 0. */
-function readingFit(partReading: string, wordReading: string, isFirst: boolean, isLast: boolean) {
-  const occurs = (part: string, word: string) =>
-    isFirst ? word.startsWith(part) : isLast ? word.endsWith(part) : word.includes(part);
-  if (occurs(partReading, wordReading)) return 2;
-  const [part, word] = [withoutVoicing(partReading), withoutVoicing(wordReading)];
-  if (occurs(part, word)) return 1;
-  return !isLast && occurs(part.replace(/[きくちつ]$/, "っ"), word) ? 1 : 0;
+/**
+ * How many sounds change when a part is read in the word from `at` on: ほん + ばこ (はこ),
+ * にっ + か (にち). Infinity if that is not what the word says there.
+ */
+function soundChanges(reading: string, wordReading: string, at: number, isLast: boolean): number {
+  let changes = 0;
+  for (let i = 0; i < reading.length; i++) {
+    const [own, heard] = [reading[i], wordReading[at + i]];
+    if (own === heard) continue;
+    const isVoiced = i === 0 && heard && withoutVoicing(own) === withoutVoicing(heard);
+    const isDoubled =
+      i === reading.length - 1 && !isLast && heard === "っ" && /[きくちつ]/.test(own);
+    if (!isVoiced && !isDoubled) return Infinity;
+    changes++;
+  }
+  return changes;
+}
+
+/** The choice of one reading per part that joins up to the word with the fewest changes. */
+function joinReadings(partReadings: string[][], wordReading: string): number[] | null {
+  const best = (part: number, at: number): { picks: number[]; changes: number } | null => {
+    if (part === partReadings.length) {
+      return at === wordReading.length ? { picks: [], changes: 0 } : null;
+    }
+    const isLast = part === partReadings.length - 1;
+    let found: { picks: number[]; changes: number } | null = null;
+    partReadings[part].forEach((reading, i) => {
+      const own = soundChanges(reading, wordReading, at, isLast);
+      const rest = own < Infinity ? best(part + 1, at + reading.length) : null;
+      if (rest && (!found || own + rest.changes < found.changes)) {
+        found = { picks: [i, ...rest.picks], changes: own + rest.changes };
+      }
+    });
+    return found;
+  };
+  return best(0, 0)?.picks ?? null;
+}
+
+/** The reading that fits best at the part's place, when the parts do not join up (七夕). */
+function closestReading(
+  readings: string[],
+  wordReading: string,
+  isFirst: boolean,
+  isLast: boolean,
+): number {
+  const changes = readings.map((reading) => {
+    const end = wordReading.length - reading.length;
+    let least = Infinity;
+    for (let at = isLast ? Math.max(end, 0) : 0; at <= (isFirst ? 0 : end); at++) {
+      least = Math.min(least, soundChanges(reading, wordReading, at, isLast));
+    }
+    return least;
+  });
+  return changes.indexOf(Math.min(...changes));
 }
 
 /**
  * Decompose a compound word into sub-words, maximizing the number of common entries.
  * Uses DP over all valid partitions (word length is small, typically ≤10 chars).
- * The entry and the reading that occur in the word come first in each part.
+ * Each part leads with the entry and the reading that it has in the word.
  * Returns [] if the word can't be split into 2+ parts.
  */
 export async function decomposeWord(
@@ -1757,7 +1805,7 @@ export async function decomposeWord(
   const maxMatchLen = word.length - 1;
   const n = word.length;
   const wordReading = asSpoken(entry.kana[0]?.text ?? word);
-  // 笑い is a form of 笑う, and its い is no more a word than that う.
+  // A noun made from a verb has a kana ending too: 笑い.
   const baseForms = deinflect(word).filter((form) => form.word !== word);
   const baseEntries = await Promise.all(
     baseForms.map((form) => lookupExactJapanese(dictDb, form.word)),
@@ -1769,12 +1817,9 @@ export async function decomposeWord(
 
   type Hit = { len: number; result: LookupResult; dictForm: string; isCommon: boolean };
 
-  const fitAt = (hit: Hit, pos: number, kana: string, within = wordReading) =>
-    readingFit(
-      readingOfPart(hit.result.matchedText, hit.dictForm, kana),
-      within,
-      pos === 0,
-      pos + hit.len === n || within !== wordReading,
+  const readingsOf = ({ result, dictForm }: Hit) =>
+    result.entries.flatMap((e) =>
+      e.kana.map((k) => readingOfPart(result.matchedText, dictForm, k.text)),
     );
 
   /** 食 before べる: whether what follows this part is only the word's kana ending. */
@@ -1783,11 +1828,13 @@ export async function decomposeWord(
     if (end === n || end < kanaTailStart) return false;
     const rest = word.slice(end);
     if (rest === "する" && isSuruVerb) return false;
-    if (hasEnding && !(isExpression && rest.length > 1)) return true;
-    const readingBefore = wordReading.slice(0, wordReading.length - (n - end));
-    return !hit.result.entries.some((e) =>
-      e.kana.some((k) => fitAt(hit, pos, k.text, readingBefore) > 0),
-    );
+    if (hasEnding && !SUFFIX.test(rest) && !(isExpression && rest.length > 1)) return true;
+    // Without the っ of みっつ, 三 + つ.
+    const before = wordReading.slice(0, wordReading.length - rest.length).replace(/っ$/, "");
+    return !readingsOf(hit).some((reading) => {
+      const at = before.length - reading.length;
+      return (pos === 0 ? at === 0 : at > 0) && soundChanges(reading, before, at, false) < Infinity;
+    });
   }
 
   // Precompute: for each position, find all possible sub-word matches starting there
@@ -1847,18 +1894,17 @@ export async function decomposeWord(
   const best = dp[0];
   if (!best || best.parts.length < 2) return [];
 
-  let pos = 0;
-  return best.parts.map((hit) => {
-    const at = pos;
-    pos += hit.len;
-    const entries = hit.result.entries
-      .map((e) => {
-        const kana = e.kana.map((k) => ({ k, fit: fitAt(hit, at, k.text) }));
-        kana.sort((a, b) => b.fit - a.fit);
-        return { entry: { ...e, kana: kana.map(({ k }) => k) }, fit: kana[0]?.fit ?? 0 };
-      })
-      .sort((a, b) => b.fit - a.fit);
-    return { ...hit.result, entries: entries.map((e) => e.entry) };
+  const partReadings = best.parts.map(readingsOf);
+  const picks = joinReadings(partReadings, wordReading);
+  return best.parts.map(({ result }, i) => {
+    const pick =
+      picks?.[i] ??
+      closestReading(partReadings[i], wordReading, i === 0, i === best.parts.length - 1);
+    const pairs = result.entries.flatMap((e) => e.kana.map((kana) => ({ e, kana })));
+    if (pairs.length === 0) return result;
+    const { e, kana } = pairs[pick];
+    const lead = { ...e, kana: [kana, ...e.kana.filter((other) => other !== kana)] };
+    return { ...result, entries: [lead, ...result.entries.filter((other) => other !== e)] };
   });
 }
 

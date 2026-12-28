@@ -47,6 +47,26 @@ const WORDS: [kanji: string, kana: string, pos: string][] = [
   ["人", "じん", "n"],
   ["人", "ひと", "n"],
   ["", "たち", "suf"],
+  ["恋人", "こいびと", "n"],
+  ["恋", "こい", "n"],
+  ["人", "と", "suf"],
+  ["一匹", "いっぴき", "n"],
+  ["一", "いっち", "n"],
+  ["一", "いち", "n"],
+  ["匹", "き", "n"],
+  ["匹", "ひき", "ctr"],
+  ["三つ", "みっつ", "n"],
+  ["三", "さん,み", "n"],
+  ["", "つ", "suf"],
+  ["安っぽい", "やすっぽい", "adj-i"],
+  ["安", "やす", "n"],
+  ["", "っぽい", "suf"],
+  ["広がる", "ひろがる", "v5r"],
+  ["広", "ひろ", "n"],
+  ["", "がる", "suf"],
+  ["Ｔシャツ", "ティーシャツ", "n"],
+  ["Ｔ", "ティー", "n"],
+  ["", "シャツ", "n"],
   ["多く", "おおく", "n"],
   ["多", "た", "n"],
   ["", "く", "suf"],
@@ -94,7 +114,7 @@ async function parts(word: string) {
 }
 
 describe("the parts of a word", () => {
-  it.each(["食べる", "助かる", "悪い", "揺する"])(
+  it.each(["食べる", "助かる", "悪い", "揺する", "広がる"])(
     "leave out the kana ending of %s",
     async (word) => {
       expect(await parts(word)).toEqual([]);
@@ -109,12 +129,20 @@ describe("the parts of a word", () => {
   it("keep kana that is a word", async () => {
     expect(await parts("人たち")).toEqual(["人 ひと", "たち たち"]);
     expect(await parts("愛する")).toEqual(["愛 あい", "する する"]);
+    expect(await parts("安っぽい")).toEqual(["安 やす", "っぽい っぽい"]);
+    expect(await parts("三つ")).toEqual(["三 み", "つ つ"]);
     expect(await parts("気がつく")).toEqual(["気 き", "が が", "つく つく"]);
   });
 
   it("are read as they are in the word", async () => {
     expect(await parts("耐久性")).toEqual(["耐久 たいきゅう", "性 せい"]);
     expect(await parts("円盤")).toEqual(["円 えん", "盤 ばん"]);
+  });
+
+  it("are read so that they make up the word together", async () => {
+    expect(await parts("恋人")).toEqual(["恋 こい", "人 ひと"]);
+    expect(await parts("一匹")).toEqual(["一 いち", "匹 ひき"]);
+    expect(await parts("Ｔシャツ")).toEqual(["Ｔ ティー", "シャツ シャツ"]);
   });
 
   it("are found through a change of sound", async () => {
