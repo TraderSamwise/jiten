@@ -244,6 +244,8 @@ async function start(platform: "web" | "native") {
     ? vi.importActual("@/db/user-provider.web")
     : import("@/db/user-provider.native"));
   h.syncProvider = await import("@/db/sync-provider");
+  // The web provider loads this lazily, and loading takes real time, not the fake clock's.
+  await import("@/db/web-lock");
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
   for (let i = 0; i < 100 && !h.app?.db; i++) await pass(10);
