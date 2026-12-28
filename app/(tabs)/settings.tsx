@@ -467,7 +467,7 @@ export default function SettingsScreen() {
 
                   // First hear what other devices did. The restore checks for
                   // itself whether this worked, so its result does not matter.
-                  await triggerSync();
+                  await triggerSync(true);
                   const result = await withoutSync(() =>
                     importBackup(userDb, content, (pct, label) => {
                       setImportProgress(pct);

@@ -396,6 +396,33 @@ describe("a restore long after the last sync, as when offline", () => {
     }
   });
 
+  it("does not outrank newer work that the sync just before it left for later", async () => {
+    const [here, other, cloud] = [device(), device(), device()];
+    await add(here, "a");
+    await syncOk(here, cloud);
+    await syncOk(other, cloud);
+    await syncOk(here, cloud);
+    const edit = async (mnemonic: string) => {
+      tick();
+      await other.runAsync("UPDATE user_kanji_notes SET mnemonic = ?, updated_at = ?", [
+        mnemonic,
+        new Date().toISOString(),
+      ]);
+    };
+    await edit("backed up");
+    const file = await backupOf(other);
+    await edit("newest");
+    await syncOk(other, cloud);
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    // In the background, so it does not compare again yet.
+    expect((await sync(here, cloudFor(cloud), { userId: "me", background: true })).ok).toBe(true);
+    await restore(here, file);
+    await syncOk(here, cloud);
+    expect(await cloud.getFirstAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual({
+      mnemonic: "newest",
+    });
+  });
+
   it("brings a deleted row back everywhere the deletion had reached", async () => {
     const [here, other, cloud] = [device(), device(), device()];
     await add(here, "a");

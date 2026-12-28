@@ -838,7 +838,7 @@ Every step checks, or follows a check, that this device's data is recorded as be
 
 #### Comparing
 
-A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a sum over keys and times of day), and only days that differ are listed row by row. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key.
+A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a checksum over keys and times of day), and only days that differ are listed row by row. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key.
 
 - **When.** The server raises `push_version` with every push that changed something. A device compares when that is not the version it last knew: at once when the app is opened or the user asks, and otherwise at most every ten minutes (`COMPARE_INTERVAL_MS`). It also does the first time after an update, after a repair or a restored backup, and when the clock was set back. After its own push it knows the new version without comparing, if nobody else pushed in between. So a single device never compares again after the first time.
 - **Cost.** A compare reads every row on the server, and Turso bills rows read. Between compares, a push takes the rows edited since `last_pushed_at`, which costs no reads. It looks back five minutes further, because rows written together can carry the time at which the writing began.
@@ -934,7 +934,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 | live              | deleted later              | **comes back** as it was when deleted, dated so the cloud's deletion loses |
 | live or deleted   | changed later, or the same | left alone, and counted as kept                                            |
 
-- **Dates.** Within a minute of a sync, a written row is dated now, because devices on a build before the compare only pull rows newer than their last sync. Otherwise the cloud may hold newer work, so the row keeps its date and the newest version wins the next sync; a deleted row that comes back is still dated now if its deletion had been uploaded, and just after the deletion if not. Either way that sync compares everything. Work uploaded in that minute, or not uploaded yet, can still lose to a row dated now; so can, after an offline restore, a change made on a device that had not heard of the deletion. A row not dated now may not reach devices on such a build that have already synced past its date.
+- **Dates.** Within a minute of a sync that left this device with all the cloud had, a written row is dated now, because devices on a build before the compare only pull rows newer than their last sync. Otherwise the cloud may hold newer work, so the row keeps its date and the newest version wins the next sync; a deleted row that comes back is still dated now if its deletion had been uploaded, and just after the deletion if not. Either way that sync compares everything. Work uploaded in that minute, or not uploaded yet, can still lose to a row dated now; so can, after an offline restore, a change made on a device that had not heard of the deletion. A row not dated now may not reach devices on such a build that have already synced past its date.
 - **Deletions elsewhere.** A deletion this install has not heard of wins the next sync; restoring again afterwards brings the row back. A deleted row carries the content of the device that deleted it, and comes back with that.
 - **Seeded defaults.** A default list or book nobody has touched (`updated_at` is `created_at` or `UNTOUCHED_DATE`) counts as older than anything, on either side.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
@@ -980,8 +980,8 @@ The sync system follows these rules exactly:
 | Clear SRS statistics              | `markDirty()`                   | No (deferred) |
 | Rename list                       | `markDirty()`                   | No (deferred) |
 | Manual sync (settings)            | `triggerSync(true)`             | Yes           |
-| Delete data modal                 | `triggerSync(true)`             | Yes           |
-| Hard sync                         | `triggerSync(true)`             | Yes           |
+| Delete data modal                 | `triggerSync()`                 | Yes           |
+| Hard sync                         | `triggerSync()`                 | Yes           |
 | Loop tick (dirty)                 | `triggerSync({ silent: true })` | No            |
 | Loop tick (force, every Nth)      | `triggerSync({ silent: true })` | No            |
 | Return to foreground              | `triggerSync()`                 | Yes           |
@@ -1046,21 +1046,22 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 
 ### Sync metadata (`sync_meta` table)
 
-| Key                                        | Purpose                                                      |
-| ------------------------------------------ | ------------------------------------------------------------ |
-| `last_sync_completed_at`                   | ISO timestamp of last successful sync                        |
-| `compared_version`                         | The server's version when this device last knew all it holds |
-| `compared_at`                              | When it last compared                                        |
-| `last_pushed_at`                           | Edits since then go with the next push                       |
-| `last_seen_push_version`, `last_pulled_at` | As older builds use them, for a rollback                     |
-| `remote_schema_version`                    | Last remote migration confirmed on the server                |
-| `columns_cache`                            | Columns both sides have, by table (JSON)                     |
-| `refused_rows`                             | Versions of rows one side would not take (JSON)              |
-| `losing_pairs`                             | Ids to delete with the next push (JSON)                      |
-| `data_owner`                               | User id of the account the local data belongs to             |
-| `sync_dirty`                               | `"1"` if unsaved changes exist since last sync               |
-| `removed_book:<id>`                        | Taken out of the library, here or elsewhere                  |
-| `unsent_changes_queued`                    | `queueUnsentChanges()` has run                               |
+| Key                      | Purpose                                                      |
+| ------------------------ | ------------------------------------------------------------ |
+| `last_sync_completed_at` | ISO timestamp of last successful sync                        |
+| `compared_version`       | The server's version when this device last knew all it holds |
+| `compared_at`            | When it last compared                                        |
+| `last_pushed_at`         | Edits since then go with the next push                       |
+| `last_pulled_at`         | When this device last held all that the server had           |
+| `last_seen_push_version` | As older builds use it, for a rollback                       |
+| `remote_schema_version`  | Last remote migration confirmed on the server                |
+| `columns_cache`          | Columns both sides have, by table (JSON)                     |
+| `refused_rows`           | Versions of rows one side would not take (JSON)              |
+| `losing_pairs`           | Ids to delete with the next push (JSON)                      |
+| `data_owner`             | User id of the account the local data belongs to             |
+| `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
+| `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
+| `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
 
 ### Background downloads and sync ordering
 

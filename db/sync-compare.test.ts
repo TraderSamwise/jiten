@@ -23,7 +23,12 @@ import {
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
-import { DATA_CATEGORIES, deleteSelectedData, MUTABLE_TABLES } from "./sync-helpers";
+import {
+  DATA_CATEGORIES,
+  deleteSelectedData,
+  MUTABLE_TABLES,
+  resetLocalUserData,
+} from "./sync-helpers";
 import { noteRemovedBooks } from "./unsent-changes";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
@@ -120,6 +125,49 @@ const logSession = (db: TestDb, sessionId: string) =>
     totalItems: 1,
     correctCount: 1,
   });
+
+describe("rows of one day that are not the same rows", () => {
+  /** Notes by key and time of day, on this device and on the server. */
+  async function differing(here: [string, string][], there: [string, string][]) {
+    await syncOn(a);
+    const insert =
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES (?, 'm', ?)";
+    for (const [key, time] of here) await a.runAsync(insert, [key, `2027-01-01T${time}Z`]);
+    for (const [key, time] of there) server.prepare(insert).run(key, `2027-01-01T${time}Z`);
+    const { pull, push } = await compare(a, connect(server));
+    return [push.get("user_kanji_notes")?.sort(), pull.get("user_kanji_notes")?.sort()];
+  }
+
+  it("are found though their times add up to the same", async () => {
+    const here: [string, string][] = [
+      ["1-zzzz", "00:00:10.000"],
+      ["3-zzzz", "00:00:14.400"],
+    ];
+    const there: [string, string][] = [
+      ["2-zzzz", "00:00:12.200"],
+      ["4-zzzz", "00:00:12.200"],
+    ];
+    expect(await differing(here, there)).toEqual([
+      ["1-zzzz", "3-zzzz"],
+      ["2-zzzz", "4-zzzz"],
+    ]);
+  });
+
+  it("are found though their times are the same", async () => {
+    expect(await differing([["1azz", "00:00:10.000"]], [["1bzz", "00:00:10.000"]])).toEqual([
+      ["1azz"],
+      ["1bzz"],
+    ]);
+  });
+
+  it("are found though the times of two have changed places", async () => {
+    const at = ["00:00:10.000", "00:00:12.000"];
+    const [here, there] = [at, [...at].reverse()].map((times) =>
+      ["x", "y"].map((key, i): [string, string] => [key, times[i]]),
+    );
+    expect(await differing(here, there)).toEqual([["y"], ["x"]]);
+  });
+});
 
 describe("books dropped to make room", () => {
   const names = (n: number) =>
@@ -310,6 +358,25 @@ describe("rows removed by a migration", () => {
     expect(await ids(a, "list_entries")).toEqual([]);
     await expectNoDifference(a);
   });
+});
+
+it.each([1, 2, 5, 12])("a wipe cut short at statement %i is made good by a sync", async (at) => {
+  await createList(a, "l");
+  await createCard(a, "c", "l");
+  await createBook(a, "b", 1);
+  await syncOn(a);
+  const run = a.runAsync;
+  let n = 0;
+  a.runAsync = (sql, params) => (++n > at ? Promise.reject(new Error("closed")) : run(sql, params));
+  await expect(resetLocalUserData(a)).rejects.toThrow("closed");
+  a.runAsync = run;
+  await syncOn(a);
+  for (const [table, id] of [
+    ["lists", "l"],
+    ["srs_cards", "c"],
+    ["books", "b"],
+  ])
+    expect(await ids(a, table)).toEqual([id]);
 });
 
 describe("Delete Data", () => {

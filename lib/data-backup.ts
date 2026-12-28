@@ -461,10 +461,11 @@ async function syncState(db: WrappedUserDb, now: string) {
       return null;
     }
   };
-  const completed = await read("last_sync_completed_at");
-  const age = completed ? Date.parse(now) - Date.parse(completed.value) : Infinity;
+  // Not when a sync last completed: one in the background may leave news for later.
+  const pulled = await read("last_pulled_at");
+  const age = pulled ? Date.parse(now) - Date.parse(pulled.value) : Infinity;
   return {
-    ever: !!(await read("last_pulled_at")),
+    ever: !!pulled,
     justNow: Math.abs(age) < 60_000,
     pushedAt: (await read("last_pushed_at"))?.value ?? "",
   };

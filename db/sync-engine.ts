@@ -628,6 +628,8 @@ export async function sync(
       ? await compare(localDb, turso)
       : { pull: new Map<string, string[]>(), push: new Map<string, string[]>() };
     log(comparing ? `compared at version ${version}` : `no compare at version ${version}`);
+    // Behind the server's if this sync leaves what others pushed for a later compare.
+    const known = comparing ? version : Number(await getSyncMeta(localDb, COMPARED_VERSION_KEY));
     onLabel?.("Downloading...");
     const wanted = [...pull.values()].reduce((n, keys) => n + keys.length, 0);
     let done = 0;
@@ -671,7 +673,6 @@ export async function sync(
         if (left.length > 0) await takeInstead(run, table, left);
       }
       // Only if nobody else has pushed since we last knew what the server holds.
-      const known = comparing ? version : Number(await getSyncMeta(localDb, COMPARED_VERSION_KEY));
       const expected = sent.pushed > 0 ? version + 1 : version;
       pushed = sent.pushed;
       if (known === version && sent.version === expected) seen = sent.version;
@@ -686,10 +687,9 @@ export async function sync(
       // For a build from before the compare, should the app be rolled back to one.
       await setSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY, String(seen));
     }
-    if (comparing) {
-      await setSyncMeta(localDb, COMPARED_AT_KEY, startedAt);
-      await setSyncMeta(localDb, LAST_PULLED_AT_KEY, startedAt);
-    }
+    if (comparing) await setSyncMeta(localDb, COMPARED_AT_KEY, startedAt);
+    // This device holds all that the server had then. A restore goes by it.
+    if (known === version) await setSyncMeta(localDb, LAST_PULLED_AT_KEY, startedAt);
     onProgress?.(1);
     onLabel?.("");
     log(`pushed ${pushed} rows`);
