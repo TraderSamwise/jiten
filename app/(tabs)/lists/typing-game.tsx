@@ -602,7 +602,9 @@ export default function TypingGameScreen() {
         durationMs: Date.now() - startTime,
         totalItems: total,
         correctCount: correctCountRef.current,
-      }).catch(() => {});
+      })
+        .then(markDirty)
+        .catch(() => {});
     }
   }
 
@@ -745,6 +747,7 @@ export default function TypingGameScreen() {
           );
         }
       }
+      Promise.all(recording).then((records) => records.some(Boolean) && markDirty());
     }
 
     // Reset state before advancing so the next word doesn't flash
@@ -904,7 +907,7 @@ export default function TypingGameScreen() {
         deleteSessionAnswer(drizzleDb, sessionIdRef.current, prevWord.entry.id).catch(() => {});
         for (const recorded of confusions.current[prevIndex] ?? []) {
           recorded
-            .then((record) => record && takeBackConfusion(drizzleDb, record))
+            .then((record) => record && takeBackConfusion(drizzleDb, record).finally(markDirty))
             .catch((err) => console.warn("could not take back a confusion:", err));
         }
       }

@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   userDb: null as unknown,
   listId: "list",
   markDirty: () => {},
+  noteClock: () => {},
   goBack: () => {},
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
@@ -87,6 +88,7 @@ vi.mock("react-native-reanimated", async () => {
     useAnimatedStyle: (style: () => unknown) => style(),
     withTiming: still,
     withSequence: still,
+    cancelAnimation: still,
     interpolate: () => 0,
     runOnJS: still,
     Easing: { inOut: still, out: still, in: still, ease: 0, quad: 0 },
@@ -99,11 +101,14 @@ vi.mock("react-native-gesture-handler", async () => {
     pan[name] = () => pan;
   }
   return {
+    GestureHandlerRootView: ({ children }: { children: React.ReactNode }) => children,
     Gesture: {
       Pan: () => pan,
       Tap: () => ({ onEnd: (onTap: () => void) => onTap }),
       Exclusive: (_pan: unknown, onTap: () => void) => onTap,
     },
+    ScrollView: ({ children }: { children: React.ReactNode }) =>
+      React.createElement("div", null, children),
     GestureDetector: ({ gesture, children }: { gesture: () => void; children: React.ReactNode }) =>
       React.createElement("div", { "data-testid": "card", onClick: gesture }, children),
   };
@@ -145,9 +150,9 @@ vi.mock("@/db/provider", () => ({
   useDatabase: () => ({ dictDb: h.dictDb, audioDb: null, strokesDb: null }),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local" }) }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local", isSignedIn: true }) }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ markDirty: h.markDirty }),
+  useSync: () => ({ markDirty: () => h.markDirty(), noteClock: () => h.noteClock() }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => {
@@ -208,6 +213,16 @@ export function spellLikeWord1(other: number) {
 /** Words the installed dictionary does not have. */
 export function lackWords(...ids: number[]) {
   h.missing = ids;
+}
+
+/** What happens when the screen announces a change to the sync. */
+export function onMarkDirty(look: () => void) {
+  h.markDirty = look;
+}
+
+/** What happens when the screen has the clock looked at. */
+export function onNoteClock(look: () => void) {
+  h.noteClock = look;
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -350,6 +365,7 @@ export async function leaveStudy() {
   h.similar = {};
   h.missing = [];
   h.dictDb = {};
+  h.noteClock = h.markDirty = () => {};
   cleanup();
   await settle();
 }

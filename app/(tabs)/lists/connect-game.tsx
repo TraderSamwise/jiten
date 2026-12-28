@@ -21,7 +21,14 @@ import { useUserDb } from "@/db/user-provider";
 import { getEntries } from "@/db/search";
 import { PlayField } from "@/components/connect-game/PlayField";
 import { GameOverScreen } from "@/components/connect-game/GameOverScreen";
-import { createInitialState, spawnWave, tick, cleanupBubbles } from "@/lib/connect-game/engine";
+import {
+  createInitialState,
+  spawnWave,
+  tick,
+  cleanupBubbles,
+  pauseGame,
+  resumeGame,
+} from "@/lib/connect-game/engine";
 import { saveGameScore, getHighScore } from "@/lib/game-scores";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useSync } from "@/db/sync-provider";
@@ -36,8 +43,15 @@ import {
   type ConnectBubbleKinds,
   type SpeedPreset,
 } from "@/stores/settings";
-import type { Phase, GameState, GameMode, BubbleKind } from "@/lib/connect-game/types";
+import type { Phase, GameState, GameMode, BubbleKind, PauseReason } from "@/lib/connect-game/types";
 import type { TimedDuration } from "@/lib/connect-game/types";
+
+const MIN_WORDS = 3;
+const BUBBLE_KIND_LABELS = [
+  ["kanji", "Kanji"],
+  ["reading", "Kana"],
+  ["meaning", "Definition"],
+] as const;
 
 export default function ConnectGameScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
@@ -52,6 +66,8 @@ export default function ConnectGameScreen() {
   const userDb = useUserDb();
   const drizzleDb = React.useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
 
+  /** Why the chosen words cannot be played */
+  const [notice, setNotice] = useState<string | null>(null);
   const [navigating, setNavigating] = useState(false);
   const [phase, setPhase] = useState<Phase>("select");
   const [gameState, setGameState] = useState<GameState | null>(null);
@@ -92,7 +108,7 @@ export default function ConnectGameScreen() {
 
     function loop() {
       const state = gameRef.current;
-      if (!state || state.phase !== "playing" || state.paused) {
+      if (!state || state.phase !== "playing" || state.pausedFor.size > 0) {
         rafRef.current = requestAnimationFrame(loop);
         return;
       }
@@ -168,62 +184,36 @@ export default function ConnectGameScreen() {
     [drizzleDb, listId, highScore, markDirty],
   );
 
-  // ─── Pause on app background ───
+  // ─── Pausing ───
+
+  const pause = useCallback((reason: PauseReason) => {
+    const state = gameRef.current;
+    if (!state || state.phase !== "playing") return;
+    pauseGame(state, reason, Date.now());
+    setNow(Date.now());
+  }, []);
+
+  const resume = useCallback((reason?: PauseReason) => {
+    const state = gameRef.current;
+    if (!state || state.phase !== "playing") return;
+    if (resumeGame(state, Date.now(), reason)) lastTickRef.current = 0;
+    setNow(Date.now());
+  }, []);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
-      const state = gameRef.current;
-      if (!state || state.phase !== "playing") return;
-      if (nextState === "background" || nextState === "inactive") {
-        state.paused = true;
-        setNow(Date.now());
-      } else if (nextState === "active" && state.paused) {
-        const pauseDuration = Date.now() - (lastTickRef.current || Date.now());
-        state.startedAt += pauseDuration;
-        for (const bubble of state.bubbles) {
-          if (!bubble.matched && !bubble.expired) {
-            bubble.spawnedAt += pauseDuration;
-          }
-        }
-        state.paused = false;
-        lastTickRef.current = 0;
-        setNow(Date.now());
-      }
+      if (nextState === "background" || nextState === "inactive") pause("app");
+      else if (nextState === "active") resume("app");
     });
     return () => sub.remove();
-  }, []);
+  }, [pause, resume]);
 
-  // ─── Pause on screen blur (in-app navigation) ───
-
-  /* eslint-disable react-hooks/immutability -- imperative game state via ref */
   useFocusEffect(
     useCallback(() => {
-      // Screen focused — resume if was paused by blur
-      const state = gameRef.current;
-      if (state?.paused && state.phase === "playing") {
-        const pauseDuration = Date.now() - (lastTickRef.current || Date.now());
-        state.startedAt += pauseDuration;
-        for (const bubble of state.bubbles) {
-          if (!bubble.matched && !bubble.expired) {
-            bubble.spawnedAt += pauseDuration;
-          }
-        }
-        state.paused = false;
-        lastTickRef.current = 0;
-        setNow(Date.now());
-      }
-
-      return () => {
-        // Screen blurred — pause
-        const s = gameRef.current;
-        if (s && s.phase === "playing" && !s.paused) {
-          s.paused = true;
-          setNow(Date.now());
-        }
-      };
-    }, []),
+      resume("blur");
+      return () => pause("blur");
+    }, [pause, resume]),
   );
-  /* eslint-enable react-hooks/immutability */
 
   // ─── Start game ───
 
@@ -232,6 +222,7 @@ export default function ConnectGameScreen() {
     (kind: keyof ConnectBubbleKinds) => {
       const enabledCount = Object.values(bubbleKinds).filter(Boolean).length;
       if (bubbleKinds[kind] && enabledCount <= 2) return; // can't disable if only 2 left
+      setNotice(null);
       setBubbleKinds({ ...bubbleKinds, [kind]: !bubbleKinds[kind] });
     },
     [bubbleKinds, setBubbleKinds],
@@ -241,12 +232,16 @@ export default function ConnectGameScreen() {
     if (!dictDb || !listId) return;
 
     const entryIds = wordFilter.getFilteredEntryIds(selectedFilter);
-    if (entryIds.length < 3) return;
+    if (entryIds.length < MIN_WORDS) return;
+    setNotice(null);
 
     // Ids the dictionary no longer has drop out here, so re-check the minimum
     // against what actually resolved rather than what the list claimed.
     const entries = await getEntries(dictDb, entryIds);
-    if (entries.length < 3) return;
+    if (entries.length < MIN_WORDS) {
+      setNotice(`Only ${entries.length} of these words are in the dictionary on this device.`);
+      return;
+    }
 
     // Compute field dimensions (full screen minus header and safe area)
     const fieldWidth = containerWidth;
@@ -268,6 +263,17 @@ export default function ConnectGameScreen() {
       speedPreset,
       enabledKinds,
     );
+
+    if (state.entries.size < MIN_WORDS) {
+      const kinds = BUBBLE_KIND_LABELS.filter(([kind]) => enabledKinds.has(kind));
+      const count = `Only ${state.entries.size} of these words can be matched`;
+      setNotice(
+        kinds.length === BUBBLE_KIND_LABELS.length
+          ? `${count}. Choose other words.`
+          : `${count} by ${kinds.map(([, label]) => label.toLowerCase()).join(" and ")}. Show another kind or choose other words.`,
+      );
+      return;
+    }
 
     // Spawn first wave
     const initialBubbles = spawnWave(state, Date.now());
@@ -301,61 +307,34 @@ export default function ConnectGameScreen() {
     wordFilter.refresh();
   }, [wordFilter]);
 
-  /* eslint-disable react-hooks/immutability -- imperative game state via ref */
   const togglePause = useCallback(() => {
-    const state = gameRef.current;
-    if (!state || state.phase !== "playing") return;
-    if (state.paused) {
-      const pauseDuration = Date.now() - (lastTickRef.current || Date.now());
-      state.startedAt += pauseDuration;
-      for (const bubble of state.bubbles) {
-        if (!bubble.matched && !bubble.expired) {
-          bubble.spawnedAt += pauseDuration;
-        }
-      }
-      state.paused = false;
-      lastTickRef.current = 0;
-    } else {
-      state.paused = true;
-    }
-    setNow(Date.now());
-  }, []);
-  /* eslint-enable react-hooks/immutability */
+    if (gameRef.current?.pausedFor.size) resume();
+    else pause("player");
+  }, [pause, resume]);
 
   // ─── Manual exit via X button (zen/survival) ───
 
   const handleClose = useCallback(async () => {
     const state = gameRef.current;
     if (state && state.phase === "playing" && (state.mode === "zen" || state.mode === "survival")) {
-      state.paused = true;
-      setNow(Date.now());
+      pause("exit");
       const shouldEnd = await confirm("End game?", `Your score is ${state.score.toLocaleString()}`);
       if (shouldEnd) {
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
         state.phase = "done";
-        const endTime = Date.now();
+        const endTime = state.pausedAt; // the time it was paused is not played
         setEndedAt(endTime);
         setPhase("done");
         setGameState({ ...state });
         saveScore(state, endTime);
         return;
       }
-      // Resume
-      const pauseDuration = Date.now() - (lastTickRef.current || Date.now());
-      state.startedAt += pauseDuration;
-      for (const bubble of state.bubbles) {
-        if (!bubble.matched && !bubble.expired) {
-          bubble.spawnedAt += pauseDuration;
-        }
-      }
-      state.paused = false;
-      lastTickRef.current = 0;
-      setNow(Date.now());
+      resume("exit");
       return;
     }
     setNavigating(true);
     setTimeout(() => goBack(), 100);
-  }, [goBack, saveScore]);
+  }, [goBack, saveScore, pause, resume]);
 
   // ─── Render ───
 
@@ -371,7 +350,7 @@ export default function ConnectGameScreen() {
           {phase === "playing" && (
             <Pressable onPress={togglePause} className="p-1">
               <Text className="text-base font-medium text-foreground">
-                {gameState?.paused ? "Resume" : "Pause"}
+                {gameState?.pausedFor.size ? "Resume" : "Pause"}
               </Text>
             </Pressable>
           )}
@@ -384,9 +363,12 @@ export default function ConnectGameScreen() {
             subtitle="Swipe through matching kanji, readings, and meanings"
             wordFilter={wordFilter}
             selectedFilter={selectedFilter}
-            onFilterChange={setSelectedFilter}
+            onFilterChange={(filter) => {
+              setNotice(null);
+              setSelectedFilter(filter);
+            }}
             onStart={startGame}
-            minEntries={3}
+            minEntries={MIN_WORDS}
           >
             <View className="gap-4 mb-6">
               {/* Mode */}
@@ -440,13 +422,7 @@ export default function ConnectGameScreen() {
               <View>
                 <Text className="text-base font-semibold text-foreground mb-2">Show</Text>
                 <View className="flex-row gap-2">
-                  {(
-                    [
-                      ["kanji", "Kanji"],
-                      ["reading", "Kana"],
-                      ["meaning", "Definition"],
-                    ] as const
-                  ).map(([kind, label]) => {
+                  {BUBBLE_KIND_LABELS.map(([kind, label]) => {
                     const enabled = bubbleKinds[kind];
                     const enabledCount = Object.values(bubbleKinds).filter(Boolean).length;
                     const locked = enabled && enabledCount <= 2;
@@ -472,6 +448,8 @@ export default function ConnectGameScreen() {
                 </View>
               </View>
 
+              {notice && <Text className="text-sm text-red-400 text-center">{notice}</Text>}
+
               {/* High score */}
               {highScore != null && (
                 <Text className="text-base text-muted-foreground text-center">
@@ -487,7 +465,7 @@ export default function ConnectGameScreen() {
           <View className="flex-1">
             <PlayField state={gameState} now={now} onStateChange={handleStateChange} />
             {/* Pause overlay */}
-            {gameState.paused && (
+            {gameState.pausedFor.size > 0 && (
               <View
                 className="absolute inset-0 items-center justify-center bg-black/60"
                 style={{ zIndex: 50 }}

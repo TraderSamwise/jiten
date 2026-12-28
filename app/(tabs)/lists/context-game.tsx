@@ -247,7 +247,9 @@ export default function ContextGameScreen() {
       durationMs: Date.now() - startTime,
       totalItems: correctCount + assistedCount + incorrectCount,
       correctCount,
-    }).catch(() => {});
+    })
+      .then(markDirty)
+      .catch(() => {});
     // Logged once, when the round ends
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
