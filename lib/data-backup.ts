@@ -2,6 +2,7 @@ import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { SENT_UNTIL_KEY } from "@/db/simple-repair";
 import { COMPARED_AT_KEY, NotStoredError, writeForSure } from "@/db/sync-local";
+import { generateId } from "@/db/helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { countInWords, wordOf } from "./doubled-words";
@@ -849,7 +850,8 @@ async function restoreTables(
           kept++;
           return;
         }
-        const id = here?.id ?? row.id;
+        // Not the file's id: a sync can have brought that word already, under the list's old id.
+        const id = here?.id ?? generateId();
         await restore({ ...row, id });
         words.set(word, { id, live: true });
       };

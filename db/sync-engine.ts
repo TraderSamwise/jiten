@@ -160,7 +160,10 @@ async function settlePair(
     created_at: local.created_at < remote.created_at ? local.created_at : remote.created_at,
     deleted_at: newer.deleted_at,
   };
-  if (bothSent || cols.some((c) => merged[c] !== (remote[c] ?? null)))
+  const isSettled = cols.every((c) => c === "updated_at" || merged[c] === (local[c] ?? null));
+  // Until the server takes it, each compare settles it again, which is no change by the user.
+  if (isSettled && local.updated_at > remote.updated_at) merged.updated_at = local.updated_at;
+  else if (bothSent || cols.some((c) => merged[c] !== (remote[c] ?? null)))
     // Now, so that the push takes it.
     merged.updated_at = new Date(
       Math.max(Date.now(), (Date.parse(newer.updated_at) || 0) + 1),
@@ -526,7 +529,7 @@ const TEXT_PIECE = 500_000;
  * A text of the server's, or null if it has none, or if an older build replaced it meanwhile.
  * One with a NUL comes whole, as SQLite counts no further than that.
  */
-async function fetchText(
+export async function fetchText(
   turso: Client,
   { name, pk, col }: { name: string; pk: string; col: string },
   id: string,

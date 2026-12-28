@@ -8,7 +8,12 @@ import { getUserDrizzle } from "@/db/drizzle";
 import { REFUSED_KEY, sync } from "@/db/sync-engine";
 import { COMPARED_VERSION_KEY, setSyncMeta } from "@/db/sync-local";
 import { softDelete } from "@/db/sync-helpers";
-import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "@/db/unsent-changes";
+import {
+  hasRefusedChanges,
+  hasUnsentChanges,
+  noteRemovedBooks,
+  queueUnsentChanges,
+} from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
 import { logSessionSummary } from "@/lib/practice-logger";
 import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
@@ -512,6 +517,11 @@ describe("what an earlier build left unsent", () => {
       expect(await db.getFirstAsync("SELECT char_offset FROM books")).toEqual({ char_offset: 100 });
     }
   });
+});
+
+it("does not take a failed read, for which native gives no row, for nothing refused", async () => {
+  const failing = { getFirstAsync: async () => null } as any;
+  await expect(hasRefusedChanges(failing)).rejects.toThrow("could not be read");
 });
 
 describe("hasUnsentChanges", () => {

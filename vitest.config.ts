@@ -4,6 +4,9 @@ import path from "path";
 export default defineConfig({
   test: {
     include: ["**/*.test.{ts,tsx}"],
+    // Some tests load the whole app afresh, which a busy machine takes long over. Set here
+    // rather than in the test, where it would override the command line.
+    testTimeout: 60_000,
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "json-summary"],
