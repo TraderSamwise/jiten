@@ -86,6 +86,20 @@ async function countTo(db: UserDrizzle, listId: string, after: string | null): P
 const isThere = async (db: UserDrizzle, entryId: string) =>
   !!(await firstValue(db, sql`SELECT 1 FROM list_entries WHERE id = ${entryId}`));
 
+/** Of a word that two devices added, one entry goes. What was owed to it goes to the other. */
+async function stillThere(db: UserDrizzle, owed: string[]): Promise<string[]> {
+  if (owed.length === 0) return owed;
+  const rows = await db.values<[string]>(
+    sql`SELECT COALESCE((
+          SELECT other.id FROM list_entries gone JOIN list_entries other
+            ON other.list_id = gone.list_id AND other.entry_id = gone.entry_id
+              AND other.kanji_literal IS gone.kanji_literal AND other.deleted_at IS NULL
+          WHERE gone.id = value AND gone.deleted_at IS NOT NULL), value)
+        FROM json_each(${JSON.stringify(owed)})`,
+  );
+  return [...new Set(rows.map(([id]) => id))];
+}
+
 async function readPlace(db: UserDrizzle, listId: string): Promise<Note> {
   const { count, at } = await startsEdit(readList(db, listId));
   const value = await firstValue<string>(
@@ -93,7 +107,7 @@ async function readPlace(db: UserDrizzle, listId: string): Promise<Note> {
     sql`SELECT value FROM app_flags WHERE key = ${noteKey(listId)}`,
   );
   const note: Note | null = value ? JSON.parse(value) : null;
-  const owed = note?.owed ?? [];
+  const owed = await stillThere(db, note?.owed ?? []);
   if (note?.after && note.count === count && note.at === at) {
     const { after } = note;
     if (await isThere(db, after)) {
@@ -126,6 +140,9 @@ async function writePlace(db: UserDrizzle, listId: string, { after, owed }: Stud
   await db.run(
     sql`UPDATE lists SET study_position = ${count}, updated_at = ${updatedAt} WHERE id = ${listId}`,
   );
+  // A list with a date in the future got a later one than this, which the note has to have.
+  const { at } = await readList(db, listId);
+  if (at !== updatedAt) await writeNote(db, listId, { after, owed, count, at });
   useListsStore.getState().updateList(listId, { studyPosition: count, updatedAt });
   return count;
 }
@@ -262,7 +279,10 @@ export function changeList(
     const count = place.after ? await writePlace(db, listId, place) : 0;
     const updatedAt = new Date().toISOString();
     await change(updatedAt);
-    if (place.after) await writeNote(db, listId, { ...place, count, at: updatedAt });
+    if (place.after) {
+      const { at } = await readList(db, listId);
+      await writeNote(db, listId, { ...place, count, at });
+    }
     return updatedAt;
   });
 }

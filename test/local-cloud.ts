@@ -13,5 +13,14 @@ export function cloudFor(db: WrappedUserDb): Client {
     for (const stmt of stmts) results.push(await execute(stmt));
     return results;
   };
-  return { execute, batch, migrate: batch } as unknown as Client;
+  // The hosted server takes a card whose list is still to come.
+  const migrate = async (stmts: any[]) => {
+    await db.runAsync("PRAGMA foreign_keys = OFF");
+    try {
+      return await batch(stmts);
+    } finally {
+      await db.runAsync("PRAGMA foreign_keys = ON");
+    }
+  };
+  return { execute, batch, migrate } as unknown as Client;
 }

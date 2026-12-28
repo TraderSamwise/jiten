@@ -233,13 +233,25 @@ it.each([
   expect(screen.getByText("refresh")).toBeTruthy();
 });
 
+it("shows what is left if the device was cleared and the download failed", async () => {
+  h.syncWithChoice = async () => {
+    await h.userDb.runAsync("DELETE FROM lists");
+    throw new Error("This device was cleared, but the download failed");
+  };
+  expect(screen.queryByText("Mine")).not.toBeNull();
+  await act(async () => h.choose!("use-cloud"));
+  await settle();
+  expect(screen.queryByText("Mine")).toBeNull();
+  expect(alerts).toHaveBeenCalledOnce();
+});
+
 it("says only once that the storage is full", async () => {
   h.syncWithChoice = async () => {
     const err = new Error("database or disk is full");
     reportStorageFull(err); // as the database does for a write of the app's own
     throw err;
   };
-  await act(async () => h.choose!("use-local"));
+  await act(async () => h.choose!("merge"));
   await settle();
   expect(alerts).toHaveBeenCalledOnce();
 });

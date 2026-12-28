@@ -10,10 +10,14 @@ import React from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { AppState } from "react-native";
+import { env } from "@/lib/env";
+import { getTursoToken } from "@/lib/turso-token";
 import { createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
 import type { SyncResult } from "./sync-engine";
+import { moveCardsInCloud } from "./moved-cards";
 import { resetLocalUserData } from "./sync-helpers";
+import { createTursoClient } from "./turso-client";
 import type { WrappedUserDb } from "./user-db";
 
 // ---------------------------------------------------------------------------
@@ -23,15 +27,19 @@ import type { WrappedUserDb } from "./user-db";
 const mockExecute = vi.fn();
 const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 
+const mockClockCheck = vi.fn(async () => {});
+
 vi.mock("./sync-engine", () => ({
   sync: (...args: any[]) => mockSync(...args),
   isNetworkError: (err: unknown) => /Failed to fetch/.test(String(err)),
+  noteClockSetBack: () => mockClockCheck(),
 }));
 
 const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }));
 vi.mock("./storage-full", () => ({ reportStorageFull }));
+vi.mock("./moved-cards", () => ({ moveCardsInCloud: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("./turso-client", () => ({
-  createTursoClient: () => ({ execute: mockExecute, batch: vi.fn() }),
+  createTursoClient: vi.fn(() => ({ execute: mockExecute, batch: vi.fn() })),
   isSyncEnabled: () => true,
 }));
 
@@ -532,6 +540,40 @@ describe("SyncProvider", () => {
     expect(noted).toEqual({ key: "removed_book:book" });
   });
 
+  it.each([
+    ["is tried again at the next tick", "SERVER_ERROR: Server returned HTTP status 401", 2, "idle"],
+    ["waits for a change or the tenth tick", "no such table: lists", 1, "error"],
+  ])("a sync that failed %s (%s)", async (_what, error, syncs, syncStatus) => {
+    mockSync.mockResolvedValue({ ok: false, error, pulled: 0, pushed: 0 });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(mockSync).toHaveBeenCalledOnce();
+    expect(result.current.syncStatus).toBe("error");
+    await advance(SYNC_INTERVAL_MS);
+    expect(mockSync).toHaveBeenCalledTimes(syncs);
+    // The second try takes the banner away and does not announce the same failure again.
+    expect(result.current).toMatchObject({ syncStatus, lastError: error });
+  });
+
+  it("asks for another token than the one refused, for 10 seconds at most", async () => {
+    renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    const [user, token, renew] = vi.mocked(createTursoClient).mock.lastCall!;
+    expect([user, token]).toEqual(["test-user", "mock-token"]);
+
+    vi.mocked(getTursoToken).mockResolvedValueOnce("new");
+    expect(await renew("mock-token")).toBe("new");
+    expect(vi.mocked(getTursoToken).mock.lastCall).toEqual([
+      ...["test-user", expect.any(Function), env.API_BASE_URL],
+      "mock-token",
+    ]);
+
+    vi.mocked(getTursoToken).mockReturnValueOnce(new Promise(() => {}));
+    const late = expect(renew("new")).rejects.toThrow("timed out");
+    await advance(10_000);
+    await late;
+  });
+
   it("waits for a running sync before the device's data gives way to the cloud's", async () => {
     const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
@@ -550,6 +592,7 @@ describe("SyncProvider", () => {
       await settle();
     }
     expect(resetLocalUserData).toHaveBeenCalledOnce();
+    expect(moveCardsInCloud).toHaveBeenCalledBefore(vi.mocked(resetLocalUserData));
   });
 
   it("withoutSync waits for a running sync and holds back the next one", async () => {
@@ -626,6 +669,43 @@ describe("SyncProvider", () => {
     expect(answers.map((answer) => answer.error)).toEqual(["failed", "failed"]);
   });
 
+  it("says why the clock could not be checked, and tries again", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    mockSync.mockClear();
+    mockClockCheck.mockRejectedValueOnce(new Error("disk I/O error"));
+    let answer: SyncResult | undefined;
+    await act(async () => void result.current.triggerSync(true).then((r) => (answer = r)));
+    await settle();
+    expect(answer).toMatchObject({ ok: false, error: "disk I/O error" });
+    expect(result.current).toMatchObject({ syncStatus: "error", lastError: "disk I/O error" });
+    expect(mockSync).not.toHaveBeenCalled();
+    await advance(SYNC_INTERVAL_MS);
+    await advance(600);
+    expect(mockSync).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ syncStatus: "idle", lastError: null });
+  });
+
+  it("answers all who wait for a sync if the account leaves before it begins", async () => {
+    const { result, unmount } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    mockSync.mockClear();
+    let finishCheck!: () => void;
+    mockClockCheck.mockImplementationOnce(() => new Promise((resolve) => (finishCheck = resolve)));
+    let answers = 0;
+    await act(async () => {
+      for (let i = 0; i < 2; i++) void result.current.triggerSync(true).then(() => answers++);
+    });
+    unmount();
+    expect(answers).toBe(0);
+    finishCheck();
+    await settle();
+    expect(answers).toBe(2);
+    expect(mockSync).not.toHaveBeenCalled();
+  });
+
   it("compares at once in one more try only, as it reads the whole library", async () => {
     mockSync.mockResolvedValue({ ok: false, error: "Failed to fetch", pulled: 0, pushed: 0 });
     renderHook(() => useSync(), { wrapper: createWrapper() });
@@ -633,6 +713,38 @@ describe("SyncProvider", () => {
     for (let i = 0; i < 3; i++) await advance(SYNC_INTERVAL_MS);
     const background = mockSync.mock.calls.map(([, , options]) => options.background);
     expect(background).toEqual([false, false, true, true]);
+  });
+
+  it("tries what the user asks for, though the loop's sync before it found no connection", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    let finishSync: (v: any) => void;
+    mockSync.mockImplementationOnce(() => new Promise((resolve) => (finishSync = resolve)));
+    act(() => result.current.markDirty());
+    await advance(SYNC_INTERVAL_MS);
+    let answer: SyncResult | undefined;
+    await act(async () => void result.current.triggerSync(true).then((r) => (answer = r)));
+    await act(async () => finishSync!({ ok: false, error: "Failed to fetch" }));
+    await advance(600);
+    expect(answer).toMatchObject({ ok: true });
+    expect(result.current.lastError).toBeNull();
+  });
+
+  it("compares in the next try if a return to the app waited for the sync that failed", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    let finishSync: (v: any) => void;
+    mockSync.mockImplementationOnce(() => new Promise((resolve) => (finishSync = resolve)));
+    await act(async () => void result.current.triggerSync());
+    await act(async () => (AppState as any)._simulateChange("active"));
+    const calls = mockSync.mock.calls.length;
+    await act(async () => finishSync!({ ok: false, error: "Failed to fetch" }));
+    await advance(600);
+    expect(mockSync).toHaveBeenCalledTimes(calls);
+    await advance(SYNC_INTERVAL_MS);
+    expect(mockSync.mock.calls.at(-1)![2].background).toBe(false);
   });
 
   it("tells the user who asked, though the app asked for the same sync later", async () => {

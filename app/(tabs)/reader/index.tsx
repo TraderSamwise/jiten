@@ -22,8 +22,8 @@ import { decodeText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
 import { addImported, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
-import { useSync } from "@/db/sync-provider";
-import { runSyncChoice } from "@/lib/sync-choice";
+import { useSync, type SyncChoice } from "@/db/sync-provider";
+import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
@@ -110,12 +110,15 @@ export default function LibraryScreen() {
   }, [syncStatus, isDirty, triggerSync, loadBooks]);
 
   const handleSyncChoice = useCallback(
-    async (choice: "merge" | "use-cloud" | "use-local") => {
+    async (choice: SyncChoice) => {
       setShowSyncChoice(false);
       setRefreshing(true);
       await runSyncChoice(async () => {
-        await syncWithChoice(choice);
-        await loadBooks();
+        try {
+          await syncWithChoice(choice);
+        } finally {
+          await loadBooks();
+        }
       });
       setRefreshing(false);
     },
@@ -340,12 +343,7 @@ export default function LibraryScreen() {
         stickySectionHeadersEnabled={false}
       />
 
-      <SyncChoiceModal
-        visible={showSyncChoice}
-        onChoice={handleSyncChoice}
-        title="Unsaved Local Changes"
-        description="You have local changes that haven't been synced yet. How should we handle the refresh?"
-      />
+      <SyncChoiceModal visible={showSyncChoice} onChoice={handleSyncChoice} {...REFRESH_QUESTION} />
     </View>
   );
 }

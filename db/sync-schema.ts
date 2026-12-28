@@ -11,6 +11,7 @@ import {
   EPOCH,
   getSyncMeta,
   LAST_PUSHED_AT_KEY,
+  MOVED_VERSION,
   PAGE_SIZE,
   setSyncMeta,
   shifted,
@@ -30,7 +31,7 @@ const SCHEMA_VERSION_KEY = "remote_schema_version";
 const COLUMNS_CACHE_KEY = "columns_cache";
 
 /** Sent with rows, so that other devices know there is something to pull. */
-export const BUMP_PUSH_VERSION: InStatement = {
+const BUMP_PUSH_VERSION: InStatement = {
   sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', CAST(COALESCE((SELECT value FROM sync_meta WHERE key = 'push_version'), '0') AS INTEGER) + 1)",
   args: [],
 };
@@ -54,12 +55,14 @@ const SYNCED_TABLES = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
 /**
  * Filter migrations for remote DB: skip app-level indexes (only keep _updated
  * indexes needed for delta sync) and skip data mutations (UPDATE/DELETE) that
- * are only relevant locally (e.g. seed data fixups).
+ * are only relevant locally (e.g. seed data fixups). Triggers date the edits of
+ * a device; the server keeps the dates it is sent.
  */
 function isRemoteRelevant(sql: string): boolean {
   const t = sql.trim().toUpperCase();
   if (t.startsWith("CREATE INDEX") || t.startsWith("CREATE UNIQUE INDEX"))
     return sql.includes("_updated");
+  if (t.startsWith("CREATE TRIGGER")) return false;
   if (t.startsWith("UPDATE ") || t.startsWith("DELETE ")) return false;
   return true;
 }
@@ -267,8 +270,9 @@ async function fetchColumns(
     const write = async (tx: WrappedUserDb) => {
       for (const row of rows) {
         const theirs = setValues(row, columns);
+        // Of a card that was only moved to another list, the pull takes just the list.
         await tx.runAsync(
-          `UPDATE ${name} SET ${theirs.map(({ column }) => `${column.name} = ?`).join(", ")} WHERE ${pk} = ? AND ${at} = ?`,
+          `UPDATE ${name} SET ${theirs.map(({ column }) => `${column.name} = ?`).join(", ")} WHERE ${pk} = ? AND ? IN (${at}, ${MOVED_VERSION})`,
           [...theirs.map(({ value }) => value), row.pk, row.at],
         );
       }

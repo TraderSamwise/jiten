@@ -5,6 +5,7 @@ import {
   MUTABLE_TABLES,
   REMOVED_BOOK,
   REMOVED_BOOK_KEY,
+  SESSIONS_CLEARED_HERE_KEY,
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
 import { REFUSED_KEY } from "./sync-engine";
@@ -23,9 +24,24 @@ async function getMeta(db: WrappedUserDb, key: string): Promise<string | undefin
   return (await db.getFirstAsync<{ value: string }>(query, [key]))?.value;
 }
 
+/** For a query that always gives a row: native gives none for a read that failed. */
+async function readRow<T>(db: WrappedUserDb, query: string, params: string[]): Promise<T> {
+  const row = await db.getFirstAsync<T>(query, params);
+  if (!row) throw new Error("The database could not be read.");
+  return row;
+}
+
 /** The first sync writes this before it asks for anything. Until then the server may be empty. */
 const hasSynced = async (db: WrappedUserDb) =>
   (await getMeta(db, "remote_schema_version")) !== undefined;
+
+/** Whether the server refused rows of this device, which a sync that succeeds leaves out. */
+export async function hasRefusedChanges(db: WrappedUserDb): Promise<boolean> {
+  const query = "SELECT (SELECT value FROM sync_meta WHERE key = ?) AS value";
+  const { value } = await readRow<{ value: string | null }>(db, query, [REFUSED_KEY]);
+  const refused: string[] = JSON.parse(value ?? "[]");
+  return refused.some((row) => row.startsWith("push "));
+}
 
 /**
  * Whether this device may hold changes the cloud does not have: edits since the
@@ -37,15 +53,61 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;
   const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
   if (pushedAt > completedAt) return true;
-  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
-  if (refused.some((row) => row.startsWith("push "))) return true;
+  // The clock was set back, so what was edited since looks as if it had been sent.
+  if (pushedAt > new Date().toISOString()) return true;
+  if (await hasRefusedChanges(db)) return true;
+  if (await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
-  for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
+  return hasRowsDated(db, pushedAt);
+}
+
+/** A time, and what this device had then with a date after it, from a clock that was ahead. */
+export interface Moment {
+  at: string;
+  ahead: Set<string>;
+}
+
+/** What `hasChangedSince` later compares with. */
+export async function thisMoment(db: WrappedUserDb): Promise<Moment> {
+  const at = new Date().toISOString();
+  return { at, ahead: await versionsAfter(db, at) };
+}
+
+/**
+ * Whether something the cloud would get was changed here since. A row with a date in the
+ * future counts only if it has another one than it had: an edit moves that on.
+ */
+export async function hasChangedSince(db: WrappedUserDb, { at, ahead }: Moment): Promise<boolean> {
+  // It leaves no row behind.
+  if (((await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) ?? "") > at) return true;
+  return [...(await versionsAfter(db, at))].some((version) => !ahead.has(version));
+}
+
+/** The rows dated after `at`, each as its table, key and date. In one query, so of one moment. */
+async function versionsAfter(db: WrappedUserDb, at: string): Promise<Set<string>> {
+  const tables = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
+  const versions = tables.map((table) => {
+    const { name, pk, timestampCol } = table;
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-    const query = `SELECT 1 FROM ${table.name} WHERE ${table.timestampCol} > ?${filter} LIMIT 1`;
-    if (await db.getFirstAsync(query, [pushedAt])) return true;
+    return `SELECT '${name} ' || ${pk} || ' ' || ${timestampCol} AS version FROM ${name} WHERE ${timestampCol} > ?${filter}`;
+  });
+  const query = `SELECT json_group_array(version) AS found FROM (${versions.join(" UNION ALL ")})`;
+  const { found } = await readRow<{ found: string }>(
+    db,
+    query,
+    tables.map(() => at),
+  );
+  return new Set(JSON.parse(found) as string[]);
+}
+
+async function hasRowsDated(db: WrappedUserDb, after: string): Promise<boolean> {
+  for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
+    const at = table.timestampCol;
+    const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
+    const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ?${filter}) AS found`;
+    if ((await readRow<{ found: number }>(db, query, [after])).found) return true;
   }
   return false;
 }

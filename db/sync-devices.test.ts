@@ -36,6 +36,7 @@ import {
   resetLocalUserData,
   softDelete,
 } from "./sync-helpers";
+import { COMPARED_VERSION_KEY } from "./sync-local";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -52,6 +53,8 @@ interface Device {
   db: TestDb;
   sync: Sync;
   old?: boolean;
+  /** Its connection, if requests are to be given up. */
+  turso?: Client;
 }
 
 const TABLES = {
@@ -97,7 +100,8 @@ async function addOldDevice() {
 
 async function syncOn(device: Device, onPull?: () => Promise<void>) {
   pass(1000);
-  const result = await device.sync(device.db, connect(server), { onPullApplied: onPull });
+  const turso = device.turso ?? connect(server);
+  const result = await device.sync(device.db, turso, { onPullApplied: onPull });
   pass(1000);
   return result;
 }
@@ -125,6 +129,15 @@ const noteOn = async ({ db }: Device, literal: string) =>
       [literal],
     )
   )?.mnemonic;
+
+const setPins = ({ db }: Device, many: number, reading: string) =>
+  db.runAsync(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+     INSERT INTO furigana_pins (id, book_id, surface, reading, created_at, updated_at)
+     SELECT 'many ' || i, 'many', i, ?, '2027', ? FROM n WHERE 1
+     ON CONFLICT(id) DO UPDATE SET reading = excluded.reading, updated_at = excluded.updated_at`,
+    [many, reading, now()],
+  );
 
 async function createList({ db }: Device, id: string, isDefault = 0) {
   await db.runAsync(
@@ -236,13 +249,123 @@ describe("two devices, one account", () => {
     expect(await count(b, "books WHERE saved = 1")).toBe(0);
   });
 
+  /** Lets `device` give up the first request that matches, and returns what makes it arrive. */
+  function giveUpFirst(device: Device, sent: RegExp) {
+    let late: (() => void) | undefined;
+    const turso = connect(
+      server,
+      () => false,
+      (arrive) => {
+        if (late || !sent.test(lastSent)) return false;
+        late = arrive;
+        return true;
+      },
+    );
+    let lastSent = "";
+    device.turso = Object.fromEntries(
+      Object.entries(turso).map(([call, send]) => [
+        call,
+        (what: unknown) => {
+          lastSent = JSON.stringify(what);
+          return send(what);
+        },
+      ]),
+    ) as unknown as Client;
+    return () => late!();
+  }
+
+  it("tells the others of rows that arrive though the rest of them never did", async () => {
+    const [a, b] = devices;
+    await settle();
+    await setPins(a, 600, "from a");
+    const arrive = giveUpFirst(a, /INSERT OR IGNORE INTO furigana_pins/);
+    expect((await syncOn(a)).ok).toBe(false);
+    arrive();
+    // The first device is not opened again.
+    await syncOn(b);
+    expect(await count(b, "furigana_pins")).toBe(500);
+  });
+
+  it("tells the others of rows that got through though the server refuses the rest", async () => {
+    const [a, b] = devices;
+    await settle();
+    const version = () => onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
+    const before = version();
+    await setPins(a, 501, "from a");
+    giveUpFirst(a, /"many 501"/);
+    expect((await syncOn(a)).ok).toBe(false);
+    server.exec(`CREATE TRIGGER refuse BEFORE INSERT ON furigana_pins WHEN NEW.id = 'many 501'
+      BEGIN SELECT RAISE(ABORT, 'constraint failed'); END`);
+    const stored = version();
+    expect(stored).not.toEqual(before);
+    for (let i = 0; i < 2; i++) expect((await syncOn(a)).ok).toBe(true);
+    // Nothing more was stored, and each new version has every other device compare.
+    expect(version()).toEqual(stored);
+    await syncOn(b);
+    expect(await count(b, "furigana_pins")).toBe(500);
+  });
+
+  it("does not compare for its own push, however many batches that has", async () => {
+    const [a] = devices;
+    await settle();
+    await setPins(a, 1100, "from a");
+    const compared = () =>
+      a.db.getFirstAsync("SELECT value FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+    const before = await compared();
+    await syncOn(a);
+    const after = await compared();
+    expect(after).not.toEqual(before);
+    expect([after]).toEqual(onServer("SELECT value FROM sync_meta WHERE key = 'push_version'"));
+  });
+
+  it("keeps a session that ended after the history was deleted, though that arrives late", async () => {
+    const [a, b] = devices;
+    const study = (id: string) =>
+      a.db.runAsync(
+        `INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms,
+           total_items, correct_count) VALUES (?, ?, 'srs', ?, 1000, 1, 1)`,
+        [id, id, now()],
+      );
+    await study("old");
+    pass(60_000);
+    await settle();
+    const arrive = giveUpFirst(a, /DELETE FROM practice_sessions/);
+    await deleteSelectedData(a.db, a.turso!, new Set(["practice"]));
+    expect((await syncOn(a)).ok).toBe(false);
+    pass(60_000);
+    await study("new");
+    pass(60_000);
+    expect((await syncOn(a)).ok).toBe(true);
+    arrive();
+    await syncOn(b);
+    expect(onServer("SELECT id FROM practice_sessions")).toEqual([{ id: "new" }]);
+    expect(await count(b, "practice_sessions WHERE id = 'new'")).toBe(1);
+  });
+
+  it("keeps the text of a book though another device's arrives after it", async () => {
+    const [a, b] = devices;
+    const book = `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+      VALUES ('b', 'B', ?, '2027', '2027-01-01T00:00:00.000Z')`;
+    await a.db.runAsync(book, ["from a"]);
+    await b.db.runAsync(book, ["from b"]);
+    const arrive = giveUpFirst(a, /UPDATE books SET raw_content/);
+    expect((await syncOn(a)).ok).toBe(false);
+    await syncOn(b);
+    arrive();
+    const c = await addDevice();
+    await syncOn(c);
+    expect(onServer("SELECT raw_content FROM books")).toEqual([{ raw_content: "from b" }]);
+    expect(await count(c, "books WHERE raw_content = 'from b'")).toBe(1);
+  });
+
   // Mixed edits and syncs, never overlapping. Replay one failure with its seed.
   it.each([
-    ["everywhere, whatever the order", false],
-    ["everywhere else beside an old version of the app", true],
+    ["everywhere, whatever the order", ""],
+    ["everywhere else beside an old version of the app", "old app"],
+    ["everywhere, though requests that were given up arrive later", "late requests"],
   ])(
     "ends with the newest edit %s",
-    async (_, besideOldApp) => {
+    async (_, beside) => {
       const wrong: string[] = [];
       for (let seed = 1; seed <= 10; seed++) {
         for (const { db } of devices.splice(0)) db.close();
@@ -250,8 +373,8 @@ describe("two devices, one account", () => {
         server = createSyncServer();
         await addDevice();
         await addDevice();
-        if (besideOldApp) await addOldDevice();
-        if (!(await newestEditWins(seed))) wrong.push(`seed ${seed}`);
+        if (beside === "old app") await addOldDevice();
+        if (!(await newestEditWins(seed, beside === "late requests"))) wrong.push(`seed ${seed}`);
       }
       expect(wrong).toEqual([]);
     },
@@ -293,7 +416,7 @@ describe("setting up the server", () => {
 
   it("only ever sends statements that can run twice", () => {
     const repeatable =
-      /^\s*(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|ALTER TABLE \w+ ADD COLUMN|UPDATE|DELETE)\s/i;
+      /^\s*(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE TRIGGER IF NOT EXISTS|ALTER TABLE \w+ ADD COLUMN|UPDATE|DELETE)\s/i;
     expect(USER_DB_MIGRATIONS.filter((sql) => !repeatable.test(sql))).toEqual([]);
   });
 
@@ -666,7 +789,8 @@ describe("setting up the server", () => {
     it("moves no row when the column is simply new in this release", async () => {
       const { a } = await withoutPace();
       const before = await a.db.getAllAsync("SELECT updated_at FROM lists");
-      await recordSetUp(a, LATEST - 1, serverColumns);
+      const added = USER_DB_MIGRATIONS.findIndex((sql) => /ADD COLUMN new_per_session/.test(sql));
+      await recordSetUp(a, added - 1, serverColumns);
       await syncOn(a);
       expect(serverColumns("lists")).toContain("new_per_session");
       expect(await a.db.getAllAsync("SELECT updated_at FROM lists")).toEqual(before);
@@ -817,7 +941,7 @@ describe("a row that cannot simply be written", () => {
     }
     for (const device of devices) {
       await setMeta(device, "last_pushed_at", now());
-      await setMeta(device, "compared_version", "-1");
+      await setMeta(device, COMPARED_VERSION_KEY, "-1");
     }
     pass(1000);
   }
@@ -865,7 +989,7 @@ describe("a row that cannot simply be written", () => {
     pass(1000);
     // a has not heard of b's row, so it sends the pair too.
     const [{ value }] = onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
-    await setMeta(a, "compared_version", String(value));
+    await setMeta(a, COMPARED_VERSION_KEY, String(value));
     await setMeta(a, "last_seen_push_version", String(value));
     await a.db.runAsync("UPDATE confusion_pairs SET updated_at = ?", [now()]);
     await syncOn(a);
@@ -959,6 +1083,46 @@ describe("a row that cannot simply be written", () => {
       onServer("SELECT id FROM confusion_pairs ORDER BY id"),
     );
     expect(await count(b, REFUSED)).toBe(0);
+  });
+
+  it.each([
+    { held: "id-1", column: "confusion_count", theirs: 5, merged: 5 },
+    { held: "id-1", column: "last_confused_at", theirs: "2025-02-01", merged: "2025-02-01" },
+    { held: "id-1", column: "created_at", theirs: "2024-01-01", merged: "2024-01-01" },
+    { held: "id-2", column: "confusion_count", theirs: 1, merged: 2 },
+  ])("sends what settling changes though $held is newer here, $column $theirs", async (c) => {
+    const other = c.held === "id-1" ? "id-2" : "id-1";
+    await pairUnderBothIds([c.held, other]);
+    const [a] = devices;
+    const same = `UPDATE confusion_pairs SET confusion_count = 2,
+      last_confused_at = '2025-01-01', created_at = '2025-01-01'`;
+    server.exec(same);
+    const newer = `${same}, updated_at = '${now()}' WHERE id = '${c.held}'`;
+    server.exec(newer);
+    await a.db.runAsync(newer);
+    server.prepare(`UPDATE confusion_pairs SET ${c.column} = ? WHERE id = ?`).run(c.theirs, other);
+    // By its own date the pair was sent long ago.
+    pass(10 * 60_000);
+    await setMeta(a, "last_pushed_at", now());
+    await syncOn(a);
+    const fresh = await addDevice();
+    await syncOn(fresh);
+    const pairs = `SELECT id, ${c.column} AS value FROM confusion_pairs`;
+    const expected = [{ id: "id-1", value: c.merged }];
+    expect(onServer(pairs)).toEqual(expected);
+    for (const { db } of [a, fresh]) expect(await db.getAllAsync(pairs)).toEqual(expected);
+  });
+
+  it("dates a pair that has no date when it settles it", async () => {
+    await pairUnderBothIds(["id-1", "id-2"]);
+    const [a] = devices;
+    const same = "UPDATE confusion_pairs SET last_confused_at = '2025-01-01', created_at = ''";
+    server.exec(same);
+    await a.db.runAsync(`${same}, updated_at = NULL`);
+    await syncOn(a);
+    const dated = "SELECT id FROM confusion_pairs WHERE updated_at > '2026'";
+    expect(await a.db.getAllAsync(dated)).toEqual([{ id: "id-1" }]);
+    expect(onServer(dated)).toEqual([{ id: "id-1" }]);
   });
 
   it("keeps the merged pair when the server's own copy of it arrives after", async () => {
@@ -1357,6 +1521,22 @@ describe("a server without room", () => {
     expect((await syncOn(a)).error).toMatch(FULL);
   });
 
+  it("still gives a device with something to send the texts of new books", async () => {
+    const [a, b] = devices;
+    await syncOn(b);
+    await a.db.runAsync(
+      "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES ('b', 'B', 'text', ?, ?)",
+      [now(), now()],
+    );
+    await syncOn(a);
+    cap(size());
+    for (let i = 0; i < 100; i++) await saveNote(b, `k${i}`, "x".repeat(500));
+    expect((await syncOn(b)).error).toMatch(FULL);
+    expect(await b.db.getAllAsync("SELECT raw_content FROM books")).toEqual([
+      { raw_content: "text" },
+    ]);
+  });
+
   it("is told apart from a full device", async () => {
     const [a, b] = devices;
     for (let i = 0; i < 100; i++) await saveNote(a, `k${i}`, "x".repeat(500));
@@ -1538,8 +1718,24 @@ function random(seed: number) {
   };
 }
 
-async function newestEditWins(seed: number): Promise<boolean> {
+/** With `isLossy`, some requests are given up and arrive at any later time, or never. */
+async function newestEditWins(seed: number, isLossy: boolean): Promise<boolean> {
   const next = random(seed);
+  const late: (() => void)[] = [];
+  const arrive = () => late.splice(Math.floor(next() * late.length), 1)[0]?.();
+  let isLosing = isLossy;
+  if (isLossy)
+    for (const device of devices)
+      device.turso = connect(
+        server,
+        () => false,
+        (request) => {
+          if (next() < 0.3) arrive();
+          if (!isLosing || next() > 0.15) return false;
+          late.push(request);
+          return true;
+        },
+      );
   const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)];
   const newest = new Map<string, string | null>();
   const literals = ["水", "火", "氷"];
@@ -1554,8 +1750,11 @@ async function newestEditWins(seed: number): Promise<boolean> {
     const { db } = device;
     const lists = await db.getAllAsync<{ id: string }>("SELECT id FROM lists ORDER BY id");
     const entry = 1 + Math.floor(next() * 3);
+    // Two devices without news of each other add a word twice, and the app then drops one.
+    const word = (from: Device) => (isLossy ? entry + 10 * devices.indexOf(from) : entry);
     const at = now();
-    const kind = pick(["note", "unnote", "pin", "unpin", "crown", "list", "word", "unword"]);
+    const kinds = ["note", "unnote", "pin", "unpin", "crown", "list", "word", "unword"];
+    const kind = pick(isLossy ? [...kinds, "pins"] : kinds);
     if (kind === "note") await saveNote(device, pick(literals), `${seed}-${step}`);
     if (kind === "unnote")
       await softDelete(db, "user_kanji_notes", "literal = ?", [pick(literals)]);
@@ -1565,9 +1764,11 @@ async function newestEditWins(seed: number): Promise<boolean> {
       await awardCrown(db, { course: "rtk", unit: 1, node: entry }, pick([1, 2, 3]));
     if (kind === "list") await createList(device, `list-${step}`);
     if (kind === "word" && lists.length)
-      await addEntryToList(getUserDrizzle(db), entry, pick(lists).id);
+      await addEntryToList(getUserDrizzle(db), word(device), pick(lists).id);
     if (kind === "unword" && lists.length)
-      await removeEntryFromList(getUserDrizzle(db), entry, pick(lists).id);
+      await removeEntryFromList(getUserDrizzle(db), word(pick(devices)), pick(lists).id);
+    // More than one request takes.
+    if (kind === "pins") await setPins(device, 300 + Math.floor(next() * 600), `${step}`);
 
     // The clock is frozen during an edit, so its date finds every row it wrote.
     for (const [table, pk] of Object.entries(TABLES))
@@ -1576,7 +1777,12 @@ async function newestEditWins(seed: number): Promise<boolean> {
       ]))
         newest.set(`${table}/${row[pk]}`, device.old ? null : JSON.stringify(row));
   }
+  isLosing = false;
   await settle();
+  if (late.length > 0) {
+    while (late.length > 0) arrive();
+    await settle();
+  }
   // The old app can get stuck, and then its edits stay on it. Whatever it did
   // send, the others have to agree on.
   for (const [table, pk] of Object.entries(TABLES)) {
@@ -1915,7 +2121,7 @@ describe.each([
     const execute = turso.execute.bind(turso) as (statement: any) => Promise<any>;
     turso.execute = (async (statement: any) => {
       const answer = await execute(statement);
-      if (/^SELECT raw_content FROM books/.test(statement.sql)) await meanwhile();
+      if (/^SELECT .*raw_content.* FROM books/.test(statement.sql)) await meanwhile();
       return answer;
     }) as Client["execute"];
     return b.sync(b.db, turso);

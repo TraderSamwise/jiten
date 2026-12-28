@@ -1,5 +1,6 @@
 /** What the patches to expo-sqlite's worker are for. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 
 let opfs: Opfs;
@@ -73,6 +74,25 @@ describe("the patched SQLite worker", () => {
     const b = await startWorker(opfs);
     await b.open();
     expect(await count(b)).toBe(1);
+  });
+
+  it("does not count what a trigger changes, by which the app tells if a row was written", async () => {
+    const db = await startWorker(opfs);
+    await db.open();
+    for (const sql of USER_DB_MIGRATIONS) await db.execAsync(sql);
+    const future = "2999-01-01T00:00:00.000Z";
+    const save = `INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(literal) DO UPDATE SET mnemonic = excluded.mnemonic, updated_at = excluded.updated_at`;
+    for (const literal of ["水", "火"]) await db.runAsync(save, [literal, "old", future]);
+    const now = "2026-12-28T10:00:00.250Z";
+    expect(await db.runAsync(save, ["水", "new", now])).toMatchObject({ changes: 1 });
+    const all = "UPDATE user_kanji_notes SET updated_at = ?";
+    expect(await db.runAsync(all, [now])).toMatchObject({ changes: 2 });
+    const dates = "SELECT updated_at AS at FROM user_kanji_notes ORDER BY at";
+    expect(await db.getAllAsync(dates)).toEqual([
+      { at: "2999-01-01T00:00:00.300Z" },
+      { at: "2999-01-01T00:00:00.600Z" },
+    ]);
   });
 
   it("rolls back a transaction that is cut off, even with a statement left open", async () => {

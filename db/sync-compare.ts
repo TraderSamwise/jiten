@@ -114,8 +114,8 @@ async function theServer(db: WrappedUserDb, turso: Client): Promise<Side> {
 // ---------------------------------------------------------------------------
 
 /**
- * A number that depends on a row's key and time of day, to be added up. The time is
- * squared, or two rows would cancel out two others halfway between them.
+ * A number that depends on a row's key and time of day, to be added up. It is squared,
+ * or two rows would cancel out two others with keys or times halfway between theirs.
  */
 function mark(pk: string, at: string): string {
   const digits = [
@@ -125,10 +125,11 @@ function mark(pk: string, at: string): string {
     [21, 3],
   ].map(([from, length]) => `substr(${at}, ${from}, ${length})`);
   const time = `(1 + CAST(${digits.join(" || ")} AS INTEGER))`;
-  const letters = [1, 2, 3, 4].map(
+  const letters = [1, 2, 3, 4, 5].map(
     (n) => `${131 ** (n - 1)} * COALESCE(unicode(substr(${pk}, -${n}, 1)), 0)`,
   );
-  return `${time} * (${time} + (${letters.join(" + ")}) % 1000000007) % 1000000007`;
+  const row = `((1000003 * ${time} + ${letters.join(" + ")}) % 1000000007)`;
+  return `${row} * ${row} % 1000000007`;
 }
 
 /** Sum up both sides of each scope in groups. */
@@ -220,6 +221,15 @@ export async function compare(db: WrappedUserDb, turso: Client): Promise<Differe
   return byRow(db, sides, list);
 }
 
+/** Of these words, those that the server has in a list of the user's own. */
+async function inOwnLists(there: Side, words: string[]): Promise<Set<string>> {
+  if (words.length === 0) return new Set();
+  const sql = `SELECT id FROM list_entries WHERE id IN (SELECT value FROM json_each(?))
+    AND list_id IN (SELECT id FROM lists WHERE is_default = 0)`;
+  const [rows] = await there.ask([{ sql, args: [JSON.stringify(words)] }]);
+  return new Set(rows.map((row) => String(row.id)));
+}
+
 /** List the rows of each scope on both sides, and sort them by who has the newer. */
 async function byRow(
   db: WrappedUserDb,
@@ -241,11 +251,26 @@ async function byRow(
   keep("ours", scopes, await here.ask(scopes.map((scope) => read(here, scope))));
   const asked = scopes.filter((scope) => scope.there > 0);
   for (let next = 0; next < asked.length; ) {
-    const request: Scope[] = [];
+    const request: typeof asked = [];
     for (let n = 0; next < asked.length; next++) {
       n += asked[next].there;
       if (request.length > 0 && n > MAX_LISTED) break;
       request.push(asked[next]);
+    }
+    const [first] = request;
+    if (first.there > MAX_LISTED) {
+      // An import or a restore can put any number of rows on one day.
+      const { pk } = first.table;
+      for (let after = "", more = true; more; ) {
+        const where = both(first.where, { sql: `${pk} > ?`, args: [after] });
+        const { sql, args } = read(there, { table: first.table, where });
+        const page = { sql: `${sql} ORDER BY ${pk} LIMIT ${MAX_LISTED}`, args };
+        const [rows] = await there.ask([page]);
+        keep("theirs", request, [rows]);
+        more = rows.length === MAX_LISTED;
+        after = String(rows[rows.length - 1]?.pk);
+      }
+      continue;
     }
     keep("theirs", request, await there.ask(request.map((scope) => read(there, scope))));
   }
@@ -255,29 +280,36 @@ async function byRow(
     const { ours, theirs }: Record<string, Map<string, string>> = found.get(name)!;
     // Rows that do not take part here may be held all the same.
     const alone = [...theirs.keys()].filter((key) => !ours.has(key));
+    const builtInHere = new Set<string>();
+    const builtIn = name === "list_entries" ? "list_id LIKE 'default-%'" : "0";
     for (let i = 0; i < alone.length; i += LOOKUP_SIZE) {
       const keys = alone.slice(i, i + LOOKUP_SIZE);
       const rows = await db.getAllAsync<Row>(
-        `SELECT ${pk} AS pk, ${timestampCol} AS at FROM ${name} WHERE ${pk} IN (${placeholdersFor(keys)})`,
+        `SELECT ${pk} AS pk, ${timestampCol} AS at, ${builtIn} AS built_in FROM ${name} WHERE ${pk} IN (${placeholdersFor(keys)})`,
         keys,
       );
-      for (const row of rows) if (row.at != null) ours.set(String(row.pk), String(row.at));
+      for (const row of rows) {
+        if (row.at != null) ours.set(String(row.pk), String(row.at));
+        if (row.built_in) builtInHere.add(String(row.pk));
+      }
     }
     const heldOut = new Set(alone);
-    const pull = [...theirs].filter(([key, at]) => {
-      const held = ours.get(key);
-      return held === undefined || held < at || (held === at && heldOut.has(key) && !appendOnly);
+    // The words of a built-in list can be in the cloud under its old id, and are better here.
+    const givesWay = !appendOnly && name !== "list_entries";
+    const newer = [...theirs.keys()].filter((key) => {
+      const [held, at] = [ours.get(key), theirs.get(key)!];
+      return held === undefined || held < at || (held === at && heldOut.has(key) && givesWay);
     });
+    // So they stay whatever the date, which a repair on another device moves by 1 ms.
+    const words = newer.filter((key) => builtInHere.has(key));
+    const own = await inOwnLists(there, words);
+    const pull = newer.filter((key) => !builtInHere.has(key) || own.has(key));
     const push = appendOnly
       ? []
       : [...ours].filter(
           ([key, at]) => !heldOut.has(key) && (!theirs.has(key) || at > theirs.get(key)!),
         );
-    if (pull.length > 0)
-      difference.pull.set(
-        name,
-        pull.map(([key]) => key),
-      );
+    if (pull.length > 0) difference.pull.set(name, pull);
     if (push.length > 0)
       difference.push.set(
         name,

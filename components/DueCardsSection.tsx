@@ -1,3 +1,4 @@
+import { cardsIn, singleList } from "@/lib/list-scope";
 import React, { useEffect, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { Text } from "@/components/ui/text";
@@ -121,14 +122,15 @@ export function DueCardsSection({
       return;
     }
 
+    const inList = cardsIn(singleList(listId));
     const labels = getDayLabels();
     const counts = new Array(8).fill(0);
 
     if (flashcardMode === "simple_srs") {
       const rows = await userDb.getAllAsync<{ dueDays: number }>(
         `SELECT simple_n as dueDays
-         FROM srs_cards WHERE list_id = ? AND simple_stage = 1 AND deleted_at IS NULL`,
-        [listId],
+         FROM srs_cards WHERE ${inList.clause} AND simple_stage = 1 AND deleted_at IS NULL`,
+        inList.args,
       );
       for (const row of rows) {
         const dueDate = srsEpochDaysToDate(row.dueDays);
@@ -150,22 +152,22 @@ export function DueCardsSection({
         `SELECT
            SUM(CASE WHEN simple_stage = 0 AND simple_n <= ? THEN 1 ELSE 0 END) as learning,
            SUM(CASE WHEN simple_stage IS NULL THEN 1 ELSE 0 END) as unseen
-         FROM srs_cards WHERE list_id = ? AND deleted_at IS NULL`,
-        [endOfLogicalDayEpochDays(dayResetHour), listId],
+         FROM srs_cards WHERE ${inList.clause} AND deleted_at IS NULL`,
+        [endOfLogicalDayEpochDays(dayResetHour), ...inList.args],
       );
       counts[0] += Math.min(pending?.learning ?? 0, learningCapFor(newCap));
       counts[0] += Math.min(pending?.unseen ?? 0, newCap);
     } else {
       const newRow = await userDb.getFirstAsync<{ c: number }>(
-        "SELECT COUNT(*) as c FROM srs_cards WHERE list_id = ? AND state = 0 AND deleted_at IS NULL",
-        [listId],
+        `SELECT COUNT(*) as c FROM srs_cards WHERE ${inList.clause} AND state = 0 AND deleted_at IS NULL`,
+        inList.args,
       );
       counts[0] += newRow?.c ?? 0;
 
       // Learning/relearning cards: exact-time bucket check
       const learningRows = await userDb.getAllAsync<{ due: string }>(
-        "SELECT due FROM srs_cards WHERE list_id = ? AND state IN (1, 3) AND deleted_at IS NULL",
-        [listId],
+        `SELECT due FROM srs_cards WHERE ${inList.clause} AND state IN (1, 3) AND deleted_at IS NULL`,
+        inList.args,
       );
       const now = new Date();
       for (const row of learningRows) {
@@ -181,8 +183,8 @@ export function DueCardsSection({
 
       // Review cards: day-cutoff bucket check (existing behavior)
       const reviewRows = await userDb.getAllAsync<{ due: string }>(
-        "SELECT due FROM srs_cards WHERE list_id = ? AND state = 2 AND deleted_at IS NULL",
-        [listId],
+        `SELECT due FROM srs_cards WHERE ${inList.clause} AND state = 2 AND deleted_at IS NULL`,
+        inList.args,
       );
       for (const row of reviewRows) {
         const dueDate = new Date(row.due);

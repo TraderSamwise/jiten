@@ -27,6 +27,30 @@ const DATE_LIST_ENTRIES = "UPDATE list_entries SET updated_at = added_at WHERE u
 const DATE_CONFUSION_PAIRS =
   "UPDATE confusion_pairs SET updated_at = last_confused_at WHERE updated_at IS NULL";
 
+/**
+ * An edit made while the row has a date in the future, from a device whose clock was ahead,
+ * is dated just after that. With its own, earlier date the sync would undo it.
+ *
+ * It moves on by the edit's own milliseconds, or two devices that each edit the row before
+ * they sync would give it one date, and stay different. And by 50 ms, well past the 1 to 10 by
+ * which the app dates its own changes: 5 ms later a sync takes only a card's list from it.
+ *
+ * The time is looked at last, as nearly every edit has the later date. A date that is none
+ * stays as the edit has it.
+ */
+const dateAfterFutureOne = (table: string, pk = "id") =>
+  `CREATE TRIGGER IF NOT EXISTS ${table}_after_future_date
+   AFTER UPDATE OF updated_at ON ${table}
+   WHEN NEW.updated_at < OLD.updated_at
+     AND OLD.updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+   BEGIN
+     UPDATE ${table} SET updated_at = COALESCE(
+       strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.050 seconds',
+         '+0' || substr(strftime('%f', NEW.updated_at), 3) || ' seconds'),
+       NEW.updated_at)
+     WHERE ${pk} = NEW.${pk};
+   END`;
+
 export const USER_DB_MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS lists (
     id TEXT PRIMARY KEY,
@@ -298,6 +322,15 @@ export const USER_DB_MIGRATIONS = [
   // card needs, and the same queue came back every day. Midori, which this
   // engine clones, mixes in about ten.
   `ALTER TABLE lists ADD COLUMN new_per_session INTEGER DEFAULT 10`,
+  // Every table whose rows the sync takes by their date. A new one needs its own.
+  dateAfterFutureOne("lists"),
+  dateAfterFutureOne("list_entries"),
+  dateAfterFutureOne("srs_cards"),
+  dateAfterFutureOne("books"),
+  dateAfterFutureOne("user_kanji_notes", "literal"),
+  dateAfterFutureOne("furigana_pins"),
+  dateAfterFutureOne("confusion_pairs"),
+  dateAfterFutureOne("course_progress"),
 ];
 
 /**
@@ -319,11 +352,13 @@ export const FIND_UNDATED_ROWS = `SELECT 1 FROM confusion_pairs WHERE updated_at
   UNION ALL SELECT 1 FROM list_entries WHERE updated_at IS NULL AND ${NOT_BUILT_IN} LIMIT 1`;
 export const DATE_UNDATED_ROWS = [DATE_CONFUSION_PAIRS, `${DATE_LIST_ENTRIES} AND ${NOT_BUILT_IN}`];
 
-/** What a migration adds, as `table`, `index` or `table.column`. Null if it changes rows. */
+/** What a migration adds, as `table`, `index`, `trigger` or `table.column`. Null if it changes rows. */
 export function partAddedBy(sql: string): string | null {
   const column = /^\s*ALTER TABLE (\w+) ADD COLUMN (\w+)/i.exec(sql);
   if (column) return `${column[1]}.${column[2]}`;
-  return /^\s*CREATE (?:UNIQUE )?(?:TABLE|INDEX) IF NOT EXISTS (\w+)/i.exec(sql)?.[1] ?? null;
+  return (
+    /^\s*CREATE (?:UNIQUE )?(?:TABLE|INDEX|TRIGGER) IF NOT EXISTS (\w+)/i.exec(sql)?.[1] ?? null
+  );
 }
 
 // The repair of already-ratcheted intervals is deliberately NOT here. It is
