@@ -271,17 +271,13 @@ export async function deleteSelectedData(
       await db.runAsync(`DELETE FROM ${table}`);
     }
 
-    // Hard-delete append tables remotely (can't sync deletions for append-only)
+    // Hard-delete append tables remotely (can't sync deletions for append-only). Not sessions:
+    // the next sync does that by date, as another device may have sent some since.
     if (turso) {
       for (const table of cat.append) {
+        if (table === "practice_sessions") continue;
         try {
-          // Another device may have sent a session since.
-          const sessions = CLOUD_APPEND_TABLES.find(({ name }) => name === table);
-          await turso.execute(
-            sessions
-              ? { sql: `DELETE FROM ${table} WHERE ${sessions.timestampCol} <= ?`, args: [now] }
-              : `DELETE FROM ${table}`,
-          );
+          await turso.execute(`DELETE FROM ${table}`);
         } catch (e) {
           console.warn(`[DeleteData] Remote delete ${table} failed:`, e);
         }

@@ -675,6 +675,8 @@ export async function sync(
     const columns = await prepareServer(localDb, turso);
     await moveCardsInCloud(localDb, turso);
     const { version, clearedUntil, hasAdded } = await settleClearedHistory(localDb, turso);
+    // For good, as this sync can still fail.
+    if (hasAdded) knownRows.delete(localDb);
     const run: Run = {
       db: localDb,
       turso,
@@ -682,7 +684,7 @@ export async function sync(
       pulled: 0,
       refused: new Set(),
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
-      known: new Map(hasAdded ? [] : knownRows.get(localDb)),
+      known: new Map(knownRows.get(localDb)),
       clearedUntil,
     };
     onProgress?.(0.1);

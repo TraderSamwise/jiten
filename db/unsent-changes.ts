@@ -56,8 +56,11 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
  * Whether something the cloud would get was changed here after `since`. A row dated later
  * than now does not count, as another device with a wrong clock made it.
  */
-export const hasChangedSince = (db: WrappedUserDb, since: string) =>
-  hasRowsDated(db, since, new Date().toISOString());
+export async function hasChangedSince(db: WrappedUserDb, since: string): Promise<boolean> {
+  // It leaves no row behind.
+  if (((await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) ?? "") > since) return true;
+  return hasRowsDated(db, since, new Date().toISOString());
+}
 
 async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Promise<boolean> {
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {

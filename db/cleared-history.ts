@@ -4,16 +4,19 @@
  * docs/ARCHITECTURE.md.
  */
 import type { Client, InStatement } from "@libsql/client/web";
+import { isStorageFullError } from "./db-errors";
 import {
   CLOUD_APPEND_TABLES,
   SESSIONS_ADDED_HERE_KEY,
   SESSIONS_CLEARED_HERE_KEY,
 } from "./sync-helpers";
 import {
+  COMPARED_AT_KEY,
   COMPARED_VERSION_KEY,
   EPOCH,
   getSyncMeta,
   LAST_PUSHED_AT_KEY,
+  NotStoredError,
   placeholdersFor,
   setSyncMeta,
   shifted,
@@ -150,10 +153,14 @@ export async function settleClearedHistory(
     until = after.cleared == null ? null : String(after.cleared);
     // Another device has brought a history in since. This one takes it as well.
     if (clearedHere && byServerClock(clearedHere) <= String(before.added ?? ""))
-      await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+      // Not by what a sync that failed had found before.
+      await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [
+        COMPARED_VERSION_KEY,
+        COMPARED_AT_KEY,
+      ]);
   }
 
-  await writeForSure(db, async (tx) => {
+  const settled = writeForSure(db, async (tx) => {
     if (added && until && byServerClock(added.at) > until) await spare(tx, added.ids, until);
     if (until && until !== carriedOut) {
       await tx.runAsync(`DELETE FROM ${SESSIONS} WHERE ${IS_CLEARED}`, [shifted(until, -slowBy)]);
@@ -165,6 +172,11 @@ export async function settleClearedHistory(
       [SESSIONS_ADDED_HERE_KEY, addedHere],
     ])
       await tx.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [key, value]);
+  });
+  await settled.catch((err) => {
+    // A device without room can still send, and does this later. But not what it brings in,
+    // which would go under an id that is cleared.
+    if (added || !(isStorageFullError(err) || err instanceof NotStoredError)) throw err;
   });
   return { version, clearedUntil: until ?? EPOCH, hasAdded: !!added };
 }
@@ -189,13 +201,10 @@ async function spare(tx: WrappedUserDb, ids: string[], until: string) {
   const start = `${SPARED}${shifted(until, 1)}:`;
   for (let i = 0; i < ids.length; i += IDS_AT_ONCE) {
     const chunk = ids.slice(i, i + IDS_AT_ONCE);
-    const which = `WHERE ${ownId} IN (${placeholdersFor(chunk)}) AND ${IS_CLEARED}`;
-    await tx.runAsync(`UPDATE OR IGNORE ${SESSIONS} SET id = ? || ${ownId} ${which}`, [
-      start,
-      ...chunk,
-      until,
-    ]);
-    // Those that were already here under the new id.
-    await tx.runAsync(`DELETE FROM ${SESSIONS} ${which}`, [...chunk, until]);
+    await tx.runAsync(
+      `UPDATE OR REPLACE ${SESSIONS} SET id = ? || ${ownId}
+       WHERE ${ownId} IN (${placeholdersFor(chunk)}) AND ${IS_CLEARED}`,
+      [start, ...chunk, until],
+    );
   }
 }
