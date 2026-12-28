@@ -67,10 +67,13 @@ async function handleProxy(c: Context) {
     const status = upstream.status as ContentfulStatusCode;
     if (!upstream.body) return c.body(null, status);
 
-    const time = start + READ_AHEAD_MS - Date.now();
-    const { stream, isWhole } = await readAhead(upstream.body, MAX_BYTES, time);
+    // One that states no length and is not in chunks may have been cut off without a trace.
+    const hasEnd = ["content-length", "transfer-encoding"].some((h) => upstream.headers.has(h));
+    const mayBeKept = status === 200 && route in KEPT_FOR && hasEnd;
+    const time = mayBeKept ? start + READ_AHEAD_MS - Date.now() : 0;
+    const { stream, size } = await readAhead(upstream.body, MAX_BYTES, time);
     // Only a whole answer, as nobody could open a book while part of it is kept.
-    if (isWhole && status === 200 && route in KEPT_FOR) {
+    if (mayBeKept && size) {
       c.header("cache-control", `public, max-age=0, s-maxage=${KEPT_FOR[route]}`);
     }
     // Without this the adapter reads ahead, and passes off what came in before the

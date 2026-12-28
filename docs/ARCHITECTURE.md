@@ -420,7 +420,7 @@ Font size is per-book (stored in `books` table). Furigana levels and page animat
 
 ### Book discovery
 
-Everything from Aozora and Syosetu comes in through `download()` (`lib/download.ts`). It gives up when a site has sent nothing for 30 seconds, not after a set time in all, so a slow download that still comes in is left alone. It listens for progress with an XMLHttpRequest, since `fetch` on iOS and Android does not report any. On web the proxy waits up to 3 seconds for a whole answer, which Vercel may then keep for the next who asks (a day for Aozora, 5 minutes for Syosetu's search, and never a novel there, as it can be revised). It passes any other on part by part as it arrives, so keep it streaming. It ends a download after 55 seconds or 20 MB, before `maxDuration` in `vercel.json` would. A list that could not be loaded shows `LoadFailed` with a button to try again.
+Everything from Aozora and Syosetu comes in through `download()` (`lib/download.ts`). It gives up when a site has sent nothing for 30 seconds, not after a set time in all, so a slow download that still comes in is left alone. It listens for progress with an XMLHttpRequest, since `fetch` on iOS and Android does not report any. On web the proxy passes each part on as it arrives, so keep it streaming. Vercel may keep an answer for the next who asks, a day for Aozora and 5 minutes for Syosetu's search, but only a whole one: for these the proxy first waits up to 3 seconds for all of it. A novel of Syosetu is never kept, as it can be revised. It ends a download after 55 seconds or 20 MB, before `maxDuration` in `vercel.json` would. A list that could not be loaded shows `LoadFailed` with a button to try again.
 
 #### Aozora Bunko (`lib/aozora-api.ts`)
 

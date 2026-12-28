@@ -47,7 +47,8 @@ beforeEach(async () => {
     const body = new ReadableStream<Uint8Array>({
       start: (controller) => void (site = controller),
     });
-    return new Response(body, { headers: { "content-type": "text/html" } });
+    const headers = { "content-type": "text/html", "transfer-encoding": "chunked" };
+    return new Response(body, { headers });
   });
 });
 afterEach(() => {
@@ -58,17 +59,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The proxy first waits a little for all of an answer. */
-const hearsFirst = () =>
-  vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(6), { timeout: 10_000 });
-
-const start = () => download("https://ncode.syosetu.com/n1/1/", "Failed");
+const NOVEL = "https://ncode.syosetu.com/n1/1/";
+/** Kept by Vercel if it is whole, so the proxy waits a little for all of it. */
+const BOOK = "https://www.aozora.gr.jp/a.html";
+const start = (address = NOVEL) => download(address, "Failed");
 
 it("hears of each part as the site sends it", async () => {
   const whole = start();
   await vi.waitFor(() => expect(site).toBeDefined());
   send("一。");
-  await hearsFirst();
+  await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(6));
   send("二。");
   await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(12));
   site!.close();
@@ -80,7 +80,7 @@ it("does not take part of a page for all of it", async () => {
   const outcome = expect(whole).rejects.toThrow("The connection to the site was lost.");
   await vi.waitFor(() => expect(site).toBeDefined());
   send("一。");
-  await hearsFirst();
+  await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(6));
   site!.error(new Error("terminated"));
   await outcome;
 });
@@ -99,12 +99,32 @@ it("does not take a page that broke off at once for all of it", async () => {
   await expect(start()).rejects.toThrow("The connection to the site was lost.");
 });
 
+it.each([NOVEL, BOOK])("does not take the first 128 KB of %s for all of it", async (address) => {
+  for (let i = 0; i < 5; i++) {
+    site = undefined;
+    const outcome = expect(start(address)).rejects.toThrow("The connection to the site was lost.");
+    await vi.waitFor(() => expect(site).toBeDefined());
+    for (let part = 0; part < 8; part++) send("x".repeat(16 * 1024));
+    // Once those are read, as what is unread is lost with the connection.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    site!.error(new Error("terminated"));
+    await outcome;
+  }
+});
+
+it("does not take the first 20 MB of a page for all of it", async () => {
+  const outcome = expect(start(BOOK)).rejects.toThrow("The connection to the site was lost.");
+  await vi.waitFor(() => expect(site).toBeDefined());
+  for (let part = 0; part < 21; part++) send("x".repeat(1024 * 1024));
+  await outcome;
+});
+
 it("lets go of the site when it gives up on it", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const outcome = expect(start()).rejects.toThrow("The site stopped answering.");
   await vi.waitFor(() => expect(site).toBeDefined());
   send("一。");
-  await hearsFirst();
+  await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith(6));
   expect(gaveUp.aborted).toBe(false);
   await vi.advanceTimersByTimeAsync(SILENCE_MS);
   await outcome;

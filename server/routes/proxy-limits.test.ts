@@ -8,6 +8,7 @@ import { app } from "@/server/app";
 
 const MB = 1024 * 1024;
 const upstream = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+const CHUNKED = { headers: { "transfer-encoding": "chunked" } };
 const cacheOf = (answer: Response) => answer.headers.get("cache-control");
 
 beforeEach(() => {
@@ -47,7 +48,7 @@ function site(parts: number, every = 0) {
       },
       cancel: () => void (sent.stopped = true),
     });
-    return new Response(body);
+    return new Response(body, CHUNKED);
   });
   return sent;
 }
@@ -113,15 +114,21 @@ it.each([
 
 it("lets nothing else be kept", async () => {
   for (const status of [404, 403, 500, 204]) {
-    upstream.mockResolvedValue(new Response(status === 204 ? null : "x", { status }));
+    upstream.mockResolvedValue(new Response(status === 204 ? null : "x", { status, ...CHUNKED }));
     expect([status, cacheOf((await after(100)).answer)]).toEqual([status, null]);
   }
   site(2);
   const novel = await after(100, "/proxy/syosetu/n1/1/");
   expect([cacheOf(novel.answer), novel.size]).toEqual([null, 2 * MB]);
+  // An empty one, and one whose end nobody can tell from a lost connection.
+  for (const answer of [new Response("", CHUNKED), new Response("part of it")]) {
+    upstream.mockResolvedValue(answer);
+    expect(cacheOf((await after(100)).answer)).toBeNull();
+  }
   // One that breaks off, at once or later, and one that is still coming in.
   upstream.mockImplementation(
-    async () => new Response(new ReadableStream({ start: (c) => c.error(new Error("lost")) })),
+    async () =>
+      new Response(new ReadableStream({ start: (c) => c.error(new Error("lost")) }), CHUNKED),
   );
   const broken = await after(100);
   expect([cacheOf(broken.answer), broken.size]).toEqual([null, "broken off"]);
@@ -130,9 +137,13 @@ it("lets nothing else be kept", async () => {
   expect([cacheOf(slow.answer), slow.size]).toEqual([null, 5 * MB]);
 });
 
-it("passes on what there is after 3 seconds", async () => {
-  site(5, 2000);
-  const { answer, size } = await after(3100);
-  expect(answer.status).toBe(200);
-  expect(typeof size).toBe("symbol");
+it("passes on what there is after 3 seconds, and at once if it may not be kept", async () => {
+  for (const [address, ms] of [
+    ["/proxy/aozora/a.html", 3100],
+    ["/proxy/syosetu/n1/1/", 100],
+  ] as const) {
+    site(5, 2000);
+    const { answer, size } = await after(ms, address);
+    expect([address, answer.status, typeof size]).toEqual([address, 200, "symbol"]);
+  }
 });
