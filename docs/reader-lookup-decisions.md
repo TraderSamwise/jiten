@@ -1924,7 +1924,8 @@ counted. Most of it is the next entry. What is left:
 
 2026-12-28, JTN-45. The model skips every `《…》` and `［＃…］`. The page showed some
 of them as text, and skipped as many characters of the book at the end of the
-slice they were in. In 50 Aozora text files chosen at random, 646,787 characters:
+slice they were in. Of 60 Aozora text files chosen at random, 50 have notation. In
+those, 646,787 characters:
 
 - **Emphasis**, `つうや［＃「つうや」に傍点］`: 259, and the word was shown twice. The
   dots now go on the word before the note. In every one, that is the word it quotes.
@@ -1958,7 +1959,7 @@ page showed. Reading each book from the start and saving at up to 1,500 places,
 of which 1% could not be judged:
 
 - 41% used to open off the text they were saved on, by up to 57 characters. Now
-  15% do, by up to 25.
+  14% do, by up to 25.
 - 7% open further off than they did, by up to 20 characters, most of them places
   that used to open exactly. A place saved from now on opens exactly, unless its
   slice has one of the two lines that still differ before it.
@@ -1970,8 +1971,8 @@ Accepted:
 - A cut inside an emphasised word leaves the word without its dots. So does ruby
   between the word and its note, which none of the 50 has.
 - In imported text, brackets around a name straight after `々`, `〆` or `ヶ` are now
-  ruby, `我々《ギルド》`, and hidden with furigana off. They already were after any
-  other kanji, and in the 50 books these are all readings.
+  ruby, `我々《ギルド》`, and hidden with furigana off. They already were after
+  common kanji, and in the 50 books these are all readings.
 
 Not fixed: `《…》` after kana, Latin letters, `〇` or punctuation. The page shows it
 and the model does not count it, so the page still skips there. By Aozora's rules it is
