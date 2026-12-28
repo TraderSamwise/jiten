@@ -86,6 +86,13 @@ describe("a particle or adverb is not a verb stem", () => {
     ["そうしたかった", "そう"],
     ["あまりしませんでした", "あまる"],
     ["かりしませんでした", "かる"],
+    ["はりしませんでした", "はる"],
+    ["はりしたくない", "はる"],
+    ["なりしましょう", "なる"],
+    ["きりしながら", "きる"],
+    ["つまりしませんでした", "つまる"],
+    ["はりしなきゃ", "はる"],
+    ["かしなきゃ", "かする"],
     ["尽きたい", "尽く"],
     ["まいたい", "まう"],
     ["もしませんでした", "もす"],
@@ -109,6 +116,10 @@ describe("a particle or adverb is not a verb stem", () => {
     expect(bases("飼いませんでした")).toContain("飼う");
     expect(bases("致しましょう")).toContain("致す");
     expect(bases("送りしましょう")).toContain("送る");
+    expect(bases("張りしましょう")).toContain("張る");
+    expect(bases("はりませんでした")).toContain("はる");
+    expect(bases("はりたい")).toContain("はる");
+    expect(bases("はっきりしませんでした")).toContain("はっきり");
     expect(bases("尽きたい")).toContain("尽きる");
   });
 });
@@ -156,6 +167,7 @@ describe("endings that finish through another rule", () => {
     expect(bases("飲まなきゃ")).toContain("飲む");
     expect(bases("食べなきゃ")).toContain("食べる");
     expect(bases("しなきゃ")).toContain("する");
+    expect(bases("話さなきゃ")).toContain("話す");
   });
 
   it("undoes ～かったら and ～かったり", () => {

@@ -2336,6 +2336,14 @@ below came from the corpus and every other one from those sentences:
   問う, いかが**いたしましょう** 科学. `stem` on a rule tests everything in front of the
   ending, where it used to see one character, because から and もう need two. In
   kana this also refuses だしましょう as 出す and かいましょう as 買う, which Tatoeba never has.
+- **はり, なり, きり and つまり are refused there too** (2026-12-28), being the ends of
+  やはり, かなり and それきり, and an adverb. やはりしませんでした answered 張る from は onward,
+  かなり 成る, それきり 斬る, and つまり itself 詰まる. None of the four is a する-noun in
+  JMdict. 張りしましょう in kanji, and はりませんでした, はりたい and はりました, answer 張る
+  as before.
+- **～なきゃ takes the same list**, where it had refused only で: 何**か**しなきゃ answered 科する,
+  何**も**しなきゃ 模する and や**は**りしなきゃ 張る. Of the 68 passages with しなきゃ in Tatoeba and
+  the prose, one changes, どうしてこうしなきゃ, whose こう goes from 稿 to てく, both wrong.
 - **～ながら, ～ましょう, ～なきゃ, ～かったら and the short causative passive are
   guesses**, so いながら keeps 居ながら, and 知らされる and 遣わされる keep 知らす and
   遣わす rather than 知る and 使う. A guess only yields to a literal as long as itself,
@@ -2391,6 +2399,23 @@ character: 12 of 5,314 taps change and none loses its own entry.
   Tatoeba has none; the 192 other sentences of that shape are 飲みたい, 住みたい and
   their kind. Only the text in front of the span could tell, which the table does
   not see.
+- **An adverb in り can still be cut in half by a verb its tail spells**:
+  うわさどおり + しましょう answers 織る, いつもより + しながら 依る. Tapping the 488 kana adverbs
+  in り before しませんでした, したい, したくない, しましょう and しながら, 202 answered another
+  word from inside themselves, against 2 before these rules. Refusing はり, なり, きり
+  and つまり leaves 173. It changes 807 taps: 523 return to what they answered before
+  these rules, 264 now answer する, and the 20 on ひとしきり go from 斬る to 仕切る. No
+  sentence in Tatoeba, nor in 3.3 million characters of other prose, has any of the
+  four in front of one of these endings, so the other tails are left alone. Nor has
+  Bocchan: word mode, auto mode, `yarn sweep:furigana`, `yarn why:highlight` and
+  `yarn check:tap-consistency` are all identical with and without the refusal.
+- **A kana はり or きり after a noun no longer reaches its verb**: おはりしましょう,
+  シールはりしましょう and 切手をおはりしませんでした answered 張る and now 梁 or お針, 爪きりしましょう
+  桐 where it had 斬る. That is what they answered before these rules, and none of these
+  shapes is in Tatoeba or the prose. Dictionary search finds nothing for a bare
+  はりしませんでした, where it found 張る; はりませんでした and はりたい still do.
+- **やはりしなかったら still answers 張る on its last character**, as does ～たり. The rest of the
+  form resolves, and its rule sees しなかった rather than the stem.
 
 **Rejected: ～そう on a verb** (勤まりそう, 続きそう). It moves 43 taps in Bocchan, and
 the ones on そう get worse: そうもない, そうにない and そうだ are entries, and 切れそう +
