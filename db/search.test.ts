@@ -388,7 +388,7 @@ describe("searchDictionary on other ways to write a word", () => {
       noun("おおさか", "oosaka", "Osaka", "大阪"),
       noun("コーヒー", "koohii", "coffee"),
       { ...noun("しぬ", "shinu", "to die", "ﾀﾋぬ"), pos: ["v5n", "vi"] },
-      noun("オビワンケノービ", "obiwankenoobi", "Obi-Wan Kenobi", "オビ＝ワン・ケノービ"),
+      noun("オビ＝ワン・ケノービ", "obi=wan/kenoobi", "Obi-Wan Kenobi"),
       { ...noun("ただす", "tadasu", "to correct", "正す"), pos: ["v5s", "vt"] },
       { ...noun("ただしい", "tadashii", "right", "正しい"), pos: ["adj-i"] },
     ];
@@ -453,7 +453,7 @@ describe("searchDictionary on other ways to write a word", () => {
     const extra = ["ＴＶ", "画面", "消す"];
     extra.forEach((kanji, i) => {
       const word = { kanji, kana: `あ${i}`, romaji: `a${i}`, pos: ["n"] };
-      addWord(raw, 4000200 + i, { ...word, glosses: [i ? `screen of a TV-like thing` : "x"] });
+      addWord(raw, 4000200 + i, { ...word, glosses: [["x", "TV", "wall of TVs"][i]] });
     });
     expect((await search("TV")).sort()).toEqual([...extra].sort());
   });
