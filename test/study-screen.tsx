@@ -139,6 +139,7 @@ vi.mock("@/db/provider", () => ({
   useDatabase: () => ({ dictDb: h.dictDb, audioDb: null, strokesDb: null }),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local" }) }));
 vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ markDirty: h.markDirty }),
 }));
