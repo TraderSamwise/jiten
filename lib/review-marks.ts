@@ -19,6 +19,7 @@ export interface MarkedDay {
 }
 
 export interface MarkedWeek {
+  /** `YYYY-MM-DD` of the week's Monday. */
   weekLabel: string;
   displayLabel: string;
   marks: MarkEntry[];
@@ -153,12 +154,13 @@ export async function getMarkedByDay(
 ): Promise<MarkedDay[]> {
   const dayExpr = sqlDayExpr("marked_at", resetHour);
   const listFilter = listId ? sql` AND list_id = ${listId}` : sql``;
+  const firstDay = shiftDay(getLogicalToday(resetHour), -days);
 
   const rawRows = (await db.all(
     sql`SELECT ${sql.raw(dayExpr)} as dayLabel, entry_id, kanji_literal,
             list_id, marked_at
      FROM review_marks
-     WHERE ${sql.raw(dayExpr)} >= DATE('now', '-${sql.raw(String(resetHour))} hours', '-' || ${days} || ' days')
+     WHERE ${sql.raw(dayExpr)} >= ${firstDay}
      ${listFilter}
      ORDER BY marked_at DESC`,
   )) as unknown[][];
@@ -231,7 +233,7 @@ function shiftDay(day: string, delta: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Get marks grouped by ISO week. */
+/** Get marks grouped by week, Monday to Sunday. */
 export async function getMarkedByWeek(
   db: UserDrizzle,
   resetHour: number,
@@ -240,35 +242,28 @@ export async function getMarkedByWeek(
 ): Promise<MarkedWeek[]> {
   const dayExpr = sqlDayExpr("marked_at", resetHour);
   const listFilter = listId ? sql` AND list_id = ${listId}` : sql``;
-  const totalDays = weeks * 7;
+  const today = getLogicalToday(resetHour);
+  const firstDay = shiftDay(today, -weeks * 7);
 
   const rawRows = (await db.all(
-    sql`SELECT strftime('%Y-W%W', ${sql.raw(dayExpr)}) as weekLabel,
-            entry_id, kanji_literal,
+    sql`SELECT ${sql.raw(dayExpr)} as dayLabel, entry_id, kanji_literal,
             list_id, marked_at
      FROM review_marks
-     WHERE ${sql.raw(dayExpr)} >= DATE('now', '-${sql.raw(String(resetHour))} hours', '-' || ${totalDays} || ' days')
+     WHERE ${sql.raw(dayExpr)} >= ${firstDay}
      ${listFilter}
      ORDER BY marked_at DESC`,
   )) as unknown[][];
 
-  type Row = {
-    weekLabel: string;
-    entryId: number;
-    kanjiLiteral: string | null;
-    listId: string | null;
-    markedAt: string;
-  };
+  type Row = MarkEntry & { dayLabel: string };
   const rows = mapRows<Row>(rawRows, [
-    "weekLabel",
+    "dayLabel",
     "entryId",
     "kanjiLiteral",
     "listId",
     "markedAt",
-  ]);
+  ]).map((row) => ({ ...row, weekLabel: getWeekStart(row.dayLabel) }));
 
-  const today = getLogicalToday(resetHour);
-  const thisWeek = getWeekLabel(today);
+  const thisWeek = getWeekStart(today);
 
   return groupByKey(rows, "weekLabel", (weekLabel, marks) => ({
     weekLabel,
@@ -286,14 +281,14 @@ export async function getMarkedByMonth(
 ): Promise<MarkedMonth[]> {
   const dayExpr = sqlDayExpr("marked_at", resetHour);
   const listFilter = listId ? sql` AND list_id = ${listId}` : sql``;
-  const totalDays = months * 31;
+  const firstDay = shiftDay(getLogicalToday(resetHour), -months * 31);
 
   const rawRows = (await db.all(
     sql`SELECT strftime('%Y-%m', ${sql.raw(dayExpr)}) as monthLabel,
             entry_id, kanji_literal,
             list_id, marked_at
      FROM review_marks
-     WHERE ${sql.raw(dayExpr)} >= DATE('now', '-${sql.raw(String(resetHour))} hours', '-' || ${totalDays} || ' days')
+     WHERE ${sql.raw(dayExpr)} >= ${firstDay}
      ${listFilter}
      ORDER BY marked_at DESC`,
   )) as unknown[][];
@@ -403,19 +398,15 @@ function formatDayDisplay(dayLabel: string, resetHour: number): string {
   return weekdays[d.getUTCDay()] ?? dayLabel;
 }
 
-/** Matches SQLite strftime('%W') — Monday-start week number (00-53). */
-function getWeekLabel(dayLabel: string): string {
-  const d = new Date(dayLabel + "T00:00:00Z");
-  const jan1 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  const daysSinceJan1 = Math.floor((d.getTime() - jan1.getTime()) / 86400000);
-  const jan1Dow = jan1.getUTCDay(); // 0=Sun
-  const mondayOffset = jan1Dow === 0 ? 6 : jan1Dow - 1;
-  const weekNum = Math.floor((daysSinceJan1 + mondayOffset) / 7);
-  return `${d.getUTCFullYear()}-W${String(weekNum).padStart(2, "0")}`;
+/** The Monday of a day's week. SQLite's `%W` week number would split the week containing New Year. */
+function getWeekStart(day: string): string {
+  const daysSinceMonday = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+  return shiftDay(day, -daysSinceMonday);
 }
 
-function formatWeekDisplay(weekLabel: string): string {
-  const parts = weekLabel.split("-W");
-  if (parts.length !== 2) return weekLabel;
-  return `Week ${parseInt(parts[1], 10)} (${parts[0]})`;
+/** Numbers a week by its Monday: "Week 1" starts on the first Monday of the year. */
+function formatWeekDisplay(monday: string): string {
+  const year = monday.slice(0, 4);
+  const daysSinceJan1 = (Date.parse(monday) - Date.parse(`${year}-01-01`)) / 86400000;
+  return `Week ${Math.floor(daysSinceJan1 / 7) + 1} (${year})`;
 }
