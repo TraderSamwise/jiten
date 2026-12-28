@@ -40,6 +40,11 @@ const addCard = (file: Database.Database, id: string, list_id: string) =>
     ...{ elapsed_days: 0, scheduled_days: 0, reps: 4, lapses: 0, state: 2 },
     ...{ created_at: day(1), updated_at: day(1) },
   });
+const addSession = (file: Database.Database, list_id: string) =>
+  insert(file, "practice_sessions", {
+    ...{ id: list_id, session_id: list_id, list_id, practice_mode: "simple" },
+    ...{ started_at: day(2), duration_ms: 1, total_items: 1, correct_count: 1 },
+  });
 const addNote = (file: Database.Database, literal: string) =>
   insert(file, "user_kanji_notes", { literal, mnemonic: "m", updated_at: day(2) });
 const review = (file: Database.Database, id: string, reps: number) =>
@@ -276,6 +281,7 @@ describe("a server that refuses writes, or a device that does", () => {
     ["cards to move", async () => {}],
     ["none", async () => void server.exec("DELETE FROM srs_cards WHERE list_id = 'one'")],
   ])("is searched twice at most for a device without any room, with %s", async (_what, change) => {
+    addSession(server, "one");
     await gotFixedIds(device);
     await change();
     refuses = false;
@@ -285,6 +291,9 @@ describe("a server that refuses writes, or a device that does", () => {
   });
 
   it("gets what a device has that finds no room to note the search", async () => {
+    // With another of its date, the list's row alone says what the old id stood for.
+    addList(server, "two", "JLPT N4 Words", 1);
+    addSession(server, "one");
     await gotFixedIds(device);
     refuses = false;
     const db = full((key) => key === CARDS_MOVED_KEY);
@@ -293,11 +302,13 @@ describe("a server that refuses writes, or a device that does", () => {
     expect(seen.searches).toBe(1);
     expect(cardsThere()).toEqual(MOVED);
     expect(live(server, "literal", "user_kanji_notes WHERE 1")).toEqual(["木", "水", "火"]);
-    // Noted as soon as there is room.
-    await tries(1);
-    vi.setSystemTime(Date.now() + 60 * MINUTE);
-    await tries(1);
-    expect(seen.searches).toBe(1);
+    // Noted by the next search that finds room, and what came since is moved first: here a card
+    // that a device which has yet to update sent again.
+    server.exec("UPDATE srs_cards SET list_id = 'one' WHERE id = 'a'");
+    await tries(11);
+    expect(cardsThere()).toEqual(MOVED);
+    await tries(30);
+    expect(seen.searches).toBe(2);
   });
 
   it.each([
@@ -311,16 +322,14 @@ describe("a server that refuses writes, or a device that does", () => {
       server.pragma("foreign_keys = OFF");
       addList(server, "two", "JLPT N4 Words", 1);
       addCard(server, "d", "two");
-      insert(server, "practice_sessions", {
-        ...{ id: "s", session_id: "s", list_id: "two", practice_mode: "simple" },
-        ...{ started_at: day(2), duration_ms: 1, total_items: 1, correct_count: 1 },
-      });
+      addSession(server, "two");
       server.pragma("foreign_keys = ON");
       await gotFixedIds(device);
       refuses = what === "the server refused";
       await wait();
       refuses = false;
       await getsFixedIds(device);
+      vi.setSystemTime(Date.now() + 10 * MINUTE);
       expect(await tries(2)).toEqual([true, true]);
       expect(cardsThere()).toEqual([...MOVED, "d default-jlpt-n4-words"]);
       expect(server.prepare("SELECT list_id FROM practice_sessions").pluck().all()).toEqual([
@@ -328,6 +337,24 @@ describe("a server that refuses writes, or a device that does", () => {
       ]);
     },
   );
+
+  it("is searched again before a card is taken that only this device can explain", async () => {
+    addList(device, "default-jlpt-n4-words", "JLPT N4 Words", 1);
+    addCard(device, "d", "default-jlpt-n4-words");
+    await gotFixedIds(device);
+    await tries(2);
+    refuses = false;
+    // Reviewed since on a device that has yet to update, where the list has an id of its own.
+    server.pragma("foreign_keys = OFF");
+    addCard(server, "d", "its own");
+    server.pragma("foreign_keys = ON");
+    review(server, "d", 9);
+    expect(await tries(2)).toEqual([true, true]);
+    for (const each of [server, device])
+      expect(live(each, "id, list_id, reps", "srs_cards WHERE id = 'd'")).toEqual([
+        "d default-jlpt-n4-words 9",
+      ]);
+  });
 
   it("gets a card moved that another device sent under an old id since the search", async () => {
     await gotFixedIds(device);

@@ -96,18 +96,14 @@ export async function moveCardsInCloud(
       BUMP_IF_CHANGED,
     ]);
   }
-  // What the cloud got since an earlier search is unknown, so the next sync searches again.
-  if (before && moves.length > 0) return lastSearch.forget(turso);
+  // The cloud may have got more since that search. If this sync can move cards now, it looks
+  // before it takes any. Only a new search says that all is done.
+  if (before) return moves.length > 0 ? moveCardsInCloud(db, turso) : undefined;
   try {
     await setSyncMeta(db, CARDS_MOVED_KEY, "1");
     lastSearch.forget(turso);
   } catch {
-    // A device without room can still send. The next tries have only the others left to move.
-    const isLeft = (row: Row) => !moves.some(([oldId]) => oldId === String(row.list_id));
-    lastSearch.keep(turso, {
-      ...found,
-      cards: cards.filter(isLeft),
-      sessions: sessions.filter(isLeft),
-    });
+    // A device without room can still send. The next tries have nothing to move.
+    lastSearch.keep(turso, { ...found, cards: [], sessions: [] });
   }
 }
