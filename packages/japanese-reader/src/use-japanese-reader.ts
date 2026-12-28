@@ -1279,10 +1279,9 @@ export function useJapaneseReader({
 
       const screen = Dimensions.get("window");
       const cpp = calcCharsPerPage(screen.width, screen.height, currentFontSize, hasFuri);
-      const startChar = Math.max(0, charOffset - cpp * 10);
-      const totalBudget = charOffset - startChar + cpp * 3;
-      const slice = sliceContent(model, startChar, totalBudget);
-      const endChar = Math.min(startChar + totalBudget, model.totalChars);
+      const from = Math.max(0, charOffset - cpp * 10);
+      const slice = sliceContent(model, from, charOffset - from + cpp * 3);
+      const { charOffset: startChar, endChar } = slice;
 
       if (loadContext) {
         updateReaderLoadStage(loadContext.token, loadContext.stages, "generatingPages");
@@ -1510,9 +1509,9 @@ export function useJapaneseReader({
           const cpp = calcCharsPerPage(screen.width, screen.height, nextBook.fontSize, hasFuri);
 
           const charOffset = placeInModel(nextBook, rawContent, model, cpp * 10);
-          const startChar = Math.max(0, charOffset - cpp * 10);
-          const totalBudget = charOffset - startChar + cpp * 3;
-          const slice = sliceContent(model, startChar, totalBudget);
+          const from = Math.max(0, charOffset - cpp * 10);
+          const slice = sliceContent(model, from, charOffset - from + cpp * 3);
+          const { charOffset: startChar, endChar } = slice;
           const targetLocalChar = charOffset - startChar;
 
           modelRef.current = model;
@@ -1546,7 +1545,6 @@ export function useJapaneseReader({
             onStage: (stage) => updateReaderLoadStage(activeLoad.token, activeLoad.stages, stage),
           });
           if (overtaken()) return;
-          const endChar = Math.min(startChar + totalBudget, model.totalChars);
           const bootSlice = newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri });
 
           const readerHtml = generateReaderHtml(sliceHtml, {
@@ -1886,8 +1884,8 @@ export function useJapaneseReader({
           if (!model || !slice || msg.sliceId !== slice.id) return;
           const epoch = furiganaEpochRef.current;
           const outdated = () => epoch !== furiganaEpochRef.current || slice !== sliceRef.current;
-          const nextStart = msg.lastCharOffset + 1;
-          if (nextStart < model.totalChars && nextStart >= slice.endChar) {
+          const pageEnd = msg.lastCharOffset + 1;
+          if (pageEnd < model.totalChars && pageEnd >= slice.endChar) {
             const hasFuri =
               kanjiSetRef.current != null ||
               hasFuriganaActive(
@@ -1900,8 +1898,8 @@ export function useJapaneseReader({
               );
             const screen = Dimensions.get("window");
             const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
-            const nextSlice = sliceContent(model, nextStart, cpp * 3);
-            const newEnd = Math.min(nextStart + cpp * 3, model.totalChars);
+            const nextSlice = sliceContent(model, pageEnd, cpp * 3);
+            const { charOffset: nextStart, endChar: newEnd } = nextSlice;
             const nextHtml = await renderSliceHtml({
               sliceText: nextSlice.text,
               startChar: nextStart,
@@ -1947,10 +1945,11 @@ export function useJapaneseReader({
               );
             const screen = Dimensions.get("window");
             const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
-            const backStart = Math.max(0, slice.startChar - cpp * 10);
+            const from = Math.max(0, slice.startChar - cpp * 10);
+            const backSlice = sliceContent(model, from, slice.startChar - from);
+            const backStart = backSlice.charOffset;
             const backChars = slice.startChar - backStart;
             if (backChars > 0) {
-              const backSlice = sliceContent(model, backStart, backChars);
               const backHtml = await renderSliceHtml({
                 sliceText: backSlice.text,
                 startChar: backStart,

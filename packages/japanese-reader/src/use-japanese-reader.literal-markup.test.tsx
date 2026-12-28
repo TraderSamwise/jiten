@@ -129,6 +129,7 @@ async function readThrough(
   });
   boot(result.current.html!);
   const openedAt = openingPosition(result.current.html!);
+  const openedOn = state.pageEl!.textContent!.slice(openedAt - state.sliceCharOffset).slice(0, 5);
   for (let loaded = -1; loaded !== state.loadedEndChar; ) {
     loaded = state.loadedEndChar;
     await act(async () => {
@@ -146,6 +147,8 @@ async function readThrough(
   });
   return {
     openedAt,
+    /** The text at that place, as the page counts to it. */
+    openedOn,
     saves,
     ...look(),
     atEnd: state.loadedEndChar === state.totalChars,
@@ -216,6 +219,48 @@ describe("a book with Windows line endings", () => {
     const page = await readThrough(lines + REST, "import");
     expect(page.atEnd, "the last slice was loaded").toBe(true);
     expect(page.text).toBe(`犬。猫。${REST}`);
+  });
+});
+
+/**
+ * JTN-44: what a cut leaves of an indent is a blank line, and the page has none.
+ * Each text is cut at `|` by the end of the first slice, and again on the way
+ * back from a place further on, by the start of the slice that opened there.
+ */
+describe.each([
+  ["inside an indent", "犬。\n　|　猫。\n"],
+  ["after an indent", "犬。\n　　|猫。\n"],
+  ["inside an indent of spaces", "犬。\n  |  猫。\n"],
+  ["inside an indent, in text with ruby notation", "犬《いぬ》。\n　|　猫。\n"],
+  ["inside the blank end of a line", "犬。　|　\n　猫。\n"],
+  ["between a word and its reading", "犬|《いぬ》と猫。\n"],
+  ["inside a word marked for its reading", "　犬と｜山|猫《やまねこ》。\n"],
+])("a book cut %s", (_name, marked) => {
+  const [head, tail] = marked.split("|");
+  const shown = (text: string) => text.replace(/《.*?》|｜|\n/g, "");
+  const cutAt = (place: number) => {
+    const lead = "あ".repeat(place - shown(head).length);
+    return `${lead}\n${head}${tail}${REST}`;
+  };
+
+  test("is read to its end", async () => {
+    const text = cutAt(SLICE);
+    const page = await readThrough(text, "import");
+    expect(page.atEnd, "the last slice was loaded").toBe(true);
+    expect(page.text).toBe(shown(text));
+  });
+
+  test("opens where it was left, and is read from there both ways", async () => {
+    const text = cutAt(SLICE * 2);
+    const charOffset = SLICE * 2 + (SLICE / 3) * 10;
+    const page = await readThrough(text + REST, "import", {
+      charOffset,
+      totalChars: shown(text + REST).length,
+    });
+    expect(page.openedAt).toBe(charOffset);
+    expect(page.openedOn).toBe(shown(text + REST).slice(charOffset, charOffset + 5));
+    expect(page.atEnd, "the last slice was loaded").toBe(true);
+    expect(page.text).toBe(shown(text + REST));
   });
 });
 

@@ -272,106 +272,70 @@ function visibleCharToRawIndex(
 }
 
 /**
- * Snap a raw index to a clean markup boundary for Aozora format.
- * If rawIndex lands inside 《...》, skip forward past 》.
- * If rawIndex is between ｜ and its 《》, snap back to before ｜.
+ * The part of a line that a cut at `at` would break: a ruby group, or a line of
+ * which one side would be blank, since a blank line is left out of the page.
  */
-function snapToCleanBoundary(text: string, rawIndex: number, direction: "start" | "end"): number {
-  if (rawIndex <= 0) return 0;
-  if (rawIndex >= text.length) return text.length;
-
-  // Check if inside 《...》
-  // Find the nearest 《 before rawIndex
-  let searchFrom = Math.max(0, rawIndex - 200);
-  let pos = searchFrom;
-  while (pos < rawIndex) {
-    const openIdx = text.indexOf("《", pos);
-    if (openIdx === -1 || openIdx >= rawIndex) break;
-    const closeIdx = text.indexOf("》", openIdx + 1);
-    if (closeIdx === -1) break;
-    if (rawIndex > openIdx && rawIndex <= closeIdx) {
-      // Inside ruby reading
-      if (direction === "start") {
-        // For start: skip forward past 》
-        return closeIdx + 1;
-      } else {
-        // For end: extend to include 》
-        return closeIdx + 1;
-      }
-    }
-    pos = closeIdx + 1;
+function brokenByCut(line: string, at: number, format: BookFormat): [number, number] | null {
+  let from = at;
+  let to = at;
+  if (format === "aozora") {
+    const bar = Math.max(line.slice(0, at).lastIndexOf("｜"), line.slice(0, at).lastIndexOf("|"));
+    const open = line.indexOf("《", bar + 1);
+    const close = line.indexOf("》", open + 1);
+    if (bar >= 0 && open >= at && close >= 0) [from, to] = [bar, close + 1];
   }
-
-  // Check if between ｜ and 《
-  // Look backwards for ｜
-  for (let k = rawIndex - 1; k >= Math.max(0, rawIndex - 100); k--) {
-    const ch = text[k];
-    if (ch === "｜" || ch === "|") {
-      // Check if there's a 《 between here and ahead
-      const rubyOpen = text.indexOf("《", k + 1);
-      if (rubyOpen !== -1 && rubyOpen >= rawIndex) {
-        const rubyClose = text.indexOf("》", rubyOpen + 1);
-        if (rubyClose !== -1) {
-          if (direction === "start") {
-            // Snap to the ｜ position (include the whole ruby group)
-            return k;
-          } else {
-            // Extend to include the full ruby group
-            return rubyClose + 1;
-          }
-        }
-      }
-      break;
-    }
-    // If we hit a newline or other break, stop looking
-    if (ch === "\n") break;
-  }
-
-  // Check if inside ［＃...］
-  searchFrom = Math.max(0, rawIndex - 200);
-  pos = searchFrom;
-  while (pos < rawIndex) {
-    const openIdx = text.indexOf("［＃", pos);
-    if (openIdx === -1 || openIdx >= rawIndex) break;
-    const closeIdx = text.indexOf("］", openIdx + 2);
-    if (closeIdx === -1) break;
-    if (rawIndex > openIdx && rawIndex <= closeIdx) {
-      if (direction === "start") {
-        return closeIdx + 1;
-      } else {
-        return closeIdx + 1;
-      }
-    }
-    pos = closeIdx + 1;
-  }
-
-  return rawIndex;
+  const isBlank = (part: string) => part !== "" && part.trim() === "";
+  if (isBlank(line.slice(0, from)) || isBlank(line.slice(from))) return [0, line.length];
+  return from < to ? [from, to] : null;
 }
 
 /**
- * Slice content at exact visible char offset.
- * Returns the raw text slice and the actual char offset it starts at.
+ * Where to cut the text for a slice to start or end at a place: there, or before
+ * what a cut there would break. That is after it if before is not past `floor`.
+ */
+function cutAt(model: TextModel, place: number, floor = -1): { index: number; place: number } {
+  const { rawText, format, totalChars } = model;
+  if (place <= 0) return { index: 0, place: 0 };
+  if (place >= totalChars) return { index: rawText.length, place: totalChars };
+
+  let index = visibleCharToRawIndex(rawText, format, place);
+  if (format === "html") return { index, place };
+
+  const lineStart = rawText.lastIndexOf("\n", index - 1) + 1;
+  const lineEnd = rawText.indexOf("\n", index);
+  const line = rawText.slice(lineStart, lineEnd < 0 ? rawText.length : lineEnd);
+  // A reading stays with the word before it. It is not counted, so the place is the same.
+  if (format === "aozora" && rawText[index] === "《") {
+    const close = line.indexOf("》", index - lineStart);
+    if (close >= 0) index = lineStart + close + 1;
+  }
+  const broken = brokenByCut(line, index - lineStart, format);
+  if (!broken) return { index, place };
+
+  const [from, to] = broken;
+  const count = format === "aozora" ? visibleAozoraTextLength : (text: string) => text.length;
+  const after = place + count(line.slice(index - lineStart, to));
+  const before = after - count(line.slice(from, to));
+  // Looked up again, so that a place is cut at one index however it was reached.
+  return cutAt(model, before > floor ? before : after, floor);
+}
+
+/**
+ * About `charBudget` characters of the book from about `startVisibleChar`: the
+ * ends move a little where a cut would lose or add characters on the page.
+ * `charOffset` and `endChar` are where they are.
  */
 export function sliceContent(
   model: TextModel,
   startVisibleChar: number,
   charBudget: number,
-): { text: string; charOffset: number } {
-  const rawStart = visibleCharToRawIndex(model.rawText, model.format, startVisibleChar);
-  const endChar = Math.min(startVisibleChar + charBudget, model.totalChars);
-  const rawEnd = visibleCharToRawIndex(model.rawText, model.format, endChar);
-
-  // Snap to clean markup boundaries for aozora format
-  let snappedStart = rawStart;
-  let snappedEnd = rawEnd;
-  if (model.format === "aozora") {
-    snappedStart = snapToCleanBoundary(model.rawText, rawStart, "start");
-    snappedEnd = snapToCleanBoundary(model.rawText, rawEnd, "end");
-  }
-
+): { text: string; charOffset: number; endChar: number } {
+  const start = cutAt(model, startVisibleChar);
+  const end = cutAt(model, startVisibleChar + charBudget, start.place);
   return {
-    text: model.rawText.slice(snappedStart, snappedEnd),
-    charOffset: startVisibleChar,
+    text: model.rawText.slice(start.index, end.index),
+    charOffset: start.place,
+    endChar: end.place,
   };
 }
 
