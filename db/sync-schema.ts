@@ -101,10 +101,30 @@ function addedAfter(version: number): Set<string> {
 // Reading both sides
 // ---------------------------------------------------------------------------
 
+/** The words of the migrations that define a table, its columns among them. */
+function definedIn(table: string): Set<string> {
+  const defines = new RegExp(`^\\s*(CREATE TABLE IF NOT EXISTS|ALTER TABLE) ${table}\\b`, "i");
+  return new Set(
+    USER_DB_MIGRATIONS.filter((sql) => defines.test(sql))
+      .join(" ")
+      .match(/\w+/g),
+  );
+}
+
+/**
+ * The columns this build knows. A newer build that was rolled back may have left
+ * others, which the server cannot be expected to have.
+ */
 async function readLocalColumns(db: WrappedUserDb): Promise<Map<string, LocalColumn[]>> {
   const found = new Map<string, LocalColumn[]>();
-  for (const { name } of SYNCED_TABLES)
-    found.set(name, await db.getAllAsync<LocalColumn>(`PRAGMA table_info(${name})`));
+  for (const { name } of SYNCED_TABLES) {
+    const known = definedIn(name);
+    const columns = await db.getAllAsync<LocalColumn>(`PRAGMA table_info(${name})`);
+    found.set(
+      name,
+      columns.filter((column) => known.has(column.name)),
+    );
+  }
   return found;
 }
 
@@ -186,57 +206,79 @@ const CHUNK_SIZE = 500;
 /** SQL for "this column holds something other than its default". */
 const isSet = (column: LocalColumn) => `${column.name} IS NOT ${column.dflt_value ?? "NULL"}`;
 
+/** A repair moves a row on by 1 ms, and more than one device may have done so. */
+const REPAIR_WINDOW_MS = 10;
+
+const shifted = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
+
 /**
- * Take the server's values of a column this device has only now begun to sync.
- * Rows pulled without it hold a default under the same date as the server's, and
- * their next edit would send that default over the real value.
+ * Take the server's values of columns this device has only now begun to sync.
+ * Rows pulled without them hold defaults under the same date as the server's, and
+ * their next edit would send those defaults over the real values.
  */
-async function fetchColumn(
+async function fetchColumns(
   db: WrappedUserDb,
   turso: Client,
   { name, pk, timestampCol }: MutableTable,
-  column: LocalColumn,
+  columns: LocalColumn[],
 ): Promise<void> {
+  const values = columns.map((c, i) => `${c.name} AS value${i}, ${isSet(c)} AS set${i}`);
   const { rows } = await turso.execute(
-    `SELECT ${pk} AS pk, ${timestampCol} AS at, ${column.name} AS value FROM ${name} WHERE ${isSet(column)}`,
+    `SELECT ${pk} AS pk, ${timestampCol} AS at, ${values.join(", ")} FROM ${name} WHERE ${columns.map(isSet).join(" OR ")}`,
   );
-  if (rows.length === 0) return;
+  const datedRows = rows.filter((row) => !Number.isNaN(Date.parse(String(row.at))));
+  if (datedRows.length === 0) return;
   await writeTogether(db, async () => {
-    for (const { pk: key, at, value } of rows)
-      await db.runAsync(
-        `UPDATE ${name} SET ${column.name} = ? WHERE ${pk} = ? AND ${timestampCol} = ?`,
-        [value, key, at],
+    for (const row of datedRows) {
+      const filled = columns.flatMap((c, i) =>
+        Number(row[`set${i}`]) ? [{ name: c.name, value: row[`value${i}`] }] : [],
       );
+      await db.runAsync(
+        `UPDATE ${name} SET ${filled.map((c) => `${c.name} = ?, `).join("")}${timestampCol} = ? WHERE ${pk} = ? AND ${timestampCol} BETWEEN ? AND ?`,
+        [
+          ...filled.map((c) => c.value),
+          row.at,
+          row.pk,
+          shifted(String(row.at), -REPAIR_WINDOW_MS),
+          row.at,
+        ],
+      );
+    }
   });
 }
 
 /**
- * Send this device's values of a column it wrongly believed the server lacked,
- * where the server has a default for the same version of the row. The row moves on
- * by 1 ms: newer to other devices, but too little to beat an edit made since.
+ * Send this device's values of columns it wrongly believed the server lacked, for
+ * rows the server holds at the same version. A row moves on by 1 ms, to be newer
+ * than that version but not than any edit made since. All its columns go at once.
  */
-async function resendColumn(
+async function resendColumns(
   db: WrappedUserDb,
   turso: Client,
   table: MutableTable,
-  column: LocalColumn,
+  columns: LocalColumn[],
 ): Promise<void> {
   const { name, pk, timestampCol } = table;
   const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-  const rows = await db.getAllAsync<{ pk: string; at: string; value: any }>(
-    `SELECT ${pk} AS pk, ${timestampCol} AS at, ${column.name} AS value FROM ${name} WHERE ${isSet(column)}${filter}`,
+  const names = columns.map((c) => c.name);
+  const rows = await db.getAllAsync<Record<string, any>>(
+    `SELECT ${pk} AS pk, ${timestampCol} AS at, ${names.join(", ")} FROM ${name} WHERE (${columns.map(isSet).join(" OR ")})${filter}`,
   );
-  const moves = rows.flatMap((row) => {
-    const at = Date.parse(row.at);
-    return Number.isNaN(at) ? [] : [{ ...row, next: new Date(at + 1).toISOString() }];
-  });
+  const moves = rows
+    .filter((row) => !Number.isNaN(Date.parse(row.at)))
+    .map((row) => ({
+      pk: row.pk as string,
+      at: row.at as string,
+      next: shifted(row.at, 1),
+      values: names.map((c) => row[c]),
+    }));
   for (let i = 0; i < moves.length; i += CHUNK_SIZE) {
     const chunk = moves.slice(i, i + CHUNK_SIZE);
     const results = await turso.batch(
       [
         ...chunk.map((row) => ({
-          sql: `UPDATE ${name} SET ${column.name} = ?, ${timestampCol} = ? WHERE ${pk} = ? AND ${timestampCol} = ? AND NOT (${isSet(column)})`,
-          args: [row.value, row.next, row.pk, row.at],
+          sql: `UPDATE ${name} SET ${names.map((c) => `${c} = ?, `).join("")}${timestampCol} = ? WHERE ${pk} = ? AND ${timestampCol} = ? AND (${names.map((c) => `${c} IS NOT ?`).join(" OR ")})`,
+          args: [...row.values, row.next, row.pk, row.at, ...row.values],
         })),
         BUMP_PUSH_VERSION,
       ],
@@ -279,10 +321,10 @@ async function catchUp(
 
   for (const table of MUTABLE_TABLES) {
     if (skipped.includes(table.name)) continue;
-    for (const column of missing.get(table.name) ?? []) {
-      await fetchColumn(db, turso, table, column);
-      if (!isNew.has(`${table.name}.${column.name}`)) await resendColumn(db, turso, table, column);
-    }
+    const columns = missing.get(table.name) ?? [];
+    const unsent = columns.filter((column) => !isNew.has(`${table.name}.${column.name}`));
+    if (columns.length > 0) await fetchColumns(db, turso, table, columns);
+    if (unsent.length > 0) await resendColumns(db, turso, table, unsent);
   }
 }
 

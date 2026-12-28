@@ -92,8 +92,9 @@ async function saveRefused(
 
 function refuse(refused: RowKeys, before: RowKeys, table: string, key: string): void {
   (refused[table] ??= []).push(key);
+  // A refused pair is no fault: the next sync settles it.
   const added = Object.entries(refused).flatMap(([name, keys]) =>
-    keys.filter((k) => !before[name]?.includes(k)),
+    name === "confusion_pairs" ? [] : keys.filter((k) => !before[name]?.includes(k)),
   );
   if (added.length > MAX_REFUSED_ROWS)
     throw new Error(`Sync could not write more than ${MAX_REFUSED_ROWS} rows`);
@@ -492,6 +493,8 @@ async function pushAll(
   const outgoing: Outgoing[] = [];
   /** Rows refused earlier: sent along with others, but no reason to send by themselves. */
   const again: Outgoing[] = [];
+  /** Which of those still exist. */
+  const stillRefused: RowKeys = {};
 
   for (const table of MUTABLE_TABLES) {
     const excludeCols = "excludeCols" in table ? table.excludeCols : undefined;
@@ -522,7 +525,8 @@ async function pushAll(
     const updateSet = updateCols.map((c) => `${c}=excluded.${c}`).join(", ");
     const upsert = (row: Record<string, any>): Outgoing => ({
       statement: {
-        sql: `INSERT INTO ${table.name} (${colList}) VALUES (${placeholders}) ON CONFLICT(${table.pk}) DO UPDATE SET ${updateSet}`,
+        // Another device may have sent a newer version since our pull.
+        sql: `INSERT INTO ${table.name} (${colList}) VALUES (${placeholders}) ON CONFLICT(${table.pk}) DO UPDATE SET ${updateSet} WHERE excluded.${table.timestampCol} > COALESCE(${table.name}.${table.timestampCol}, '')`,
         args: cols.map((c) => row[c] ?? null),
       },
       row: { table: table.name, key: String(row[table.pk]) },
@@ -534,6 +538,8 @@ async function pushAll(
         });
     outgoing.push(...pushRows.map(upsert));
     again.push(...refusedRows.map(upsert));
+    if (refusedRows.length > 0)
+      stillRefused[table.name] = refusedRows.map((row) => String(row[table.pk]));
   }
 
   for (const table of CLOUD_APPEND_TABLES) {
@@ -561,7 +567,7 @@ async function pushAll(
     }
   }
 
-  if (outgoing.length === 0) return { pushed: 0, refused: refusedBefore };
+  if (outgoing.length === 0) return { pushed: 0, refused: stillRefused };
   outgoing.push(...again);
 
   console.log(`[Sync] pushing ${outgoing.length} statements`);

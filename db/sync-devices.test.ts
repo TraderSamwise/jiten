@@ -19,7 +19,7 @@ import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
 import { setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
 import { awardCrown } from "./rtk-progress";
-import { softDelete } from "./sync-helpers";
+import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "./sync-helpers";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
@@ -229,7 +229,7 @@ function returnRefusals({ db }: Device) {
 
 /** What a build before JTN-49 wrote down after setting up the server, whether or not it had. */
 async function recordSetUp(device: Device, version: number, known: (table: string) => string[]) {
-  const synced = [...Object.keys(TABLES), "books", "confusion_pairs", "practice_sessions"];
+  const synced = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES].map((table) => table.name);
   await setMeta(device, "remote_schema_version", String(version));
   await setMeta(
     device,
@@ -342,13 +342,74 @@ describe("setting up the server", () => {
     ]);
   });
 
+  it("does not send its old copy of a row edited elsewhere while it catches up", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "old");
+    await syncOn(a);
+    await syncOn(b);
+    await recordSetUp(a, LATEST, (table) =>
+      table === "course_progress" ? [] : serverColumns(table),
+    );
+    await saveNote(a, "火", "something to send");
+    pass(1000);
+    const turso = connect(server);
+    const { migrate } = turso;
+    turso.migrate = async (statements) => {
+      await saveNote(b, "水", "newer from b");
+      await syncOn(b);
+      return migrate(statements);
+    };
+    expect((await a.sync(a.db, turso)).ok).toBe(true);
+    const water = "SELECT mnemonic FROM user_kanji_notes WHERE literal = '水'";
+    expect(onServer(water)).toEqual([{ mnemonic: "newer from b" }]);
+  });
+
+  it("pushes nothing for a table that is new in this release", async () => {
+    const [a] = devices;
+    await saveNote(a, "水", "from a");
+    await syncOn(a);
+    const created = USER_DB_MIGRATIONS.findIndex((sql) => /TABLE.* course_progress/.test(sql));
+    await recordSetUp(a, created - 1, (table) =>
+      table === "course_progress" ? [] : serverColumns(table),
+    );
+    pass(1000);
+    expect(await a.sync(a.db, connect(server))).toMatchObject({ ok: true, pushed: 0 });
+  });
+
+  it("ignores a column that a newer app left here before it was rolled back", async () => {
+    const [a, b] = devices;
+    await a.db.runAsync("ALTER TABLE user_kanji_notes ADD COLUMN from_the_future TEXT");
+    await saveNote(a, "水", "from a");
+    expect(await settle()).toEqual(["ok", "ok"]);
+    expect(await noteOn(b, "水")).toBe("from a");
+    const batch = vi.spyOn(server, "prepare");
+    await syncOn(a);
+    expect(batch.mock.calls.filter(([sql]) => /table_info/.test(sql))).toEqual([]);
+  });
+
+  it("knows every column of the synced tables", async () => {
+    const [a] = devices;
+    await syncOn(a);
+    for (const { name } of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
+      const local = await a.db.getAllAsync<Row>(`PRAGMA table_info(${name})`);
+      const cache = (await a.db.getFirstAsync<{ value: string }>(
+        "SELECT value FROM sync_meta WHERE key = 'columns_cache'",
+      ))!.value;
+      expect(JSON.parse(cache)[name]).toEqual(local.map((column) => column.name));
+    }
+  });
+
   describe("when a column never reached it", () => {
     /** Both devices hold list `l` at one version; only `a` knows its pace is 33. */
-    async function withoutPace() {
+    async function withoutPace(...others: string[]) {
       const [a, b] = devices;
       await createList(a, "l");
       await a.db.runAsync("UPDATE lists SET new_per_session = 33");
       await syncOn(a);
+      for (const column of others) {
+        await a.db.runAsync(`UPDATE lists SET ${column} = 1`);
+        server.exec(`ALTER TABLE lists DROP COLUMN ${column}`);
+      }
       server.exec("ALTER TABLE lists DROP COLUMN new_per_session");
       await createList(b, "l");
       await b.db.runAsync("UPDATE lists SET updated_at = ?", [
@@ -364,12 +425,18 @@ describe("setting up the server", () => {
     }
     const pace = "SELECT new_per_session AS pace FROM lists WHERE id = 'l'";
 
-    it("adds it and sends the values left out, whichever device is first", async () => {
+    it("adds it and sends the values left out to a new device", async () => {
       const { a, b } = await withoutPace();
       await syncOn(b);
       expect(onServer(pace)).toEqual([{ pace: 10 }]);
+      const version = "SELECT value FROM sync_meta WHERE key = 'push_version'";
+      const before = onServer(version);
       await syncOn(a);
       expect(onServer(pace)).toEqual([{ pace: 33 }]);
+      expect(onServer(version)).not.toEqual(before);
+      expect(await a.db.getAllAsync("SELECT updated_at FROM lists")).toEqual(
+        onServer("SELECT updated_at FROM lists"),
+      );
 
       const c = await addDevice();
       await syncOn(c);
@@ -409,6 +476,52 @@ describe("setting up the server", () => {
       ]);
     });
 
+    it("brings them to another device that repairs itself afterwards", async () => {
+      const { a, b } = await withoutPace();
+      await syncOn(a);
+      await syncOn(b);
+      expect(await b.db.getAllAsync(pace)).toEqual([{ pace: 33 }]);
+      await b.db.runAsync("UPDATE lists SET name = 'renamed', updated_at = ?", [now()]);
+      expect(await settle()).toEqual(["ok", "ok"]);
+      expect(await a.db.getAllAsync(pace)).toEqual([{ pace: 33 }]);
+    });
+
+    it("keeps an edit made here that is not sent yet", async () => {
+      const { a, b } = await withoutPace();
+      await b.db.runAsync("UPDATE lists SET new_per_session = 20");
+      await syncOn(b);
+      await a.db.runAsync("UPDATE lists SET new_per_session = 44, updated_at = ?", [now()]);
+      await syncOn(a);
+      expect(await a.db.getAllAsync(pace)).toEqual([{ pace: 44 }]);
+      expect(onServer(pace)).toEqual([{ pace: 44 }]);
+    });
+
+    it.each([false, true])(
+      "sends two columns although the first reply is lost (table skipped too: %s)",
+      async (skipped) => {
+        const { a } = await withoutPace("mnemonic_cloze");
+        if (skipped)
+          await recordSetUp(a, LATEST, (table) =>
+            table === "user_kanji_notes" ? [] : serverColumns(table),
+          );
+        const turso = connect(server);
+        const { batch } = turso;
+        let lost = 0;
+        turso.batch = async (statements, mode) => {
+          const result = await batch(statements, mode);
+          if (!JSON.stringify(statements).includes("UPDATE lists")) return result;
+          lost++;
+          throw new Error("Network request failed");
+        };
+        expect((await a.sync(a.db, turso)).ok).toBe(false);
+        expect(lost).toBe(1);
+        await syncOn(a);
+        const both = "SELECT new_per_session AS pace, mnemonic_cloze AS cloze FROM lists";
+        expect(onServer(both)).toEqual([{ pace: 33, cloze: 1 }]);
+        expect(await a.db.getAllAsync(both)).toEqual([{ pace: 33, cloze: 1 }]);
+      },
+    );
+
     it("does not send them over a newer edit", async () => {
       const { a, b } = await withoutPace();
       await b.db.runAsync("UPDATE lists SET name = 'renamed', updated_at = ?", [now()]);
@@ -438,11 +551,18 @@ describe("a row that cannot simply be written", () => {
     );
   const PAIRS = "SELECT id, confusion_count AS n FROM confusion_pairs";
 
+  /** Servers set up before March 2026 have it. */
+  const OLD_INDEX =
+    "CREATE UNIQUE INDEX old ON confusion_pairs(entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b, confusion_type)";
+
   /** The pair must end as one row with one id, the same everywhere. */
   async function expectOnePair(n: number) {
     const held = onServer(PAIRS);
     expect(held).toEqual([{ id: expect.any(String), n }]);
-    for (const { db } of devices) expect(await db.getAllAsync(PAIRS)).toEqual(held);
+    for (const device of devices) {
+      expect(await device.db.getAllAsync(PAIRS)).toEqual(held);
+      expect(await count(device, "sync_meta WHERE key = 'losing_pairs'")).toBe(0);
+    }
   }
 
   it("merges the same kanji pair recorded on both devices", async () => {
@@ -564,9 +684,7 @@ describe("a row that cannot simply be written", () => {
   it("settles a pair that an old server's own index refuses", async () => {
     const [a, b] = devices;
     await syncOn(a);
-    server.exec(
-      "CREATE UNIQUE INDEX old ON confusion_pairs(entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b, confusion_type)",
-    );
+    server.exec(OLD_INDEX);
     await confuse(a);
     await syncOn(a);
     pass(1000);
@@ -585,6 +703,37 @@ describe("a row that cannot simply be written", () => {
     expect(await settle()).toEqual(["ok", "ok"]);
     await expectOnePair(2);
     expect(await settle()).toEqual(["ok", "ok"]);
+    expect(await count(b, "sync_meta WHERE key = 'refused_push' AND value = '{}'")).toBe(1);
+  });
+
+  it("settles any number of pairs that an old server's own index refuses", async () => {
+    const [a, b] = devices;
+    await syncOn(a);
+    await syncOn(b);
+    server.exec(OLD_INDEX);
+    const confuseMany = async ({ db }: Device) => {
+      for (let i = 1; i <= 25; i++)
+        await recordConfusion(
+          getUserDrizzle(db),
+          { entryId: i, kanjiLiteral: "氷" },
+          { entryId: i, kanjiLiteral: "水" },
+          "visual_kanji",
+        );
+    };
+    await confuseMany(a);
+    await syncOn(a);
+    await setMeta(b, "last_pulled_at", now());
+    await confuseMany(b);
+    // Nothing here is news to the server, so settling leaves nothing to send.
+    await b.db.runAsync(
+      "UPDATE confusion_pairs SET last_confused_at = '2027', created_at = '2028'",
+    );
+    await saveNote(b, "水", "sent with them");
+    for (let i = 0; i < 2; i++) expect((await syncOn(b)).error).toBeUndefined();
+    expect(onServer("SELECT mnemonic FROM user_kanji_notes")).toHaveLength(1);
+    expect(await b.db.getAllAsync("SELECT id FROM confusion_pairs ORDER BY id")).toEqual(
+      onServer("SELECT id FROM confusion_pairs ORDER BY id"),
+    );
     expect(await count(b, "sync_meta WHERE key = 'refused_push' AND value = '{}'")).toBe(1);
   });
 
@@ -608,6 +757,11 @@ describe("a row that cannot simply be written", () => {
       sent++;
       throw new Error("Network request failed");
     };
+    // An id that lost in an earlier sync, whose push failed as well.
+    server.exec(`INSERT INTO confusion_pairs (id, entry_id_a, entry_id_b, confusion_type,
+      confusion_count, last_confused_at, created_at, updated_at)
+      VALUES ('id-3', 1, 2, 'meaning', 1, '', '', '')`);
+    await setMeta(a, "losing_pairs", '["id-3"]');
     expect((await a.sync(a.db, turso)).ok).toBe(false);
     expect(sent).toBe(1);
     pass(1000);
@@ -657,12 +811,17 @@ describe("a row that cannot simply be written", () => {
     await createList(a, list, 1);
     await addEntryToList(getUserDrizzle(a.db), 1, list);
     await saveNote(a, "水", "after the card");
-    expect(await settle()).toEqual(["ok", "ok"]);
+    await syncOn(a);
+    const checksParents = () => b.db.getAllAsync("PRAGMA foreign_keys");
+    for (const off of ["", "PRAGMA foreign_keys = OFF"]) {
+      if (off) await b.db.runAsync(off);
+      expect((await syncOn(b)).ok).toBe(true);
+      expect(await checksParents()).toEqual([{ foreign_keys: 1 }]);
+    }
     expect(await count(b, `srs_cards WHERE list_id = '${list}'`)).toBe(1);
     expect(await noteOn(b, "水")).toBe("after the card");
 
-    // Foreign keys are back on, and the card can be studied and synced as any other.
-    expect(await b.db.getAllAsync("PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }]);
+    // The card can be studied and synced as any other.
     await b.db.runAsync("UPDATE srs_cards SET reps = 1, updated_at = ?", [now()]);
     await createList(b, list, 1);
     expect(await settle()).toEqual(["ok", "ok"]);
