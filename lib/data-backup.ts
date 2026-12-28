@@ -649,7 +649,8 @@ export async function importBackup(
             // cloud, fail every later pull, so keep the one the cloud has: this
             // device's if it has ever synced, and the backup's if it has not.
             const key = UNIQUE_KEYS[tableName];
-            if (!key || !/UNIQUE constraint failed/i.test(String(rowErr))) throw rowErr;
+            // The native error does not name the constraint; finding a twin does.
+            if (!key || !/constraint/i.test(String(rowErr))) throw rowErr;
             const twin = await db.getFirstAsync<{ pk: unknown }>(
               `SELECT ${pk} AS pk FROM ${tableName} WHERE ${key.map((col) => `${col} IS ?`).join(" AND ")}`,
               key.map((col) => row[col] ?? null),

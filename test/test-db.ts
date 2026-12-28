@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import type { WrappedUserDb } from "@/db/user-db";
 
-export function createTestDb(): WrappedUserDb & { close: () => void } {
+export function createMigratedDb(): Database.Database {
   const db = new Database(":memory:");
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
@@ -23,6 +23,11 @@ export function createTestDb(): WrappedUserDb & { close: () => void } {
       throw err;
     }
   }
+  return db;
+}
+
+export function createTestDb(): WrappedUserDb & { close: () => void } {
+  const db = createMigratedDb();
 
   return {
     getAllAsync: async <T>(sql: string, params?: any[]): Promise<T[]> => {

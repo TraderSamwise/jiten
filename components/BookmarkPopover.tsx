@@ -82,8 +82,7 @@ export function BookmarkPopover({
    *
    * Saving is several statements against the user database, and this row is
    * what the finger is on — waiting for them is what made it feel slow. If
-   * the write fails the tick goes back, and the error reaches the recovery UI
-   * through the database wrapper.
+   * the write fails the tick goes back, and the database wrapper reports it.
    */
   async function toggleList(listId: string) {
     if (!drizzleDb) return;
