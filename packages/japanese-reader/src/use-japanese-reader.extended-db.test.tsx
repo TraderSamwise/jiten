@@ -956,6 +956,10 @@ describe.each([
       };
       return { reader, finish };
     }
+    /** 丸木 on the first page only, so that a jump there has something to look up. */
+    const NAME_AT_START =
+      pad("丸木は笑った。", CHARS_PER_PAGE) +
+      LONG_BOOK.slice(CHARS_PER_PAGE).replace("丸木は笑った。", "杏子は泣いた。");
     const TURNED_TO = OPENED_AT + CHARS_PER_PAGE;
     const JUMPED_TO = Math.round(LONG_BOOK.length * 0.83);
 
@@ -970,8 +974,7 @@ describe.each([
     });
 
     test("leaving while a jump to the start is still being rendered saves the start", async () => {
-      const book = pad("丸木は笑った。", CHARS_PER_PAGE) + LONG_BOOK.slice(CHARS_PER_PAGE);
-      const { reader } = await openMidJump(0, OPENED_AT, book);
+      const { reader } = await openMidJump(0, OPENED_AT, NAME_AT_START);
       expect(await reader.close()).toBe(0);
     });
 
@@ -983,7 +986,42 @@ describe.each([
       expect(reader.saved.at(-1)?.charOffset).toBe(JUMPED_TO);
     });
 
-    /** The only save an app that is put in the background, and then killed, has had. */
+    test("leaving a finished book while a jump back is rendered does not leave it finished", async () => {
+      const slow = gated(shipped);
+      const reader = await open(slow, NAME_AT_START, 35 * CHARS_PER_PAGE);
+      const lastPage = { type: "scroll", charOffset: 35 * CHARS_PER_PAGE, isLastPage: true };
+      await reader.send(lastPage);
+      await reader.send(lastPage);
+      expect(reader.saved.at(-1)?.readComplete).toBe(true);
+      slow.held = true;
+      act(() => void reader.hook.result.current.jumpToPercent(0));
+      await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+      await reader.close();
+      expect(reader.saved.at(-1)).toMatchObject({ charOffset: 0, readComplete: false });
+    });
+
+    test("leaving a finished book just after a jump back does not leave it finished", async () => {
+      const reader = await open(shipped, LONG_BOOK, 35 * CHARS_PER_PAGE);
+      const lastPage = { type: "scroll", charOffset: 35 * CHARS_PER_PAGE, isLastPage: true };
+      await reader.send(lastPage);
+      await reader.send(lastPage);
+      await act(() => reader.hook.result.current.jumpToPercent(50));
+      await reader.close();
+      expect(reader.saved.at(-1)?.readComplete).toBe(false);
+    });
+
+    test("leaving at the start of a book saves the start", async () => {
+      const reader = await open(shipped, LONG_BOOK, OPENED_AT);
+      await act(() => reader.hook.result.current.jumpToPercent(0));
+      expect(await reader.close()).toBe(0);
+    });
+
+    test("opening and leaving a book with its own ruby keeps the place it had", async () => {
+      const reader = await open(shipped, "<p><ruby>杏子<rt>あんず</rt></ruby>は帰った。</p>", 4);
+      await reader.send({ type: "scroll", charOffset: 0 });
+      expect(await reader.close()).toBeUndefined();
+    });
+
     describe("the timed save", () => {
       beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
       afterEach(() => void vi.useRealTimers());
@@ -996,6 +1034,18 @@ describe.each([
         await finish({ failing: false });
         await elapse();
         expect(reader.saved.map((progress) => progress.charOffset)).toEqual([JUMPED_TO]);
+      });
+
+      test("is undone on leaving if that jump then fails at the start of the book", async () => {
+        const { reader, finish } = await openMidJump(83, 0);
+        // The page's first report is not timed; a second one is.
+        await reader.send({ type: "scroll", charOffset: 0 });
+        await elapse();
+        expect(reader.saved.at(-1)?.charOffset).toBe(JUMPED_TO);
+        await finish({ failing: true });
+        reader.hook.unmount();
+        await elapse();
+        expect(reader.saved.at(-1)?.charOffset).toBe(0);
       });
 
       test("goes back to where the page is if that jump then fails", async () => {
