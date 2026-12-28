@@ -89,9 +89,24 @@ describe("fetchBookContent", () => {
 });
 
 describe("searchBooks", () => {
-  function row(id: string, title: string, subtitle: string, last: string, role: string) {
+  function row(
+    id: string,
+    title: string,
+    subtitle: string,
+    last: string,
+    role: string,
+    first = "",
+  ) {
     const cols = Array<string>(55).fill("");
-    Object.assign(cols, { 0: id, 1: title, 4: subtitle, 15: last, 16: "", 23: role, 50: PAGE_URL });
+    Object.assign(cols, {
+      0: id,
+      1: title,
+      4: subtitle,
+      15: last,
+      16: first,
+      23: role,
+      50: PAGE_URL,
+    });
     return cols.map((col) => `"${col}"`).join(",");
   }
   const catalog = zipSync({
@@ -118,6 +133,71 @@ describe("searchBooks", () => {
     answer(catalog);
     const titles = (await api.searchBooks("捕物控")).map((book) => book.title);
     expect(titles).toEqual(["捕物控　金色の処女", "捕物控　振袖源太"]);
+  });
+
+  describe("on a catalog of many books", () => {
+    const people = [
+      ["夏目", "漱石", ["坊っちゃん", "門", "門のある家"]],
+      ["芥川", "竜之介", ["羅生門"]],
+      ["森", "鴎外", ["雁", "國文學の話"]],
+      ["宮沢", "賢治", ["銀河鉄道の夜", "ＡＢＣの歌"]],
+    ] as const;
+    const rows = Array.from({ length: 60 }, (_, i) =>
+      row(`${i + 1}`, `門前の話${i}`, "", "山田", "著者"),
+    );
+    for (const [last, first, titles] of people)
+      for (const title of titles)
+        rows.push(row(`${rows.length + 1}`, title, "", last, "著者", first));
+    const many = zipSync({
+      "list.csv": strToU8([row("作品ID", "", "", "", ""), ...rows].join("\n")),
+    });
+    const titles = async (query: string) =>
+      (await api.searchBooks(query)).map((book) => book.title);
+    beforeEach(() => answer(many));
+
+    it("lists all that match: the title itself, then titles that begin so, then others", async () => {
+      const found = await titles("門");
+      expect(found).toHaveLength(63);
+      expect(found[0]).toBe("門");
+      expect(found.slice(1, 62).every((title) => title.startsWith("門"))).toBe(true);
+      expect(found[62]).toBe("羅生門");
+    });
+
+    it.each([
+      ["夏目 漱石", 3],
+      ["夏目　漱石", 3],
+      ["漱石 夏目", 3],
+      ["芥川龍之介", 1],
+      ["芥川竜之介", 1],
+      ["森鷗外", 2],
+      ["森鴎外", 2],
+      ["宮澤賢治", 2],
+      ["宮沢 賢治", 2],
+    ])("finds the books of %s", async (query, count) => {
+      expect(await titles(query)).toHaveLength(count);
+    });
+
+    it("takes each word for the title or the author", async () => {
+      for (const query of ["夏目漱石 門", "門　夏目漱石", "門 漱石"])
+        expect(await titles(query)).toEqual(["門", "門のある家"]);
+      expect(await titles("賢治 門")).toEqual([]);
+    });
+
+    it("reads old and new kanji, and wide and narrow letters, alike", async () => {
+      expect(await titles("国文学")).toEqual(["國文學の話"]);
+      expect(await titles("銀河鐵道")).toEqual(["銀河鉄道の夜"]);
+      expect(await titles("abc")).toEqual(["ＡＢＣの歌"]);
+    });
+  });
+
+  it("puts the title itself first though it is written in parts", async () => {
+    const parts = [
+      row("1", "野村捕物控", "金色の処女の話", "野村", "著者"),
+      row("2", "捕物控", "金色の処女", "野村", "著者"),
+    ];
+    answer(zipSync({ "list.csv": strToU8([row("作品ID", "", "", "", ""), ...parts].join("\n")) }));
+    for (const query of ["捕物控 金色の処女", "捕物控金色の処女", "野村 捕物控 金色の処女"])
+      expect((await api.searchBooks(query))[0].bookId).toBe(2);
   });
 
   it("downloads the catalog once for searches made while it loads", async () => {

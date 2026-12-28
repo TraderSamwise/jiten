@@ -2,6 +2,7 @@ import { htmlToText } from "@tradersamwise/jiten-reader-core";
 import { unzipSync } from "fflate";
 import { decodeText } from "./decode-text";
 import { download } from "./download";
+import { searchKey } from "./search-key";
 
 const CATALOG_ZIP_URL = "https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip";
 
@@ -13,7 +14,14 @@ export interface AozoraBook {
   xhtmlUrl: string | null;
 }
 
-let catalog: Promise<AozoraBook[]> | null = null;
+interface CatalogEntry {
+  book: AozoraBook;
+  title: string;
+  people: string[];
+}
+
+/** Every book, with its title and people as `searchKey()` gives them. */
+let catalog: Promise<CatalogEntry[]> | null = null;
 
 function parseCSV(text: string): string[][] {
   const rows: string[][] = [];
@@ -57,7 +65,7 @@ function parseCSV(text: string): string[][] {
 }
 
 /** One download, however many searches wait for it. A failed one is not kept. */
-function loadCatalog(): Promise<AozoraBook[]> {
+function loadCatalog(): Promise<CatalogEntry[]> {
   catalog ??= downloadCatalog().catch((err) => {
     catalog = null;
     throw err;
@@ -65,7 +73,7 @@ function loadCatalog(): Promise<AozoraBook[]> {
   return catalog;
 }
 
-async function downloadCatalog(): Promise<AozoraBook[]> {
+async function downloadCatalog(): Promise<CatalogEntry[]> {
   const buf = await download(CATALOG_ZIP_URL, "Failed to download Aozora catalog");
   const unzipped = unzipSync(buf);
 
@@ -102,23 +110,33 @@ async function downloadCatalog(): Promise<AozoraBook[]> {
     }
   }
 
-  return [...books.values()];
+  return [...books.values()].map((book) => ({
+    book,
+    title: searchKey(book.title),
+    people: book.authors.map((a) => searchKey(a.lastName + a.firstName)),
+  }));
 }
 
+/**
+ * All books that have each word of the query in their title or in the name of one of
+ * their people. First those with nothing else in the title, then those whose title
+ * begins with a word.
+ */
 export async function searchBooks(query: string): Promise<AozoraBook[]> {
-  const books = await loadCatalog();
-  const q = query.toLowerCase();
+  const entries = await loadCatalog();
+  const words = query.split(/\s+/).map(searchKey).filter(Boolean);
+  const ranked: AozoraBook[][] = [[], [], []];
 
-  const matches = books.filter((book) => {
-    const title = book.title.toLowerCase();
-    const author = book.authors
-      .map((a) => `${a.lastName}${a.firstName}`)
-      .join("")
-      .toLowerCase();
-    return title.includes(q) || author.includes(q);
-  });
+  for (const { book, title, people } of entries) {
+    const matches = (word: string) =>
+      title.includes(word) || people.some((name) => name.includes(word));
+    if (!words.every(matches)) continue;
+    const isWhole = words.reduce((rest, word) => rest.replace(word, ""), title) === "";
+    const begins = words.some((word) => title.startsWith(word));
+    ranked[isWhole ? 0 : begins ? 1 : 2].push(book);
+  }
 
-  return matches.slice(0, 50);
+  return ranked.flat();
 }
 
 /** Pages that Aozora's own converter made, which is all but some hundred. */

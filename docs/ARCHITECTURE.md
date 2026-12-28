@@ -430,13 +430,13 @@ Everything from Aozora and Syosetu comes in through `download()` (`lib/download.
 #### Aozora Bunko (`lib/aozora-api.ts`)
 
 - Downloads CSV catalog ZIP (~20K public domain books), caches in memory
-- `searchBooks()` — case-insensitive search on title (with subtitle) and on everyone named: author, translator, editor
+- `searchBooks()` — gives every book that has each word of the query in its title (with subtitle) or in the name of an author, translator or editor. The title itself comes first, then titles that begin with a word. `searchKey()` (`lib/search-key.ts`) makes old and new kanji, wide and narrow letters and names with or without a space alike; its table has the old forms of the jōyō kanji and other forms found in names
 - `fetchBookContent()` — downloads XHTML, strips boilerplate, returns raw text. It throws if the page was cut off or does not hold the book, so that part of one is never stored
 - Pages are read with `decodeText()` (`lib/decode-text.ts`): about a hundred books are on other sites, some in UTF-8
 
 #### Syosetu (`lib/syosetu-api.ts`)
 
-- `searchNovels()` — queries `api.syosetu.com` for web novels by title/author
+- `searchNovels()` — queries `api.syosetu.com` for web novels by title/author: the 30 best rated, and how many match in all, which the screen says if there are more
 - `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0. The dates in the list, in Japanese time, give each chapter `numberedAt` (when a chapter last came in at its number or before it) and `revisedAt`
 - `fetchChapterText()` — scrapes chapter text from novel HTML, with its readings in Aozora's notation
 

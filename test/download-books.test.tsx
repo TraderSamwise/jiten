@@ -43,7 +43,7 @@ vi.mock("@shopify/flash-list", () => ({
   FlashList: ({ data, renderItem, keyExtractor, ListHeaderComponent }: any) => (
     <div>
       {ListHeaderComponent}
-      {data.map((item: any) => (
+      {data?.map((item: any) => (
         <div key={keyExtractor(item)}>{renderItem({ item })}</div>
       ))}
     </div>

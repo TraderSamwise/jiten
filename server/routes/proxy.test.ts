@@ -141,8 +141,8 @@ describe("the app on the website", () => {
     });
     expect((await searchBooks("山")).map((book) => book.title)).toEqual(["山"]);
     expect(await fetchBookContent(BOOK)).toBe("山の話。");
-    const [novel] = await searchNovels("山 & 川 + 100%");
-    expect(novel.title).toBe("山 & 川 + 100%");
+    const { novels } = await searchNovels("山 & 川 + 100%");
+    expect(novels[0].title).toBe("山 & 川 + 100%");
     const [list] = await fetchTableOfContents("n1");
     expect(list.chapters.map(({ number }) => number)).toEqual([1, 2]);
     expect(await fetchChapterText("n1", 2)).toBe("川の話。");

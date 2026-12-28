@@ -10,21 +10,23 @@ import {
   areNovelsRefused,
   NOVELS_REFUSED,
   searchNovels,
+  type NovelSearch,
   type SyosetuNovel,
 } from "@/lib/syosetu-api";
 
+interface Found extends NovelSearch {
+  query: string;
+}
+
 // Module-level cache so results survive remounts (back navigation)
-let cachedQuery = "";
-let cachedResults: SyosetuNovel[] = [];
+let cached: Found | null = null;
 
 export default function BrowseSyosetuScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ q?: string }>();
   const initialQ = params.q ?? "";
   const [query, setQuery] = useState(initialQ);
-  const [results, setResults] = useState<SyosetuNovel[]>(
-    initialQ && initialQ === cachedQuery ? cachedResults : [],
-  );
+  const [found, setFound] = useState<Found | null>(initialQ === cached?.query ? cached : null);
   const [searching, setSearching] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -38,28 +40,24 @@ export default function BrowseSyosetuScreen() {
       router.setParams(trimmed ? { q: trimmed } : { q: "" });
       if (!trimmed) {
         setSearching(false);
-        setResults([]);
-        cachedQuery = "";
-        cachedResults = [];
+        setFound((cached = null));
         return;
       }
-      if (trimmed === cachedQuery && cachedResults.length > 0) {
+      if (trimmed === cached?.query) {
         setSearching(false);
-        setResults(cachedResults);
+        setFound(cached);
         return;
       }
       setSearching(true);
       try {
-        const novels = await searchNovels(trimmed);
+        const answer = await searchNovels(trimmed);
         // An answer that was slow must not take the place of a later one.
         if (latestSearch.current !== search) return;
-        cachedQuery = trimmed;
-        cachedResults = novels;
-        setResults(novels);
+        setFound((cached = { query: trimmed, ...answer }));
       } catch (err) {
         if (latestSearch.current !== search) return;
         // What is listed answers another search.
-        setResults([]);
+        setFound(null);
         setFailure(`Search failed. ${err instanceof Error ? err.message : "Network error"}`);
       } finally {
         if (latestSearch.current === search) setSearching(false);
@@ -120,7 +118,9 @@ export default function BrowseSyosetuScreen() {
       </View>
 
       <FlashList
-        data={results}
+        // Another search starts at the top of its list.
+        key={found?.query}
+        data={found?.novels}
         keyExtractor={(item) => item.ncode}
         renderItem={renderItem}
         contentContainerStyle={{ paddingHorizontal: 16 }}
@@ -138,9 +138,18 @@ export default function BrowseSyosetuScreen() {
           !searching && !failure ? (
             <View className="items-center py-16">
               <Text className="text-muted-foreground text-center">
-                Search Syosetu (小説家になろう) for web novels.
+                {found
+                  ? `Nothing was found for "${found.query}".`
+                  : "Search Syosetu (小説家になろう) for web novels."}
               </Text>
             </View>
+          ) : null
+        }
+        ListFooterComponent={
+          found && found.total > found.novels.length ? (
+            <Text className="py-4 text-center text-muted-foreground">
+              {`These are the ${found.novels.length} best rated of ${found.total} novels. Add a word to find others.`}
+            </Text>
           ) : null
         }
       />
