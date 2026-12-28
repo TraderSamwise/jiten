@@ -2465,7 +2465,11 @@ function StudyScreen() {
     }
 
     // Meaning-based confusion detection (no reps/lapses gate -- cheap and useful early)
-    const listEntries = await getEntries(dictDb, entryIds);
+    const listEntries = await getEntries(dictDb, entryIds).catch((err) => {
+      // What is recorded above still has to be known to whoever takes the answer back.
+      console.warn("could not look for confused meanings:", err);
+      return [];
+    });
     const meaningResults = findMeaningConfusion(entry, listEntries);
     for (const mr of meaningResults) {
       recording.push(
