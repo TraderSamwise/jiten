@@ -356,6 +356,62 @@ describe("a server that refuses writes, or a device that does", () => {
       ]);
   });
 
+  describe("a device that has room again after it could not note that all is moved", () => {
+    const N4 = "default-jlpt-n4-words";
+    const noRoom = () => tries(2, { db: full((key) => key === CARDS_MOVED_KEY) });
+
+    it("searches again before it takes a card that only it can explain", async () => {
+      addList(device, N4, "JLPT N4 Words", 1);
+      addCard(device, "d", N4);
+      await gotFixedIds(device);
+      refuses = false;
+      await noRoom();
+      server.pragma("foreign_keys = OFF");
+      server.exec("UPDATE srs_cards SET list_id = 'its own' WHERE id = 'd'");
+      server.pragma("foreign_keys = ON");
+      review(server, "d", 9);
+      device.prepare("DELETE FROM sync_meta WHERE key = ?").run(COMPARED_VERSION_KEY);
+      expect(await tries(2)).toEqual([true, true]);
+      for (const each of [server, device])
+        expect(live(each, "list_id, reps", "srs_cards WHERE id = 'd'")).toEqual([`${N4} 9`]);
+      expect(seen.searches).toBe(2);
+    });
+
+    it("searches again before it sends the card that explains a session", async () => {
+      addList(device, "two", "JLPT N4 Words", 1);
+      addCard(device, "d", "two");
+      await gotFixedIds(device);
+      refuses = false;
+      await noRoom();
+      addSession(server, "two");
+      await getsFixedIds(device);
+      expect(await tries(2)).toEqual([true, true]);
+      vi.setSystemTime(Date.now() + 10 * MINUTE);
+      await tries(2);
+      expect(server.prepare("SELECT list_id FROM practice_sessions").pluck().all()).toEqual([N4]);
+    });
+  });
+
+  it("is not sent a move again that got through before a search that did not", async () => {
+    await gotFixedIds(device);
+    await tries(2);
+    refuses = false;
+    let moves = 0;
+    const { batch, migrate } = cloud;
+    cloud.migrate = async (statements) => {
+      if (/UPDATE srs_cards SET list_id/.test(JSON.stringify(statements))) moves++;
+      return migrate(statements);
+    };
+    cloud.batch = async () => {
+      throw new Error("Network request failed");
+    };
+    expect(await tries(5)).toEqual(none(5));
+    cloud.batch = batch;
+    expect(await tries(1)).toEqual([true]);
+    expect(moves).toBe(1);
+    expect(cardsThere()).toEqual(MOVED);
+  });
+
   it("gets a card moved that another device sent under an old id since the search", async () => {
     await gotFixedIds(device);
     await tries(2);
