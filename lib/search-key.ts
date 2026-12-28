@@ -14,12 +14,17 @@ const newForm = new Map<string, string>();
 for (let i = 0; i < FORMS.length; i += 2) newForm.set(FORMS[i], FORMS[i + 1]);
 
 /**
- * What to compare of a title or a name, however it is written: without spaces, in
- * small letters of one width, and with 龍 as 竜.
+ * The words of a title, a name or a query, however they are written: in small letters
+ * of one width, and with 龍 as 竜. The parts of a foreign name count as words, as in
+ * ルイス・キャロル or サン＝テグジュペリ.
  */
-export const searchKey = (text: string) =>
+export const searchWords = (text: string) =>
   text
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/\s/g, "")
-    .replace(/[\u4e00-\u9fff\ufa0e-\ufa29]/g, (kanji) => newForm.get(kanji) ?? kanji);
+    .replace(/[\u4e00-\u9fff\ufa0e-\ufa29]/g, (kanji) => newForm.get(kanji) ?? kanji)
+    .split(/[\s・=゠]+/)
+    .filter(Boolean);
+
+/** What to look for those words in. */
+export const searchKey = (text: string) => searchWords(text).join("");

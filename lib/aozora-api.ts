@@ -2,7 +2,7 @@ import { htmlToText } from "@tradersamwise/jiten-reader-core";
 import { unzipSync } from "fflate";
 import { decodeText } from "./decode-text";
 import { download } from "./download";
-import { searchKey } from "./search-key";
+import { searchKey, searchWords } from "./search-key";
 
 const CATALOG_ZIP_URL = "https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip";
 
@@ -17,10 +17,12 @@ export interface AozoraBook {
 interface CatalogEntry {
   book: AozoraBook;
   title: string;
+  /** The title without its subtitle, which can be the number of a volume. */
+  mainTitle: string;
   people: string[];
 }
 
-/** Every book, with its title and people as `searchKey()` gives them. */
+/** Every book, with its titles and people as `searchKey()` gives them. */
 let catalog: Promise<CatalogEntry[]> | null = null;
 
 function parseCSV(text: string): string[][] {
@@ -89,6 +91,7 @@ async function downloadCatalog(): Promise<CatalogEntry[]> {
 
   // A book has a row for each person: its author, and a translator or an editor.
   const books = new Map<number, AozoraBook>();
+  const mainTitles = new Map<number, string>();
   const authored = new Set<number>();
   for (const cols of dataRows) {
     const bookId = parseInt(cols[0], 10);
@@ -100,6 +103,7 @@ async function downloadCatalog(): Promise<CatalogEntry[]> {
       const title = [cols[1], cols[4]].filter(Boolean).join("　");
       book = { bookId, title, authors: [], xhtmlUrl: cols[50]?.trim() || null };
       books.set(bookId, book);
+      mainTitles.set(bookId, cols[1]);
     }
     const person = { lastName: cols[15] ?? "", firstName: cols[16] ?? "" };
     if (cols[23] === "著者" && !authored.has(bookId)) {
@@ -113,27 +117,30 @@ async function downloadCatalog(): Promise<CatalogEntry[]> {
   return [...books.values()].map((book) => ({
     book,
     title: searchKey(book.title),
+    mainTitle: searchKey(mainTitles.get(book.bookId)!),
     people: book.authors.map((a) => searchKey(a.lastName + a.firstName)),
   }));
 }
 
 /**
  * All books that have each word of the query in their title or in the name of one of
- * their people. First those with nothing else in the title, then those whose title
- * begins with a word.
+ * their people. First those with nothing else in the title, then those with only a
+ * subtitle besides, then those whose title begins with a word.
  */
 export async function searchBooks(query: string): Promise<AozoraBook[]> {
   const entries = await loadCatalog();
-  const words = query.split(/\s+/).map(searchKey).filter(Boolean);
-  const ranked: AozoraBook[][] = [[], [], []];
+  const words = searchWords(query);
+  if (words.length === 0) return [];
+  const isWhole = (title: string) =>
+    words.reduce((rest, word) => rest.replace(word, ""), title) === "";
+  const ranked: AozoraBook[][] = [[], [], [], []];
 
-  for (const { book, title, people } of entries) {
+  for (const { book, title, mainTitle, people } of entries) {
     const matches = (word: string) =>
       title.includes(word) || people.some((name) => name.includes(word));
     if (!words.every(matches)) continue;
-    const isWhole = words.reduce((rest, word) => rest.replace(word, ""), title) === "";
     const begins = words.some((word) => title.startsWith(word));
-    ranked[isWhole ? 0 : begins ? 1 : 2].push(book);
+    ranked[isWhole(title) ? 0 : isWhole(mainTitle) ? 1 : begins ? 2 : 3].push(book);
   }
 
   return ranked.flat();

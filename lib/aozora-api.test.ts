@@ -200,6 +200,53 @@ describe("searchBooks", () => {
       expect((await api.searchBooks(query))[0].bookId).toBe(2);
   });
 
+  describe("with names and titles in several parts", () => {
+    const found = async (query: string) =>
+      (await api.searchBooks(query)).map(({ bookId }) => bookId);
+    beforeEach(() => {
+      const books = [
+        row("1", "不思議の国", "", "キャロル", "著者", "ルイス"),
+        row("2", "夜間飛行", "", "サン＝テグジュペリ", "著者", "アントワーヌ・ド"),
+        row("3", "家なき子", "", "マロ", "著者", "エクトール・アンリ"),
+        row("4", "家", "01 （上）", "島崎", "著者", "藤村"),
+        row("5", "家", "02 （下）", "島崎", "著者", "藤村"),
+        row("6", "家", "", "長谷川", "著者", "時雨"),
+        row("7", "かき・みかん・かにの話", "", "豊島", "著者", "与志雄"),
+        row("8", "かき・みかん・かに", "", "豊島", "著者", "与志雄"),
+      ];
+      const header = row("作品ID", "", "", "", "");
+      answer(zipSync({ "list.csv": strToU8([header, ...books].join("\n")) }));
+    });
+
+    it.each([
+      ["ルイス・キャロル", 1],
+      ["ルイス･キャロル", 1],
+      ["ルイス キャロル", 1],
+      ["サン＝テグジュペリ", 2],
+      ["サン=テグジュペリ", 2],
+      ["サン゠テグジュペリ", 2],
+      ["サン・テグジュペリ", 2],
+      ["アントワーヌ・ド・サン＝テグジュペリ", 2],
+      ["エクトール・アンリ・マロ", 3],
+    ])("finds the author by the name %s", async (query, id) => {
+      expect(await found(query)).toEqual([id]);
+    });
+
+    it("puts a title first that has a dot in it, with the dot or without", async () => {
+      for (const query of ["かき・みかん・かに", "かき みかん かに", "かきみかんかに"])
+        expect(await found(query)).toEqual([8, 7]);
+    });
+
+    it("puts the volumes of a title before titles that only begin so", async () => {
+      expect(await found("家")).toEqual([6, 4, 5, 3]);
+      expect(await found("島崎藤村 家")).toEqual([4, 5]);
+    });
+
+    it("finds nothing for a dot alone", async () => {
+      expect(await found("・")).toEqual([]);
+    });
+  });
+
   it("downloads the catalog once for searches made while it loads", async () => {
     const fetch = vi.fn(async () => new Response(catalog as BodyInit));
     vi.stubGlobal("fetch", fetch);
