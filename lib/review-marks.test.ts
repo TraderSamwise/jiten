@@ -350,6 +350,8 @@ describe("oldest day shown", () => {
       );
     }
 
+    // Before the reset hour, so the logical day is still 17 June.
+    vi.setSystemTime(new Date("2026-06-18T02:00:00Z"));
     const bins = await getMarked(db, 3);
     expect(bins.flatMap((b) => b.marks.map((m) => m.entryId))).toEqual([1]);
   });
