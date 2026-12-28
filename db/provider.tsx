@@ -341,8 +341,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           if (err instanceof NotStoredError) {
             const { label } = plannedItems.find((item) => item.key === key)!;
-            notStored += `${label}: ${err.message}\n`;
-            noteNotStored(key, err);
+            const reason = noteNotStored(key, err);
+            if (reason) notStored += `${label}: ${reason}\n`;
           }
           throw err;
         }

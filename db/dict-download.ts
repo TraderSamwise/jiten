@@ -314,17 +314,9 @@ async function downloadWeb(
     onProgress?.(contentLength > 0 ? received / contentLength : 0);
   }
 
-  // 2. Concatenate chunks into a single Uint8Array
-  const data = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    data.set(chunk, offset);
-    offset += chunk.length;
-  }
-
-  // 3. Store raw SQLite bytes in IndexedDB (chunked to avoid value-size limits)
+  // 2. Store raw SQLite bytes in IndexedDB (chunked to avoid value-size limits)
   await onStatusChange?.("saving");
-  await storeDbBytes(data);
+  await storeDbBytes(chunks);
 }
 
 const IDB_NAME = "dict-store";
@@ -363,12 +355,18 @@ async function changeStored(change: (store: IDBObjectStore) => void): Promise<vo
   }
 }
 
-/** Store DB bytes split into chunks to stay under IDB value-size limits. */
-export async function storeDbBytes(data: Uint8Array, keyPrefix: string = IDB_KEY): Promise<void> {
-  const numChunks = Math.ceil(data.byteLength / CHUNK_SIZE);
-  console.log(`[DB] Storing ${data.byteLength} bytes (${keyPrefix}) in ${numChunks} chunks...`);
-
+/** Stores a downloaded DB, in chunks that stay under IDB value-size limits. */
+async function storeDbBytes(parts: Uint8Array[], keyPrefix: string = IDB_KEY): Promise<void> {
   try {
+    const data = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
+    let offset = 0;
+    for (const part of parts) {
+      data.set(part, offset);
+      offset += part.byteLength;
+    }
+    const numChunks = Math.ceil(data.byteLength / CHUNK_SIZE);
+    console.log(`[DB] Storing ${data.byteLength} bytes (${keyPrefix}) in ${numChunks} chunks...`);
+
     await changeStored((store) => {
       // Delete old single-value key if it exists (migration from pre-chunk format)
       store.delete(keyPrefix);
@@ -564,14 +562,7 @@ export async function downloadAudio(
       onProgress?.(contentLength > 0 ? received / contentLength : 0);
     }
 
-    const data = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-      data.set(chunk, offset);
-      offset += chunk.length;
-    }
-
-    await storeDbBytes(data, "dictionary-audio");
+    await storeDbBytes(chunks, "dictionary-audio");
   } else {
     await installDbFile({
       label: "Audio",
@@ -690,14 +681,7 @@ export async function downloadExtendedDb(
       onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
     }
 
-    const data = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-      data.set(chunk, offset);
-      offset += chunk.length;
-    }
-
-    await storeDbBytes(data, "dictionary-extended");
+    await storeDbBytes(chunks, "dictionary-extended");
   } else {
     await installDbFile({ label: "Extended DB", url, filename: EXT_DB_NAME, onProgress });
   }
@@ -752,14 +736,7 @@ export async function downloadStrokesDb(
       onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
     }
 
-    const data = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-      data.set(chunk, offset);
-      offset += chunk.length;
-    }
-
-    await storeDbBytes(data, "dictionary-strokes");
+    await storeDbBytes(chunks, "dictionary-strokes");
   } else {
     await installDbFile({ label: "Strokes DB", url, filename: STROKES_DB_NAME, onProgress });
   }

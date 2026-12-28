@@ -151,7 +151,15 @@ beforeEach(async () => {
     const file = path.basename(url);
     if (file !== "dict-manifest.json") {
       device.downloads.push(file);
-      return new Response(new Uint8Array(device.served[file]));
+      const bytes = new Uint8Array(device.served[file]);
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.subarray(0, 5000));
+          controller.enqueue(bytes.subarray(5000));
+          controller.close();
+        },
+      });
+      return new Response(body);
     }
     const { version, audio, strokes, extended } = manifest;
     return Response.json({
@@ -304,6 +312,8 @@ class OtherWindow {
 class ModelIndexedDb {
   readonly values = new Map<string, unknown>();
   room = Infinity;
+  /** Ends the next writes with these. */
+  failures: DOMException[] = [];
 
   size = (values = this.values) =>
     [...values.values()].reduce<number>(
@@ -311,7 +321,11 @@ class ModelIndexedDb {
       0,
     );
 
-  open = () => this.answer({ transaction: () => this.transaction(), close() {} });
+  open = () =>
+    this.answer({
+      transaction: (_: string, mode: string) => this.transaction(mode === "readwrite"),
+      close() {},
+    });
 
   private answer(result: unknown) {
     const request: Props = { result };
@@ -319,7 +333,7 @@ class ModelIndexedDb {
     return request;
   }
 
-  private transaction() {
+  private transaction(writes: boolean) {
     const next = new Map(this.values);
     const tx: Props = { error: null, abort: () => (aborted = true) };
     let aborted = false;
@@ -335,14 +349,15 @@ class ModelIndexedDb {
     };
     setTimeout(() => {
       if (aborted) return tx.onabort?.();
-      if (this.size(next) <= this.room) {
+      const failure = writes ? this.failures.shift() : undefined;
+      if (!failure && this.size(next) <= this.room) {
         this.values.clear();
         next.forEach((value, key) => this.values.set(key, value));
         return tx.oncomplete?.();
       }
       // A request that fails ends the transaction, which has no error of its own until then.
       tx.onerror?.();
-      tx.error = new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      tx.error = failure ?? new DOMException("The quota has been exceeded.", "QuotaExceededError");
       tx.onabort?.();
     });
     return Object.assign(tx, { objectStore: () => store });
@@ -407,6 +422,58 @@ describe("in a browser", () => {
     expect(idb.values).toEqual(installed);
     expect((await labels()).strokes).toBe("old dictionary-strokes");
     expect(device.alerts).toEqual([expect.stringContaining("Stroke data")]);
+  });
+
+  describe("when the browser fails to store a file though there is room", () => {
+    const lost = () =>
+      new DOMException("Connection to Indexed Database server lost", "UnknownError");
+    async function startAndFail(failures: number) {
+      idb.failures = Array.from({ length: failures }, lost);
+      start();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs().audio).toBe("error"));
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      expect(device.alerts).toEqual([]);
+    }
+
+    it("tries once more on the return to the tab", async () => {
+      await startAndFail(1);
+      await returnToTab();
+      expect((await labels()).audio).toBe("new audio");
+      expect(device.downloads).toHaveLength(2);
+      expect(device.alerts).toEqual([]);
+    });
+
+    it("stops after the second time, and says what helps", async () => {
+      await startAndFail(9);
+      for (let i = 0; i < 3; i++) await returnToTab();
+      expect(device.downloads).toHaveLength(2);
+      expect(device.alerts).toEqual([
+        expect.stringMatching(/^Download not stored: Audio: .*server lost.*new tab/),
+      ]);
+    });
+  });
+
+  it("does not repeat a download that there is no memory for", async () => {
+    // Larger than the others, to be told from them.
+    const audio = 1_000_000;
+    device.served["dictionary-audio.db"] = Buffer.alloc(audio);
+    const Bytes = Uint8Array;
+    vi.stubGlobal(
+      "Uint8Array",
+      new Proxy(Bytes, {
+        construct(target, args) {
+          if (args[0] === audio) throw new RangeError("Array buffer allocation failed");
+          return Reflect.construct(target, args);
+        },
+      }),
+    );
+    start();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    for (let i = 0; i < 2; i++) await returnToTab();
+    expect(device.downloads).toEqual(["dictionary-audio.db"]);
+    expect(device.alerts).toEqual([expect.stringContaining("new tab")]);
   });
 
   it("tries again after a download that broke off", async () => {

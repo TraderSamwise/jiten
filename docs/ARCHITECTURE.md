@@ -1223,7 +1223,7 @@ Audio, strokes and extended data are each opened once and stay open until the fi
 
 After an update of the dictionary, as at a start, the installed audio, strokes and extended files are opened first (`initInstalledOptionalData()`), whether or not newer ones can be downloaded.
 
-A download that arrived whole and could not be stored in the browser is not tried again in that tab (`db/not-stored.ts`), and the user is told once. The note is in `sessionStorage`, as a browser short of memory drops a page in the background and loads it again on the return.
+A download that arrived whole and could not be stored in the browser is not tried again in that tab if there is no room or no memory for it (`db/not-stored.ts`). For any other reason, such as Safari cutting a page in the background off from its storage, there is a second try on the next return. The user is told once no more tries follow. The note is in `sessionStorage`, as a browser short of memory drops a page in the background and loads it again on the return.
 
 "Reset Dictionary" (`deleteDownloadedData()`) forgets the versions first and then deletes the files, also those that are open, which `deleteDatabaseAsync()` refuses. On native their space is free once the app has restarted.
 

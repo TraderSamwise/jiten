@@ -1,26 +1,46 @@
 /**
- * Downloads that arrived whole and could not be stored in this browser. Another try would
- * end the same, after as many bytes. Kept for as long as the tab, since a browser short of
- * memory drops the page, and then a return to it loads it again.
+ * Downloads that arrived whole and could not be stored in this browser. Each further try
+ * costs as many bytes, so there is a second only if the first failed for a reason that may
+ * pass, as when Safari cuts a page in the background off from its storage.
  */
+
+/** In the tab's storage: a browser short of memory drops the page and loads it again. */
 const KEY = "downloads-not-stored";
 
+/** Without the memory for a copy, IndexedDB says that the data cannot be cloned. */
+const NO_MEMORY = ["RangeError", "DataCloneError"];
+
 export class NotStoredError extends Error {
+  readonly isFinal: boolean;
+
   constructor(cause: unknown) {
+    const { name = "", message = String(cause) } = (cause ?? {}) as Partial<Error>;
+    const isFull = name === "QuotaExceededError";
+    const hasNoMemory = NO_MEMORY.includes(name);
     super(
-      (cause as { name?: string } | null)?.name === "QuotaExceededError"
-        ? "There is not enough room for it in this browser. Free up some space, then open Jiten in a new tab to try again."
-        : `It could not be stored in this browser: ${cause instanceof Error ? cause.message : cause}`,
+      isFull
+        ? "There is not enough room for it in this browser. Free up some space first."
+        : hasNoMemory
+          ? "There is not enough memory for it. Close other tabs and apps first."
+          : `It could not be stored in this browser (${message}).`,
     );
     this.name = "NotStoredError";
+    this.isFinal = isFull || hasNoMemory;
   }
 }
 
-const read = (): Record<string, string> => JSON.parse(sessionStorage.getItem(KEY) ?? "{}");
+/** By file: why it is not tried again, or null after a first failure that may pass. */
+const read = (): Record<string, string | null> => JSON.parse(sessionStorage.getItem(KEY) ?? "{}");
 
-export const whyNotStored = (file: string): string | undefined => read()[file];
+export const whyNotStored = (file: string) => read()[file];
 
-export const noteNotStored = (file: string, err: NotStoredError) =>
-  sessionStorage.setItem(KEY, JSON.stringify({ ...read(), [file]: err.message }));
+/** Returns what to tell the user once no more tries follow. */
+export function noteNotStored(file: string, err: NotStoredError): string | null {
+  const noted = read();
+  const isLast = err.isFinal || file in noted;
+  noted[file] = isLast ? `${err.message} To try again, open Jiten in a new tab.` : null;
+  sessionStorage.setItem(KEY, JSON.stringify(noted));
+  return noted[file];
+}
 
 export const forgetNotStored = () => sessionStorage.removeItem(KEY);
