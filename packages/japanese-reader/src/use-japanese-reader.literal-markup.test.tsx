@@ -291,12 +291,22 @@ describe.each([
   });
 });
 
-/** The page shows this reading, which the model does not count, so it is three ahead. */
+/** JTN-45: the page showed what these notes say as text, and the book skipped as much. */
+test("a book with notes on its words shows each word once, and skips nothing", async () => {
+  const lead =
+    "眼を※［＃「目＋爭」、第3水準1-88-85］《みは》り、つうや［＃「つうや」に傍点］と人々《ひとびと》。";
+  const page = await readThrough(lead + REST, "import");
+  expect(page.atEnd, "the last slice was loaded").toBe(true);
+  expect(page.text).toBe(`眼を※り、つうやと人々。${REST}`);
+  expect(page.elements).toEqual(["P", "EM"]);
+});
+
+/** The page shows these brackets, which the model does not count, so it is three ahead. */
 test("a slice that starts before the end of the page takes its place there", async () => {
-  const lead = `※［＃「目＋爭」］《み》${"あ".repeat(SLICE - 1)}`;
+  const lead = `と《み》${"あ".repeat(SLICE - 1)}`;
   const page = await readThrough(`${lead}犬鳥｜山猫《やまねこ》${REST}`, "import");
   // Three characters on is inside the group, so the slice starts at 山, two on.
-  expect(page.text).toBe(`※《み》${"あ".repeat(SLICE - 2)}山猫${REST}`);
+  expect(page.text).toBe(`と《み》${"あ".repeat(SLICE - 2)}山猫${REST}`);
 });
 
 test.each([

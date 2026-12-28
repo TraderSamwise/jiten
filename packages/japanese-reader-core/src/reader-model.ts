@@ -271,8 +271,11 @@ function visibleCharToRawIndex(
   return text.length;
 }
 
-/** A reading, and what may stand between it and its word. None of it is counted. */
-const READING_OF_WORD_BEFORE = /^(?:［＃[^］]*］|[｜|])*《[^》]*》/;
+/**
+ * What is said of the word before: its reading, with what may stand between them,
+ * and any note that quotes it. None of it is counted.
+ */
+const NOTES_ON_WORD_BEFORE = /^(?:［＃「[^］]*］|(?:［＃[^］]*］|[｜|])*《[^》]*》)+/;
 
 /**
  * The part of a line that a cut at `at` would break: a ruby group, or a line of
@@ -316,11 +319,11 @@ function cutAt(
   const line = rawText.slice(lineStart, lineEnd < 0 ? rawText.length : lineEnd);
   const count = format === "aozora" ? visibleAozoraTextLength : (text: string) => text.length;
   // What is not counted stays with the text before it, so the place is the same:
-  // the notation that ends a line, and the reading of a word.
+  // the notation that ends a line, and what is said of a word.
   if (index > lineStart) {
     const rest = line.slice(index - lineStart);
     if (count(rest) === 0) index += rest.length;
-    else if (format === "aozora") index += READING_OF_WORD_BEFORE.exec(rest)?.[0].length ?? 0;
+    else if (format === "aozora") index += NOTES_ON_WORD_BEFORE.exec(rest)?.[0].length ?? 0;
   }
   const broken = brokenByCut(line, index - lineStart, format);
   if (!broken) return { index, place };

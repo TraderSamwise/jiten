@@ -77,6 +77,16 @@ test("a described character stays with its reading, whichever side of it is cut"
   expect(sliceContent(model, 3, 1)).toMatchObject({ charOffset: 3, endChar: 4, text: "あ" });
 });
 
+test("a word keeps its emphasis note when the cut is between them", () => {
+  const model = parseBookContent(
+    "は※［＃「x」］《が》［＃「※」に傍点］とつうや［＃「つうや」に傍点］は",
+    "aozora",
+  );
+  expect(sliceContent(model, 0, 2).text).toBe("は※［＃「x」］《が》［＃「※」に傍点］");
+  expect(sliceContent(model, 3, 3).text).toBe("つうや［＃「つうや」に傍点］");
+  expect(sliceContent(model, 6, 1).text).toBe("は");
+});
+
 test.each([
   ["however long", `|${"鳥".repeat(500)}`],
   ["however many bars are in it", "|鳥".repeat(500)],

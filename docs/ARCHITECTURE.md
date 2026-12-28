@@ -253,8 +253,8 @@ pass to hook, by design.
 
 Converts Aozora Bunko markup to HTML:
 
-- Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`
-- Bouten (emphasis dots): `［＃「text」に傍点］` → `<em class="bouten">text</em>`
+- Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`. Without `｜` the reading belongs to the run of kanji before it (`々` and a described `※［＃…］` included)
+- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`
 - Strips header/footer boilerplate, heading annotations, indent markers
 - Halfwidth punctuation → fullwidth (for vertical text consistency)
 - `hasAozoraMarkup()` detects format; `plainTextToHtml()` wraps plain text in `<p>` tags

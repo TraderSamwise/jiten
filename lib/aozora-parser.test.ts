@@ -10,6 +10,8 @@ import {
   hasAozoraMarkup,
   parseAozoraToHtml,
   plainTextToHtml,
+  visibleAozoraTextLength,
+  visibleTextLength,
 } from "@tradersamwise/jiten-reader-core";
 
 // ═══════════════════════════════════════════════════════════════════
@@ -30,6 +32,24 @@ describe("Ruby annotations", () => {
   test("explicit delimiter with half-width pipe: |難読語《なんどくご》", () => {
     const html = parseAozoraToHtml("|難読語《なんどくご》");
     expect(html).toContain("<ruby>難読語<rt>なんどくご</rt></ruby>");
+  });
+
+  test.each([
+    ["a described character", "眼を※［＃「目＋爭」、第3水準1-88-85］《みは》って", "※", "みは"],
+    ["one after a kanji", "と躊※［＃「足へん＋厨」］《ちゅうちょ》する", "躊※", "ちゅうちょ"],
+    ["two of them", "と※［＃「口＋它」］※［＃「口＋它」］《たた》と", "※※", "たた"],
+    ["a repeated kanji", "と人々《ひとびと》は", "人々", "ひとびと"],
+    ["a kanji outside the basic plane", "と𠮟《しか》る", "𠮟", "しか"],
+  ])("a reading on %s, with no delimiter", (_name, text, base, reading) => {
+    const html = parseAozoraToHtml(text);
+    expect(html).toContain(`<ruby>${base}<rt>${reading}</rt></ruby>`);
+    expect(html).not.toMatch(/[《》［］]/);
+    expect(visibleTextLength(html)).toBe(visibleAozoraTextLength(text));
+  });
+
+  test("brackets after anything but kanji are not a reading", () => {
+    const text = "彼は《スキル》を使う。《源氏物語》※《注意》ＨＰ《１００》〇《火球》";
+    expect(parseAozoraToHtml(text)).toBe(`<p>${text}</p>`);
   });
 
   test("multiple rubies in one line", () => {
@@ -66,17 +86,32 @@ describe("Ruby annotations", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe("Emphasis dots (bouten)", () => {
-  test("basic bouten annotation", () => {
-    const html = parseAozoraToHtml("これは［＃「重要」に傍点］な事だ");
-    expect(html).toContain('<em class="bouten">重要</em>');
-    expect(html).toContain("これは");
-    expect(html).toContain("な事だ");
+  const dots = (word: string) => `<em class="bouten">${word}</em>`;
+
+  test("a note puts dots on the word before it, which is shown once", () => {
+    expect(parseAozoraToHtml("これは重要［＃「重要」に傍点］な事だ")).toBe(
+      `<p>これは${dots("重要")}な事だ</p>`,
+    );
   });
 
   test("multiple bouten in one text", () => {
-    const html = parseAozoraToHtml("［＃「絶対」に傍点］に［＃「必要」に傍点］です");
-    expect(html).toContain('<em class="bouten">絶対</em>');
-    expect(html).toContain('<em class="bouten">必要</em>');
+    expect(
+      parseAozoraToHtml("絶対［＃「絶対」に傍点］に必要<［＃「必要<」に傍点］です、絶対に"),
+    ).toBe(`<p>${dots("絶対")}に${dots("必要&lt;")}です、絶対に</p>`);
+  });
+
+  test("a note with its word elsewhere adds nothing", () => {
+    expect(parseAozoraToHtml("［＃「重要」に傍点］な事だ")).toBe("<p>な事だ</p>");
+  });
+
+  test("a note with a reading in it leaves no half of a ruby tag", () => {
+    expect(parseAozoraToHtml("｜私［＃「あ《い》」に傍点］と漢字")).toBe("<p>｜私と漢字</p>");
+    expect(parseAozoraToHtml("｜私あ《い》［＃「あ《い》」に傍点］と")).toBe(
+      "<p><ruby>私あ<rt>い</rt></ruby>と</p>",
+    );
+    expect(parseAozoraToHtml("漢《かん》は［＃「ん》は」に傍点］と")).toBe(
+      "<p><ruby>漢<rt>かん</rt></ruby>はと</p>",
+    );
   });
 });
 
@@ -305,7 +340,7 @@ describe("Realistic Aozora text", () => {
   });
 
   test("parses mixed markup correctly", () => {
-    const text = "｜彼女《かのじょ》は［＃「静か」に傍点］に微笑《ほほえ》んだ。";
+    const text = "｜彼女《かのじょ》は静か［＃「静か」に傍点］に微笑《ほほえ》んだ。";
     const html = parseAozoraToHtml(text);
     expect(html).toContain("<ruby>彼女<rt>かのじょ</rt></ruby>");
     expect(html).toContain('<em class="bouten">静か</em>');

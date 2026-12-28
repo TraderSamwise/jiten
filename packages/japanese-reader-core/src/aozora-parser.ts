@@ -50,6 +50,31 @@ export function aozoraXhtmlToText(xhtml: string): string {
 }
 
 /**
+ * What a reading with no ｜ belongs to: a run of kanji, where ※ is one that the
+ * note after it describes. Not kana, Latin letters or 〇: outside Aozora, 《》 after
+ * those are brackets around a name, and ruby would hide it when furigana is off.
+ */
+const WORD_WITH_READING =
+  /((?:[々〆ヶ\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u{20000}-\u{3ffff}]|※［＃[^］]*］)+)《([^》]+)》/gu;
+
+/**
+ * Puts dots on the word before each emphasis note, which only repeats it. Runs
+ * before ruby goes in, so that dropping a note cannot drop half of a ruby tag.
+ */
+function emphasise(html: string): string {
+  let out = "";
+  let end = 0;
+  for (const note of html.matchAll(/［＃「([^」]+)」に傍点］/g)) {
+    out += html.slice(end, note.index);
+    end = note.index + note[0].length;
+    const word = note[1];
+    if (out.endsWith(word) && !/[｜|《》]/.test(word))
+      out = `${out.slice(0, -word.length)}<em class="bouten">${word}</em>`;
+  }
+  return out + html.slice(end);
+}
+
+/**
  * Converts Aozora Bunko markup to HTML with ruby annotations.
  * Also handles plain text gracefully.
  */
@@ -68,14 +93,10 @@ export function parseAozoraToHtml(rawText: string, { strip = true } = {}): strin
     }
 
     // Before any markup of ours goes in: the notation uses none of these characters.
-    let processed = escapeHtmlText(line);
+    let processed = emphasise(escapeHtmlText(line));
 
     processed = processed.replace(/[｜|]([^《]+)《([^》]+)》/g, "<ruby>$1<rt>$2</rt></ruby>");
-    processed = processed.replace(
-      /([\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]+)《([^》]+)》/g,
-      "<ruby>$1<rt>$2</rt></ruby>",
-    );
-    processed = processed.replace(/［＃「([^」]+)」に傍点］/g, '<em class="bouten">$1</em>');
+    processed = processed.replace(WORD_WITH_READING, "<ruby>$1<rt>$2</rt></ruby>");
     processed = processed.replace(
       /［＃(\d+)字下げ］/g,
       (_match, n) => `<span style="margin-inline-start: ${n}em">`,
