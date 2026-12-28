@@ -440,7 +440,7 @@ Both sites' screens open and save books through `useDownloadedBooks()`. It looks
 #### File import
 
 - Uses `DocumentPicker` (native) or file input (web) for `.txt` files
-- Auto-detects UTF-8, falls back to Shift_JIS if garbled
+- Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused
 - Saved as `raw_content` with `source: 'import'`
 
 #### Personal ebook OCR import
