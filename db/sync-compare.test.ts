@@ -479,13 +479,18 @@ describe("a server that refuses writes", () => {
     });
   });
 
-  it("gets what was edited after a clock was set back that ran right at the compare", async () => {
+  it("gets what was edited offline after a clock was set back that ran right at the compare", async () => {
     await reasons["news from another device"]();
     refuses = true;
     expect(await trySync()).toBe(false);
     pass(-30 * MINUTE);
     await note(a, "六", "edited");
+    const { execute } = app;
+    app.execute = async () => {
+      throw new Error("Network request failed");
+    };
     expect(await trySync()).toBe(false);
+    app.execute = execute;
     pass(34 * MINUTE);
     refuses = false;
     expect(await trySync()).toBe(true);
