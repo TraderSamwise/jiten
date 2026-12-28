@@ -278,6 +278,33 @@ describe("DatabaseProvider", () => {
       expect(finishOpens).toHaveLength(1);
     });
 
+    it("is open before the full one is downloaded, which then stays", async () => {
+      const answers: ((manifest?: object) => void)[] = [];
+      const full = { name: "full-dict" };
+      dictDownloadMocks.isDictFull.mockResolvedValue(false);
+      dictDownloadMocks.fetchManifest.mockImplementation(
+        () =>
+          new Promise((resolve, reject) =>
+            answers.push((manifest) =>
+              manifest ? resolve(manifest) : reject(new Error("offline")),
+            ),
+          ),
+      );
+      const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await returnToTab();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[1]());
+      await waitFor(() => expect(finishOpens).toHaveLength(1));
+      await act(async () => answers[0]({ version: 23, url: "https://example.com/dict.db" }));
+      dictDownloadMocks.loadWebDictDb.mockResolvedValue(full);
+      await returnToTab();
+      expect(dictDownloadMocks.downloadFullDictionary).not.toHaveBeenCalled();
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(result.current.dictDb).toBe(full));
+      expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledOnce();
+    });
+
     it("is ready once migrated, though an init that lost the race ends later", async () => {
       const answers: (() => void)[] = [];
       dictDownloadMocks.isDictReady.mockResolvedValue(false);

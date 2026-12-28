@@ -418,6 +418,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   const maybeStartBackgroundDownloads = useCallback(() => {
     if (!bgInitRequested.current || bgInitStarted.current || !manifestForBg.current) return;
+    // An open still under way would put its dictionary over a full one downloaded first.
+    if (!dictDbRef.current) return;
     bgInitStarted.current = true;
     initBackgroundData(manifestForBg.current).finally(() => {
       // Reset so next visibility reacquire can re-trigger if needed
