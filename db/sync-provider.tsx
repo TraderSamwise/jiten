@@ -6,6 +6,7 @@ import {
   isClosedUserDbConnectionError,
   isServerFullError,
   isStorageFullError,
+  SERVER_FULL,
   SERVER_FULL_MESSAGE,
 } from "./db-errors";
 import { reportStorageFull } from "./storage-full";
@@ -29,6 +30,7 @@ import {
   hasUnsentChanges,
   noteRemovedBooks,
   queueUnsentChanges,
+  takeMoment,
 } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
@@ -450,7 +452,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       const isOver = () => !!signal?.aborted || !mountedRef.current;
       let cleared = false;
       try {
-        let askedAt = new Date().toISOString();
+        let asked = await takeMoment(userDb);
         // Before waiting for any sync, as one has no limit if the cloud never answers.
         await requireCloud();
         if (mayLose) {
@@ -458,8 +460,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           if (isOver()) return;
           // Outside withoutSync(), as the answer can take any time.
           if (!sent.ok || (await hasRefusedChanges(userDb))) {
-            // Each sync dates some rows itself, again and again if it cannot send them.
-            askedAt = new Date().toISOString();
+            // That sync may have dated rows itself, and the user can lose what it left unsent.
+            asked = await takeMoment(userDb);
+            if (isOver()) return;
             if (!(await mayLose(sent.error))) return;
           }
         }
@@ -470,7 +473,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           await requireCloud((turso) => moveCardsInCloud(userDb, turso));
           if (isOver()) return;
           await resetLocalUserData(userDb, async (tx) => {
-            if (await hasChangedSince(tx, askedAt))
+            if (await hasChangedSince(tx, asked))
               throw new Error(
                 "Nothing on this device was cleared, as something was changed on it meanwhile. Please try again.",
               );
@@ -488,8 +491,10 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       const { ok, error } = await doSyncRef.current({ asked: true, compareNow: true });
       if (ok || !mountedRef.current) return;
       retryRef.current ??= { silent: true };
+      // The usual message says that the data is still here.
+      const reason = error === SERVER_FULL_MESSAGE ? SERVER_FULL : error;
       throw new Error(
-        `This device was cleared, but the download failed: ${error} It is tried again while the app is open.`,
+        `This device was cleared, but the download failed: ${reason} It is tried again while the app is open.`,
       );
     },
     [userDb, reconciled, withoutSync, requireCloud],

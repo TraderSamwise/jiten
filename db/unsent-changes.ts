@@ -19,8 +19,15 @@ const chunks = <T>(items: T[], size = 500): T[][] =>
 const marks = (items: unknown[]) => items.map(() => "?").join(", ");
 
 async function getMeta(db: WrappedUserDb, key: string): Promise<string | undefined> {
-  const query = "SELECT value FROM sync_meta WHERE key = ?";
-  return (await db.getFirstAsync<{ value: string }>(query, [key]))?.value;
+  const query = "SELECT (SELECT value FROM sync_meta WHERE key = ?) AS value";
+  return (await readRow<{ value: string | null }>(db, query, [key])).value ?? undefined;
+}
+
+/** For a query that always gives a row: native gives none for a read that failed. */
+async function readRow<T>(db: WrappedUserDb, query: string, params: string[] = []): Promise<T> {
+  const row = await db.getFirstAsync<T>(query, params);
+  if (!row) throw new Error("The database could not be read.");
+  return row;
 }
 
 /** The first sync writes this before it asks for anything. Until then the server may be empty. */
@@ -50,22 +57,46 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   return hasRowsDated(db, pushedAt, "9999");
 }
 
+/** What a sync leaves as it was when it settles a pair anew, which changes its id and date. */
+const PAIR_CONTENT = `json_array(entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b,
+  confusion_type, confusion_count, last_confused_at, created_at, deleted_at)`;
+
+export interface Moment {
+  at: string;
+  /** The confused pairs there were, as JSON. */
+  pairs: string;
+}
+
+/** Now, for `hasChangedSince()`. */
+export async function takeMoment(db: WrappedUserDb): Promise<Moment> {
+  const at = new Date().toISOString();
+  const query = `SELECT json_group_array(${PAIR_CONTENT}) AS pairs FROM confusion_pairs`;
+  return { at, pairs: (await readRow<{ pairs: string }>(db, query)).pairs };
+}
+
 /**
- * Whether something the cloud would get was changed here after `since`. A row dated later
+ * Whether something the cloud would get was changed here after `moment`. A row dated later
  * than now does not count, as another device with a wrong clock made it.
  */
-export const hasChangedSince = (db: WrappedUserDb, since: string) =>
-  hasRowsDated(db, since, new Date().toISOString());
+export const hasChangedSince = (db: WrappedUserDb, { at, pairs }: Moment) =>
+  hasRowsDated(db, at, new Date().toISOString(), pairs);
 
-async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Promise<boolean> {
+async function hasRowsDated(
+  db: WrappedUserDb,
+  after: string,
+  until: string,
+  knownPairs = "[]",
+): Promise<boolean> {
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
     const at = table.timestampCol;
-    const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
+    const params = [after, until];
+    let filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
+    if (table.name === "confusion_pairs") {
+      filter += ` AND ${PAIR_CONTENT} NOT IN (SELECT value FROM json_each(?))`;
+      params.push(knownPairs);
+    }
     const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ? AND ${at} <= ?${filter}) AS found`;
-    const row = await db.getFirstAsync<{ found: number }>(query, [after, until]);
-    // Native gives no row for a read that failed.
-    if (!row) throw new Error("The database could not be read.");
-    if (row.found) return true;
+    if ((await readRow<{ found: number }>(db, query, params)).found) return true;
   }
   return false;
 }

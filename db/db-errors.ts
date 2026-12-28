@@ -21,7 +21,8 @@ export function isStorageFullError(err: unknown): boolean {
   return [err, cause].some((e) => /database or disk is full/i.test(String(e)));
 }
 
-export const SERVER_FULL_MESSAGE = "The sync server is full. Your data is still on this device.";
+export const SERVER_FULL = "The sync server is full.";
+export const SERVER_FULL_MESSAGE = `${SERVER_FULL} Your data is still on this device.`;
 
 /** SQLite words it as it does for a full device, and then the user would clear the wrong one. */
 export const isServerFullError = (err: unknown) =>
