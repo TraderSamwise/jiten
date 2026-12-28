@@ -1029,7 +1029,7 @@ The sync system follows these rules exactly:
 
 - `review_marks` — intentionally local (temp session UI flags)
 - `seed-default-lists.ts` — deterministic seeding, excluded from push by filters (`is_default`, `list_id NOT LIKE 'default-%'`)
-- `app_flags` — local seeding state
+- `app_flags` — local seeding state, and the word a sequential list is at (its count, `lists.study_position`, does sync)
 - `last_confusion_check` — local optimization flag
 
 #### Silent sync
@@ -1421,6 +1421,24 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | `shiftDay(day, delta)`                | `lib/day-boundary.ts`  | The day so many days later or earlier                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
+
+### Sequential lists (`lib/study-place.ts`)
+
+A list studied in order (`add_order`) has no schedule, only the learner's place in it.
+
+- **The place is a word.** `lists.study_position` counts the words up to it, **as of the date of the list row** (`updated_at`): entries removed after that date were counted, those removed before were not. That number syncs, and from it any device can tell the word, as it can for a place stored by an earlier version. The device that wrote the row also notes in `app_flags` (`study_place:<list id>`) which entry the count stands for. The note holds only while the row has that same count and date
+- **Whatever writes the list row has to write a count that is right by then**, since the new date says the removals so far are not in it. Wrap any `UPDATE lists` on a user's list in `changeList()`, or set the count itself, as clearing the statistics does. Restoring a backup does not yet: see the last point
+- **Removing a word never writes the list.** A sync takes the newer version of the whole row, so on a device that has yet to sync it would undo the progress and settings made on another. The stored count is put right by the next word passed. Until then "Studied" and "Remaining" are off by the words removed. An exported list has the right count (`countStudied()`)
+- **Words to ask again** are noted too, until they are passed: those that were failed, and those that the dictionary lacked, since a fuller one may still be downloading. The next session asks them first, then goes on after the place. They are only known on the device they were met on
+- **Words the dictionary lacks** are passed over, but the place moves only once a later word is passed
+- Past the end the list starts over, once no word to ask again is left
+- **What the dates cannot tell.** The place read from another device's row is off by one word for each word before it that was removed on one side of the row's date while the count was made on the other. That happens when: the word was removed on one device, and later another device, which had not synced the removal yet, passed a word or changed the list; the same word was removed on a second device too, after the first had counted without it, since the later removal date wins; an app from before `changeList()` changed the list after a removal; or the clocks of the devices differ by more than the time between the two. The first and the third were so before this note existed. The second asks words again that were passed. With clocks that differ, a removal on the device that is ahead asks passed words again, and one on the device that is behind skips words, as it did before. Restoring a backup can also give a list row a new date with its old count, which skips one word for each word removed. Only the word itself on the synced row would settle all of these, which needs a column
+
+### Practice statistics (`lib/practice-stats.ts`)
+
+- **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none, and neither does one whose database refuses the write as the screen is left. The answers themselves are stored one by one, so those are never lost. The games store a summary only when they are finished
+- **One answer counts as 60 seconds at most** (`ANSWER_LIMIT_MS`), and a session as 60 seconds for each answer. A card turned over and answered 8 hours later counted as 8 hours of practice. The limit applies as the statistics are read, so it also corrects what is already stored, and `response_ms` and `duration_ms` keep what was measured (the sync needs the latter to tell when a session ended)
+- **Why 60.** Answer times never leave the device, so there is no set of real ones to measure, and the limit follows from what an answer consists of. For flashcards the time runs only from turning the card over to rating it. For typing it runs from the question: of the 22,575 readings in `data/jlpt-words.csv` the median has 4 kana, 99% have at most 9 and the longest has 22, which is 22 seconds at a slow one kana a second. The slowest is writing a kanji: of the 3,165 in `data/rtk-primitives.json` the median has 11 strokes, 99% have at most 21 and the longest has 29, so 21 to 29 seconds at one stroke a second. 60 seconds leaves twice that for recalling it, and an answer left lying costs a minute, not a day
 
 ### Simple SRS (`stores/simple-srs.ts`)
 

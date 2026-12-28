@@ -23,6 +23,8 @@ import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { createList } from "@/lib/create-list";
+import { changeList } from "@/lib/study-place";
+import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
@@ -156,13 +158,14 @@ export default function ListsIndexScreen() {
       setRenamingId(null);
       return;
     }
-    const now = new Date().toISOString();
-    await userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
-      renameValue.trim(),
-      now,
-      id,
-    ]);
-    updateList(id, { name: renameValue.trim(), updatedAt: now });
+    const updatedAt = await changeList(getUserDrizzle(userDb), id, (now) =>
+      userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
+        renameValue.trim(),
+        now,
+        id,
+      ]),
+    );
+    updateList(id, { name: renameValue.trim(), updatedAt });
     markDirty();
     setRenamingId(null);
   }

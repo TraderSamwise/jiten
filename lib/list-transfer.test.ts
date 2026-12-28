@@ -359,6 +359,10 @@ describe("a list carried in a file", () => {
           }),
         });
       }
+      await from.runAsync(
+        `UPDATE lists SET study_position = MIN(study_position,
+           (SELECT COUNT(*) FROM list_entries WHERE deleted_at IS NULL))`,
+      );
       const to = createTestDb();
       const file = JSON.stringify(await buildListExport(from, "src", true), null, 2);
       const id = await importListToDb(to, parseListImport(file), true);
@@ -386,6 +390,19 @@ describe("a list carried in a file", () => {
     const file = await buildListExport(db, "src", true);
     expect(file.entries).toEqual([{ entryId: 8, addedAt: AT }]);
     expect(file.studyHistory!.srsCards).toHaveLength(1);
+  });
+
+  test("the place in a sequential list is that among the words left", async () => {
+    const db = createTestDb();
+    const list = { id: "src", name: "L", flashcard_mode: "add_order", study_position: 3 };
+    await addRow(db, "lists", { ...list, ...dated });
+    for (let id = 1; id <= 5; id++) {
+      const deleted_at = id < 3 ? "2030-01-01T00:00:00.000Z" : null;
+      const row = { id: `e${id}`, entry_id: id, list_id: "src", position: id };
+      await addRow(db, "list_entries", { ...row, added_at: AT, deleted_at });
+    }
+    const file = await buildListExport(db, "src", true);
+    expect(file.studyHistory!.studyPosition).toBe(1);
   });
 
   test("a file from an older build, with a removed card too, gives one card a word", () => {

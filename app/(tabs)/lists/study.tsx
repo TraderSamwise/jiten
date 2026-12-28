@@ -108,12 +108,22 @@ import {
   recordConfusion,
   type PracticeMode,
 } from "@/lib/practice-logger";
+import {
+  answerInPlace,
+  undoInPlace,
+  nextSequentialCards,
+  type SequentialRow,
+  type PlacedAnswer,
+} from "@/lib/study-place";
 import { getSimilarKanjiAsync, getKanjiBatchAsync } from "@/db/kanji-search";
 import { useSync } from "@/db/sync-provider";
 import type { DictEntry, KanjiCharacter, CardFace, SrsCardRow, FlashcardMode } from "@/db/types";
 import type { Card as FsrsCard } from "ts-fsrs";
 
 const CONFUSION_COOLDOWN_HOURS = 24;
+
+/** Words a sequential list loads at a time, besides those failed before. */
+const SEQUENTIAL_BATCH = 10;
 
 const CARD_PEEK = 24;
 const CARD_GAP = 16;
@@ -887,9 +897,14 @@ const StudyCardView = React.memo(
   }),
 );
 
-type QueueItem =
-  | { kind: "entry"; entry: DictEntry; srsCard?: SrsCardRow }
-  | { kind: "kanji"; kanji: KanjiCharacter; srsCard?: SrsCardRow };
+type QueueItem = (
+  | { kind: "entry"; entry: DictEntry }
+  | { kind: "kanji"; kanji: KanjiCharacter }
+) & {
+  srsCard?: SrsCardRow;
+  /** In a sequential list, the list entry it stands for. */
+  listEntryId?: string;
+};
 
 function getQueueItemId(item: QueueItem): string {
   return item.kind === "entry" ? `e:${item.entry.id}` : `k:${item.kanji.literal}`;
@@ -914,6 +929,14 @@ interface SrsSnapshot {
   learningSteps: number;
 }
 
+/** What the summary of a session is made from. */
+const newSession = () => ({
+  id: generateId(),
+  startedAt: new Date().toISOString(),
+  answered: 0,
+  correct: 0,
+});
+
 type CardStatus = "pending" | "revealed" | "rated";
 
 interface StudyCard {
@@ -924,7 +947,8 @@ interface StudyCard {
   snapshot?: SrsSnapshot | null;
   reviewLogId?: string | null;
   practiceEventId?: string | null;
-  preStudyPosition?: number | null;
+  /** What the answer did to the place in a sequential list. */
+  placed?: PlacedAnswer | null;
   reQueueOf?: number;
   /** Failures from "Add to review" that this showing stands for, newest last. */
   added?: AddedFailure[];
@@ -1056,7 +1080,6 @@ function StudyScreen() {
   const sessionDirtyRef = useRef(false);
   const storeList = useListsStore((s) => s.lists.find((l) => l.id === listId));
   const setLists = useListsStore((s) => s.setLists);
-  const updateList = useListsStore((s) => s.updateList);
   const [localList, setLocalList] = useState<typeof storeList>(undefined);
   const list = storeList ?? localList;
   const flipAnimationEnabled = useAtomValue(flashcardFlipAnimationAtom);
@@ -1113,10 +1136,7 @@ function StudyScreen() {
   const passButtonRef = useRef<View>(null);
   const revealedRef = useRef(false);
   const revealTimeRef = useRef(0);
-  const sessionIdRef = useRef("");
-  const sessionStartRef = useRef("");
-  const sessionAnsweredRef = useRef(0);
-  const sessionCorrectRef = useRef(0);
+  const sessionRef = useRef(newSession());
   const cursorCardRef = useRef<StudyCardViewHandle>(null);
   // Simple SRS: track correct-in-a-row per card (need 3 to graduate)
   // Simple SRS: track cards that completed this session (graduated or passed review)
@@ -1225,20 +1245,42 @@ function StudyScreen() {
     }
   }, [cursor]);
 
-  // Log session summary when study session completes
-  useEffect(() => {
-    if (sessionPhase === "done" && sessionAnsweredRef.current > 0 && drizzleDb && listId) {
-      const practiceMode: PracticeMode = list?.mnemonicCloze ? "rtk_cloze" : askedMode();
-      logSessionSummary(drizzleDb, {
-        sessionId: sessionIdRef.current,
+  const summaryModeRef = useRef(askedMode);
+  summaryModeRef.current = () => (list?.mnemonicCloze ? "rtk_cloze" : askedMode());
+
+  /** Once for the answers given so far, whether the session is done or was left. */
+  async function storeSummary() {
+    const session = sessionRef.current;
+    const practiceMode = summaryModeRef.current();
+    // The last answer may still be on its way to the database. Without one, waiting
+    // even for nothing would be too late when the database is about to be closed.
+    if (answeringRef.current) await answeringRef.current;
+    if (session.answered <= 0 || !drizzleDb || !listId) return;
+    const { id: sessionId, startedAt, answered: totalItems, correct: correctCount } = session;
+    const durationMs = Date.now() - new Date(startedAt).getTime();
+    session.answered = 0;
+    session.correct = 0;
+    try {
+      await logSessionSummary(drizzleDb, {
+        sessionId,
         listId,
         practiceMode,
-        startedAt: sessionStartRef.current,
-        durationMs: Date.now() - new Date(sessionStartRef.current).getTime(),
-        totalItems: sessionAnsweredRef.current,
-        correctCount: sessionCorrectRef.current,
-      }).catch(() => {});
+        startedAt,
+        durationMs,
+        totalItems,
+        correctCount,
+      });
+      markDirty();
+    } catch (err) {
+      // Tried again when the screen is left, unless another session was begun.
+      session.answered += totalItems;
+      session.correct += correctCount;
+      console.error("could not store the session's summary:", err);
     }
+  }
+
+  useEffect(() => {
+    if (sessionPhase === "done") storeSummary();
   }, [sessionPhase]);
 
   // Clear learning timers on unmount
@@ -1379,6 +1421,10 @@ function StudyScreen() {
     setUnresolvableCount(0);
     startSession();
     loadQueue();
+    // Of the list and database this session was on.
+    return () => {
+      storeSummary();
+    };
   }, [dictDb, userDb, list?.id, scope]);
 
   // An effect, so that the queue is that of the mode and settings just saved
@@ -1429,6 +1475,28 @@ function StudyScreen() {
       setUnresolvableCount(unresolvableIdsRef.current.size);
     }
     return items;
+  }
+
+  /** The words of a sequential list as cards, with null for those the dictionary lacks. */
+  async function resolveWords(rows: SequentialRow[]): Promise<(QueueItem | null)[]> {
+    if (!dictDb) return rows.map(() => null);
+    const wordIds = rows.filter((r) => r.kanji_literal == null).map((r) => r.entry_id);
+    const literals = rows.map((r) => r.kanji_literal).filter((literal) => literal != null);
+    const [entries, kanji] = await Promise.all([
+      wordIds.length > 0 ? getEntries(dictDb, wordIds) : [],
+      literals.length > 0 ? getKanjiBatchAsync(dictDb, literals) : [],
+    ]);
+    const entryMap = new Map(entries.map((entry) => [entry.id, entry]));
+    const kanjiMap = new Map(kanji.map((k) => [k.literal, k]));
+    return rows.map((row): QueueItem | null => {
+      const listEntryId = row.id;
+      if (row.kanji_literal != null) {
+        const found = kanjiMap.get(row.kanji_literal);
+        return found ? { kind: "kanji", kanji: found, listEntryId } : null;
+      }
+      const found = entryMap.get(row.entry_id);
+      return found ? { kind: "entry", entry: found, listEntryId } : null;
+    });
   }
 
   /** Set resolved items into card state and reset cursor */
@@ -1615,19 +1683,8 @@ function StudyScreen() {
     setNextTimerDue(null);
   }
 
-  async function readStudyPosition(): Promise<number> {
-    const row = await userDb!.getFirstAsync<{ study_position: number }>(
-      "SELECT study_position FROM lists WHERE id = ?",
-      [listId],
-    );
-    return row?.study_position ?? 0;
-  }
-
   function startSession() {
-    sessionIdRef.current = generateId();
-    sessionStartRef.current = new Date().toISOString();
-    sessionAnsweredRef.current = 0;
-    sessionCorrectRef.current = 0;
+    sessionRef.current = newSession();
     setReviewedCount(0);
   }
 
@@ -1660,62 +1717,12 @@ function StudyScreen() {
       }
 
       if (sessionMode === "add_order") {
-        // Read from the row for the reason `new_per_session` is, below.
-        let position = await readStudyPosition();
-        let rows = await userDb.getAllAsync<{ entry_id: number; kanji_literal: string | null }>(
-          "SELECT entry_id, kanji_literal FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position ASC, added_at ASC, id ASC LIMIT 10 OFFSET ?",
-          [listId, position],
+        const items = await nextSequentialCards(
+          getUserDrizzle(userDb),
+          listId,
+          SEQUENTIAL_BATCH,
+          resolveWords,
         );
-
-        // Wrap around to start if we've passed the end
-        if (rows.length === 0 && position > 0) {
-          position = 0;
-          await userDb.runAsync(
-            "UPDATE lists SET study_position = 0, updated_at = ? WHERE id = ?",
-            [new Date().toISOString(), listId],
-          );
-          updateList(listId, { studyPosition: 0, updatedAt: new Date().toISOString() });
-          rows = await userDb.getAllAsync<{ entry_id: number; kanji_literal: string | null }>(
-            "SELECT entry_id, kanji_literal FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position ASC, added_at ASC, id ASC LIMIT 10 OFFSET 0",
-            [listId],
-          );
-        }
-
-        if (rows.length === 0) {
-          setCards([]);
-          setCursor(0);
-          setOriginalCardCount(0);
-          setSessionPhase("done");
-          setLoading(false);
-          return;
-        }
-
-        type ListEntryRow = { entry_id: number; kanji_literal: string | null };
-        const wordIds = rows
-          .filter((r: ListEntryRow) => r.kanji_literal == null)
-          .map((r: ListEntryRow) => r.entry_id);
-        const kanjiLits = rows
-          .filter((r: ListEntryRow) => r.kanji_literal != null)
-          .map((r: ListEntryRow) => r.kanji_literal!);
-
-        const [wordEntries, kanjiEntries] = await Promise.all([
-          wordIds.length > 0 ? getEntries(dictDb, wordIds) : Promise.resolve([]),
-          kanjiLits.length > 0 ? getKanjiBatchAsync(dictDb, kanjiLits) : Promise.resolve([]),
-        ]);
-        const entryMap = new Map(wordEntries.map((e: DictEntry) => [e.id, e]));
-        const kanjiMap = new Map(kanjiEntries.map((k: KanjiCharacter) => [k.literal, k]));
-
-        const items: QueueItem[] = [];
-        for (const r of rows) {
-          if (r.kanji_literal != null) {
-            const k = kanjiMap.get(r.kanji_literal);
-            if (k) items.push({ kind: "kanji", kanji: k });
-          } else {
-            const e = entryMap.get(r.entry_id);
-            if (e) items.push({ kind: "entry", entry: e });
-          }
-        }
-
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
         setOriginalCardCount(items.length);
@@ -1887,8 +1894,8 @@ function StudyScreen() {
 
   /** Counts an answer in the session and the statistics. Returns the event an undo deletes. */
   function recordAnswer(item: QueueItem, correct: boolean): string | null {
-    sessionAnsweredRef.current++;
-    if (correct) sessionCorrectRef.current++;
+    sessionRef.current.answered++;
+    if (correct) sessionRef.current.correct++;
     if (!drizzleDb || !listId || item.kind !== "entry") return null;
     const id = generateId();
     logPracticeEvent(drizzleDb, {
@@ -1899,7 +1906,7 @@ function StudyScreen() {
       practiceMode: askedMode(),
       correct,
       responseMs: revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null,
-      sessionId: sessionIdRef.current,
+      sessionId: sessionRef.current.id,
     }).catch(() => {});
     return id;
   }
@@ -1939,8 +1946,12 @@ function StudyScreen() {
     const snapshot = card ? captureSnapshot(card) : null;
     let reviewLogId: string | null = null;
 
+    let placed: PlacedAnswer | null = null;
+
     let reQueueItem = item;
-    if (sessionMode === "simple_srs" && card) {
+    if (sessionMode === "add_order") {
+      placed = await rateInPlace(item, false);
+    } else if (sessionMode === "simple_srs" && card) {
       const rated = await rateSimpleSrsCard(card, "fail");
       reQueueItem = { ...item, srsCard: rated.card };
     } else if (sessionMode === "srs" && card) {
@@ -1967,7 +1978,7 @@ function StudyScreen() {
       snapshot,
       reviewLogId,
       practiceEventId: recordAnswer(item, false),
-      preStudyPosition: null,
+      placed,
     };
     // Push failed card to end for re-review (non-FSRS only; FSRS uses timer)
     if (sessionMode !== "srs") {
@@ -2016,21 +2027,12 @@ function StudyScreen() {
     const card = item.srsCard;
     const snapshot = card ? captureSnapshot(card) : null;
     let reviewLogId: string | null = null;
-    let preStudyPosition: number | null = null;
+    let placed: PlacedAnswer | null = null;
     let shouldReQueue = false;
     let reQueueItem = item;
 
     if (sessionMode === "add_order") {
-      if (!userDb || !listId) return;
-      preStudyPosition = await readStudyPosition();
-      await userDb.runAsync(
-        "UPDATE lists SET study_position = study_position + 1, updated_at = ? WHERE id = ?",
-        [new Date().toISOString(), listId],
-      );
-      updateList(listId, {
-        studyPosition: preStudyPosition + 1,
-        updatedAt: new Date().toISOString(),
-      });
+      placed = await rateInPlace(item, true);
     } else if (sessionMode === "simple_srs" && card) {
       const simpleAction = isLongPress ? "easy" : "pass";
       const rated = await rateSimpleSrsCard(card, simpleAction as "pass" | "easy");
@@ -2070,7 +2072,7 @@ function StudyScreen() {
       snapshot,
       reviewLogId,
       practiceEventId: recordAnswer(item, true),
-      preStudyPosition,
+      placed,
     };
     if (shouldReQueue) {
       updatedCards.push({
@@ -2137,7 +2139,6 @@ function StudyScreen() {
       snapshot,
       reviewLogId,
       practiceEventId: recordAnswer(item, true),
-      preStudyPosition: null,
     };
     cardsRef.current = updatedCards;
     setCards(updatedCards);
@@ -2189,7 +2190,6 @@ function StudyScreen() {
       snapshot,
       reviewLogId,
       practiceEventId: recordAnswer(item, true),
-      preStudyPosition: null,
     };
     cardsRef.current = updatedCards;
     setCards(updatedCards);
@@ -2197,6 +2197,12 @@ function StudyScreen() {
     setReviewedCount((c) => c + 1);
 
     advanceDeque(updatedCards, cursor);
+  }
+
+  /** Stores an answer in a sequential list, which has no cards to schedule. */
+  async function rateInPlace(item: QueueItem, correct: boolean): Promise<PlacedAnswer | null> {
+    if (!drizzleDb || !listId || !item.listEntryId) return null;
+    return answerInPlace(drizzleDb, listId, item.listEntryId, correct);
   }
 
   async function rateSrsCard(
@@ -2585,30 +2591,20 @@ function StudyScreen() {
   async function undoSingleCard(studyCard: StudyCard) {
     if (!userDb || !listId) return;
     const card = studyCard.item.srsCard;
-    const now = new Date().toISOString();
 
     if (isSrsMode && card && studyCard.snapshot) {
       await restoreCard(card, studyCard.snapshot, studyCard.reviewLogId);
-    } else if (sessionMode === "add_order" && studyCard.preStudyPosition != null) {
-      // Restore study_position
-      await userDb.runAsync("UPDATE lists SET study_position = ?, updated_at = ? WHERE id = ?", [
-        studyCard.preStudyPosition,
-        now,
-        listId,
-      ]);
-      updateList(listId, {
-        studyPosition: studyCard.preStudyPosition,
-        updatedAt: now,
-      });
+    } else if (drizzleDb && studyCard.placed) {
+      await undoInPlace(drizzleDb, listId, studyCard.placed);
     }
 
     if (studyCard.practiceEventId && drizzleDb) {
       await deletePracticeEvent(drizzleDb, studyCard.practiceEventId);
     }
-    sessionAnsweredRef.current--;
+    sessionRef.current.answered--;
     // Decrement reviewed count for pass/easy/hard
     if (studyCard.rating !== "fail") {
-      sessionCorrectRef.current--;
+      sessionRef.current.correct--;
       setReviewedCount((c) => Math.max(0, c - 1));
     }
   }
@@ -2952,7 +2948,7 @@ function StudyScreen() {
           </Text>
           <Text className="text-sm text-muted-foreground text-center mb-6">
             {reviewedCount} reviewed
-            {sessionCorrectRef.current > 0 ? `, ${sessionCorrectRef.current} correct` : ""}
+            {sessionRef.current.correct > 0 ? `, ${sessionRef.current.correct} correct` : ""}
           </Text>
           <Button className="w-64 mb-3" label="Review Now" onPress={reviewPendingNow} />
           <Button

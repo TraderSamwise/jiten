@@ -98,9 +98,12 @@ class Learner {
   readonly story: string[] = [];
   private cards = new Map<number, SrsCardRow>();
   /** Answers that stand, over all sessions. */
-  private answers: { word: number; label: Label; before: SrsCardRow }[] = [];
+  private answers: { word: number; label: Label; before: SrsCardRow; place: Learner["place"] }[] =
+    [];
   /** How many of them the screen can still go back to. */
   private inDeck = 0;
+  /** In a sequential list: the last word passed, and those to be asked again. */
+  private place = { after: 0, failed: [] as number[] };
 
   constructor(
     private bench: StudyBench,
@@ -125,17 +128,27 @@ class Learner {
 
   private record(word: number, label: Label) {
     const before = this.cards.get(word)!;
-    this.answers.push({ word, label, before });
+    const { after, failed } = this.place;
+    this.answers.push({ word, label, before, place: this.place });
+    const others = failed.filter((other) => other !== word);
+    this.place = isWrong(label)
+      ? { after, failed: [...others, word] }
+      : { after: Math.max(after, word), failed: others };
     this.cards.set(word, rated(before, label, this.mode));
     this.inDeck += 1;
     // A sequential list starts a new deck when this one is answered.
     if (!has("ChevronLeft") || this.mode !== "add_order") return;
-    if (document.body.textContent?.includes(`1 / ${WORDS}`)) this.inDeck = 0;
+    if (document.body.textContent?.includes(`1 / ${WORDS}`)) {
+      this.inDeck = 0;
+      this.place = { after: 0, failed: [] };
+    }
   }
 
   private takeBack(count: number) {
-    for (const { word, before } of this.answers.splice(this.answers.length - count).reverse()) {
+    const undone = this.answers.splice(this.answers.length - count).reverse();
+    for (const { word, before, place } of undone) {
       this.cards.set(word, before);
+      this.place = place;
     }
     this.inDeck -= count;
   }
@@ -144,6 +157,10 @@ class Learner {
     await leaveStudy();
     await openStudy();
     this.inDeck = 0;
+    if (this.mode !== "add_order") return;
+    const { after, failed } = this.place;
+    const again = failed.filter((word) => word < after);
+    expect(shown()).toBe(again.length > 0 ? Math.min(...again) : (after % WORDS) + 1);
   }
 
   async act() {
@@ -180,17 +197,17 @@ class Learner {
       const label = this.label();
       this.story.push(`${action} ${word} ${label}`);
       tap(label);
-      // A wrong answer on a sequential list writes nothing, so it is over at once.
-      if (action === "twice" && this.mode !== "add_order") tap(this.label());
+      if (action === "twice") tap(this.label());
       await settle();
       this.record(word, label);
     } else if (action === "refused") {
       const label = this.label();
       this.story.push(`refused ${word} ${label}`);
-      this.bench.refuse((sql) => /^UPDATE (srs_cards|lists)/.test(sql.trim()));
+      this.bench.refuse((sql) =>
+        /^(UPDATE srs_cards|INSERT OR REPLACE INTO app_flags)/.test(sql.trim()),
+      );
       await press(label);
       this.bench.refuse(null);
-      if (this.mode === "add_order" && isWrong(label)) this.record(word, label);
     } else if (action === "go back" || action === "look back") {
       if (this.inDeck === 0) return;
       const steps = 1 + Math.floor(this.random() * Math.min(this.inDeck, 3));

@@ -2,6 +2,15 @@ import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import { getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
 
+/**
+ * One answer counts as this much practice at most: nobody was studying while a
+ * card lay turned over for hours. See "Practice statistics" in docs/ARCHITECTURE.md.
+ */
+export const ANSWER_LIMIT_MS = 60_000;
+const ANSWER_MS = `MIN(response_ms, ${ANSWER_LIMIT_MS})`;
+/** Of a session, whose stored duration says how long its screen was open. */
+const SESSION_MS = `MIN(duration_ms, total_items * ${ANSWER_LIMIT_MS})`;
+
 export interface LeechCard {
   entryId: number;
   kanjiLiteral: string | null;
@@ -97,7 +106,7 @@ export async function getDailyActivity(
   }
   return userDb.getAllAsync<DailyActivity>(
     `SELECT ${dayExpr} as day, COUNT(*) as reviews, SUM(correct) as correct,
-            COALESCE(SUM(response_ms), 0) as timeMs
+            COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
      WHERE reviewed_at >= date('now', '-${resetHour} hours', '-' || ? || ' days') ${where}
      GROUP BY day ORDER BY day`,
@@ -126,7 +135,7 @@ export async function getRecentSessions(
   if (listId) {
     return userDb.getAllAsync<SessionSummary>(
       `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
-              started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
+              started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
               correct_count as correctCount
        FROM practice_sessions WHERE list_id = ? ORDER BY started_at DESC LIMIT ?`,
       [listId, limit],
@@ -134,7 +143,7 @@ export async function getRecentSessions(
   }
   return userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
-            started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
+            started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
             correct_count as correctCount
      FROM practice_sessions ORDER BY started_at DESC LIMIT ?`,
     [limit],
@@ -275,7 +284,7 @@ export async function getTodaySummary(
 
   const events = await userDb.getFirstAsync<{ reviews: number; correct: number; timeMs: number }>(
     `SELECT COUNT(*) as reviews, COALESCE(SUM(correct), 0) as correct,
-            COALESCE(SUM(response_ms), 0) as timeMs
+            COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
      WHERE ${dayExpr} = ? ${listFilter}`,
     params,
@@ -375,7 +384,7 @@ export async function getDayReviewEvents(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             session_id as sessionId, practice_mode as practiceMode,
             correct, COALESCE(assisted, 0) as assisted,
-            response_ms as responseMs, typed_answer as typedAnswer,
+            ${ANSWER_MS} as responseMs, typed_answer as typedAnswer,
             reviewed_at as reviewedAt
      FROM practice_events
      WHERE ${dayExpr} = ? ${listFilter}
@@ -422,7 +431,7 @@ export async function getDaySessionsWithEvents(
   const sessParams: any[] = [day, ...(listId ? [listId] : [])];
   const sessionRows = await userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
-            started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
+            started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
             correct_count as correctCount
      FROM practice_sessions
      WHERE ${dayExprStarted} = ? ${listFilter}
