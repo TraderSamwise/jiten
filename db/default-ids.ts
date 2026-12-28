@@ -150,10 +150,14 @@ async function fixStarterBook(db: Db) {
   );
   if (starter.id !== fixedId && hasSynced) {
     // The cloud may know these by their ids, and would bring back one that is renamed. So all
-    // are doubles of a new starter book, which the library makes if the user deleted none.
-    const live = Number(books.every((book) => book.live));
-    if (live) await db.runAsync("DELETE FROM app_flags WHERE key = 'default_book_seeded'");
-    starter = { id: fixedId, live, saved: 1, used: 0 };
+    // are doubles of a new starter book, which the library makes if the user removed none.
+    const wanted = books.every((book) => book.live && book.saved);
+    await db.runAsync(
+      wanted
+        ? "DELETE FROM app_flags WHERE key = 'default_book_seeded'"
+        : "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_book_seeded', '1')",
+    );
+    starter = { id: fixedId, live: Number(wanted), saved: 1, used: 0 };
     others = books;
   } else if (starter.id !== fixedId) {
     // A pin's id is made from its book's.

@@ -10,6 +10,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listPins, setPin } from "@/lib/furigana-pins";
 import { singleList } from "@/lib/list-scope";
+import { setBookSaved } from "@/lib/saved-books";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { likeOpSqlite } from "@/test/native-user-db";
@@ -432,13 +433,24 @@ describe.each([
       },
     );
 
-    it("does not bring back a starter book that was deleted under its old id", async () => {
+    // A hard sync clears the flag that says the library has made its starter book.
+    it.each([
+      ["deleted", { deleted_at: day(5) }, []],
+      ["removed from the library", { char_offset: 40 }, ["old 40 0"]],
+    ])("does not bring back a starter book that was %s", async (_what, change, books) => {
       const file = oldDb();
-      file.exec(`INSERT INTO app_flags (key, value) VALUES ('default_book_seeded', '1');
+      file.exec(`INSERT INTO app_flags (key, value)
+        VALUES ('default_ids_migrated', '1'), ('default_book_seeded', '1');
         INSERT INTO sync_meta (key, value) VALUES ('remote_schema_version', '1')`);
-      addBook(file, "old", 5, { deleted_at: day(5) });
+      addBook(file, "old", 5, change);
+      await launch(file, async (db) => {
+        await setBookSaved(db, "old", 0);
+        await syncs(db);
+        await resetLocalUserData(db);
+        await sync(db, connect(server));
+      });
       await launch(file, seedDefaultBookIfNeeded);
-      expect(live(file, "books")).toEqual([]);
+      expect(live(file, "books", "id, char_offset, saved")).toEqual(books);
     });
 
     it("runs again after a hard sync, and leaves no book without its text", async () => {
