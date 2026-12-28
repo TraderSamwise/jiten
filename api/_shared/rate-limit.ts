@@ -205,7 +205,7 @@ export async function consumeDailyUserQuota(
   } catch (err) {
     // Fail closed: an unreachable counter must not become an open tap.
     console.error("[quota] Could not record per-user usage:", err);
-    throw new ApiError(503, "Could not verify usage quota");
+    throw new ApiError(503, "Could not check your daily AI limit. Try again in a moment.");
   }
 
   if (applied === null) {
@@ -256,7 +256,7 @@ export async function consumeGlobalDailyQuota(units: number): Promise<GlobalQuot
     used = result.rows.length > 0 ? Number(result.rows[0].count) : null;
   } catch (err) {
     console.error("[quota] Could not record service-wide usage:", err);
-    throw new ApiError(503, "Could not verify service usage limits");
+    throw new ApiError(503, "Could not check today's AI limit. Try again in a moment.");
   }
 
   if (used === null) throw new GlobalQuotaExceededError(limit, resetAt);

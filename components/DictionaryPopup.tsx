@@ -19,7 +19,10 @@ import { Bookmark, ChevronLeft, ChevronRight, X } from "@/lib/icons";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useQuickBookmark } from "@/hooks/useQuickBookmark";
 import type { DictEntry, NameEntry } from "@/db/types";
-import type { ReaderSentenceExplanationState } from "@/lib/reader-explain";
+import {
+  MAX_EXPLAINED_CHARACTERS,
+  type ReaderSentenceExplanationState,
+} from "@/lib/reader-explain";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
 
 const NAME_TYPE_LABELS: Record<string, string> = {
@@ -742,6 +745,13 @@ export function DictionaryPopup({
         <Text className="text-xs font-semibold uppercase tracking-wide text-primary">
           Explanation
         </Text>
+        {explanation.status !== "error" &&
+          explanation.selectedText.length > MAX_EXPLAINED_CHARACTERS && (
+            <Text className="mt-1 text-xs text-muted-foreground">
+              Your selection is long. Only its first {MAX_EXPLAINED_CHARACTERS} characters are
+              explained.
+            </Text>
+          )}
         {explanation.status === "loading" && (
           <View className="mt-3 flex-row items-center gap-2">
             <ActivityIndicator size="small" />

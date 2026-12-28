@@ -1,4 +1,7 @@
+import { AI_UNUSABLE, AI_TOO_SLOW } from "../../lib/ai-errors";
 import { ApiError } from "./auth";
+
+const AI_FAILED = "The AI could not answer. Try again in a moment.";
 
 interface OpenAIResponseContent {
   type?: string;
@@ -44,6 +47,13 @@ function extractOutputText(response: OpenAIResponseBody): string | null {
     }
   }
   return null;
+}
+
+/** `fetch` and reading its answer fail the same two ways: out of time, or out of reach. */
+function connectionError(logPrefix: string, err: unknown): ApiError {
+  console.error(`[${logPrefix}] No answer from OpenAI`, err);
+  const isTimeout = (err as { name?: string } | null)?.name === "TimeoutError";
+  return isTimeout ? new ApiError(504, AI_TOO_SLOW) : new ApiError(502, AI_FAILED);
 }
 
 export async function createStructuredJson({
@@ -98,31 +108,35 @@ export async function createStructuredJson({
       max_output_tokens: maxOutputTokens,
       user: userId,
     }),
+  }).catch((err) => {
+    throw connectionError(logPrefix, err);
   });
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     console.error(`[${logPrefix}] OpenAI error`, response.status, body.slice(0, 500));
-    throw new ApiError(502, "AI request failed.");
+    throw new ApiError(502, AI_FAILED);
   }
 
-  const data = (await response.json()) as OpenAIResponseBody;
+  const data = (await response.json().catch((err) => {
+    throw connectionError(logPrefix, err);
+  })) as OpenAIResponseBody;
   const outputText = extractOutputText(data);
   if (!outputText) {
     // A response cut off by max_output_tokens carries no output text — report it
     // as truncation rather than the misleading "empty".
     if (data.status === "incomplete") {
       console.error(`[${logPrefix}] Incomplete response`, data.incomplete_details?.reason);
-      throw new ApiError(502, "AI response was cut short.");
+      throw new ApiError(502, "The AI's answer was cut short. Try again.");
     }
     console.error(`[${logPrefix}] Missing output text`);
-    throw new ApiError(502, "AI response was empty.");
+    throw new ApiError(502, AI_UNUSABLE);
   }
 
   try {
     return JSON.parse(outputText);
   } catch {
     console.error(`[${logPrefix}] Non-JSON response`);
-    throw new ApiError(502, "AI response was malformed.");
+    throw new ApiError(502, AI_FAILED);
   }
 }

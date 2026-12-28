@@ -77,6 +77,22 @@ describe("asking for a story", () => {
 });
 
 describe("what it will not do", () => {
+  it("does not lose the story when writing another one fails", async () => {
+    const { result } = renderHook(() => useMnemonicGeneration());
+    await act(async () => {
+      await result.current.generate(request("親"));
+    });
+    asked.mockRejectedValueOnce(new Error("No usable answer."));
+    await act(async () => {
+      await result.current.generate(request("親"), { fresh: true });
+    });
+    expect(result.current.state).toMatchObject({
+      story: "story for 親",
+      attempt: 1,
+      message: "No usable answer.",
+    });
+  });
+
   it("has no way to generate for a frame the learner has not asked about", () => {
     const { result } = renderHook(() => useMnemonicGeneration());
     // Warming the frames ahead was removed: it generated for frames nobody had
