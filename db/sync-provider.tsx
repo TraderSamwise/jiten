@@ -2,7 +2,12 @@ import React, { createContext, useContext, useEffect, useRef, useCallback, useSt
 import { AppState, Platform } from "react-native";
 import { useUserDb } from "./user-provider";
 import { UserDbContext } from "./user-db-context";
-import { isClosedUserDbConnectionError, isStorageFullError } from "./db-errors";
+import {
+  isClosedUserDbConnectionError,
+  isServerFullError,
+  isStorageFullError,
+  SERVER_FULL_MESSAGE,
+} from "./db-errors";
 import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
@@ -16,6 +21,7 @@ import {
   requireOwner,
   setDataOwner,
 } from "./data-owner";
+import { moveCardsInCloud } from "./moved-cards";
 import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
 import {
   hasChangedSince,
@@ -95,9 +101,11 @@ const withLimit = <T,>(work: Promise<T>): Promise<T> =>
 const reasonOf = (err: unknown) =>
   isNetworkError(err)
     ? "There is no connection to the cloud."
-    : err instanceof Error
-      ? err.message
-      : String(err);
+    : isServerFullError(err)
+      ? SERVER_FULL_MESSAGE
+      : err instanceof Error
+        ? err.message
+        : String(err);
 
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
@@ -240,14 +248,19 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     return tursoRef.current;
   }, [userId, requestToken]);
 
-  /** Throws unless the cloud answers this account now. For before anything is cleared. */
-  const requireCloud = useCallback(async () => {
-    try {
-      await withLimit(connect().then((turso) => turso.execute("SELECT 1")));
-    } catch (err) {
-      throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
-    }
-  }, [connect]);
+  /** Throws unless the cloud does this for the account now. For before anything is cleared. */
+  const requireCloud = useCallback(
+    async (work: (turso: Client) => Promise<unknown> = (turso) => turso.execute("SELECT 1")) => {
+      try {
+        await withLimit(connect().then(work));
+      } catch (err) {
+        // Without that cause, or the server's lack of space would pass for this device's.
+        const cause = isServerFullError(err) ? undefined : err;
+        throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause });
+      }
+    },
+    [connect],
+  );
 
   // Check dirty flag and trigger initial sync (waits for reconciliation)
   useEffect(() => {
@@ -437,20 +450,24 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       const isOver = () => !!signal?.aborted || !mountedRef.current;
       let cleared = false;
       try {
-        const askedAt = new Date().toISOString();
+        let askedAt = new Date().toISOString();
         // Before waiting for any sync, as one has no limit if the cloud never answers.
         await requireCloud();
         if (mayLose) {
           const sent = await doSyncRef.current({ asked: true, compareNow: true });
           if (isOver()) return;
           // Outside withoutSync(), as the answer can take any time.
-          if (!sent.ok || (await hasRefusedChanges(userDb)))
+          if (!sent.ok || (await hasRefusedChanges(userDb))) {
+            // Each sync dates some rows itself, again and again if it cannot send them.
+            askedAt = new Date().toISOString();
             if (!(await mayLose(sent.error))) return;
+          }
         }
         // A sync still running would record as compared what is wiped here.
         await withoutSync(async () => {
           // Again, as all of that may have taken long.
           await requireCloud();
+          await requireCloud((turso) => moveCardsInCloud(userDb, turso));
           if (isOver()) return;
           await resetLocalUserData(userDb, async (tx) => {
             if (await hasChangedSince(tx, askedAt))

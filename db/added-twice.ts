@@ -12,10 +12,12 @@ interface Word {
 }
 
 // By id, as a damaged database can hold one entry twice. Making one of that would delete it.
+// The cloud can have a built-in list under an old id, where a new date would win over its words.
 const readWordsAddedTwice = (db: WrappedUserDb) =>
   db.getAllAsync<Word>(
     `SELECT list_id, entry_id, kanji_literal, MAX(updated_at) AS newest
      FROM list_entries WHERE deleted_at IS NULL AND ${FILTER}
+       AND list_id IN (SELECT id FROM lists WHERE is_default = 0)
      GROUP BY list_id, entry_id, COALESCE(kanji_literal, '') HAVING MIN(id) < MAX(id)`,
   );
 

@@ -15,6 +15,7 @@ import { getTursoToken } from "@/lib/turso-token";
 import { createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
 import type { SyncResult } from "./sync-engine";
+import { moveCardsInCloud } from "./moved-cards";
 import { resetLocalUserData } from "./sync-helpers";
 import { createTursoClient } from "./turso-client";
 import type { WrappedUserDb } from "./user-db";
@@ -33,6 +34,7 @@ vi.mock("./sync-engine", () => ({
 
 const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }));
 vi.mock("./storage-full", () => ({ reportStorageFull }));
+vi.mock("./moved-cards", () => ({ moveCardsInCloud: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("./turso-client", () => ({
   createTursoClient: vi.fn(() => ({ execute: mockExecute, batch: vi.fn() })),
   isSyncEnabled: () => true,
@@ -587,6 +589,7 @@ describe("SyncProvider", () => {
       await settle();
     }
     expect(resetLocalUserData).toHaveBeenCalledOnce();
+    expect(moveCardsInCloud).toHaveBeenCalledBefore(vi.mocked(resetLocalUserData));
   });
 
   it("withoutSync waits for a running sync and holds back the next one", async () => {

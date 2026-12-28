@@ -3,7 +3,8 @@ import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
 import { requireOwner } from "./data-owner";
-import { isStorageFullError } from "./db-errors";
+import { isServerFullError, SERVER_FULL_MESSAGE } from "./db-errors";
+import { moveCardsInCloud } from "./moved-cards";
 import { compare } from "./sync-compare";
 import {
   COMPARED_AT_KEY,
@@ -13,6 +14,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  MOVED_VERSION,
   PAGE_SIZE,
   placeholdersFor,
   setSyncMeta,
@@ -69,10 +71,6 @@ const WRITE_SIZE = 200;
 const LATE_WRITE_MS = 5 * 60_000;
 /** SQLite allows an expression a depth of 1000, and each pair adds to it. */
 const PAIRS_ASKED = 200;
-
-/** SQLite words it as it does for a full device, and then the user would clear the wrong one. */
-const SERVER_FULL_MESSAGE = "The sync server is full. Your data is still on this device.";
-const isFromServer = (err: unknown) => err instanceof Error && err.name.startsWith("Libsql");
 
 const isConstraintError = (err: unknown) => /constraint/i.test(String(err));
 
@@ -268,6 +266,15 @@ async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> 
   return n < wanted.length;
 }
 
+/**
+ * A card that was only moved elsewhere keeps what a repair did to it here, which goes undated
+ * and so is never sent.
+ */
+const takenOver = (table: string, col: string) =>
+  table === "srs_cards" && !["list_id", "updated_at"].includes(col)
+    ? `CASE WHEN excluded.updated_at = ${MOVED_VERSION} THEN ${table}.${col} ELSE excluded.${col} END`
+    : `excluded.${col}`;
+
 /** Write the server's rows here, where they are newer. */
 async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void> {
   if (rows.length === 0) return;
@@ -279,7 +286,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
   // built-in lists were made anew, gives way to the server's of the same date.
   const update = `ON CONFLICT(${pk}) DO UPDATE SET ${cols
     .filter((c) => c !== pk)
-    .map((c) => `${c} = excluded.${c}`)
+    .map((c) => `${c} = ${takenOver(name, c)}`)
     .join(", ")} WHERE excluded.${at} > ${name}.${at}
       OR (excluded.${at} = ${name}.${at} AND NOT COALESCE(${table.pushFilter ?? "1"}, 0))`;
   const insert = `INSERT OR IGNORE INTO ${name} (${cols.join(", ")}) VALUES (${placeholdersFor(cols)}) ${mutable ? update : ""}`;
@@ -614,6 +621,7 @@ export async function sync(
 
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
+    await moveCardsInCloud(localDb, turso);
     const run: Run = {
       db: localDb,
       turso,
@@ -717,7 +725,7 @@ export async function sync(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     console.error("[Sync] Error:", reason);
-    const isServerFull = isStorageFullError(err) && isFromServer(err);
+    const isServerFull = isServerFullError(err);
     const errorMsg = isServerFull ? SERVER_FULL_MESSAGE : reason;
     // It can still be read from, and the texts of new books come after the push that failed.
     if (isServerFull) await pullLargeColumns(localDb, turso).catch(() => {});

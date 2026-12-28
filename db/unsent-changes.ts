@@ -61,8 +61,11 @@ async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Pr
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
     const at = table.timestampCol;
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-    const query = `SELECT 1 FROM ${table.name} WHERE ${at} > ? AND ${at} <= ?${filter} LIMIT 1`;
-    if (await db.getFirstAsync(query, [after, until])) return true;
+    const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ? AND ${at} <= ?${filter}) AS found`;
+    const row = await db.getFirstAsync<{ found: number }>(query, [after, until]);
+    // Native gives no row for a read that failed.
+    if (!row) throw new Error("The database could not be read.");
+    if (row.found) return true;
   }
   return false;
 }

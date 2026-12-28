@@ -1683,6 +1683,40 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.closed).toBe(1);
   });
 
+  it("does not take what its own sync changed for a change of the user's", async () => {
+    h.hardSync = true;
+    await start(platform);
+    const { db: cloud, client } = h.clouds.ann;
+    // Two devices sent one pair. Each sync settles them anew while the server takes no writes.
+    await cloud.runAsync("DROP INDEX idx_confusion_pairs_unique");
+    for (const id of ["pair-1", "pair-2"])
+      await cloud.runAsync(
+        `INSERT INTO confusion_pairs (id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b,
+           confusion_type, last_confused_at, created_at, updated_at)
+         VALUES (?, 1, 'a', 2, 'b', 'x', '2026-01-01', '2026-01-01', '2026-01-01')`,
+        [id],
+      );
+    client.migrate = async () => Promise.reject(new Error("writes are blocked"));
+    setUser("ann");
+    await pass(20_000);
+    replace["a hard sync"]();
+    await pass(20_000);
+    expect(h.questions).toHaveLength(1);
+    expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*writes are blocked/)]);
+  });
+
+  it.runIf(platform === "native")("clears nothing if it cannot tell what changed", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const before = await rows(h.device);
+    h.failReads = /updated_at > \? AND updated_at <= \?/;
+    replace["the cloud's data"]();
+    await pass(20_000);
+    expect(await rows(h.device)).toEqual(before);
+    expect(h.alerts).toEqual([expect.stringMatching(/could not be read/)]);
+  });
+
   it("holds nothing up with its question, and clears no change made meanwhile", async () => {
     h.hardSync = true;
     await start(platform);
@@ -1753,6 +1787,51 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(40_000);
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
+
+  // Which list an old id in the cloud stood for is known from the cards that are cleared.
+  const full = Object.assign(new Error("database or disk is full"), { name: "LibsqlError" });
+  it.each([
+    ["a hard sync", "fails", async () => Promise.reject(new Error("HTTP status 502")), /502/],
+    ["the cloud's data", "fails", async () => Promise.reject(new Error("HTTP status 502")), /502/],
+    ["a hard sync", "finds no room", async () => Promise.reject(full), /server is full/],
+    ["the cloud's data", "finds no room", async () => Promise.reject(full), /server is full/],
+    ["the cloud's data", "never ends", () => new Promise(() => {}), /connection/],
+  ] as const)(
+    "clears nothing for %s if moving cards in the cloud %s",
+    async (what, _, trouble, reason) => {
+      const ask = replace[what];
+      h.hardSync = true;
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { db: cloud, client } = h.clouds.ann;
+      const [{ id }] = await cloud.getAllAsync("SELECT id FROM srs_cards");
+      const list = "default-jlpt-n5-words";
+      await h.device.runAsync(
+        "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
+        [list],
+      );
+      await h.device.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [list, id]);
+      await cloud.runAsync("PRAGMA foreign_keys = OFF");
+      await cloud.runAsync("UPDATE srs_cards SET list_id = 'old' WHERE id = ?", [id]);
+      await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+      const listOf = async (db: WrappedUserDb) =>
+        (await db.getAllAsync<any>("SELECT list_id FROM srs_cards WHERE id = ?", [id]))[0]?.list_id;
+
+      const { migrate } = client;
+      client.migrate = trouble;
+      const before = await rows(h.device);
+      ask();
+      await pass(13_000);
+      expect(await rows(h.device)).toEqual(before);
+      expect(h.alerts).toEqual([expect.stringMatching(/nothing on this device was cleared/i)]);
+      expect(h.alerts[0]).toMatch(reason);
+      client.migrate = migrate;
+      ask();
+      await pass(8_000);
+      for (const db of [cloud, h.device]) expect(await listOf(db)).toBe(list);
+    },
+  );
 
   it("asks nothing once a hard sync is cancelled, though it could not send", async () => {
     h.hardSync = true;
