@@ -1,6 +1,7 @@
 import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
+import { mergeWordsAddedTwice } from "./added-twice";
 import { requireOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
 import { moveCardsInCloud } from "./moved-cards";
@@ -516,74 +517,68 @@ async function takeInstead(run: Run, table: SyncTable, sent: SentRow[]): Promise
 // Configured via `blobCols` on MUTABLE_TABLES entries.
 // ---------------------------------------------------------------------------
 
-async function syncBlobColumns(localDb: WrappedUserDb, turso: Client): Promise<number> {
-  let synced = 0;
-  const PK_CHUNK = 500;
+/** The large columns, with what says which rows take part. */
+const LARGE_COLUMNS = MUTABLE_TABLES.flatMap((table) => {
+  if (!("blobCols" in table)) return [];
+  const { cols, filter } = table.blobCols as { cols: readonly string[]; filter?: string };
+  const where = `${filter ? `AND ${filter}` : ""} AND deleted_at IS NULL`;
+  return cols.map((col) => ({ name: table.name, pk: table.pk, col, where }));
+});
 
-  for (const table of MUTABLE_TABLES) {
-    if (!("blobCols" in table)) continue;
-    const { cols, filter } = table.blobCols as { cols: readonly string[]; filter?: string };
-    const pk = table.pk;
-    const where = filter ? `AND ${filter}` : "";
-
-    for (const col of cols) {
-      // Push: local has content, check if remote is missing
-      const localRows = await localDb.getAllAsync<Record<string, any>>(
-        `SELECT ${pk}, ${col} FROM ${table.name} WHERE ${col} IS NOT NULL ${where} AND deleted_at IS NULL`,
+/** Fetch what is missing here. Returns how many there were. */
+async function pullLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<number> {
+  let pulled = 0;
+  for (const { name, pk, col, where } of LARGE_COLUMNS) {
+    const missingLocal = await localDb.getAllAsync<Record<string, any>>(
+      `SELECT ${pk} FROM ${name} WHERE ${col} IS NULL ${where}`,
+    );
+    for (const row of missingLocal) {
+      const id = row[pk];
+      const result = await turso.execute({
+        sql: `SELECT ${col} FROM ${name} WHERE ${pk} = ? AND ${col} IS NOT NULL`,
+        args: [id],
+      });
+      const val = result.rows[0]?.[col] ?? result.rows[0]?.[0];
+      if (!val) continue;
+      console.log(`[Sync] pulling blob ${name}.${col}: ${id}`);
+      // The app may have stored one of its own since. `db/web-lock.ts` knows this by its text.
+      const { changes } = await localDb.runAsync(
+        `UPDATE ${name} SET ${col} = ? WHERE ${col} IS NULL AND ${pk} = ?`,
+        [val, id],
       );
-      if (localRows.length > 0) {
-        const ids = localRows.map((r) => r[pk]);
-        const remoteHas = new Set<string>();
-        for (let i = 0; i < ids.length; i += PK_CHUNK) {
-          const chunk = ids.slice(i, i + PK_CHUNK);
-          const result = await turso.execute({
-            sql: `SELECT ${pk} FROM ${table.name} WHERE ${pk} IN (${chunk.map(() => "?").join(",")}) AND ${col} IS NOT NULL`,
-            args: chunk,
-          });
-          for (const row of result.rows) {
-            remoteHas.add(String(row[pk] ?? row[0]));
-          }
-        }
-        for (const row of localRows) {
-          const id = String(row[pk]);
-          if (!remoteHas.has(id)) {
-            console.log(`[Sync] pushing blob ${table.name}.${col}: ${id}`);
-            await turso.execute({
-              sql: `UPDATE ${table.name} SET ${col} = ? WHERE ${pk} = ?`,
-              args: [row[col], id],
-            });
-            synced++;
-          }
-        }
-      }
-
-      // Pull: local is missing content, fetch from remote
-      const missingLocal = await localDb.getAllAsync<Record<string, any>>(
-        `SELECT ${pk} FROM ${table.name} WHERE ${col} IS NULL ${where} AND deleted_at IS NULL`,
-      );
-      for (const row of missingLocal) {
-        const id = row[pk];
-        const result = await turso.execute({
-          sql: `SELECT ${col} FROM ${table.name} WHERE ${pk} = ? AND ${col} IS NOT NULL`,
-          args: [id],
-        });
-        if (result.rows.length > 0) {
-          const val = result.rows[0][col] ?? result.rows[0][0];
-          if (val) {
-            console.log(`[Sync] pulling blob ${table.name}.${col}: ${id}`);
-            // The app may have stored one of its own since. `db/web-lock.ts` knows this by its text.
-            const { changes } = await localDb.runAsync(
-              `UPDATE ${table.name} SET ${col} = ? WHERE ${col} IS NULL AND ${pk} = ?`,
-              [val, id],
-            );
-            synced += changes;
-          }
-        }
-      }
+      pulled += changes;
     }
   }
+  return pulled;
+}
 
-  return synced;
+/** Send what is missing there. */
+async function pushLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<void> {
+  const PK_CHUNK = 500;
+  for (const { name, pk, col, where } of LARGE_COLUMNS) {
+    const localRows = await localDb.getAllAsync<Record<string, any>>(
+      `SELECT ${pk}, ${col} FROM ${name} WHERE ${col} IS NOT NULL ${where}`,
+    );
+    const ids = localRows.map((r) => r[pk]);
+    const remoteHas = new Set<string>();
+    for (let i = 0; i < ids.length; i += PK_CHUNK) {
+      const chunk = ids.slice(i, i + PK_CHUNK);
+      const result = await turso.execute({
+        sql: `SELECT ${pk} FROM ${name} WHERE ${pk} IN (${placeholdersFor(chunk)}) AND ${col} IS NOT NULL`,
+        args: chunk,
+      });
+      for (const row of result.rows) remoteHas.add(String(row[pk] ?? row[0]));
+    }
+    for (const row of localRows) {
+      const id = String(row[pk]);
+      if (remoteHas.has(id)) continue;
+      console.log(`[Sync] pushing blob ${name}.${col}: ${id}`);
+      await turso.execute({
+        sql: `UPDATE ${name} SET ${col} = ? WHERE ${pk} = ?`,
+        args: [row[col], id],
+      });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -660,6 +655,11 @@ export async function sync(
       await pullRows(run, table, pull.get(table.name) ?? [], (n) =>
         onProgress?.(0.1 + (0.4 * (done += n)) / wanted),
       );
+    if (comparing) {
+      const merged = await mergeWordsAddedTwice(localDb);
+      push.set("list_entries", [...(push.get("list_entries") ?? []), ...merged]);
+      run.pulled += merged.length;
+    }
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
     onProgress?.(0.5);
@@ -718,7 +718,8 @@ export async function sync(
     log(`pushed ${pushed} rows`);
 
     // 4. Large columns, synced once rather than with every change to their row
-    const pulled = run.pulled + (await syncBlobColumns(localDb, turso));
+    const pulled = run.pulled + (await pullLargeColumns(localDb, turso));
+    await pushLargeColumns(localDb, turso);
     if (newlyRefused(run) > MAX_REFUSED_ROWS)
       throw new Error(`Sync could not write ${newlyRefused(run)} rows`);
 
@@ -728,7 +729,10 @@ export async function sync(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     console.error("[Sync] Error:", reason);
-    const errorMsg = isStorageFullError(err) && isFromServer(err) ? SERVER_FULL_MESSAGE : reason;
+    const isServerFull = isStorageFullError(err) && isFromServer(err);
+    const errorMsg = isServerFull ? SERVER_FULL_MESSAGE : reason;
+    // It can still be read from, and the texts of new books come after the push that failed.
+    if (isServerFull) await pullLargeColumns(localDb, turso).catch(() => {});
     if (!isNetworkError(err)) {
       captureException(err, { tags: { type: "sync" } });
     }

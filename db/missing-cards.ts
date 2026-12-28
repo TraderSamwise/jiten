@@ -4,7 +4,7 @@ import type { WrappedUserDb } from "./user-db";
 import { loadUnitFrames } from "./rtk-frames";
 import type { CourseProgressRow } from "./rtk-progress";
 import { SRS_CARD_SELECT } from "./srs-card-columns";
-import type { ListScope } from "@/lib/list-scope";
+import { cardsIn, singleList, type ListScope } from "@/lib/list-scope";
 import { isCracked, splitUnitIntoNodes } from "@/lib/rtk-course";
 import { isRtkLessonList, lessonListId } from "@/lib/rtk-graduate";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
@@ -142,11 +142,12 @@ export async function countDueCards(
   listId: string,
   dayResetHour: number,
 ): Promise<number> {
+  const inList = cardsIn(singleList(listId));
   const row = await userDb.getFirstAsync<{ count: number }>(
     `SELECT COUNT(*) AS count FROM srs_cards
-     WHERE list_id = ? AND deleted_at IS NULL
+     WHERE ${inList.clause} AND deleted_at IS NULL
        AND ((state IN (1, 3) AND due <= ?) OR (state = 2 AND due <= ?))`,
-    [listId, new Date().toISOString(), endOfLogicalDayISO(dayResetHour)],
+    [...inList.args, new Date().toISOString(), endOfLogicalDayISO(dayResetHour)],
   );
   return row?.count ?? 0;
 }

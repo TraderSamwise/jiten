@@ -1357,6 +1357,22 @@ describe("a server without room", () => {
     expect((await syncOn(a)).error).toMatch(FULL);
   });
 
+  it("still gives a device with something to send the texts of new books", async () => {
+    const [a, b] = devices;
+    await syncOn(b);
+    await a.db.runAsync(
+      "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES ('b', 'B', 'text', ?, ?)",
+      [now(), now()],
+    );
+    await syncOn(a);
+    cap(size());
+    for (let i = 0; i < 100; i++) await saveNote(b, `k${i}`, "x".repeat(500));
+    expect((await syncOn(b)).error).toMatch(FULL);
+    expect(await b.db.getAllAsync("SELECT raw_content FROM books")).toEqual([
+      { raw_content: "text" },
+    ]);
+  });
+
   it("is told apart from a full device", async () => {
     const [a, b] = devices;
     for (let i = 0; i < 100; i++) await saveNote(a, `k${i}`, "x".repeat(500));

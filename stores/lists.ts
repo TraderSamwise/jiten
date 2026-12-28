@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList, ListItem } from "@/db/types";
 import { parseFaces } from "@/lib/card-faces";
+import { cardsIn, EVERY_LIST, isListShown } from "@/lib/list-scope";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
 import { noteListChange, readBetweenChanges } from "@/stores/bookmark-changes";
 import type { SortMode } from "@/stores/list-sort";
@@ -80,6 +81,7 @@ export const useListsStore = create<ListsState>((set, get) => ({
          AND l.id NOT LIKE '\\_smart\\_%' ESCAPE '\\'
          AND l.id NOT LIKE '\\_marked\\_%' ESCAPE '\\'
          AND l.id <> '${RTK_REVIEW_LIST_ID}'
+         AND ${isListShown("l.id")}
        GROUP BY l.id ORDER BY l.created_at DESC`,
         );
         // A card holds the schedules of both SRS modes, so only that of the list's mode is
@@ -91,7 +93,7 @@ export const useListsStore = create<ListsState>((set, get) => ({
         SUM(CASE WHEN l.flashcard_mode = 'simple_srs' THEN c.simple_stage IS 0
           ELSE c.state IN (1, 3) END) as learning
        FROM srs_cards c JOIN lists l ON l.id = c.list_id
-       WHERE c.deleted_at IS NULL AND (l.flashcard_mode != 'add_order' OR l.configured = 0)
+       WHERE ${cardsIn(EVERY_LIST).clause} AND c.deleted_at IS NULL AND (l.flashcard_mode != 'add_order' OR l.configured = 0)
        GROUP BY c.list_id`,
         );
         return { rows, srsRows };

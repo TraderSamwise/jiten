@@ -605,11 +605,11 @@ it("does not undo what other devices did while this one was away", async () => {
   const tablet = oldUserDb(87);
   for (const file of [phone, tablet]) {
     insert(file, "lists", { id: "mine", name: "x", created_at: day(0), updated_at: day(0) });
-    for (const id of ["kept", "removed"])
+    for (const [i, id] of ["kept", "removed"].entries())
       insert(file, "list_entries", {
         id,
         list_id: "mine",
-        entry_id: 1,
+        entry_id: i + 1,
         added_at: day(1),
         updated_at: day(1),
       });
