@@ -10,9 +10,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
-import type { WrappedUserDb } from "@/db/user-db";
+import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
 import { cloudFor } from "@/test/local-cloud";
-import { createTestDb } from "@/test/test-db";
+import { likeOpSqlite } from "@/test/native-user-db";
+import { createMigratedDb, createTestDb } from "@/test/test-db";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -23,6 +24,8 @@ const h = vi.hoisted(() => ({
   user: null as string | null,
   onUser: new Set<() => void>(),
   device: null as any,
+  /** The native driver over the same database. */
+  driver: null as any,
   clouds: {} as Record<string, any>,
   delay: async (): Promise<void> => {},
   questions: [] as string[],
@@ -31,7 +34,6 @@ const h = vi.hoisted(() => ({
   alerts: [] as string[],
   storage: new Map<string, string>(),
   app: null as any,
-  failClear: false,
   failSignOut: false,
   /** Set, the screen is the dialog that deletes data and accounts. */
   hydrated: [] as unknown[],
@@ -81,7 +83,6 @@ vi.mock("@/lib/confirm", () => ({
 // The drivers. Native closes its connection when the account changes, and what
 // still uses it fails. On web every account shares one that stays open.
 const statement = async (sql: string, params: any[] = []) => {
-  if (h.failClear && sql === "DELETE FROM srs_cards") throw new Error("disk full");
   if (/^\s*(SELECT|PRAGMA \w+$|PRAGMA table_info)/i.test(sql))
     return { rows: await h.device.getAllAsync(sql, params), rowsAffected: 0 };
   return { rows: [], rowsAffected: (await h.device.runAsync(sql, params)).changes };
@@ -90,15 +91,15 @@ vi.mock("@op-engineering/op-sqlite", () => ({
   open: () => {
     let closed = false;
     return {
+      ...h.driver,
       close: () => {
         closed = true;
-        void h.device.runAsync("ROLLBACK").catch(() => {});
+        h.driver.executeSync("ROLLBACK");
       },
-      sync() {},
       execute: async (sql: string, params?: any[]) => {
         await new Promise((resolve) => setTimeout(resolve, 1));
         if (closed) throw new Error("Null connection");
-        return statement(sql, params);
+        return h.driver.executeSync(sql, params);
       },
     };
   },
@@ -135,7 +136,7 @@ vi.mock("@/db/turso-client", () => ({
 }));
 vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
 
-const passThrough = ({ children }: any) => children ?? null;
+const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
 vi.mock("@/db/provider", () => ({
   DatabaseProvider: passThrough,
   useDatabase: () => ({ triggerBackgroundDownloads() {} }),
@@ -262,6 +263,13 @@ const inAll = (names: string[]) =>
 const foreign = async (db: WrappedUserDb, owner: string) =>
   (await rows(db)).filter((row) => !row.includes(` ${owner}-`));
 
+/** Let the database fail to store one kind of write, as when the disk is full. */
+const refuse = (write: string) =>
+  h.device.runAsync(
+    `CREATE TRIGGER refuse BEFORE ${write} BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+  );
+const accept = () => h.device.runAsync("DROP TRIGGER refuse");
+
 /** An edit on screen, waiting for the app's clock as it does. */
 async function edit(owner: string) {
   const done = add(h.app.db, owner);
@@ -304,7 +312,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     h.storage.clear();
     Object.assign(h, { user: null, answer: true, reply: null });
     Object.assign(h, {
-      failClear: false,
       failSignOut: false,
       deleteAccount: null,
       hydrated: [],
@@ -312,7 +319,12 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
     random = Math.random;
-    h.device = open();
+    if (platform === "native") {
+      const raw = createMigratedDb();
+      h.driver = likeOpSqlite(raw);
+      h.device = { ...wrapUserDb(h.driver), close: () => raw.close() };
+      opened.push(h.device);
+    } else h.device = open();
     await h.device.runAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
     for (const user of USERS) {
       const db = open();
@@ -387,17 +399,17 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    h.failClear = true;
+    await refuse("DELETE ON srs_cards");
     h.answer = null;
     setUser("ben");
     await pass(3_000);
     h.reply!(true);
     await pass(3_000);
     expect(h.questions).toEqual([
-      expect.not.stringContaining("disk full"),
-      expect.stringContaining("disk full"),
+      expect.not.stringContaining("could not be cleared"),
+      expect.stringMatching(/could not be cleared: .*(disk full|Write refused)/),
     ]);
-    h.failClear = false;
+    await accept();
     h.reply!(true);
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
