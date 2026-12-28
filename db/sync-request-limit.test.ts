@@ -21,7 +21,7 @@ let server: Database.Database;
 let devices: ReturnType<typeof createTestDb>[];
 /** Whether the server takes a request and never says a word. */
 let isIgnored: (body: string) => boolean;
-/** Characters a millisecond, both ways. */
+/** Bytes a millisecond, both ways. */
 let speed: number;
 let longest: number;
 
@@ -34,8 +34,8 @@ const reach = async (request: Request, init?: RequestInit): Promise<Response> =>
       init?.signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError"))),
     );
   const answer = answerOverHttp(server, body);
-  const { length } = await answer.clone().text();
-  await wait((body.length + length) / speed);
+  const { byteLength } = await answer.clone().arrayBuffer();
+  await wait((new TextEncoder().encode(body).length + byteLength) / speed);
   longest = Math.max(longest, Date.now() - from);
   return answer;
 };
@@ -134,20 +134,54 @@ it("does not cut off a slow connection that takes many minutes for a large libra
       scheduled_days, reps, lapses, state, created_at, updated_at)
     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
     SELECT printf('%036d', i), i, 'l', '2026', 1, 1, 0, 0, i, 0, 2, '2026', '2026-01-01T00:00:00.000Z' FROM n`);
-  // Books go up at once and whole, whatever their size.
-  const book = `INSERT INTO books (id, title, raw_content, created_at, updated_at)
-    VALUES ('b', 'B', ?, '2026', '2026-01-01T00:00:00.000Z')`;
-  const device = await addDevice();
-  await device.db.runAsync(book, ["長".repeat(3_000_000)]);
   speed = 20;
   const from = Date.now();
+  const device = await addDevice();
   expect((await device.sync()).error).toBeUndefined();
   expect(Date.now() - from).toBeGreaterThan(10 * 60_000);
   expect(longest).toBeGreaterThan(100_000);
   expect(await device.db.getFirstAsync("SELECT COUNT(*) AS n FROM srs_cards")).toEqual({
     n: 20000,
   });
-  expect(server.prepare("SELECT length(raw_content) AS n FROM books").get()).toEqual({
-    n: 3_000_000,
-  });
+}, 60_000);
+
+it("sends and takes a book of 9 MB on that connection, and the texts beside it", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  const add = `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+    VALUES (?, 'B', ?, '2026', '2026-01-01T00:00:00.000Z')`;
+  // With a character of four bytes, which is two of JavaScript's, around each end of a piece.
+  const long = `${"長".repeat(499_999)}𠮟`.repeat(6) + "終";
+  const texts = { a: "short", long, nul: `before\0${"after".repeat(200_000)}`, z: "last" };
+  for (const [id, text] of Object.entries(texts)) await a.db.runAsync(add, [id, text]);
+  await b.db.runAsync(add, ["mine", "from b"]);
+  speed = 20;
+  for (const device of [a, b, a]) expect((await device.sync()).error).toBeUndefined();
+  for (const { db } of [a, b]) {
+    const held = await db.getAllAsync<{ id: string; raw_content: string }>("SELECT * FROM books");
+    const byId = Object.fromEntries(held.map((book) => [book.id, book.raw_content]));
+    // Not in one, as a difference would be printed.
+    for (const [id, text] of Object.entries({ ...texts, mine: "from b" }))
+      expect([id, byId[id] === text]).toEqual([id, true]);
+  }
+}, 60_000);
+
+it("puts no text together from two that an older build sent one after the other", async () => {
+  const [a, b] = [await addDevice(), await addDevice()];
+  await a.db.runAsync(
+    `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+     VALUES ('b', 'B', ?, '2026', '2026-01-01T00:00:00.000Z')`,
+    ["前".repeat(1_200_000)],
+  );
+  await a.sync();
+  let asked = 0;
+  isIgnored = (body) => {
+    if (/substr\(raw_content/.test(body) && ++asked === 2)
+      server.exec("UPDATE books SET raw_content = replace(raw_content, '前', '後後')");
+    return false;
+  };
+  expect((await b.sync()).error).toBeUndefined();
+  expect(await b.db.getFirstAsync("SELECT raw_content FROM books")).toEqual({ raw_content: null });
+  expect((await b.sync()).error).toBeUndefined();
+  const { raw_content } = (await b.db.getFirstAsync<any>("SELECT raw_content FROM books"))!;
+  expect(raw_content === "後".repeat(2_400_000)).toBe(true);
 }, 60_000);

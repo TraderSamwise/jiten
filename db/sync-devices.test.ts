@@ -2043,7 +2043,7 @@ describe.each([
     const execute = turso.execute.bind(turso) as (statement: any) => Promise<any>;
     turso.execute = (async (statement: any) => {
       const answer = await execute(statement);
-      if (/^SELECT raw_content FROM books/.test(statement.sql)) await meanwhile();
+      if (/^SELECT .*raw_content.* FROM books/.test(statement.sql)) await meanwhile();
       return answer;
     }) as Client["execute"];
     return b.sync(b.db, turso);

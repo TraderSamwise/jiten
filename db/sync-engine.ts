@@ -510,20 +510,44 @@ const LARGE_COLUMNS = MUTABLE_TABLES.flatMap((table) => {
   return cols.map((col) => ({ name: table.name, pk: table.pk, col, where }));
 });
 
+/** Characters asked for at once: 1.5 MB of Japanese, which is well within a request's limit. */
+const TEXT_PIECE = 500_000;
+
+/**
+ * A text of the server's, or null if it has none, or if an older build replaced it meanwhile.
+ * One with a NUL comes whole, as SQLite counts no further than that.
+ */
+async function fetchText(
+  turso: Client,
+  { name, pk, col }: { name: string; pk: string; col: string },
+  id: string,
+): Promise<string | null> {
+  const hasNul = `instr(${col}, char(0))`;
+  let text = "";
+  let size: number | undefined;
+  for (let from = 1; from <= (size ?? 1); from += TEXT_PIECE) {
+    const { rows } = await turso.execute({
+      sql: `SELECT iif(${hasNul}, ${col}, substr(${col}, ?, ${TEXT_PIECE})) AS piece, iif(${hasNul}, 1, length(${col})) AS size FROM ${name} WHERE ${pk} = ? AND ${col} IS NOT NULL`,
+      args: [from, id],
+    });
+    if (rows.length === 0 || Number(rows[0].size) !== (size ?? Number(rows[0].size))) return null;
+    size = Number(rows[0].size);
+    text += rows[0].piece;
+  }
+  return text;
+}
+
 /** Fetch what is missing here. Returns how many there were. */
 async function pullLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<number> {
   let pulled = 0;
-  for (const { name, pk, col, where } of LARGE_COLUMNS) {
+  for (const column of LARGE_COLUMNS) {
+    const { name, pk, col, where } = column;
     const missingLocal = await localDb.getAllAsync<Record<string, any>>(
       `SELECT ${pk} FROM ${name} WHERE ${col} IS NULL ${where}`,
     );
     for (const row of missingLocal) {
       const id = row[pk];
-      const result = await turso.execute({
-        sql: `SELECT ${col} FROM ${name} WHERE ${pk} = ? AND ${col} IS NOT NULL`,
-        args: [id],
-      });
-      const val = result.rows[0]?.[col] ?? result.rows[0]?.[0];
+      const val = await fetchText(turso, column, id);
       if (!val) continue;
       console.log(`[Sync] pulling blob ${name}.${col}: ${id}`);
       // The app may have stored one of its own since. `db/web-lock.ts` knows this by its text.

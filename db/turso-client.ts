@@ -25,8 +25,8 @@ const RENEW_AGAIN_MS = 60_000;
  * rows, has 2.3 MB, and so gets through at 20 KB/s.
  */
 const REQUEST_LIMIT_MS = 120_000;
-/** What is sent has more time by its size, as a book can be of any: in characters. */
-const SENT_PER_MS = 16;
+/** What is sent has more time by its size, as a book can be of any: in bytes, so 20 KB/s too. */
+const SENT_PER_MS = 20;
 
 /** `renewToken` is asked for another token if the server refuses the one in use. */
 export function createTursoClient(
@@ -56,7 +56,7 @@ export function createTursoClient(
     authToken,
     fetch: async (request: Request) => {
       const again = request.clone();
-      const { length } = await request.clone().text();
+      const { length } = new TextEncoder().encode(await request.clone().text());
       const sent = token;
       const response = await send(request, length);
       if (response.status !== 401 || Date.now() < renewFrom) return response;
