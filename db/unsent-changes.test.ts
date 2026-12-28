@@ -419,6 +419,28 @@ describe("what an earlier build left unsent", () => {
     ]);
   });
 
+  it("cards made for words nobody has studied stay where they are", async () => {
+    const [a, b, cloud] = [device(), device(), device()];
+    await importedByOldBuild(a, cloud);
+    const untouched = "1970-01-01T00:00:00.000Z";
+    await a.runAsync(
+      "UPDATE srs_cards SET state = 0, simple_stage = NULL, updated_at = ? WHERE entry_id = 1",
+      [untouched],
+    );
+    await updateAndSync(a, cloud);
+    // Another device's news makes it compare once more.
+    await b.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('水', 'm', ?)",
+      [now()],
+    );
+    await syncOk(b, cloud);
+    await syncOk(a, cloud);
+    expect(await a.getAllAsync("SELECT updated_at FROM srs_cards WHERE entry_id = 1")).toEqual([
+      { updated_at: untouched },
+    ]);
+    expect(await cloud.getAllAsync("SELECT entry_id FROM srs_cards")).toEqual([{ entry_id: 2 }]);
+  });
+
   it("an imported card already on the server is not dated over a newer review", async () => {
     const [a, cloud] = [device(), device()];
     await importListToDb(a, await studiedList(), true);

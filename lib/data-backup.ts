@@ -482,7 +482,11 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
   // Backups from before `deleted_at` was exported cannot say which of their rows
   // were already deleted.
   const unmarked = row.deleted_at === undefined;
-  const untouched = !!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at);
+  // Dated 1970, a card without progress was made by the app, and stays here.
+  const isSpareCard =
+    row.updated_at === UNTOUCHED_DATE && row.state === 0 && row.simple_stage == null;
+  const untouched =
+    isSpareCard || (!!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at));
   const theirs: string = untouched ? "" : (row.updated_at ?? "");
   const ours = local && !local.untouched ? (local.updated_at ?? "") : "";
 

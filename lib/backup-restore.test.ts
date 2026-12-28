@@ -423,6 +423,17 @@ describe("a restore long after the last sync, as when offline", () => {
     });
   });
 
+  it("does not upload a card the app made for a word nobody has studied", async () => {
+    const [old, here, cloud] = [device(), device(), device()];
+    await add(old, "a");
+    await old.runAsync("UPDATE srs_cards SET updated_at = ?", [UNTOUCHED_DATE]);
+    await syncOk(here, cloud);
+    await restore(here, await backupOf(old));
+    await syncOk(here, cloud);
+    expect((await visible(here)).srs_cards).toEqual(["a"]);
+    expect(await visible(cloud)).toEqual({ ...all("a"), srs_cards: [] });
+  });
+
   it("brings a deleted row back everywhere the deletion had reached", async () => {
     const [here, other, cloud] = [device(), device(), device()];
     await add(here, "a");
