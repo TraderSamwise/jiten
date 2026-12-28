@@ -1217,9 +1217,15 @@ The download queue runs sequentially in priority order:
 3. **Strokes** — kanji stroke order data (~10MB)
 4. **Extended** — synonyms and names (~110MB)
 
-On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200. A failed update therefore leaves the working database alone, and an update needs room for both files.
+On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
 
 Audio, strokes and extended data are each opened once and stay open until the file is replaced or the databases move to another window (`ensureOptionalDb()` in `db/provider.tsx`). On web every open copies the whole file into SQLite's memory, which ends at 2 GB. When every return to the tab opened audio and strokes again, the seventh filled it. Our patch to expo-sqlite makes an open that finds no room there fail. Without it, the file was written over all open databases, `user.db` included, and none worked until a reload.
+
+After an update of the dictionary, as at a start, the installed audio, strokes and extended files are opened first (`initInstalledOptionalData()`), whether or not newer ones can be downloaded.
+
+A download that arrived whole and could not be stored in the browser is not tried again in that tab (`db/not-stored.ts`), and the user is told once. The note is in `sessionStorage`, as a browser short of memory drops a page in the background and loads it again on the return.
+
+"Reset Dictionary" (`deleteDownloadedData()`) forgets the versions first and then deletes the files, also those that are open, which `deleteDatabaseAsync()` refuses. On native their space is free once the app has restarted.
 
 On native, background downloads are WiFi-gated. On web, the visibility handler retries incomplete background downloads when the tab regains focus. The `bgInitStarted` ref prevents concurrent executions and resets in `.finally()` to allow re-triggering.
 
