@@ -14,6 +14,7 @@ import {
   buildConfusionClusters,
 } from "./practice-stats";
 import type { WrappedUserDb } from "@/db/user-db";
+import { getLogicalToday } from "./day-boundary";
 
 let db: WrappedUserDb & { close: () => void };
 
@@ -427,7 +428,6 @@ describe("getTodaySummary", () => {
 
 describe("an answer that took hours", () => {
   const HOUR = 3_600_000;
-  const today = () => new Date().toISOString().slice(0, 10);
 
   test("counts as one minute at most, wherever time is shown", async () => {
     const now = new Date().toISOString();
@@ -440,7 +440,7 @@ describe("an answer that took hours", () => {
     expect(await getDailyActivity(db)).toMatchObject([{ timeMs: 65_000 }]);
     expect(await getRecentSessions(db)).toMatchObject([{ durationMs: 180_000 }]);
     expect(await getRecentSessions(db, "l")).toMatchObject([{ durationMs: 180_000 }]);
-    const [session] = await getDaySessionsWithEvents(db, today());
+    const [session] = await getDaySessionsWithEvents(db, getLogicalToday(0));
     expect(session.durationMs).toBe(180_000);
     expect(session.entries.map((entry) => entry.avgResponseMs)).toEqual([60_000, 5000, null]);
   });

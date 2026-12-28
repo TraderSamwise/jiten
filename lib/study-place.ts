@@ -16,7 +16,7 @@ import type { UserDrizzle } from "@/db/drizzle";
 import { startsEdit } from "@/db/web-lock";
 import { useListsStore } from "@/stores/lists";
 
-export interface StudyPlace {
+interface StudyPlace {
   /** The list entry the learner got up to, which may have been removed since. */
   after: string | null;
   /** Entries to ask again: failed and not passed since, or not in the dictionary then. */
@@ -27,6 +27,14 @@ export interface StudyPlace {
 interface Note extends StudyPlace {
   count: number;
   at: string;
+}
+
+/** What an answer did to the place, for taking it back. */
+export interface PlacedAnswer {
+  entryId: string;
+  wasOwed: boolean;
+  from: string | null;
+  to: string | null;
 }
 
 export interface SequentialRow {
@@ -75,7 +83,7 @@ async function countTo(db: UserDrizzle, listId: string, after: string | null): P
   return (await firstValue<number>(db, count)) ?? 0;
 }
 
-async function readPlace(db: UserDrizzle, listId: string): Promise<StudyPlace> {
+async function readPlace(db: UserDrizzle, listId: string): Promise<Note> {
   const { count, at } = await startsEdit(readList(db, listId));
   const value = await firstValue<string>(
     db,
@@ -86,7 +94,7 @@ async function readPlace(db: UserDrizzle, listId: string): Promise<StudyPlace> {
   if (note?.after && note.count === count && note.at === at) {
     const { after } = note;
     if (await firstValue(db, sql`SELECT 1 FROM list_entries WHERE id = ${after}`)) {
-      return { after, owed };
+      return { after, owed, count, at };
     }
   }
   const after = await firstValue<string>(
@@ -97,54 +105,63 @@ async function readPlace(db: UserDrizzle, listId: string): Promise<StudyPlace> {
           ORDER BY ${IN_ORDER} LIMIT ${count})
         ORDER BY ${REVERSED} LIMIT 1`,
   );
-  return { after: after ?? null, owed };
+  return { after: after ?? null, owed, count, at };
 }
 
+/** On its own it does not move the place, so that the list row stays as it is. */
 async function writeNote(db: UserDrizzle, listId: string, note: Note) {
   await db.run(
     sql`INSERT OR REPLACE INTO app_flags (key, value) VALUES (${noteKey(listId)}, ${JSON.stringify(note)})`,
   );
 }
 
-/** Notes the place without moving it, so that the list row stays as it is. */
-async function notePlace(db: UserDrizzle, listId: string, place: StudyPlace) {
-  await writeNote(db, listId, { ...place, ...(await readList(db, listId)) });
-}
-
 /** The list last: refused or cut off before it, the learner is still where they were. */
-async function writePlace(db: UserDrizzle, listId: string, place: StudyPlace) {
-  const count = await countTo(db, listId, place.after);
+async function writePlace(db: UserDrizzle, listId: string, { after, owed }: StudyPlace) {
+  const count = await countTo(db, listId, after);
   const updatedAt = new Date().toISOString();
-  await writeNote(db, listId, { ...place, count, at: updatedAt });
+  await writeNote(db, listId, { after, owed, count, at: updatedAt });
   await db.run(
     sql`UPDATE lists SET study_position = ${count}, updated_at = ${updatedAt} WHERE id = ${listId}`,
   );
   useListsStore.getState().updateList(listId, { studyPosition: count, updatedAt });
+  return count;
 }
 
-/** Puts the learner back where they were before an answer. */
-export function moveToPlace(db: UserDrizzle, listId: string, place: StudyPlace): Promise<void> {
+/**
+ * Takes an answer back. If another device moved the place since, that stands, and only
+ * the word is asked again.
+ */
+export function undoInPlace(
+  db: UserDrizzle,
+  listId: string,
+  { entryId, wasOwed, from, to }: PlacedAnswer,
+): Promise<void> {
   return inTurn(async () => {
-    const { after } = await readPlace(db, listId);
-    await (after === place.after ? notePlace : writePlace)(db, listId, place);
+    const now = await readPlace(db, listId);
+    const movedSince = now.after !== to;
+    const owed = now.owed.filter((id) => id !== entryId);
+    if (wasOwed || movedSince) owed.push(entryId);
+    if (movedSince || from === to) await writeNote(db, listId, { ...now, owed });
+    else await writePlace(db, listId, { after: from, owed });
   });
 }
 
-/** Moves on past a word that was passed, or notes one that was failed. Returns the place before. */
+/** Moves on past a word that was passed, or notes one that was failed. */
 export function answerInPlace(
   db: UserDrizzle,
   listId: string,
   entryId: string,
   correct: boolean,
-): Promise<StudyPlace> {
+): Promise<PlacedAnswer> {
   return inTurn(async () => {
     const before = await readPlace(db, listId);
     const owed = before.owed.filter((id) => id !== entryId);
     if (!correct) owed.push(entryId);
     // A word that was failed earlier lies before the place, which then stays.
     const after = correct ? ((await laterOf(db, entryId, before.after)) ?? null) : before.after;
-    await (after === before.after ? notePlace : writePlace)(db, listId, { after, owed });
-    return before;
+    if (after === before.after) await writeNote(db, listId, { ...before, owed });
+    else await writePlace(db, listId, { after, owed });
+    return { entryId, wasOwed: before.owed.includes(entryId), from: before.after, to: after };
   });
 }
 
@@ -190,7 +207,7 @@ export function nextSequentialCards<T>(
 ): Promise<T[]> {
   return inTurn(async () => {
     const start = await readPlace(db, listId);
-    let place = start;
+    let place: StudyPlace = start;
     let lacking: string[] = [];
     let startedOver = false;
     for (let size = limit; ; size = Math.min(size * 2, 500)) {
@@ -202,7 +219,7 @@ export function nextSequentialCards<T>(
         if (startedOver) await writePlace(db, listId, { after: null, owed: lacking });
         else if (lacking.some((id) => !start.owed.includes(id))) {
           const owed = [...new Set([...start.owed, ...lacking])];
-          await notePlace(db, listId, { ...start, owed });
+          await writeNote(db, listId, { ...start, owed });
         }
         return cards;
       }
@@ -229,10 +246,10 @@ export function changeList(
   return inTurn(async () => {
     const place = await readPlace(db, listId);
     // Before the change: cut off after it, its date would vouch for the old count.
-    if (place.after) await writePlace(db, listId, place);
+    const count = place.after ? await writePlace(db, listId, place) : 0;
     const updatedAt = new Date().toISOString();
     await change(updatedAt);
-    if (place.after) await notePlace(db, listId, place);
+    if (place.after) await writeNote(db, listId, { ...place, count, at: updatedAt });
     return updatedAt;
   });
 }

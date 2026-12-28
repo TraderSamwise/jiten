@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 import { setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle, type UserDrizzle } from "@/db/drizzle";
 import { removeEntryFromList } from "@/lib/quick-bookmark";
-import { answerInPlace, changeList, nextSequentialCards } from "@/lib/study-place";
+import { answerInPlace, changeList, nextSequentialCards, undoInPlace } from "@/lib/study-place";
 import { connect, createSyncServer } from "./sync-server";
 import { createTestDb } from "./test-db";
 
@@ -217,4 +217,52 @@ it("asks a word that only one dictionary lacks on that device once it has it", a
   expect(await b.next()).toBe(2);
   await b.study(2);
   expect(await b.next()).toBe(5);
+});
+
+it.each([true, false])(
+  "keeps another device's progress when an answer is undone",
+  async (correct) => {
+    await a.study(3);
+    later();
+    const answer = await answerInPlace(a.drizzle, LIST, "w4", correct);
+    await syncAll();
+    await b.study(correct ? 5 : 6);
+    await syncAll();
+    await undoInPlace(a.drizzle, LIST, answer);
+    await syncAll();
+    expect(await b.next()).toBe(10);
+    // The word whose answer was undone, and then on from the other device's place.
+    expect(await a.next()).toBe(4);
+    await a.study(1);
+    expect(await a.next()).toBe(10);
+  },
+);
+
+it("does not take another device's place for its own if a sync lands during an answer", async () => {
+  await a.study(3);
+  await syncAll();
+  await b.study(5);
+  await b.sync();
+  const { run } = a.drizzle;
+  vi.spyOn(a.drizzle, "run").mockImplementationOnce(((query: Parameters<typeof run>[0]) =>
+    a.sync().then(() => run.call(a.drizzle, query))) as typeof run);
+  await answerInPlace(a.drizzle, LIST, "w4", false);
+  expect(await a.next()).toBe(4);
+  await a.study(1);
+  expect(await a.next()).toBe(9);
+});
+
+it("stays when an answer is refused after a removal and a rename", async () => {
+  await a.study(3);
+  await a.remove(1);
+  await a.change("name = 'New'");
+  a.db.runAsync = new Proxy(a.db.runAsync, {
+    apply: (run, self, [sql, params]) =>
+      /^update lists/i.test(sql)
+        ? Promise.reject(new Error("Refused"))
+        : run.call(self, sql, params),
+  });
+  later();
+  await expect(answerInPlace(a.drizzle, LIST, "w4", true)).rejects.toThrow();
+  expect(await a.next()).toBe(4);
 });

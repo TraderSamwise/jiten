@@ -110,10 +110,10 @@ import {
 } from "@/lib/practice-logger";
 import {
   answerInPlace,
-  moveToPlace,
+  undoInPlace,
   nextSequentialCards,
   type SequentialRow,
-  type StudyPlace,
+  type PlacedAnswer,
 } from "@/lib/study-place";
 import { getSimilarKanjiAsync, getKanjiBatchAsync } from "@/db/kanji-search";
 import { useSync } from "@/db/sync-provider";
@@ -947,8 +947,8 @@ interface StudyCard {
   snapshot?: SrsSnapshot | null;
   reviewLogId?: string | null;
   practiceEventId?: string | null;
-  /** Where a sequential list was before the answer. */
-  placeBefore?: StudyPlace | null;
+  /** What the answer did to the place in a sequential list. */
+  placed?: PlacedAnswer | null;
   reQueueOf?: number;
   /** Failures from "Add to review" that this showing stands for, newest last. */
   added?: AddedFailure[];
@@ -1946,11 +1946,11 @@ function StudyScreen() {
     const snapshot = card ? captureSnapshot(card) : null;
     let reviewLogId: string | null = null;
 
-    let placeBefore: StudyPlace | null = null;
+    let placed: PlacedAnswer | null = null;
 
     let reQueueItem = item;
     if (sessionMode === "add_order") {
-      placeBefore = await rateInPlace(item, false);
+      placed = await rateInPlace(item, false);
     } else if (sessionMode === "simple_srs" && card) {
       const rated = await rateSimpleSrsCard(card, "fail");
       reQueueItem = { ...item, srsCard: rated.card };
@@ -1978,7 +1978,7 @@ function StudyScreen() {
       snapshot,
       reviewLogId,
       practiceEventId: recordAnswer(item, false),
-      placeBefore,
+      placed,
     };
     // Push failed card to end for re-review (non-FSRS only; FSRS uses timer)
     if (sessionMode !== "srs") {
@@ -2027,12 +2027,12 @@ function StudyScreen() {
     const card = item.srsCard;
     const snapshot = card ? captureSnapshot(card) : null;
     let reviewLogId: string | null = null;
-    let placeBefore: StudyPlace | null = null;
+    let placed: PlacedAnswer | null = null;
     let shouldReQueue = false;
     let reQueueItem = item;
 
     if (sessionMode === "add_order") {
-      placeBefore = await rateInPlace(item, true);
+      placed = await rateInPlace(item, true);
     } else if (sessionMode === "simple_srs" && card) {
       const simpleAction = isLongPress ? "easy" : "pass";
       const rated = await rateSimpleSrsCard(card, simpleAction as "pass" | "easy");
@@ -2072,7 +2072,7 @@ function StudyScreen() {
       snapshot,
       reviewLogId,
       practiceEventId: recordAnswer(item, true),
-      placeBefore,
+      placed,
     };
     if (shouldReQueue) {
       updatedCards.push({
@@ -2200,7 +2200,7 @@ function StudyScreen() {
   }
 
   /** Stores an answer in a sequential list, which has no cards to schedule. */
-  async function rateInPlace(item: QueueItem, correct: boolean): Promise<StudyPlace | null> {
+  async function rateInPlace(item: QueueItem, correct: boolean): Promise<PlacedAnswer | null> {
     if (!drizzleDb || !listId || !item.listEntryId) return null;
     return answerInPlace(drizzleDb, listId, item.listEntryId, correct);
   }
@@ -2594,8 +2594,8 @@ function StudyScreen() {
 
     if (isSrsMode && card && studyCard.snapshot) {
       await restoreCard(card, studyCard.snapshot, studyCard.reviewLogId);
-    } else if (drizzleDb && studyCard.placeBefore) {
-      await moveToPlace(drizzleDb, listId, studyCard.placeBefore);
+    } else if (drizzleDb && studyCard.placed) {
+      await undoInPlace(drizzleDb, listId, studyCard.placed);
     }
 
     if (studyCard.practiceEventId && drizzleDb) {
