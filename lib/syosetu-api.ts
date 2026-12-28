@@ -25,12 +25,23 @@ export interface SyosetuChapter {
   /** 0 for a story in one part, which has no chapters and is on the page of the novel. */
   number: number;
   title: string;
+  /**
+   * When a chapter last came in at this number or before it. The numbers move on when
+   * the author inserts one, so a copy from before can be of another chapter.
+   */
+  numberedAt?: string;
+  /** When the author last changed the text, if ever. */
+  revisedAt?: string;
 }
 
 export interface SyosetuTocSection {
   volumeTitle: string | null;
   chapters: SyosetuChapter[];
 }
+
+/** "2012/11/22 17:00", which is in Japanese time, as the database writes a time. */
+const toIsoTime = (time: string) =>
+  new Date(`${time.replace(/\//g, "-").replace(" ", "T")}:00+09:00`).toISOString();
 
 async function downloadText(url: string, failure: string): Promise<string> {
   return new TextDecoder("utf-8").decode(await download(url, failure));
@@ -89,6 +100,7 @@ export async function fetchTableOfContents(ncode: string): Promise<SyosetuTocSec
   const sections: SyosetuTocSection[] = [];
   // A volume can go on over several pages, and only the first of them has its title.
   let currentSection: SyosetuTocSection | null = null;
+  let numberedAt: string | undefined;
 
   for (let page = 1; ; page++) {
     const path = page === 1 ? `${ncode}/` : `${ncode}/?p=${page}`;
@@ -97,8 +109,9 @@ export async function fetchTableOfContents(ncode: string): Promise<SyosetuTocSec
     // Parse chapter entries: volume titles and chapter links
     // Volume title: <div class="p-eplist__chapter-title">Title</div>
     // Chapter link: <a href="/ncode/123/" class="p-eplist__subtitle">Chapter Title</a>
+    // and its times: <div class="p-eplist__update">First <span title="Last 改稿">
     const entryPattern =
-      /<div\s+class="p-eplist__chapter-title">([\s\S]*?)<\/div>|<a\s+href="\/[^/]+\/(\d+)\/"[^>]*class="p-eplist__subtitle"[^>]*>([\s\S]*?)<\/a>/g;
+      /<div\s+class="p-eplist__chapter-title">([\s\S]*?)<\/div>|<a\s+href="\/[^/]+\/(\d+)\/"[^>]*class="p-eplist__subtitle"[^>]*>([\s\S]*?)<\/a>(?:\s*<div\s+class="p-eplist__update">\s*(\d{4}\/\d\d\/\d\d \d\d:\d\d)\s*(?:<span\s+title="(\d{4}\/\d\d\/\d\d \d\d:\d\d) 改稿">)?)?/g;
 
     let match: RegExpExecArray | null;
     let foundEntries = false;
@@ -116,7 +129,15 @@ export async function fetchTableOfContents(ncode: string): Promise<SyosetuTocSec
           sections.push(currentSection);
         }
         const title = htmlToText(match[3]).trim();
-        currentSection.chapters.push({ number: parseInt(match[2], 10), title });
+        const publishedAt = match[4] && toIsoTime(match[4]);
+        if (publishedAt && publishedAt > (numberedAt ?? "")) numberedAt = publishedAt;
+        const revisedAt = match[5] && toIsoTime(match[5]);
+        currentSection.chapters.push({
+          number: parseInt(match[2], 10),
+          title,
+          numberedAt,
+          revisedAt,
+        });
       }
     }
 
