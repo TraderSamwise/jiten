@@ -92,15 +92,31 @@ function createMergingStorage() {
   const base = createJSONStorage<AppSettings>(
     () => (isServer() ? noopStorage : AsyncStorage) as any,
   );
+  const getItem = async (key: string, initialValue: AppSettings): Promise<AppSettings> => {
+    if (isServer()) return initialValue;
+    return { ...initialValue, ...(await base.getItem(key, initialValue)) };
+  };
   return {
     ...base,
-    getItem: (key: string, initialValue: AppSettings) => {
-      if (isServer()) return Promise.resolve(initialValue);
-      const stored = base.getItem(key, initialValue);
-      if (stored instanceof Promise) {
-        return stored.then((v) => ({ ...initialValue, ...v }));
-      }
-      return { ...initialValue, ...stored };
+    getItem,
+    // Every write saves all settings, so a window has to know what another one changed.
+    subscribe: (key: string, callback: (value: AppSettings) => void, initialValue: AppSettings) => {
+      // Only a browser has several windows.
+      if (isServer() || !window.addEventListener) return () => {};
+      const readAgain = () => void getItem(key, initialValue).then(callback);
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === key) readAgain();
+      };
+      // A page kept for the back button is not told of what it missed.
+      const onPageShow = (event: PageTransitionEvent) => {
+        if (event.persisted) readAgain();
+      };
+      window.addEventListener("storage", onStorage);
+      window.addEventListener("pageshow", onPageShow);
+      return () => {
+        window.removeEventListener("storage", onStorage);
+        window.removeEventListener("pageshow", onPageShow);
+      };
     },
   };
 }
