@@ -281,6 +281,25 @@ describe.each([
       expect(await count(here, `srs_cards WHERE list_id = '${N5}'`)).toBe(1);
     });
 
+    test("takes no row for one of a list that has no id", async () => {
+      for (const id of [null, undefined]) {
+        const here = await device();
+        const file = withOldIds(await backup(here));
+        file.lists = [{ ...file.lists[0], id }, file.lists[1]];
+        const card = { id: "own", list_id: null, entry_id: 1, due: T1, stability: 0, state: 0 };
+        const rest = { difficulty: 0, elapsed_days: 0, scheduled_days: 0, reps: 1, lapses: 0 };
+        file.srs_cards = [{ ...card, ...rest, created_at: T1, updated_at: T1 }, null, 7];
+        const result = await importBackup(here, JSON.stringify({ version: 1, tables: file }));
+        expect(result).toMatchObject({ failed: [], refusedRows: 2 });
+        expect(await here.getAllAsync("SELECT id, list_id FROM srs_cards")).toEqual([
+          { id: "own", list_id: null },
+        ]);
+        // The other list was made along with that one, so it is still a built-in one.
+        const sql = "SELECT COUNT(*) AS n FROM lists WHERE id NOT LIKE 'default-%'";
+        expect(await here.getFirstAsync(sql)).toEqual({ n: 0 });
+      }
+    });
+
     test("leaves the user a list of their own that was only named like one", async () => {
       const here = await device();
       const file = withOldIds(await backup(here));

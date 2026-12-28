@@ -19,7 +19,7 @@ export interface ImportResult {
   totalRows: number;
   /** Rows left alone because this device holds the same or a newer version. */
   keptRows: number;
-  /** Rows the database refused, those of the tables in `failed` included. */
+  /** Things that could not be restored as rows, those of the tables in `failed` included. */
   refusedRows: number;
 }
 
@@ -547,6 +547,7 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
   const fixedIds = new Map<unknown, string>();
   const own = new Set<unknown>();
   for (const list of builtIn) {
+    if (list.id == null) continue; // or it would be the list of every row without one
     const madeTogether = builtIn.filter((other) => other.created_at === list.created_at);
     if (isFixed(list)) fixedIds.set(list.id, list.id);
     else if (typeof list.name === "string" && madeTogether.length > 1)
