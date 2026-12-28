@@ -4,6 +4,7 @@ import type Database from "better-sqlite3";
 import { setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle, type UserDrizzle } from "@/db/drizzle";
 import { removeEntryFromList } from "@/lib/quick-bookmark";
+import { deleteList } from "@/lib/delete-list";
 import { answerInPlace, changeList, nextSequentialCards, undoInPlace } from "@/lib/study-place";
 import { connect, createSyncServer } from "./sync-server";
 import { createTestDb } from "./test-db";
@@ -35,15 +36,15 @@ class Device {
     later();
   }
 
-  async makeList(words: number) {
+  async makeList(words: number, list = LIST) {
     await this.db.runAsync(
       "INSERT INTO lists (id, name, created_at, updated_at) VALUES (?, 'Own', ?, ?)",
-      [LIST, now(), now()],
+      [list, now(), now()],
     );
     for (let id = 1; id <= words; id++) {
       await this.db.runAsync(
         "INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-        [`w${id}`, LIST, id, now(), id - 1, now()],
+        [list === LIST ? `w${id}` : `${list}${id}`, list, id, now(), id - 1, now()],
       );
     }
   }
@@ -265,4 +266,28 @@ it("stays when an answer is refused after a removal and a rename", async () => {
   later();
   await expect(answerInPlace(a.drizzle, LIST, "w4", true)).rejects.toThrow();
   expect(await a.next()).toBe(4);
+});
+
+it("can be deleted with its list while a sync writes what it pulled", async () => {
+  await b.sync();
+  await a.study(3);
+  await a.sync();
+  const { alone } = b.db;
+  let deletion: Promise<void> | undefined;
+  b.db.alone = (work) => {
+    const written = alone(work);
+    deletion ??= deleteList({ ...b.db, alone }, LIST);
+    return written;
+  };
+  await a.makeList(3, "other");
+  await a.sync();
+  await b.sync();
+  b.db.alone = alone;
+  await deletion;
+  expect(deletion).toBeDefined();
+  await syncAll();
+  for (const { db } of [a, b]) {
+    const lists = await db.getAllAsync("SELECT id FROM lists WHERE deleted_at IS NULL");
+    expect(lists).toEqual([{ id: "other" }]);
+  }
 });

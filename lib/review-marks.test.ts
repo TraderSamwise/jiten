@@ -4,6 +4,7 @@ import { getUserDrizzle } from "@/db/drizzle";
 import type { UserDrizzle } from "@/db/drizzle";
 import {
   markForReview,
+  removeMark,
   unmarkForReview,
   isMarkedToday,
   getMarkedInWindows,
@@ -40,19 +41,16 @@ afterAll(() => {
 // ─── markForReview ───
 
 describe("markForReview", () => {
-  test("inserts a mark and returns true", async () => {
+  test("inserts a mark and returns its id", async () => {
     const result = await markForReview(db, 1001, null, "list-1", 3);
-    expect(result).toBe(true);
-
-    const rows = await rawDb.getAllAsync<{ entry_id: number }>("SELECT entry_id FROM review_marks");
-    expect(rows).toHaveLength(1);
-    expect(rows[0].entry_id).toBe(1001);
+    const rows = await rawDb.getAllAsync("SELECT id, entry_id FROM review_marks");
+    expect(rows).toEqual([{ id: result, entry_id: 1001 }]);
   });
 
   test("deduplicates same entry on same logical day", async () => {
     await markForReview(db, 1001, null, "list-1", 3);
     const second = await markForReview(db, 1001, null, "list-1", 3);
-    expect(second).toBe(false);
+    expect(second).toBeNull();
 
     const rows = await rawDb.getAllAsync("SELECT * FROM review_marks");
     expect(rows).toHaveLength(1);
@@ -69,8 +67,7 @@ describe("markForReview", () => {
     );
 
     // Today's mark should succeed
-    const result = await markForReview(db, 1001, null, "list-1", 3);
-    expect(result).toBe(true);
+    expect(await markForReview(db, 1001, null, "list-1", 3)).not.toBeNull();
 
     const rows = await rawDb.getAllAsync("SELECT * FROM review_marks");
     expect(rows).toHaveLength(2);
@@ -87,11 +84,21 @@ describe("markForReview", () => {
   test("deduplicates kanji marks on same day", async () => {
     await markForReview(db, 0, "火", "list-1", 3);
     const second = await markForReview(db, 0, "火", "list-1", 3);
-    expect(second).toBe(false);
+    expect(second).toBeNull();
   });
 });
 
 // ─── unmarkForReview ───
+
+describe("removeMark", () => {
+  test("removes only that mark, and says whether it was there", async () => {
+    const id = await markForReview(db, 1001, null, "list-1", 3);
+    await markForReview(db, 1002, null, "list-1", 3);
+    expect(await removeMark(db, id!)).toBe(true);
+    expect(await removeMark(db, id!)).toBe(false);
+    expect(await isMarkedToday(db, 1002, null, 3)).toBe(true);
+  });
+});
 
 describe("unmarkForReview", () => {
   test("removes today's mark and returns true", async () => {

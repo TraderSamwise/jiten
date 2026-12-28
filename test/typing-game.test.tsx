@@ -89,6 +89,24 @@ describe("going back to a word", () => {
   });
 });
 
+it("takes back what a word was mixed up with, along with its answer", async () => {
+  const bench = await start(3);
+  const [first, other] = page();
+  const confusions = () =>
+    bench.db.getAllAsync(
+      `SELECT entry_id_a FROM confusion_pairs WHERE deleted_at IS NULL
+       UNION ALL SELECT entry_id_a FROM confusion_events`,
+    );
+  await type(reading(other));
+  await settle();
+  expect(await confusions()).toHaveLength(2);
+  fireEvent.keyDown(input(), { key: "Backspace" });
+  await settle();
+  expect(await confusions()).toEqual([]);
+  await type(reading(first));
+  expect(await confusions()).toEqual([]);
+});
+
 describe("the time of the first word", () => {
   it("does not include choosing what to play", async () => {
     const bench = await openBench({ mode: "srs", words: 1 });
