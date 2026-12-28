@@ -4,6 +4,7 @@ import type {
   Bubble,
   BubbleKind,
   GameState,
+  PauseReason,
   GameMode,
   TimedDuration,
   WaveConfig,
@@ -47,22 +48,25 @@ export function getWaveConfig(
   return { ...tier, groupCount, wave };
 }
 
+function shuffle<T>(items: T[]): void {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+}
+
 // ─── Bubble creation ───
 
 let nextBubbleId = 0;
 
-function createBubblesForEntry(
-  entry: DictEntry,
-  waveConfig: WaveConfig,
-  existing: Bubble[],
-  fieldWidth: number,
-  fieldHeight: number,
-  now: number,
-  staggerMs: number,
-  enabledKinds: Set<BubbleKind>,
-): Bubble[] {
-  const bubbles: Bubble[] = [];
-  const items: { kind: BubbleKind; text: string }[] = [];
+interface BubbleItem {
+  kind: BubbleKind;
+  text: string;
+}
+
+/** What a word shows on the field, or nothing if that is too little to match. */
+function bubbleItems(entry: DictEntry, enabledKinds: Set<BubbleKind>): BubbleItem[] {
+  const items: BubbleItem[] = [];
 
   // Kanji (use first kanji text if available)
   if (enabledKinds.has("kanji") && entry.kanji.length > 0) {
@@ -85,9 +89,20 @@ function createBubblesForEntry(
   }
 
   // Need at least 2 items to form a matchable group
-  if (items.length < 2) return [];
+  return items.length < 2 ? [] : items;
+}
 
-  const allBubbles = [...existing, ...bubbles];
+function createBubbles(
+  entryId: number,
+  items: BubbleItem[],
+  waveConfig: WaveConfig,
+  existing: Bubble[],
+  fieldWidth: number,
+  fieldHeight: number,
+  now: number,
+): Bubble[] {
+  const bubbles: Bubble[] = [];
+  const allBubbles = [...existing];
   for (const item of items) {
     const width = estimateBubbleWidth(item.text, item.kind);
     const height = getBubbleHeight();
@@ -99,7 +114,7 @@ function createBubblesForEntry(
 
     const bubble: Bubble = {
       id: `b_${nextBubbleId++}`,
-      entryId: entry.id,
+      entryId,
       kind: item.kind,
       text: item.text,
       x: pos.x,
@@ -108,7 +123,7 @@ function createBubblesForEntry(
       vy: Math.sin(angle) * speed,
       width,
       height,
-      spawnedAt: now + staggerMs,
+      spawnedAt: now,
       lifetime: waveConfig.lifetime,
       collected: false,
       matched: false,
@@ -139,27 +154,13 @@ export function createInitialState(
   const entryIds: number[] = [];
 
   for (const e of entries) {
-    // Only include entries that have at least 2 of the enabled bubble-able fields
-    let fieldCount = 0;
-    if (enabledKinds.has("kanji") && e.kanji.length > 0) fieldCount++;
-    if (enabledKinds.has("reading") && e.kana.length > 0) fieldCount++;
-    if (
-      enabledKinds.has("meaning") &&
-      e.senses.length > 0 &&
-      e.senses[0].glosses.some((g) => g.lang === "eng")
-    )
-      fieldCount++;
-    if (fieldCount >= 2) {
+    if (bubbleItems(e, enabledKinds).length > 0) {
       entryMap.set(e.id, e);
       entryIds.push(e.id);
     }
   }
 
-  // Shuffle
-  for (let i = entryIds.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [entryIds[i], entryIds[j]] = [entryIds[j], entryIds[i]];
-  }
+  shuffle(entryIds);
 
   return {
     phase: "playing",
@@ -183,7 +184,8 @@ export function createInitialState(
     entries: entryMap,
     fieldWidth,
     fieldHeight,
-    paused: false,
+    pausedFor: new Set(),
+    pausedAt: 0,
     speedBonusThreshold: SCORING.SPEED_BONUS_THRESHOLD,
     speedPreset,
     enabledKinds,
@@ -192,7 +194,21 @@ export function createInitialState(
 
 // ─── Spawning ───
 
-/** Spawn a new wave of bubbles. Returns bubbles to add. */
+/** Takes the next word that is not on the field and has no bubble that looks like one there. */
+function takeFreeEntry(state: GameState, field: Bubble[]): number | null {
+  const shown = new Set(field.filter((b) => !b.matched && !b.expired).map((b) => b.text));
+  const next = state.entryQueue.findIndex(
+    (id) =>
+      !state.activeEntryIds.has(id) &&
+      !bubbleItems(state.entries.get(id)!, state.enabledKinds).some((item) => shown.has(item.text)),
+  );
+  return next < 0 ? null : state.entryQueue.splice(next, 1)[0];
+}
+
+/**
+ * Spawn a new wave of bubbles. Returns bubbles to add: fewer than the wave asks for,
+ * or none, when the list has no more words that are free.
+ */
 export function spawnWave(state: GameState, now: number): Bubble[] {
   const pairsOnly = state.enabledKinds.size === 2;
   const config = getWaveConfig(state.wave, state.speedPreset, state.mode, pairsOnly);
@@ -200,48 +216,33 @@ export function spawnWave(state: GameState, now: number): Bubble[] {
 
   // 1. Pick entries and create all bubbles (all at time=now, no stagger yet)
   for (let i = 0; i < config.groupCount; i++) {
-    if (state.entryQueue.length === 0) {
-      // Recycle: re-shuffle all entry IDs
-      const ids = [...state.entries.keys()];
-      for (let j = ids.length - 1; j > 0; j--) {
-        const k = Math.floor(Math.random() * (j + 1));
-        [ids[j], ids[k]] = [ids[k], ids[j]];
-      }
-      state.entryQueue = ids;
+    const field = [...state.bubbles, ...newBubbles];
+    let entryId = takeFreeEntry(state, field);
+    if (entryId === null) {
+      // Recycle the words already played, behind those still waiting
+      const played = [...state.entries.keys()].filter((id) => !state.entryQueue.includes(id));
+      shuffle(played);
+      state.entryQueue.push(...played);
+      entryId = takeFreeEntry(state, field);
     }
+    if (entryId === null) break;
 
-    const entryId = state.entryQueue.shift()!;
-    const entry = state.entries.get(entryId);
-    if (!entry) continue;
-
-    // Skip if already active
-    if (state.activeEntryIds.has(entryId)) {
-      i--; // retry
-      continue;
-    }
-
-    const bubbles = createBubblesForEntry(
-      entry,
-      config,
-      [...state.bubbles, ...newBubbles],
-      state.fieldWidth,
-      state.fieldHeight,
-      now,
-      0,
-      state.enabledKinds,
+    state.activeEntryIds.add(entryId);
+    newBubbles.push(
+      ...createBubbles(
+        entryId,
+        bubbleItems(state.entries.get(entryId)!, state.enabledKinds),
+        config,
+        field,
+        state.fieldWidth,
+        state.fieldHeight,
+        now,
+      ),
     );
-
-    if (bubbles.length > 0) {
-      state.activeEntryIds.add(entryId);
-      newBubbles.push(...bubbles);
-    }
   }
 
   // 2. Shuffle all bubbles so entries are interleaved
-  for (let i = newBubbles.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [newBubbles[i], newBubbles[j]] = [newBubbles[j], newBubbles[i]];
-  }
+  shuffle(newBubbles);
 
   // 3. Stagger spawn times: each bubble appears one at a time
   for (let i = 0; i < newBubbles.length; i++) {
@@ -249,6 +250,28 @@ export function spawnWave(state: GameState, now: number): Bubble[] {
   }
 
   return newBubbles;
+}
+
+// ─── Pausing ───
+
+/** Reasons are kept apart, so that returning to the app does not end the player's pause. */
+export function pauseGame(state: GameState, reason: PauseReason, now: number): void {
+  if (state.pausedFor.size === 0) state.pausedAt = now;
+  state.pausedFor.add(reason);
+}
+
+/** Lifts one reason, or all of them. The game goes on once none is left, its clocks moved past the pause. */
+export function resumeGame(state: GameState, now: number, reason?: PauseReason): boolean {
+  if (state.pausedFor.size === 0) return false;
+  if (reason) state.pausedFor.delete(reason);
+  else state.pausedFor.clear();
+  if (state.pausedFor.size > 0) return false;
+  const pauseDuration = now - state.pausedAt;
+  state.startedAt += pauseDuration;
+  for (const bubble of state.bubbles) {
+    if (!bubble.matched && !bubble.expired) bubble.spawnedAt += pauseDuration;
+  }
+  return true;
 }
 
 // ─── Tick (per-frame update) ───
@@ -260,7 +283,7 @@ export interface TickResult {
 }
 
 export function tick(state: GameState, now: number, deltaMs: number): TickResult {
-  if (state.paused) return { expired: [], needsNewWave: false, gameOver: false };
+  if (state.pausedFor.size > 0) return { expired: [], needsNewWave: false, gameOver: false };
 
   const deltaSec = deltaMs / 1000;
   const expired: Bubble[] = [];

@@ -19,6 +19,7 @@ import { PitchAccent } from "@/components/PitchAccent";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { PlayAudioButton } from "@/components/PlayAudioButton";
 import { useDatabase } from "@/db/provider";
+import { isDictFull } from "@/db/dict-download";
 import { getEntry } from "@/db/search";
 import { getCountersForWord } from "@/db/counter-search";
 import { Bookmark } from "@/lib/icons";
@@ -44,6 +45,9 @@ function isKanji(code: number): boolean {
   );
 }
 
+const NOT_YET_DOWNLOADED = "This entry will be available after the full dictionary downloads.";
+const NOT_IN_DICTIONARY = "This entry is not in the dictionary.";
+
 interface WordDetailProps {
   entryId: number;
 }
@@ -53,7 +57,9 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const { getToken } = useAuth();
   const navigation = useNavigation();
   const tabRouter = useTabRouter();
-  const [entry, setEntry] = useState<DictEntry | null>(null);
+  /** What was found for which id: an entry, or why there is none to show. */
+  const [found, setFound] = useState<{ id: number; entry: DictEntry | null; absence?: string }>();
+  const { entry = null, absence } = found && Object.is(found.id, entryId) ? found : {};
   const showRomaji = useAtomValue(showRomajiAtom);
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`e:${entryId}`));
   const { handlePress, handleLongPress, popoverVisible, dismissPopover, onListToggled } =
@@ -84,11 +90,28 @@ export function WordDetail({ entryId }: WordDetailProps) {
   }
 
   useEffect(() => {
-    if (!dictDb || !isReady || !entryId) return;
+    if (!dictDb || !isReady) return;
+    let cancelled = false;
+    const load = async () => {
+      const entry = entryId ? await getEntry(dictDb, entryId) : null;
+      if (entry) return { id: entryId, entry };
+      const absence = (await isDictFull()) ? NOT_IN_DICTIONARY : NOT_YET_DOWNLOADED;
+      return { id: entryId, entry, absence };
+    };
     const task = InteractionManager.runAfterInteractions(() => {
-      getEntry(dictDb, entryId).then(setEntry);
+      load()
+        .catch((err) => {
+          console.warn("[WordDetail] could not load the entry", err);
+          return { id: entryId, entry: null, absence: "This entry could not be loaded." };
+        })
+        .then((result) => {
+          if (!cancelled) setFound(result);
+        });
     });
-    return () => task.cancel();
+    return () => {
+      cancelled = true;
+      task.cancel();
+    };
   }, [dictDb, isReady, entryId]);
 
   // Decompose compound word into sub-words
@@ -97,9 +120,8 @@ export function WordDetail({ entryId }: WordDetailProps) {
       setWordParts([]);
       return;
     }
-    const word = entry.kanji[0]?.text ?? entry.kana[0]?.text ?? "";
     let cancelled = false;
-    decomposeWord(word, dictDb).then((parts) => {
+    decomposeWord(entry, dictDb).then((parts) => {
       if (!cancelled) setWordParts(parts);
     });
     return () => {
@@ -159,13 +181,10 @@ export function WordDetail({ entryId }: WordDetailProps) {
     }
   }
 
-  // Entry not found after loading completes — may be unavailable in mini DB
-  if (!entry && dictDb && isReady) {
+  if (absence) {
     return (
       <View className="flex-1 items-center justify-center p-6 bg-background">
-        <Text className="text-lg text-muted-foreground text-center">
-          This entry will be available after the full dictionary downloads.
-        </Text>
+        <Text className="text-lg text-muted-foreground text-center">{absence}</Text>
       </View>
     );
   }

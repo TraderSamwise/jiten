@@ -80,10 +80,12 @@ export function crownsFromProgress(progress: Map<string, CourseProgressRow>): No
  * A soft-deleted row is revived as genuinely new: the learner asked for the
  * course progress to be deleted, and reopening a node must not resurrect the
  * crown they threw away.
+ *
+ * Says whether it wrote anything, which the sync is then to hear of.
  */
-export async function markNodeSeen(db: WrappedUserDb, ref: NodeRef): Promise<void> {
+export async function markNodeSeen(db: WrappedUserDb, ref: NodeRef): Promise<boolean> {
   const now = new Date().toISOString();
-  await db.runAsync(
+  const { changes } = await db.runAsync(
     `INSERT INTO course_progress
        (id, course, unit, node, crown, first_seen_at, cracked_at, updated_at, deleted_at)
      VALUES (?, ?, ?, ?, 0, ?, NULL, ?, NULL)
@@ -97,9 +99,11 @@ export async function markNodeSeen(db: WrappedUserDb, ref: NodeRef): Promise<voi
        updated_at = CASE
          WHEN course_progress.deleted_at IS NULL THEN course_progress.updated_at
          ELSE excluded.updated_at END,
-       deleted_at = NULL`,
+       deleted_at = NULL
+     WHERE course_progress.deleted_at IS NOT NULL OR course_progress.first_seen_at IS NULL`,
     [nodeId(ref), ref.course, ref.unit, ref.node, now, now],
   );
+  return changes > 0;
 }
 
 /**

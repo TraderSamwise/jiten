@@ -60,16 +60,14 @@ import { toHiragana } from "wanakana";
 import { PitchAccent, splitMorae } from "@/components/PitchAccent";
 import { playEntryAudio } from "@/lib/audio";
 import {
-  romajiToKana,
   getTargetReading,
   getDisplayText,
   getAcceptedReadings,
-  compareChars,
   getKanjiColor,
-  hasFlickPending,
   type CharStatus,
 } from "@/lib/typing-utils";
-import { applyFlickPendingOverride, evaluateTypingInput } from "@/lib/typing-core";
+import { evaluateTypingInput } from "@/lib/typing-core";
+import { useAnswerPause } from "@/hooks/useAnswerPause";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
@@ -209,10 +207,20 @@ function TypingInput({
   const [furiganaRevealed, setFuriganaRevealed] = useState(false);
   const [done, setDone] = useState(false);
   const [isKanaInput, setIsKanaInput] = useState(false);
+  /** The input, while it is a whole reading that could still go on. */
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
   const inputRef = useRef<TextInput>(null);
 
-  const targetReading = getTargetReading(entry);
   const displayText = getDisplayText(entry);
+  const evaluate = (raw: string, isKana: boolean) =>
+    evaluateTypingInput({
+      raw,
+      target: getTargetReading(entry),
+      acceptedReadings: getAcceptedReadings(entry),
+      isKanaInput: isKana,
+    });
+  // Another reading than the first is shown once the learner types it
+  const { reading: targetReading, statuses: charStatuses } = evaluate(typedRomaji, isKanaInput);
   const targetChars = [...targetReading];
   const displayChars = [...displayText];
   const displayDiffersFromReading = displayText !== targetReading;
@@ -237,15 +245,6 @@ function TypingInput({
     document.addEventListener("keydown", handleClearWord, true);
     return () => document.removeEventListener("keydown", handleClearWord, true);
   }, [done]);
-
-  // Compute char statuses from current typed kana
-  const converted = romajiToKana(typedRomaji);
-  const flickPending = isKanaInput && hasFlickPending(converted, targetReading);
-  const charStatuses: CharStatus[] = applyFlickPendingOverride(
-    compareChars(converted, targetReading),
-    converted,
-    flickPending,
-  );
 
   // Pitch accent data
   const pitch = entry.pitchAccents.find((pa) => pa.reading === targetReading);
@@ -303,13 +302,10 @@ function TypingInput({
       statuses,
       flickPending: isFlickPending,
       isCorrect,
+      waiting,
       overrun,
-    } = evaluateTypingInput({
-      raw,
-      target: targetReading,
-      acceptedReadings: getAcceptedReadings(entry),
-      isKanaInput: kanaInput,
-    });
+    } = evaluate(raw, kanaInput);
+    setWaitingFor(waiting ? raw : null);
 
     // Auto-furigana: reveal on mistype (but not if flick-pending)
     if (frontFaceIsKanji && !furiganaRevealed) {
@@ -319,30 +315,36 @@ function TypingInput({
     }
 
     if (isCorrect) {
-      setDone(true);
-      inputRef.current?.blur();
-      onComplete(true);
+      finish(true);
       return;
     }
 
-    if (overrun) {
-      setDone(true);
-      inputRef.current?.blur();
-      onComplete(false);
-      return;
-    }
+    if (overrun) finish(false);
   }
 
+  function finish(wasCorrect: boolean) {
+    setDone(true);
+    setWaitingFor(null);
+    inputRef.current?.blur();
+    onComplete(wasCorrect);
+  }
+
+  /** Takes a whole reading that could go on. False if there is none. */
+  function takeWaitingAnswer(): boolean {
+    if (done || !evaluate(typedRomaji, isKanaInput).waiting) return false;
+    finish(true);
+    return true;
+  }
+  useAnswerPause(waitingFor, takeWaitingAnswer);
+
   function handleSubmitEditing() {
-    if (done) return;
+    if (done || takeWaitingAnswer()) return;
     if (frontFaceIsKanji && !furiganaRevealed) {
       // First Enter: reveal furigana hint
       setFuriganaRevealed(true);
     } else {
       // Second Enter (or non-kanji front): give up
-      setDone(true);
-      inputRef.current?.blur();
-      onComplete(false);
+      finish(false);
     }
   }
 
@@ -1088,7 +1090,7 @@ function StudyScreen() {
   const { dictDb, audioDb } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
-  const { markDirty } = useSync();
+  const { markDirty, noteClock } = useSync();
   const sessionDirtyRef = useRef(false);
   const storeList = useListsStore((s) => s.lists.find((l) => l.id === listId));
   const setLists = useListsStore((s) => s.setLists);
@@ -1741,6 +1743,7 @@ function StudyScreen() {
           listId,
           SEQUENTIAL_BATCH,
           resolveWords,
+          markDirty,
         );
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
@@ -1946,6 +1949,7 @@ function StudyScreen() {
         alert("Answer not saved", `Your answer could not be saved. ${retry}`);
       })
       .finally(() => {
+        noteClock();
         answeringRef.current = null;
       });
   }
