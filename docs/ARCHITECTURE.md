@@ -799,8 +799,8 @@ The first sync, and the first after an update that adds migrations, reads the co
 One row must not stop the others, and on web a failed local statement also reloads the page, so known cases are looked for rather than caught:
 
 - **A card in a list this device does not have.** Built-in lists never sync and are made when the Lists tab is first opened, but cards in them do sync. Such a table is written with foreign keys off; the list turns up later under the same id. Pushes use the client's `migrate()`, which is `batch()` with foreign keys off, because libsql-server enforces them and never has that list.
-- **The same confused kanji pair under two ids.** `idx_confusion_pairs_unique` allows one. The device takes the server's id, keeps the larger count, and deletes its own id from the server.
-- **Anything else a constraint refuses** is left out and reported to Sentry once per launch. The cursor for that direction stays where it was, so the row is tried again on the next sync. More than 20 refusals in one batch fail the sync.
+- **The same confused kanji pair under two ids.** `idx_confusion_pairs_unique` allows one. The larger count is kept. A pair this device never sent takes the server's id, since an app that cannot settle a pair may hold it. Between two ids the server has had, the smaller wins, so devices settling it at the same moment agree; the larger is deleted only by the push that writes the smaller.
+- **Anything else a constraint refuses** is left out and reported to Sentry once per launch. The cursor moves on and the row is remembered by key (`refused_pull`, `refused_push`). A refused push goes again with the next push that has something else in it, and a refused pull is asked for again with the next pull, so an idle device costs nothing and other devices are not told to pull. More than 20 such rows in one direction fail the sync, because then the fault is not in the rows.
 
 #### Conflict resolution
 
@@ -958,13 +958,15 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 
 ### Sync metadata (`sync_meta` table)
 
-| Key                      | Purpose                                         |
-| ------------------------ | ----------------------------------------------- |
-| `last_sync_at`           | ISO timestamp of last successful sync           |
-| `last_seen_push_version` | Remote version counter (skip pull if unchanged) |
-| `remote_schema_version`  | Last remote migration confirmed on the server   |
-| `columns_cache`          | Columns both sides have, by table (JSON)        |
-| `sync_dirty`             | `"1"` if unsaved changes exist since last sync  |
+| Key                      | Purpose                                          |
+| ------------------------ | ------------------------------------------------ |
+| `last_sync_at`           | ISO timestamp of last successful sync            |
+| `last_seen_push_version` | Remote version counter (skip pull if unchanged)  |
+| `remote_schema_version`  | Last remote migration confirmed on the server    |
+| `columns_cache`          | Columns both sides have, by table (JSON)         |
+| `refused_pull`           | Rows this device could not take, by table (JSON) |
+| `refused_push`           | Rows the server would not take, by table (JSON)  |
+| `sync_dirty`             | `"1"` if unsaved changes exist since last sync   |
 
 ### Background downloads and sync ordering
 

@@ -25,14 +25,26 @@ const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
 /** Past this many refused rows the fault is not in the rows, so the sync fails. */
 const MAX_REFUSED_ROWS = 20;
 
+const REFUSED_PULL_KEY = "refused_pull";
+const REFUSED_PUSH_KEY = "refused_push";
+
+/** Primary keys by table. */
+type RowKeys = Record<string, string[]>;
+
 /** What one sync's pull hands to its push. */
 interface PullOutcome {
   pulled: number;
-  /** False if a row was left out, so the same rows must be asked for again. */
-  complete: boolean;
   pulledKeys: Map<string, Set<string>>;
-  /** Confusion pairs this device gave up for the server's copy of the same pair. */
-  replacedPairs: Set<string>;
+  /** Server copies of a confusion pair that lost to the one this device now holds. */
+  losingPairs: Set<string>;
+  /** Rows this device could not take, to be asked for again. */
+  refused: RowKeys;
+}
+
+interface Outgoing {
+  statement: InStatement;
+  /** Absent for a statement that carries no row of the user's. */
+  row?: { table: string; key: string };
 }
 
 function getColumns(
@@ -60,6 +72,33 @@ function reportSkippedRows(direction: "pull" | "push", reason: string): void {
 // ---------------------------------------------------------------------------
 // Rows that cannot simply be written
 // ---------------------------------------------------------------------------
+
+/**
+ * Refused rows are remembered by key while the cursors move on. Holding a cursor
+ * back for them instead would send or fetch everything since, on every sync.
+ */
+async function readRefused(db: WrappedUserDb, key: string): Promise<RowKeys> {
+  const saved = await getSyncMeta(db, key);
+  return saved ? (JSON.parse(saved) as RowKeys) : {};
+}
+
+async function saveRefused(
+  db: WrappedUserDb,
+  key: string,
+  before: RowKeys,
+  after: RowKeys,
+): Promise<void> {
+  const next = JSON.stringify(after);
+  if (next !== JSON.stringify(before)) await setSyncMeta(db, key, next);
+}
+
+function refuse(refused: RowKeys, table: string, key: string): void {
+  (refused[table] ??= []).push(key);
+  if (Object.values(refused).flat().length > MAX_REFUSED_ROWS)
+    throw new Error(`Sync could not write more than ${MAX_REFUSED_ROWS} rows`);
+}
+
+const placeholdersFor = (values: readonly unknown[]) => values.map(() => "?").join(", ");
 
 /**
  * Whether any row belongs to a list this device does not have. The built-in
@@ -120,14 +159,19 @@ const PAIR_KEY = [
 
 /**
  * Two devices can each record the same pair under an id of their own, and only
- * one of them fits here. Keep the server's id, which other devices already hold,
- * and the best of both rows. Returns the id given up, or null if there was none.
+ * one of them fits here. Settle on one id and the best of both rows.
+ *
+ * A pair the server has never had gives way to the server's, which other devices
+ * already hold. Between two it has had, the smaller id wins, so that devices
+ * settling it at the same time agree; the larger is then deleted from the server
+ * in the push that writes the smaller, never on its own.
  */
-async function adoptServerPair(
+async function settlePair(
   db: WrappedUserDb,
   remote: Record<string, any>,
   cols: string[],
-): Promise<{ replaced: string; changed: boolean } | null> {
+  wasSent: (local: Record<string, any>) => boolean,
+): Promise<{ id: string; loser: string | null; push: boolean } | null> {
   // The index does not hold a word pair, whose literals are NULL, to be unique.
   if (remote.kanji_literal_a == null || remote.kanji_literal_b == null) return null;
   const local = await db.getFirstAsync<Record<string, any>>(
@@ -136,9 +180,13 @@ async function adoptServerPair(
   );
   if (!local) return null;
 
+  const [localId, remoteId] = [String(local.id), String(remote.id)];
+  const bothSent = wasSent(local);
+  const id = bothSent && localId < remoteId ? localId : remoteId;
   const newer = String(local.updated_at) > String(remote.updated_at) ? local : remote;
   const merged: Record<string, any> = {
     ...remote,
+    id,
     // The larger, not the sum: a sync that is repeated must not count twice.
     confusion_count: Math.max(local.confusion_count, remote.confusion_count),
     last_confused_at:
@@ -148,16 +196,16 @@ async function adoptServerPair(
     created_at: local.created_at < remote.created_at ? local.created_at : remote.created_at,
     deleted_at: newer.deleted_at,
   };
-  const changed = cols.some((c) => merged[c] !== remote[c]);
-  if (changed)
+  const push = bothSent || cols.some((c) => merged[c] !== remote[c]);
+  if (push)
     merged.updated_at = new Date(
       Math.max(Date.now(), (Date.parse(newer.updated_at) || 0) + 1),
     ).toISOString();
   await db.runAsync(
     `UPDATE confusion_pairs SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`,
-    [...cols.map((c) => merged[c]), local.id],
+    [...cols.map((c) => merged[c]), localId],
   );
-  return { replaced: String(local.id), changed };
+  return { id, loser: bothSent ? (id === localId ? remoteId : localId) : null, push };
 }
 
 // ---------------------------------------------------------------------------
@@ -169,15 +217,17 @@ async function pullAll(
   turso: Client,
   columns: TableColumns,
   lastSyncAt: string,
+  lastPushedAt: string,
+  refusedBefore: RowKeys,
   onProgress?: (progress: number) => void,
 ): Promise<PullOutcome> {
   const outcome: PullOutcome = {
     pulled: 0,
-    complete: true,
     pulledKeys: new Map(),
-    replacedPairs: new Set(),
+    losingPairs: new Set(),
+    refused: {},
   };
-  const { pulledKeys: pulledKeysByTable, replacedPairs } = outcome;
+  const { pulledKeys: pulledKeysByTable, losingPairs, refused } = outcome;
   // Build per-table pull metadata
   const tableMeta: {
     name: string;
@@ -207,9 +257,11 @@ async function pullAll(
     const colList = meta.cols.join(", ");
     const placeholders = meta.cols.map(() => "?").join(", ");
 
+    const again = refusedBefore[meta.name] ?? [];
+    const orAgain = again.length > 0 ? ` OR ${meta.pk} IN (${placeholdersFor(again)})` : "";
     const result = await turso.execute({
-      sql: `SELECT ${colList} FROM ${meta.name} WHERE ${meta.timestampCol} > ?`,
-      args: [lastSyncAt],
+      sql: `SELECT ${colList} FROM ${meta.name} WHERE ${meta.timestampCol} > ?${orAgain}`,
+      args: [lastSyncAt, ...again],
     });
     const { rows } = result;
     onProgress?.((ti + 1) / tableMeta.length);
@@ -250,20 +302,26 @@ async function pullAll(
           // Use ON CONFLICT DO UPDATE to preserve local-only columns (e.g. raw_content)
           const updateCols = meta.cols.filter((c) => c !== meta.pk);
           const updateSet = updateCols.map((c) => `${c}=excluded.${c}`).join(", ");
+          const pulledPairs = pulledKeysByTable.get("confusion_pairs");
           try {
-            const adopted =
+            const settled =
               meta.name === "confusion_pairs"
-                ? await adoptServerPair(
+                ? await settlePair(
                     localDb,
                     Object.fromEntries(meta.cols.map((c, i) => [c, values[i]])),
                     meta.cols,
+                    (local) =>
+                      pulledPairs?.has(String(local.id)) ||
+                      String(local.created_at) <= lastPushedAt,
                   )
                 : null;
-            if (adopted) {
-              replacedPairs.add(adopted.replaced);
-              replacedPairs.delete(pkVal);
+            if (settled) {
+              if (settled.loser) losingPairs.add(settled.loser);
               outcome.pulled++;
-              if (adopted.changed) continue; // merged, so it has to be pushed
+              if (settled.push) {
+                pulledPairs?.delete(settled.id);
+                continue;
+              }
             } else {
               await localDb.runAsync(
                 `INSERT INTO ${meta.name} (${colList}) VALUES (${placeholders}) ON CONFLICT(${meta.pk}) DO UPDATE SET ${updateSet}`,
@@ -273,8 +331,8 @@ async function pullAll(
             }
           } catch (err) {
             if (!isConstraintError(err)) throw err;
-            outcome.complete = false;
             reportSkippedRows("pull", String(err));
+            refuse(refused, meta.name, pkVal);
             continue;
           }
           let pulledKeys = pulledKeysByTable.get(meta.name);
@@ -326,22 +384,24 @@ function refusedStatement(err: unknown): number | null {
 
 /**
  * Send one batch, leaving out any row the server refuses, so that a bad row
- * cannot hold back the rest. Returns how many were left out.
+ * cannot hold back the rest.
  *
  * `migrate` is `batch` with foreign keys off. The hosted server enforces them,
  * and it never has the parent of a card in a built-in list, which stays local.
  */
-async function sendBatch(turso: Client, batch: InStatement[]): Promise<number> {
-  const rows = [...batch];
-  for (let refused = 0; ; refused++) {
+async function sendBatch(turso: Client, batch: Outgoing[], refused: RowKeys): Promise<void> {
+  const left = [...batch];
+  for (;;) {
     try {
-      await turso.migrate(rows);
-      return refused;
+      await turso.migrate(left.map(({ statement }) => statement));
+      return;
     } catch (err) {
       const index = refusedStatement(err);
-      if (index === null || refused >= MAX_REFUSED_ROWS) throw err;
+      const row = index === null ? undefined : left[index]?.row;
+      if (index === null || !row) throw err;
       reportSkippedRows("push", String(err));
-      rows.splice(index, 1);
+      refuse(refused, row.table, row.key);
+      left.splice(index, 1);
     }
   }
 }
@@ -351,13 +411,13 @@ async function pushAll(
   turso: Client,
   columns: TableColumns,
   lastSyncAt: string,
-  { pulledKeys: pulledKeysByTable, replacedPairs }: PullOutcome,
+  { pulledKeys: pulledKeysByTable, losingPairs }: PullOutcome,
+  refusedBefore: RowKeys,
   onProgress?: (progress: number) => void,
-): Promise<{ pushed: number; complete: boolean }> {
-  const allStmts: InStatement[] = [...replacedPairs].map((id) => ({
-    sql: "DELETE FROM confusion_pairs WHERE id = ?",
-    args: [id],
-  }));
+): Promise<{ pushed: number; refused: RowKeys }> {
+  const outgoing: Outgoing[] = [];
+  /** Rows refused earlier: sent along with others, but no reason to send by themselves. */
+  const again: Outgoing[] = [];
 
   for (const table of MUTABLE_TABLES) {
     const excludeCols = "excludeCols" in table ? table.excludeCols : undefined;
@@ -370,6 +430,13 @@ async function pushAll(
       `SELECT ${colList} FROM ${table.name} WHERE ${table.timestampCol} > ?${filter}`,
       [lastSyncAt],
     );
+    const refused = refusedBefore[table.name] ?? [];
+    const refusedRows = refused.length
+      ? await localDb.getAllAsync<Record<string, any>>(
+          `SELECT ${colList} FROM ${table.name} WHERE ${table.pk} IN (${placeholdersFor(refused)}) AND ${table.timestampCol} <= ?${filter}`,
+          [...refused, lastSyncAt],
+        )
+      : [];
     const pulledKeys = pulledKeysByTable.get(table.name);
     const pushRows = pulledKeys
       ? rows.filter((row) => !pulledKeys.has(String(row[table.pk])))
@@ -379,12 +446,20 @@ async function pushAll(
     // DELETE+INSERT cycle which triggers FK cascade violations.
     const updateCols = cols.filter((c) => c !== table.pk);
     const updateSet = updateCols.map((c) => `${c}=excluded.${c}`).join(", ");
-    for (const row of pushRows) {
-      allStmts.push({
+    const upsert = (row: Record<string, any>): Outgoing => ({
+      statement: {
         sql: `INSERT INTO ${table.name} (${colList}) VALUES (${placeholders}) ON CONFLICT(${table.pk}) DO UPDATE SET ${updateSet}`,
         args: cols.map((c) => row[c] ?? null),
-      });
-    }
+      },
+      row: { table: table.name, key: String(row[table.pk]) },
+    });
+    if (table.name === "confusion_pairs")
+      for (const id of losingPairs)
+        outgoing.push({
+          statement: { sql: "DELETE FROM confusion_pairs WHERE id = ?", args: [id] },
+        });
+    outgoing.push(...pushRows.map(upsert));
+    again.push(...refusedRows.map(upsert));
   }
 
   for (const table of CLOUD_APPEND_TABLES) {
@@ -402,32 +477,36 @@ async function pushAll(
       : rows;
     console.log(`[Sync] push ${table.name}: ${pushRows.length} rows`);
     for (const row of pushRows) {
-      allStmts.push({
-        sql: `INSERT OR IGNORE INTO ${table.name} (${colList}) VALUES (${placeholders})`,
-        args: cols.map((c) => row[c] ?? null),
+      outgoing.push({
+        statement: {
+          sql: `INSERT OR IGNORE INTO ${table.name} (${colList}) VALUES (${placeholders})`,
+          args: cols.map((c) => row[c] ?? null),
+        },
+        row: { table: table.name, key: String(row[table.pk]) },
       });
     }
   }
 
-  if (allStmts.length === 0) return { pushed: 0, complete: true };
+  if (outgoing.length === 0) return { pushed: 0, refused: refusedBefore };
+  outgoing.push(...again);
 
-  console.log(`[Sync] pushing ${allStmts.length} statements`);
+  console.log(`[Sync] pushing ${outgoing.length} statements`);
 
-  let refused = 0;
+  const refused: RowKeys = {};
   const CHUNK_SIZE = 500;
-  const totalChunks = Math.ceil(allStmts.length / CHUNK_SIZE);
-  for (let i = 0; i < allStmts.length; i += CHUNK_SIZE) {
-    const chunk = allStmts.slice(i, i + CHUNK_SIZE);
+  const totalChunks = Math.ceil(outgoing.length / CHUNK_SIZE);
+  for (let i = 0; i < outgoing.length; i += CHUNK_SIZE) {
+    const chunk = outgoing.slice(i, i + CHUNK_SIZE);
     // Append push_version increment to the last chunk so data + version are atomic
-    if (i + CHUNK_SIZE >= allStmts.length) {
-      chunk.push(BUMP_PUSH_VERSION);
+    if (i + CHUNK_SIZE >= outgoing.length) {
+      chunk.push({ statement: BUMP_PUSH_VERSION });
     }
-    refused += await sendBatch(turso, chunk);
+    await sendBatch(turso, chunk, refused);
     const chunkNum = Math.floor(i / CHUNK_SIZE) + 1;
     console.log(`[Sync] pushed chunk ${chunkNum}/${totalChunks} (${chunk.length} stmts)`);
     onProgress?.(chunkNum / totalChunks);
   }
-  return { pushed: allStmts.length - refused, complete: refused === 0 };
+  return { pushed: outgoing.length - Object.values(refused).flat().length, refused };
 }
 
 // ---------------------------------------------------------------------------
@@ -541,9 +620,9 @@ export async function sync(
     // 3. Check remote push_version — skip pull if nothing changed remotely
     let pull: PullOutcome = {
       pulled: 0,
-      complete: true,
       pulledKeys: new Map(),
-      replacedPairs: new Set(),
+      losingPairs: new Set(),
+      refused: {},
     };
     const remotePushVersion = await turso.execute(
       "SELECT value FROM sync_meta WHERE key = 'push_version'",
@@ -564,11 +643,13 @@ export async function sync(
       // 4. Pull — per-table requests with progress 0.1→0.5
       onLabel?.("Downloading...");
       const pullStartedAt = new Date().toISOString();
-      pull = await pullAll(localDb, turso, columns, lastPulledAt, (p) =>
+      const refusedPulls = await readRefused(localDb, REFUSED_PULL_KEY);
+      pull = await pullAll(localDb, turso, columns, lastPulledAt, lastPushedAt, refusedPulls, (p) =>
         onProgress?.(0.1 + p * 0.4),
       );
       console.log(`[Sync] pull: ${Date.now() - t0}ms (${pull.pulled} rows)`);
-      if (pull.complete) await setSyncMeta(localDb, LAST_PULLED_AT_KEY, pullStartedAt);
+      await saveRefused(localDb, REFUSED_PULL_KEY, refusedPulls, pull.refused);
+      await setSyncMeta(localDb, LAST_PULLED_AT_KEY, pullStartedAt);
       if (pull.pulled > 0) {
         await onPullApplied?.(pull.pulled);
       }
@@ -578,15 +659,18 @@ export async function sync(
     // 5. Push — progress 0.5→1.0 proportional to chunks
     onLabel?.("Uploading...");
     const pushStartedAt = new Date().toISOString();
-    const { pushed, complete: pushedAll } = await pushAll(
+    const refusedPushes = await readRefused(localDb, REFUSED_PUSH_KEY);
+    const { pushed, refused } = await pushAll(
       localDb,
       turso,
       columns,
       lastPushedAt,
       pull,
+      refusedPushes,
       (p) => onProgress?.(0.5 + p * 0.5),
     );
-    if (pushedAll) await setSyncMeta(localDb, LAST_PUSHED_AT_KEY, pushStartedAt);
+    await saveRefused(localDb, REFUSED_PUSH_KEY, refusedPushes, refused);
+    await setSyncMeta(localDb, LAST_PUSHED_AT_KEY, pushStartedAt);
     onProgress?.(1);
     onLabel?.("");
     console.log(`[Sync] push: ${Date.now() - t0}ms (${pushed} stmts)`);
@@ -599,10 +683,7 @@ export async function sync(
     const pulled = pull.pulled + blobs;
 
     // 7. push_version was incremented atomically in pushAll's last batch
-    // An unfinished pull keeps the old version, so the next sync pulls again.
-    if (!pull.complete) {
-      console.warn("[Sync] Pull left rows out; the next sync asks for them again");
-    } else if (pushed > 0) {
+    if (pushed > 0) {
       const newVersionResult = await turso.execute(
         "SELECT value FROM sync_meta WHERE key = 'push_version'",
       );

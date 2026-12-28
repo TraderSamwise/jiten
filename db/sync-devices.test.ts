@@ -384,20 +384,75 @@ describe("a row that cannot simply be written", () => {
     expect(await noteOn(a, "水")).toBe("after the pair");
   });
 
-  it("merges a pair the server already holds under both ids", async () => {
-    const [a, b] = devices;
-    await confuse(a);
-    await confuse(b);
-    await syncOn(a);
-    const [row] = await b.db.getAllAsync<Row>("SELECT * FROM confusion_pairs");
-    const cols = Object.keys(row);
-    server
-      .prepare(`INSERT INTO confusion_pairs (${cols}) VALUES (${cols.map(() => "?")})`)
-      .run(...Object.values(row));
-    await setMeta(a, "last_seen_push_version", "-1");
-    await setMeta(a, "last_pulled_at", "1970-01-01T00:00:00.000Z");
-    await addDevice();
+  /** Each device holds the pair under its own id, and the server under both. */
+  async function pairUnderBothIds(ids: string[]) {
+    await syncOn(devices[0]);
+    for (const [i, device] of devices.entries()) {
+      await confuse(device);
+      await device.db.runAsync("UPDATE confusion_pairs SET id = ?", [ids[i]]);
+      const [row] = await device.db.getAllAsync<Row>("SELECT * FROM confusion_pairs");
+      const cols = Object.keys(row);
+      server
+        .prepare(`INSERT INTO confusion_pairs (${cols}) VALUES (${cols.map(() => "?")})`)
+        .run(...Object.values(row));
+      pass(1000);
+    }
+    for (const device of devices) {
+      await setMeta(device, "last_pushed_at", now());
+      await setMeta(device, "last_pulled_at", "1970-01-01T00:00:00.000Z");
+      await setMeta(device, "last_seen_push_version", "-1");
+    }
+    pass(1000);
+  }
+
+  it.each([
+    { ids: ["id-1", "id-2"], first: 0 },
+    { ids: ["id-1", "id-2"], first: 1 },
+    { ids: ["id-2", "id-1"], first: 0 },
+    { ids: ["id-2", "id-1"], first: 1 },
+  ])("settles a pair in overlapping syncs, $ids, device $first pushing first", async (c) => {
+    await pairUnderBothIds(c.ids);
+    // Both have pulled before either pushes, and then they push one after the other.
+    const release: (() => void)[] = [];
+    const pulled = devices.map(
+      (_, i) => () => new Promise<void>((resolve) => (release[i] = resolve)),
+    );
+    const syncs = devices.map(({ db, sync }, i) =>
+      sync(db, connect(server), undefined, undefined, pulled[i]),
+    );
+    await vi.waitFor(() => expect(release.filter(Boolean)).toHaveLength(2));
+    for (const i of [c.first, 1 - c.first]) {
+      release[i]();
+      expect((await syncs[i]).ok).toBe(true);
+      pass(1000);
+    }
+    expect(onServer("SELECT id FROM confusion_pairs")).toEqual([{ id: "id-1" }]);
+    expect(await settle()).toEqual(["ok", "ok"]);
+    await expectOnePair(1);
+  });
+
+  it("settles a pair the server holds under both ids on a new device", async () => {
+    await pairUnderBothIds(["id-2", "id-1"]);
+    devices.unshift(await addDevice());
+    devices.pop();
     expect(await settle()).toEqual(["ok", "ok", "ok"]);
+    await expectOnePair(1);
+  });
+
+  it("gives way to the server's id if its own was never sent", async () => {
+    const [a, b] = devices;
+    for (const [i, id] of [
+      [0, "id-2"],
+      [1, "id-1"],
+    ] as const) {
+      await confuse(devices[i]);
+      await devices[i].db.runAsync("UPDATE confusion_pairs SET id = ?", [id]);
+    }
+    await syncOn(a);
+    await syncOn(b);
+    // An app before JTN-50 on `a` could not take another id for its pair.
+    expect(onServer("SELECT id FROM confusion_pairs")).toEqual([{ id: "id-2" }]);
+    expect(await settle()).toEqual(["ok", "ok"]);
     await expectOnePair(1);
   });
 
@@ -431,7 +486,9 @@ describe("a row that cannot simply be written", () => {
     expect(await count(b, `srs_cards WHERE list_id = '${list}'`)).toBe(1);
   });
 
-  it("sends the rest when the server refuses one, and tries that one again", async () => {
+  const version = () => onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
+
+  it("sends the rest when the server refuses one, at no lasting cost", async () => {
     const [a] = devices;
     await syncOn(a);
     server.exec("CREATE UNIQUE INDEX one_name ON lists(name)");
@@ -445,12 +502,29 @@ describe("a row that cannot simply be written", () => {
       { mnemonic: "after the list" },
     ]);
 
+    // Nothing new: nothing is sent, and other devices are not told to pull.
+    const before = version();
+    const turso = connect(server);
+    const migrate = vi.spyOn(turso, "migrate");
+    await a.sync(a.db, turso);
+    expect(migrate).not.toHaveBeenCalled();
+    expect(version()).toEqual(before);
+
+    // One edit: it and the refused row go, not everything since the refusal.
+    pass(1000);
+    await saveNote(a, "火", "later");
+    await a.sync(a.db, turso);
+    expect(migrate.mock.calls.map(([statements]) => statements.length)).toEqual([3, 2]);
+
     server.exec("DROP INDEX one_name");
+    pass(1000);
+    await saveNote(a, "氷", "later still");
     await syncOn(a);
     expect(onServer("SELECT id FROM lists WHERE id = 'bad'")).toHaveLength(1);
+    expect(await count(a, "sync_meta WHERE key = 'refused_push' AND value = '{}'")).toBe(1);
   });
 
-  it("takes the rest when this device refuses one, and asks for that one again", async () => {
+  it("takes the rest when this device refuses one, and asks for only that one again", async () => {
     const [a, b] = devices;
     await b.db.runAsync("CREATE UNIQUE INDEX one_name ON lists(name)");
     await createList(b, "same");
@@ -463,8 +537,18 @@ describe("a row that cannot simply be written", () => {
     expect(await count(b, "lists WHERE id = 'same'")).toBe(0);
 
     await b.db.runAsync("DROP INDEX one_name");
-    await syncOn(b);
+    await saveNote(a, "火", "later");
+    await syncOn(a);
+    expect((await syncOn(b)).pulled).toBe(2);
     expect(await count(b, "lists WHERE id = 'same'")).toBe(1);
+  });
+
+  it("fails visibly when it is not a matter of a few rows", async () => {
+    const [a] = devices;
+    await syncOn(a);
+    server.exec("CREATE UNIQUE INDEX one_kind ON lists(is_default)");
+    for (let i = 0; i < 25; i++) await createList(a, `l${i}`);
+    expect((await syncOn(a)).error).toMatch(/more than 20 rows/);
   });
 
   it("does not undo a transaction the app has open", async () => {
