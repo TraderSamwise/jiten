@@ -606,7 +606,7 @@ async function isCompareDue(
   background: boolean,
 ): Promise<boolean> {
   const compared = await getSyncMeta(db, COMPARED_VERSION_KEY);
-  // Restoring a backup, or choosing this device's data, clears the older record.
+  // Restoring a backup clears the older record.
   if (compared === null || (await getSyncMeta(db, LAST_SEEN_PUSH_VERSION_KEY)) === null)
     return true;
   // The clock was set back, so what was edited since looks as if it had been sent.

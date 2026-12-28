@@ -10,11 +10,14 @@ import React from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { AppState } from "react-native";
+import { env } from "@/lib/env";
+import { getTursoToken } from "@/lib/turso-token";
 import { createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
 import type { SyncResult } from "./sync-engine";
 import { moveCardsInCloud } from "./moved-cards";
 import { resetLocalUserData } from "./sync-helpers";
+import { createTursoClient } from "./turso-client";
 import type { WrappedUserDb } from "./user-db";
 
 // ---------------------------------------------------------------------------
@@ -33,7 +36,7 @@ const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }))
 vi.mock("./storage-full", () => ({ reportStorageFull }));
 vi.mock("./moved-cards", () => ({ moveCardsInCloud: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("./turso-client", () => ({
-  createTursoClient: () => ({ execute: mockExecute, batch: vi.fn() }),
+  createTursoClient: vi.fn(() => ({ execute: mockExecute, batch: vi.fn() })),
   isSyncEnabled: () => true,
 }));
 
@@ -532,6 +535,25 @@ describe("SyncProvider", () => {
     renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
     expect(noted).toEqual({ key: "removed_book:book" });
+  });
+
+  it("asks for another token than the one refused, for 10 seconds at most", async () => {
+    renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    const [user, token, renew] = vi.mocked(createTursoClient).mock.lastCall!;
+    expect([user, token]).toEqual(["test-user", "mock-token"]);
+
+    vi.mocked(getTursoToken).mockResolvedValueOnce("new");
+    expect(await renew("mock-token")).toBe("new");
+    expect(vi.mocked(getTursoToken).mock.lastCall).toEqual([
+      ...["test-user", expect.any(Function), env.API_BASE_URL],
+      "mock-token",
+    ]);
+
+    vi.mocked(getTursoToken).mockReturnValueOnce(new Promise(() => {}));
+    const late = expect(renew("new")).rejects.toThrow("timed out");
+    await advance(10_000);
+    await late;
   });
 
   it("waits for a running sync before the device's data gives way to the cloud's", async () => {

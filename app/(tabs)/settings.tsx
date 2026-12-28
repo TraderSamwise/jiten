@@ -492,11 +492,11 @@ export default function SettingsScreen() {
                   setImportResult(result);
                   setImportStatus("done");
                   triggerSync();
-                  if (result.refusedRows > 0) {
+                  if (result.refusedRows > 0 || result.failed.length > 0) {
                     const failed = result.failed.map((f) => f.table).join(", ");
                     alert(
                       "Partial import",
-                      `Imported ${result.succeeded.length} tables (${result.totalRows} rows).\nLeft out, as the database refused them: ${result.refusedRows} rows${failed && `\nFailed: ${failed}`}`,
+                      `Imported ${result.succeeded.length} tables (${result.totalRows} rows).\nLeft out, as they could not be restored: ${result.refusedRows} rows${failed && `\nFailed: ${failed}`}`,
                     );
                   }
                 } catch (err) {
