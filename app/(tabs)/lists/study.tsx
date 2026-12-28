@@ -1088,7 +1088,7 @@ function StudyScreen() {
   const { dictDb, audioDb } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
-  const { markDirty } = useSync();
+  const { markDirty, noteClock } = useSync();
   const sessionDirtyRef = useRef(false);
   const storeList = useListsStore((s) => s.lists.find((l) => l.id === listId));
   const setLists = useListsStore((s) => s.setLists);
@@ -1946,6 +1946,7 @@ function StudyScreen() {
         alert("Answer not saved", `Your answer could not be saved. ${retry}`);
       })
       .finally(() => {
+        noteClock();
         answeringRef.current = null;
       });
   }

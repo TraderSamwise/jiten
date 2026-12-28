@@ -48,6 +48,8 @@ interface SyncContextType {
   /** `compareNow` when the user asked for a sync, rather than changed something. */
   triggerSync: (compareNow?: boolean) => Promise<SyncResult>;
   markDirty: () => void;
+  /** For a change that a later `markDirty()` announces, as the clock may be right by then. */
+  noteClock: () => void;
   isDirty: boolean;
   syncWithChoice: (choice: SyncChoice) => Promise<void>;
   /**
@@ -134,6 +136,7 @@ const SyncContext = createContext<SyncContextType>({
   lastError: null,
   triggerSync: async () => noopResult,
   markDirty: () => {},
+  noteClock: () => {},
   isDirty: false,
   syncWithChoice: async () => {},
   replaceWithCloud: async () => {},
@@ -410,18 +413,21 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     [userId, userDb, requireCloud],
   );
 
+  const noteClock = useCallback(() => {
+    if (userDb) noteClockSetBack(userDb, tursoRef.current).catch(() => {});
+  }, [userDb]);
+
   const markDirty = useCallback(() => {
     changesRef.current++;
-    if (!userDb) return;
     // Now, as the clock can be right again before a sync is tried.
-    noteClockSetBack(userDb, tursoRef.current).catch(() => {});
-    if (dirtyRef.current) return;
+    noteClock();
+    if (!userDb || dirtyRef.current) return;
     dirtyRef.current = true;
     setIsDirtyState(true);
     userDb
       .runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", ["sync_dirty", "1"])
       .catch(() => {});
-  }, [userDb]);
+  }, [userDb, noteClock]);
 
   // Run a task that rewrites the tables with no sync before it is over. A sync
   // asked for meanwhile is queued, as it is behind another sync.
@@ -765,6 +771,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         lastError,
         triggerSync,
         markDirty,
+        noteClock,
         isDirty: isDirtyState,
         syncWithChoice,
         replaceWithCloud,
