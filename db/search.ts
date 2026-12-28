@@ -1,5 +1,5 @@
 import * as SQLite from "expo-sqlite";
-import { toHiragana } from "wanakana";
+import { toHiragana, toRomaji } from "wanakana";
 import {
   deinflect,
   entryAdmitsInflection,
@@ -357,59 +357,57 @@ function findFirstMatchingGloss(entry: DictEntry, query: string): string {
 
 // ─── Search paths ───
 
+/** Sorts after every other character, so it ends the range of the texts with one prefix. */
+const LAST_CHARACTER = "\u{10FFFF}";
+
+interface PrefixMatch {
+  entry_id: number;
+  priority: number;
+  common: number;
+  exact: number;
+}
+
+/**
+ * Entries with a text that begins with one of `prefixes`: those that are the whole text
+ * first, then by priority. Ranked before the limit, since one kana begins thousands of
+ * words. A range and not LIKE, which cannot use the indexes and takes % for a wildcard.
+ */
+async function matchPrefixes(
+  db: SQLite.SQLiteDatabase,
+  prefixes: { column: "kanji.text" | "kana.text" | "kana.romaji"; prefix: string }[],
+): Promise<PrefixMatch[]> {
+  const sources = prefixes.map(({ column }) => {
+    const table = column.split(".")[0];
+    return `SELECT entry_id, ${column} = ? AS exact FROM ${table} WHERE ${column} >= ? AND ${column} < ?`;
+  });
+  const rows = await db.getAllAsync<PrefixMatch>(
+    `SELECT m.entry_id, e.priority, e.common, m.exact
+     FROM (${sources.join(" UNION ALL ")}) m
+     JOIN entries e ON e.id = m.entry_id
+     ORDER BY m.exact DESC, e.priority + e.common * 50 DESC, m.entry_id
+     LIMIT 1000`,
+    prefixes.flatMap(({ prefix }) => [prefix, prefix, prefix + LAST_CHARACTER]),
+  );
+  // An entry comes once for each of its texts. Grouping them in SQL takes longer.
+  const best = new Map<number, PrefixMatch>();
+  for (const row of rows) if (!best.has(row.entry_id)) best.set(row.entry_id, row);
+  return [...best.values()];
+}
+
 async function searchJapanese(
   db: SQLite.SQLiteDatabase,
   input: string,
   limit: number,
 ): Promise<ScoredEntry[]> {
-  const hiragana = toHiragana(input);
-
-  // Step 1: find matching entry IDs via prefix match (cap at 500 to stay within SQL variable limits)
-  const matchRows = await db.getAllAsync<{ entry_id: number }>(
-    `SELECT DISTINCT entry_id FROM (
-       SELECT entry_id FROM kanji WHERE text LIKE ?
-       UNION
-       SELECT entry_id FROM kana WHERE text LIKE ? OR text LIKE ?
-     ) LIMIT 500`,
-    [`${input}%`, `${hiragana}%`, `${input}%`],
-  );
-
-  if (matchRows.length === 0) return [];
-
-  const ids = matchRows.map((r) => r.entry_id);
-  const placeholders = ids.map(() => "?").join(",");
-
-  // Step 2: fetch entry metadata
-  const entryRows = await db.getAllAsync<RawEntryRow>(
-    `SELECT id as entry_id, priority, common FROM entries WHERE id IN (${placeholders})`,
-    ids,
-  );
-
-  // Step 3: check for exact matches
-  const [kanjiExact, kanaExact] = await Promise.all([
-    db.getAllAsync<{ entry_id: number }>(`SELECT entry_id FROM kanji WHERE text = ?`, [input]),
-    db.getAllAsync<{ entry_id: number }>(`SELECT entry_id FROM kana WHERE text = ? OR text = ?`, [
-      hiragana,
-      input,
-    ]),
+  const readings = new Set([toHiragana(input), input]);
+  const rows = await matchPrefixes(db, [
+    { column: "kanji.text", prefix: input },
+    ...[...readings].map((prefix) => ({ column: "kana.text" as const, prefix })),
   ]);
-  const exactSet = new Set([
-    ...kanjiExact.map((r) => r.entry_id),
-    ...kanaExact.map((r) => r.entry_id),
-  ]);
-
-  // Step 4: score
-  const results: ScoredEntry[] = entryRows.map((r) => {
-    const isExact = exactSet.has(r.entry_id);
-    const baseScore = isExact ? 10000 : 5000;
-    return {
-      entryId: r.entry_id,
-      score: baseScore + r.priority + r.common * 50,
-    };
-  });
-
-  results.sort((a, b) => b.score - a.score);
-  return results.slice(0, limit);
+  return rows.slice(0, limit).map((r) => ({
+    entryId: r.entry_id,
+    score: (r.exact ? 10000 : 5000) + r.priority + r.common * 50,
+  }));
 }
 
 async function searchRomaji(
@@ -419,41 +417,14 @@ async function searchRomaji(
 ): Promise<ScoredEntry[]> {
   const lower = input.toLowerCase();
   const hiragana = toHiragana(lower);
-
-  // Find matching entries via romaji or kana prefix (cap at 500 to stay within SQL variable limits)
-  const matchRows = await db.getAllAsync<{ entry_id: number }>(
-    `SELECT DISTINCT entry_id FROM kana WHERE romaji LIKE ? OR text LIKE ? LIMIT 500`,
-    [`${lower}%`, `${hiragana}%`],
-  );
-
-  if (matchRows.length === 0) return [];
-
-  const ids = matchRows.map((r) => r.entry_id);
-  const placeholders = ids.map(() => "?").join(",");
-
-  const entryRows = await db.getAllAsync<RawEntryRow>(
-    `SELECT id as entry_id, priority, common FROM entries WHERE id IN (${placeholders})`,
-    ids,
-  );
-
-  // Check for exact romaji/kana matches
-  const [romajiExact, kanaExact] = await Promise.all([
-    db.getAllAsync<{ entry_id: number }>(`SELECT entry_id FROM kana WHERE romaji = ?`, [lower]),
-    db.getAllAsync<{ entry_id: number }>(`SELECT entry_id FROM kana WHERE text = ?`, [hiragana]),
-  ]);
-  const exactSet = new Set([
-    ...romajiExact.map((r) => r.entry_id),
-    ...kanaExact.map((r) => r.entry_id),
-  ]);
-
-  const results: ScoredEntry[] = entryRows.map((r) => {
-    const isExact = exactSet.has(r.entry_id);
-    const baseScore = isExact ? 9000 : 4000;
-    return {
-      entryId: r.entry_id,
-      score: baseScore + r.priority + r.common * 50,
-    };
-  });
+  const prefixes: Parameters<typeof matchPrefixes>[1] = [{ column: "kana.romaji", prefix: lower }];
+  // "si" and "tu" are stored as "shi" and "tsu". For the rest the kana finds the same words.
+  if (toRomaji(hiragana) !== lower) prefixes.push({ column: "kana.text", prefix: hiragana });
+  const rows = await matchPrefixes(db, prefixes);
+  const results: ScoredEntry[] = rows.map((r) => ({
+    entryId: r.entry_id,
+    score: (r.exact ? 9000 : 4000) + r.priority + r.common * 50,
+  }));
 
   // Sense count tiebreaker: words with more senses are more common/fundamental
   const exactIds = results.filter((r) => r.score >= 9000).map((r) => r.entryId);

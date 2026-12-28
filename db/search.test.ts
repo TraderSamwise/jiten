@@ -314,6 +314,58 @@ describe("searchDictionary on conjugated words", () => {
   });
 });
 
+describe("searchDictionary on text that begins many words", () => {
+  const TREE = 3000900;
+  beforeEach(() => {
+    const words = raw.transaction(() => {
+      for (let i = 0; i < 600; i++) {
+        const word = { kanji: `規${i}`, kana: `き${"あいうえおかきくけこ"[i % 10]}${i}` };
+        addWord(raw, 3000000 + i, { ...word, romaji: `ki${i}`, pos: ["n"], glosses: ["rule"] });
+      }
+      addWord(raw, TREE, { kanji: "木", kana: "き", romaji: "ki", pos: ["n"], glosses: ["tree"] });
+      addWord(raw, TREE + 1, {
+        kanji: "昨日",
+        kana: "きのう",
+        romaji: "kinou",
+        pos: ["n"],
+        glosses: ["yesterday"],
+      });
+      raw.prepare("UPDATE entries SET priority = 90 WHERE id = ?").run(TREE + 1);
+    });
+    words();
+  });
+
+  test.each(["き", "キ", "ki", "KI"])("%s lists the whole word first", async (query) => {
+    const found = (await searchDictionary(db, query)).japanese.map(getDisplayText);
+    expect(found.slice(0, 2)).toEqual(["木", "昨日"]);
+    expect(found).toHaveLength(50);
+  });
+
+  test("romaji lists only words that begin with it, however it is spelled", async () => {
+    const extra: [number, string, string, string][] = [
+      [3001000, "死", "し", "shi"],
+      [3001001, "車", "しゃ", "sha"],
+    ];
+    for (const [id, kanji, kana, romaji] of extra) {
+      addWord(raw, id, { kanji, kana, romaji, pos: ["n"], glosses: ["word"] });
+    }
+    const found = async (query: string) =>
+      (await searchDictionary(db, query)).japanese.map(getDisplayText);
+    expect(await found("shi")).toEqual(["死"]);
+    expect(await found("si")).toEqual(["死", "車"]);
+  });
+
+  test("a word that is only as long as the text is found inside a list", async () => {
+    expect(await searchListEntries(db, "き", new Set([TREE, 3000001]))).toEqual([TREE, 3000001]);
+  });
+
+  test("% and _ are not wildcards", async () => {
+    expect((await searchDictionary(db, "き%")).japanese).toEqual([]);
+    expect((await searchDictionary(db, "規_")).japanese).toEqual([]);
+    expect((await searchDictionary(db, "_")).japanese).toEqual([]);
+  });
+});
+
 describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictionaries", () => {
   let dictRaw: Database.Database;
   let extRaw: Database.Database;
@@ -342,6 +394,19 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     ["ググった", "ググる"],
     ["tabemashita", "食べる"],
   ])("%s offers %s", async (query, expected) => {
+    expect((await search(query)).japanese.map(getDisplayText)).toContain(expected);
+  });
+
+  // Each begins thousands of entries.
+  test.each([
+    ["き", "木"],
+    ["し", "死"],
+    ["こ", "子"],
+    ["は", "は"],
+    ["が", "が"],
+    ["ki", "木"],
+    ["shi", "四"],
+  ])("%s lists %s", async (query, expected) => {
     expect((await search(query)).japanese.map(getDisplayText)).toContain(expected);
   });
 
