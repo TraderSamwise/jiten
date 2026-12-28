@@ -20,6 +20,7 @@ vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
 vi.mock("@/lib/last-user", () => ({
   getLastUser: async () => "user",
   setLastUser: async () => {},
+  requireOwner: async () => {},
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => dbs.user }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ triggerBackgroundDownloads() {} }) }));

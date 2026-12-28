@@ -11,7 +11,7 @@ import { resetLocalUserData, hasLocalData } from "./sync-helpers";
 import { noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
-import { getLastUser, setLastUser } from "@/lib/last-user";
+import { getLastUser, requireOwner, setLastUser } from "@/lib/last-user";
 import type { Client } from "@libsql/client/web";
 
 interface SyncContextType {
@@ -20,7 +20,8 @@ interface SyncContextType {
   syncLabel: string;
   lastSyncAt: string | null;
   lastError: string | null;
-  triggerSync: () => Promise<SyncResult>;
+  /** `compareNow` when the user asked for a sync, rather than changed something. */
+  triggerSync: (compareNow?: boolean) => Promise<SyncResult>;
   markDirty: () => void;
   isDirty: boolean;
   syncWithChoice: (choice: "merge" | "use-cloud" | "use-local") => Promise<void>;
@@ -31,6 +32,13 @@ interface SyncContextType {
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
   resolveFirstSyncChoice: (choice: "use-cloud" | "use-local" | "merge") => void;
+}
+
+interface SyncRequest {
+  force?: boolean;
+  silent?: boolean;
+  /** Look for other devices' changes now, though it reads the whole library. */
+  compareNow?: boolean;
 }
 
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
@@ -112,13 +120,15 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
   const dirtyRef = useRef(false);
+  /** Counts changes, so that a sync can tell whether one was made while it ran. */
+  const changesRef = useRef(0);
   const isOfflineRef = useRef(false);
   const lastSyncCompletedRef = useRef(0);
   const [isDirtyState, setIsDirtyState] = useState(false);
   const [isSilentSync, setIsSilentSync] = useState(false);
   // Len-1 sync queue: if a sync is requested while one is in progress, queue it.
   // If the queued entry was ever non-silent, it stays non-silent (sticky).
-  const pendingSyncRef = useRef<{ force: boolean; silent: boolean } | null>(null);
+  const pendingSyncRef = useRef<Required<SyncRequest> | null>(null);
 
   // Keep getToken in a ref to avoid re-running effects when its identity changes
   const getTokenRef = useRef(getToken);
@@ -168,12 +178,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (wasDirty) {
         dirtyRef.current = true;
         setIsDirtyState(true);
-        doSyncRef.current(true);
+        doSyncRef.current({ force: true, compareNow: true });
       } else {
         // Skip if last sync was within the sync interval
         const elapsed = lastSyncRow ? Date.now() - new Date(lastSyncRow.value).getTime() : Infinity;
         if (elapsed < SYNC_INTERVAL_MS) return;
-        doSyncRef.current();
+        doSyncRef.current({ compareNow: true });
       }
     })();
     return () => {
@@ -263,6 +273,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   );
 
   const markDirty = useCallback(() => {
+    changesRef.current++;
     if (!userDb || dirtyRef.current) return;
     dirtyRef.current = true;
     setIsDirtyState(true);
@@ -290,7 +301,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         ]);
       }
       // All paths: trigger a visible forced sync
-      await doSyncRef.current(true);
+      await doSyncRef.current({ force: true, compareNow: true });
     },
     [userDb],
   );
@@ -310,15 +321,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   // We need a ref to doSync so resetInterval and the interval callback
   // always call the latest version without a circular dep.
-  const doSyncRef = useRef<
-    (opts?: boolean | { force?: boolean; silent?: boolean }) => Promise<SyncResult>
-  >(async () => noopResult);
+  const doSyncRef = useRef<(request: SyncRequest) => Promise<SyncResult>>(async () => noopResult);
 
   const doSync = useCallback(
-    async (opts?: boolean | { force?: boolean; silent?: boolean }): Promise<SyncResult> => {
-      const force = typeof opts === "boolean" ? opts : (opts?.force ?? false);
-      const silent = typeof opts === "object" && opts?.silent === true;
-
+    async ({
+      force = false,
+      silent = false,
+      compareNow = false,
+    }: SyncRequest): Promise<SyncResult> => {
       const turso = tursoRef.current;
       if (!isRealUser || !userDb || !turso) return noopResult;
 
@@ -328,6 +338,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         pendingSyncRef.current = {
           force: force || (prev?.force ?? false),
           silent: silent && (prev?.silent ?? true),
+          compareNow: compareNow || (prev?.compareNow ?? false),
         };
         return noopResult;
       }
@@ -342,6 +353,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       setSyncLabel("");
 
       try {
+        const changesBefore = changesRef.current;
+        await requireOwner(userId);
         try {
           if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, turso);
           await noteRemovedBooks(userDb, turso);
@@ -353,26 +366,28 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
         queuedUnsentRef.current = true;
         let pulledRowsAppliedDuringSync = 0;
-        const result = await sync(
-          userDb,
-          turso,
-          setSyncProgress,
-          setSyncLabel,
-          async (pulledRows) => {
+        const result = await sync(userDb, turso, {
+          userId,
+          background: !compareNow,
+          onProgress: setSyncProgress,
+          onLabel: setSyncLabel,
+          onPullApplied: async (pulledRows) => {
             pulledRowsAppliedDuringSync = pulledRows;
             await noteRemovedBooks(userDb, turso).catch((err) =>
               console.warn("[SyncProvider] Noting removed books failed:", err),
             );
             await hydrateUserStores(userDb);
           },
-        );
+        });
         if (result.ok) {
           // Clear offline flag on success
           isOfflineRef.current = false;
-          // Clear dirty flag after successful sync
-          dirtyRef.current = false;
-          setIsDirtyState(false);
-          userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]).catch(() => {});
+          // A change made since the sync began may have come too late for it
+          if (changesRef.current === changesBefore) {
+            dirtyRef.current = false;
+            setIsDirtyState(false);
+            userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]).catch(() => {});
+          }
           // Let the progress bar fill to 100% before hiding
           await new Promise((r) => setTimeout(r, 500));
           setSyncStatus("idle");
@@ -418,7 +433,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
       }
     },
-    [userDb, isRealUser, resetInterval],
+    [userId, userDb, isRealUser, resetInterval],
   );
 
   // Run a task that rewrites the tables with no sync before it is over. A sync
@@ -437,10 +452,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   }, []);
 
   // Public triggerSync: always marks dirty before syncing
-  const triggerSync = useCallback((): Promise<SyncResult> => {
-    markDirty();
-    return doSync(true);
-  }, [markDirty, doSync]);
+  const triggerSync = useCallback(
+    (compareNow = false): Promise<SyncResult> => {
+      markDirty();
+      return doSync({ force: true, compareNow });
+    },
+    [markDirty, doSync],
+  );
 
   // Keep doSyncRef up to date
   useEffect(() => {
@@ -455,7 +473,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (state === "active") isOfflineRef.current = false;
       const elapsed = Date.now() - lastSyncCompletedRef.current;
       const action = getStateChangeAction(state, dirtyRef.current, elapsed, SYNC_INTERVAL_MS);
-      if (action === "visible") doSync();
+      if (action === "visible") doSync({ compareNow: true });
       else if (action === "silent") doSync({ silent: true });
     };
 

@@ -15,6 +15,8 @@ import { makeDefaultListId, seedDefaultBookIfNeeded } from "@/lib/seed-default-l
 import { cloudFor } from "@/test/local-cloud";
 import { createTestDb } from "@/test/test-db";
 
+vi.mock("@/lib/last-user", () => ({ requireOwner: async () => {} }));
+
 type TestDb = ReturnType<typeof createTestDb>;
 
 const OLD = "2025-06-01T00:00:00.000Z";
@@ -43,7 +45,7 @@ afterEach(() => {
 
 async function oldSyncOk(db: TestDb, cloud: TestDb, onPulled?: () => Promise<void>) {
   pass(1);
-  const result = await sync(db, cloudFor(cloud), undefined, undefined, onPulled);
+  const result = await sync(db, cloudFor(cloud), { userId: "me", onPullApplied: onPulled });
   expect(result).toMatchObject({ ok: true });
   pass(1);
 }
@@ -89,7 +91,7 @@ describe("practice sessions", () => {
 
     // Sent once, not on every sync after it.
     pass(30);
-    expect(await sync(a, cloudFor(cloud))).toMatchObject({ pushed: 0 });
+    expect(await sync(a, cloudFor(cloud), { userId: "me" })).toMatchObject({ pushed: 0 });
   });
 
   it("are sent when the clock was set back during the session", async () => {

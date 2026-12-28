@@ -59,6 +59,7 @@ vi.mock("@/stores/lists", () => ({
 vi.mock("@/lib/last-user", () => ({
   getLastUser: vi.fn().mockResolvedValue("test-user"),
   setLastUser: vi.fn().mockResolvedValue(undefined),
+  requireOwner: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("./sync-helpers", async (original) => ({
@@ -463,7 +464,7 @@ describe("SyncProvider", () => {
         `INSERT INTO books (id, title, source, saved, created_at, updated_at)
          VALUES ('book', 'book', 'import', 0, '2026', '2026')`,
       );
-      await args[4](1);
+      await args[2].onPullApplied(1);
       noted = await db.getFirstAsync("SELECT key FROM sync_meta WHERE key LIKE 'removed_book:%'");
       return { ok: true, pulled: 1, pushed: 0 };
     });

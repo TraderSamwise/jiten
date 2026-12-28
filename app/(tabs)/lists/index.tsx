@@ -86,7 +86,7 @@ export default function ListsIndexScreen() {
       return;
     }
     setRefreshing(true);
-    await triggerSync();
+    await triggerSync(true);
     await loadLists();
     await useBookmarkStore.getState().load(userDb!);
     setRefreshing(false);

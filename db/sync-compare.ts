@@ -1,0 +1,282 @@
+/**
+ * What differs between this device and the server, whatever the reason: each side
+ * sums up its rows by day, and only the days that disagree are looked at by row.
+ * No clock or record of earlier syncs is involved, so nothing stays missed.
+ */
+import type { Client, InStatement } from "@libsql/client/web";
+import type { WrappedUserDb } from "./user-db";
+import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, REMOVED_BOOK_KEY } from "./sync-helpers";
+import { EPOCH, placeholdersFor } from "./sync-local";
+
+/** Keys by table. */
+export type KeysByTable = Map<string, string[]>;
+
+export interface Difference {
+  /** Rows the server has in a newer version, or alone. */
+  pull: KeysByTable;
+  /** Rows this device has in a newer version, or alone. */
+  push: KeysByTable;
+}
+
+type Row = Record<string, any>;
+type Condition = { sql: string; args: string[] };
+
+/** One of the two databases: how to ask it, and which of its rows take part. */
+interface Side {
+  ask: (statements: { sql: string; args: string[] }[]) => Promise<Row[][]>;
+  takesPart: (table: string) => Condition;
+}
+
+/** Some of a table's rows. */
+interface Scope {
+  table: (typeof TABLES)[number];
+  where: Condition;
+}
+
+/** How many rows each side has in one group, and whether they are the same ones. */
+interface Group {
+  name: string;
+  here: number;
+  there: number;
+  same: boolean;
+}
+
+const TABLES = [
+  ...MUTABLE_TABLES.map((table) => ({ ...table, appendOnly: false })),
+  ...CLOUD_APPEND_TABLES.map((table) => ({ ...table, appendOnly: true })),
+];
+
+/** Rows of one day that are worth a second look before listing them all. */
+const LARGE_DAY = 500;
+/** Rows listed in one request, about a fifth of what the server will send. */
+const MAX_LISTED = 20_000;
+const LOOKUP_SIZE = 500;
+
+const everything: Condition = { sql: "1", args: [] };
+const both = (a: Condition, b: Condition): Condition => ({
+  sql: `(${a.sql}) AND (${b.sql})`,
+  args: [...a.args, ...b.args],
+});
+
+// ---------------------------------------------------------------------------
+// The two sides
+// ---------------------------------------------------------------------------
+
+/** What takes part on both sides, beside the push filter. */
+const ALSO: Record<string, string> = {
+  // An entry outlives its list only by accident, and no screen shows it.
+  list_entries: "list_id IN (SELECT id FROM lists)",
+  // The starter book, until somebody opens it.
+  books: `updated_at > '${EPOCH}'`,
+};
+
+function pushable(name: string): Condition {
+  const table = TABLES.find((t) => t.name === name)!;
+  const filter = "pushFilter" in table ? table.pushFilter : "1";
+  return both({ sql: filter, args: [] }, { sql: ALSO[name] ?? "1", args: [] });
+}
+
+const thisDevice = (db: WrappedUserDb): Side => ({
+  ask: async (statements) => {
+    const answers: Row[][] = [];
+    for (const { sql, args } of statements) answers.push(await db.getAllAsync<Row>(sql, args));
+    return answers;
+  },
+  takesPart: (name) => {
+    const table = MUTABLE_TABLES.find((t) => t.name === name);
+    const neverSent = table && "neverSent" in table ? table.neverSent : "0";
+    return both(pushable(name), { sql: `NOT (${neverSent})`, args: [] });
+  },
+});
+
+/**
+ * Unsaved books on the server were all saved once, so they take part, except the
+ * ones this device has since dropped to make room.
+ */
+async function theServer(db: WrappedUserDb, turso: Client): Promise<Side> {
+  const id = `substr(key, ${REMOVED_BOOK_KEY.length + 1})`;
+  const dropped = await db.getAllAsync<{ id: string }>(
+    `SELECT ${id} AS id FROM sync_meta WHERE key LIKE '${REMOVED_BOOK_KEY}%' AND ${id} NOT IN (SELECT id FROM books)`,
+  );
+  const books: Condition = {
+    sql: `(saved = 1 OR id NOT IN (${placeholdersFor(dropped)})) AND ${ALSO.books}`,
+    args: dropped.map((book) => book.id),
+  };
+  return {
+    ask: async (statements) =>
+      statements.length === 0
+        ? []
+        : (await turso.batch(statements as InStatement[], "read")).map((result) => result.rows),
+    takesPart: (table) => (table === "books" ? books : pushable(table)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Comparing
+// ---------------------------------------------------------------------------
+
+/** A number that depends on a row's key and time of day, to be added up. */
+function mark(pk: string, at: string): string {
+  const time = [
+    [12, 2],
+    [15, 2],
+    [18, 2],
+    [21, 3],
+  ].map(([from, length]) => `substr(${at}, ${from}, ${length})`);
+  const letter = (n: number) => `COALESCE(unicode(substr(${pk}, -${n}, 1)), 0)`;
+  return `(1 + CAST(${time.join(" || ")} AS INTEGER)) * (1 + ${letter(1)} + 131 * ${letter(2)}) % 1000000007`;
+}
+
+/** Sum up both sides of each scope in groups. */
+async function sumUp(
+  sides: readonly [Side, Side],
+  scopes: Scope[],
+  groupBy: (table: Scope["table"]) => string,
+): Promise<Group[][]> {
+  const [here, there] = await Promise.all(
+    sides.map((side) =>
+      side.ask(
+        scopes.map(({ table, where }) => {
+          const { sql, args } = both(side.takesPart(table.name), where);
+          return {
+            sql: `SELECT ${groupBy(table)} AS name, COUNT(*) AS n, SUM(${mark(table.pk, table.timestampCol)}) AS sum FROM ${table.name} WHERE ${sql} AND ${table.timestampCol} IS NOT NULL GROUP BY 1`,
+            args,
+          };
+        }),
+      ),
+    ),
+  );
+  return scopes.map((_, i) => {
+    const [ours, theirs] = [here[i], there[i]].map(
+      (rows) => new Map(rows.map((row) => [String(row.name), row])),
+    );
+    return [...new Set([...ours.keys(), ...theirs.keys()])].sort().map((name) => {
+      const [a, b] = [ours.get(name), theirs.get(name)];
+      return {
+        name,
+        here: Number(a?.n ?? 0),
+        there: Number(b?.n ?? 0),
+        same: Number(a?.n) === Number(b?.n) && Number(a?.sum) === Number(b?.sum),
+      };
+    });
+  });
+}
+
+/** The days that differ, neighbours together, and apart from them any large ones. */
+function daysToList(table: Scope["table"], days: Group[]) {
+  const between = (from: string, to: string): Condition => ({
+    // "~" comes after everything that can follow the day in a date.
+    sql: `${table.timestampCol} >= ? AND ${table.timestampCol} < ?`,
+    args: [from, `${to}~`],
+  });
+  const list: (Scope & { there: number })[] = [];
+  const large: Scope[] = [];
+  let run: Group[] = [];
+  const size = (groups: Group[]) => groups.reduce((n, group) => n + group.there, 0);
+  const endRun = () => {
+    const last = run[run.length - 1];
+    if (last) list.push({ table, where: between(run[0].name, last.name), there: size(run) });
+    run = [];
+  };
+  for (const day of days) {
+    if (day.same || (table.appendOnly && day.there === 0)) endRun();
+    else if (Math.min(day.here, day.there) > LARGE_DAY) {
+      endRun();
+      large.push({ table, where: between(day.name, day.name) });
+    } else {
+      if (run.length > 0 && size(run) + day.there > MAX_LISTED) endRun();
+      run.push(day);
+    }
+  }
+  endRun();
+  return { list, large };
+}
+
+export async function compare(db: WrappedUserDb, turso: Client): Promise<Difference> {
+  const sides = [thisDevice(db), await theServer(db, turso)] as const;
+
+  const tables = TABLES.map((table): Scope => ({ table, where: everything }));
+  const days = await sumUp(sides, tables, (table) => `substr(${table.timestampCol}, 1, 10)`);
+  const planned = days.map((groups, i) => daysToList(TABLES[i], groups));
+  const list = planned.flatMap((plan) => plan.list);
+
+  // An import puts thousands of rows on one day, so look closer at such a day.
+  const large = planned.flatMap((plan) => plan.large);
+  const endings = await sumUp(sides, large, (table) => `substr(${table.pk}, -2)`);
+  endings.forEach((groups, i) => {
+    const { table, where } = large[i];
+    const differing = groups.filter((group) => !group.same);
+    if (differing.length === 0) return;
+    const names = differing.map((group) => group.name);
+    const ends = { sql: `substr(${table.pk}, -2) IN (${placeholdersFor(names)})`, args: names };
+    const there = differing.reduce((n, group) => n + group.there, 0);
+    list.push({ table, where: both(where, ends), there });
+  });
+
+  return byRow(db, sides, list);
+}
+
+/** List the rows of each scope on both sides, and sort them by who has the newer. */
+async function byRow(
+  db: WrappedUserDb,
+  [here, there]: readonly [Side, Side],
+  scopes: (Scope & { there: number })[],
+): Promise<Difference> {
+  const read = (side: Side, { table, where }: Scope) => {
+    const { sql, args } = both(side.takesPart(table.name), where);
+    const columns = `${table.pk} AS pk, ${table.timestampCol} AS at`;
+    return { sql: `SELECT ${columns} FROM ${table.name} WHERE ${sql}`, args };
+  };
+  const found = new Map(TABLES.map((t) => [t.name, { ours: new Map(), theirs: new Map() }]));
+  const keep = (into: "ours" | "theirs", listed: Scope[], answers: Row[][]) =>
+    listed.forEach(({ table }, i) => {
+      const dates: Map<string, string> = found.get(table.name)![into];
+      for (const row of answers[i]) dates.set(String(row.pk), String(row.at));
+    });
+
+  keep("ours", scopes, await here.ask(scopes.map((scope) => read(here, scope))));
+  const asked = scopes.filter((scope) => scope.there > 0);
+  for (let next = 0; next < asked.length; ) {
+    const request: Scope[] = [];
+    for (let n = 0; next < asked.length; next++) {
+      n += asked[next].there;
+      if (request.length > 0 && n > MAX_LISTED) break;
+      request.push(asked[next]);
+    }
+    keep("theirs", request, await there.ask(request.map((scope) => read(there, scope))));
+  }
+
+  const difference: Difference = { pull: new Map(), push: new Map() };
+  for (const { name, pk, timestampCol, appendOnly } of TABLES) {
+    const { ours, theirs }: Record<string, Map<string, string>> = found.get(name)!;
+    // Rows that do not take part here may be held all the same.
+    const alone = [...theirs.keys()].filter((key) => !ours.has(key));
+    for (let i = 0; i < alone.length; i += LOOKUP_SIZE) {
+      const keys = alone.slice(i, i + LOOKUP_SIZE);
+      const rows = await db.getAllAsync<Row>(
+        `SELECT ${pk} AS pk, ${timestampCol} AS at FROM ${name} WHERE ${pk} IN (${placeholdersFor(keys)})`,
+        keys,
+      );
+      for (const row of rows) if (row.at != null) ours.set(String(row.pk), String(row.at));
+    }
+    const heldOut = new Set(alone);
+    const pull = [...theirs].filter(([key, at]) => {
+      const held = ours.get(key);
+      return held === undefined || held < at || (held === at && heldOut.has(key) && !appendOnly);
+    });
+    const push = appendOnly
+      ? []
+      : [...ours].filter(([key, at]) => !theirs.has(key) || at > theirs.get(key)!);
+    if (pull.length > 0)
+      difference.pull.set(
+        name,
+        pull.map(([key]) => key),
+      );
+    if (push.length > 0)
+      difference.push.set(
+        name,
+        push.map(([key]) => key),
+      );
+  }
+  return difference;
+}

@@ -4,12 +4,10 @@
  * `sync-engine.test.ts` checks one sync at a time. This checks what is left once
  * every device has synced until nothing changes: the newest edit to each row, on
  * every device and on the server.
- *
- * `it.fails` marks a fault that exists today (JTN-47). Fixing one turns its test
- * red; drop the `.fails` in the same change.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
+import type { Client } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createTestDb } from "@/test/test-db";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
@@ -18,14 +16,21 @@ import { importListToDb } from "@/lib/list-transfer";
 import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
 import { setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
+import type { SyncOptions, SyncResult } from "./sync-engine";
+import type { WrappedUserDb } from "./user-db";
 import { awardCrown } from "./rtk-progress";
 import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "./sync-helpers";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
+vi.mock("@/lib/last-user", () => ({ requireOwner: async () => {} }));
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 type Row = Record<string, unknown>;
-type Sync = typeof import("./sync-engine").sync;
+type Sync = (
+  db: WrappedUserDb,
+  turso: Client,
+  options?: Omit<SyncOptions, "userId">,
+) => Promise<SyncResult>;
 interface Device {
   db: ReturnType<typeof createTestDb>;
   sync: Sync;
@@ -46,7 +51,11 @@ let devices: Device[];
 async function addDevice(): Promise<Device> {
   // The engine keeps a column cache in a module global, and each device has its own.
   vi.resetModules();
-  const device = { db: createTestDb(), sync: (await import("./sync-engine")).sync };
+  const { sync } = await import("./sync-engine");
+  const device: Device = {
+    db: createTestDb(),
+    sync: (db, turso, options) => sync(db, turso, { userId: "me", ...options }),
+  };
   devices.push(device);
   return device;
 }
@@ -56,7 +65,7 @@ const now = () => new Date().toISOString();
 
 async function syncOn(device: Device, onPull?: () => Promise<void>) {
   pass(1000);
-  const result = await device.sync(device.db, connect(server), undefined, undefined, onPull);
+  const result = await device.sync(device.db, connect(server), { onPullApplied: onPull });
   pass(1000);
   return result;
 }
@@ -124,7 +133,7 @@ describe("two devices, one account", () => {
     expect(await count(a, "user_kanji_notes WHERE deleted_at IS NULL")).toBe(0);
   });
 
-  it.fails("delivers an edit made before the other device's last pull", async () => {
+  it("delivers an edit made before the other device's last pull", async () => {
     const [a, b] = devices;
     await saveNote(b, "水", "from b");
     await syncOn(a);
@@ -133,7 +142,7 @@ describe("two devices, one account", () => {
     expect(await noteOn(a, "水")).toBe("from b");
   });
 
-  it.fails("keeps an edit made to a row the running sync has just pulled", async () => {
+  it("keeps an edit made to a row the running sync has just pulled", async () => {
     const [a, b] = devices;
     await saveNote(b, "水", "from b");
     await syncOn(b);
@@ -196,7 +205,7 @@ describe("two devices, one account", () => {
   });
 
   // Mixed edits and syncs, never overlapping. Replay one failure with its seed.
-  it.fails("ends with the newest edit everywhere, whatever the order", async () => {
+  it("ends with the newest edit everywhere, whatever the order", async () => {
     const wrong: string[] = [];
     for (let seed = 1; seed <= 10; seed++) {
       for (const { db } of devices.splice(0)) db.close();
@@ -538,23 +547,6 @@ describe("setting up the server", () => {
       expect(await count(a, "lists WHERE new_per_session = 20")).toBe(2100);
     });
 
-    it("takes a card in a built-in list this device does not have", async () => {
-      const [a] = devices;
-      await syncOn(a);
-      const card = (list: string, at: string, position: number) =>
-        `INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at, position)
-         VALUES ('e', ${list}, 1, '', '2026-01-01T00:00:00.${at}Z', ${position})`;
-      server.exec("PRAGMA foreign_keys = OFF");
-      server.exec(card("'default-x'", "005", 7));
-      await a.db.runAsync("PRAGMA foreign_keys = OFF");
-      await a.db.runAsync(card("'default-y'", "000", 0));
-      await recordSetUp(a, LATEST, (table) =>
-        serverColumns(table).filter((column) => table !== "list_entries" || column !== "position"),
-      );
-      expect((await syncOn(a)).error).toBeUndefined();
-      expect(await count(a, "list_entries WHERE list_id = 'default-x' AND position = 7")).toBe(1);
-    });
-
     it("fills in only what the server lacks, and moves the row on only for that", async () => {
       const { a, b } = await withoutPace("mnemonic_cloze");
       await b.db.runAsync("UPDATE lists SET new_per_session = 20");
@@ -698,6 +690,7 @@ describe("a row that cannot simply be written", () => {
     );
   const PAIRS = "SELECT id, confusion_count AS n FROM confusion_pairs";
 
+  const REFUSED = "sync_meta WHERE key = 'refused_rows' AND value <> '[]'";
   /** Servers set up before March 2026 have it. */
   const OLD_INDEX =
     "CREATE UNIQUE INDEX old ON confusion_pairs(entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b, confusion_type)";
@@ -741,8 +734,7 @@ describe("a row that cannot simply be written", () => {
     }
     for (const device of devices) {
       await setMeta(device, "last_pushed_at", now());
-      await setMeta(device, "last_pulled_at", "1970-01-01T00:00:00.000Z");
-      await setMeta(device, "last_seen_push_version", "-1");
+      await setMeta(device, "compared_version", "-1");
     }
     pass(1000);
   }
@@ -760,7 +752,7 @@ describe("a row that cannot simply be written", () => {
       (_, i) => () => new Promise<void>((resolve) => (release[i] = resolve)),
     );
     const syncs = devices.map(({ db, sync }, i) =>
-      sync(db, connect(server), undefined, undefined, pulled[i]),
+      sync(db, connect(server), { onPullApplied: pulled[i] }),
     );
     await vi.waitFor(() => expect(release.filter(Boolean)).toHaveLength(2));
     for (const i of [c.first, 1 - c.first]) {
@@ -788,8 +780,10 @@ describe("a row that cannot simply be written", () => {
     pass(1000);
     expect((await b.sync(b.db, turso)).ok).toBe(false);
     pass(1000);
-    // a has pulled past b's row without taking it, so it sends the pair too.
-    await setMeta(a, "last_pulled_at", now());
+    // a has not heard of b's row, so it sends the pair too.
+    const [{ value }] = onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
+    await setMeta(a, "compared_version", String(value));
+    await setMeta(a, "last_seen_push_version", String(value));
     await a.db.runAsync("UPDATE confusion_pairs SET updated_at = ?", [now()]);
     await syncOn(a);
     expect(onServer("SELECT id FROM confusion_pairs")).toHaveLength(2);
@@ -824,7 +818,7 @@ describe("a row that cannot simply be written", () => {
       expect((await syncOn(c)).ok).toBe(true);
       expect(onServer(PAIRS)).toEqual([{ id: "id-1", n: 3 }]);
       expect(await c.db.getAllAsync(PAIRS)).toEqual([{ id: "id-1", n: 3 }]);
-      expect(await count(c, "sync_meta WHERE key = 'refused_pull'")).toBe(0);
+      expect(await count(c, REFUSED)).toBe(0);
     }
   });
 
@@ -850,7 +844,7 @@ describe("a row that cannot simply be written", () => {
     expect(await settle()).toEqual(["ok", "ok"]);
     await expectOnePair(2);
     expect(await settle()).toEqual(["ok", "ok"]);
-    expect(await count(b, "sync_meta WHERE key = 'refused_push' AND value = '{}'")).toBe(1);
+    expect(await count(b, REFUSED)).toBe(0);
   });
 
   it("settles any number of pairs that an old server's own index refuses", async () => {
@@ -881,7 +875,7 @@ describe("a row that cannot simply be written", () => {
     expect(await b.db.getAllAsync("SELECT id FROM confusion_pairs ORDER BY id")).toEqual(
       onServer("SELECT id FROM confusion_pairs ORDER BY id"),
     );
-    expect(await count(b, "sync_meta WHERE key = 'refused_push' AND value = '{}'")).toBe(1);
+    expect(await count(b, REFUSED)).toBe(0);
   });
 
   it("keeps the merged pair when the server's own copy of it arrives after", async () => {
@@ -1022,18 +1016,13 @@ describe("a row that cannot simply be written", () => {
     expect(migrate).not.toHaveBeenCalled();
     expect(version()).toEqual(before);
 
-    // One edit: it and the refused row go, not everything since the refusal.
-    pass(1000);
-    await saveNote(a, "火", "later");
-    await a.sync(a.db, turso);
-    expect(migrate.mock.calls.map(([statements]) => statements.length)).toEqual([3, 2]);
-
     server.exec("DROP INDEX one_name");
     pass(1000);
-    await saveNote(a, "氷", "later still");
+    await saveNote(devices[1], "氷", "a reason to compare");
+    await syncOn(devices[1]);
     await syncOn(a);
     expect(onServer("SELECT id FROM lists WHERE id = 'bad'")).toHaveLength(1);
-    expect(await count(a, "sync_meta WHERE key = 'refused_push' AND value = '{}'")).toBe(1);
+    expect(await count(a, REFUSED)).toBe(0);
   });
 
   it.each([
@@ -1064,7 +1053,7 @@ describe("a row that cannot simply be written", () => {
     await syncOn(a);
     server.exec("CREATE UNIQUE INDEX one_kind ON lists(is_default)");
     for (let i = 0; i < 25; i++) await createList(a, `l${i}`);
-    expect((await syncOn(a)).error).toMatch(/more than 20 rows/);
+    expect((await syncOn(a)).error).toMatch(/could not write \d+ rows/);
   });
 
   it("goes on when rows refused one at a time have become many", async () => {

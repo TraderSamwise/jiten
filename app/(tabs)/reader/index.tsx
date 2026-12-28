@@ -107,7 +107,7 @@ export default function LibraryScreen() {
       return;
     }
     setRefreshing(true);
-    await triggerSync();
+    await triggerSync(true);
     await loadBooks();
     setRefreshing(false);
   }, [syncStatus, isDirty, triggerSync, loadBooks]);

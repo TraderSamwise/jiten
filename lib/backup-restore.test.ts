@@ -16,6 +16,8 @@ import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { attemptBackup, importBackup, SOME_BOOKS } from "./data-backup";
 import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "./seed-default-lists";
 
+vi.mock("@/lib/last-user", () => ({ requireOwner: async () => {} }));
+
 type TestDb = ReturnType<typeof createTestDb>;
 
 const T0 = "2026-01-01T00:00:00.000Z";
@@ -122,7 +124,7 @@ async function restore(db: TestDb, file: string) {
 
 async function syncOk(db: TestDb, cloud: TestDb) {
   tick();
-  expect(await sync(db, cloudFor(cloud))).toMatchObject({ ok: true });
+  expect(await sync(db, cloudFor(cloud), { userId: "me" })).toMatchObject({ ok: true });
 }
 
 describe("a row deleted before the backup", () => {
