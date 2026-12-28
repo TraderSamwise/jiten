@@ -11,25 +11,40 @@ interface Search {
   lists: Row[];
   cards: Row[];
   sessions: Row[];
+  /** Nothing of it is left to move, but the device had no room to note that. */
+  isDone?: boolean;
 }
 const lastSearch = new LastFound<Search>();
+
+/** Cards listed in one request: 1.3 MB, which gets through at 20 KB/s in the time it has. */
+const CARDS_LISTED = 10_000;
 
 async function search(turso: Client): Promise<Search> {
   const at = new Date().toISOString();
   const inOldList = `list_id NOT LIKE 'default-%'
     AND list_id NOT IN (SELECT id FROM lists WHERE is_default IS NOT 1)`;
-  const [{ rows: lists }, { rows: cards }, { rows: sessions }] = await turso.batch(
+  const cardsAfter = (id: string) => ({
+    sql: `SELECT id, list_id FROM srs_cards WHERE ${inOldList} AND id > ?
+      ORDER BY id LIMIT ${CARDS_LISTED}`,
+    args: [id],
+  });
+  const [{ rows: lists }, { rows: sessions }, { rows: firstCards }] = await turso.batch(
     [
       // One alone of its date is the user's own: releases before March 2026 marked those too
       // that were named like a built-in one, but made the built-in ones several at a time.
       `SELECT id, name FROM lists WHERE is_default = 1 AND id NOT LIKE 'default-%'
          AND created_at IN (SELECT created_at FROM lists WHERE is_default = 1
            GROUP BY created_at HAVING COUNT(*) > 1)`,
-      `SELECT id, list_id FROM srs_cards WHERE ${inOldList}`,
       `SELECT DISTINCT list_id FROM practice_sessions WHERE ${inOldList}`,
+      cardsAfter(""),
     ],
     "read",
   );
+  const cards = [...firstCards];
+  for (let page = firstCards; page.length === CARDS_LISTED; ) {
+    ({ rows: page } = await turso.execute(cardsAfter(String(page[page.length - 1].id))));
+    for (const card of page) cards.push(card);
+  }
   return lastSearch.keep(turso, { at, lists, cards, sessions });
 }
 
@@ -53,7 +68,16 @@ export async function moveCardsInCloud(
   if (!turso) throw new Error("There is no connection to the cloud.");
   // Before a hard sync, no sync may have done so yet. It asks for nothing once it is done.
   await prepareServer(db, turso);
-  const before = background ? lastSearch.recent(turso) : null;
+  let before = background ? lastSearch.recent(turso) : null;
+  if (before?.isDone) {
+    try {
+      // Is there room again? The cloud may have got more since, so the note is still no.
+      await setSyncMeta(db, CARDS_MOVED_KEY, "");
+    } catch {
+      return;
+    }
+    before = null;
+  }
   const found = before ?? (await search(turso));
   const { lists, cards, sessions } = found;
   // Past the indexes, of which damage may have left one that cannot be read or has lost a row.
@@ -98,12 +122,12 @@ export async function moveCardsInCloud(
   }
   // The cloud may have got more since that search. If this sync can move cards now, it looks
   // before it takes any. Only a new search says that all is done.
-  if (before) return moves.length > 0 ? moveCardsInCloud(db, turso) : undefined;
+  lastSearch.forget(turso);
+  if (before) return moveCardsInCloud(db, turso);
   try {
     await setSyncMeta(db, CARDS_MOVED_KEY, "1");
-    lastSearch.forget(turso);
   } catch {
-    // A device without room can still send. The next tries have nothing to move.
-    lastSearch.keep(turso, { ...found, cards: [], sessions: [] });
+    // A device without room can still send.
+    lastSearch.keep(turso, { ...found, isDone: true });
   }
 }

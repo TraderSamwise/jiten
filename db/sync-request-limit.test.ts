@@ -9,8 +9,10 @@ import type Database from "better-sqlite3";
 import { answerOverHttp, createSyncServer } from "@/test/sync-server";
 import { createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
+import { moveCardsInCloud } from "./moved-cards";
 import { sync } from "./sync-engine";
 import { DATA_CATEGORIES, deleteSelectedData } from "./sync-helpers";
+import { CARDS_MOVED_KEY } from "./sync-local";
 import { createTursoClient } from "./turso-client";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -143,6 +145,41 @@ it("does not cut off a slow connection that takes many minutes for a large libra
   expect(await device.db.getFirstAsync("SELECT COUNT(*) AS n FROM srs_cards")).toEqual({
     n: 50000,
   });
+}, 60_000);
+
+it("moves any number of cards to the fixed ids of their lists on that connection", async () => {
+  const device = await addDevice();
+  await device.sync();
+  await device.db.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+  const lists = { "default-n5": "an old id", "default-n4": "another" };
+  const add = (list: string) => `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n
+      WHERE i < 15000)
+    INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+      scheduled_days, reps, lapses, state, created_at, updated_at)
+    SELECT '${list.slice(-2)}' || printf('%034d', i), i, '${list}', '2026', 1, 1, 0, 0, 1, 0, 2,
+      '2026', '2026-01-01T00:00:00.000Z' FROM n`;
+  server.pragma("foreign_keys = OFF");
+  for (const [list, oldId] of Object.entries(lists)) {
+    await device.db.runAsync(
+      `INSERT INTO lists (id, name, is_default, created_at, updated_at)
+       VALUES (?, 'List', 1, '2026', '2026')`,
+      [list],
+    );
+    await device.db.runAsync(add(list));
+    server.exec(add(list));
+    server.prepare("UPDATE srs_cards SET list_id = ? WHERE list_id = ?").run(oldId, list);
+  }
+  speed = 20;
+  await over(moveCardsInCloud(device.db, device.turso));
+  expect(
+    server
+      .prepare("SELECT substr(id, 1, 2) || ' ' || list_id, COUNT(*) FROM srs_cards GROUP BY 1")
+      .raw()
+      .all(),
+  ).toEqual([
+    ["n4 default-n4", 15000],
+    ["n5 default-n5", 15000],
+  ]);
 }, 60_000);
 
 it("sends and takes a book of 9 MB on that connection, and the texts beside it", async () => {
