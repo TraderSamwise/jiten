@@ -60,9 +60,9 @@ const EXPLANATION_SCHEMA = {
 
 export const readerExplainRoute = new Hono<{ Variables: AppVariables }>().post(
   "/api/reader/explain-sentence",
-  maxBodyBytes(MAX_BODY_BYTES),
   authMiddleware,
   entitlement("reader_sentence_explain"),
+  maxBodyBytes(MAX_BODY_BYTES),
   jsonBody(readerExplainRequestSchema),
   rateLimit("reader_sentence_explain"),
   async (c) => {

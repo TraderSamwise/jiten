@@ -77,9 +77,9 @@ const INSTRUCTIONS = [
 
 export const wordsContextRoute = new Hono<{ Variables: AppVariables }>().post(
   "/api/words/context-sentences",
-  maxBodyBytes(MAX_BODY_BYTES),
   authMiddleware,
   entitlement("word_context_sentences"),
+  maxBodyBytes(MAX_BODY_BYTES),
   jsonBody(wordsContextRequestSchema),
   rateLimit("word_context_sentences"),
   async (c) => {

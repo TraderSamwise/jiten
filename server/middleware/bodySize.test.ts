@@ -27,8 +27,7 @@ describe("maxBodyBytes", () => {
     expect(await res.json()).toEqual({ error: "Request body is too large" });
   });
 
-  test("leaves the body readable — the stream is never wrapped", async () => {
-    // The bug this replaced: wrapping the stream made the first read hang forever.
+  test("leaves the body readable", async () => {
     const app = new Hono().post("/probe", maxBodyBytes(1024), async (c) => {
       const body = await c.req.json();
       return c.json({ echoed: body });
@@ -42,13 +41,15 @@ describe("maxBodyBytes", () => {
     expect(await res.json()).toEqual({ echoed: { word: "食べる" } });
   });
 
-  test("allows a request that declares no length", async () => {
-    const res = await makeApp(16).request("/probe", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ a: "x".repeat(100) }),
-    });
-    expect(res.status).toBe(200);
+  test.each([undefined, "12"])("counts what arrives, stated length %s", async (length) => {
+    const send = (text: string) =>
+      makeApp(30).request("/probe", {
+        method: "POST",
+        headers: length ? { "content-length": length } : {},
+        body: text,
+      });
+    expect((await send("猫".repeat(10))).status).toBe(200);
+    expect((await send("猫".repeat(10) + "x")).status).toBe(413);
   });
 
   test("ignores a malformed content-length rather than rejecting", async () => {

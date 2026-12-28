@@ -103,9 +103,9 @@ const INSTRUCTIONS = [
 
 export const wordsFillBlankRoute = new Hono<{ Variables: AppVariables }>().post(
   "/api/words/fill-blank",
-  maxBodyBytes(MAX_BODY_BYTES),
   authMiddleware,
   entitlement("word_fill_blank"),
+  maxBodyBytes(MAX_BODY_BYTES),
   jsonBody(wordsFillBlankRequestSchema),
   rateLimit("word_fill_blank"),
   async (c) => {

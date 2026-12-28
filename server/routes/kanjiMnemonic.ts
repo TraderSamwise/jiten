@@ -28,9 +28,9 @@ const STORY_SCHEMA = {
 
 export const kanjiMnemonicRoute = new Hono<{ Variables: AppVariables }>().post(
   "/api/kanji/mnemonic",
-  maxBodyBytes(MAX_BODY_BYTES),
   authMiddleware,
   entitlement("kanji_mnemonic"),
+  maxBodyBytes(MAX_BODY_BYTES),
   jsonBody(kanjiMnemonicRequestSchema),
   rateLimit("kanji_mnemonic"),
   async (c) => {
