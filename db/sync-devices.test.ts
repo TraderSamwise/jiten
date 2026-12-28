@@ -305,6 +305,42 @@ describe("two devices, one account", () => {
     expect(await count(b, "furigana_pins")).toBe(500);
   });
 
+  it("does not compare for its own push, however many batches that has", async () => {
+    const [a] = devices;
+    await settle();
+    await setPins(a, 1100, "from a");
+    const compared = () =>
+      a.db.getFirstAsync("SELECT value FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+    const before = await compared();
+    await syncOn(a);
+    const after = await compared();
+    expect(after).not.toEqual(before);
+    expect([after]).toEqual(onServer("SELECT value FROM sync_meta WHERE key = 'push_version'"));
+  });
+
+  it("keeps a session that ended after the history was deleted, though that arrives late", async () => {
+    const [a, b] = devices;
+    const study = (id: string) =>
+      a.db.runAsync(
+        `INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms,
+           total_items, correct_count) VALUES (?, ?, 'srs', ?, 1000, 1, 1)`,
+        [id, id, now()],
+      );
+    await study("old");
+    pass(60_000);
+    await settle();
+    const arrive = giveUpFirst(a, /DELETE FROM practice_sessions/);
+    await deleteSelectedData(a.db, a.turso!, new Set(["practice"]));
+    pass(60_000);
+    await study("new");
+    pass(60_000);
+    expect((await syncOn(a)).ok).toBe(true);
+    arrive();
+    await syncOn(b);
+    expect(onServer("SELECT id FROM practice_sessions")).toEqual([{ id: "new" }]);
+    expect(await count(b, "practice_sessions WHERE id = 'new'")).toBe(1);
+  });
+
   it("keeps the text of a book though another device's arrives after it", async () => {
     const [a, b] = devices;
     const book = `INSERT INTO books (id, title, raw_content, created_at, updated_at)

@@ -259,11 +259,16 @@ export async function deleteSelectedData(
   await Promise.all(
     [...categories]
       .flatMap((key) => DATA_CATEGORIES[key]?.append ?? [])
-      .map((table) =>
-        turso
-          ?.execute(`DELETE FROM ${table}`)
-          .catch((e) => console.warn(`[DeleteData] Remote delete ${table} failed:`, e)),
-      ),
+      .map((table) => {
+        // Another device may have sent a session since, or this one before the request arrives.
+        const sessions = CLOUD_APPEND_TABLES.find(({ name }) => name === table);
+        const statement = sessions
+          ? { sql: `DELETE FROM ${table} WHERE ${sessions.timestampCol} <= ?`, args: [now] }
+          : `DELETE FROM ${table}`;
+        return turso
+          ?.execute(statement)
+          .catch((e) => console.warn(`[DeleteData] Remote delete ${table} failed:`, e));
+      }),
   );
 
   // Clear seeding flags so defaults can re-create if user wants

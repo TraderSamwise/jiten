@@ -132,7 +132,7 @@ it("does not cut off a slow connection that takes many minutes for a large libra
   server.exec(`INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'l', '2026', '2026');
     INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
       scheduled_days, reps, lapses, state, created_at, updated_at)
-    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000)
     SELECT printf('%036d', i), i, 'l', '2026', 1, 1, 0, 0, i, 0, 2, '2026', '2026-01-01T00:00:00.000Z' FROM n`);
   speed = 20;
   const from = Date.now();
@@ -141,7 +141,7 @@ it("does not cut off a slow connection that takes many minutes for a large libra
   expect(Date.now() - from).toBeGreaterThan(10 * 60_000);
   expect(longest).toBeGreaterThan(100_000);
   expect(await device.db.getFirstAsync("SELECT COUNT(*) AS n FROM srs_cards")).toEqual({
-    n: 20000,
+    n: 50000,
   });
 }, 60_000);
 
