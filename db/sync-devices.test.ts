@@ -1272,6 +1272,7 @@ describe("taking everything from the cloud again", () => {
     await syncOn(b);
 
     await resetLocalUserData(a.db);
+    expect((await cards()).map((card) => card.id)).toEqual(["ratcheted", "reviewed elsewhere"]);
     await syncOn(a);
     expect(await repairRatchetedIntervals(a.db)).toBe(-1);
     const after = await cards();
