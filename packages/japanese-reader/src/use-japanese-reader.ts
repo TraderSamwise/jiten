@@ -1206,9 +1206,14 @@ export function useJapaneseReader({
     htmlRef.current = documentHtml;
   }, []);
 
-  /** Have the open document show this slice, at this position in the book. */
+  /**
+   * Have the open document show this slice, at this position in the book. A
+   * repaint does not move the page: it stays where a turn it has yet to report
+   * went, unless what it shows is not where the reader is.
+   */
   const postReload = useCallback(
-    (slice: PageSlice, charOffset: number) => {
+    (slice: PageSlice, charOffset: number, { repaint = false } = {}) => {
+      const keepPlace = repaint && documentReadyRef.current && sliceRef.current !== null;
       sliceRef.current = slice;
       const size = fontSizeRef.current;
       readerViewRef.current?.postMessage(
@@ -1220,6 +1225,7 @@ export function useJapaneseReader({
           sliceCharOffset: slice.startChar,
           loadedEndChar: slice.endChar,
           targetLocalChar: charOffset - slice.startChar,
+          keepPlace,
           lineHeight: slice.hasFurigana ? `${size * 2}px` : `${Math.round(size * 1.5)}px`,
           hasFurigana: slice.hasFurigana,
         }),
@@ -1313,6 +1319,7 @@ export function useJapaneseReader({
       postReload(
         newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri }),
         scrollPosRef.current,
+        { repaint: jumpTo === null },
       );
     },
     [abandonReload, newSlice, postReload, renderSliceHtml, updateReaderLoadStage],
@@ -1630,6 +1637,7 @@ export function useJapaneseReader({
           postReload(
             newSlice({ startChar: 0, endChar: 0, html: content, hasFurigana: hasFuri }),
             scrollPosRef.current,
+            { repaint: true },
           );
           return;
         }

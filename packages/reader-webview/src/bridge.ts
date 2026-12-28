@@ -113,7 +113,7 @@ export function setupMessageListener(): void {
         prependBackSlice(msg.html, msg.charCount);
         resetBookmarkHighlightState();
       } else if (msg.type === "reloadContent") {
-        holdPlace();
+        const held = holdPlace();
         if (msg.fontSize) state.contentEl!.style.fontSize = msg.fontSize + "px";
         if (msg.lineHeight) state.contentEl!.style.lineHeight = String(msg.lineHeight);
         state.pageEl!.classList.toggle("furigana-active", !!msg.hasFurigana);
@@ -127,7 +127,9 @@ export function setupMessageListener(): void {
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
         resetBookmarkHighlightState();
-        state.canonicalCharOffset = state.sliceCharOffset + msg.targetLocalChar;
+        // A repaint goes where the page is, which RN may not have heard of yet.
+        const stays = msg.keepPlace && held >= state.sliceCharOffset && held < state.loadedEndChar;
+        state.canonicalCharOffset = stays ? held : state.sliceCharOffset + msg.targetLocalChar;
         layOutOnNextFrame();
       } else if (msg.type === "setPageAnimations") {
         state.pageAnimations = !!msg.enabled;

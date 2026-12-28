@@ -275,6 +275,18 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect((await reader.close()).charOffset).toBe(0);
   });
 
+  test("4: a repaint during a page turn goes to the page turned to", async () => {
+    const reader = await open({ rawContent, charOffset: 700 }, { pageAnimations: true });
+    reader.next();
+    await reader.animate(60);
+    reader.repaint();
+    await reader.settle();
+    await reader.animate(400);
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(735);
+    expect((await reader.close()).charOffset).toBe(735);
+  });
+
   test("5: a font change during a page turn goes to the page turned to", async () => {
     const reader = await open({ rawContent, charOffset: 700 }, { pageAnimations: true });
     reader.next();
