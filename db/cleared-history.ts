@@ -86,7 +86,7 @@ export async function noteSessionsAdded(db: WrappedUserDb, at: string, ids: stri
   if (ids.length === 0) return;
   const noted = await getSyncMeta(db, SESSIONS_ADDED_HERE_KEY);
   const before: string[] = noted ? (JSON.parse(noted) as Added).ids : [];
-  const added: Added = { at, ids: [...new Set([...before, ...ids.map(ownSessionId)])] };
+  const added: Added = { at, ids: [...new Set([...before, ...ids])] };
   await setSyncMeta(db, SESSIONS_ADDED_HERE_KEY, JSON.stringify(added));
   // Some may have been put back here before.
   await db.runAsync(

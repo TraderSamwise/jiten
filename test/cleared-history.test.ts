@@ -409,6 +409,17 @@ describe("a history put back after a clearing that is sent late", () => {
     await expectEverywhere([a, b], ["old"]);
   });
 
+  it("stays if it was put back already, and cleared elsewhere before it is again", async () => {
+    await clear(a);
+    await restore(a, file);
+    await settle(a, b);
+    await clear(b);
+    await b.sync();
+    await restore(a, file); // it has not heard of that
+    await settle(a, b);
+    await expectEverywhere([a, b], ["old"]);
+  });
+
   it("stays if it is from two files", async () => {
     await clear(a);
     await practise(a, "newer");
@@ -571,7 +582,14 @@ describe("a clearing is not undone", () => {
       const [a, b, late] = [await addDevice(kind), await addDevice(kind), await addDevice(kind)];
       await practise(a, "old");
       await settle(a, b);
-      for (let requests = 0; !(await sessions(late)).length; requests++) await late.sync(requests);
+      await practise(late, "to be sent");
+      network = async (statement, work) => {
+        if (statement.includes("INTO practice_sessions")) throw new Error("Network request failed");
+        return work();
+      };
+      await late.sync(Infinity, true);
+      network = (_, work) => work();
+      expect(await sessions(late)).toEqual(["old", "to be sent"]);
       expect(await late.db.getFirstAsync(LAST_PUSHED)).toBeNull();
       pass(DAY);
       await clear(a);
