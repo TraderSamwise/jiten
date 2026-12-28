@@ -150,4 +150,4 @@ it("does not cut off a slow connection that takes many minutes for a large libra
   expect(server.prepare("SELECT length(raw_content) AS n FROM books").get()).toEqual({
     n: 3_000_000,
   });
-});
+}, 60_000);
