@@ -85,6 +85,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const [examples, setExamples] = useState<WordExampleSentences | null>(null);
   const [examplesLoading, setExamplesLoading] = useState(false);
   const [examplesError, setExamplesError] = useState<string | null>(null);
+  const examplesRequest = useRef(0);
 
   function measureAndRun(callback: () => void) {
     bookmarkRef.current?.measureInWindow((x, y, width, height) => {
@@ -155,6 +156,8 @@ export function WordDetail({ entryId }: WordDetailProps) {
   }, [navigation]);
 
   useEffect(() => {
+    // An answer for the word before this one comes too late.
+    examplesRequest.current += 1;
     setExamples(null);
     setExamplesError(null);
     setExamplesLoading(false);
@@ -173,6 +176,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
       8,
     );
 
+    const request = ++examplesRequest.current;
     setExamplesLoading(true);
     setExamplesError(null);
     try {
@@ -181,13 +185,14 @@ export function WordDetail({ entryId }: WordDetailProps) {
         getToken,
         input: { word, reading, glosses, partOfSpeech },
       });
-      setExamples(result);
+      if (examplesRequest.current === request) setExamples(result);
     } catch (err) {
+      if (examplesRequest.current !== request) return;
       setExamplesError(
         err instanceof Error ? err.message : "Could not generate example sentences.",
       );
     } finally {
-      setExamplesLoading(false);
+      if (examplesRequest.current === request) setExamplesLoading(false);
     }
   }
 
