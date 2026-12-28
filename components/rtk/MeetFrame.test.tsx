@@ -706,6 +706,34 @@ describe("moving on with a keyword still in its field", () => {
     expect(field().value).toBe("folks");
   });
 
+  it("writes the old one back if the new one was stored and the story was not", async () => {
+    const onKeyword = vi.fn(async () => {});
+    const page = (keyword: string | null) => (
+      <MeetFrame
+        frame={frame}
+        primitives={[]}
+        keyword={keyword}
+        story={null}
+        generation={{ literal: "親", story: "s", attempt: 1, loading: false, message: null }}
+        canGenerate
+        onGenerate={() => {}}
+        onSave={() => {}}
+        onKeyword={onKeyword}
+        onKeep={() => {}}
+        onSkip={() => {}}
+      />
+    );
+    const { rerender } = render(page(null));
+    fireEvent.click(screen.getByText("parent"));
+    fireEvent.change(field(), { target: { value: "folks" } });
+    fireEvent.click(screen.getByText("Save"));
+    // The field stays open, as the page did not move on.
+    rerender(page("folks"));
+    fireEvent.change(field(), { target: { value: "parent" } });
+    await act(async () => void fireEvent.blur(field()));
+    expect(onKeyword).toHaveBeenCalledExactlyOnceWith("parent");
+  });
+
   it("writes nothing for a keyword that was not changed", () => {
     const onKeyword = vi.fn().mockRejectedValue(new Error("refused"));
     const { onKeep } = open(onKeyword, "parent ");

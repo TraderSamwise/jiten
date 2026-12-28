@@ -4,7 +4,7 @@ import { useUserDb } from "@/db/user-provider";
 import { createList } from "@/lib/create-list";
 
 /**
- * `creating` lasts until the list is stored, which can take as long as a restore. What
+ * `creating` lasts until the list is stored, which waits for a restore, an import or a sync. What
  * is typed or tapped meanwhile would be lost, so the field and the button are off.
  */
 export function useCreateList() {
