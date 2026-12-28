@@ -351,6 +351,22 @@ describe("a list studied in order", () => {
   });
 });
 
+it("keeps a word that was added elsewhere after the removal of the one that is last", async () => {
+  const devices = [await addDevice(), await addDevice(), await addDevice()];
+  const [a, b, c] = devices;
+  await share(devices);
+  for (const word of [7, 8, 9]) await add(a, word);
+  await a.sync();
+  await b.sync();
+  await remove(a, 9);
+  // `c` has not heard of any of them, so its own is earlier in the list.
+  await add(c, 9);
+  await c.sync();
+  await b.sync();
+  await settle([a, b, c]);
+  for (const device of devices) expect(await words(device)).toContain(9);
+});
+
 it("ends the same if a sync is cut off between merging a word and sending it", async () => {
   for (let requests = 1, done = false; !done; requests++) {
     server = createSyncServer();
@@ -421,6 +437,18 @@ describe("a list without words", () => {
     await importBackup(a.db, JSON.stringify({ version: 1, tables }));
     expect(await listsShown(a)).toEqual(["List 3"]);
     for (const word of [1, 2, 3]) await remove(a, word);
+    expect(await listsShown(a)).toEqual(["List 0"]);
+  });
+
+  it("is still shown if the one word it had was there twice", async () => {
+    const a = await addDevice();
+    await share([a], [1]);
+    await a.db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at)
+       VALUES ('twin', ?, 1, '', ?)`,
+      [LIST, now()],
+    );
+    await remove(a, 1);
     expect(await listsShown(a)).toEqual(["List 0"]);
   });
 
