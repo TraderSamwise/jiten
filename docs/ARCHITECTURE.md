@@ -1223,9 +1223,9 @@ Audio, strokes and extended data are each opened once and stay open until the fi
 
 After an update of the dictionary, as at a start, the installed audio, strokes and extended files are opened first (`initInstalledOptionalData()`), whether or not newer ones can be downloaded.
 
-A download that arrived whole and could not be stored in the browser is not tried again in that tab if there is no room or no memory for it (`db/not-stored.ts`). For any other reason, such as Safari cutting a page in the background off from its storage, there is a second try on the next return. The user is told once no more tries follow. The note is in `sessionStorage`, as a browser short of memory drops a page in the background and loads it again on the return.
+A download that arrived whole and could not be stored in the browser is not tried again in that tab if there is no room or no memory for it (`db/not-stored.ts`). For any other reason, such as Safari cutting a page in the background off from its storage, there is a second try on the next return. Once no more tries follow, the user is told at the end of the first run that ends with the page in view. The note is in `sessionStorage`, as a browser short of memory drops a page in the background and loads it again on the return.
 
-"Reset Dictionary" (`deleteDownloadedData()`) forgets the versions first and then deletes the files, also those that are open, which `deleteDatabaseAsync()` refuses. On native their space is free once the app has restarted.
+"Reset Dictionary" (`deleteDownloadedData()`) forgets the versions first and then deletes the files, also those that are open, which `deleteDatabaseAsync()` refuses. Their space is free once they are closed: on iOS as the app restarts, on Android only as its process ends, since expo-sqlite does not close them there.
 
 On native, background downloads are WiFi-gated. On web, the visibility handler retries incomplete background downloads when the tab regains focus. The `bgInitStarted` ref prevents concurrent executions and resets in `.finally()` to allow re-triggering.
 

@@ -29,18 +29,30 @@ export class NotStoredError extends Error {
   }
 }
 
-/** By file: why it is not tried again, or null after a first failure that may pass. */
-const read = (): Record<string, string | null> => JSON.parse(sessionStorage.getItem(KEY) ?? "{}");
+/** By file. Without a reason after a first failure that may pass, which has one more try. */
+type Notes = Record<string, { reason?: string; told?: boolean }>;
+const read = (): Notes => JSON.parse(sessionStorage.getItem(KEY) ?? "{}");
+const write = (notes: Notes) => sessionStorage.setItem(KEY, JSON.stringify(notes));
 
-export const whyNotStored = (file: string) => read()[file];
+/** Set once no more tries follow. */
+export const whyNotStored = (file: string) => read()[file]?.reason;
 
-/** Returns what to tell the user once no more tries follow. */
-export function noteNotStored(file: string, err: NotStoredError): string | null {
-  const noted = read();
-  const isLast = err.isFinal || file in noted;
-  noted[file] = isLast ? `${err.message} To try again, open Jiten in a new tab.` : null;
-  sessionStorage.setItem(KEY, JSON.stringify(noted));
-  return noted[file];
+export function noteNotStored(file: string, label: string, err: NotStoredError) {
+  const notes = read();
+  const isLast = err.isFinal || file in notes;
+  notes[file] = isLast
+    ? { reason: `${label}: ${err.message} To try again, open Jiten in a new tab.` }
+    : {};
+  write(notes);
+}
+
+/** The reasons that the user has not been told, each of them once, however the page ends. */
+export function takeUntold(): string[] {
+  const notes = read();
+  const untold = Object.values(notes).filter(({ reason, told }) => reason && !told);
+  for (const note of untold) note.told = true;
+  if (untold.length > 0) write(notes);
+  return untold.map(({ reason }) => reason!);
 }
 
 export const forgetNotStored = () => sessionStorage.removeItem(KEY);

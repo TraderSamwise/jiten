@@ -263,7 +263,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       for (const suffix of ["-wal", "-shm"])
         fs.writeFileSync(path.join(sqliteDir(), `dictionary.db${suffix}`), "");
       fireEvent.click(screen.getByText("Reset Dictionary"));
-      await settle();
+      await waitFor(() => expect(device.reloads + device.alerts.length).toBe(1));
     }
 
     it("deletes every downloaded file, open or not, and nothing else", async () => {
@@ -476,6 +476,34 @@ describe("in a browser", () => {
     expect(device.alerts).toEqual([expect.stringContaining("new tab")]);
   });
 
+  it("tells of it later if the page was dropped or out of view as the download ended", async () => {
+    idb.room = idb.size();
+    manifest.extended = 2;
+    const served = fetch;
+    vi.stubGlobal("fetch", (url: string) =>
+      url.endsWith(FILES.extended) ? new Promise(() => {}) : served(url),
+    );
+    start();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("downloading"));
+    expect(jobs().audio).toBe("error");
+    expect(device.alerts).toEqual([]);
+
+    cleanup();
+    manifest.extended = 1;
+    const inView = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    start();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    await settle();
+    expect(device.alerts).toEqual([]);
+    inView.mockReturnValue("visible");
+    await returnToTab();
+    await returnToTab();
+    expect(device.alerts).toEqual([expect.stringMatching(/Audio: .*new tab/)]);
+    expect(device.downloads).toEqual(["dictionary-audio.db"]);
+  });
+
   it("tries again after a download that broke off", async () => {
     const served = device.served;
     device.served = {};
@@ -509,7 +537,6 @@ describe("in a browser", () => {
     start(<SettingsScreen />);
     await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
     fireEvent.click(screen.getByText("Reset Dictionary"));
-    await settle();
-    expect([...idb.values.keys()]).toEqual([]);
+    await waitFor(() => expect([...idb.values.keys()]).toEqual([]));
   });
 });

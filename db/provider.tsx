@@ -32,7 +32,7 @@ import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
 import { openExtendedDb } from "./extended-db";
 import { openDbFile } from "./install-db-file";
-import { noteNotStored, NotStoredError, whyNotStored } from "./not-stored";
+import { noteNotStored, NotStoredError, takeUntold, whyNotStored } from "./not-stored";
 import {
   isExtendedReady,
   hasInstalledExtendedDb,
@@ -274,7 +274,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const initBackgroundData = useCallback(
     async (m?: DictManifest) => {
       let failed = false;
-      let notStored = "";
       const plannedItems: BackgroundDownloadItem[] = [];
       const strokesManifest = m?.strokes;
       const extManifest = m?.extended;
@@ -341,8 +340,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           if (err instanceof NotStoredError) {
             const { label } = plannedItems.find((item) => item.key === key)!;
-            const reason = noteNotStored(key, err);
-            if (reason) notStored += `${label}: ${reason}\n`;
+            noteNotStored(key, label, err);
           }
           throw err;
         }
@@ -459,8 +457,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           failed = true;
         }
       }
-      // Once for all of them, as an alert holds the page.
-      if (notStored) alert("Download not stored", notStored.trim());
+      // An alert holds the page, and with it the databases that another window may ask for.
+      // A page out of view tells of it in the run that the return to it starts.
+      if (Platform.OS === "web" && document.visibilityState === "visible") {
+        const untold = takeUntold();
+        if (untold.length > 0) alert("Download not stored", untold.join("\n"));
+      }
       return failed;
     },
     [ensureOptionalDb, openClaimedDict, openedOldDict, updateBgItem],
