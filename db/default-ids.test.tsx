@@ -829,7 +829,10 @@ describe.each([
         expect(wordsBy(other)).toEqual([...MINE, "one 1", "one 2", "one 3"]);
       });
 
-      it("stay when they come from a backup that does not say what was deleted", async () => {
+      it.each([
+        ["before the first sync", []],
+        ["after a sync, as Settings has it", [onlySyncs]],
+      ])("stay when they come from a backup without deletions, %s", async (_when, first) => {
         const old = oldDb();
         addAll(old);
         const rows = (table: string) =>
@@ -839,10 +842,13 @@ describe.each([
         const tables = { lists: rows("lists"), list_entries: rows("list_entries") };
         const file = oldDb();
         await launch(file, async (db) => {
+          for (const step of first) await step(db);
           await importBackup(db, JSON.stringify({ version: 1, tables }));
           for (const step of [onlySyncs, opensLists, onlySyncs]) {
             await step(db);
-            expect(wordsBy(file)).toEqual(ALL);
+            const inLists = wordsBy(file).filter((word) => !word.startsWith("one "));
+            expect(inLists).toEqual(ALL);
+            expect(live(file, "lists")).toEqual(["default-jlpt-n4-words", WORDS, "mine"]);
           }
         });
       });

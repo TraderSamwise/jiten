@@ -280,26 +280,30 @@ async function byRow(
     const { ours, theirs }: Record<string, Map<string, string>> = found.get(name)!;
     // Rows that do not take part here may be held all the same.
     const alone = [...theirs.keys()].filter((key) => !ours.has(key));
+    const builtInHere = new Set<string>();
+    const builtIn = name === "list_entries" ? "list_id LIKE 'default-%'" : "0";
     for (let i = 0; i < alone.length; i += LOOKUP_SIZE) {
       const keys = alone.slice(i, i + LOOKUP_SIZE);
       const rows = await db.getAllAsync<Row>(
-        `SELECT ${pk} AS pk, ${timestampCol} AS at FROM ${name} WHERE ${pk} IN (${placeholdersFor(keys)})`,
+        `SELECT ${pk} AS pk, ${timestampCol} AS at, ${builtIn} AS built_in FROM ${name} WHERE ${pk} IN (${placeholdersFor(keys)})`,
         keys,
       );
-      for (const row of rows) if (row.at != null) ours.set(String(row.pk), String(row.at));
+      for (const row of rows) {
+        if (row.at != null) ours.set(String(row.pk), String(row.at));
+        if (row.built_in) builtInHere.add(String(row.pk));
+      }
     }
     const heldOut = new Set(alone);
-    const isWord = name === "list_entries";
+    // The words of a built-in list can be in the cloud under its old id, and are better here.
+    const givesWay = !appendOnly && name !== "list_entries";
     const newer = [...theirs.keys()].filter((key) => {
       const [held, at] = [ours.get(key), theirs.get(key)!];
-      return held === undefined || held < at || (held === at && heldOut.has(key) && !isWord);
+      return held === undefined || held < at || (held === at && heldOut.has(key) && givesWay);
     });
-    // The words of a built-in list can be in the cloud under its old id, and are better here,
-    // whatever their date: a repair or a restore can leave them the older ones.
-    const builtInHere = isWord ? newer.filter((key) => heldOut.has(key) && ours.has(key)) : [];
-    const own = await inOwnLists(there, builtInHere);
-    const stay = new Set(builtInHere.filter((key) => !own.has(key)));
-    const pull = newer.filter((key) => !stay.has(key));
+    // So they stay whatever the date, which a repair on another device moves by 1 ms.
+    const words = newer.filter((key) => builtInHere.has(key));
+    const own = await inOwnLists(there, words);
+    const pull = newer.filter((key) => !builtInHere.has(key) || own.has(key));
     const push = appendOnly
       ? []
       : [...ours].filter(
