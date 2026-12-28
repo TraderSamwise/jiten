@@ -1761,6 +1761,8 @@ function joinReadings(partReadings: string[][], wordReading: string): number[] |
     const isLast = part === partReadings.length - 1;
     let found: { picks: number[]; changes: number } | null = null;
     partReadings[part].forEach((reading, i) => {
+      // Homophones would each search the rest of the word again.
+      if (partReadings[part].indexOf(reading) !== i) return;
       const own = soundChanges(reading, wordReading, at, isLast);
       const rest = own < Infinity ? best(part + 1, at + reading.length) : null;
       if (rest && (!found || own + rest.changes < found.changes)) {
@@ -1829,12 +1831,17 @@ export async function decomposeWord(
     const rest = word.slice(end);
     if (rest === "する" && isSuruVerb) return false;
     if (hasEnding && !SUFFIX.test(rest) && !(isExpression && rest.length > 1)) return true;
-    // Without the っ of みっつ, 三 + つ.
-    const before = wordReading.slice(0, wordReading.length - rest.length).replace(/っ$/, "");
-    return !readingsOf(hit).some((reading) => {
-      const at = before.length - reading.length;
-      return (pos === 0 ? at === 0 : at > 0) && soundChanges(reading, before, at, false) < Infinity;
-    });
+    const before = wordReading.slice(0, wordReading.length - rest.length);
+    // Also without the っ of みっつ, 三 + つ.
+    const heard = [before, before.replace(/っ$/, "")];
+    return !readingsOf(hit).some((reading) =>
+      heard.some((sounds) => {
+        const at = sounds.length - reading.length;
+        return (
+          (pos === 0 ? at === 0 : at > 0) && soundChanges(reading, sounds, at, false) < Infinity
+        );
+      }),
+    );
   }
 
   // Precompute: for each position, find all possible sub-word matches starting there

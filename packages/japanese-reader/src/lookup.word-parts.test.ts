@@ -67,6 +67,11 @@ const WORDS: [kanji: string, kana: string, pos: string][] = [
   ["Ｔシャツ", "ティーシャツ", "n"],
   ["Ｔ", "ティー", "n"],
   ["", "シャツ", "n"],
+  ["取っとき", "とっとき", "n"],
+  ["取っ", "とっ", "pref"],
+  ["", "とき", "n"],
+  ["ンンンンンンンンンンン", "ンンンンンンンンンンア", "n"],
+  ...Array.from({ length: 6 }, (): [string, string, string] => ["", "ン", "n"]),
   ["多く", "おおく", "n"],
   ["多", "た", "n"],
   ["", "く", "suf"],
@@ -131,6 +136,7 @@ describe("the parts of a word", () => {
     expect(await parts("愛する")).toEqual(["愛 あい", "する する"]);
     expect(await parts("安っぽい")).toEqual(["安 やす", "っぽい っぽい"]);
     expect(await parts("三つ")).toEqual(["三 み", "つ つ"]);
+    expect(await parts("取っとき")).toEqual(["取っ とっ", "とき とき"]);
     expect(await parts("気がつく")).toEqual(["気 き", "が が", "つく つく"]);
   });
 
@@ -143,6 +149,10 @@ describe("the parts of a word", () => {
     expect(await parts("恋人")).toEqual(["恋 こい", "人 ひと"]);
     expect(await parts("一匹")).toEqual(["一 いち", "匹 ひき"]);
     expect(await parts("Ｔシャツ")).toEqual(["Ｔ ティー", "シャツ シャツ"]);
+  });
+
+  it("are found at once in a long word whose parts have many homophones", async () => {
+    expect(await parts("ン".repeat(20))).toHaveLength(20);
   });
 
   it("are found through a change of sound", async () => {
