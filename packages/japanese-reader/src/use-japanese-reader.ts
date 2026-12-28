@@ -1207,15 +1207,20 @@ export function useJapaneseReader({
     settleForBootSlice();
   }, [settleForBootSlice]);
 
-  /** Where the page is, or where a jump still being rendered is taking it. */
-  const getDestination = useCallback(() => reloadRef.current?.jumpTo ?? scrollPosRef.current, []);
-
+  /** Without a `jumpTo`, goes where a jump still being rendered was going, or stays. */
   const reloadAtChar = useCallback(
-    async (charOffset: number, loadContext?: { token: number; stages: ReaderLoadStage[] }) => {
+    async ({
+      jumpTo = reloadRef.current?.jumpTo ?? null,
+      loadContext,
+    }: {
+      jumpTo?: number | null;
+      loadContext?: { token: number; stages: ReaderLoadStage[] };
+    } = {}) => {
       const model = modelRef.current;
       if (!model) return;
       const epoch = furiganaEpochRef.current;
-      const reload = { jumpTo: charOffset === scrollPosRef.current ? null : charOffset };
+      const charOffset = jumpTo ?? scrollPosRef.current;
+      const reload = { jumpTo };
       reloadRef.current = reload;
       const superseded = () => epoch !== furiganaEpochRef.current || reload !== reloadRef.current;
       const currentFontSize = fontSizeRef.current;
@@ -1267,7 +1272,7 @@ export function useJapaneseReader({
       reloadRef.current = null;
       // A repaint follows a page turn that finished while it was being rendered.
       const reached = scrollPosRef.current;
-      const follow = reload.jumpTo === null && reached >= startChar && reached < endChar;
+      const follow = jumpTo === null && reached >= startChar && reached < endChar;
       scrollPosRef.current = follow ? reached : charOffset;
       postReload(
         newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri }),
@@ -1610,7 +1615,7 @@ export function useJapaneseReader({
         // Again, for whatever was rendered from the previous set meanwhile.
         clearFuriganaCaches();
 
-        await reloadAtChar(getDestination(), load);
+        await reloadAtChar({ loadContext: load });
       } finally {
         finishReaderLoad(load.token, load.stages);
       }
@@ -1623,7 +1628,6 @@ export function useJapaneseReader({
     dictDb,
     finishReaderLoad,
     getCurrentTransformSettingsSnapshot,
-    getDestination,
     html,
     newSlice,
     postReload,
@@ -1944,7 +1948,7 @@ export function useJapaneseReader({
           if (msg.sliceId !== sliceRef.current?.id) {
             if (modelRef.current) {
               sliceRef.current = null;
-              await reloadAtChar(getDestination());
+              await reloadAtChar();
               return;
             }
             // With no model there is nothing to render again: send it again.
@@ -1964,7 +1968,6 @@ export function useJapaneseReader({
       clearPendingTapTooltipTimer,
       dictDb,
       extendedDb,
-      getDestination,
       openFuriganaPinSheet,
       postReload,
       reloadAtChar,
@@ -2079,7 +2082,7 @@ export function useJapaneseReader({
       const model = modelRef.current;
       if (!model) return;
       const charOffset = Math.round((percent / 100) * model.totalChars);
-      await reloadAtChar(charOffset);
+      await reloadAtChar({ jumpTo: charOffset });
     },
     [reloadAtChar],
   );

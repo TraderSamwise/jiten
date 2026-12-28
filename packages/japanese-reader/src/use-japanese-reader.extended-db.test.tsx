@@ -752,6 +752,26 @@ describe.each([
       expect(reader.last("setNextContent")).toBeUndefined();
     });
 
+    test("a jump to where the page already is does not follow a page turn", async () => {
+      const slow = gated(shipped);
+      const reader = await open(slow, LONG_BOOK, OPENED_AT);
+      await act(() => reader.hook.result.current.jumpToPercent(75));
+      const jumpedTo = target(reader.last("reloadContent"));
+      // A larger window, so that the same jump has something new to look up.
+      act(() => reader.hook.result.current.applySettingsDraft({ ...SETTINGS, fontSize: 12 }));
+      slow.held = true;
+      let jump!: Promise<void>;
+      act(() => {
+        jump = reader.hook.result.current.jumpToPercent(75);
+      });
+      await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+      await reader.send({ type: "scroll", charOffset: jumpedTo + CHARS_PER_PAGE });
+      slow.release();
+      await act(() => jump);
+      expect(reader.repaints()).toHaveLength(2);
+      expect(target(reader.last("reloadContent"))).toBe(jumpedTo);
+    });
+
     test("a page turn made during a repaint survives a second one", async () => {
       const { reader, next } = await openMidRepaint();
       const turnedTo = OPENED_AT + CHARS_PER_PAGE * 2;
