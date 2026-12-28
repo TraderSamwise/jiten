@@ -61,3 +61,11 @@ test.each([
     message: expect.stringMatching(/Sign in again/),
   });
 });
+
+test("a session that has expired has to be signed in again", async () => {
+  const keyOfThisToken = async () =>
+    Response.json({ keys: [{ kid: `key-${keys}`, kty: "RSA", n: "AQAB", e: "AQAB" }] });
+  expect(await check(token(-30), keyOfThisToken)).toMatchObject({ status: 401 });
+  const [[error]] = vi.mocked(console.error).mock.calls.map((call) => call.slice(1));
+  expect(error).toMatchObject({ reason: "token-expired" });
+});
