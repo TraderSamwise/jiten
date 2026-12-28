@@ -3,7 +3,7 @@ import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
-import { UNTOUCHED_DATE } from "./seed-default-lists";
+import { makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
   tables: Record<string, any[]>;
@@ -511,6 +511,58 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
 }
 
 /**
+ * The rows of a file with the ids that built-in lists have had since March 2026; before, they
+ * were random. As in `unmarkOwnLists`, one not made along with others is the user's own.
+ */
+function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> {
+  const builtIn = (tables.lists ?? []).filter((list) => list?.is_default);
+  const isFixed = (list: any) => String(list.id).startsWith("default-");
+  if (builtIn.every(isFixed)) return tables;
+
+  const fixedIds = new Map<unknown, string>();
+  const own = new Set<unknown>();
+  for (const list of builtIn) {
+    const madeTogether = builtIn.filter((other) => other.created_at === list.created_at);
+    if (isFixed(list)) fixedIds.set(list.id, list.id);
+    else if (madeTogether.length > 1) fixedIds.set(list.id, makeDefaultListId(list.name));
+    else own.add(list.id);
+  }
+  // Of two that are now the same list, the one in use has the settings and the place.
+  const rank = (list: any) =>
+    [list.deleted_at == null, list.updated_at !== list.created_at, list.updated_at].join();
+  const lists = new Map<unknown, any>();
+  for (const list of tables.lists) {
+    const id = fixedIds.get(list?.id) ?? list?.id;
+    const other = lists.get(id);
+    if (other && rank(other) >= rank(list)) continue;
+    lists.set(id, own.has(id) ? { ...list, is_default: 0 } : { ...list, id });
+  }
+  const moved = Object.entries(tables).map(([name, rows]) => [
+    name,
+    rows?.map((row) =>
+      fixedIds.has(row?.list_id) ? { ...row, list_id: fixedIds.get(row.list_id) } : row,
+    ),
+  ]);
+  return { ...Object.fromEntries(moved), lists: [...lists.values()] };
+}
+
+const wordOf = (entry: any) =>
+  JSON.stringify([entry.list_id, entry.entry_id, entry.kanji_literal ?? null]);
+
+/** The built-in lists here and the entry of each of their words, a live one if there is one. */
+async function readBuiltInWords(db: WrappedUserDb) {
+  const lists = await db.getAllAsync<{ id: string }>("SELECT id FROM lists WHERE is_default = 1");
+  const entries = await db.getAllAsync<{ id: string; live: number }>(
+    `SELECT id, list_id, entry_id, kanji_literal, deleted_at IS NULL AS live FROM list_entries
+     WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1) ORDER BY live`,
+  );
+  return {
+    lists: new Set<unknown>(lists.map((list) => list.id)),
+    words: new Map(entries.map((entry) => [wordOf(entry), { id: entry.id, live: !!entry.live }])),
+  };
+}
+
+/**
  * Restore a backup in one transaction: if this throws, the database is as it was. Single
  * rows it refuses are left out and counted. Run it in `db.alone()`, or what the app saves
  * meanwhile joins the transaction.
@@ -526,15 +578,17 @@ export async function importBackup(
     throw new Error("Invalid backup file format");
   }
 
+  const tables = withFixedListIds(data.tables);
+
   // Count total rows across all tables for progress tracking
   let totalRowCount = 0;
   for (const tableName of IMPORT_ORDER) {
-    const rows = data.tables[tableName];
+    const rows = tables[tableName];
     if (rows?.length) totalRowCount += rows.length;
   }
 
   const result = await writeForSure(db, (tx) =>
-    restoreTables(tx, data.tables, totalRowCount, onProgress),
+    restoreTables(tx, tables, totalRowCount, onProgress),
   );
   onProgress?.(100, "Done");
   return result;
@@ -659,6 +713,12 @@ async function restoreTables(
 
       const restore = async (row: any) => {
         const local = locals.get(row[pk]);
+        // Built-in lists are only deleted along with all others, and made anew on the next
+        // visit. That does not happen for a deletion from a file, so it is not taken over.
+        if (tableName === "lists" && row.is_default && row.deleted_at != null && local) {
+          kept++;
+          return;
+        }
         const wanted = version ? resolveRow(row, local, synced.justNow ? now : null) : row;
         if (wanted !== "keep" && wanted !== "revive") return write(wanted);
 
@@ -686,6 +746,21 @@ async function restoreTables(
         }
       };
 
+      // Each device gives the words of a built-in list ids of its own, so they are told by
+      // what they are. None is ever removed by the user: a deleted one went with its list.
+      const builtIn = tableName === "list_entries" ? await readBuiltInWords(db) : null;
+      const restoreBuiltInWord = async (row: any, words: Map<string, any>) => {
+        const word = wordOf(row);
+        const here = words.get(word);
+        if (row.deleted_at != null || here?.live) {
+          kept++;
+          return;
+        }
+        const id = here?.id ?? row.id;
+        await restore({ ...row, id });
+        words.set(word, { id, live: true });
+      };
+
       // Until a hard sync's cards are back, a backup can hold reviews without one.
       // Refused by the database, they would bring up the recovery screen.
       const cards =
@@ -706,7 +781,8 @@ async function restoreTables(
         }
         try {
           try {
-            await restore(row);
+            if (builtIn?.lists.has(row.list_id)) await restoreBuiltInWord(row, builtIn.words);
+            else await restore(row);
           } catch (rowErr) {
             // This device has the same thing under another id, which the pk's
             // ON CONFLICT cannot absorb. Two ids for it, one here and one in the

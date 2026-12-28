@@ -24,7 +24,7 @@ interface StudyPlace {
 }
 
 /** With the version of the list row it is about. Another one says itself where the learner is. */
-interface Note extends StudyPlace {
+export interface Note extends StudyPlace {
   count: number;
   at: string;
 }
@@ -53,12 +53,12 @@ const placeOf = (entryId: string) =>
 
 const wordsOf = (listId: string) => sql`list_id = ${listId} AND deleted_at IS NULL`;
 
-const noteKey = (listId: string) => `study_place:${listId}`;
+export const noteKey = (listId: string) => `study_place:${listId}`;
 
 let lastChange: Promise<unknown> = Promise.resolve();
 
 /** One at a time: each reads the place and then writes it. */
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
+export function inTurn<T>(work: () => Promise<T>): Promise<T> {
   const turn = lastChange.then(work, work);
   lastChange = turn;
   return turn;
