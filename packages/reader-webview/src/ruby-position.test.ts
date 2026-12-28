@@ -1,5 +1,13 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  firstLine,
+  installLayout,
+  layout,
+  layOut,
+  LINE_WIDTH,
+  rangeRect,
+} from "../../../test/vertical-layout";
 import { applyFuriganaPinsToSourceRuby, stripRubyTags } from "../../japanese-reader/src/furigana";
 
 /**
@@ -11,11 +19,6 @@ import { applyFuriganaPinsToSourceRuby, stripRubyTags } from "../../japanese-rea
 type Report = { type: string; [field: string]: unknown };
 type Scroll = { charOffset: number; isLastPage: boolean; loadedEndChar: number };
 
-const LINE_WIDTH = 20;
-const PAGE_WIDTH = LINE_WIDTH * 5;
-let charsPerLine = 7;
-let contentWidth = PAGE_WIDTH;
-
 const ruby = (base: string, reading: string) =>
   `<ruby><rb>${base}</rb><rp>（</rp><rt>${reading}</rt><rp>）</rp></ruby>`;
 
@@ -25,59 +28,6 @@ const BOOK = Array.from(
   (_, i) =>
     `　${"あ".repeat(i % 9)}${ruby("親譲", "おやゆず")}りの${ruby("無鉄砲", "むてっぽう")}で${"い".repeat(i % 5)}<br />\r\n`,
 ).join("");
-
-const isShown = (node: Node) => !/^(RT|RP|SCRIPT)$/.test(node.parentElement!.tagName);
-
-let laidOut: { lines: Map<Node, number[]>; count: number } | null = null;
-
-/** Which line each shown character is on, as vertical text of `charsPerLine` would lay it out. */
-function layOut(): NonNullable<typeof laidOut> {
-  // Good until the content is replaced, which takes every node of it out of the document.
-  if (laidOut?.lines.keys().next().value?.isConnected) return laidOut;
-  const lines = new Map<Node, number[]>();
-  let line = 0;
-  let column = 0;
-  const walker = document.createTreeWalker(document.getElementById("page")!, NodeFilter.SHOW_ALL);
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
-    if (node.nodeName === "BR") {
-      line++;
-      column = 0;
-    }
-    if (node.nodeType !== Node.TEXT_NODE) continue;
-    lines.set(
-      node,
-      [...node.textContent!].map((char) => {
-        if (!isShown(node) || /\s/.test(char.replace("　", "字"))) return -1;
-        if (column === charsPerLine) {
-          line++;
-          column = 0;
-        }
-        column++;
-        return line;
-      }),
-    );
-  }
-  return (laidOut = { lines, count: line + 1 });
-}
-
-function rectOfLines(first: number, last: number, height: number): DOMRect {
-  const right = PAGE_WIDTH - first * LINE_WIDTH - document.getElementById("page")!.scrollLeft;
-  const width = (last - first + 1) * LINE_WIDTH;
-  return new DOMRect(right - width, 0, width, height);
-}
-
-function rangeRect(this: Range): DOMRect {
-  const node = this.startContainer;
-  const lines = layOut().lines.get(node) ?? [];
-  if (this.collapsed) {
-    // A caret, drawn after the character before it.
-    const before = lines[this.startOffset - 1] ?? -1;
-    return before < 0 ? new DOMRect() : rectOfLines(before, before, 0);
-  }
-  const shown = lines.slice(this.startOffset, this.endOffset).filter((line) => line >= 0);
-  return shown.length === 0 ? new DOMRect() : rectOfLines(shown[0], shown.at(-1)!, 10);
-}
 
 const post = vi.fn<(message: string) => void>();
 const scrolls = () =>
@@ -90,19 +40,6 @@ const press = (key: string) => document.dispatchEvent(new KeyboardEvent("keydown
 const receive = (message: object) =>
   window.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) }));
 const label = () => document.getElementById("page-num")!.textContent;
-
-/** The text of the line at the right edge, where a page starts. */
-function firstLine(): string {
-  let text = "";
-  for (const [node, lines] of layOut().lines) {
-    lines.forEach((line, i) => {
-      if (line >= 0 && rectOfLines(line, line, 10).right === PAGE_WIDTH) {
-        text += node.textContent![i];
-      }
-    });
-  }
-  return text;
-}
 
 let undoListeners: (() => void)[] = [];
 
@@ -124,8 +61,8 @@ async function boot(targetLocalChar = 0, html = BOOK) {
 
 describe("a book given to the page whole, with its own ruby", () => {
   beforeEach(() => {
-    charsPerLine = 7;
-    contentWidth = PAGE_WIDTH;
+    installLayout();
+    layout.charsPerLine = 7;
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
     vi.stubGlobal("ReactNativeWebView", { postMessage: post });
     for (const target of [window, document]) {
@@ -135,16 +72,6 @@ describe("a book given to the page whole, with its own ruby", () => {
         undoListeners.push(() => target.removeEventListener(...args));
       }) as never);
     }
-    Range.prototype.getBoundingClientRect = rangeRect;
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-      () => new DOMRect(0, 0, PAGE_WIDTH, 100),
-    );
-    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
-      return this.id === "content" ? contentWidth : 0;
-    });
-    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(
-      () => layOut().count * LINE_WIDTH,
-    );
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -180,7 +107,7 @@ describe("a book given to the page whole, with its own ruby", () => {
     for (let i = 0; i < 9; i++) press("ArrowLeft");
     const { charOffset } = lastScroll();
     const start = firstLine()[0];
-    charsPerLine = 4;
+    layout.charsPerLine = 4;
     await boot(charOffset);
     expect(lastScroll().charOffset).toBe(charOffset);
     expect(firstLine()).toContain(start);
@@ -251,6 +178,8 @@ describe("a book given to the page whole, with its own ruby", () => {
   it.each([
     ["a font change", { type: "setFontSize", size: 12 }, true],
     ["a font change after it", { type: "setFontSize", size: 12 }, false],
+    ["a resize", "resize", true],
+    ["a resize after it", "resize", false],
     [
       "an earlier reload",
       { type: "reloadContent", html: BOOK, sliceId: 3, sliceCharOffset: 100, targetLocalChar: 40 },
@@ -261,7 +190,9 @@ describe("a book given to the page whole, with its own ruby", () => {
     post.mockClear();
     const frames: (() => void)[] = [];
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));
-    if (otherFirst) receive(other);
+    const change = () =>
+      typeof other === "string" ? window.dispatchEvent(new Event(other)) : receive(other);
+    if (otherFirst) change();
     receive({
       type: "reloadContent",
       html: BOOK,
@@ -270,7 +201,7 @@ describe("a book given to the page whole, with its own ruby", () => {
       loadedEndChar: 9000,
       targetLocalChar: 420,
     });
-    if (!otherFirst) receive(other);
+    if (!otherFirst) change();
     for (const frame of frames) frame();
     expect(new Set(scrolls().map((scroll) => scroll.charOffset))).toEqual(new Set([5420]));
   });
@@ -297,7 +228,7 @@ describe("a book given to the page whole, with its own ruby", () => {
   });
 
   it("does not call a page with no width the last one", async () => {
-    contentWidth = 0;
+    layout.contentWidth = 0;
     vi.spyOn(window, "getComputedStyle").mockImplementation(
       () =>
         ({ paddingLeft: "2px", paddingRight: "8px", fontSize: "10", lineHeight: "20" }) as never,

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DICT_VERSION } from "@/db/dict-version";
 import { Origin, bundleApp, type BrowserWindow } from "@/test/browser-windows";
 
 const ELSEWHERE = "Jiten is open in another window.";
@@ -664,6 +665,112 @@ it(
     }
   },
 );
+
+/** Each init waits for the manifest before it opens anything, so several can be waiting at once. */
+describe("a manifest that is slow to come", () => {
+  const EXTENDED = "https://example.com/extended.db";
+  const manifest = {
+    version: DICT_VERSION,
+    sizeBytes: 100,
+    miniSizeBytes: 100,
+    extended: { version: 2, sizeBytes: 100, url: EXTENDED },
+  };
+
+  /** A, with one request unanswered from before the databases went to B and one from after. */
+  async function leaveAndReturn() {
+    const answers: ((ok: boolean) => void)[] = [];
+    let downloads = 0;
+    origin.fetch = async (url) => {
+      if (url === EXTENDED) downloads++;
+      if (!url.endsWith(".json")) throw new Error("no network");
+      return new Promise((resolve, reject) =>
+        answers.push((ok) =>
+          ok ? resolve({ ok, json: async () => ({ ...manifest }) }) : reject(new Error("offline")),
+        ),
+      );
+    };
+    const a = await openWindow("A");
+    a.hide();
+    const b = await openWindow("B");
+    expect(answers).toHaveLength(2);
+    answers[1](false);
+    await wait(2000);
+    expectInUse(b);
+    answers.splice(1, 1);
+    return {
+      a,
+      b,
+      answers,
+      downloads: () => downloads,
+      async back() {
+        b.hide();
+        a.show();
+        await wait(2000);
+      },
+    };
+  }
+
+  async function expectOneOfEach(a: BrowserWindow, downloads: () => number) {
+    await wait(10_000);
+    expectInUse(a);
+    expect(a.dictionaries).toBe(1);
+    expect(downloads()).toBe(1);
+    expect(a.alerts).toEqual([]);
+    expect(a.reloads).toBe(0);
+  }
+
+  it.each([
+    ["the later one first", [1, 0], [true, true]],
+    ["the earlier one first", [0, 1], [true, true]],
+    ["the later one first, in vain", [1, 0], [true, false]],
+    ["the earlier one first, in vain", [0, 1], [false, true]],
+  ])("opens and downloads once, with two answered: %s", async (_name, order, ok) => {
+    for (const gap of [0, 20, 60, 150, 400, 3000]) {
+      const { a, b, answers, downloads, back } = await leaveAndReturn();
+      await back();
+      expect(answers).toHaveLength(2);
+      answers[order[0]](ok[order[0]]);
+      await wait(gap);
+      answers[order[1]](ok[order[1]]);
+      await expectOneOfEach(a, downloads);
+      a.crash();
+      b.crash();
+    }
+  });
+
+  it("opens nothing when it comes while another window has the databases", async () => {
+    const { a, b, answers, downloads, back } = await leaveAndReturn();
+    answers[0](true);
+    await wait(3000);
+    expectInUse(b);
+    expect(a.openDatabases).toBe(0);
+    expect(downloads()).toBe(0);
+
+    await back();
+    answers[1](true);
+    await expectOneOfEach(a, downloads);
+  });
+
+  it("opens and downloads once when the databases go and come back during the open", async () => {
+    for (let after = 0; after <= 400; after += 25) {
+      const { a, b, answers, downloads, back } = await leaveAndReturn();
+      await back();
+      answers[0](true);
+      await wait(after);
+      a.hide();
+      b.show();
+      await wait(100);
+      await back();
+      for (const answer of answers) answer(true);
+      await wait(10_000);
+      expectInUse(a);
+      expect(a.dictionaries, `${after} ms`).toBe(1);
+      expect(downloads(), `${after} ms`).toBeGreaterThan(0);
+      a.crash();
+      b.crash();
+    }
+  });
+});
 
 /** Whatever the windows go through, one in view has the databases or can be given them. */
 it("never leaves every window without the databases", SWEEP, async () => {

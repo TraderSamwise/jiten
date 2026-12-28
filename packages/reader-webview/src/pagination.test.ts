@@ -1,6 +1,15 @@
 /** @vitest-environment jsdom */
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { replaceOffscreenContent, reportScroll } from "./pagination";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installLayout, layout, LINE_WIDTH, PAGE_WIDTH } from "../../../test/vertical-layout";
+import {
+  alignToTargetChar,
+  nextPage,
+  paginate,
+  prependBackSlice,
+  prevPage,
+  replaceOffscreenContent,
+  reportScroll,
+} from "./pagination";
 import { state } from "./state";
 
 interface ScrollMessage {
@@ -25,8 +34,16 @@ describe("reportScroll isLastPage", () => {
     state.pageEl = document.getElementById("page");
     state.contentEl = state.pageEl;
     state.canonicalCharOffset = 42;
-    state.currentPage = 1;
-    state.totalPages = 1;
+    const spacer = document.createElement("div");
+    spacer.id = "end-spacer";
+    state.pageEl!.appendChild(spacer);
+    vi.spyOn(state.pageEl!, "scrollWidth", "get").mockReturnValue(700);
+    vi.spyOn(spacer, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(-600 - state.pageEl!.scrollLeft, 0, 0, 10),
+    );
+    vi.spyOn(state.pageEl!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 10));
+    state.columnWidth = 100;
+    state.totalPages = 7;
     state.paginated = false;
     post = vi.fn();
     (window as unknown as { ReactNativeWebView: { postMessage: unknown } }).ReactNativeWebView = {
@@ -44,16 +61,14 @@ describe("reportScroll isLastPage", () => {
 
   it("reports the last page once measured and on the final page", () => {
     state.paginated = true;
-    state.currentPage = 7;
-    state.totalPages = 7;
+    state.pageEl!.scrollLeft = -600;
     reportScroll();
     expect(lastScrollMessage(post).isLastPage).toBe(true);
   });
 
   it("does not report the last page when measured mid-book", () => {
     state.paginated = true;
-    state.currentPage = 3;
-    state.totalPages = 7;
+    state.pageEl!.scrollLeft = -200;
     reportScroll();
     expect(lastScrollMessage(post).isLastPage).toBe(false);
   });
@@ -85,5 +100,143 @@ describe("replaceOffscreenContent", () => {
     show(`${DOG}<p>鳥</p>`);
     replaceOffscreenContent(1, "<p>猫</p>");
     expect(state.pageEl!.textContent).toBe("と猫");
+  });
+});
+
+describe("the end of what is loaded", () => {
+  const PER_LINE = 7;
+  const PER_PAGE = PAGE_WIDTH / LINE_WIDTH;
+  const lines = (count: number) => `<p>${"字".repeat(PER_LINE)}</p>`.repeat(count);
+  const post = vi.fn();
+  const isFinished = () =>
+    post.mock.calls
+      .map(([raw]) => JSON.parse(raw as string) as ScrollMessage)
+      .findLast((sent) => sent.type === "scroll")!.isLastPage;
+  const isNextOff = () => state.btnNext!.disabled;
+  const offset = () => Math.abs(state.pageEl!.scrollLeft);
+  const padding = () => document.getElementById("end-spacer")!.style.width;
+
+  function show(html: string) {
+    document.body.innerHTML =
+      `<div id="content" style="font-size:10px;line-height:${LINE_WIDTH}px">` +
+      `<div id="page">${html}</div></div><i id="n"></i><button id="b"></button><button id="c"></button>`;
+    Object.assign(state, {
+      contentEl: document.getElementById("content"),
+      pageEl: document.getElementById("page"),
+      pageNumEl: document.getElementById("n"),
+      btnNext: document.getElementById("b"),
+      btnPrev: document.getElementById("c"),
+      canonicalCharOffset: -1,
+      sliceCharOffset: 0,
+      pageAnimations: false,
+    });
+    paginate();
+  }
+
+  /** The end is as far as the page scrolls, and it is known there and not before. */
+  function expectEndsAfter(count: number, past = layout.overhang) {
+    const pages = Math.ceil(count / PER_PAGE);
+    expect(state.totalPages).toBe(pages);
+    expect(state.pageEl!.scrollWidth).toBe(Math.max(pages * PAGE_WIDTH, count * LINE_WIDTH + past));
+    state.pageEl!.scrollLeft = 0;
+    for (let page = 1; page < pages; page++) {
+      reportScroll();
+      expect({ page, finished: isFinished() }).toEqual({ page, finished: false });
+      nextPage();
+      expect({ page, off: isNextOff() }).toEqual({ page, off: page + 1 === pages });
+    }
+    reportScroll();
+    expect(isFinished()).toBe(true);
+    expect(offset()).toBe((pages - 1) * PAGE_WIDTH);
+  }
+
+  beforeEach(() => {
+    installLayout();
+    layout.charsPerLine = PER_LINE;
+    vi.stubGlobal("ReactNativeWebView", { postMessage: post });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const COUNTS = Array.from({ length: 12 }, (_, i) => i + 1);
+
+  describe.each([0, 0.45, 3, LINE_WIDTH - 1])("with %f px sticking out past it", (overhang) => {
+    beforeEach(() => void (layout.overhang = overhang));
+
+    it.each(COUNTS)("is reached, and turns off the next page button: %i lines", (count) => {
+      show(lines(count));
+      expectEndsAfter(count);
+    });
+
+    it("is padded the same however often it is measured", () => {
+      show(lines(7));
+      const once = padding();
+      paginate();
+      replaceOffscreenContent(7 * PER_LINE, "");
+      replaceOffscreenContent(7 * PER_LINE, "");
+      expect(padding()).toBe(once);
+      expectEndsAfter(7);
+    });
+
+    it.each(COUNTS)("is shown once its last line is, off the page grid: %i lines", (count) => {
+      show(lines(count));
+      for (let first = 0; first < count; first++) {
+        alignToTargetChar(first * PER_LINE);
+        const from = Math.min(first, (state.totalPages - 1) * PER_PAGE);
+        expect(offset()).toBe(from * LINE_WIDTH);
+        expect({ first, finished: isFinished() }).toEqual({
+          first,
+          finished: from + PER_PAGE >= count,
+        });
+      }
+    });
+
+    it("moves with content that arrives before and after", () => {
+      show(lines(7));
+      replaceOffscreenContent(7 * PER_LINE, lines(4));
+      expectEndsAfter(11);
+      const shown = offset();
+      prependBackSlice(lines(PER_PAGE), PER_PAGE * PER_LINE);
+      expect(offset()).toBe(shown + PAGE_WIDTH);
+      expectEndsAfter(11 + PER_PAGE);
+    });
+
+    it("is not scrolled past when earlier content fills its pages", () => {
+      show(lines(7));
+      nextPage();
+      prependBackSlice(lines(3), 3 * PER_LINE);
+      expect(offset()).toBe(PAGE_WIDTH);
+      prevPage();
+      expect(offset()).toBe(0);
+      expectEndsAfter(10);
+    });
+
+    it("moves with the padding before the start", () => {
+      show(lines(9));
+      alignToTargetChar(2 * PER_LINE);
+      prevPage();
+      expect(offset()).toBe(0);
+      expectEndsAfter(9 + 3);
+    });
+  });
+
+  it("is found again when what sticks out changes", () => {
+    show(lines(7));
+    for (const overhang of [0, 11, 3]) {
+      layout.overhang = overhang;
+      replaceOffscreenContent(6 * PER_LINE, lines(1));
+      expectEndsAfter(7);
+      layout.overhang = 3;
+      paginate();
+      expectEndsAfter(7);
+    }
+  });
+
+  it("is after lines that a book has run out of their own box", () => {
+    layout.overhang = LINE_WIDTH * 6;
+    show(lines(7));
+    expectEndsAfter(7 + 6, 0);
   });
 });

@@ -210,7 +210,7 @@ Book content (raw text / Aozora markup / HTML)
 The reader uses **column-based vertical pagination** in a WebView:
 
 1. Content is placed in a `vertical-rl` (right-to-left) writing-mode container
-2. `paginate()` measures `scrollWidth` and divides by column width to get total pages
+2. `paginate()` measures how far the lines go, divides by column width to get total pages, and pads the last page to its full width
 3. Navigation sets `scrollLeft` to show the target page (columns flow right-to-left)
 4. `alignToTargetChar()` snaps the scroll position to show a specific character in the rightmost visible column — used to preserve reading position across font size changes and content reloads
 5. Streaming prefetch: `replaceOffscreenContent()` swaps in next-slice HTML into the right (offscreen) side; `prependBackSlice()` prepends content for backward navigation

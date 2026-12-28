@@ -1196,9 +1196,14 @@ export function useJapaneseReader({
     htmlRef.current = documentHtml;
   }, []);
 
-  /** Have the open document show this slice, at this position in the book. */
+  /**
+   * Have the open document show this slice, at this position in the book. A
+   * repaint does not move the page: it stays where a turn it has yet to report
+   * went, unless what it shows is not where the reader is.
+   */
   const postReload = useCallback(
-    (slice: PageSlice, charOffset: number) => {
+    (slice: PageSlice, charOffset: number, { repaint = false } = {}) => {
+      const keepPlace = repaint && documentReadyRef.current && sliceRef.current !== null;
       sliceRef.current = slice;
       const size = fontSizeRef.current;
       readerViewRef.current?.postMessage(
@@ -1210,6 +1215,7 @@ export function useJapaneseReader({
           sliceCharOffset: slice.startChar,
           loadedEndChar: slice.endChar,
           targetLocalChar: charOffset - slice.startChar,
+          keepPlace,
           lineHeight: slice.hasFurigana ? `${size * 2}px` : `${Math.round(size * 1.5)}px`,
           hasFurigana: slice.hasFurigana,
         }),
@@ -1294,15 +1300,23 @@ export function useJapaneseReader({
         throw error;
       });
       if (superseded()) return;
+      if (jumpTo === null) {
+        // A repaint follows the pages turned while it was being rendered, and is
+        // rendered again if they went past what it holds.
+        const reached = scrollPosRef.current;
+        if (reached !== charOffset && (reached < startChar || reached >= endChar)) {
+          await reloadAtChar({ loadContext });
+          return;
+        }
+      } else {
+        scrollPosRef.current = jumpTo;
+        pendingReadCompleteRef.current = false;
+      }
       reloadRef.current = null;
-      // A repaint follows a page turn that finished while it was being rendered.
-      const reached = scrollPosRef.current;
-      const follow = jumpTo === null && reached >= startChar && reached < endChar;
-      scrollPosRef.current = follow ? reached : charOffset;
-      if (jumpTo !== null) pendingReadCompleteRef.current = false;
       postReload(
         newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri }),
         scrollPosRef.current,
+        { repaint: jumpTo === null },
       );
     },
     [abandonReload, newSlice, postReload, renderSliceHtml, updateReaderLoadStage],
@@ -1554,6 +1568,7 @@ export function useJapaneseReader({
               readComplete: !!nextBook.readComplete,
             });
             if (overtaken()) return;
+            lastPersistedCharOffsetRef.current = charOffset;
           }
           // The document reports its position only once it has laid itself out.
           scrollPosRef.current = charOffset;
@@ -1616,6 +1631,7 @@ export function useJapaneseReader({
           postReload(
             newSlice({ startChar: 0, endChar: 0, html: content, hasFurigana: hasFuri }),
             scrollPosRef.current,
+            { repaint: true },
           );
           return;
         }
@@ -1854,7 +1870,11 @@ export function useJapaneseReader({
             loadedEndChar: msg.loadedEndChar,
             totalChars: modelRef.current?.totalChars ?? 0,
           });
-          pendingReadCompleteRef.current = finished;
+          // A finished book opened where more of it fits after its place has not been unread.
+          const staysFinished =
+            lastPersistedReadCompleteRef.current &&
+            msg.charOffset === lastPersistedCharOffsetRef.current;
+          pendingReadCompleteRef.current = finished || staysFinished;
           const flushMode = getReaderProgressFlushMode({
             initialScrollHandled: initialScrollFiredRef.current,
             isLastPage: finished,

@@ -40,6 +40,7 @@ The reader uses `writing-mode: vertical-rl` — text flows top-to-bottom within 
 
 - **Column width**: `Math.floor(contentWidth / lineWidth) * lineWidth` where `lineWidth = fontSize * 1.5`. Snapped to whole lines so page boundaries never cut through text.
 - **Page navigation**: `scrollLeft = -((page - 1) * columnWidth)`. Negative because vertical-rl content overflows leftward.
+- **End padding**: `#end-spacer` fills the last page, so that it can be scrolled to. The lines end where it starts. `scrollWidth` does not say where that is, because `.furigana-active p` is moved past the last line by a transform, and the padding lies under that.
 - **No CSS columns**: This is NOT a CSS multi-column layout. It's a single block of vertical-rl content with horizontal overflow, paginated by JS-controlled scroll position.
 
 ## Content Virtualization
@@ -70,7 +71,9 @@ A report can cross on the bridge with a message that changes what it describes, 
 
 - `reloadContent` gives the page a new `sliceId`, and `ready`, `scroll`, `pageRendered` and `backPrefetchDone` send back the one the page holds. RN ignores a report about a slice it has replaced.
 - Positions on the bridge are global, because a prepend moves local ones within the same slice.
+- `reloadContent` for a repaint sets `keepPlace`. The page then stays where it is if the new slice holds that place, because RN has yet to hear of a turn that is animating or on its way. Anything else goes to `targetLocalChar`.
 - `scroll` says where its loaded content ends (`loadedEndChar`), because a forward prefetch moves the end after the page last looked.
+- `isLastPage` means nothing after what is shown. It is measured, because a page opened at a place is off the page grid and the page number can round up to the last one early.
 - A book that ships its own ruby is sent whole, with no `loadedEndChar`. The page counts it and reports the length, because only `placeWalker()` counts it the way positions are counted (`<rp>` text, line endings as parsed).
 
 ## Text Walker
@@ -194,10 +197,11 @@ Whitespace text nodes between these elements are visited by `textWalker` and cou
 
 On `setFontSize` message from RN:
 
-1. Capture MFVC before the change
+1. `holdPlace()`: make the place last reported canonical, or if a page turn is still animating, finish it and measure where it went
 2. Apply new font size to `#content`
-3. Re-paginate (new column width)
-4. Run `alignToTargetChar(capturedMFVC)` to place the same char in the rightmost column
+3. On the next frame, re-paginate (new column width) and align to the canonical char
+
+A resize and a reload go the same way. Several in one frame are laid out once, at the canonical char as it is by then. A page turned before that frame lays the page out first, so it is never measured in the layout before.
 
 ## File Map
 

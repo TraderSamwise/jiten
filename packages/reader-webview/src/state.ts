@@ -43,6 +43,9 @@ export const state = {
   // stable value instead of MFVC until the user explicitly moves.
   canonicalCharOffset: -1,
 
+  // The place last reported, which is where the page is unless a turn is animating.
+  reportedPlace: 0,
+
   // Page animation setting
   pageAnimations: true,
 };

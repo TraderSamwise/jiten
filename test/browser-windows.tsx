@@ -19,6 +19,8 @@ const LOCKED =
 /** One message to the SQLite worker and back. */
 const MESSAGE_MS = 1;
 const INDEXED_DB_MS = 40;
+/** What the modelled file of the dictionary is filled with. */
+const DICTIONARY = 100;
 
 const ENTRY = `
 import React, { useEffect } from "react";
@@ -63,7 +65,7 @@ const STUBS: Record<string, string> = {
   "expo-sqlite": `
     export const openDatabaseAsync = (name) => window.host.sqlite.open(name);
     export const deleteDatabaseAsync = (name) => window.host.sqlite.delete(name);
-    export const deserializeDatabaseAsync = () => window.host.sqlite.open(":memory:");
+    export const deserializeDatabaseAsync = (bytes) => window.host.sqlite.open(":memory:", bytes);
     globalThis.__expoSqliteCloseVFS = () => window.host.sqlite.closeVfs();`,
   "react-native": `
     import React from "react";
@@ -204,6 +206,9 @@ class ModelWorker {
     });
   }
 
+  /** Copies of the dictionary itself in memory. */
+  dictionaries = new Set<number>();
+
   /** A file opened twice shares one connection. Each in-memory database has its own. */
   get connections() {
     const files = [...this.databases.values()];
@@ -218,6 +223,7 @@ class ModelWorker {
     return this.post(() => {
       this.closing = false;
       this.databases.clear();
+      this.dictionaries.clear();
       this.letGo();
     });
   }
@@ -229,11 +235,12 @@ class ModelWorker {
     origin.holder = null;
   }
 
-  async open(file: string) {
+  async open(file: string, bytes?: Uint8Array) {
     const id = this.nextId++;
     await this.post(() => {
       this.page.origin.acquire(this.page);
       this.databases.set(id, file);
+      if (bytes?.[0] === DICTIONARY) this.dictionaries.add(id);
     });
     const sql = this.page.origin.userFile;
     // Prepare, step and finalize are a message each, as in expo-sqlite.
@@ -246,7 +253,11 @@ class ModelWorker {
       }
     };
     return {
-      closeAsync: () => this.post(() => void this.databases.delete(id)),
+      closeAsync: () =>
+        this.post(() => {
+          this.databases.delete(id);
+          this.dictionaries.delete(id);
+        }),
       execAsync: (source: string) =>
         this.statement(id, (name) => void (name === ":memory:" || sql.exec(source))),
       getAllAsync: (source: string, params: unknown[] = []) =>
@@ -306,8 +317,9 @@ function fakeIndexedDb(page: BrowserWindow) {
     return req;
   };
   const installed = ["dictionary", "dictionary-strokes", "dictionary-extended"];
+  const bytes = (key: string) => new Uint8Array(32).fill(installed.indexOf(key) + DICTIONARY);
   const get = (key: string) =>
-    request(installed.includes(key) ? new Uint8Array(32) : undefined, INDEXED_DB_MS);
+    request(installed.includes(key) ? bytes(key) : undefined, INDEXED_DB_MS);
   const db = { transaction: () => ({ objectStore: () => ({ get }) }), close() {} };
   return { open: () => request(db, 0) };
 }
@@ -415,6 +427,11 @@ export class BrowserWindow {
 
   get isClosing(): boolean {
     return this.worker.closing;
+  }
+
+  get dictionaries(): number {
+    if (this.worker instanceof RealWorker) throw new Error("Only ModelWorker counts these");
+    return this.worker.dictionaries.size;
   }
 
   get userDb(): WrappedUserDb | null {

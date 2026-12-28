@@ -169,12 +169,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [backgroundStatus, setBackgroundStatus] = useState<BackgroundDownloadItem[]>([]);
   const [manifest, setManifest] = useState<DictManifest | null>(null);
   const dictDbRef = useRef<SQLite.SQLiteDatabase | null>(null);
+  /** The init that is opening the file, or did, until it fails or hands it over. */
+  const dictOpenRef = useRef<object | null>(null);
   /** The open of each installed file. Dropped when that file is replaced or its handle closed. */
   const optionalOpensRef = useRef<Partial<Record<OptionalFile, Promise<SQLite.SQLiteDatabase>>>>(
     {},
   );
-  /** Bumped by every init and by a hand-over, so an older init that is still running stops. */
-  const initRun = useRef(0);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
 
@@ -427,9 +427,15 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const manifestForBg = useRef<DictManifest | undefined>(undefined);
   const bgInitStarted = useRef(false);
   const bgInitRequested = useRef(false);
+  /** Stays, while a request is used up by the start that answers it. */
+  const bgInitEverRequested = useRef(false);
 
   const maybeStartBackgroundDownloads = useCallback(() => {
     if (!bgInitRequested.current || bgInitStarted.current || !manifestForBg.current) return;
+    // An open still under way would put its dictionary over a full one downloaded first.
+    if (!dictDbRef.current) return;
+    // Used up, so that an init which ends later does not start them a second time.
+    bgInitRequested.current = false;
     bgInitStarted.current = true;
     initBackgroundData(manifestForBg.current).finally(() => {
       // Reset so next visibility reacquire can re-trigger if needed
@@ -440,6 +446,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const retryBackgroundDownloads = useCallback(() => {
     // Allow re-trigger on each app launch / visibility reacquire —
     // background downloads (including full dict) must retry if interrupted.
+    bgInitEverRequested.current = true;
     bgInitRequested.current = true;
     maybeStartBackgroundDownloads();
   }, [maybeStartBackgroundDownloads]);
@@ -447,7 +454,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   // Each account's SyncProvider asks. These files are no account's, and one more
   // run would open them all again, so only the first counts.
   const triggerBackgroundDownloads = useCallback(() => {
-    if (!bgInitRequested.current) retryBackgroundDownloads();
+    if (!bgInitEverRequested.current) retryBackgroundDownloads();
   }, [retryBackgroundDownloads]);
 
   const cancelOpenRetry = useCallback(() => {
@@ -460,17 +467,26 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
-    const run = ++initRun.current;
-    // Native has no other window, and its first start may be the one that succeeds.
-    const superseded = () => Platform.OS === "web" && run !== initRun.current;
-    const openForThisRun = async () => {
-      if (superseded()) throw new DatabaseElsewhereError();
-      const db = await openDictDb();
-      if (superseded()) {
-        // The newer run opens its own copy, and each is the whole file in memory.
-        await db.closeAsync().catch(() => {});
-        throw new DatabaseElsewhereError();
+    const opening = {};
+    let claimed = false;
+    // Handed over while it was opening. The SQLite worker takes one message at a time, so the
+    // hand-over, sent after the open, closes that copy with everything else.
+    const lostClaim = () => claimed && dictOpenRef.current !== opening;
+    // An init that waited for the manifest may find that a later one did not have to.
+    // It leaves its manifest, which the other may have failed to get.
+    const claimOpening = (fetched?: DictManifest) => {
+      if (dictDbRef.current || dictOpenRef.current) {
+        if (fetched) manifestForBg.current = fetched;
+        if (dictDbRef.current) maybeStartBackgroundDownloads();
+        return false;
       }
+      dictOpenRef.current = opening;
+      claimed = true;
+      return true;
+    };
+    const openClaimed = async () => {
+      const db = await openDictDb();
+      if (lostClaim()) throw new DatabaseElsewhereError();
       return db;
     };
     try {
@@ -503,9 +519,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           );
         }
 
-        const db = await openForThisRun();
+        if (!claimOpening(fetchedManifest)) return;
+        const db = await openClaimed();
         openRetryAttempt.current = 0;
         dictDbRef.current = db;
+        maybeStartBackgroundDownloads();
         setDictDb(db);
         setIsDownloaded(true);
         setDownloadStatus({ state: "ready" });
@@ -514,7 +532,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         await initInstalledOptionalData();
 
         // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
-        manifestForBg.current = fetchedManifest;
+        manifestForBg.current = fetchedManifest ?? manifestForBg.current;
         maybeStartBackgroundDownloads();
       } else {
         // Dict is not at DICT_VERSION — check if we can apply client migrations
@@ -554,12 +572,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
         if (action.type === "client-migration") {
           // Open DB, run lightweight client migrations, update version
+          if (!claimOpening(fetchedManifest)) return;
           setDownloadStatus({ state: "preparing" });
           console.log(
             `[DB] Running client migrations: v${action.fromVersion} → v${action.toVersion}`,
           );
 
-          const db = await openForThisRun();
+          const db = await openClaimed();
           const finalVersion = await runClientDictMigrations(
             db,
             action.fromVersion,
@@ -577,10 +596,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // against a 120 MB write; `inMemory` is what keeps the rest, which
           // would have to grow the image, from running at all.
           await setLocalVersion(Platform.OS === "web" ? action.fromVersion : finalVersion);
-          if (superseded()) return;
+          if (lostClaim()) return;
 
           openRetryAttempt.current = 0;
           dictDbRef.current = db;
+          maybeStartBackgroundDownloads();
           setDictDb(db);
           setIsDownloaded(true);
           setDownloadStatus({ state: "ready" });
@@ -589,7 +609,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           await initInstalledOptionalData();
 
           // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
-          manifestForBg.current = fetchedManifest;
+          manifestForBg.current = fetchedManifest ?? manifestForBg.current;
           maybeStartBackgroundDownloads();
         } else if (action.type === "full-download") {
           setIsReady(true);
@@ -597,20 +617,26 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         } else {
           // action.type === "none" — should not normally reach here,
           // but handle gracefully by opening the DB
-          const db = await openForThisRun();
+          if (!claimOpening(fetchedManifest)) return;
+          const db = await openClaimed();
           openRetryAttempt.current = 0;
           dictDbRef.current = db;
+          maybeStartBackgroundDownloads();
           setDictDb(db);
           setIsDownloaded(true);
           setDownloadStatus({ state: "ready" });
           setIsReady(true);
           await initInstalledOptionalData();
-          manifestForBg.current = fetchedManifest;
+          manifestForBg.current = fetchedManifest ?? manifestForBg.current;
           maybeStartBackgroundDownloads();
         }
       }
     } catch (err) {
-      if (superseded() || err instanceof DatabaseElsewhereError) return;
+      if (lostClaim() || err instanceof DatabaseElsewhereError) return;
+      if (dictDbRef.current || (dictOpenRef.current && !claimed)) {
+        console.error("[DB] Init error beside a dictionary that is open:", err);
+        return;
+      }
       const attempt = openRetryAttempt.current;
       const kind = classifyOpenError(err);
       if (
@@ -647,13 +673,16 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               ? err.message
               : "Failed to initialize",
       });
+    } finally {
+      // Kept once the dictionary is open, so that a later failure still knows of a hand-over.
+      if (dictOpenRef.current === opening && !dictDbRef.current) dictOpenRef.current = null;
     }
   }, [initInstalledOptionalData, maybeStartBackgroundDownloads]);
 
   /** True if an edit was refused while another window had the databases. */
   const takeAndReopen = useCallback(() => {
     const editRefused = takeDatabase();
-    if (!dictDbRef.current) {
+    if (!dictDbRef.current && !dictOpenRef.current) {
       console.log("[DB] Reacquiring dict DB...");
       cancelOpenRetry();
       runInit();
@@ -670,7 +699,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     if (Platform.OS !== "web") {
       const sub = AppState.addEventListener("change", (next) => {
         if (next !== "active") return;
-        if (!dictDbRef.current) {
+        if (!dictDbRef.current && !dictOpenRef.current) {
           console.log("[DB] App active, reacquiring dict DB...");
           cancelOpenRetry();
           runInit();
@@ -684,8 +713,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     // The actual VFS close (OPFS handle release) is handled by web-lock.ts.
     const stopReleasing = onReleaseRequested(() => {
       console.log("[DB] Releasing dict DB for another window");
-      initRun.current += 1;
       dictDbRef.current = null;
+      dictOpenRef.current = null;
+      // Cut off here, or failed before: the next open goes on with them.
+      if (bgInitEverRequested.current) bgInitRequested.current = true;
       setDictDb(null);
       optionalOpensRef.current = {};
       setAudioDb(null);

@@ -602,6 +602,21 @@ describe.each([
       );
     });
 
+    /** Past what the repaint holds, which is three pages on and ten back. */
+    test.each([
+      ["on", 5],
+      ["back", -12],
+    ])("page turns past what is being rendered are followed: %s", async (_way, pages) => {
+      const { reader, next } = await openMidRepaint();
+      const turnedTo = OPENED_AT + CHARS_PER_PAGE * pages;
+      await reader.send({ type: "scroll", charOffset: turnedTo });
+      next.release();
+      await settle();
+      expect(reader.repaints()).toHaveLength(1);
+      expect(target(reader.last("reloadContent"))).toBe(turnedTo);
+      expect(await reader.close()).toBe(turnedTo);
+    });
+
     /** Read on from `openAt` to `at`, a page at a time, loading as the page would. */
     async function readTo(openAt: number, at: number) {
       const reader = await open(shipped, LONG_BOOK, openAt * CHARS_PER_PAGE);
@@ -973,6 +988,18 @@ describe.each([
     test("leaving a book at its start while a jump is still being rendered does too", async () => {
       const { reader } = await openMidJump(83, 0);
       expect(await reader.close()).toBe(JUMPED_TO);
+    });
+
+    test("a repaint that overtakes a jump to the end goes there once", async () => {
+      const { reader, finish } = await openMidJump(
+        100,
+        OPENED_AT,
+        LONG_BOOK.slice(0, -7) + "丸木は笑った。",
+      );
+      await finish({ failing: false });
+      await reader.swap(other);
+      expect(reader.repaints()).toHaveLength(2);
+      expect(target(reader.last("reloadContent"))).toBe(LONG_BOOK.length);
     });
 
     test("leaving while a jump to the start is still being rendered saves the start", async () => {

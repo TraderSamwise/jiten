@@ -9,14 +9,11 @@ import {
 } from "./text";
 import { clearHighlight, applyHighlight } from "./highlight";
 import {
-  onNextFrame,
+  holdPlace,
+  layOutOnNextFrame,
   setupContent,
   setLoadedEnd,
   updateSizing,
-  paginate,
-  alignToTargetChar,
-  measureFirstVisibleChar,
-  goToPage,
   nextPage,
   prevPage,
   postSliceReport,
@@ -173,28 +170,13 @@ declare const window: Window & {
   setupContent();
   setLoadedEnd(window.__READER_CONFIG__.loadedEndChar);
   updateSizing();
-  onNextFrame(function () {
-    updateSizing();
-    paginate();
-    if (targetLocalChar > 0) {
-      alignToTargetChar(targetLocalChar);
-    } else {
-      state.currentPage = 1;
-      goToPage(state.currentPage);
-    }
-  });
+  layOutOnNextFrame();
 
   // Resize handler: align to canonical char instead of page ratio
   window.addEventListener("resize", function () {
-    const charBefore =
-      state.canonicalCharOffset >= 0
-        ? state.canonicalCharOffset - state.sliceCharOffset
-        : measureFirstVisibleChar();
+    holdPlace();
     updateSizing();
-    onNextFrame(function () {
-      paginate();
-      alignToTargetChar(charBefore);
-    });
+    layOutOnNextFrame();
   });
 
   // Notify RN that the reader is ready

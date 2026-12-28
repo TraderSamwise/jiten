@@ -52,6 +52,30 @@ describe("the patched SQLite worker", () => {
     await a.closeVfs();
   });
 
+  it("closes a database that was still opening when the handles were given up", async () => {
+    const a = await startWorker(opfs);
+    await a.open();
+    await a.execAsync("CREATE TABLE t (x); INSERT INTO t VALUES (1)");
+    const image = await a.send("serialize", { nativeDatabaseId: 1, schemaName: "main" });
+    await a.closeVfs();
+
+    // The dictionary's copy in memory and the user's file, neither waited for.
+    const copy = { nativeDatabaseId: 2, databasePath: ":memory:", options: {} };
+    const file = { nativeDatabaseId: 3, databasePath: "user.db", options: {} };
+    const opening = [a.send("open", { ...copy, serializedData: image }), a.send("open", file)];
+    await a.closeVfs();
+    await Promise.all(opening);
+    expect(a.handles()).toBe(0);
+    for (const nativeDatabaseId of [2, 3]) {
+      const read = a.send("exec", { nativeDatabaseId, source: "SELECT * FROM t" });
+      await expect(read).rejects.toThrow("Database not found");
+    }
+
+    const b = await startWorker(opfs);
+    await b.open();
+    expect(await count(b)).toBe(1);
+  });
+
   it("leaves the other databases alone when there is no memory for one more", async () => {
     const a = await startWorker(opfs);
     await a.open();
