@@ -75,7 +75,13 @@ export function buildRound(
   return { entry, question, options, answerIndex: options.indexOf(answer) };
 }
 
-export type FillBlankQuestionsState = BatchPrefetchState<DictEntry, FillBlankRound>;
+export interface FillBlankQuestionsState extends Omit<
+  BatchPrefetchState<DictEntry, FillBlankRound>,
+  "start"
+> {
+  /** Asks about `entries`, with choices from `pool`. */
+  start: (entries: DictEntry[], pool: DictEntry[]) => Promise<number>;
+}
 
 /** Questions for the Fill in the Blank game, generated a batch ahead of the player. */
 export function useFillBlankQuestions({
@@ -128,8 +134,8 @@ export function useFillBlankQuestions({
 
   const prefetchStart = prefetch.start;
   const start = useCallback(
-    (entries: DictEntry[]) => {
-      poolRef.current = entries;
+    (entries: DictEntry[], pool: DictEntry[]) => {
+      poolRef.current = pool;
       return prefetchStart(entries);
     },
     [prefetchStart],

@@ -1413,12 +1413,19 @@ before it reaches the renderer:
 
 - `targetSurface` occurs in `sentence` **exactly once** — the red span is found with
   `indexOf`, so a second occurrence would be ambiguous.
-- `targetSurface` contains kanji — a kana-only target has nothing to read.
-- `targetReading` is kana only — it is compared against what the player types.
+- `targetSurface` is not all kana — kanji, letters and digits (Ｔシャツ, ２０) have to be read.
+- `targetReading` is kana only — it is compared against what the player types. The dots of
+  シー・エム are taken out first.
 - The surface belongs to the **requested** headword (`matchesHeadword`): it shares a kanji
   with it and, when the headword starts with kanji, opens with that same kanji (allowing a
-  leading お/ご/御). Without this, a sentence targeting an unrelated word passes every other
-  check.
+  leading お/ご/御). A headword of letters or digits has to be there as it is, in either width.
+  Without this, a sentence targeting an unrelated word passes every other check.
+
+The answer names a word only by its spelling, so entries spelled the same (方, かた and ほう) are
+never in one batch (`keyOf` of the pump). `surfaceReadings()` then checks the reading against the
+entry, drops a sentence written for the other word, and gives every reading of the entry in the
+form of the sentence: 明日 may be typed as あした or あす. A sound that changes in a count (びき, ろっ),
+なん for 何 and いい for 良い are taken, though the entry does not list them.
 
 Sentences that fail are dropped, not repaired. A word that loses all of its sentences simply
 doesn't come back; only an entirely empty result is an error.
@@ -1445,7 +1452,10 @@ has no kanji to anchor on, and a first-mora check would reject irregulars (来�
 
 A round needs **four distinct headwords** (`MIN_FILL_BLANK_WORDS`); below that no word has
 three others to stand beside it. Entries sharing a headword collapse, so the check counts
-headwords, not entries.
+headwords, not entries. A choice that sounds like the answer, is part of it or is its
+polite form (母 and お母さん) could be right as well and is never offered. `toAskableEntries()`
+leaves out a word with fewer than three other choices before a request is paid for it; it can
+still be a choice for the others.
 
 ### No cache, by design
 

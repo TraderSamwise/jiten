@@ -1,7 +1,13 @@
 import { AiQuotaError, AiUnusableResponseError } from "./ai-errors";
 import { createApiClient } from "./api-client";
 import { getApiErrorMessage } from "./api-error";
-import { HAS_KANJI, KANA_ONLY, matchesHeadword, occurrences } from "./japanese-surface";
+import {
+  KANA_ONLY,
+  matchesHeadword,
+  normalizeWord,
+  occurrences,
+  withoutDots,
+} from "./japanese-surface";
 
 export interface ContextSentence {
   /** Full Japanese sentence containing the target word written in kanji. */
@@ -57,9 +63,9 @@ export function isPlayableContextSentence(value: unknown): value is ContextSente
   }
   // Exactly once, so the red span is unambiguous.
   if (occurrences(sentence, targetSurface) !== 1) return false;
-  // The whole point is reading kanji in context.
-  if (!HAS_KANJI.test(targetSurface)) return false;
-  if (!KANA_ONLY.test(targetReading)) return false;
+  // The whole point is reading in context: kanji, or letters and digits (Ｔシャツ, ２０).
+  if (KANA_ONLY.test(targetSurface)) return false;
+  if (!KANA_ONLY.test(withoutDots(targetReading))) return false;
 
   return true;
 }
@@ -77,10 +83,9 @@ export function filterPlayableSentences(
   const items = (value as Partial<ContextSentences> | null)?.items;
   if (!Array.isArray(items)) return { items: [] };
 
-  // The model echoes `word` back; normalize so stray whitespace or a decomposed
-  // form doesn't discard an otherwise good response.
-  const normalize = (value: string) => value.normalize("NFC").trim();
-  const requested = new Map(requestedWords.map((word) => [normalize(word), word]));
+  // The model echoes `word` back; normalize so stray whitespace or another width
+  // doesn't discard an otherwise good response.
+  const requested = new Map(requestedWords.map((word) => [normalizeWord(word), word]));
   const seen = new Set<string>();
   const cleaned: ContextSentenceItem[] = [];
 
@@ -88,7 +93,7 @@ export function filterPlayableSentences(
     if (!item || typeof item !== "object") continue;
     const { word: echoed, sentences } = item as Partial<ContextSentenceItem>;
     if (typeof echoed !== "string") continue;
-    const word = requested.get(normalize(echoed));
+    const word = requested.get(normalizeWord(echoed));
     if (!word || seen.has(word)) continue;
     if (!Array.isArray(sentences)) continue;
 
@@ -97,7 +102,8 @@ export function filterPlayableSentences(
         (sentence): sentence is ContextSentence =>
           isPlayableContextSentence(sentence) && matchesHeadword(sentence.targetSurface, word),
       )
-      .slice(0, maxSentencesPerWord);
+      .slice(0, maxSentencesPerWord)
+      .map((sentence) => ({ ...sentence, targetReading: withoutDots(sentence.targetReading) }));
 
     if (playable.length > 0) {
       seen.add(word);

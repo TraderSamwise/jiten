@@ -1,5 +1,6 @@
 import { HAS_KANJI } from "./japanese-surface";
 import { shouldHide } from "./tags";
+import { toHira } from "./typing-utils";
 import type { DictEntry } from "@/db/types";
 
 /**
@@ -34,6 +35,27 @@ export function toPlayableFillBlankEntries(entries: DictEntry[]): DictEntry[] {
     playable.push(entry);
   }
   return playable;
+}
+
+const soundOf = (entry: DictEntry) => toHira(entry.kana[0]?.text ?? "");
+
+/** 箸 for 橋, or 母 and お母さん for each other, may be right as well: never offered. */
+function mayFitToo(answer: DictEntry, choice: DictEntry): boolean {
+  if (soundOf(answer) === soundOf(choice)) return true;
+  const [asked, offered] = [answer, choice].map((entry) => getFillBlankHeadword(entry)!);
+  const withoutHonorifics = (word: string) =>
+    word.replace(/^[おご御](?=.)/, "").replace(/(.)(さん|様)$/, "$1");
+  return asked.includes(offered) || withoutHonorifics(asked) === withoutHonorifics(offered);
+}
+
+/** The words that have enough others in the list which can stand beside them. */
+export function toAskableEntries(playable: DictEntry[]): DictEntry[] {
+  return playable.filter((entry) => {
+    let choices = 0;
+    return playable.some(
+      (other) => !mayFitToo(entry, other) && ++choices === MIN_FILL_BLANK_WORDS - 1,
+    );
+  });
 }
 
 /**
@@ -92,7 +114,8 @@ export interface SelectCandidatesOptions {
 /**
  * Pick the words most worth offering alongside `target`. The target is excluded
  * by both id and headword, which is what keeps the answer out of its own
- * distractor pool — a homograph would otherwise cost the question a distractor.
+ * distractor pool — a homograph would otherwise cost the question a distractor, and so
+ * would a word that may fit too.
  */
 export function selectDistractorCandidates(
   target: DictEntry,
@@ -108,7 +131,7 @@ export function selectDistractorCandidates(
   for (const candidate of pool) {
     if (candidate.id === target.id) continue;
     const headword = getFillBlankHeadword(candidate);
-    if (!headword || seen.has(headword)) continue;
+    if (!headword || seen.has(headword) || mayFitToo(target, candidate)) continue;
     seen.add(headword);
 
     // Jitter is below one point, so it reorders equals without ever outranking
