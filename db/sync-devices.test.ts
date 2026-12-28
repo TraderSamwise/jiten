@@ -387,6 +387,24 @@ describe("setting up the server", () => {
     expect(batch.mock.calls.filter(([sql]) => /table_info/.test(sql))).toEqual([]);
   });
 
+  it("still syncs such a column when the server has it as well", async () => {
+    const [a, b] = devices;
+    await syncOn(a);
+    const add = "ALTER TABLE user_kanji_notes ADD COLUMN from_the_future TEXT";
+    server.exec(add);
+    for (const { db } of devices) await db.runAsync(add);
+    await recordSetUp(a, LATEST, serverColumns);
+    await saveNote(b, "水", "from b");
+    await b.db.runAsync("UPDATE user_kanji_notes SET from_the_future = 'kept'");
+    await syncOn(b);
+    await syncOn(a);
+    await saveNote(a, "水", "edited on a");
+    await syncOn(a);
+    expect(onServer("SELECT mnemonic, from_the_future AS f FROM user_kanji_notes")).toEqual([
+      { mnemonic: "edited on a", f: "kept" },
+    ]);
+  });
+
   it("knows every column of the synced tables", async () => {
     const [a] = devices;
     await syncOn(a);
@@ -484,6 +502,47 @@ describe("setting up the server", () => {
       await b.db.runAsync("UPDATE lists SET name = 'renamed', updated_at = ?", [now()]);
       expect(await settle()).toEqual(["ok", "ok"]);
       expect(await a.db.getAllAsync(pace)).toEqual([{ pace: 33 }]);
+    });
+
+    it("combines what two devices kept when they lacked different columns", async () => {
+      const { a, b } = await withoutPace("mnemonic_cloze");
+      await a.db.runAsync("UPDATE lists SET mnemonic_cloze = 0");
+      await b.db.runAsync("UPDATE lists SET mnemonic_cloze = 1");
+      await recordSetUp(b, LATEST, (table) => [...serverColumns(table), "new_per_session"]);
+      await syncOn(a);
+      await syncOn(b);
+      const both = "SELECT new_per_session AS pace, mnemonic_cloze AS cloze FROM lists";
+      expect(onServer(both)).toEqual([{ pace: 33, cloze: 1 }]);
+      expect(await b.db.getAllAsync(both)).toEqual([{ pace: 33, cloze: 1 }]);
+    });
+
+    it("fills in only what the server lacks, and moves the row on only for that", async () => {
+      const { a, b } = await withoutPace("mnemonic_cloze");
+      await b.db.runAsync("UPDATE lists SET new_per_session = 20");
+      await syncOn(b);
+      const row = "SELECT new_per_session AS pace, mnemonic_cloze AS cloze, updated_at FROM lists";
+      for (let i = 0; i < 2; i++) {
+        const before = onServer(row)[0];
+        await recordSetUp(a, LATEST, (table) =>
+          serverColumns(table).filter((c) => c !== "new_per_session" && c !== "mnemonic_cloze"),
+        );
+        await syncOn(a);
+        const [after] = onServer(row);
+        expect(after).toMatchObject({ pace: 20, cloze: 1 });
+        expect(after.updated_at === before.updated_at).toBe(i === 1);
+        expect(await a.db.getAllAsync(row)).toEqual([after]);
+      }
+    });
+
+    it("takes the whole row if an edit followed within milliseconds", async () => {
+      const { a, b } = await withoutPace();
+      await syncOn(b);
+      server.exec(`UPDATE lists SET name = 'renamed', new_per_session = 20,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.005 seconds')`);
+      await syncOn(a);
+      expect(await a.db.getAllAsync("SELECT name, new_per_session AS pace FROM lists")).toEqual([
+        { name: "renamed", pace: 20 },
+      ]);
     });
 
     it("keeps an edit made here that is not sent yet", async () => {

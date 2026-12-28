@@ -23,6 +23,8 @@ export interface SyncResult {
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
 /** Past this many newly refused rows the fault is not in the rows, so the sync fails. */
 const MAX_REFUSED_ROWS = 20;
+/** SQLite allows an expression a depth of 1000. The rest take their turn next time. */
+const MAX_PAIRS_ASKED = 500;
 
 const REFUSED_PULL_KEY = "refused_pull";
 const REFUSED_PUSH_KEY = "refused_push";
@@ -717,7 +719,7 @@ export async function sync(
         : null;
     const localVersion = await getSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY);
     const refusedPushes = await readRefused(localDb, REFUSED_PUSH_KEY);
-    const refusedPairs = refusedPushes.confusion_pairs ?? [];
+    const refusedPairs = (refusedPushes.confusion_pairs ?? []).slice(0, MAX_PAIRS_ASKED);
     const skipPull =
       !schemaChanged &&
       refusedPairs.length === 0 &&
