@@ -129,7 +129,7 @@ async function writePlace(db: UserDrizzle, listId: string, { after, owed }: Stud
 
 /**
  * Takes an answer back. If another device moved the place since, that stands, and only
- * the word is asked again.
+ * the word is asked again. One that got to the very same word cannot be told apart.
  */
 export function undoInPlace(
   db: UserDrizzle,
