@@ -16,6 +16,7 @@ import { importBackup } from "@/lib/data-backup";
 import { runSyncChoice } from "@/lib/sync-choice";
 import { importListToDb } from "@/lib/list-transfer";
 import { cloudFor } from "@/test/local-cloud";
+import { answerOverHttp } from "@/test/sync-server";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
 
@@ -61,6 +62,8 @@ const h = vi.hoisted(() => ({
   offline: false,
   /** The cloud no longer takes this device's token. */
   refused: false,
+  /** Stands for the cloud's web address, for a test with the app's own client. */
+  toCloud: null as ((request: Request, init?: RequestInit) => Promise<Response>) | null,
   /** The sign-in service's word for who this is. */
   getToken: async (): Promise<string | null> => "t",
   /** What the server answers a request for a token with. */
@@ -89,7 +92,8 @@ vi.stubGlobal(
 const reach = () => {
   if (h.offline) throw new TypeError("Network request failed");
 };
-vi.stubGlobal("fetch", async () => {
+vi.stubGlobal("fetch", async (to: string | Request, init?: RequestInit) => {
+  if (typeof to !== "string") return h.toCloud!(to, init);
   await new Promise((resolve) => setTimeout(resolve, 20));
   reach();
   return new Response(JSON.stringify({ jwt: "token" }), { status: h.tokenStatus });
@@ -453,7 +457,9 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     } else h.device = open();
     await h.device.runAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
     for (const user of USERS) {
-      const db = open();
+      const raw = createMigratedDb();
+      const db = createTestDb(raw);
+      opened.push(db);
       const cloud: any = cloudFor(db);
       const slow = (call: string) => async (arg: any) => {
         await new Promise((resolve) => setTimeout(resolve, 20 + random() * 200));
@@ -462,7 +468,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         return cloud[call](arg);
       };
       const client = Object.fromEntries(Object.keys(cloud).map((call) => [call, slow(call)]));
-      h.clouds[user] = { db, client };
+      h.clouds[user] = { db, raw, client };
       await add(db, user);
     }
   });
@@ -1836,18 +1842,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       setUser("ann");
       await pass(20_000);
       const { db: cloud, client } = h.clouds.ann;
-      const [{ id }] = await cloud.getAllAsync("SELECT id FROM srs_cards");
-      const list = "default-jlpt-n5-words";
-      await h.device.runAsync(
-        "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
-        [list],
-      );
-      await h.device.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [list, id]);
-      await cloud.runAsync("PRAGMA foreign_keys = OFF");
-      await cloud.runAsync("UPDATE srs_cards SET list_id = 'old' WHERE id = ?", [id]);
-      await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
-      const listOf = async (db: WrappedUserDb) =>
-        (await db.getAllAsync<any>("SELECT list_id FROM srs_cards WHERE id = ?", [id]))[0]?.list_id;
+      const { list, listOf } = await leaveCardInOldList();
 
       const { migrate } = client;
       client.migrate = trouble;
@@ -1899,6 +1894,60 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await rows(h.device)).toEqual(await rows(h.clouds[user].db));
     },
   );
+
+  it.each(both)("searches the cloud again for cards to move before %s", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db: cloud, client } = h.clouds.ann;
+    const list = "default-jlpt-n5-words";
+    await h.device.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
+      [list],
+    );
+    await cloud.runAsync("PRAGMA foreign_keys = OFF");
+    for (const db of [h.device, cloud])
+      for (const id of ["first", "second"])
+        await db.runAsync(
+          `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+             scheduled_days, reps, lapses, state, created_at, updated_at)
+           VALUES (?, 1, ?, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
+          [id, list],
+        );
+    const toOldList = (id: string) =>
+      cloud.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [`old ${id}`, id]);
+    await toOldList("first");
+    await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+
+    const { batch, migrate } = client;
+    let searches = 0;
+    client.batch = async (statements: any[], mode: any) => {
+      if (/SELECT id, list_id FROM srs_cards/.test(JSON.stringify(statements))) searches++;
+      return batch(statements, mode);
+    };
+    client.migrate = async () => Promise.reject(full);
+    await edit("ann");
+    await pass(95_000);
+    // The tries in the background go by the first search, which knows nothing of this card.
+    expect(searches).toBe(1);
+    await toOldList("second");
+    client.migrate = migrate;
+    h.alerts.length = 0;
+    ask();
+    await pass(8_000);
+    expect(searches).toBeGreaterThan(1);
+    expect(h.alerts).toEqual([]);
+    for (const db of [cloud, h.device])
+      expect(
+        await db.getAllAsync(
+          "SELECT id, list_id FROM srs_cards WHERE id IN ('first', 'second') ORDER BY id",
+        ),
+      ).toEqual([
+        { id: "first", list_id: list },
+        { id: "second", list_id: list },
+      ]);
+  });
 
   it("asks nothing once a hard sync is cancelled, though it could not send", async () => {
     h.hardSync = true;
@@ -2005,6 +2054,143 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     repair();
     await pass(40_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  /** A card that this device moved to a built-in list's fixed id, without a word to the cloud. */
+  async function leaveCardInOldList() {
+    const { db: cloud } = h.clouds.ann;
+    const [{ id }] = await cloud.getAllAsync("SELECT id FROM srs_cards");
+    const list = "default-jlpt-n5-words";
+    await h.device.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
+      [list],
+    );
+    await h.device.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [list, id]);
+    await cloud.runAsync("PRAGMA foreign_keys = OFF");
+    await cloud.runAsync("UPDATE srs_cards SET list_id = 'old' WHERE id = ?", [id]);
+    await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+    const listOf = async (db: WrappedUserDb) =>
+      (await db.getAllAsync<any>("SELECT list_id FROM srs_cards WHERE id = ?", [id]))[0]?.list_id;
+    return { list, listOf };
+  }
+
+  describe("with a request that the cloud never answers", () => {
+    /** The next request like this one is not answered. */
+    let ignored: RegExp | null;
+    let unanswered: string;
+    beforeEach(async () => {
+      ignored = null;
+      vi.stubEnv("EXPO_PUBLIC_TURSO_ORG", "org");
+      const { createTursoClient } =
+        await vi.importActual<typeof import("@/db/turso-client")>("@/db/turso-client");
+      const { ann } = h.clouds;
+      ann.client = createTursoClient("ann", "token", async () => "token");
+      h.toCloud = async (request, init) => {
+        const body = await request.text();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (!ignored?.test(body)) return answerOverHttp(ann.raw, body);
+        ignored = null;
+        unanswered = body;
+        return new Promise((_, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError"))),
+        );
+      };
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    /** Begin a sync that has rows to take and to send, and stays at `request`. */
+    async function stopAt(request: RegExp, asked: boolean) {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await add(h.clouds.ann.db, "ann");
+      await h.clouds.ann.db.runAsync(
+        "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', '9')",
+      );
+      await edit("ann");
+      ignored = request;
+      void h.app.sync.triggerSync(asked);
+      await pass(1_000);
+      expect(ignored).toBeNull();
+    }
+    const points = {
+      "at the first read": /push_version'"/,
+      "while downloading": /SELECT id, [^"]* FROM lists WHERE/,
+      "while sending": /INSERT OR IGNORE INTO lists/,
+    };
+
+    it.each(Object.entries(points))(
+      "says so %s, and lets an import or a restore begin",
+      async (_, request) => {
+        await stopAt(request, true);
+        const work = vi.fn(async () => {});
+        void h.app.sync.withoutSync(work);
+        await pass(100_000);
+        expect(work).not.toHaveBeenCalled();
+        await pass(25_000);
+        expect(work).toHaveBeenCalled();
+        expect(h.app.sync).toMatchObject({
+          syncStatus: "error",
+          lastError: expect.stringContaining("did not answer in time"),
+        });
+        await pass(60_000);
+        expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null });
+        expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+      },
+    );
+
+    it("goes on with a sync and a hard sync that the user asked for meanwhile", async () => {
+      h.hardSync = true;
+      await stopAt(points["while sending"], false);
+      const asked = vi.fn();
+      void h.app.sync.triggerSync(true).then(asked);
+      replace["a hard sync"]();
+      await pass(150_000);
+      expect(asked).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+      expect(h.closed).toBe(1);
+      expect(h.alerts).toEqual([]);
+      expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    });
+
+    it.each([
+      ["looking for the cards", /DISTINCT list_id FROM practice_sessions/],
+      ["moving them", /UPDATE srs_cards SET list_id/],
+    ])("clears nothing if cards of old lists wait at %s, and then lets it be", async (_, at) => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { list, listOf } = await leaveCardInOldList();
+      const before = await rows(h.device);
+      ignored = at;
+      replace["the cloud's data"]();
+      // The limit for all of it, which is shorter than that of the request.
+      await pass(13_000);
+      expect(ignored).toBeNull();
+      expect(h.alerts).toEqual([expect.stringMatching(/was cleared.* did not answer in time/)]);
+      expect(await rows(h.device)).toEqual(before);
+      replace["the cloud's data"]();
+      await pass(8_000);
+      expect(h.alerts).toHaveLength(1);
+      expect([await listOf(h.device), await listOf(h.clouds.ann.db)]).toEqual([list, list]);
+      const after = await rows(h.device);
+      // It arrives after all, and then the request reaches its own limit.
+      answerOverHttp(h.clouds.ann.raw, unanswered);
+      await pass(150_000);
+      expect([await listOf(h.device), await listOf(h.clouds.ann.db)]).toEqual([list, list]);
+      expect(await rows(h.device)).toEqual(after);
+      expect(h.alerts).toHaveLength(1);
+      expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null });
+    });
+
+    it("goes on with deleting the account", async () => {
+      h.deleteAccount = async () => setUser(null);
+      await stopAt(points["while sending"], false);
+      await deleteAccount();
+      expect(h.user).toBe("ann");
+      await pass(130_000);
+      expect(h.user).toBeNull();
+      expect(await rows(h.device)).toEqual([]);
+    });
   });
 
   it("clears nothing at a first sign-in that the cloud does not answer", async () => {

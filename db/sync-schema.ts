@@ -31,7 +31,7 @@ const SCHEMA_VERSION_KEY = "remote_schema_version";
 const COLUMNS_CACHE_KEY = "columns_cache";
 
 /** Sent with rows, so that other devices know there is something to pull. */
-export const BUMP_PUSH_VERSION: InStatement = {
+const BUMP_PUSH_VERSION: InStatement = {
   sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', CAST(COALESCE((SELECT value FROM sync_meta WHERE key = 'push_version'), '0') AS INTEGER) + 1)",
   args: [],
 };
