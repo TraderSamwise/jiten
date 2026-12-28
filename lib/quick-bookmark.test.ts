@@ -252,6 +252,64 @@ describe("the screen and the database agree", () => {
     expect(shown().lists).toEqual(["one"]);
   });
 
+  test("after quick taps on several words, with some writes refused and bookmarks reloading", async () => {
+    let seed = 5;
+    const random = (n: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return (seed >> 8) % n;
+    };
+    const tick = () => new Promise((resolve) => setImmediate(resolve));
+    const words = [
+      { key: "e:1", add: addEntryToList, remove: removeEntryFromList, id: 1 },
+      { key: "e:2", add: addEntryToList, remove: removeEntryFromList, id: 2 },
+      { key: "k:食", add: addKanjiToList, remove: removeKanjiFromList, id: "食" },
+    ] as const;
+    await createList("one", "One");
+    await createList("two", "Two");
+
+    for (let round = 0; round < 250; round++) {
+      await rawDb.runAsync("DELETE FROM list_entries");
+      await rawDb.runAsync("DELETE FROM srs_cards");
+      await useBookmarkStore.getState().load(rawDb);
+      await useListsStore.getState().load(rawDb);
+      const slow =
+        <R>(run: (sql: string, params?: unknown[]) => Promise<R>) =>
+        async (sql: string, params?: unknown[]) => {
+          for (let wait = random(4); wait > 0; wait--) await tick();
+          if (/^(insert|update)/i.test(sql) && random(7) === 0) throw new Error("refused");
+          return run(sql, params);
+        };
+      const slowDb = {
+        ...rawDb,
+        runAsync: slow(rawDb.runAsync),
+        getAllAsync: slow(rawDb.getAllAsync),
+      } as WrappedUserDb;
+      const taps: Promise<unknown>[] = [];
+      for (let tap = 2 + random(7); tap > 0; tap--) {
+        const word = words[random(3)];
+        const list = ["one", "two"][random(2)];
+        const held = useBookmarkStore.getState().listIdsByKey.get(word.key)?.has(list);
+        const write = held ? word.remove : word.add;
+        taps.push(write(getUserDrizzle(slowDb), word.id as never, list).catch(() => {}));
+        if (random(3) === 0) taps.push(useBookmarkStore.getState().load(slowDb));
+        if (random(2)) await tick();
+      }
+      await Promise.all(taps);
+
+      const rows = await rawDb.getAllAsync<{ list: string; key: string }>(
+        `SELECT list_id AS list, COALESCE('k:' || kanji_literal, 'e:' || entry_id) AS key
+         FROM list_entries WHERE deleted_at IS NULL`,
+      );
+      const onScreen = [...useBookmarkStore.getState().listIdsByKey].flatMap(([key, lists]) =>
+        [...lists].map((list) => `${key} ${list}`),
+      );
+      expect(onScreen.sort()).toEqual(rows.map((r) => `${r.key} ${r.list}`).sort());
+      for (const list of useListsStore.getState().lists) {
+        expect(list.entryCount).toBe(rows.filter((r) => r.list === list.id).length);
+      }
+    }
+  });
+
   test("a review session's own list does not make a word look saved", async () => {
     await createList("_smart_one", "Smart Review");
     await seedDefaultListEntry("_smart_one", 1001);
