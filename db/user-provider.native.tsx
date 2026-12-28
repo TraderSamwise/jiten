@@ -94,7 +94,11 @@ export function UserDatabaseProvider({
             newId,
             list.id,
           ]);
-          await wrapped.runAsync("UPDATE lists SET id = ? WHERE id = ?", [newId, list.id]);
+          // Of two defaults with one name, the second keeps its own id.
+          await wrapped.runAsync("UPDATE OR IGNORE lists SET id = ? WHERE id = ?", [
+            newId,
+            list.id,
+          ]);
         }
         // Also migrate default books
         const defaultBooks = await wrapped.getAllAsync<{ id: string; title: string }>(
@@ -103,7 +107,10 @@ export function UserDatabaseProvider({
         for (const book of defaultBooks) {
           const newId = makeDefaultListId("yume-juuya");
           if (book.id === newId) continue;
-          await wrapped.runAsync("UPDATE books SET id = ? WHERE id = ?", [newId, book.id]);
+          await wrapped.runAsync("UPDATE OR IGNORE books SET id = ? WHERE id = ?", [
+            newId,
+            book.id,
+          ]);
         }
         await wrapped.runAsync(
           "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",

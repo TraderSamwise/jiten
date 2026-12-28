@@ -1,5 +1,6 @@
 import type { DB, QueryResult } from "@op-engineering/op-sqlite";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
+import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
 
 /**
@@ -22,7 +23,27 @@ function shouldNotifyDbError(err: unknown, options?: WrapUserDbOptions): boolean
   return options?.shouldNotifyError ? options.shouldNotifyError(err) : true;
 }
 
+const CHANGES_ROWS = /^\s*(INSERT|REPLACE|UPDATE|DELETE|WITH)\b/i;
+
+/** The driver drops the reason, so this cannot say which constraint it was. */
+function refusedWrite(sql: string): Error {
+  const err = new Error("Write refused: a constraint failed, or the database could not store it");
+  console.error("[UserDB] runAsync REFUSED\n  SQL:", sql.slice(0, 200));
+  // Not the recovery screen: resetting the database is no cure for a refused row.
+  captureException(err, {
+    tags: { type: "database", refused: "true" },
+    extra: { sql: sql.slice(0, 500) },
+  });
+  return err;
+}
+
 export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
+  // op-sqlite returns a statement that failed while running as if it had worked.
+  // With this on, a write returns one row, the number of rows it changed, unless it failed.
+  db.executeSync("PRAGMA count_changes = ON");
+  const countsChanges = db.executeSync("PRAGMA count_changes").rows[0]?.count_changes === 1;
+  if (!countsChanges) captureException(new Error("count_changes is off: refused writes are lost"));
+
   return {
     getAllAsync: async <T>(sql: string, params?: any[]): Promise<T[]> => {
       try {
@@ -49,17 +70,21 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
     },
 
     runAsync: async (sql: string, params?: any[]) => {
+      let result: QueryResult;
       try {
-        const result: QueryResult = await db.execute(sql, params);
-        return {
-          changes: result.rowsAffected,
-          lastInsertRowId: result.insertId ?? 0,
-        };
+        result = await db.execute(sql, params);
       } catch (err) {
         console.error("[UserDB] runAsync FAILED:", String(err), "\n  SQL:", sql.slice(0, 200));
         if (shouldNotifyDbError(err, options)) notifyDbError(err, sql);
         throw err;
       }
+      if (countsChanges && CHANGES_ROWS.test(sql) && result.rows.length === 0) {
+        throw refusedWrite(sql);
+      }
+      return {
+        changes: result.rowsAffected,
+        lastInsertRowId: result.insertId ?? 0,
+      };
     },
 
     sync: () => db.sync(),

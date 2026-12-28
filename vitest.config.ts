@@ -38,6 +38,7 @@ export default defineConfig({
       // More specific than the "@/" prefix below, so it must come first. user-provider
       // is platform-specific (.native.tsx / .web.tsx) — resolve to web for tests.
       "@/db/user-provider": path.resolve(__dirname, "db/user-provider.web.tsx"),
+      "@/lib/file-transfer": path.resolve(__dirname, "lib/file-transfer.web.ts"),
       "@/": path.resolve(__dirname, "") + "/",
       "@tradersamwise/jiten-reader-react-native": path.resolve(
         __dirname,
