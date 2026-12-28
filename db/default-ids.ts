@@ -1,6 +1,6 @@
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { pinId } from "@/lib/furigana-pins";
-import { makeDefaultListId } from "@/lib/seed-default-lists";
+import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
 import { generateId } from "./helpers";
@@ -117,9 +117,13 @@ async function dropDoubles(db: Db, listId: string, doubles: string[]) {
 }
 
 /**
- * Other devices may write to the same ids, and then only the newest place of each is kept.
- * So a place never moves from one book to another, and the fixed id goes to a copy without
- * one, or to that read longest ago. Only a double that nobody has touched is dropped.
+ * On a device that has synced, the cloud and other devices may know these books by their
+ * ids. One renamed here would come back, and one dropped here may be the only one there. So
+ * they stay as they are.
+ *
+ * Elsewhere a place still never moves from one book to another, as the newest one of each id
+ * wins later. The fixed id goes to a copy without a place, or to that read longest ago, and
+ * only a double that nobody has touched is dropped.
  */
 async function fixStarterBook(db: Db) {
   const fixedId = makeDefaultListId("yume-juuya");
@@ -135,9 +139,11 @@ async function fixStarterBook(db: Db) {
     live: number;
     saved: number;
     used: number;
+    updated_at: string;
   }>(
-    `SELECT id, saved, deleted_at IS NULL AS live, char_offset > 0 OR scroll_position > 0
-       OR id IN (SELECT book_id FROM furigana_pins WHERE deleted_at IS NULL) AS used
+    `SELECT id, saved, updated_at, deleted_at IS NULL AS live,
+       char_offset > 0 OR scroll_position > 0
+         OR id IN (SELECT book_id FROM furigana_pins WHERE deleted_at IS NULL) AS used
      FROM books WHERE is_default = 1
      ORDER BY id = ? DESC, live DESC, used, updated_at, id`,
     [fixedId],
@@ -148,14 +154,19 @@ async function fixStarterBook(db: Db) {
     "SELECT 1 FROM sync_meta WHERE key = 'remote_schema_version'",
     [],
   );
-  if (starter.id !== fixedId && hasSynced) {
-    // The cloud may know it by this id, and would bring it back beside a renamed one. So it
-    // stays as it is, also if the user removed it, and the library makes no other.
+  if (hasSynced) {
+    // The library makes no other, also if the user removed the one there is.
     await db.runAsync(
       "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_book_seeded', '1')",
       [],
     );
-  } else if (starter.id !== fixedId) {
+    // It may have made one since the hard sync. That was never sent, so no one misses it.
+    const isNew = starter.id === fixedId && starter.updated_at === UNTOUCHED_DATE && !starter.used;
+    if (isNew && others.some((other) => other.live && other.saved))
+      await db.runAsync("DELETE FROM books WHERE id = ?", [fixedId]);
+    return;
+  }
+  if (starter.id !== fixedId) {
     // A pin's id is made from its book's.
     await db.runAsync(
       `INSERT OR IGNORE INTO furigana_pins
