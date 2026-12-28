@@ -544,16 +544,18 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
   const isFixed = (list: any) => String(list.id).startsWith("default-");
   if (builtIn.every(isFixed)) return tables;
 
-  const fixedIds = new Map<unknown, string>();
-  const own = new Set<unknown>();
+  const fixedIds = new Map<any, string>(); // by list, as a damaged one may have no id
+  const own = new Set<any>();
   for (const list of builtIn) {
-    if (list.id == null) continue; // or it would be the list of every row without one
     const madeTogether = builtIn.filter((other) => other.created_at === list.created_at);
-    if (isFixed(list)) fixedIds.set(list.id, list.id);
+    if (isFixed(list)) fixedIds.set(list, list.id);
     else if (typeof list.name === "string" && madeTogether.length > 1)
-      fixedIds.set(list.id, makeDefaultListId(list.name));
-    else own.add(list.id);
+      fixedIds.set(list, makeDefaultListId(list.name));
+    else own.add(list);
   }
+  // A row that names no list is in none, so an id that is missing leads nowhere.
+  const newIds = new Map<unknown, string>();
+  for (const [list, id] of fixedIds) if (list.id != null) newIds.set(list.id, id);
   // Of two that are now the same list, the one in use has the settings and the place.
   const rank = (list: any) =>
     [list.deleted_at == null, list.updated_at !== list.created_at, list.updated_at].join();
@@ -563,16 +565,16 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
       lists.set(Symbol(), list); // to be counted later
       continue;
     }
-    const id = fixedIds.get(list.id) ?? list.id;
+    const id = fixedIds.get(list) ?? newIds.get(list.id) ?? list.id;
     const other = lists.get(id);
     if (other && rank(other) >= rank(list)) continue;
-    lists.set(id, own.has(id) ? { ...list, is_default: 0 } : { ...list, id });
+    lists.set(id, own.has(list) ? { ...list, is_default: 0 } : { ...list, id });
   }
   const moved = Object.entries(tables).map(([name, rows]) => [
     name,
     Array.isArray(rows)
       ? rows.map((row) =>
-          fixedIds.has(row?.list_id) ? { ...row, list_id: fixedIds.get(row.list_id) } : row,
+          newIds.has(row?.list_id) ? { ...row, list_id: newIds.get(row.list_id) } : row,
         )
       : rows,
   ]);

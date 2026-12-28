@@ -281,22 +281,34 @@ describe.each([
       expect(await count(here, `srs_cards WHERE list_id = '${N5}'`)).toBe(1);
     });
 
-    test("takes no row for one of a list that has no id", async () => {
+    test("restores a list that has no id, and takes no row for one of it", async () => {
       for (const id of [null, undefined]) {
-        const here = await device();
-        const file = withOldIds(await backup(here));
-        file.lists = [{ ...file.lists[0], id }, file.lists[1]];
-        const card = { id: "own", list_id: null, entry_id: 1, due: T1, stability: 0, state: 0 };
-        const rest = { difficulty: 0, elapsed_days: 0, scheduled_days: 0, reps: 1, lapses: 0 };
-        file.srs_cards = [{ ...card, ...rest, created_at: T1, updated_at: T1 }, null, 7];
+        const [old, here] = [await device(), await device()];
+        await study(old, 3, T1);
+        await addCard(old, "own");
+        const file = withOldIds(await backup(old));
+        const n5 = file.lists.find((row) => row.name === "JLPT N5 Kanji");
+        file.lists = [{ ...n5, id }, file.lists.find((row) => row !== n5)];
+        file.srs_cards = [{ ...file.srs_cards[0], list_id: null }, null, 7];
+        const word = file.list_entries[0];
+        file.list_entries = [
+          7,
+          7,
+          { ...word, list_id: undefined },
+          { ...word, id: "b", list_id: id },
+        ];
+        file.practice_events = [null];
         const result = await importBackup(here, JSON.stringify({ version: 1, tables: file }));
-        expect(result).toMatchObject({ failed: [], refusedRows: 2 });
+        // Two things among the cards, all four words and the one answer.
+        expect(result.refusedRows).toBe(7);
+        expect(result.succeeded).toEqual(expect.arrayContaining(["lists", "srs_cards"]));
+        expect(await list(here)).toEqual(studied(3));
+        expect(await words(here)).toEqual(KANJI);
         expect(await here.getAllAsync("SELECT id, list_id FROM srs_cards")).toEqual([
           { id: "own", list_id: null },
         ]);
         // The other list was made along with that one, so it is still a built-in one.
-        const sql = "SELECT COUNT(*) AS n FROM lists WHERE id NOT LIKE 'default-%'";
-        expect(await here.getFirstAsync(sql)).toEqual({ n: 0 });
+        expect(await count(here, "lists WHERE id NOT LIKE 'default-%'")).toBe(0);
       }
     });
 
