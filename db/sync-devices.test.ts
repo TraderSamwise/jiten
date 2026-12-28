@@ -331,6 +331,7 @@ describe("two devices, one account", () => {
     await settle();
     const arrive = giveUpFirst(a, /DELETE FROM practice_sessions/);
     await deleteSelectedData(a.db, a.turso!, new Set(["practice"]));
+    expect((await syncOn(a)).ok).toBe(false);
     pass(60_000);
     await study("new");
     pass(60_000);
