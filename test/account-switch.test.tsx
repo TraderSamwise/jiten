@@ -377,14 +377,14 @@ const refuse = (write: string) =>
 const accept = () => h.device.runAsync("DROP TRIGGER refuse");
 
 /** An edit on screen, waiting for the app's clock as it does. */
-async function edit(owner: string) {
+async function edit(owner: string, tell = () => h.app.sync.markDirty()) {
   let saving = true;
   const done = add(h.app.db, owner).finally(() => (saving = false));
   done.catch(() => {});
   // It may have to wait for a page of a sync.
   do await pass(10);
   while (saving);
-  h.app.sync.markDirty();
+  tell();
   return done;
 }
 async function start(platform: "web" | "native") {
@@ -623,6 +623,37 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(/may not have been uploaded/.test(h.questions[0])).toBe(later === 20);
       const sent = (await rows(h.clouds.ann.db)).filter((row) => row.endsWith(` ${name}`));
       expect(sent).toEqual(later === 20 ? [] : inAll([name]));
+    });
+  });
+
+  describe("with an answer by a slow clock in the middle of a session", () => {
+    let name: string;
+    beforeEach(async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      vi.setSystemTime(Date.now() - 20 * 60_000);
+      // As the study screen does it, which leaves the sync for the end of the session.
+      name = await edit("ann", () => h.app.sync.noteClock());
+      vi.setSystemTime(Date.now() + 20 * 60_000);
+    });
+
+    it("warns before a switch if the session never ended", async () => {
+      await pass(20);
+      setUser("ben");
+      await pass(20_000);
+      expect(h.questions).toEqual([expect.stringMatching(/may not have been uploaded/)]);
+    });
+
+    it("sends it once the session has ended", async () => {
+      await edit("ann");
+      await pass(60_000);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    });
+
+    it("does not sync for it", async () => {
+      await pass(60_000);
+      expect(await rows(h.clouds.ann.db)).not.toEqual(expect.arrayContaining(inAll([name])));
     });
   });
 

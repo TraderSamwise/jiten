@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   userDb: null as unknown,
   listId: "list",
   markDirty: () => {},
+  noteClock: () => {},
   goBack: () => {},
   dictDb: {},
   spelling: {} as Record<number, string>,
@@ -144,7 +145,7 @@ vi.mock("@/db/provider", () => ({
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local" }) }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ markDirty: h.markDirty }),
+  useSync: () => ({ markDirty: h.markDirty, noteClock: () => h.noteClock() }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => {
@@ -205,6 +206,11 @@ export function spellLikeWord1(other: number) {
 /** Words the installed dictionary does not have. */
 export function lackWords(...ids: number[]) {
   h.missing = ids;
+}
+
+/** What happens when the screen has the clock looked at. */
+export function onNoteClock(look: () => void) {
+  h.noteClock = look;
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -336,6 +342,7 @@ export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
   h.missing = [];
+  h.noteClock = () => {};
   cleanup();
   await settle();
 }
