@@ -433,7 +433,7 @@ Everything from Aozora and Syosetu comes in through `download()` (`lib/download.
 
 Both sites' screens open and save books through `useDownloadedBooks()`. It looks in the database at each tap, since the clean-up of recent books and a sync change what the list shows. `addDownloaded()` keeps one copy per `source_id`, with the place that was reached in it.
 
-A Syosetu chapter is known only by its number, which moves on when the author inserts another before it. So a stored copy counts as the listed chapter only if its title ends the same and it is not older than `numberedAt`; otherwise the chapter is stored as a new book, and the other stays. A copy older than `revisedAt` still opens, marked in the list, and "Download again" stores the text of today beside it. That is never done unasked, since the place reached belongs to the older text.
+A Syosetu chapter is known only by its number, which moves on when the author inserts another before it. So a stored copy counts as the listed chapter only if its title ends the same and it is not older than `numberedAt`; otherwise the chapter is stored as a new book, and the other stays. Not noticed: a chapter that was deleted, if the one now at its number has the same title. A copy older than `revisedAt` still opens, marked in the list, and "Download again" stores the text of today beside it. That is never done unasked, since the place reached belongs to the older text.
 
 #### Shared articles (`lib/share-extension/`, `ShareExtension.tsx`, `app/import-article.tsx`)
 

@@ -1,3 +1,4 @@
+import { decodeHtmlEntities } from "@tradersamwise/jiten-reader-core";
 import { REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
@@ -53,8 +54,11 @@ function findStored(db: WrappedUserDb, source: DownloadSource, sourceIds: string
   );
 }
 
-const isCopyOf = (stored: StoredBook, { titleEnd = "", numberedAt = "" }: SiteBook) =>
-  stored.title.endsWith(titleEnd) && stored.createdAt >= numberedAt;
+function isCopyOf({ title, createdAt }: StoredBook, { titleEnd = "", numberedAt = "" }: SiteBook) {
+  // Builds before 28 December 2026 stored a title with its entities, such as &amp;.
+  const isSameTitle = title.endsWith(titleEnd) || decodeHtmlEntities(title).endsWith(titleEnd);
+  return isSameTitle && createdAt >= numberedAt;
+}
 
 /**
  * The copies in the library of these books of a site, by the site's id for them.
@@ -132,8 +136,8 @@ export async function addDownloaded(
     await setBookSaved(db, copy.id, 1);
     return { ...copy, saved };
   }
-  // Only for one more book, or it could drop the older one that is to be opened.
-  if (!saved && copy.id === id) await capUnsavedBooks(db);
+  // Only for one more book. Its own older copies are not what has to make room for it.
+  if (!saved && copy.id === id) await capUnsavedBooks(db, [id, ...others]);
   return copy;
 }
 
@@ -196,12 +200,13 @@ export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
   );
 }
 
-/** Drop all but the ten newest unsaved books. Articles have a cap of their own. */
-export async function capUnsavedBooks(db: WrappedUserDb) {
+/** Drop all but the ten newest unsaved books and `spared`. Articles have a cap of their own. */
+export async function capUnsavedBooks(db: WrappedUserDb, spared: string[] = []) {
   await db.runAsync(
     `DELETE FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article'
      AND NOT ${UNSENT_REMOVAL}
-     AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article' ORDER BY created_at DESC LIMIT 10)`,
-    [],
+     AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article' ORDER BY created_at DESC LIMIT 10)
+     AND id NOT IN (${spared.map(() => "?").join(",")})`,
+    spared,
   );
 }

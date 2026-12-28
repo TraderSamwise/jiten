@@ -101,10 +101,9 @@ export function useDownloadedBooks(source: DownloadSource) {
       if (!userDb) return;
       try {
         const known = await startsEdit(findDownloaded(userDb, source, [book]));
-        const copy = known.get(book.sourceId);
+        const saved = known.get(book.sourceId)?.saved ?? 0;
         // As if the older copy were of another book.
-        const today = copy?.isOutdated ? { ...book, numberedAt: book.revisedAt } : book;
-        await fetchAndAdd(today, copy?.saved ?? 0);
+        await fetchAndAdd({ ...book, numberedAt: book.revisedAt }, saved);
       } catch (err) {
         alert("Download failed", err instanceof Error ? err.message : "Unknown error");
       }

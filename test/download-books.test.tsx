@@ -407,6 +407,8 @@ describe("a chapter that is not as it was when it was downloaded", () => {
     expect(card("山").textContent).not.toContain(REVISED);
     expect(await read("川")).toEqual(old);
 
+    await h.db.runAsync("UPDATE books SET last_read_at = '2026-01-02T00:00:00.000Z'");
+    old.last_read_at = "2026-01-02T00:00:00.000Z";
     press("川", "Download again");
     await waitFor(async () => expect(await books()).toHaveLength(2));
     await waitFor(() => expect(card("川").textContent).not.toContain(REVISED));
@@ -415,6 +417,43 @@ describe("a chapter that is not as it was when it was downloaded", () => {
     expect(await books()).toContainEqual(old);
     expect(await read("川")).toMatchObject({ raw_content: "川の話改", saved: 1, char_offset: 0 });
     expect(await books()).toHaveLength(2);
+  });
+
+  it("does not make room for itself among the recent books by dropping its older copy", async () => {
+    const old = await importSecond();
+    await h.db.runAsync("UPDATE books SET saved = 0");
+    for (let i = 0; i < 9; i++) {
+      await h.db.runAsync(
+        `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at)
+         VALUES (?, '本', '本文', 0, '2026-01-05', '2026')`,
+        [`x${i}`],
+      );
+    }
+    await openList([{ title: "山" }, { title: "川", revised: "2026/02/01 09:00" }]);
+    press("川", "Download again");
+    await waitFor(async () => expect(await books()).toHaveLength(11));
+    await settle();
+    expect(await books()).toContainEqual({ ...old, saved: 0 });
+  });
+
+  it("is not dropped as the oldest of the recent books when the clock is slow", async () => {
+    for (let i = 0; i < 10; i++) {
+      await h.db.runAsync(
+        `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at)
+         VALUES (?, '本', '本文', 0, '2099-01-01', '2099')`,
+        [`x${i}`],
+      );
+    }
+    await openList([{ title: "山" }]);
+    expect(await read("山")).toMatchObject({ raw_content: "山の話" });
+  });
+
+  it("is the copy that was stored with entities in its title", async () => {
+    const old = await importSecond();
+    await h.db.runAsync("UPDATE books SET title = '山 — 川&amp;&lt;海&gt;'");
+    await openList([{ title: "山" }, { title: "川&amp;&lt;海&gt;" }]);
+    expect((await read("川&<海>")).id).toBe(old.id);
+    expect(await books()).toHaveLength(1);
   });
 
   it("is offered again when the author revises it once more", async () => {
