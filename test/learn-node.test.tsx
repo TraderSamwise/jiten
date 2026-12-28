@@ -38,6 +38,7 @@ const h = vi.hoisted(() => {
     noteUnreadable: false,
     reload: vi.fn(),
     saveMnemonic: vi.fn(async () => {}),
+    keyword: null as string | null,
     saveKeyword: vi.fn(async (_text: string) => {}),
     askForStory: vi.fn(async () => "a story"),
     // A test can take the strokes tier away, as a user without it has.
@@ -170,7 +171,7 @@ vi.mock("@/lib/practice-logger", () => ({
 vi.mock("@/hooks/useKanjiMnemonic", () => ({
   useKanjiMnemonic: () => ({
     mnemonic: h.story,
-    keyword: null,
+    keyword: h.keyword,
     loaded: h.noteLoaded,
     readFailed: h.noteUnreadable,
     reload: h.reload,
@@ -335,6 +336,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  h.keyword = null;
   h.markNodeSeen.mockClear();
   h.awardCrown.mockClear();
   h.graduateFrames.mockClear();
@@ -557,6 +559,38 @@ describe("a node's first visit", () => {
     fireEvent.click(screen.getByText("generate"));
     await act(async () => stories[2]("for the new one"));
     expect(screen.getByText("STORY:for the new one")).toBeTruthy();
+  });
+
+  it("shows the story for a new keyword that was asked for before that was stored", async () => {
+    h.crown = 0;
+    h.only = 1;
+    let finish!: () => void;
+    h.saveKeyword.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    let write!: (story: string) => void;
+    h.askForStory.mockImplementation(() => new Promise((resolve) => (write = resolve)));
+    const view = render(<LearnNodeScreen />);
+    fireEvent.click(await screen.findByText("change keyword"));
+    h.keyword = "mine";
+    view.rerender(<LearnNodeScreen />);
+    fireEvent.click(screen.getByText("generate"));
+    await act(async () => finish());
+    expect(screen.getByText("WRITING")).toBeTruthy();
+    await act(async () => write("for the new one"));
+    expect(screen.getByText("STORY:for the new one")).toBeTruthy();
+  });
+
+  it("shows no story for the old keyword when the new one was stored with one that was not", async () => {
+    h.crown = 0;
+    h.only = 1;
+    let write!: (story: string) => void;
+    h.askForStory.mockImplementation(() => new Promise((resolve) => (write = resolve)));
+    h.saveMnemonic.mockRejectedValueOnce(new Error("refused"));
+    render(<LearnNodeScreen />);
+    fireEvent.click(await screen.findByText("generate"));
+    await act(async () => fireEvent.click(screen.getByText("save both")));
+    await act(async () => write("too late"));
+    expect(screen.getByText(/did not save/)).toBeTruthy();
+    expect(screen.getByText("STORY:null")).toBeTruthy();
   });
 
   it("offers no editor before it knows whether there is a story to replace", async () => {
