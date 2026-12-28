@@ -1,0 +1,399 @@
+/**
+ * Several browser windows on one origin, each running the shipping database
+ * providers in its own jsdom. The page, its timers and its modules are real and
+ * separate; the SQLite worker, OPFS and IndexedDB are modelled below.
+ */
+import path from "path";
+import Database from "better-sqlite3";
+import { build, type Plugin } from "esbuild";
+import { JSDOM, VirtualConsole } from "jsdom";
+import { DICT_VERSION } from "@/db/dict-version";
+import type { WrappedUserDb } from "@/db/user-db";
+
+const ROOT = path.resolve(__dirname, "..");
+const LOCKED =
+  "NoModificationAllowedError: Access Handles cannot be created if there is another open Access Handle";
+/** One message to the SQLite worker and back. */
+const MESSAGE_MS = 1;
+const INDEXED_DB_MS = 40;
+
+const ENTRY = `
+import React, { useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { DatabaseProvider } from "@/db/provider";
+import { DictDownloadGate } from "@/components/DictDownloadGate";
+import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
+import { UserDatabaseProvider, useUserDb } from "@/db/user-provider";
+
+function App() {
+  const userDb = useUserDb();
+  useEffect(() => {
+    window.app.userDb = userDb;
+    return () => { window.app.userDb = null; };
+  }, [userDb]);
+  return <div>App</div>;
+}
+
+createRoot(document.getElementById("root")).render(
+  <GlobalErrorHandler>
+    <DatabaseProvider>
+      <DictDownloadGate>
+        <UserDatabaseProvider userId="local"><App /></UserDatabaseProvider>
+      </DictDownloadGate>
+    </DatabaseProvider>
+  </GlobalErrorHandler>,
+);
+`;
+
+const STUBS: Record<string, string> = {
+  "expo-sqlite": `
+    export const openDatabaseAsync = (name) => window.host.sqlite.open(name);
+    export const deserializeDatabaseAsync = () => window.host.sqlite.open(":memory:");
+    globalThis.__expoSqliteCloseVFS = () => window.host.sqlite.closeVfs();`,
+  "react-native": `
+    import React from "react";
+    const box = ({ children }) => <div>{children}</div>;
+    export const View = box, ScrollView = box, Text = box;
+    export const Pressable = ({ children, onPress }) => <button onClick={onPress}>{children}</button>;
+    export const ActivityIndicator = () => null;
+    export const StyleSheet = { create: (styles) => styles };
+    export const Platform = { OS: "web" };
+    export const AppState = { currentState: "active", addEventListener: () => ({ remove() {} }) };`,
+  "@react-native-async-storage/async-storage": `
+    const { stored } = window.host;
+    export default {
+      getItem: async (key) => stored.get(key) ?? null,
+      setItem: async (key, value) => void stored.set(key, value),
+      removeItem: async (key) => void stored.delete(key),
+    };`,
+  "@/lib/env": `export const env = { DICT_MANIFEST_URL: "https://example.com/dict-manifest.json" };`,
+  "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
+  "@/lib/data-backup": `export const BACKUP_TABLES = []; export const attemptBackup = async () => ({});`,
+  "@/lib/file-transfer": `export const saveAndShareFile = async () => {};`,
+};
+
+const stubs: Plugin = {
+  name: "stubs",
+  setup(builder) {
+    const names = Object.keys(STUBS).map((name) => name.replace(/[/@-]/g, "\\$&"));
+    builder.onResolve({ filter: new RegExp(`^(${names.join("|")})$`) }, (args) => ({
+      path: args.path,
+      namespace: "stub",
+    }));
+    // lib/env is also imported by its relative path.
+    builder.onResolve({ filter: /^\.\/env$/ }, () => ({ path: "@/lib/env", namespace: "stub" }));
+    builder.onResolve({ filter: /^@\/lib\/confirm$/ }, () => ({
+      path: path.join(ROOT, "lib/confirm.web.ts"),
+    }));
+    builder.onResolve({ filter: /^@\/db\/user-provider$/ }, () => ({
+      path: path.join(ROOT, "db/user-provider.web.tsx"),
+    }));
+    builder.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
+      contents: STUBS[args.path],
+      loader: "tsx",
+      resolveDir: ROOT,
+    }));
+  },
+};
+
+let bundled: Promise<string> | null = null;
+
+export function bundleApp(): Promise<string> {
+  bundled ??= build({
+    stdin: { contents: ENTRY, loader: "tsx", resolveDir: ROOT },
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "browser",
+    jsx: "automatic",
+    tsconfig: path.join(ROOT, "tsconfig.json"),
+    logLevel: "error",
+    plugins: [stubs],
+    external: ["expo-*", "@sentry/*"],
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      __DEV__: "false",
+      global: "window",
+    },
+    // Whatever stays external is never reached in these tests.
+    banner: { js: "var require = () => ({});" },
+  }).then((result) => result.outputFiles[0].text);
+  return bundled;
+}
+
+/** What the windows of one browser share. */
+export class Origin {
+  readonly userFile = new Database(":memory:");
+  readonly stored = new Map([
+    ["dict-db-version", String(DICT_VERSION)],
+    ["dict-db-format", String(DICT_VERSION)],
+    ["strokes-db-version", "1"],
+    ["ext-db-version", "1"],
+  ]);
+  readonly localStorage = new Map<string, string>();
+  readonly windows: BrowserWindow[] = [];
+  /** The window whose worker has the OPFS access handles. */
+  holder: BrowserWindow | null = null;
+  /** Every time the handles went from one window to another. */
+  moves = 0;
+  private lastHolder: BrowserWindow | null = null;
+
+  acquire(by: BrowserWindow) {
+    if (this.holder && this.holder !== by) throw new Error(LOCKED);
+    this.holder = by;
+    if (this.lastHolder && this.lastHolder !== by) this.moves++;
+    this.lastHolder = by;
+  }
+
+  async open(name: string, { visible = true } = {}): Promise<BrowserWindow> {
+    const opened = new BrowserWindow(this, name, visible);
+    this.windows.push(opened);
+    opened.boot(await bundleApp());
+    return opened;
+  }
+
+  dispose() {
+    for (const each of [...this.windows]) each.crash();
+    this.userFile.close();
+  }
+}
+
+/** The patched worker: one message at a time, one pool of handles for every database. */
+class SqliteWorker {
+  private queue: Promise<unknown> = Promise.resolve();
+  private databases = new Map<number, string>();
+  private nextId = 1;
+
+  constructor(private readonly page: BrowserWindow) {}
+
+  private post<T>(work: () => T): Promise<T> {
+    const done = this.queue.then(async () => {
+      await new Promise<void>((resolve) => this.page.later(resolve, MESSAGE_MS));
+      return work();
+    });
+    this.queue = done.catch(() => {});
+    return done;
+  }
+
+  /** Any message first takes the handles if the worker does not have them. */
+  private statement<T>(id: number, work: (file: string) => T): Promise<T> {
+    return this.post(() => {
+      this.page.origin.acquire(this.page);
+      const file = this.databases.get(id);
+      if (!file) throw new Error(`Database not found - nativeDatabaseId[${id}]`);
+      return work(file);
+    });
+  }
+
+  closeVfs() {
+    return this.post(() => {
+      this.databases.clear();
+      this.letGo();
+    });
+  }
+
+  letGo() {
+    const { origin } = this.page;
+    if (origin.holder !== this.page) return;
+    if (origin.userFile.inTransaction) origin.userFile.exec("ROLLBACK");
+    origin.holder = null;
+  }
+
+  async open(file: string) {
+    const id = this.nextId++;
+    await this.post(() => {
+      this.page.origin.acquire(this.page);
+      this.databases.set(id, file);
+    });
+    const sql = this.page.origin.userFile;
+    // Prepare, step and finalize are a message each, as in expo-sqlite.
+    const run = async <T,>(work: () => T, inMemory: T): Promise<T> => {
+      await this.statement(id, () => {});
+      try {
+        return await this.statement(id, (name) => (name === ":memory:" ? inMemory : work()));
+      } finally {
+        await this.statement(id, () => {});
+      }
+    };
+    return {
+      execAsync: (source: string) =>
+        this.statement(id, (name) => void (name === ":memory:" || sql.exec(source))),
+      getAllAsync: (source: string, params: unknown[] = []) =>
+        run<unknown[]>(() => sql.prepare(source).all(...params), []),
+      getFirstAsync: (source: string, params: unknown[] = []) =>
+        run<unknown>(() => sql.prepare(source).get(...params) ?? null, { cnt: 1 }),
+      runAsync: (source: string, params: unknown[] = []) =>
+        run(
+          () => {
+            const { changes, lastInsertRowid } = sql.prepare(source).run(...params);
+            return { changes, lastInsertRowId: Number(lastInsertRowid) };
+          },
+          { changes: 0, lastInsertRowId: 0 },
+        ),
+    };
+  }
+}
+
+/** Only the reads `loadDbBytes` makes. */
+function fakeIndexedDb(page: BrowserWindow) {
+  const request = (result: unknown, ms: number) => {
+    const req: { result: unknown; onsuccess?: () => void } = { result };
+    page.later(() => req.onsuccess?.(), ms);
+    return req;
+  };
+  const installed = ["dictionary", "dictionary-strokes", "dictionary-extended"];
+  const get = (key: string) =>
+    request(installed.includes(key) ? new Uint8Array(32) : undefined, INDEXED_DB_MS);
+  const db = { transaction: () => ({ objectStore: () => ({ get }) }), close() {} };
+  return { open: () => request(db, 0) };
+}
+
+export class BrowserWindow {
+  readonly alerts: string[] = [];
+  /** Reloads the page asked for. The page stays as it is: jsdom cannot navigate. */
+  reloads = 0;
+  readonly worker = new SqliteWorker(this);
+  private readonly dom: JSDOM;
+  private readonly channels = new Set<{ onmessage: ((e: { data: unknown }) => void) | null }>();
+  private alive = true;
+  private frozen = false;
+  private heldBack: (() => void)[] = [];
+
+  constructor(
+    readonly origin: Origin,
+    readonly name: string,
+    private visible: boolean,
+  ) {
+    const virtualConsole = new VirtualConsole();
+    virtualConsole.on("jsdomError", (err) => {
+      if (String(err).includes("navigation")) this.reloads++;
+      else throw err;
+    });
+    this.dom = new JSDOM(`<div id="root"></div>`, {
+      url: "https://jiten.test/",
+      runScripts: "outside-only",
+      virtualConsole,
+    });
+  }
+
+  /** A timer or event of this page: lost when it is gone, kept back while frozen. */
+  later(fn: () => void, ms: number) {
+    return setTimeout(() => this.deliver(fn), ms);
+  }
+
+  private deliver(fn: () => void) {
+    if (!this.alive) return;
+    if (this.frozen) this.heldBack.push(fn);
+    else fn();
+  }
+
+  boot(script: string) {
+    const page = this.dom.window as any;
+    const { origin, channels } = this;
+    const send = (data: unknown) => {
+      if (!this.alive) return;
+      const copy = structuredClone(data);
+      for (const peer of origin.windows) {
+        if (peer === this) continue;
+        peer.later(() => peer.channels.forEach((each) => each.onmessage?.({ data: copy })), 1);
+      }
+    };
+    class Channel {
+      onmessage = null;
+      postMessage = send;
+      constructor() {
+        channels.add(this);
+      }
+    }
+    const { localStorage: shared } = origin;
+    Object.defineProperties(page, {
+      localStorage: {
+        value: {
+          getItem: (key: string) => shared.get(key) ?? null,
+          setItem: (key: string, value: string) => shared.set(key, value),
+          removeItem: (key: string) => shared.delete(key),
+        },
+      },
+      indexedDB: { value: fakeIndexedDb(this) },
+      performance: { value: { now: () => Date.now() } },
+    });
+    Object.defineProperty(page.document, "visibilityState", {
+      get: () => (this.visible ? "visible" : "hidden"),
+    });
+    Object.assign(page, {
+      app: { userDb: null },
+      host: { sqlite: this.worker, stored: origin.stored },
+      BroadcastChannel: Channel,
+      MessageChannel: undefined,
+      ErrorUtils: { setGlobalHandler() {} },
+      Date,
+      setTimeout: (fn: () => void, ms = 0) => this.later(fn, ms),
+      clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+      requestAnimationFrame: (fn: () => void) => this.later(fn, 16),
+      cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+      fetch: async () => {
+        throw new Error("offline");
+      },
+      alert: (message: string) => this.alerts.push(message),
+      console: { log() {}, warn() {}, error() {} },
+    });
+    page.eval(script);
+  }
+
+  get text(): string {
+    return this.dom.window.document.body.textContent ?? "";
+  }
+
+  get userDb(): WrappedUserDb | null {
+    return (this.dom.window as any).app.userDb;
+  }
+
+  press(label: string) {
+    const button = [...this.dom.window.document.querySelectorAll("button")].find(
+      (each) => each.textContent === label,
+    );
+    if (!button) throw new Error(`No "${label}" in ${this.name}: ${this.text}`);
+    button.click();
+  }
+
+  private setVisible(visible: boolean) {
+    this.visible = visible;
+    const { document, Event } = this.dom.window;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  show() {
+    this.setVisible(true);
+  }
+
+  hide() {
+    this.setVisible(false);
+  }
+
+  /** What the browser does with a rejection nobody handled. */
+  reportUnhandled(reason: unknown) {
+    (this.dom.window as any).onunhandledrejection?.({ reason });
+  }
+
+  freeze() {
+    this.frozen = true;
+  }
+
+  thaw() {
+    this.frozen = false;
+    for (const fn of this.heldBack.splice(0)) this.deliver(fn);
+  }
+
+  close() {
+    this.hide();
+    this.dom.window.dispatchEvent(new this.dom.window.Event("pagehide"));
+    this.crash();
+  }
+
+  crash() {
+    this.worker.letGo();
+    this.alive = false;
+    const at = this.origin.windows.indexOf(this);
+    if (at >= 0) this.origin.windows.splice(at, 1);
+  }
+}
