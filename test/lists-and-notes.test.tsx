@@ -208,7 +208,7 @@ vi.mock("@/db/search", () => ({
     await h.searching;
     return found;
   },
-  getWordsForKanjiAsync: async () => [],
+  getWordsForKanjiAsync: async () => ({ words: [], total: 0 }),
 }));
 vi.mock("@/db/kanji-search", () => {
   const none = async () => [];
@@ -225,7 +225,7 @@ vi.mock("@/db/kanji-search", () => {
     getSimilarKanjiAsync: none,
     getSimilarByMeaningAsync: none,
     getRadicalsForKanjiAsync: none,
-    getKanjiUsingRadicalAsync: none,
+    getKanjiUsingRadicalAsync: async () => ({ kanji: [], total: 0 }),
     getStrokePathsAsync: none,
     getPrimitivesForKanjiAsync: none,
   };

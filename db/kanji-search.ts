@@ -400,15 +400,14 @@ export async function getPrimitiveAsync(
     : null;
 }
 
-/** Get literals of kanji that use a given invented primitive as a component (async). */
+/** Get literals of all kanji that use an invented primitive as a component, 165 at most (async). */
 export async function getKanjiUsingPrimitiveAsync(
   strokesDb: SQLite.SQLiteDatabase,
   primitiveId: number,
-  limit: number = 100,
 ): Promise<string[]> {
   const rows = await strokesDb.getAllAsync<{ literal: string }>(
-    "SELECT DISTINCT literal FROM kanji_primitives WHERE primitive_id = ? ORDER BY literal LIMIT ?",
-    [primitiveId, limit],
+    "SELECT DISTINCT literal FROM kanji_primitives WHERE primitive_id = ? ORDER BY literal",
+    [primitiveId],
   );
   return rows.map((r) => r.literal);
 }
@@ -458,21 +457,21 @@ export async function getRadicalsForKanjiAsync(
   return rows.map((r) => r.radical);
 }
 
-/** Get kanji that use a given character as a radical/component (async). */
+/** Get the first other kanji that use a character as a component, and how many there are (async). */
 export async function getKanjiUsingRadicalAsync(
   db: SQLite.SQLiteDatabase,
   radical: string,
   limit: number = 30,
-): Promise<KanjiCharacter[]> {
+): Promise<{ kanji: KanjiCharacter[]; total: number }> {
   const rows = await db.getAllAsync<Record<string, unknown>>(
-    `SELECT kc.* FROM kanji_characters kc
+    `SELECT kc.*, COUNT(*) OVER () AS total FROM kanji_characters kc
      JOIN kanji_radicals kr ON kc.literal = kr.literal
-     WHERE kr.radical = ?
+     WHERE kr.radical = ? AND kr.literal != kr.radical
      ORDER BY kc.heisig_index IS NULL, kc.heisig_index, kc.frequency_rank IS NULL, kc.frequency_rank
      LIMIT ?`,
     [radical, limit],
   );
-  return rows.map(rowToKanjiCharacter);
+  return { kanji: rows.map(rowToKanjiCharacter), total: Number(rows[0]?.total ?? 0) };
 }
 
 /** Get kanji literals for a JLPT level (null = non-jouyou). */
