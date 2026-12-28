@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   replace: vi.fn(),
   dispatch: vi.fn(),
   alert: vi.fn(),
+  confirm: vi.fn(),
 }));
 
 vi.mock("expo-share-extension", () => ({ openHostApp: h.openHostApp, close: () => {} }));
@@ -32,7 +33,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/components/ui/text", () => ({ Text: () => null }));
-vi.mock("@/lib/confirm", () => ({ alert: h.alert }));
+vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: h.confirm }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => h.params,
@@ -187,6 +188,42 @@ describe("sharing an article", () => {
   it("stores nothing for a page with no text, and says so", async () => {
     expect(await share(readPage("<div></div>"))).toBeNull();
     expect(h.alert).toHaveBeenCalledWith("Nothing to read", expect.any(String));
+  });
+
+  describe("that is a sign-in page", () => {
+    // As a site shows it when the article behind it needs an account.
+    const signIn = () =>
+      readPage(
+        `<main><h1>ログイン</h1><form><label>メールアドレス <input type="email"></label>
+         <label>パスワード <input type="password"></label><button>ログイン</button></form>
+         <p><a href="/reset">パスワードを忘れた方はこちら</a></p></main>`,
+        "ログイン | 文芸サイト",
+      );
+
+    it("asks first, and stores nothing if the user agrees", async () => {
+      h.confirm.mockResolvedValue(false);
+      expect(await share(signIn())).toBeNull();
+      expect(h.confirm).toHaveBeenCalledOnce();
+      expect(h.replace).toHaveBeenCalledWith("/reader");
+    });
+
+    it("stores it if the user wants it all the same", async () => {
+      h.confirm.mockResolvedValue(true);
+      expect(await share(signIn())).toMatchObject({ title: "ログイン | 文芸サイト" });
+    });
+  });
+
+  it.each([
+    ["a link to sign in", `<p><a href="/login">ログイン</a></p><p>${LONG}</p>`, "猫の話 | 新聞"],
+    ["signing in as its subject", `<p>${LONG.repeat(3)}</p>`, "ログイン - 百科事典"],
+    [
+      "few words, and a sign-in in its title",
+      "<p>短い記事。</p>",
+      "ログインできない不具合について",
+    ],
+  ])("does not ask about an article with %s", async (_what, body, title) => {
+    expect(await share(readPage(`<article>${body}</article>`, title))).toMatchObject({ title });
+    expect(h.confirm).not.toHaveBeenCalled();
   });
 
   it("says when the article could not be stored", async () => {

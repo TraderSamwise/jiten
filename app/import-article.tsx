@@ -7,8 +7,9 @@ import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { importArticle } from "@/lib/article-import";
-import { alert } from "@/lib/confirm";
+import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
+import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
 
@@ -44,8 +45,22 @@ export default function ImportArticleScreen() {
       return;
     }
 
-    importArticle(drizzleDb, { title, content, url, byline, imageUrl })
+    const wanted = looksLikeSignInPage(article)
+      ? confirm(
+          "This looks like a sign-in page",
+          "The article itself was not shared. Sign in on the site in your browser, open the article there and share it again.\n\nSave this page anyway?",
+        )
+      : Promise.resolve(true);
+
+    wanted
+      .then((yes) =>
+        yes ? importArticle(drizzleDb, { title, content, url, byline, imageUrl }) : null,
+      )
       .then((bookId) => {
+        if (bookId === null) {
+          router.replace("/reader" as any);
+          return;
+        }
         if (cut) {
           alert(
             "Article cut short",

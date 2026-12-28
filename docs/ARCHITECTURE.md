@@ -445,6 +445,7 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 - `preprocessing-src.js` runs in the web page: Readability finds the article, and `webPageToText()` gives its lines and readings. `yarn build:preprocessing` bundles it. It is part of the native build, so an OTA update does not change it
 - `articleLink()` (`lib/share-extension/article-link.ts`) hands the article to the app in a link, with up to 200,000 characters of text; the user is told if it was cut. expo-router decodes a link several times and reads it as a query again in between, so what is in it has to survive that
 - `importArticle()` opens the copy already here if the address and text are the same
+- `looksLikeSignInPage()` makes the app ask before it saves a page that has at most 500 characters and calls itself a sign-in page, in its title or, if it has none, its first line. On saved pages of December 2026 it found 25 of 29 sign-in pages that had text, and among 59 other pages only one, which said that there was no such entry. The 4 missed ones all had a password field, but only the script in the page can see that, which needs a native build. Many sign-in pages are drawn by scripts, so how much text they have in a browser was not measured. The beginning of an article that ends in an offer to subscribe is saved as it is
 
 #### File import
 
