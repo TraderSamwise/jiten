@@ -228,7 +228,7 @@ describe("seedDefaultListsIfNeeded", () => {
     await seedDefaultListsIfNeeded(db, dictDb);
     const place = () => db.getFirstAsync("SELECT study_position FROM lists WHERE id = ?", [id]);
     expect(await place()).toEqual({ study_position: 0 });
-    await db.alone((own) => importBackup(own, JSON.stringify({ version: 1, tables })));
+    await importBackup(db, JSON.stringify({ version: 1, tables }));
     expect(await place()).toEqual({ study_position: 1 });
   });
 
@@ -266,7 +266,7 @@ describe("seedDefaultListsIfNeeded", () => {
     const { tables } = await attemptBackup(db);
 
     const device = open();
-    await device.alone((own) => importBackup(own, JSON.stringify({ version: 1, tables })));
+    await importBackup(device, JSON.stringify({ version: 1, tables }));
     expect(await seedDefaultListsIfNeeded(device, dictDb)).toBe(true);
     expect(await contents(device)).toEqual(before);
     device.close();

@@ -87,7 +87,7 @@ function AccountCard({ isImporting }: { isImporting: boolean }) {
         variant="outline"
         size="sm"
         label="Sign Out"
-        // On a phone it closes the database at once, under the restore and what waits for it.
+        // The restore would go on, but nobody would hear how it went.
         disabled={isImporting}
         onPress={() => signOut()}
       />
@@ -481,12 +481,10 @@ export default function SettingsScreen() {
                   // itself whether this worked, so its result does not matter.
                   await triggerSync(true);
                   const result = await withoutSync(() =>
-                    userDb.alone((db) =>
-                      importBackup(db, content, (pct, label) => {
-                        setImportProgress(pct);
-                        setImportLabel(label);
-                      }),
-                    ),
+                    importBackup(userDb, content, (pct, label) => {
+                      setImportProgress(pct);
+                      setImportLabel(label);
+                    }),
                   );
                   setImportResult(result);
                   setImportStatus("done");

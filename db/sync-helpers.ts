@@ -170,22 +170,18 @@ const ONLY_HERE = {
  * reviews wait for their cards to come back. What the app saves meanwhile waits too.
  */
 export const resetLocalUserData = (db: WrappedUserDb) =>
-  db.alone(async (own) => {
-    // SQLite ignores this pragma inside a transaction, so it goes around it.
-    await own.runAsync("PRAGMA foreign_keys = OFF");
-    try {
-      await writeForSure(own, async (tx) => {
-        await tx.runAsync(
-          `INSERT OR REPLACE INTO sync_meta (key, value)
-           SELECT ?, value FROM sync_meta WHERE key = 'last_pushed_at' AND value != ''`,
-          [SENT_UNTIL_KEY],
-        );
-        await clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE);
-      });
-    } finally {
-      await own.runAsync("PRAGMA foreign_keys = ON");
-    }
-  });
+  writeForSure(
+    db,
+    async (tx) => {
+      await tx.runAsync(
+        `INSERT OR REPLACE INTO sync_meta (key, value)
+         SELECT ?, value FROM sync_meta WHERE key = 'last_pushed_at' AND value != ''`,
+        [SENT_UNTIL_KEY],
+      );
+      await clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE);
+    },
+    { anyParent: true },
+  );
 
 /** Clear data that is not known to be the account's. For `changeDataOwner`. */
 export const wipeLocalData = (db: WrappedUserDb) =>

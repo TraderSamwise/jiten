@@ -28,6 +28,8 @@ vi.mock("./sync-engine", () => ({
   isNetworkError: () => false,
 }));
 
+const { reportStorageFull } = vi.hoisted(() => ({ reportStorageFull: vi.fn() }));
+vi.mock("./storage-full", () => ({ reportStorageFull }));
 vi.mock("./turso-client", () => ({
   createTursoClient: () => ({ execute: mockExecute, batch: vi.fn() }),
   isSyncEnabled: () => true,
@@ -593,6 +595,15 @@ describe("SyncProvider", () => {
     let answer: unknown;
     await act(async () => void (answer = await result.current.triggerSync()));
     expect(answer).toMatchObject({ ok: false });
+  });
+
+  it("says that storage is full if a sync finds it so", async () => {
+    const error = "Error code 13: database or disk is full";
+    mockSync.mockResolvedValue({ ok: false, error, pulled: 0, pushed: 0 });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await act(async () => void (await result.current.triggerSync()));
+    expect(reportStorageFull).toHaveBeenCalledWith(error);
   });
 
   it("triggerSync answers ok at once when another sync is still running", async () => {
