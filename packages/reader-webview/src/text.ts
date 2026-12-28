@@ -193,9 +193,17 @@ function nodeOffsetIn(
   return null;
 }
 
-/** The character at this place. The place itself may resolve to the end of the node before. */
+/** The character at this offset. The offset itself may resolve to the end of the node before. */
+export function absoluteToChar(absOffset: number): { node: Node; offset: number } | null {
+  return charBefore(absoluteToNodeOffset(absOffset + 1));
+}
+
+/** The character at this place. */
 export function placeToChar(place: number): { node: Node; offset: number } | null {
-  const end = placeToNodeOffset(place + 1);
+  return charBefore(placeToNodeOffset(place + 1));
+}
+
+function charBefore(end: { node: Node; offset: number } | null) {
   return end && { node: end.node, offset: end.offset - 1 };
 }
 
@@ -218,7 +226,7 @@ export type AbsRangeBounds = {
 
 // Bounds for the actual visible selection range, excluding ruby annotation text.
 export function getAbsRangeBounds(absStart: number, absEnd: number): AbsRangeBounds | null {
-  const start = absoluteToNodeOffset(absStart);
+  const start = absoluteToChar(absStart);
   const end = absoluteToNodeOffset(absEnd);
   if (!start || !end) return null;
 

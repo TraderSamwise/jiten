@@ -84,6 +84,7 @@ All char-offset functions use `state.pageEl` as the walker root (not `contentEl`
 | Function                                   | Purpose                                |
 | ------------------------------------------ | -------------------------------------- |
 | `absoluteToNodeOffset(n)`                  | Resolve char index → DOM node + offset |
+| `absoluteToChar(n)`                        | The character at a char index          |
 | `nodeOffsetToAbsolute(node, offset)`       | DOM position → char index              |
 | `getTextFromPosition(node, offset, max)`   | Extract text forward from position     |
 | `getTextBeforePosition(node, offset, max)` | Extract text backward from position    |

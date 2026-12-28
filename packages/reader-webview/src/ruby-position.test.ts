@@ -367,6 +367,30 @@ describe("a book given to the page whole, with its own ruby", () => {
       expect(highlighted()).toBe("親譲りの無鉄砲で");
     });
 
+    it.each([
+      ["with ruby", BOOK],
+      ["with furigana turned off", stripRubyTags(BOOK)],
+    ])("keeps the page still when the word before it is on the last one: %s", async (_w, html) => {
+      const scrollTo = vi.fn();
+      Element.prototype.scrollTo = scrollTo;
+      Range.prototype.getClientRects = function () {
+        return [rangeRect.call(this)] as unknown as DOMRectList;
+      };
+      await boot(0, html);
+      const before = [...layOut().lines.keys()].filter((n) => n.textContent!.endsWith("親譲"));
+      const starts = [...layOut().lines].filter(([n]) => n.textContent!.startsWith("りの"));
+      const nth = starts.findIndex(
+        ([, lines], i) => lines[0] % 5 === 0 && layOut().lines.get(before[i])!.at(-1)! < lines[0],
+      );
+      expect(nth).toBeGreaterThanOrEqual(0);
+      for (let turned = 0; turned < starts[nth][1][0] / 5; turned++) press("ArrowLeft");
+      expect(tap("りの", 0, nth).tapOffset).toBeGreaterThan(0);
+      receive({ type: "highlight", placementId: 7, start: 0, length: 2 });
+      expect(scrollTo).not.toHaveBeenCalled();
+      const bounds = post.mock.calls.map(([raw]) => JSON.parse(raw)).at(-1);
+      expect(bounds).toMatchObject({ type: "highlightBounds", placementId: 7, selectionTop: 0 });
+    });
+
     it("on the far half of a word's last character is on the one after it", async () => {
       await boot(0, stripRubyTags(BOOK));
       const sent = tap("親譲", 2);

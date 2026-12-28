@@ -1207,7 +1207,13 @@ const RUBY_READING = /<rt\b[^<>]*>[^<]*(?:<(?!\/?(?:rt|rp|rb|ruby)\b)[^<]*)*(?:<
  * were: a place saved in the book counts them, whatever furigana is shown.
  */
 export function stripRubyTags(html: string): string {
-  return html.replace(RUBY_READING, "").replace(/<\/?(?:ruby|rb)\b[^<>]*>/gi, "");
+  return (
+    html
+      .replace(RUBY_READING, "")
+      // One left open would hide what follows, with no ruby there to end it.
+      .replace(/(<rp\b[^<>]*>[^<]*)(?:<\/rp\s*>)?/gi, "$1</rp>")
+      .replace(/<\/?(?:ruby|rb)\b[^<>]*>/gi, "")
+  );
 }
 
 /**
