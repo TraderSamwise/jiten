@@ -1,7 +1,7 @@
 import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { SENT_UNTIL_KEY } from "@/db/simple-repair";
-import { NotStoredError, writeForSure } from "@/db/sync-local";
+import { COMPARED_AT_KEY, NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { countInWords, wordOf } from "./doubled-words";
@@ -720,7 +720,8 @@ async function restoreTables(
 
   // The next sync compares everything, because rows that kept their dates are
   // older than its cursors and would never be pushed. None passes for sent.
-  await db.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?)", [
+  await db.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?, ?)", [
+    COMPARED_AT_KEY,
     SENT_UNTIL_KEY,
   ]);
   await db.runAsync(
