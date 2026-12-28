@@ -32,7 +32,9 @@ class Device {
 
   async sync() {
     later();
-    await this.engine.sync(this.db, connect(server), { userId: "me" });
+    expect(await this.engine.sync(this.db, connect(server), { userId: "me" })).toMatchObject({
+      ok: true,
+    });
     later();
   }
 
