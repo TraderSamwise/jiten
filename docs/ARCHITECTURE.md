@@ -434,7 +434,7 @@ Both sites' screens open and save books through `useDownloadedBooks()`. It looks
 #### Shared articles (`lib/share-extension/`, `ShareExtension.tsx`, `app/import-article.tsx`)
 
 - `preprocessing-src.js` runs in the web page: Readability finds the article, and `webPageToText()` gives its lines and readings. `yarn build:preprocessing` bundles it. It is part of the native build, so an OTA update does not change it
-- `articleLink()` hands the text to the app in a link, up to 200,000 characters; the user is told if it was cut. It escapes `%` once more, because expo-router decodes a parameter twice
+- `articleLink()` (`lib/share-extension/article-link.ts`) hands the article to the app in a link, with up to 200,000 characters of text; the user is told if it was cut. expo-router decodes a link several times and reads it as a query again in between, so what is in it has to survive that
 - `importArticle()` opens the copy already here if the address and text are the same
 
 #### File import

@@ -76,7 +76,6 @@ describe("webPageToText", () => {
       webPageToText("<div><h1>題</h1><p>一。</p><p>二。<br>三。</p><ul><li>四</li></ul></div>"),
     ).toBe("題\n\n一。\n\n二。\n三。\n\n四");
     expect(webPageToText("<table><tr><td>猫</td><td>cat</td></tr></table>")).toBe("猫 cat");
-    expect(webPageToText("<pre>一\n  二</pre>")).toBe("一\n二");
   });
 
   it("does not break a line where only the source does", () => {

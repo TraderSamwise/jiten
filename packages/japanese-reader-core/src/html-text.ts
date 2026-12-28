@@ -55,7 +55,6 @@ const BLOCKS =
 export function webPageToText(html: string): string {
   const flat = html
     .replace(/<!--[\s\S]*?-->|<(script|style|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/<pre\b[\s\S]*?<\/pre\s*>/gi, (pre) => pre.replace(/\r?\n/g, "<br>"))
     // Japanese has no spaces, so where the source breaks a line there is nothing to show.
     .replace(
       /([\u3000-\u9fff\uff00-\uffef])[ \t]*[\r\n][ \t\r\n]*(?=[\u3000-\u9fff\uff00-\uffef])/g,

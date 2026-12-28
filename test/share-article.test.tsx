@@ -9,6 +9,8 @@ import React from "react";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { extractExpoPathFromURL } from "expo-router/build/fork/extractPathFromURL";
+import { parseQueryParams } from "expo-router/build/fork/getStateFromPath-forks";
 import { createNativeTestDb } from "@/test/native-user-db";
 
 const h = vi.hoisted(() => ({
@@ -67,13 +69,16 @@ function readPage(body: string, title = "題") {
   return results;
 }
 
-/** Share it, and open the link as expo-router does. */
-async function share(preprocessingResults: unknown) {
-  render(<ShareExtension {...({ preprocessingResults } as any)} />);
-  const link = new URL(h.openHostApp.mock.lastCall![0], "https://phony.example");
-  h.params = Object.fromEntries(
-    [...link.searchParams].map(([name, value]) => {
-      // useLocalSearchParams() decodes what the URL has decoded already.
+/** What a screen gets of the parameters of a link, by the code of the extension and of expo-router. */
+function arrive(path: string): Record<string, string> {
+  // openHostApp() in ShareExtensionViewController.swift: URLComponents encodes each value once more.
+  const [route, query] = path.split(/\?(.*)/s);
+  const items = query.split("&").map((item) => item.split(/=(.*)/s));
+  const link = `jiten:///${route}?${items.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")}`;
+  const params = parseQueryParams(extractExpoPathFromURL([], link), { name: "import-article" }, {});
+  // useLocalSearchParams()
+  return Object.fromEntries(
+    Object.entries(params as Record<string, string>).map(([name, value]) => {
       try {
         return [name, decodeURIComponent(value)];
       } catch {
@@ -81,6 +86,12 @@ async function share(preprocessingResults: unknown) {
       }
     }),
   );
+}
+
+/** Share it, and open the link as expo-router does. */
+async function share(preprocessingResults: unknown) {
+  render(<ShareExtension {...({ preprocessingResults } as any)} />);
+  h.params = arrive(h.openHostApp.mock.lastCall![0]);
   render(<ImportArticleScreen />);
   await waitFor(() =>
     expect(h.replace.mock.calls.length + h.dispatch.mock.calls.length).toBeGreaterThan(0),
@@ -116,8 +127,24 @@ describe("sharing an article", () => {
     ]);
   });
 
+  it("breaks a line where the page shows a line break, and only there", async () => {
+    const book = await share(
+      readPage(
+        `<article><p>一。${LONG}\n続き。</p><div style="white-space: pre-wrap">二。${LONG}\n三。</div>` +
+          `<pre>四。${LONG}\n五。</pre></article>`,
+      ),
+    );
+    expect(book.raw_content.split(/\n+/)).toEqual([
+      `一。${LONG}続き。`,
+      `二。${LONG}`,
+      "三。",
+      `四。${LONG}`,
+      "五。",
+    ]);
+  });
+
   it("brings every character of the text, title and address", async () => {
-    const text = "100%、50%20、%E7%8C%AB、a+b & c=d #x ?y 𠮟る <b>太字</b> \"'\n二行目";
+    const text = "100%、50%20、%E7%8C%AB、a+b & c=d #x ?y 𠮟る <b>太字</b> \"'_5F\n\n二行目";
     const page = { title: text, content: text, byline: text, url: URL_OF_PAGE };
     const book = await share(page);
     expect(book).toMatchObject({ title: text, raw_content: text, author: text });
@@ -133,6 +160,23 @@ describe("sharing an article", () => {
     const book = await share({ title: "長い", content: "猫" + "𠮟".repeat(100_000) });
     expect(book.raw_content).toBe("猫" + "𠮟".repeat(99_999));
     expect(h.alert).toHaveBeenCalledWith("Article cut short", expect.any(String));
+  });
+
+  it("takes what the extension of an older build sends", async () => {
+    h.params = { title: "題", content: "本文", url: "https://example.com/" };
+    render(<ImportArticleScreen />);
+    await waitFor(() => expect(h.dispatch).toHaveBeenCalled());
+    expect(await h.db.getFirstAsync("SELECT title, raw_content FROM books")).toEqual({
+      title: "題",
+      raw_content: "本文",
+    });
+  });
+
+  it("says when what arrives is not whole", async () => {
+    h.params = { article: "_7B_22title_22_3A_22" };
+    render(<ImportArticleScreen />);
+    await waitFor(() => expect(h.replace).toHaveBeenCalled());
+    expect(h.alert).toHaveBeenCalledWith("Article not saved", expect.any(String));
   });
 
   it("stores nothing for a page with no text, and says so", async () => {

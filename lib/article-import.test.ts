@@ -104,7 +104,7 @@ describe("the same page again", () => {
   test("opens the copy that is here, at the place it was left", async () => {
     const id = await importArticle(db, makeArticle());
     await rawDb.runAsync(
-      "UPDATE books SET char_offset = 7, created_at = '2025-01-01T00:00:00.000Z' WHERE id = ?",
+      "UPDATE books SET char_offset = 7, created_at = '2025-01-01', updated_at = '2025-01-02' WHERE id = ?",
       [id],
     );
     expect(await importArticle(db, makeArticle())).toBe(id);
@@ -112,8 +112,12 @@ describe("the same page again", () => {
 
     // It is a recent article again, so ten more would have to come to push it out.
     for (let i = 0; i < 9; i++) await importArticle(db, makeArticle({ url: `https://e.com/${i}` }));
-    const row = await rawDb.getFirstAsync("SELECT char_offset FROM books WHERE id = ?", [id]);
-    expect(row).toEqual({ char_offset: 7 });
+    const row = await rawDb.getFirstAsync(
+      "SELECT char_offset, updated_at FROM books WHERE id = ?",
+      [id],
+    );
+    // Not an edit, which would win over what another device did with it since.
+    expect(row).toEqual({ char_offset: 7, updated_at: "2025-01-02" });
   });
 
   test("keeps both when its text has changed, and a new one after a deletion", async () => {
