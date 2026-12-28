@@ -1083,6 +1083,46 @@ describe("a row that cannot simply be written", () => {
     expect(await count(b, REFUSED)).toBe(0);
   });
 
+  it.each([
+    { held: "id-1", column: "confusion_count", theirs: 5, merged: 5 },
+    { held: "id-1", column: "last_confused_at", theirs: "2025-02-01", merged: "2025-02-01" },
+    { held: "id-1", column: "created_at", theirs: "2024-01-01", merged: "2024-01-01" },
+    { held: "id-2", column: "confusion_count", theirs: 1, merged: 2 },
+  ])("sends what settling changes though $held is newer here, $column $theirs", async (c) => {
+    const other = c.held === "id-1" ? "id-2" : "id-1";
+    await pairUnderBothIds([c.held, other]);
+    const [a] = devices;
+    const same = `UPDATE confusion_pairs SET confusion_count = 2,
+      last_confused_at = '2025-01-01', created_at = '2025-01-01'`;
+    server.exec(same);
+    const newer = `${same}, updated_at = '${now()}' WHERE id = '${c.held}'`;
+    server.exec(newer);
+    await a.db.runAsync(newer);
+    server.prepare(`UPDATE confusion_pairs SET ${c.column} = ? WHERE id = ?`).run(c.theirs, other);
+    // By its own date the pair was sent long ago.
+    pass(10 * 60_000);
+    await setMeta(a, "last_pushed_at", now());
+    await syncOn(a);
+    const fresh = await addDevice();
+    await syncOn(fresh);
+    const pairs = `SELECT id, ${c.column} AS value FROM confusion_pairs`;
+    const expected = [{ id: "id-1", value: c.merged }];
+    expect(onServer(pairs)).toEqual(expected);
+    for (const { db } of [a, fresh]) expect(await db.getAllAsync(pairs)).toEqual(expected);
+  });
+
+  it("dates a pair that has no date when it settles it", async () => {
+    await pairUnderBothIds(["id-1", "id-2"]);
+    const [a] = devices;
+    const same = "UPDATE confusion_pairs SET last_confused_at = '2025-01-01', created_at = ''";
+    server.exec(same);
+    await a.db.runAsync(`${same}, updated_at = NULL`);
+    await syncOn(a);
+    const dated = "SELECT id FROM confusion_pairs WHERE updated_at > '2026'";
+    expect(await a.db.getAllAsync(dated)).toEqual([{ id: "id-1" }]);
+    expect(onServer(dated)).toEqual([{ id: "id-1" }]);
+  });
+
   it("keeps the merged pair when the server's own copy of it arrives after", async () => {
     await pairUnderBothIds(["id-2", "id-1"]);
     const [, b] = devices;

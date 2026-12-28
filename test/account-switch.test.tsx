@@ -9,12 +9,14 @@ import React, { useEffect, useSyncExternalStore } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
+import { getUserDrizzle } from "@/db/drizzle";
 import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
 import { importBackup } from "@/lib/data-backup";
 import { runSyncChoice } from "@/lib/sync-choice";
 import { importListToDb } from "@/lib/list-transfer";
+import { takeBackConfusion } from "@/lib/practice-logger";
 import { cloudFor } from "@/test/local-cloud";
 import { answerOverHttp } from "@/test/sync-server";
 import { likeOpSqlite } from "@/test/native-user-db";
@@ -80,8 +82,6 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.stubGlobal("__DEV__", true);
-// Each test loads the whole app afresh, which a busy machine takes long over.
-vi.setConfig({ testTimeout: 60_000 });
 vi.stubGlobal(
   "BroadcastChannel",
   class {
@@ -1545,6 +1545,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     };
     return answer;
   };
+  const full = Object.assign(new Error("database or disk is full"), { name: "LibsqlError" });
   /** Let the cloud fail at everything but that, until this is called. */
   const failSyncs = () => {
     const { client } = h.clouds.ann;
@@ -1689,26 +1690,62 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.closed).toBe(1);
   });
 
-  it("does not take what its own sync changed for a change of the user's", async () => {
-    h.hardSync = true;
+  it.each([
+    ["nothing", 1, 0, /was cleared.*writes are blocked/],
+    ["nothing", 11, 0, /was cleared.*writes are blocked/],
+    ["a confusion taken back before that", 1, 10, /changed on it meanwhile/],
+    ["a confusion taken back after that", 11, 0, /changed on it meanwhile/],
+  ])(
+    "tells a pair that a sync settled again from a change by the user: %s (%i + %i minutes)",
+    async (change, before, after, said) => {
+      h.hardSync = true;
+      await start(platform);
+      const { db: cloud, client } = h.clouds.ann;
+      // Two devices sent one pair. While the server takes no writes, each sync that compares
+      // settles it again: here at the press, and 10 minutes later.
+      await cloud.runAsync("DROP INDEX idx_confusion_pairs_unique");
+      for (const id of ["pair-1", "pair-2"])
+        await cloud.runAsync(
+          `INSERT INTO confusion_pairs (id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b,
+             confusion_type, confusion_count, last_confused_at, created_at, updated_at)
+           VALUES (?, 1, 'a', 2, 'b', 'x', 2, '2026-01-01', '2026-01-01', '2026-01-01')`,
+          [id],
+        );
+      client.migrate = async () => Promise.reject(new Error("writes are blocked"));
+      setUser("ann");
+      await pass(20_000);
+      h.answer = null;
+      replace["a hard sync"]();
+      await pass(1);
+      // Made before the question, so the user agrees to lose it.
+      await edit("ann");
+      await pass(10_000);
+      expect(h.questions).toHaveLength(1);
+      await pass(before * 60_000);
+      if (change !== "nothing") {
+        const [{ pairId }] = await h.device.getAllAsync("SELECT id AS pairId FROM confusion_pairs");
+        await takeBackConfusion(getUserDrizzle(h.device), { pairId, eventId: null });
+      }
+      await pass(after * 60_000);
+      h.reply!(true);
+      await pass(20_000);
+      expect(h.alerts).toEqual([expect.stringMatching(said)]);
+    },
+  );
+
+  it("does not say of a cleared device that it still has the data", async () => {
     await start(platform);
-    const { db: cloud, client } = h.clouds.ann;
-    // Two devices sent one pair. Each sync settles them anew while the server takes no writes.
-    await cloud.runAsync("DROP INDEX idx_confusion_pairs_unique");
-    for (const id of ["pair-1", "pair-2"])
-      await cloud.runAsync(
-        `INSERT INTO confusion_pairs (id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b,
-           confusion_type, last_confused_at, created_at, updated_at)
-         VALUES (?, 1, 'a', 2, 'b', 'x', '2026-01-01', '2026-01-01', '2026-01-01')`,
-        [id],
-      );
-    client.migrate = async () => Promise.reject(new Error("writes are blocked"));
     setUser("ann");
     await pass(20_000);
-    replace["a hard sync"]();
+    const before = h.hydrated.length;
+    replace["the cloud's data"]();
+    while (h.hydrated.length === before) await pass(1);
+    for (const call of Object.keys(h.clouds.ann.client))
+      h.clouds.ann.client[call] = async () => Promise.reject(full);
     await pass(20_000);
-    expect(h.questions).toHaveLength(1);
-    expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*writes are blocked/)]);
+    expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*server is full/)]);
+    for (const said of [h.alerts[0], h.app.sync.lastError])
+      expect(said).not.toContain("on this device");
   });
 
   it.runIf(platform === "native")("clears nothing if it cannot tell what changed", async () => {
@@ -1795,7 +1832,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   });
 
   // Which list an old id in the cloud stood for is known from the cards that are cleared.
-  const full = Object.assign(new Error("database or disk is full"), { name: "LibsqlError" });
   it.each([
     ["a hard sync", "fails", async () => Promise.reject(new Error("HTTP status 502")), /502/],
     ["the cloud's data", "fails", async () => Promise.reject(new Error("HTTP status 502")), /502/],
@@ -1828,28 +1864,76 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     },
   );
 
+  const LIST = "default-jlpt-n5-words";
+  /** Cards of a built-in list, here and in Ann's cloud. Gives what puts one under an old id there. */
+  async function addListCards(ids: string[]) {
+    const { db: cloud } = h.clouds.ann;
+    await h.device.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
+      [LIST],
+    );
+    await cloud.runAsync("PRAGMA foreign_keys = OFF");
+    for (const db of [h.device, cloud])
+      for (const id of ids)
+        await db.runAsync(
+          `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+             scheduled_days, reps, lapses, state, created_at, updated_at)
+           VALUES (?, 1, ?, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
+          [id, LIST],
+        );
+    return (id: string) =>
+      cloud.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [`old ${id}`, id]);
+  }
+
+  it.each(["the same", "the next"])(
+    "comes to no harm if moving cards in the cloud ends late, with %s account here",
+    async (who) => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { db: cloud, client } = h.clouds.ann;
+      const toOldList = await addListCards(["card"]);
+      await toOldList("card");
+      await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+      const { migrate } = client;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      client.migrate = async (statements: unknown) => (await held, migrate(statements));
+      const noted = () =>
+        h.device.getAllAsync("SELECT value FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+      const listInCloud = () =>
+        cloud.getAllAsync("SELECT list_id FROM srs_cards WHERE id = 'card'");
+      const before = await rows(h.device);
+      replace["the cloud's data"]();
+      await pass(12_000);
+      expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*connection/i)]);
+      expect(await rows(h.device)).toEqual(before);
+      expect(await noted()).toEqual([]);
+      expect(await listInCloud()).toEqual([{ list_id: "old card" }]);
+      const user = who === "the same" ? "ann" : "ben";
+      if (user === "ben") {
+        setUser("ben");
+        await pass(20_000);
+        await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+      }
+      release();
+      await pass(2_000);
+      expect(await listInCloud()).toEqual([{ list_id: LIST }]);
+      expect(await noted()).toHaveLength(user === "ann" ? 1 : 0);
+      replace["the cloud's data"]();
+      await pass(20_000);
+      expect(h.alerts).toHaveLength(1);
+      expect(await rows(h.device)).toEqual(await rows(h.clouds[user].db));
+    },
+  );
+
   it.each(both)("searches the cloud again for cards to move before %s", async (_, ask) => {
     h.hardSync = true;
     await start(platform);
     setUser("ann");
     await pass(20_000);
     const { db: cloud, client } = h.clouds.ann;
-    const list = "default-jlpt-n5-words";
-    await h.device.runAsync(
-      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
-      [list],
-    );
-    await cloud.runAsync("PRAGMA foreign_keys = OFF");
-    for (const db of [h.device, cloud])
-      for (const id of ["first", "second"])
-        await db.runAsync(
-          `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
-             scheduled_days, reps, lapses, state, created_at, updated_at)
-           VALUES (?, 1, ?, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
-          [id, list],
-        );
-    const toOldList = (id: string) =>
-      cloud.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [`old ${id}`, id]);
+    const toOldList = await addListCards(["first", "second"]);
     await toOldList("first");
     await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
 
@@ -1877,8 +1961,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
           "SELECT id, list_id FROM srs_cards WHERE id IN ('first', 'second') ORDER BY id",
         ),
       ).toEqual([
-        { id: "first", list_id: list },
-        { id: "second", list_id: list },
+        { id: "first", list_id: LIST },
+        { id: "second", list_id: LIST },
       ]);
   });
 

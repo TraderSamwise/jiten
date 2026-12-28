@@ -23,13 +23,22 @@ async function getMeta(db: WrappedUserDb, key: string): Promise<string | undefin
   return (await db.getFirstAsync<{ value: string }>(query, [key]))?.value;
 }
 
+/** For a query that always gives a row: native gives none for a read that failed. */
+async function readRow<T>(db: WrappedUserDb, query: string, params: string[]): Promise<T> {
+  const row = await db.getFirstAsync<T>(query, params);
+  if (!row) throw new Error("The database could not be read.");
+  return row;
+}
+
 /** The first sync writes this before it asks for anything. Until then the server may be empty. */
 const hasSynced = async (db: WrappedUserDb) =>
   (await getMeta(db, "remote_schema_version")) !== undefined;
 
 /** Whether the server refused rows of this device, which a sync that succeeds leaves out. */
 export async function hasRefusedChanges(db: WrappedUserDb): Promise<boolean> {
-  const refused: string[] = JSON.parse((await getMeta(db, REFUSED_KEY)) ?? "[]");
+  const query = "SELECT (SELECT value FROM sync_meta WHERE key = ?) AS value";
+  const { value } = await readRow<{ value: string | null }>(db, query, [REFUSED_KEY]);
+  const refused: string[] = JSON.parse(value ?? "[]");
   return refused.some((row) => row.startsWith("push "));
 }
 
@@ -62,10 +71,7 @@ async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Pr
     const at = table.timestampCol;
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
     const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ? AND ${at} <= ?${filter}) AS found`;
-    const row = await db.getFirstAsync<{ found: number }>(query, [after, until]);
-    // Native gives no row for a read that failed.
-    if (!row) throw new Error("The database could not be read.");
-    if (row.found) return true;
+    if ((await readRow<{ found: number }>(db, query, [after, until])).found) return true;
   }
   return false;
 }

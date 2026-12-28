@@ -452,7 +452,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           if (isOver()) return;
           // Outside withoutSync(), as the answer can take any time.
           if (!sent.ok || (await hasRefusedChanges(userDb))) {
-            // Each sync dates some rows itself, again and again if it cannot send them.
+            // That sync may have dated rows itself, and the user can lose what it left unsent.
             askedAt = new Date().toISOString();
             if (!(await mayLose(sent.error))) return;
           }
