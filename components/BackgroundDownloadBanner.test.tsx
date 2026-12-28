@@ -9,7 +9,11 @@ import { waitForLastAccount } from "@/db/last-account";
 import { createTestDb } from "@/test/test-db";
 
 type Children = { children?: React.ReactNode };
-const h = vi.hoisted(() => ({ db: null as unknown, segments: [] as string[] }));
+const h = vi.hoisted(() => ({
+  db: null as unknown,
+  segments: [] as string[],
+  sync: { syncStatus: "disabled" } as object,
+}));
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -24,7 +28,7 @@ vi.mock("@/components/ui/text", () => ({
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ isLoaded: true, isSignedIn: false }) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ backgroundStatus: [] }) }));
-vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ syncStatus: "disabled" }) }));
+vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
 
 afterEach(cleanup);
 
@@ -38,6 +42,22 @@ it("asks to sign in only where the data has an owner", async () => {
   await setDataOwner(h.db as ReturnType<typeof createTestDb>, "ann");
   render(<BackgroundDownloadBanner />);
   expect(await screen.findByText(/Signed out/)).toBeTruthy();
+});
+
+it("says why a sync failed until another one starts", () => {
+  h.db = null;
+  const show = (syncStatus: string) => {
+    h.sync = { syncStatus, syncProgress: 0, lastError: "no connection" };
+    rerender(<BackgroundDownloadBanner />);
+    return screen.queryByText(/Sync failed.*no connection/);
+  };
+  const { rerender } = render(<BackgroundDownloadBanner />);
+  expect(show("error")).toBeTruthy();
+  expect(show("syncing")).toBeNull();
+  expect(show("error")).toBeTruthy();
+  show("syncing");
+  expect(show("idle")).toBeNull();
+  h.sync = { syncStatus: "disabled" };
 });
 
 it.each([

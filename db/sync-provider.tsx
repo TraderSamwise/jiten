@@ -41,14 +41,23 @@ interface SyncContextType {
 }
 
 interface SyncRequest {
-  force?: boolean;
+  /** The user asked for it, so they are also told if there is no connection. */
+  asked?: boolean;
   silent?: boolean;
   /** Look for other devices' changes now, though it reads the whole library. */
   compareNow?: boolean;
 }
 
+/** The requests made during a sync, as one, and what becomes of it. */
+interface QueuedSync {
+  request: Required<SyncRequest>;
+  result: Promise<SyncResult>;
+  settle: (result: Promise<SyncResult>) => void;
+}
+
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
+const CONNECT_LIMIT_MS = 10_000; // Clerk alone can go on trying for minutes
 export const FORCE_SYNC_EVERY_N = 10; // Every Nth tick, sync unconditionally (10 × 30s = 5 min)
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
 const LAST_PULLED_AT_KEY = "last_pulled_at";
@@ -144,44 +153,52 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const syncingRef = useRef(false);
   const queuedUnsentRef = useRef(false);
   const tursoRef = useRef<Client | null>(null);
+  const [tursoClient, setTursoClient] = useState<Client | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
   const dirtyRef = useRef(false);
   /** Counts changes, so that a sync can tell whether one was made while it ran. */
   const changesRef = useRef(0);
-  const isOfflineRef = useRef(false);
+  /** A sync waits for its connection. Unlike `syncingRef` it holds nothing else up. */
+  const connectingRef = useRef(false);
+  /** A sync that did not get through, to be tried again at the next tick. */
+  const retryRef = useRef<SyncRequest | null>(null);
+  /** The last failure, so that the loop does not announce it again at every tick. */
+  const failureRef = useRef<{ error: string; told: boolean } | null>(null);
   const lastSyncCompletedRef = useRef(0);
   const [isDirtyState, setIsDirtyState] = useState(false);
   const [isSilentSync, setIsSilentSync] = useState(false);
   // Len-1 sync queue: if a sync is requested while one is in progress, queue it.
   // If the queued entry was ever non-silent, it stays non-silent (sticky).
-  const pendingSyncRef = useRef<Required<SyncRequest> | null>(null);
+  const pendingSyncRef = useRef<QueuedSync | null>(null);
+  const runQueuedSync = useCallback(() => {
+    const queued = pendingSyncRef.current;
+    pendingSyncRef.current = null;
+    queued?.settle(doSyncRef.current(queued.request));
+  }, []);
 
   // Keep getToken in a ref to avoid re-running effects when its identity changes
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
 
-  // Initialize Turso client with scoped token (async — waits for reconciliation)
+  /** The account's database in the cloud. Each sync asks for a token until it has one. */
+  const connect = useCallback(async (): Promise<Client> => {
+    if (tursoRef.current) return tursoRef.current;
+    const limit = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Network request timed out")), CONNECT_LIMIT_MS),
+    );
+    // A token that comes too late is stored, and the next sync finds it.
+    const token = getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!);
+    tursoRef.current = createTursoClient(userId, await Promise.race([token, limit]));
+    setTursoClient(tursoRef.current);
+    return tursoRef.current;
+  }, [userId]);
+
+  // Check dirty flag and trigger initial sync (waits for reconciliation)
   useEffect(() => {
-    if (!isRealUser || !reconciled) return;
+    if (!isRealUser || !reconciled || !userDb) return;
     let cancelled = false;
     (async () => {
-      const token = await getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!);
-      if (cancelled) return;
-      if (!token) {
-        // Can't get token — app works locally, sync stays idle
-        return;
-      }
-      try {
-        tursoRef.current = createTursoClient(userId, token);
-      } catch (err) {
-        console.error("[SyncProvider] Failed to create Turso client:", err);
-        setSyncStatus("error");
-        setLastError(String(err));
-        return;
-      }
-      // Check dirty flag and trigger initial sync
-      if (!userDb) return;
       let dirtyRow: { value: string } | null = null;
       let lastSyncRow: { value: string } | null = null;
       try {
@@ -205,19 +222,22 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (wasDirty) {
         dirtyRef.current = true;
         setIsDirtyState(true);
-        doSyncRef.current({ force: true, compareNow: true });
+        doSyncRef.current({ compareNow: true });
       } else {
         // Skip if last sync was within the sync interval
         const elapsed = lastSyncRow ? Date.now() - new Date(lastSyncRow.value).getTime() : Infinity;
-        if (elapsed < SYNC_INTERVAL_MS) return;
+        if (elapsed < SYNC_INTERVAL_MS) {
+          // Deleting data needs the client before the next sync does.
+          connect().catch(() => (retryRef.current = { silent: true }));
+          return;
+        }
         doSyncRef.current({ compareNow: true });
       }
     })();
     return () => {
       cancelled = true;
-      tursoRef.current = null;
     };
-  }, [userId, isRealUser, reconciled, userDb]);
+  }, [connect, isRealUser, reconciled, userDb]);
 
   // Check for account change before first sync
   useEffect(() => {
@@ -345,18 +365,19 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   // Run a task that rewrites the tables with no sync before it is over. A sync
   // asked for meanwhile is queued, as it is behind another sync.
-  const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
-    while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
-    syncingRef.current = true;
-    try {
-      return await task();
-    } finally {
-      syncingRef.current = false;
-      const pending = pendingSyncRef.current;
-      pendingSyncRef.current = null;
-      if (pending) doSyncRef.current(pending);
-    }
-  }, []);
+  const withoutSync = useCallback(
+    async <T,>(task: () => Promise<T>): Promise<T> => {
+      while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
+      syncingRef.current = true;
+      try {
+        return await task();
+      } finally {
+        syncingRef.current = false;
+        runQueuedSync();
+      }
+    },
+    [runQueuedSync],
+  );
 
   const syncWithChoice = useCallback(
     async (choice: "merge" | "use-cloud" | "use-local") => {
@@ -378,21 +399,25 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           LAST_SYNC_COMPLETED_AT_KEY,
         ]);
       }
-      // All paths: trigger a visible forced sync
-      await doSyncRef.current({ force: true, compareNow: true });
+      // All paths: trigger a visible sync
+      await doSyncRef.current({ asked: true, compareNow: true });
     },
     [userDb, withoutSync],
   );
 
-  // Helper to reset the periodic interval timer (called after successful sync)
+  // Periodic sync loop (30s), started anew after a sync that succeeded or whose failure
+  // was announced. Dirty-gated, with an unconditional sync every Nth tick.
   const resetInterval = useCallback(() => {
     if (intervalRef.current) clearInterval(intervalRef.current);
     loopTickRef.current = 0;
     intervalRef.current = setInterval(() => {
+      // A sync queued here would start as the running one fails, and hide the reason.
+      if (syncingRef.current || connectingRef.current) return;
       loopTickRef.current += 1;
-      if (shouldSyncOnTick(loopTickRef.current, dirtyRef.current, FORCE_SYNC_EVERY_N)) {
+      const due = dirtyRef.current || !!retryRef.current;
+      if (shouldSyncOnTick(loopTickRef.current, due, FORCE_SYNC_EVERY_N)) {
         loopTickRef.current = 0;
-        doSyncRef.current({ silent: true });
+        doSyncRef.current(retryRef.current ?? { silent: true });
       }
     }, SYNC_INTERVAL_MS);
   }, []);
@@ -403,35 +428,84 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   const doSync = useCallback(
     async ({
-      force = false,
+      asked = false,
       silent = false,
       compareNow = false,
     }: SyncRequest): Promise<SyncResult> => {
-      const turso = tursoRef.current;
-      if (!isRealUser || !userDb || !turso) return noopResult;
+      if (!isRealUser || !userDb || !reconciled || !mountedRef.current) return noopResult;
 
       // If sync in progress, queue this request (len-1 queue, sticky non-silent)
-      if (syncingRef.current) {
+      if (syncingRef.current || connectingRef.current) {
         const prev = pendingSyncRef.current;
-        pendingSyncRef.current = {
-          force: force || (prev?.force ?? false),
-          silent: silent && (prev?.silent ?? true),
-          compareNow: compareNow || (prev?.compareNow ?? false),
+        const request = {
+          asked: asked || (prev?.request.asked ?? false),
+          silent: silent && (prev?.request.silent ?? true),
+          compareNow: compareNow || (prev?.request.compareNow ?? false),
         };
-        return noopResult;
+        if (prev) {
+          prev.request = request;
+          return prev.result;
+        }
+        let settle!: QueuedSync["settle"];
+        const result = new Promise<SyncResult>((resolve) => (settle = resolve));
+        pendingSyncRef.current = { request, result, settle };
+        return result;
       }
 
-      // Skip if offline (but forced syncs still attempt — gives it one shot)
-      if (!force && isOfflineRef.current) return noopResult;
-
-      syncingRef.current = true;
       setIsSilentSync(silent);
       setSyncStatus("syncing");
       setSyncProgress(0);
       setSyncLabel("");
 
+      const fail = (err: unknown): SyncResult => {
+        const offline = isNetworkError(err);
+        const reason = err instanceof Error ? err.message : String(err);
+        const error = offline ? "There is no connection to the cloud." : reason;
+        const unreached = offline || !tursoRef.current;
+        // What waited for this sync would fail too, and take its message away. It shares it.
+        const waited = unreached ? pendingSyncRef.current : null;
+        if (waited) {
+          pendingSyncRef.current = null;
+          asked ||= waited.request.asked;
+          silent &&= waited.request.silent;
+          compareNow ||= waited.request.compareNow;
+        }
+        // A comparison reads the whole library, so only one more try makes it at once.
+        if (unreached) retryRef.current = { silent: true, compareNow: compareNow && !silent };
+        const before = failureRef.current?.error === error ? failureRef.current : null;
+        // No access is announced only if it lasts: a new account's database takes a moment.
+        const worthTelling = before ? !before.told || !silent : !!tursoRef.current;
+        const tell = asked || (!offline && worthTelling);
+        if (asked || !offline) failureRef.current = { error, told: tell || !!before?.told };
+        // Being offline is no news by itself, but it replaces an older reason.
+        setLastError((last) => (asked || !offline || last ? error : null));
+        setSyncStatus(tell ? "error" : "idle");
+        if (isStorageFullError(err)) reportStorageFull(err);
+        // The next try takes the banner away, so it must not come at once.
+        if (tell && mountedRef.current) resetInterval();
+        const failed: SyncResult = { ok: false, error, pulled: 0, pushed: 0 };
+        waited?.settle(Promise.resolve(failed));
+        return failed;
+      };
+
+      retryRef.current = null;
+      connectingRef.current = true;
+      let turso: Client;
+      try {
+        turso = await connect();
+      } catch (err) {
+        connectingRef.current = false;
+        setIsSilentSync(false);
+        return fail(err);
+      }
+      connectingRef.current = false;
+      // Work in withoutSync() does not wait for a connection, so it may have begun.
+      if (syncingRef.current) return doSyncRef.current({ asked, silent, compareNow });
+
+      syncingRef.current = true;
       try {
         const changesBefore = changesRef.current;
+        if (!mountedRef.current) return noopResult;
         await requireOwner(userDb, userId);
         try {
           if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, turso);
@@ -458,8 +532,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           },
         });
         if (result.ok) {
-          // Clear offline flag on success
-          isOfflineRef.current = false;
           // A change made since the sync began may have come too late for it
           if (changesRef.current === changesBefore) {
             dirtyRef.current = false;
@@ -469,6 +541,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           // Let the progress bar fill to 100% before hiding
           await new Promise((r) => setTimeout(r, 500));
           setSyncStatus("idle");
+          failureRef.current = null;
           setLastError(null);
           setLastSyncAt(new Date().toISOString());
           lastSyncCompletedRef.current = Date.now();
@@ -479,47 +552,24 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           if (result.pulled > pulledRowsAppliedDuringSync) {
             await hydrateUserStores(userDb);
           }
-        } else {
-          // Classify error: network errors are silent, others show banner
-          if (isNetworkError(result.error)) {
-            isOfflineRef.current = true;
-            setSyncStatus("idle");
-          } else {
-            setSyncStatus("error");
-            setLastError(result.error ?? "Unknown sync error");
-            if (isStorageFullError(result.error)) reportStorageFull(result.error);
-          }
-        }
+        } else return fail(result.error ?? "Unknown sync error");
         return result;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (isNetworkError(err)) {
-          isOfflineRef.current = true;
-          setSyncStatus("idle");
-        } else {
-          setSyncStatus("error");
-          setLastError(msg);
-        }
-        return { ok: false, error: msg, pulled: 0, pushed: 0 };
+        return fail(err);
       } finally {
         syncingRef.current = false;
         setIsSilentSync(false);
-        // Drain queued sync request if any
-        const pending = pendingSyncRef.current;
-        if (pending) {
-          pendingSyncRef.current = null;
-          doSyncRef.current(pending);
-        }
+        runQueuedSync();
       }
     },
-    [userDb, userId, isRealUser, resetInterval],
+    [userDb, userId, isRealUser, reconciled, connect, resetInterval, runQueuedSync],
   );
 
   // Public triggerSync: always marks dirty before syncing
   const triggerSync = useCallback(
     (compareNow = false): Promise<SyncResult> => {
       markDirty();
-      return doSync({ force: true, compareNow });
+      return doSync({ asked: compareNow, compareNow });
     },
     [markDirty, doSync],
   );
@@ -534,7 +584,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     if (!isRealUser || !reconciled) return;
 
     const handleStateChange = (state: "active" | "background") => {
-      if (state === "active") isOfflineRef.current = false;
       const elapsed = Date.now() - lastSyncCompletedRef.current;
       const action = getStateChangeAction(state, dirtyRef.current, elapsed, SYNC_INTERVAL_MS);
       if (action === "visible") doSync({ compareNow: true });
@@ -556,21 +605,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     }
   }, [doSync, isRealUser, reconciled]);
 
-  // Periodic sync loop (30s). Dirty-gated, with unconditional sync every Nth tick.
   useEffect(() => {
     if (!isRealUser || !userDb || !reconciled) return;
-    loopTickRef.current = 0;
-    intervalRef.current = setInterval(() => {
-      loopTickRef.current += 1;
-      if (shouldSyncOnTick(loopTickRef.current, dirtyRef.current, FORCE_SYNC_EVERY_N)) {
-        loopTickRef.current = 0;
-        doSyncRef.current({ silent: true });
-      }
-    }, SYNC_INTERVAL_MS);
+    resetInterval();
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [userDb, isRealUser, reconciled]);
+  }, [userDb, isRealUser, reconciled, resetInterval]);
 
   // Start background downloads (audio, extended DB) after initial sync completes.
   // This ensures sync data is available before large downloads begin.
@@ -608,7 +649,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         syncWithChoice,
         withoutSync,
         isSilentSync,
-        tursoClient: tursoRef.current,
+        tursoClient,
         needsReconciliation,
         hasUnsentChanges: unsentChanges,
         switchError,
