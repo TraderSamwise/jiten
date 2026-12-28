@@ -4,8 +4,8 @@
 export const APP_VERSION = {
   version: "1.0.0", // Marketing version for app stores
   buildNumber: 26, // Native build number (increments only for native builds)
-  otaVersion: 11, // OTA update version (increments for JS updates)
-  timestamp: "2026-12-28T20:55:00Z", // Last update timestamp
+  otaVersion: 12, // OTA update version (increments for JS updates)
+  timestamp: "2026-12-28T22:39:22Z", // Last update timestamp
   channel: "testflight", // Release channel
 };
 
