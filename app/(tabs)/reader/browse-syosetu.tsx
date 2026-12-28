@@ -22,31 +22,38 @@ export default function BrowseSyosetuScreen() {
   );
   const [searching, setSearching] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestSearch = useRef("");
 
   const doSearch = useCallback(
     async (q: string) => {
       const trimmed = q.trim();
+      latestSearch.current = trimmed;
       router.setParams(trimmed ? { q: trimmed } : { q: "" });
       if (!trimmed) {
+        setSearching(false);
         setResults([]);
         cachedQuery = "";
         cachedResults = [];
         return;
       }
       if (trimmed === cachedQuery && cachedResults.length > 0) {
+        setSearching(false);
         setResults(cachedResults);
         return;
       }
       setSearching(true);
       try {
         const novels = await searchNovels(trimmed);
+        // An answer that was slow must not take the place of a later one.
+        if (latestSearch.current !== trimmed) return;
         cachedQuery = trimmed;
         cachedResults = novels;
         setResults(novels);
       } catch (err) {
+        if (latestSearch.current !== trimmed) return;
         alert("Search failed", err instanceof Error ? err.message : "Network error");
       } finally {
-        setSearching(false);
+        if (latestSearch.current === trimmed) setSearching(false);
       }
     },
     [router],

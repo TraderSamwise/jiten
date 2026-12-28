@@ -417,14 +417,25 @@ Font size is per-book (stored in `books` table). Furigana levels and page animat
 #### Aozora Bunko (`lib/aozora-api.ts`)
 
 - Downloads CSV catalog ZIP (~20K public domain books), caches in memory
-- `searchBooks()` — case-insensitive search on title/author
-- `fetchBookContent()` — downloads XHTML, strips boilerplate, returns raw text
+- `searchBooks()` — case-insensitive search on title (with subtitle) and on everyone named: author, translator, editor
+- `fetchBookContent()` — downloads XHTML, strips boilerplate, returns raw text. It throws if the page was cut off or does not hold the book, so that part of one is never stored
+- Pages are read with `decodeText()` (`lib/decode-text.ts`): about a hundred books are on other sites, some in UTF-8
 
 #### Syosetu (`lib/syosetu-api.ts`)
 
 - `searchNovels()` — queries `api.syosetu.com` for web novels by title/author
-- `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`
-- `fetchChapterText()` — scrapes chapter text from novel HTML
+- `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0
+- `fetchChapterText()` — scrapes chapter text from novel HTML, with its readings in Aozora's notation
+
+#### Storing a download (`hooks/useDownloadedBooks.ts`, `lib/saved-books.ts`)
+
+Both sites' screens open and save books through `useDownloadedBooks()`. It looks in the database at each tap, since the clean-up of recent books and a sync change what the list shows. `addDownloaded()` keeps one copy per `source_id`, with the place that was reached in it.
+
+#### Shared articles (`lib/share-extension/`, `ShareExtension.tsx`, `app/import-article.tsx`)
+
+- `preprocessing-src.js` runs in the web page: Readability finds the article, and `webPageToText()` gives its lines and readings. `yarn build:preprocessing` bundles it. It is part of the native build, so an OTA update does not change it
+- `articleLink()` hands the text to the app in a link, up to 200,000 characters; the user is told if it was cut. It escapes `%` once more, because expo-router decodes a parameter twice
+- `importArticle()` opens the copy already here if the address and text are the same
 
 #### File import
 
