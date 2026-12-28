@@ -1928,8 +1928,9 @@ slice they were in. In 50 Aozora text files chosen at random, 646,787 characters
 
 - **Emphasis**, `つうや［＃「つうや」に傍点］`: 259, and the word was shown twice. The
   dots now go on the word before the note. In every one, that is the word it quotes.
-- **`々`**, `人々《ひとびと》`: 85. It was not among the kanji a reading looks for. Nor
-  were `〆〇仝ヶ` and the rare kanji outside the basic plane.
+- **`々`**, `人々《ひとびと》`, and `〆` and `ヶ`: 85. They were not among the kanji a
+  reading looks for, nor were the rare ones outside the basic plane. `〇` is left
+  out: none has a reading, and other text uses it as a bullet, `〇《火球》`.
 - **A described character**, `※［＃…］《みは》`: 28. `※` with its note now counts as a
   kanji.
 
@@ -1945,10 +1946,11 @@ no such reading in the 50.
 
 Against the ruby in Aozora's own XHTML of the same works, 41 of 44 books are now
 the same, from 21. Two have a reading on a Latin letter, below. The other has two
-editor's marks, `ママ`, that are not readings.
-Three places in the starter book look different: its two described characters
-have their readings over them, and `※枕《かじまくら》` has it over both characters.
-`yarn sweep:render`: 0 of 100 chunks changed.
+editor's marks, `ママ`, that are not readings. Three places in the starter book look
+different: its two described characters have their readings over them, and
+`※枕《かじまくら》` has it over both characters. `yarn sweep:render` changed 0 of 100
+chunks, as it must: it renders text without this notation and does not call the
+parser.
 
 The model counts as it did, so a saved place still means the same character. A
 place saved further on in the same slice as one of these had counted what the
@@ -1957,8 +1959,8 @@ page showed. Reading each book from the start and saving at up to 1,500 places:
 - 41% used to open off the text they were saved on, by up to 57 characters. Now
   15% do, by up to 25.
 - 7% open further off than they did, by up to 20 characters, most of them places
-  that used to open exactly. A place saved from now on
-  opens exactly, unless its slice has one of the two lines that still differ before it.
+  that used to open exactly. A place saved from now on opens exactly, unless its
+  slice has one of the two lines that still differ before it.
 
 Accepted:
 
@@ -1967,8 +1969,8 @@ Accepted:
 - A cut inside an emphasised word leaves the word without its dots. So does ruby
   between the word and its note, which none of the 50 has.
 
-Not fixed: `《…》` after kana, Latin letters or punctuation. The page shows it and
-the model does not count it, so the page still skips there. By Aozora's rules it is
+Not fixed: `《…》` after kana, Latin letters, `〇` or punctuation. The page shows it
+and the model does not count it, so the page still skips there. By Aozora's rules it is
 a reading after kana or letters, and the 50 books have two, `Ｘ《エッキス》` and
 `Ｕ《ユウ》`, 10 characters in all. In web novels and other imported text it is a name
 in brackets, `彼は《スキル》を使う` or `新作VRMMO《アルカディア》`, and as ruby that would

@@ -51,11 +51,11 @@ export function aozoraXhtmlToText(xhtml: string): string {
 
 /**
  * What a reading with no ｜ belongs to: a run of kanji, where ※ is one that the
- * note after it describes. Not kana or Latin letters: outside Aozora, 《》 after
+ * note after it describes. Not kana, Latin letters or 〇: outside Aozora, 《》 after
  * those are brackets around a name, and ruby would hide it when furigana is off.
  */
 const WORD_WITH_READING =
-  /((?:[々〆〇仝ヶ\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u{20000}-\u{3ffff}]|※［＃[^］]*］)+)《([^》]+)》/gu;
+  /((?:[々〆ヶ\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u{20000}-\u{3ffff}]|※［＃[^］]*］)+)《([^》]+)》/gu;
 
 /**
  * Puts dots on the word before each emphasis note, which only repeats it. Runs
@@ -68,7 +68,7 @@ function emphasise(html: string): string {
     out += html.slice(end, note.index);
     end = note.index + note[0].length;
     const word = note[1];
-    if (out.endsWith(word) && !/[｜|《]/.test(word))
+    if (out.endsWith(word) && !/[｜|《》]/.test(word))
       out = `${out.slice(0, -word.length)}<em class="bouten">${word}</em>`;
   }
   return out + html.slice(end);

@@ -48,7 +48,7 @@ describe("Ruby annotations", () => {
   });
 
   test("brackets after anything but kanji are not a reading", () => {
-    const text = "彼は《スキル》を使う。《源氏物語》※《注意》ＨＰ《１００》";
+    const text = "彼は《スキル》を使う。《源氏物語》※《注意》ＨＰ《１００》〇《火球》";
     expect(parseAozoraToHtml(text)).toBe(`<p>${text}</p>`);
   });
 
@@ -108,6 +108,9 @@ describe("Emphasis dots (bouten)", () => {
     expect(parseAozoraToHtml("｜私［＃「あ《い》」に傍点］と漢字")).toBe("<p>｜私と漢字</p>");
     expect(parseAozoraToHtml("｜私あ《い》［＃「あ《い》」に傍点］と")).toBe(
       "<p><ruby>私あ<rt>い</rt></ruby>と</p>",
+    );
+    expect(parseAozoraToHtml("漢《かん》は［＃「ん》は」に傍点］と")).toBe(
+      "<p><ruby>漢<rt>かん</rt></ruby>はと</p>",
     );
   });
 });
