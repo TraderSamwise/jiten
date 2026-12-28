@@ -52,6 +52,12 @@ export class DatabaseElsewhereError extends Error {
   }
 }
 
+/** Also as the cause of the error that Drizzle wraps around it. */
+export function isElsewhereError(err: unknown): boolean {
+  const cause = (err as { cause?: unknown } | null | undefined)?.cause;
+  return err instanceof DatabaseElsewhereError || cause instanceof DatabaseElsewhereError;
+}
+
 let channel: BroadcastChannel | null = null;
 /** This window's claim. None before its first open, or while another window has the databases. */
 let claim: Claim | null = null;
@@ -347,20 +353,32 @@ const NOT_AN_EDIT = [
   /^\s*UPDATE books SET char_offset\b/i,
 ];
 
-let alertedForClose = 0;
+/** Refusals closer together than this are one piece of work, such as an import, going on. */
+const SAME_WORK_MS = 1000;
+let lastRefusedAt = 0;
 
 export function reportRefusedWrite(sql: string) {
   if (!NOT_AN_EDIT.some((kind) => kind.test(sql))) reportRefusedEdit();
 }
 
-function reportRefusedEdit() {
-  if (!elsewhere) {
-    // An import goes on to its next row, thousands of times.
-    if (alertedForClose === closes) return;
-    alertedForClose = closes;
-    alert("Change not saved", EDIT_REFUSED_MESSAGE);
-    return;
+/** For the read an edit starts with: a refused read is not otherwise reported. */
+export async function startsEdit<T>(read: PromiseLike<T>): Promise<T> {
+  try {
+    return await read;
+  } catch (err) {
+    if (isElsewhereError(err)) reportRefusedEdit();
+    throw err;
   }
-  editRefused = true;
-  runAll(listeners);
+}
+
+function reportRefusedEdit() {
+  const alreadyTold = Date.now() - lastRefusedAt < SAME_WORK_MS;
+  if (elsewhere) {
+    editRefused = true;
+    runAll(listeners);
+  } else if (!alreadyTold) {
+    alert("Change not saved", EDIT_REFUSED_MESSAGE);
+  }
+  // After the alert, which holds the page until it is closed.
+  lastRefusedAt = Date.now();
 }

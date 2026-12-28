@@ -700,6 +700,7 @@ export async function importBackup(
       `UPDATE list_entries SET position = ${LIST_POSITION_RANK} WHERE position IS NULL`,
     );
   } catch (err) {
+    if (err instanceof DatabaseElsewhereError) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);
   }
 
@@ -712,6 +713,7 @@ export async function importBackup(
       "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
     );
   } catch (err) {
+    if (err instanceof DatabaseElsewhereError) throw err;
     console.error("[Import] Failed to reset the sync cursors:", err);
   }
 

@@ -24,6 +24,10 @@ import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { UserDatabaseProvider, useUserDb } from "@/db/user-provider";
+import { getUserDrizzle } from "@/db/drizzle";
+import { markForReview } from "@/lib/review-marks";
+
+window.app.markForReview = (db) => markForReview(getUserDrizzle(db), 1, null, null, 4);
 
 function App() {
   const userDb = useUserDb();
@@ -374,6 +378,11 @@ export class BrowserWindow {
   /** What a screen does as it unmounts, such as the reader saving the position. */
   onLeave(save: (db: WrappedUserDb) => void) {
     (this.dom.window as any).app.onLeave = save;
+  }
+
+  /** An edit through Drizzle, which reads before it writes. */
+  markForReview(db: WrappedUserDb): Promise<boolean> {
+    return (this.dom.window as any).app.markForReview(db);
   }
 
   /** The button with this label, or whose label starts with it. */

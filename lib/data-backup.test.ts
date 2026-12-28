@@ -527,7 +527,7 @@ describe("a row that will not go in does not take the table with it", () => {
     expect(await db.getAllAsync<{ id: string }>("SELECT id FROM lists")).toEqual([{ id: "good" }]);
   });
 
-  it("fails the table when another window takes the databases half way", async () => {
+  it("fails when another window takes the databases half way", async () => {
     const db = createTestDb();
     let left = 1;
     const cutOff = {
@@ -543,9 +543,21 @@ describe("a row that will not go in does not take the table with it", () => {
       created_at: "2026-04-05T00:00:00.000Z",
       updated_at: "2026-04-05T00:00:00.000Z",
     }));
-    const result = await importBackup(cutOff, JSON.stringify({ version: 1, tables: { lists } }));
-    expect(result.succeeded).toEqual([]);
-    expect(result.failed.map((each) => each.table)).toEqual(["lists"]);
+    const backup = JSON.stringify({ version: 1, tables: { lists } });
+    await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
+  });
+
+  it("fails when the databases go before the next sync is told to compare everything", async () => {
+    const db = createTestDb();
+    const cutOff = {
+      ...db,
+      runAsync: async (sql: string, params?: any[]) => {
+        if (sql.includes("sync_meta")) throw new DatabaseElsewhereError();
+        return db.runAsync(sql, params);
+      },
+    };
+    const backup = JSON.stringify({ version: 1, tables: { lists: [] } });
+    await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
   });
 
   it("builds valid SQL for a row that carries only its primary key", async () => {

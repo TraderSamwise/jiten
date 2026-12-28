@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ErrorScreen, checkForUpdates } from "@/components/ErrorScreen";
 import { DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { captureException } from "@/lib/sentry";
-import { DatabaseElsewhereError, isDatabaseElsewhere } from "@/db/web-lock";
+import { isDatabaseElsewhere, isElsewhereError } from "@/db/web-lock";
 
 interface CaughtError {
   message: string;
@@ -103,7 +103,7 @@ function setupGlobalHandlers() {
     const stack = reason instanceof Error ? reason.stack : undefined;
     const error = { message, stack, source: "Unhandled Promise Rejection" };
     // A query cut off by handing the databases over. The gate tells the user where they are.
-    if (reason instanceof DatabaseElsewhereError || (isDatabaseElsewhere() && isDbError(error))) {
+    if (isElsewhereError(reason) || (isDatabaseElsewhere() && isDbError(error))) {
       return;
     }
     captureException(reason instanceof Error ? reason : new Error(String(reason)), {

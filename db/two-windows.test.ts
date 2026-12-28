@@ -20,6 +20,7 @@ afterEach(() => {
 });
 
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const wait50 = () => new Promise<void>((resolve) => setTimeout(resolve, 50));
 
 async function openWindow(name: string, options?: { visible: boolean }) {
   const opened = await origin.open(name, options);
@@ -530,6 +531,51 @@ describe("work under way at a hand-over", () => {
     await batch;
     expect(saved("row-")).toBe(400);
     expectInUse(b);
+  });
+
+  it("tells again of a later edit, but not twice of a batch that outlasts the switch", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    let goOn = true;
+    const batch = (async () => {
+      while (goOn) await db.runAsync(INSERT, [`row-${Math.random()}`]).catch(() => wait50());
+    })();
+    a.hide();
+    const b = await openWindow("B");
+    await wait(8000);
+    b.hide();
+    a.show();
+    await wait(5000);
+    goOn = false;
+    await wait(100);
+    await batch;
+    expect(a.alerts).toHaveLength(1);
+
+    await wait(2000);
+    await expect(db.runAsync(INSERT, ["later"])).rejects.toThrow("open in another window");
+    expect(a.alerts).toHaveLength(2);
+  });
+
+  it("tells of an edit that was refused at the read it starts with", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    await openWindow("B");
+    // What a screen reads for itself is not an edit.
+    await expect(db.getAllAsync("SELECT 1")).rejects.toThrow("open in another window");
+    await wait(100);
+    expect(a.text).not.toContain(NOT_SAVED);
+
+    const error = await a.markForReview(db).catch((err: Error) => err);
+    await wait(100);
+    expect(a.text).toContain(NOT_SAVED);
+
+    // Drizzle wraps the error. Unhandled, it must still not cover the app.
+    expect(error).toMatchObject({ cause: { name: "DatabaseElsewhereError" } });
+    a.press("Use Jiten here");
+    await wait(3000);
+    a.reportUnhandled(error);
+    await wait(100);
+    expectInUse(a);
   });
 
   it("does not report the sync's own writes, or a position, as an edit", async () => {

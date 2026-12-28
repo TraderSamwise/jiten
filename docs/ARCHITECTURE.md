@@ -727,7 +727,8 @@ over a `BroadcastChannel`.
   window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
 - Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is
   finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
-  with `DatabaseElsewhereError`, and the user is told, once for each time they were closed.
+  with `DatabaseElsewhereError`, and the user is told, once for a run of them. A refused read is not
+  reported, as screens read for themselves, so wrap the read that an edit starts with in `startsEdit()`.
 - Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
   they are leaving.
 - Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the

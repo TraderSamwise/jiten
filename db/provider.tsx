@@ -450,13 +450,14 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
     const run = ++initRun.current;
-    const superseded = () => run !== initRun.current;
+    // Native has no other window, and its first start may be the one that succeeds.
+    const superseded = () => Platform.OS === "web" && run !== initRun.current;
     const openForThisRun = async () => {
       if (superseded()) throw new DatabaseElsewhereError();
       const db = await openDictDb();
       if (superseded()) {
-        // The newer run opens its own copy, and on web each is the whole file in memory.
-        if (Platform.OS === "web") await db.closeAsync().catch(() => {});
+        // The newer run opens its own copy, and each is the whole file in memory.
+        await db.closeAsync().catch(() => {});
         throw new DatabaseElsewhereError();
       }
       return db;
