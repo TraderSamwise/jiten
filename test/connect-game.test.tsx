@@ -53,9 +53,26 @@ it("says why a list without kanji cannot be played by kanji and kana", async () 
   expect(has("field")).toBe(false);
 
   await press("Definition");
+  expect(has(/Only 2/)).toBe(false);
   await press("Start");
   expect(has("field")).toBe(true);
-  expect(has(/Only 2/)).toBe(false);
+});
+
+it("does not count a pause as time played when the game is ended from it", async () => {
+  getDefaultStore().set(connectGameModeAtom, "zen");
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ConnectGameScreen);
+  await press("Start");
+  await wait(3000);
+  await press("Pause");
+  await wait(20_000);
+  await press("X");
+  const [{ duration_ms }] = await db.getAllAsync<{ duration_ms: number }>(
+    "SELECT duration_ms FROM game_scores",
+  );
+  expect(duration_ms).toBeGreaterThanOrEqual(3000);
+  expect(duration_ms).toBeLessThan(4000);
 });
 
 it("keeps the player's pause when the app comes back, and lifts its own", async () => {

@@ -222,6 +222,7 @@ export default function ConnectGameScreen() {
     (kind: keyof ConnectBubbleKinds) => {
       const enabledCount = Object.values(bubbleKinds).filter(Boolean).length;
       if (bubbleKinds[kind] && enabledCount <= 2) return; // can't disable if only 2 left
+      setNotice(null);
       setBubbleKinds({ ...bubbleKinds, [kind]: !bubbleKinds[kind] });
     },
     [bubbleKinds, setBubbleKinds],
@@ -264,11 +265,12 @@ export default function ConnectGameScreen() {
     );
 
     if (state.entries.size < MIN_WORDS) {
-      const labels = BUBBLE_KIND_LABELS.filter(([kind]) => enabledKinds.has(kind));
+      const kinds = BUBBLE_KIND_LABELS.filter(([kind]) => enabledKinds.has(kind));
+      const count = `Only ${state.entries.size} of these words can be matched`;
       setNotice(
-        `Only ${state.entries.size} of these words can be matched by ${labels
-          .map(([, label]) => label.toLowerCase())
-          .join(" and ")}. Show another kind or choose other words.`,
+        kinds.length === BUBBLE_KIND_LABELS.length
+          ? `${count}. Choose other words.`
+          : `${count} by ${kinds.map(([, label]) => label.toLowerCase()).join(" and ")}. Show another kind or choose other words.`,
       );
       return;
     }
@@ -320,7 +322,7 @@ export default function ConnectGameScreen() {
       if (shouldEnd) {
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
         state.phase = "done";
-        const endTime = Date.now();
+        const endTime = state.pausedAt; // the time it was paused is not played
         setEndedAt(endTime);
         setPhase("done");
         setGameState({ ...state });
@@ -361,7 +363,10 @@ export default function ConnectGameScreen() {
             subtitle="Swipe through matching kanji, readings, and meanings"
             wordFilter={wordFilter}
             selectedFilter={selectedFilter}
-            onFilterChange={setSelectedFilter}
+            onFilterChange={(filter) => {
+              setNotice(null);
+              setSelectedFilter(filter);
+            }}
             onStart={startGame}
             minEntries={MIN_WORDS}
           >
