@@ -19,9 +19,6 @@ const unmarkOwnLists = (names: string) =>
      AND created_at NOT IN (SELECT created_at FROM lists WHERE is_default = 1
        GROUP BY created_at HAVING COUNT(*) > 1)`;
 
-/** The built-in lists of before they had fixed ids. Today's stay, however late this runs. */
-const OLD_BUILT_IN_LISTS = "is_default = 1 AND id NOT LIKE 'default-%'";
-
 const DATE_LIST_ENTRIES = "UPDATE list_entries SET updated_at = added_at WHERE updated_at IS NULL";
 const DATE_CONFUSION_PAIRS =
   "UPDATE confusion_pairs SET updated_at = last_confused_at WHERE updated_at IS NULL";
@@ -153,8 +150,8 @@ export const USER_DB_MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_practice_sessions_list ON practice_sessions(list_id)`,
   `CREATE INDEX IF NOT EXISTS idx_practice_sessions_date ON practice_sessions(started_at)`,
   // Re-seed default lists: delete stale defaults and clear flags so seedDefaultListsIfNeeded re-creates them
-  `DELETE FROM srs_cards WHERE list_id IN (SELECT id FROM lists WHERE ${OLD_BUILT_IN_LISTS})`,
-  `DELETE FROM lists WHERE ${OLD_BUILT_IN_LISTS}`,
+  `DELETE FROM srs_cards WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1)`,
+  `DELETE FROM lists WHERE is_default = 1`,
   `DELETE FROM app_flags WHERE key IN ('default_lists_seeded', 'default_vocab_lists_seeded', 'rtk_lessons_seeded')`,
   `ALTER TABLE practice_events ADD COLUMN assisted INTEGER DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS confusion_events (
@@ -299,17 +296,15 @@ export const USER_DB_MIGRATIONS = [
   `ALTER TABLE lists ADD COLUMN new_per_session INTEGER DEFAULT 10`,
 ];
 
+const NOT_BUILT_IN = "list_id NOT IN (SELECT id FROM lists WHERE is_default = 1)";
+
 /**
- * What can be made up for if one of these was skipped long ago, which phones did not notice.
- * Without a date, a word or a pair is never sent; built-in words have none, as they never are.
- * A list with no places at all shows an import in no order. One with some is left as it is.
+ * Words and pairs that were never sent, as the step that dates them was skipped long ago.
+ * Built-in words have no date either, but are never sent.
  */
-export const SKIPPED_STEP_REPAIRS = [
-  `${DATE_LIST_ENTRIES} AND list_id NOT IN (SELECT id FROM lists WHERE is_default = 1)`,
-  DATE_CONFUSION_PAIRS,
-  `${BACKFILL_LIST_POSITIONS} AND list_entries.list_id NOT IN
-     (SELECT list_id FROM list_entries WHERE position IS NOT NULL)`,
-];
+export const FIND_UNDATED_ROWS = `SELECT 1 FROM confusion_pairs WHERE updated_at IS NULL
+  UNION ALL SELECT 1 FROM list_entries WHERE updated_at IS NULL AND ${NOT_BUILT_IN} LIMIT 1`;
+export const DATE_UNDATED_ROWS = [DATE_CONFUSION_PAIRS, `${DATE_LIST_ENTRIES} AND ${NOT_BUILT_IN}`];
 
 /** What a migration adds, as `table`, `index` or `table.column`. Null if it changes rows. */
 export function partAddedBy(sql: string): string | null {

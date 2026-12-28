@@ -1,6 +1,12 @@
 import { captureException } from "@/lib/sentry";
+import { COMPARED_VERSION_KEY } from "./sync-local";
 import { RefusedWriteError, type WrappedUserDb } from "./user-db";
-import { partAddedBy, SKIPPED_STEP_REPAIRS, USER_DB_MIGRATIONS } from "./user-migrations";
+import {
+  DATE_UNDATED_ROWS,
+  FIND_UNDATED_ROWS,
+  partAddedBy,
+  USER_DB_MIGRATIONS,
+} from "./user-migrations";
 
 const REPAIRED_FLAG = "skipped_steps_repaired";
 
@@ -41,7 +47,7 @@ export function migrateNative(db: WrappedUserDb): Promise<boolean> {
         if (parts.has(part)) continue;
         added.push(part);
         await own.runAsync(sql).catch((err) => {
-          // The app has opened without this one until now.
+          // The app has opened without this one until now, or a newer release did away with it.
           if (step >= version && !isDuplicateColumn(err)) throw err;
         });
       } else if (step >= version && step < reached) {
@@ -74,12 +80,16 @@ export function migrateNative(db: WrappedUserDb): Promise<boolean> {
   });
 }
 
-/** Once, and again after a hard sync, which clears the flag. It changes nothing then. */
+/** Once, and again after a hard sync, which clears the flag. It finds nothing then. */
 async function repairSkippedSteps(db: WrappedUserDb) {
   try {
     const done = await db.getFirstAsync("SELECT 1 FROM app_flags WHERE key = ?", [REPAIRED_FLAG]);
     if (done) return;
-    for (const sql of SKIPPED_STEP_REPAIRS) await db.runAsync(sql);
+    if (await db.getFirstAsync(FIND_UNDATED_ROWS)) {
+      // Their dates are old ones, so only a sync that compares everything sends them.
+      await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+      for (const sql of DATE_UNDATED_ROWS) await db.runAsync(sql);
+    }
     await db.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [
       REPAIRED_FLAG,
     ]);

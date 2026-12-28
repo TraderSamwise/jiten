@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { day, fill, insert, oldUserDb, RELEASES, type Platform } from "@/test/old-user-db";
 import { connect, createSyncServer } from "@/test/sync-server";
+import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
@@ -346,27 +347,47 @@ describe("a step that an earlier release skipped on native", () => {
     expect(server.prepare(kept).pluck().get()).toBe(40);
   });
 
-  it("dates and ranks the words it left without", async () => {
+  it("dates what it left without a date, once, and has it sent", async () => {
+    const server = createSyncServer();
+    const syncs = async (db: WrappedUserDb) => {
+      await setDataOwner(db, "me");
+      expect(await sync(db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
+    };
+    const [WORDS, PAIRS] = ["list_entries WHERE list_id = 'mine'", "confusion_pairs"];
+    const dates = (db: Database.Database, from: string) =>
+      db.prepare(`SELECT updated_at FROM ${from}`).pluck().all();
+    const undate = () =>
+      file.exec(`UPDATE list_entries SET updated_at = NULL, position = NULL WHERE list_id = 'mine';
+        UPDATE confusion_pairs SET updated_at = NULL`);
+
     const file = upgraded();
-    file.exec(`UPDATE list_entries SET updated_at = NULL, position = NULL WHERE list_id = 'mine';
-      UPDATE confusion_pairs SET updated_at = NULL`);
+    undate();
+    const older = vi.spyOn(migrations, "migrateNative").mockResolvedValue(true);
+    for (let i = 0; i < 2; i++) await launch("native", file, syncs);
+    older.mockRestore();
+    expect([dates(server, WORDS), dates(server, PAIRS)]).toEqual([[], []]);
+
+    await launch("native", file, syncs);
+    for (const db of [file, server]) {
+      expect(dates(db, WORDS)).toEqual([day(1), day(1), day(1)]);
+      expect(dates(db, PAIRS)).toEqual([day(3)]);
+    }
+    // No list lacks places only because a step was skipped.
+    const placed = "SELECT COUNT(position) FROM list_entries WHERE list_id = 'mine'";
+    expect(file.prepare(placed).pluck().get()).toBe(0);
+
+    undate();
     await launch("native", file);
-    const words = "SELECT entry_id, position, updated_at FROM list_entries WHERE list_id = 'mine'";
-    expect(file.prepare(`${words} ORDER BY entry_id`).raw().all()).toEqual([
-      [1, 0, day(1)],
-      [2, 1, day(1)],
-      [3, 2, day(1)],
-    ]);
-    expect(file.prepare("SELECT updated_at FROM confusion_pairs").pluck().all()).toEqual([day(3)]);
+    expect(dates(file, PAIRS)).toEqual([null]);
   });
 
-  it("leaves the order of a list that has places by now", async () => {
+  it("does not keep the app from opening if a newer release did away with it", async () => {
     const file = upgraded();
-    file.exec("UPDATE list_entries SET position = NULL WHERE list_id = 'mine' AND entry_id < 3");
-    const shown = "SELECT entry_id FROM list_entries WHERE list_id = 'mine' ORDER BY position, id";
-    const before = file.prepare(shown).pluck().all();
-    await launch("native", file);
-    expect(file.prepare(shown).pluck().all()).toEqual(before);
+    file.exec(`DROP INDEX idx_confusion_pairs_unique;
+      ALTER TABLE confusion_pairs DROP COLUMN confusion_type`);
+    file.pragma("user_version = 1000");
+    expect(await launch("native", file)).not.toBeNull();
+    expect(file.pragma("user_version", { simple: true })).toBe(1000);
   });
 });
 
@@ -382,29 +403,29 @@ describe("a step that is refused at every launch, on native", () => {
     });
   };
 
-  it("does not keep the app from opening, nor cost the user a list", async () => {
-    const file = oldUserDb(36);
-    fill(file, 36);
-    file.exec("CREATE TABLE never (x CHECK (x > 0)); INSERT INTO never VALUES (1)");
-    const refusing = () => refuseAll(file, /UPDATE lists SET is_default = 0/);
-    expect(await launch("native", refusing())).not.toBeNull();
-    // Built-in lists the app makes meanwhile.
-    for (const n of [1, 2])
-      insert(file, "lists", {
-        ...{ id: `default-rtk-lesson-${n}`, name: `RTK Lesson ${n}`, is_default: 1 },
-        ...{ created_at: day(50), updated_at: day(50) },
-      });
-    expect(await launch("native", refusing())).not.toBeNull();
-    expect(file.pragma("user_version", { simple: true })).toBe(33);
+  // Releases before 77 marked a list of the user's as built in if it was named like one.
+  it.each([36, 57, 76])("does not cost the user a list (%i)", async (release) => {
+    const dictionary = {
+      getAllAsync: async () => [{ literal: "日", id: 1 }],
+      getFirstAsync: async () => null,
+    } as unknown as Parameters<typeof seedDefaultListsIfNeeded>[1];
+    const opensLists = async (db: WrappedUserDb) =>
+      void (await seedDefaultListsIfNeeded(db, dictionary));
+    for (const refused of [/UPDATE lists SET configured = 1/, /UPDATE lists SET is_default = 0/]) {
+      const file = oldUserDb(release);
+      fill(file, release);
+      file.exec("CREATE TABLE never (x CHECK (x > 0)); INSERT INTO never VALUES (1)");
+      for (let i = 0; i < 2; i++)
+        expect(await launch("native", refuseAll(file, refused), opensLists)).not.toBeNull();
+      expect(await launch("native", file, opensLists)).not.toBeNull();
+      expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
 
-    expect(await launch("native", file)).not.toBeNull();
-    expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
-    expect(file.prepare("SELECT id, is_default FROM lists ORDER BY id").raw().all()).toEqual([
-      ["default-rtk-lesson-1", 1],
-      ["default-rtk-lesson-2", 1],
-      ["mine", 0],
-      ["own", 0],
-    ]);
+      const count = (from: string) => file.prepare(`SELECT COUNT(*) FROM ${from}`).pluck().get();
+      expect(count("lists WHERE id = 'own' AND is_default = 0"), String(refused)).toBe(1);
+      expect(count("list_entries WHERE list_id = 'own'")).toBe(1);
+      expect(count("srs_cards WHERE list_id = 'own'")).toBe(1);
+      expect(count("lists WHERE id = 'default-jlpt-n5-words'")).toBe(1);
+    }
   });
 
   it("does not hold up the others, if it is an index", async () => {

@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "@/db/user-db";
+import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { dropDoubledWords } from "@/lib/doubled-words";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { RTK_LESSON_COUNT } from "./rtk-course";
@@ -106,6 +107,11 @@ async function seedDefaultLists(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
 ): Promise<boolean> {
+  // A phone may still have to run a step that unmarks lists of the user's own, which would
+  // be deleted here as built in. Until it has, at a later launch, the lists stay as they are.
+  const version = await userDb.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
+  if ((version?.user_version ?? 0) < USER_DB_MIGRATIONS.length) return false;
+
   let seeded = false;
 
   // Before a list is made anew, which leaves the place in it as it was counted.

@@ -331,8 +331,8 @@ describe("rows removed by a migration", () => {
 
   it("are all known to these tests", () => {
     expect(USER_DB_MIGRATIONS.filter((sql) => /^\s*DELETE/i.test(sql))).toEqual([
-      expect.stringMatching(/^DELETE FROM srs_cards .*is_default = 1 AND id NOT LIKE 'default-%'/),
-      "DELETE FROM lists WHERE is_default = 1 AND id NOT LIKE 'default-%'",
+      "DELETE FROM srs_cards WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1)",
+      "DELETE FROM lists WHERE is_default = 1",
       expect.stringContaining("DELETE FROM app_flags"),
       "DELETE FROM list_entries WHERE list_id NOT IN (SELECT id FROM lists)",
     ]);

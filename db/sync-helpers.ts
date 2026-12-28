@@ -1,6 +1,7 @@
 import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
 import { STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
+import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 
 /** Soft-delete a row: set deleted_at and updated_at */
 export async function softDelete(db: WrappedUserDb, table: string, where: string, params: any[]) {
@@ -155,8 +156,10 @@ async function clearTables(
  * Rows of synced tables that the cloud has no copy of. Default lists are kept for
  * their settings and the user's place, which studying one without words resets.
  * The next launch replaces their words. `lists` is cleared before `list_entries`.
+ * The starter book is sent once it is opened.
  */
 const ONLY_HERE = {
+  books: `id = '${makeDefaultListId("yume-juuya")}' AND updated_at = '${UNTOUCHED_DATE}'`,
   lists: "id LIKE 'default-%' AND deleted_at IS NULL",
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
