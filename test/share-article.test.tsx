@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import React from "react";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractExpoPathFromURL } from "expo-router/build/fork/extractPathFromURL";
@@ -210,17 +210,59 @@ describe("sharing an article", () => {
     it("stores it if the user wants it all the same", async () => {
       h.confirm.mockResolvedValue(true);
       expect(await share(signIn())).toMatchObject({ title: "ログイン | 文芸サイト" });
+      expect(h.confirm).toHaveBeenCalledOnce();
+    });
+
+    // expo-router keeps the screen and changes its parameters.
+    it.each([true, false])(
+      "takes the article shared while it still asks, then hears %s",
+      async (answer) => {
+        let hear!: (yes: boolean) => void;
+        h.confirm.mockReturnValue(new Promise((resolve) => (hear = resolve)));
+        const titles = async () =>
+          (await h.db.getAllAsync("SELECT title FROM books ORDER BY title")).map(
+            (book: { title: string }) => book.title,
+          );
+        h.params = { title: "ログイン | 新聞", content: "ログイン" };
+        const { rerender } = render(<ImportArticleScreen />);
+        await waitFor(() => expect(h.confirm).toHaveBeenCalledOnce());
+
+        h.params = { title: "本物の記事", content: LONG };
+        rerender(<ImportArticleScreen />);
+        await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
+        expect(await titles()).toEqual(["本物の記事"]);
+
+        await act(async () => hear(answer));
+        await waitFor(async () => expect(await titles()).toHaveLength(answer ? 2 : 1));
+        // The article is open by now.
+        expect(h.dispatch).toHaveBeenCalledOnce();
+        expect(h.replace).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      "会員ログイン",
+      "新規登録・ログイン",
+      "ログイン・会員登録 - 書店",
+      "ログイン：新聞デジタル",
+      "Sign in · GitLab",
+      "LinkedIn Login, Sign in | LinkedIn",
+    ])("knows it by the title %s", async (title) => {
+      h.confirm.mockResolvedValue(false);
+      expect(await share({ title, content: "メールアドレス" })).toBeNull();
+      expect(h.confirm).toHaveBeenCalledOnce();
     });
   });
 
   it.each([
     ["a link to sign in", `<p><a href="/login">ログイン</a></p><p>${LONG}</p>`, "猫の話 | 新聞"],
     ["signing in as its subject", `<p>${LONG.repeat(3)}</p>`, "ログイン - 百科事典"],
-    [
-      "few words, and a sign-in in its title",
-      "<p>短い記事。</p>",
+    ...[
       "ログインできない不具合について",
-    ],
+      "ログイン、新規登録ができない不具合について",
+      "同僚のメールにログイン、個人情報を盗み見た疑いで男を逮捕",
+      "Can't sign in | Help",
+    ].map((title) => [`few words, and the title ${title}`, "<p>短い記事。</p>", title]),
   ])("does not ask about an article with %s", async (_what, body, title) => {
     expect(await share(readPage(`<article>${body}</article>`, title))).toMatchObject({ title });
     expect(h.confirm).not.toHaveBeenCalled();

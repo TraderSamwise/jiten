@@ -1,11 +1,11 @@
 import type { SharedArticle } from "./article-link";
 
-/** Sign-in pages have less text than this, and nearly all articles more. */
+/** Hardly any sign-in page has more text than this, and most articles have. */
 const MAX_LENGTH = 500;
 
 const SIGN_IN = [
-  /^(.{0,20}に)?(ログイン|サインイン)(する|画面|ページ|(と|・|／|\/| )?新規(会員)?登録)?$/,
-  /^(\S+ )?(log|sign)[ -]?in( (to|with|or) .{1,40})?$/i,
+  /^(.{0,20}に|会員|(新規)?(会員)?登録(と|・|／|\/| ))?(ログイン|サインイン)(する|画面|ページ|(と|・|／|\/| )?(新規)?(会員)?登録)?$/,
+  /^(?!(cannot|can['’]t) )(\S+ )?(log|sign)[ -]?in( (to|with|or) .{1,40})?$/i,
 ];
 
 /**
@@ -17,6 +17,6 @@ export function looksLikeSignInPage({ title = "", content = "" }: SharedArticle)
   if (text.length > MAX_LENGTH) return false;
   // "Sign in | Site", "ログイン - サイト". Only without a title does the first line
   // count: an article may begin with what is left of a menu.
-  const names = (title.trim() || text.split("\n", 1)[0]).split(/[|｜【】,、]|\s[-–—]\s/);
+  const names = (title.trim() || text.split("\n", 1)[0]).split(/[|｜【】：,]|\s[-–—·]\s/);
   return names.some((name) => SIGN_IN.some((signIn) => signIn.test(name.trim())));
 }

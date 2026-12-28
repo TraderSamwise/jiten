@@ -13,14 +13,29 @@ import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
 
+type LinkParams = Record<string, string>;
+
+/** Another article shared while this screen is open only changes its parameters. */
 export default function ImportArticleScreen() {
-  const params = useLocalSearchParams<Record<string, string>>();
+  const params = useLocalSearchParams<LinkParams>();
+  return <ImportArticle key={JSON.stringify(params)} params={params} />;
+}
+
+function ImportArticle({ params }: { params: LinkParams }) {
   const router = useRouter();
   const navigation = useNavigation();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const setLibraryTab = useSetAtom(libraryTabAtom);
   const imported = useRef(false);
+  // Once another article has taken this one's place, only that one may navigate.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!drizzleDb || imported.current) return;
@@ -28,7 +43,7 @@ export default function ImportArticleScreen() {
 
     const refuse = (title: string, reason: string) => {
       alert(title, reason);
-      router.replace("/reader" as any);
+      if (shown.current) router.replace("/reader" as any);
     };
 
     let article: SharedArticle;
@@ -48,7 +63,7 @@ export default function ImportArticleScreen() {
     const wanted = looksLikeSignInPage(article)
       ? confirm(
           "This looks like a sign-in page",
-          "The article itself was not shared. Sign in on the site in your browser, open the article there and share it again.\n\nSave this page anyway?",
+          "The article itself may not have been shared. If so, sign in on the site in your browser, open the article there and share it again.\n\nSave this page anyway?",
         )
       : Promise.resolve(true);
 
@@ -58,7 +73,7 @@ export default function ImportArticleScreen() {
       )
       .then((bookId) => {
         if (bookId === null) {
-          router.replace("/reader" as any);
+          if (shown.current) router.replace("/reader" as any);
           return;
         }
         if (cut) {
@@ -67,6 +82,7 @@ export default function ImportArticleScreen() {
             "It was too long to share whole. Only its beginning was saved.",
           );
         }
+        if (!shown.current) return;
         // Set library to articles tab so going back lands on the right tab
         setLibraryTab("articles");
         // Reset the entire navigation tree atomically so the reader tab has
