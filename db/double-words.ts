@@ -35,7 +35,8 @@ export async function mergeDoubleWords(db: WrappedUserDb): Promise<string[]> {
   if ((await readDoubles(db)).length === 0) return [];
   return writeForSure(db, async (tx) => {
     const changed: string[] = [];
-    const now = new Date().toISOString();
+    // One date each: several words with the same say that their list was deleted.
+    let deletedAt = Date.now();
     for (const { list_id, entry_id, kanji_literal, kept, newest } of await readDoubles(tx)) {
       const rows = await tx.getAllAsync<{ id: string }>(
         `SELECT id FROM list_entries
@@ -51,7 +52,7 @@ export async function mergeDoubleWords(db: WrappedUserDb): Promise<string[]> {
         else
           await tx.runAsync(
             `UPDATE list_entries SET deleted_at = ?, updated_at = ${after("updated_at")} WHERE id = ?`,
-            [now, id],
+            [new Date(deletedAt++).toISOString(), id],
           );
         changed.push(id);
       }

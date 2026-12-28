@@ -594,6 +594,15 @@ describe("work under way at a hand-over", () => {
     expectInUse(a);
   });
 
+  it("tells of a list that was not deleted, though its transaction never began", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    await openWindow("B");
+    await expect(a.deleteList(db)).rejects.toThrow("open in another window");
+    await wait(100);
+    expect(a.text).toContain(NOT_SAVED);
+  });
+
   it("does not report the sync's own writes, or a position, as an edit", async () => {
     const a = await openWindow("A");
     const db = a.userDb!;

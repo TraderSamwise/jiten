@@ -279,6 +279,16 @@ describe("a list without words", () => {
     expect(await listsShown(a)).toEqual(["List 0"]);
   });
 
+  it("is still shown if some of them had been there twice", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await share([a, b]);
+    for (const device of [a, b]) for (const word of [8, 9]) await add(device, word);
+    await settle([a, b]);
+    for (const word of [1, 2, 3, 8, 9]) await remove(a, word);
+    await settle([a, b]);
+    for (const device of [a, b]) expect(await listsShown(device)).toEqual(["List 0"]);
+  });
+
   it("comes back if it had one word, as that looks like removing the word", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await share([a, b], [1]);

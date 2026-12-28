@@ -1,7 +1,14 @@
+import type * as SQLite from "expo-sqlite";
+import type { SrsCardRow } from "./types";
 import type { WrappedUserDb } from "./user-db";
-import type { ListScope } from "@/lib/list-scope";
-import { isRtkLessonList } from "@/lib/rtk-graduate";
+import { loadUnitFrames } from "./rtk-frames";
+import type { CourseProgressRow } from "./rtk-progress";
+import { SRS_CARD_SELECT } from "./srs-card-columns";
+import { cardsIn, singleList, type ListScope } from "@/lib/list-scope";
+import { isCracked, splitUnitIntoNodes } from "@/lib/rtk-course";
+import { isRtkLessonList, lessonListId } from "@/lib/rtk-graduate";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
+import { endOfLogicalDayISO } from "@/stores/simple-srs";
 
 /**
  * The course makes a lesson's cards as its nodes are crowned. Once it has
@@ -63,12 +70,18 @@ export async function dropSpareCards(userDb: WrappedUserDb, scope: ListScope): P
  */
 export async function addMissingCards(userDb: WrappedUserDb, listId: string): Promise<void> {
   if (await isLessonUnderWay(userDb, listId)) return;
+  await insertMissingCards(userDb, listId);
+}
+
+/** For the words of a list, or only for these kanji of it. */
+async function insertMissingCards(userDb: WrappedUserDb, listId: string, kanji?: string[]) {
+  const only = kanji ? "AND kanji_literal IN (SELECT value FROM json_each(?))" : "";
   const now = new Date().toISOString();
   await userDb.runAsync(
     `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, front_mode, back_mode, created_at, updated_at)
      SELECT lower(hex(randomblob(8))), entry_id, kanji_literal, list_id, ?, 0, 0, 0, 0, 0, 0, 0, 'kanji', 'english', ?, ?
      FROM list_entries
-     WHERE list_id = ? AND deleted_at IS NULL
+     WHERE list_id = ? AND deleted_at IS NULL ${only}
        AND (entry_id, COALESCE(kanji_literal, '')) IN (
          SELECT entry_id, COALESCE(kanji_literal, '') FROM list_entries
          WHERE list_id = ? AND deleted_at IS NULL
@@ -77,7 +90,83 @@ export async function addMissingCards(userDb: WrappedUserDb, listId: string): Pr
          WHERE list_id = ? AND deleted_at IS NULL)
      GROUP BY entry_id, kanji_literal
      ORDER BY MIN(position), MIN(added_at), id`,
-    [now, now, UNTOUCHED_DATE, listId, listId, listId],
+    [now, now, UNTOUCHED_DATE, listId, ...(kanji ? [JSON.stringify(kanji)] : []), listId, listId],
+  );
+}
+
+/**
+ * Gives the kanji of every crowned node a card. A node could once be crowned without
+ * them, and nothing asks about one crowned for the last time. Two devices that each
+ * took an answer back can also have dropped each other's card.
+ */
+export async function addCrownedCards(
+  userDb: WrappedUserDb,
+  dictDb: SQLite.SQLiteDatabase,
+  progress: Iterable<CourseProgressRow>,
+): Promise<void> {
+  const units = new Map<number, Set<number>>();
+  for (const { unit, node, crown } of progress) {
+    if (isCracked(crown)) units.set(unit, (units.get(unit) ?? new Set()).add(node));
+  }
+  const lists = JSON.stringify([...units.keys()].map(lessonListId));
+  const rows = await userDb.getAllAsync<{ list_id: string; kanji_literal: string }>(
+    `SELECT list_id, kanji_literal FROM list_entries
+     WHERE list_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL
+       AND kanji_literal IS NOT NULL
+     EXCEPT
+     SELECT list_id, kanji_literal FROM srs_cards
+     WHERE list_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL`,
+    [lists, lists],
+  );
+  const lacking = new Map<string, Set<string>>();
+  for (const { list_id, kanji_literal } of rows) {
+    lacking.set(list_id, (lacking.get(list_id) ?? new Set()).add(kanji_literal));
+  }
+  for (const [unit, crowned] of units) {
+    const listId = lessonListId(unit);
+    const without = lacking.get(listId);
+    if (!without) continue;
+    const nodes = splitUnitIntoNodes(await loadUnitFrames(dictDb, unit));
+    const kanji = nodes
+      .flatMap((frames, node) => (crowned.has(node) ? frames : []))
+      .map((frame) => frame.literal)
+      .filter((literal) => without.has(literal));
+    // Most of a lesson under way is not crowned yet, and has no card for that reason.
+    if (kanji.length > 0) await insertMissingCards(userDb, listId, kanji);
+  }
+}
+
+/** Cards an FSRS session would ask today: learning by the clock, reviews by the study day. */
+export async function countDueCards(
+  userDb: WrappedUserDb,
+  listId: string,
+  dayResetHour: number,
+): Promise<number> {
+  const inList = cardsIn(singleList(listId));
+  const row = await userDb.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM srs_cards
+     WHERE ${inList.clause} AND deleted_at IS NULL
+       AND ((state IN (1, 3) AND due <= ?) OR (state = 2 AND due <= ?))`,
+    [...inList.args, new Date().toISOString(), endOfLogicalDayISO(dayResetHour)],
+  );
+  return row?.count ?? 0;
+}
+
+/** The card itself, or if another screen has dropped it since, the one the word still has. */
+export async function readLiveCard(
+  userDb: WrappedUserDb,
+  card: SrsCardRow,
+): Promise<SrsCardRow | null> {
+  const own = await userDb.getFirstAsync(
+    "SELECT 1 FROM srs_cards WHERE id = ? AND deleted_at IS NULL",
+    [card.id],
+  );
+  if (own) return card;
+  return userDb.getFirstAsync<SrsCardRow>(
+    `${SRS_CARD_SELECT} FROM srs_cards
+     WHERE list_id = ? AND entry_id = ? AND kanji_literal IS ? AND deleted_at IS NULL
+     ORDER BY state = 0 AND simple_stage IS NULL, updated_at DESC, id LIMIT 1`,
+    [card.listId, card.entryId, card.kanjiLiteral],
   );
 }
 

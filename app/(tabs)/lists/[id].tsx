@@ -1,4 +1,3 @@
-import { cardsIn, singleList } from "@/lib/list-scope";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
@@ -40,8 +39,10 @@ import {
 import { sortRowsByDictKey } from "@/lib/list-sort-keys";
 import { ExportListModal } from "@/components/ExportListModal";
 import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
-import { countNewWords } from "@/db/missing-cards";
+import { countDueCards, countNewWords } from "@/db/missing-cards";
 import { useSync } from "@/db/sync-provider";
+import { useAtomValue } from "jotai";
+import { dayResetHourAtom } from "@/stores/settings";
 import { listItemKey } from "@/db/types";
 import type { ListItem, KanjiCharacter, DictEntry } from "@/db/types";
 
@@ -110,6 +111,7 @@ export default function ListDetailScreen() {
   const [menuVisible, setMenuVisible] = useState(false);
   const [setupMode, setSetupMode] = useState(false);
   const [reviewCount, setReviewCount] = useState(0);
+  const dayResetHour = useAtomValue(dayResetHourAtom);
   const [newCount, setNewCount] = useState(0);
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
@@ -229,7 +231,7 @@ export default function ListDetailScreen() {
       setReviewCount(0);
       setNewCount(0);
     }
-  }, [totalCount, list?.flashcardMode, list?.studyPosition]);
+  }, [totalCount, list?.flashcardMode, list?.studyPosition, dayResetHour]);
 
   async function updateStudyCount() {
     if (!userDb || !list || !id) return;
@@ -238,12 +240,7 @@ export default function ListDetailScreen() {
       setReviewCount(Math.max(0, remaining));
       setNewCount(0);
     } else {
-      const inList = cardsIn(singleList(id));
-      const reviewRow = await userDb.getFirstAsync<{ count: number }>(
-        `SELECT COUNT(*) as count FROM srs_cards WHERE ${inList.clause} AND state != 0 AND due <= ? AND deleted_at IS NULL`,
-        [...inList.args, new Date().toISOString()],
-      );
-      setReviewCount(reviewRow?.count ?? 0);
+      setReviewCount(await countDueCards(userDb, id, dayResetHour));
       setNewCount(await countNewWords(userDb, id));
     }
   }
