@@ -513,8 +513,7 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
 
 /**
  * Restore a backup in one transaction: if this throws, the database is as it was. Single
- * rows it refuses are left out and counted. Run it in `db.alone()`, or what the app saves
- * meanwhile joins the transaction.
+ * rows it refuses are left out and counted.
  */
 export async function importBackup(
   db: WrappedUserDb,

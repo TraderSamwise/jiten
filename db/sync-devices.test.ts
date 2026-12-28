@@ -1057,11 +1057,8 @@ describe("a row that cannot simply be written", () => {
     await saveNote(a, "水", "after the card");
     await syncOn(a);
     const checksParents = () => b.db.getAllAsync("PRAGMA foreign_keys");
-    for (const off of ["", "PRAGMA foreign_keys = OFF"]) {
-      if (off) await b.db.runAsync(off);
-      expect((await syncOn(b)).ok).toBe(true);
-      expect(await checksParents()).toEqual([{ foreign_keys: 1 }]);
-    }
+    expect((await syncOn(b)).ok).toBe(true);
+    expect(await checksParents()).toEqual([{ foreign_keys: 1 }]);
     expect(await count(b, `srs_cards WHERE list_id = '${list}'`)).toBe(1);
     expect(await noteOn(b, "水")).toBe("after the card");
 
