@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
 import { CommonActions } from "@react-navigation/native";
 import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
-import { getUserDrizzle } from "@/db/drizzle";
 import { importArticle } from "@/lib/article-import";
 import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
@@ -25,7 +24,6 @@ function ImportArticle({ params }: { params: LinkParams }) {
   const router = useRouter();
   const navigation = useNavigation();
   const userDb = useUserDb();
-  const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const setLibraryTab = useSetAtom(libraryTabAtom);
   const imported = useRef(false);
   // Once another article has taken this one's place, only that one may navigate.
@@ -38,7 +36,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
   }, []);
 
   useEffect(() => {
-    if (!drizzleDb || imported.current) return;
+    if (!userDb || imported.current) return;
     imported.current = true;
 
     const refuse = (title: string, reason: string) => {
@@ -69,7 +67,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
 
     wanted
       .then((yes) =>
-        yes ? importArticle(drizzleDb, { title, content, url, byline, imageUrl }) : null,
+        yes ? importArticle(userDb, { title, content, url, byline, imageUrl }) : null,
       )
       .then((bookId) => {
         if (bookId === null) {

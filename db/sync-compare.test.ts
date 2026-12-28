@@ -11,7 +11,7 @@ import { createTestDb, withStatements } from "@/test/test-db";
 import { importArticle } from "@/lib/article-import";
 import { importBackup } from "@/lib/data-backup";
 import { logSessionSummary } from "@/lib/practice-logger";
-import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { capUnsaved, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
 import {
   seedDefaultBookIfNeeded,
   seedDefaultListsIfNeeded,
@@ -699,13 +699,13 @@ describe("books dropped to make room", () => {
   }
 
   it.each([
-    ["the cap on unsaved books", "aozora", () => capUnsavedBooks(a), 10],
+    ["the cap on unsaved books", "aozora", () => capUnsaved(a, "books"), 10],
     ["their age", "aozora", () => dropStaleUnsaved(a, now()), 0],
     [
       "a new article",
       "article",
       () =>
-        importArticle(getUserDrizzle(a), {
+        importArticle(a, {
           title: "new",
           content: "c",
           url: "https://example.com/new",
@@ -724,7 +724,7 @@ describe("books dropped to make room", () => {
 
   it("come back once another device puts them in its library again", async () => {
     await removedBooks("aozora");
-    await capUnsavedBooks(a);
+    await capUnsaved(a, "books");
     await syncOn(b);
     await setBookSaved(b, "b00", 1);
     await compareAfterNews();
@@ -735,7 +735,7 @@ describe("books dropped to make room", () => {
     await syncOn(a);
     for (const id of names(12)) await createBook(a, id, 0);
     await compareAfterNews();
-    await capUnsavedBooks(a);
+    await capUnsaved(a, "books");
     await compareAfterNews();
     expect(serverIds("books")).toEqual([]);
     expect(await ids(a, "books")).toHaveLength(10);

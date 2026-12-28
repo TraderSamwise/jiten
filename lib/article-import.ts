@@ -1,9 +1,10 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { books } from "@/db/schema";
 import { generateId } from "@/db/helpers";
-import { UNSENT_REMOVAL } from "@/db/sync-helpers";
 import { startsEdit } from "@/db/web-lock";
-import type { UserDrizzle } from "@/db/drizzle";
+import { getUserDrizzle } from "@/db/drizzle";
+import type { WrappedUserDb } from "@/db/user-db";
+import { capUnsaved } from "./saved-books";
 
 export interface ArticleData {
   title: string;
@@ -13,15 +14,23 @@ export interface ArticleData {
   imageUrl: string;
 }
 
-const MAX_UNSAVED = 10;
+/** A page can give its picture without a site, as in `/img/ogp.png` or `//cdn.example.com/ogp.png`. */
+function pictureAddress({ imageUrl, url }: ArticleData): string | null {
+  try {
+    return new URL(imageUrl, url || undefined).href;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Import a web article into the books table (as unsaved/recent).
- * Caps unsaved articles to MAX_UNSAVED, deleting oldest beyond the limit.
+ * Import a web article into the books table (as unsaved/recent), where there is
+ * room for ten of them.
  * Returns the new book ID, or that of the copy already here, which has the
  * user's place in it. A page whose text has changed since is another article.
  */
-export async function importArticle(db: UserDrizzle, article: ArticleData): Promise<string> {
+export async function importArticle(userDb: WrappedUserDb, article: ArticleData): Promise<string> {
+  const db = getUserDrizzle(userDb);
   const id = generateId();
   const now = new Date().toISOString();
 
@@ -57,7 +66,7 @@ export async function importArticle(db: UserDrizzle, article: ArticleData): Prom
       author: article.byline || "",
       source: "article",
       sourceUrl: article.url,
-      imageUrl: article.imageUrl || null,
+      imageUrl: article.imageUrl ? pictureAddress(article) : null,
       rawContent: article.content,
       saved: 0,
       createdAt: now,
@@ -65,12 +74,7 @@ export async function importArticle(db: UserDrizzle, article: ArticleData): Prom
     })
     .onConflictDoNothing();
 
-  // Evict oldest unsaved articles beyond the cap
-  await db.run(
-    sql`DELETE FROM books WHERE saved = 0 AND deleted_at IS NULL AND source = 'article'
-     AND NOT ${sql.raw(UNSENT_REMOVAL)}
-     AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source = 'article' ORDER BY created_at DESC LIMIT ${MAX_UNSAVED})`,
-  );
+  await capUnsaved(userDb, "articles", [id]);
 
   return id;
 }

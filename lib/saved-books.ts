@@ -193,7 +193,7 @@ export async function addDownloaded(
   const copy = await takeStored(db, source, book, saved);
   if (!copy) throw new Error("The book could not be stored.");
   // Only for one more book. Its own older copies are not what has to make room for it.
-  if (!saved && copy.id === id) await capUnsavedBooks(db, [id, ...others]);
+  if (!saved && copy.id === id) await capUnsaved(db, "books", [id, ...others]);
   return copy;
 }
 
@@ -260,11 +260,17 @@ export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
 }
 
 /** Drop all but the ten unsaved books last used and `spared`. Articles have a cap of their own. */
-export async function capUnsavedBooks(db: WrappedUserDb, spared: string[] = []) {
+export async function capUnsaved(
+  db: WrappedUserDb,
+  kind: "books" | "articles",
+  spared: string[] = [],
+) {
+  const unsaved = `saved = 0 AND deleted_at IS NULL
+     AND source ${kind === "articles" ? "=" : "!="} 'article'`;
   await db.runAsync(
-    `DELETE FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article'
+    `DELETE FROM books WHERE ${unsaved}
      AND NOT ${UNSENT_REMOVAL}
-     AND id NOT IN (SELECT id FROM books WHERE saved = 0 AND deleted_at IS NULL AND source != 'article' ORDER BY ${LAST_USED} DESC LIMIT 10)
+     AND id NOT IN (SELECT id FROM books WHERE ${unsaved} ORDER BY ${LAST_USED} DESC LIMIT 10)
      AND id NOT IN (${spared.map(() => "?").join(",")})`,
     spared,
   );

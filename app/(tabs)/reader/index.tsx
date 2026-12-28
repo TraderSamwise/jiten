@@ -29,7 +29,6 @@ import { useAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
 
-const isIOS = Platform.OS === "ios";
 const STALE_DAYS = 30;
 
 function parseBookRow(row: any): Book {
@@ -65,7 +64,10 @@ export default function LibraryScreen() {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
-  const [tab, setTab] = useAtom(libraryTabAtom);
+  const [chosenTab, setTab] = useAtom(libraryTabAtom);
+  // Articles are shared to the app on an iPhone. Elsewhere there are only those that a sync brings.
+  const hasTabs = Platform.OS === "ios" || books.some((b) => b.source === "article");
+  const tab = hasTabs ? chosenTab : "books";
 
   const loadBooks = useCallback(async () => {
     if (!userDb) return;
@@ -260,7 +262,7 @@ export default function LibraryScreen() {
         </View>
       )}
 
-      {isIOS && (
+      {hasTabs && (
         <View className="flex-row mx-4 mt-3 mb-1 rounded-lg bg-muted p-0.5">
           <Pressable
             onPress={() => setTab("books")}
