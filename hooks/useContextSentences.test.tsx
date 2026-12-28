@@ -82,6 +82,38 @@ describe("useContextSentences", () => {
     expect(result.current.hasMore).toBe(false);
   });
 
+  it("asks for two words with one spelling apart, and gives each its own sentence", async () => {
+    // Answers by the reading asked for, as the server does.
+    apiMocks.requestContextSentences.mockImplementation(
+      async ({ words }: { words: { word: string; reading: string }[] }) => ({
+        items: words.map(({ word, reading }) => ({
+          word,
+          sentences: [sentenceFor(word, reading)],
+        })),
+      }),
+    );
+    const { result } = renderSentences();
+    await act(async () => {
+      await result.current.start([entry(1, "方", "かた"), entry(2, "方", "ほう")]);
+    });
+    await waitFor(() => expect(result.current.rounds).toHaveLength(2));
+    expect(result.current.rounds.map((r) => [r.entry.id, r.readings])).toEqual([
+      [1, ["かた"]],
+      [2, ["ほう"]],
+    ]);
+  });
+
+  it("drops a sentence that was written for another word with that spelling", async () => {
+    apiMocks.requestContextSentences.mockResolvedValue({
+      items: [{ word: "方", sentences: [sentenceFor("方", "かた")] }],
+    });
+    const { result } = renderSentences();
+    await act(async () => {
+      await result.current.start([entry(2, "方", "ほう")]);
+    });
+    expect(result.current.rounds).toEqual([]);
+  });
+
   it("skips words the model returned nothing playable for", async () => {
     apiMocks.requestContextSentences.mockResolvedValue({
       items: [{ word: "食べる", sentences: [sentenceFor("食べる", "たべる")] }],
@@ -151,11 +183,14 @@ describe("useContextSentences", () => {
   });
 
   it("keeps generating past the first batch and reports a dropped one", async () => {
-    const many = Array.from({ length: 12 }, (_, i) => entry(i + 1, "本", "ほん"));
+    const many = Array.from({ length: 12 }, (_, i) => entry(i + 1, `本${i}`, "ほん"));
+    const answer = async ({ words }: { words: { word: string }[] }) => ({
+      items: words.map(({ word }) => ({ word, sentences: [sentenceFor(word, "ほん")] })),
+    });
     apiMocks.requestContextSentences
-      .mockResolvedValueOnce({ items: [{ word: "本", sentences: [sentenceFor("本", "ほん")] }] })
+      .mockImplementationOnce(answer)
       .mockRejectedValueOnce(new AiUnusableResponseError("nothing usable"))
-      .mockResolvedValueOnce({ items: [{ word: "本", sentences: [sentenceFor("本", "ほん")] }] });
+      .mockImplementationOnce(answer);
 
     const { result } = renderSentences();
     await act(async () => {
@@ -163,7 +198,6 @@ describe("useContextSentences", () => {
     });
 
     // Batches of 5, 5, 2: the first and last succeeded, the middle one was dropped.
-    // Every entry here shares one headword, so each batch reuses its single sentence.
     await waitFor(() => expect(result.current.hasMore).toBe(false));
     expect(apiMocks.requestContextSentences).toHaveBeenCalledTimes(3);
     expect(result.current.rounds).toHaveLength(7);

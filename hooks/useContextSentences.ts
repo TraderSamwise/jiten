@@ -6,6 +6,7 @@ import {
   type ContextSentence,
   type ContextSentenceRequestWord,
 } from "@/lib/context-sentences";
+import { surfaceReadings } from "@/lib/surface-readings";
 import { shouldHide } from "@/lib/tags";
 import type { DictEntry } from "@/db/types";
 
@@ -15,6 +16,8 @@ const LOOKAHEAD = 10;
 export interface ContextRound {
   entry: DictEntry;
   sentence: ContextSentence;
+  /** What the player may type; the sentence's own reading first. */
+  readings: string[];
 }
 
 /** The kanji form the player will be reading — kana-only entries have nothing to read. */
@@ -72,7 +75,9 @@ export function useContextSentences({
       for (const entry of batch) {
         const headword = getContextHeadword(entry);
         const sentence = headword ? byWord.get(headword)?.[0] : undefined;
-        if (sentence) produced.push({ entry, sentence });
+        if (!headword || !sentence) continue;
+        const readings = surfaceReadings(entry, headword, sentence.targetReading);
+        if (readings.length > 0) produced.push({ entry, sentence, readings });
       }
       return produced;
     },
@@ -83,6 +88,8 @@ export function useContextSentences({
     batchSize: BATCH_SIZE,
     lookahead: LOOKAHEAD,
     defaultErrorMessage: "Could not generate sentences.",
+    // The answer says only which word a sentence is for: 方 (かた) and 方 (ほう) are one.
+    keyOf: getContextHeadword,
     fetchBatch,
   });
 }

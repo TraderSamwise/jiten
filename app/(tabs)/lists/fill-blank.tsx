@@ -23,7 +23,11 @@ import { useWordFilter } from "@/hooks/useWordFilter";
 import { playEntryAudio } from "@/lib/audio";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
-import { MIN_FILL_BLANK_WORDS, toPlayableFillBlankEntries } from "@/lib/fill-blank-candidates";
+import {
+  MIN_FILL_BLANK_WORDS,
+  toAskableEntries,
+  toPlayableFillBlankEntries,
+} from "@/lib/fill-blank-candidates";
 import { X, Settings } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
 import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
@@ -140,14 +144,15 @@ export default function FillBlankScreen() {
     // Entry counts over-promise: words spelled the same collapse to one choice,
     // so the select screen's gate can pass where this one doesn't.
     const playable = toPlayableFillBlankEntries(ordered);
-    if (playable.length < MIN_FILL_BLANK_WORDS) {
+    const askable = toAskableEntries(playable);
+    if (askable.length === 0) {
       setStartError(
-        `This needs ${MIN_FILL_BLANK_WORDS} differently spelled words, so every question has four choices.`,
+        `This needs ${MIN_FILL_BLANK_WORDS} words that differ in spelling and sound, so every question has four choices.`,
       );
       return;
     }
 
-    setTotalPlayable(playable.length);
+    setTotalPlayable(askable.length);
     setCurrentIndex(0);
     setChosenIndex(null);
     answeredRef.current = false;
@@ -159,7 +164,7 @@ export default function FillBlankScreen() {
 
     let produced = 0;
     try {
-      produced = await questions.start(playable);
+      produced = await questions.start(askable, playable);
     } catch (err) {
       setStartError(err instanceof Error ? err.message : "Could not generate questions.");
       setPhase("select");

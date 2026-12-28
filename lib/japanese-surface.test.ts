@@ -42,6 +42,21 @@ describe("matchesHeadword", () => {
   });
 });
 
+describe("headwords without kanji, or with an honorific of their own", () => {
+  test("letters and digits are matched in either width", () => {
+    expect(matchesHeadword("Tシャツ", "Ｔシャツ")).toBe(true);
+    expect(matchesHeadword("２０", "２０")).toBe(true);
+    expect(matchesHeadword("水", "Ｔシャツ")).toBe(false);
+    expect(surfaceBelongsToHeadword("Ｔシャツ", "Ｔシャツ")).toBe(true);
+    expect(surfaceBelongsToHeadword("シャツ", "Ｔシャツ")).toBe(false);
+  });
+
+  test("御 belongs to 御中", () => {
+    expect(matchesHeadword("御中", "御中")).toBe(true);
+    expect(matchesHeadword("御社", "社")).toBe(true);
+  });
+});
+
 describe("surfaceBelongsToHeadword", () => {
   test("defers to matchesHeadword when the headword has kanji", () => {
     expect(surfaceBelongsToHeadword("食べました", "食べる")).toBe(true);

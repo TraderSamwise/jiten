@@ -181,6 +181,32 @@ describe("filterPlayableSentences", () => {
     expect(result.items[0].sentences).toEqual([valid]);
   });
 
+  test("keeps words of letters, digits or 御, and leaves the dots out of a reading", () => {
+    const sentenceOf = (surface: string, reading: string) => ({
+      sentence: `これは${surface}だ。`,
+      targetSurface: surface,
+      targetReading: reading,
+      english: "This is it.",
+    });
+    const result = filterPlayableSentences(
+      {
+        items: [
+          { word: "Tシャツ", sentences: [sentenceOf("Tシャツ", "ティーシャツ")] },
+          { word: "２０", sentences: [sentenceOf("２０", "にじゅう")] },
+          { word: "御中", sentences: [sentenceOf("御中", "おんちゅう")] },
+          { word: "ＣＭ", sentences: [sentenceOf("ＣＭ", "シー・エム")] },
+        ],
+      },
+      ["Ｔシャツ", "２０", "御中", "ＣＭ"],
+    );
+    expect(result.items.map((item) => [item.word, item.sentences[0].targetReading])).toEqual([
+      ["Ｔシャツ", "ティーシャツ"],
+      ["２０", "にじゅう"],
+      ["御中", "おんちゅう"],
+      ["ＣＭ", "シーエム"],
+    ]);
+  });
+
   test("tolerates a whitespace-padded echoed word", () => {
     const result = filterPlayableSentences(
       { items: [{ word: " 食べる ", sentences: [valid] }] },

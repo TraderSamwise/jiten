@@ -9,6 +9,12 @@
 export const KANA_ONLY = /^[ぁ-ゖァ-ヺーヽヾゝゞ]+$/;
 export const HAS_KANJI = /[一-鿿々]/;
 
+/** For comparing what the model wrote with what it was given: Tシャツ is Ｔシャツ. */
+export const normalizeWord = (text: string) => text.normalize("NFKC").trim();
+
+/** Nobody says, or types, the dots of シー・エム. */
+export const withoutDots = (reading: string) => reading.replace(/・/g, "");
+
 export function occurrences(haystack: string, needle: string): number {
   let count = 0;
   let from = 0;
@@ -24,19 +30,25 @@ export function occurrences(haystack: string, needle: string): number {
  * A conjugated surface keeps the headword's kanji: 食べる → 食べました, 新しい →
  * 新しかった. Requiring a shared kanji (and the same opening kanji, when the
  * headword starts with one) rejects a surface that belongs to some other word
- * entirely — which passes every self-contained check on its own.
+ * entirely — which passes every self-contained check on its own. A headword of letters
+ * or digits (Ｔシャツ, ２０) has to be there as it is.
  */
 export function matchesHeadword(targetSurface: string, headword: string): boolean {
   const headwordKanji = [...headword].filter((ch) => HAS_KANJI.test(ch));
-  if (headwordKanji.length === 0) return true;
+  if (headwordKanji.length === 0) {
+    return (
+      KANA_ONLY.test(headword) || normalizeWord(targetSurface).includes(normalizeWord(headword))
+    );
+  }
 
   if (!headwordKanji.some((ch) => targetSurface.includes(ch))) return false;
 
   const firstChar = [...headword][0];
   if (HAS_KANJI.test(firstChar)) {
-    // お待ちください / ご飯 — an honorific prefix is part of the surface, not the headword.
+    // お待ちください / ご飯 — an honorific prefix is part of the surface, not the headword,
+    // unless that has it too (御中).
     const stripped = targetSurface.replace(/^[おご御]/, "");
-    if ([...stripped][0] !== firstChar) return false;
+    if (![targetSurface, stripped].some((form) => form.startsWith(firstChar))) return false;
   }
 
   return true;
@@ -52,6 +64,6 @@ export function matchesHeadword(targetSurface: string, headword: string): boolea
  * and is wrong — it rejects irregulars like 来る → きます.
  */
 export function surfaceBelongsToHeadword(surface: string, headword: string): boolean {
-  if (!HAS_KANJI.test(headword)) return KANA_ONLY.test(surface);
+  if (KANA_ONLY.test(headword)) return KANA_ONLY.test(surface);
   return matchesHeadword(surface, headword);
 }

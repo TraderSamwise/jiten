@@ -21,6 +21,7 @@ const batch = vi.hoisted(() => {
     {
       entry: { id: 1 },
       sentence: { targetReading: "な" },
+      readings: ["な", "に"],
       options: [{ surface: "right" }, { surface: "wrong" }],
       answerIndex: 0,
     },
@@ -32,7 +33,7 @@ const batch = vi.hoisted(() => {
     start: async () => rounds.length,
     reset: () => {},
   };
-  return () => state;
+  return Object.assign(() => state, { state, rounds });
 });
 vi.mock("@/hooks/useContextSentences", () => ({
   useContextSentences: batch,
@@ -67,7 +68,26 @@ it.each([
   expect((await Promise.all(stored)).at(-1)).toEqual([{ total_items: 1 }]);
 });
 
-async function typeAnswer() {
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "な" } });
+it("the context game takes every reading of the word", async () => {
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  await typeAnswer("に");
+  await wait(2_000);
+  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
+});
+
+it("the context game says so when no sentence is left to play", async () => {
+  batch.state.rounds = [];
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  batch.state.rounds = batch.rounds;
+  expect(document.body.textContent).toContain("No sentences could be built from these words.");
+  expect(await db.getAllAsync("SELECT * FROM practice_sessions")).toEqual([]);
+});
+
+async function typeAnswer(kana = "な") {
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: kana } });
   await settle();
 }

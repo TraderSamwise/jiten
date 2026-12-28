@@ -1,7 +1,13 @@
 import { AiQuotaError, AiUnusableResponseError } from "./ai-errors";
 import { createApiClient } from "./api-client";
 import { getApiErrorMessage } from "./api-error";
-import { KANA_ONLY, occurrences, surfaceBelongsToHeadword } from "./japanese-surface";
+import {
+  KANA_ONLY,
+  normalizeWord,
+  occurrences,
+  surfaceBelongsToHeadword,
+  withoutDots,
+} from "./japanese-surface";
 
 /** One tappable choice. `word` is the list headword it was drawn from. */
 export interface FillBlankOption {
@@ -49,14 +55,11 @@ function isNonEmptyString(value: unknown, maxLength: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= maxLength;
 }
 
-/** The model echoes words back, so compare on a normalized form. */
-const normalize = (text: string) => text.normalize("NFC").trim();
-
 /** Normalized candidate word → the word exactly as the client supplied it. */
 export type CandidatePool = Map<string, string>;
 
 export function toCandidatePool(words: { word: string }[]): CandidatePool {
-  return new Map(words.map((candidate) => [normalize(candidate.word), candidate.word]));
+  return new Map(words.map((candidate) => [normalizeWord(candidate.word), candidate.word]));
 }
 
 /**
@@ -78,12 +81,12 @@ export function toPlayableOption(
 
   // Resolved back to the client's own string, so the option carries a word the
   // caller can match against its list rather than the model's rendering of it.
-  const supplied = candidates.get(normalize(word));
+  const supplied = candidates.get(normalizeWord(word));
   if (!supplied) return null;
-  if (!KANA_ONLY.test(reading)) return null;
+  if (!KANA_ONLY.test(withoutDots(reading))) return null;
   if (!surfaceBelongsToHeadword(surface, supplied)) return null;
 
-  return { word: supplied, surface, reading };
+  return { word: supplied, surface, reading: withoutDots(reading) };
 }
 
 /**
@@ -108,16 +111,15 @@ export function toPlayableQuestion(
 
   // Exactly once, so the blank is unambiguous.
   if (occurrences(sentence, answerSurface) !== 1) return null;
-  if (!KANA_ONLY.test(answerReading)) return null;
+  const spokenAnswer = withoutDots(answerReading);
+  if (!KANA_ONLY.test(spokenAnswer)) return null;
   // The model wrote a sentence about some other word.
   if (!surfaceBelongsToHeadword(answerSurface, headword)) return null;
   if (!Array.isArray(distractors)) return null;
 
+  const aroundBlank = sentence.split(answerSurface);
   const seenWords = new Set<string>([headword]);
   const seenSurfaces = new Set<string>([answerSurface]);
-  // Readings too: 見る and 観る are separate list words that both conjugate to
-  // みます, so matching on word and surface alone would show two right answers.
-  const seenReadings = new Set<string>([answerReading]);
   const playable: FillBlankOption[] = [];
 
   for (const candidate of distractors) {
@@ -126,12 +128,13 @@ export function toPlayableQuestion(
     // A second right answer, a duplicated button, or a word already sitting in
     // the sentence next to the blank it is supposed to fill.
     if (seenWords.has(option.word) || seenSurfaces.has(option.surface)) continue;
-    if (seenReadings.has(option.reading)) continue;
-    if (sentence.includes(option.surface)) continue;
+    // 見る and 観る are separate list words that both conjugate to みます, so this one
+    // may be right as well. Two wrong choices may sound alike.
+    if (option.reading === spokenAnswer) continue;
+    if (aroundBlank.some((text) => text.includes(option.surface))) continue;
 
     seenWords.add(option.word);
     seenSurfaces.add(option.surface);
-    seenReadings.add(option.reading);
     playable.push(option);
     if (playable.length === DISTRACTOR_COUNT) break;
   }
@@ -141,7 +144,7 @@ export function toPlayableQuestion(
   return {
     sentence,
     answerSurface,
-    answerReading,
+    answerReading: spokenAnswer,
     english,
     hint: hint.slice(0, MAX_HINT_LENGTH),
     distractors: playable,
@@ -178,7 +181,7 @@ export function filterPlayableQuestions(
 
   const requested = new Map(
     requests.map((request) => [
-      normalize(request.word),
+      normalizeWord(request.word),
       { word: request.word, candidates: toCandidatePool(request.candidates) },
     ]),
   );
@@ -190,7 +193,7 @@ export function filterPlayableQuestions(
     const { word: echoed, question } = item as Partial<FillBlankItem>;
     if (typeof echoed !== "string") continue;
 
-    const request = requested.get(normalize(echoed));
+    const request = requested.get(normalizeWord(echoed));
     if (!request || seen.has(request.word)) continue;
 
     const playable = toPlayableQuestion(question, request.word, request.candidates);

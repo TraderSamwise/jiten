@@ -4,6 +4,7 @@ import {
   getFillBlankHeadword,
   MIN_FILL_BLANK_WORDS,
   selectDistractorCandidates,
+  toAskableEntries,
   toPlayableFillBlankEntries,
 } from "./fill-blank-candidates";
 import type { DictEntry } from "@/db/types";
@@ -60,6 +61,24 @@ describe("getFillBlankHeadword", () => {
       entry(3, { kanji: "見る", kana: "みる" }),
     ];
     expect(toPlayableFillBlankEntries(entries).map((e) => e.id)).toEqual([1, 3]);
+  });
+});
+
+describe("words that sound alike", () => {
+  const bridge = entry(1, { kanji: "橋", kana: "はし" });
+  const chopsticks = entry(2, { kanji: "箸", kana: "はし" });
+  const others = ["いぬ", "ねこ", "とり"].map((kana, i) => entry(i + 3, { kana }));
+
+  test("are never offered beside each other", () => {
+    const picked = selectDistractorCandidates(bridge, [chopsticks, ...others]);
+    expect(picked).toHaveLength(3);
+    expect(picked).not.toContain(chopsticks);
+  });
+
+  test("are not asked about when too few others are left, though they are still choices", () => {
+    const four = [bridge, chopsticks, others[0], others[1]];
+    expect(toAskableEntries(four)).toEqual([others[0], others[1]]);
+    expect(toAskableEntries([...four, others[2]])).toHaveLength(5);
   });
 });
 
@@ -139,7 +158,7 @@ describe("selectDistractorCandidates", () => {
 describe("round size floor", () => {
   test("at the minimum, every word still has three others to stand beside", () => {
     const entries = Array.from({ length: MIN_FILL_BLANK_WORDS }, (_, i) =>
-      entry(i + 1, { kanji: `語${i}` }),
+      entry(i + 1, { kanji: `語${i}`, kana: "あいうえ"[i] }),
     );
     for (const target of entries) {
       expect(selectDistractorCandidates(target, entries).length).toBeGreaterThanOrEqual(3);
@@ -148,7 +167,7 @@ describe("round size floor", () => {
 
   test("one word short, and no word can be asked about", () => {
     const entries = Array.from({ length: MIN_FILL_BLANK_WORDS - 1 }, (_, i) =>
-      entry(i + 1, { kanji: `語${i}` }),
+      entry(i + 1, { kanji: `語${i}`, kana: "あいうえ"[i] }),
     );
     for (const target of entries) {
       expect(selectDistractorCandidates(target, entries).length).toBeLessThan(3);

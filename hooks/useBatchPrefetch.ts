@@ -21,6 +21,8 @@ export interface BatchPrefetchOptions<TItem, TRound> {
   /** Rounds kept in front of the player so a slow batch never stalls play. */
   lookahead: number;
   defaultErrorMessage: string;
+  /** Items with the same key are never in one batch. */
+  keyOf?: (item: TItem) => unknown;
   /** Turns one batch of items into playable rounds. Returning [] drops the batch. */
   fetchBatch: (batch: TItem[]) => Promise<TRound[]>;
 }
@@ -34,6 +36,7 @@ export function useBatchPrefetch<TItem, TRound>({
   batchSize,
   lookahead,
   defaultErrorMessage,
+  keyOf,
   fetchBatch,
 }: BatchPrefetchOptions<TItem, TRound>): BatchPrefetchState<TItem, TRound> {
   const [rounds, setRounds] = useState<TRound[]>([]);
@@ -53,6 +56,22 @@ export function useBatchPrefetch<TItem, TRound>({
   // effects flush would otherwise run against a stale closure.
   const fetchRef = useRef(fetchBatch);
   fetchRef.current = fetchBatch;
+  const keyRef = useRef(keyOf);
+  keyRef.current = keyOf;
+
+  /** The next items of the queue. One that shares its key with another waits its turn. */
+  const takeBatch = useCallback((): TItem[] => {
+    const batch: TItem[] = [];
+    const keys = new Set<unknown>();
+    queueRef.current = queueRef.current.filter((item) => {
+      const key = keyRef.current ? keyRef.current(item) : item;
+      if (batch.length === batchSize || keys.has(key)) return true;
+      keys.add(key);
+      batch.push(item);
+      return false;
+    });
+    return batch;
+  }, [batchSize]);
 
   const stop = useCallback(() => {
     stoppedRef.current = true;
@@ -97,7 +116,7 @@ export function useBatchPrefetch<TItem, TRound>({
         queueRef.current.length > 0 &&
         roundCountRef.current < targetRef.current
       ) {
-        const batch = queueRef.current.splice(0, batchSize);
+        const batch = takeBatch();
         try {
           await runBatchWithRetry(batch);
           failuresRef.current = 0;
@@ -121,7 +140,7 @@ export function useBatchPrefetch<TItem, TRound>({
     } finally {
       pumpingRef.current = false;
     }
-  }, [batchSize, defaultErrorMessage, runBatchWithRetry, stop]);
+  }, [defaultErrorMessage, runBatchWithRetry, stop, takeBatch]);
 
   const reset = useCallback(() => {
     stoppedRef.current = false;
@@ -149,7 +168,7 @@ export function useBatchPrefetch<TItem, TRound>({
 
       let produced = 0;
       try {
-        produced = await runBatchWithRetry(queueRef.current.splice(0, batchSize));
+        produced = await runBatchWithRetry(takeBatch());
       } catch (err) {
         if (err instanceof AiQuotaError) setQuotaExhausted(true);
         stop();
@@ -159,7 +178,7 @@ export function useBatchPrefetch<TItem, TRound>({
       else void pump();
       return produced;
     },
-    [batchSize, pump, reset, runBatchWithRetry, stop],
+    [pump, reset, runBatchWithRetry, stop, takeBatch],
   );
 
   const ensureAhead = useCallback(
