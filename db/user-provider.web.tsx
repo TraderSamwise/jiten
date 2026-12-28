@@ -7,10 +7,11 @@ import { repairRatchetedIntervals } from "./simple-repair";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
-import { setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
+import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
-import { classifyOpenError, isStorageFullError } from "./db-errors";
+import { DamagedDatabaseError, repairOnce } from "./damage";
+import { classifyOpenError, isDamageError, isStorageFullError } from "./db-errors";
 import { withTurns } from "./save-turns";
 import { reportStorageFull, STORAGE_FULL_MESSAGE } from "./storage-full";
 import {
@@ -40,6 +41,7 @@ interface UserDbState {
   userDb: WrappedUserDb | null;
   isReady: boolean;
   error?: string;
+  isDamaged?: boolean;
 }
 
 const BEGINS = /^\s*BEGIN\b/i;
@@ -163,20 +165,49 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
   };
 }
 
-async function openAndMigrateUserDb(): Promise<OpenUserDb> {
+/** The database cannot be used as it is, but maybe read for a backup. */
+class NeedsRecoveryError extends Error {
+  constructor(
+    reason: unknown,
+    readonly db: Pick<OpenUserDb, "raw" | "forRecovery">,
+  ) {
+    super(new DamagedDatabaseError().message, { cause: reason });
+  }
+}
+
+async function openAndMigrateUserDb(evenIfDamaged: boolean): Promise<OpenUserDb> {
   await lastClosed;
   // Proactively ask other windows to release OPFS locks before opening.
   await ensureLockAvailable();
-  return trackWork(migrateUserDb());
+  return trackWork(openUserDb(evenIfDamaged));
 }
 
-async function migrateUserDb(): Promise<OpenUserDb> {
+async function openUserDb(evenIfDamaged: boolean): Promise<OpenUserDb> {
   const handedOver = watchClose();
   const db = await SQLite.openDatabaseAsync("user.db");
+  try {
+    return await migrateUserDb(db, handedOver, evenIfDamaged);
+  } catch (err) {
+    if (!isDamageError(err) && !(err instanceof DamagedDatabaseError)) throw err;
+    // A cut-off write can leave the file shorter than its first page says, and SQLite
+    // then reads nothing of it unless this is on.
+    await db.execAsync("PRAGMA writable_schema = ON");
+    const forRecovery = accountHandle(db, handedOver).wrapped;
+    throw new NeedsRecoveryError(err, { raw: db, forRecovery });
+  }
+}
+
+async function migrateUserDb(
+  db: SQLite.SQLiteDatabase,
+  handedOver: () => boolean,
+  evenIfDamaged: boolean,
+): Promise<OpenUserDb> {
+  await db.execAsync("PRAGMA writable_schema = OFF");
   // On disk: a journal in memory is lost with the page, and leaves what it was writing
   // damaged for good. See "The journal of user.db on web" in docs/ARCHITECTURE.md.
   await db.execAsync("PRAGMA journal_mode = TRUNCATE");
   await db.execAsync("PRAGMA temp_store = MEMORY");
+  if (!evenIfDamaged) await repairOnce(db);
   await db.execAsync("PRAGMA foreign_keys = ON");
 
   // Run only pending migrations (tracked via PRAGMA user_version)
@@ -270,6 +301,8 @@ export function UserDatabaseProvider({
   // its generation and no-ops after an await if a newer lifecycle superseded it,
   // so a stale retry can never clobber an already-working session.
   const generation = useRef(0);
+  /** The user chose to go on with a damaged database, until the page is loaded again. */
+  const evenIfDamaged = useRef(false);
 
   const cancelRetry = useCallback(() => {
     if (retryTimer.current) {
@@ -281,7 +314,9 @@ export function UserDatabaseProvider({
   const runInit = useCallback(async (attempt = 0, gen = generation.current) => {
     if (gen !== generation.current) return; // superseded before we even started
     try {
-      const { raw, wrapped, close, forRecovery } = await openAndMigrateUserDb();
+      const { raw, wrapped, close, forRecovery } = await openAndMigrateUserDb(
+        evenIfDamaged.current,
+      );
       if (gen !== generation.current) return; // superseded while opening
       rawDbRef.current = raw;
       closeRef.current = close;
@@ -319,6 +354,10 @@ export function UserDatabaseProvider({
       }
       console.error("[UserDB Web] Init error:", err);
       captureException(err, { tags: { type: "database", source: "web_init" } });
+      if (err instanceof NeedsRecoveryError) {
+        rawDbRef.current = err.db.raw; // open, so coming back into view does not open it again
+        setRecoveryDb(err.db.forRecovery);
+      }
       setState({
         userDb: null,
         isReady: true,
@@ -329,7 +368,10 @@ export function UserDatabaseProvider({
             ? "opfs-lock"
             : isStorageFullError(err)
               ? STORAGE_FULL_MESSAGE
-              : String(err),
+              : err instanceof NeedsRecoveryError
+                ? err.message
+                : String(err),
+        isDamaged: err instanceof NeedsRecoveryError,
       });
     }
   }, []);
@@ -379,8 +421,13 @@ export function UserDatabaseProvider({
   if (state.error && state.error !== "opfs-lock") {
     return (
       <DbRecoveryScreen
-        error={{ message: state.error, source: "Database Init" }}
-        onDismiss={() => setState({ userDb: null, isReady: true })}
+        error={{ message: state.error, source: DATABASE_INIT }}
+        onDismiss={() => {
+          setState({ userDb: null, isReady: true });
+          if (!state.isDamaged || evenIfDamaged.current) return;
+          evenIfDamaged.current = true;
+          runInit(0, generation.current);
+        }}
       />
     );
   }

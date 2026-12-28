@@ -588,7 +588,8 @@ describe("the text of a book", () => {
       const damaged = new Database(file);
       try {
         const { tables, succeeded, failed } = await attemptBackup({
-          getAllAsync: async (sql: string) => damaged.prepare(sql).all(),
+          getAllAsync: async (sql: string, args: unknown[] = []) =>
+            damaged.prepare(sql).all(...args),
           getFirstAsync: async (sql: string, args: unknown[]) => damaged.prepare(sql).get(...args),
         } as never);
         expect(succeeded).toContain("books");

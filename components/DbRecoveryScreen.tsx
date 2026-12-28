@@ -1,9 +1,13 @@
 import { useState, useEffect } from "react";
 import { View, ScrollView, Pressable, Platform, StyleSheet, Text } from "react-native";
 import * as SQLite from "expo-sqlite";
+import { getSyncMeta } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { attemptBackup, BACKUP_TABLES, type BackupResult } from "@/lib/data-backup";
 import { saveAndShareFile } from "@/lib/file-transfer";
+
+/** The `source` of an error for which the database does not open. */
+export const DATABASE_INIT = "Database Init";
 
 interface RecoveryError {
   message: string;
@@ -18,8 +22,8 @@ interface DbRecoveryScreenProps {
 
 // Module-level DB ref — set by user-provider after init
 let recoveryDb: WrappedUserDb | null = null;
-// Module-level auth state — set by app layout after auth loads
-let isUserSignedIn = false;
+// Module-level auth state — set by app layout after auth loads, and null until then
+let isUserSignedIn: boolean | null = null;
 
 export function setRecoveryDb(db: WrappedUserDb | null) {
   recoveryDb = db;
@@ -80,21 +84,16 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
     recoveryDb ? "idle" : "no-db",
   );
   const [backup, setBackup] = useState<BackupResult | null>(null);
-  const [syncInfo, setSyncInfo] = useState<string | null>(null);
+  /** When this device last synced: null if it never did, undefined if that is not known. */
+  const [lastSync, setLastSync] = useState<string | null>();
   const [showStack, setShowStack] = useState(false);
 
   useEffect(() => {
     if (!recoveryDb) return;
-    // Try to get sync status
+    // Alone, as a read that fails must not reload the page.
     recoveryDb
-      .getFirstAsync<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'last_sync_at'")
-      .then((row) => {
-        if (row?.value) {
-          const date = new Date(row.value);
-          const ago = formatTimeAgo(date);
-          setSyncInfo(`Last synced ${ago}`);
-        }
-      })
+      .alone((db) => getSyncMeta(db, "last_sync_completed_at"))
+      .then((at) => setLastSync(at && formatTimeAgo(new Date(at))))
       .catch(() => {});
   }, []);
 
@@ -102,7 +101,7 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
     if (!recoveryDb) return;
     setBackupState("running");
     try {
-      const result = await attemptBackup(recoveryDb);
+      const result = await recoveryDb.alone(attemptBackup);
       setBackup(result);
     } catch (err) {
       console.error("[Recovery] Backup failed entirely:", err);
@@ -111,7 +110,7 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
     setBackupState("done");
   };
 
-  const isSynced = isUserSignedIn && !!syncInfo;
+  const canSyncBack = isUserSignedIn === true && lastSync !== null;
 
   return (
     <ScrollView style={s.container} contentContainerStyle={s.content}>
@@ -136,50 +135,25 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
       {/* Recovery instructions */}
       <View style={s.section}>
         <Text style={s.sectionTitle}>How to recover</Text>
-        {isSynced ? (
-          <>
-            <Text style={s.infoText}>
-              Your data is backed up to the cloud ({syncInfo}).
-              {"\n\n"}
-              <Text style={s.stepLabel}>Step 1:</Text> Try "Force Sync" below — this resets the
-              local database and re-downloads your data from the cloud. No data will be lost.
-              {"\n\n"}
-              <Text style={s.stepLabel}>Step 2:</Text> If that doesn't work, you can download a
-              local backup first, then reset manually.
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text style={s.infoText}>
-              {syncInfo && !isUserSignedIn
-                ? `You previously synced (${syncInfo}) but are currently signed out.`
-                : "You are not signed in, so there is no cloud backup."}
-              {"\n\n"}
-              {syncInfo && !isUserSignedIn ? (
-                <>
-                  <Text style={s.stepLabel}>Step 1:</Text> Sign in first — then "Force Sync" will
-                  restore your data from the cloud after resetting.
-                  {"\n\n"}
-                  <Text style={s.stepLabel}>Step 2:</Text> If you can't sign in, download a local
-                  backup below before resetting.
-                </>
-              ) : (
-                <>
-                  <Text style={s.stepLabel}>Step 1:</Text> Download a backup of your local data.
-                  This saves your lists, flashcard progress, books, and stats as a JSON file.
-                  {"\n\n"}
-                  <Text style={s.stepLabel}>Step 2:</Text> Reset the database to clear the
-                  corruption.
-                  {"\n\n"}
-                  <Text style={s.stepLabel}>Tip:</Text> Sign in to enable cloud sync — your data
-                  will be automatically backed up and restored across devices.
-                </>
-              )}
-            </Text>
-            <Text style={s.warningText}>
-              Without a backup or cloud sync, resetting will permanently delete all local data.
-            </Text>
-          </>
+        <Text style={s.infoText}>
+          {describeCloudCopy(isUserSignedIn, lastSync)}
+          {"\n\n"}
+          <Text style={s.stepLabel}>Step 1:</Text> Download a local backup below.{" "}
+          {lastSync === null
+            ? "Your data is only on this device."
+            : "Changes made since the last sync, your review history and your game scores are only on this device."}
+          {"\n\n"}
+          <Text style={s.stepLabel}>Step 2:</Text>{" "}
+          {canSyncBack
+            ? 'Tap "Force Sync". This resets the local database and downloads your synced data again.'
+            : 'Tap "Reset Database" to clear the corruption. If you use cloud sync, then sign in to download your synced data again.'}
+          {"\n\n"}
+          <Text style={s.stepLabel}>Step 3:</Text> Import the backup in Settings.
+        </Text>
+        {!canSyncBack && (
+          <Text style={s.warningText}>
+            Without a backup or cloud sync, resetting will permanently delete all local data.
+          </Text>
         )}
       </View>
 
@@ -208,15 +182,15 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
       {/* Actions */}
 
       {/* Force sync — primary action for signed-in users */}
-      {isSynced && (
+      {canSyncBack && (
         <Pressable style={s.buttonSuccess} onPress={resetDatabase}>
           <Text style={s.buttonText}>Force Sync</Text>
           <Text style={s.buttonSubtext}>Reset local database and restore from cloud</Text>
         </Pressable>
       )}
 
-      {/* Sign in — navigate directly, skips DB load */}
-      {!isUserSignedIn && (
+      {/* Sign in — a page of its own, which a database that fails to open would cover too */}
+      {isUserSignedIn === false && error.source !== DATABASE_INIT && (
         <Pressable
           style={s.buttonSuccess}
           onPress={() => {
@@ -228,7 +202,7 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
         >
           <Text style={s.buttonText}>Sign In</Text>
           <Text style={s.buttonSubtext}>
-            {syncInfo
+            {lastSync
               ? "Sign in to restore your data from the cloud"
               : "Enable cloud sync to protect your data"}
           </Text>
@@ -255,8 +229,8 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
       <Pressable style={s.buttonDanger} onPress={resetDatabase}>
         <Text style={s.buttonText}>Reset Database</Text>
         <Text style={s.buttonSubtext}>
-          {isSynced
-            ? "Delete local data (cloud data is safe)"
+          {canSyncBack
+            ? "Delete local data (synced data stays in the cloud)"
             : "Delete all local data — cannot be undone"}
         </Text>
       </Pressable>
@@ -267,6 +241,22 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
       </Pressable>
     </ScrollView>
   );
+}
+
+function describeCloudCopy(signedIn: boolean | null, lastSync: string | null | undefined) {
+  const account =
+    signedIn === null
+      ? "It is not known whether you are signed in."
+      : signedIn
+        ? "You are signed in."
+        : "You are not signed in.";
+  const synced =
+    lastSync === undefined
+      ? "It is not known when this device last synced."
+      : lastSync
+        ? `This device last synced ${lastSync}, and the cloud has your data as of then.`
+        : "This device has never synced, so there is no cloud backup of it.";
+  return `${account} ${synced}`;
 }
 
 function formatTimeAgo(date: Date): string {

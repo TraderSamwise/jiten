@@ -1,4 +1,4 @@
-import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-errors";
+import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -22,8 +22,11 @@ export interface ImportResult {
   refusedRows: number;
 }
 
-/** What `failed` says when some books, or their texts, could not be read. */
-export const SOME_BOOKS = "some books";
+/** What `failed` says when only a part of a table could be read. */
+const someOf = (table: string) => `some ${table}`;
+
+/** Also when the text of a book could not be read. */
+export const SOME_BOOKS = someOf("books");
 
 export const BACKUP_TABLES: {
   name: string;
@@ -335,29 +338,39 @@ export async function existingColumns(
   }
 }
 
-const isDamage = (err: unknown) => /malformed/i.test(String(err));
-
 /**
- * The books of a damaged database, one query each, or null if not even their ids
- * can be read. A book's text is stored in the middle of its row, so one bad page
- * of one text fails a query over the whole table.
+ * The rows of a damaged table that can still be read, or null if there is nothing to go
+ * by. One bad page fails a query over the whole table, so it is read in ever smaller
+ * parts, by where its key's index says that the rows are.
  */
-async function rescueBooks(db: WrappedUserDb, query: string) {
+async function rescueRows(db: WrappedUserDb, table: string, query: string) {
+  let places: number[];
   try {
-    const ids = await db.getAllAsync<{ id: string }>("SELECT id FROM books");
-    const rows: any[] = [];
-    for (const { id } of ids) {
-      try {
-        const row = await db.getFirstAsync<any>(`${query} WHERE id = ?`, [id]);
-        if (row) rows.push(row);
-      } catch (err) {
-        console.error(`[Recovery] Failed to back up book ${id}:`, err);
-      }
-    }
-    return rows.length > 0 ? { rows, complete: rows.length === ids.length } : null;
+    const rows = await db.getAllAsync<{ place: number }>(
+      `SELECT rowid AS place FROM ${table} ORDER BY ${PRIMARY_KEYS[table] ?? "id"}`,
+    );
+    places = rows.map((row) => row.place).sort((a, b) => a - b);
   } catch {
     return null;
   }
+  const rows: any[] = [];
+  const read = async (from: number, to: number): Promise<void> => {
+    try {
+      const part = await db.getAllAsync<any>(`${query} WHERE rowid BETWEEN ? AND ?`, [
+        places[from],
+        places[to],
+      ]);
+      for (const row of part) rows.push(row);
+    } catch (err) {
+      if (!isDamageError(err)) throw err;
+      if (from === to) return;
+      const middle = Math.floor((from + to) / 2);
+      await read(from, middle);
+      await read(middle + 1, to);
+    }
+  };
+  if (places.length > 0) await read(0, places.length - 1);
+  return rows.length > 0 ? { rows, complete: rows.length >= places.length } : null;
 }
 
 /** Add each live book's text to its row, and say whether all of them were read. */
@@ -381,19 +394,19 @@ async function readBookTexts(db: WrappedUserDb, books: any[]): Promise<boolean> 
 
 export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
   const result: BackupResult = { tables: {}, succeeded: [], failed: [] };
-  let allBooks = true;
   for (const table of BACKUP_TABLES) {
     try {
       const rows = await db.getAllAsync<any>(table.query);
       result.tables[table.name] = rows;
       result.succeeded.push(table.name);
     } catch (err) {
-      const rescued =
-        table.name === "books" && isDamage(err) ? await rescueBooks(db, table.query) : null;
+      const rescued = isDamageError(err)
+        ? await rescueRows(db, table.name, table.query).catch(() => null)
+        : null;
       if (rescued) {
-        result.tables.books = rescued.rows;
-        result.succeeded.push("books");
-        allBooks = rescued.complete;
+        result.tables[table.name] = rescued.rows;
+        result.succeeded.push(table.name);
+        if (!rescued.complete) result.failed.push(someOf(table.name));
         continue;
       }
       // This runs on a database that failed to open or migrate, which is
@@ -426,7 +439,7 @@ export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
   }
   if (result.tables.books) {
     const allTexts = await readBookTexts(db, result.tables.books);
-    if (!allBooks || !allTexts) result.failed.push(SOME_BOOKS);
+    if (!allTexts && !result.failed.includes(SOME_BOOKS)) result.failed.push(SOME_BOOKS);
   }
   return result;
 }
