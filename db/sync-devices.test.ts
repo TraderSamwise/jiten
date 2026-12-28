@@ -22,7 +22,11 @@ import { awardCrown } from "./rtk-progress";
 import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "./sync-helpers";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
-vi.mock("@/lib/last-user", () => ({ requireOwner: async () => {} }));
+/** Whose data the devices are recorded as holding. */
+let owner = "me";
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { getItem: async () => owner, setItem: async () => {} },
+}));
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 type Row = Record<string, unknown>;
@@ -108,6 +112,7 @@ beforeEach(async () => {
   for (const level of ["log", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation(() => {});
   server = createSyncServer();
+  owner = "me";
   devices = [];
   await addDevice();
   await addDevice();
@@ -1096,6 +1101,232 @@ describe("a row that cannot simply be written", () => {
     await b.db.runAsync("COMMIT");
     expect(await noteOn(b, "火")).toBe("in the transaction");
     expect(await settle()).toEqual(["ok", "ok"]);
+  });
+});
+
+describe("a row that one side refuses", () => {
+  const version = () => onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
+  const refused = async ({ db }: Device) =>
+    JSON.parse(
+      (
+        await db.getFirstAsync<{ value: string }>(
+          "SELECT value FROM sync_meta WHERE key = 'refused_rows'",
+        )
+      )?.value ?? "[]",
+    ) as string[];
+
+  /** Let every device sync in the background for an hour, and see that nobody wakes another. */
+  async function expectQuiet() {
+    const before = version();
+    for (let i = 0; i < 6; i++)
+      for (const { db, sync } of devices) {
+        pass(10 * 60_000);
+        expect(await sync(db, connect(server), { background: true })).toMatchObject({
+          ok: true,
+          pushed: 0,
+        });
+      }
+    expect(version()).toEqual(before);
+  }
+
+  /** Two lists `x` and `y` everywhere, then on `a` an edit that gives `x` the name of `y`. */
+  async function clashingEdit() {
+    const [a, b] = devices;
+    for (const id of ["x", "y"]) await createList(a, id);
+    await syncOn(a);
+    await syncOn(b);
+    await a.db.runAsync("UPDATE lists SET name = 'y', updated_at = ? WHERE id = 'x'", [now()]);
+    await saveNote(a, "水", "after it");
+  }
+
+  it("sends the rest of the rows when an update is refused", async () => {
+    const [a, b] = devices;
+    await clashingEdit();
+    server.exec("CREATE UNIQUE INDEX one_name ON lists(name)");
+    expect((await syncOn(a)).ok).toBe(true);
+    expect(onServer("SELECT mnemonic FROM user_kanji_notes")).toEqual([{ mnemonic: "after it" }]);
+    expect(await refused(a)).toEqual([expect.stringMatching(/^push lists x /)]);
+    await syncOn(b);
+    await expectQuiet();
+
+    server.exec("DROP INDEX one_name");
+    await saveNote(b, "火", "a reason to compare");
+    await syncOn(b);
+    await syncOn(a);
+    expect(onServer("SELECT name FROM lists WHERE id = 'x'")).toEqual([{ name: "y" }]);
+    expect(await refused(a)).toEqual([]);
+  });
+
+  it.each([
+    ["throws", () => {}],
+    ["says nothing, as on native", returnRefusals],
+  ])("takes the rest when an update is refused here and the driver %s", async (_, driver) => {
+    const [a, b] = devices;
+    await clashingEdit();
+    await syncOn(a);
+    await b.db.runAsync("CREATE UNIQUE INDEX one_name ON lists(name)");
+    driver(b);
+    expect((await syncOn(b)).ok).toBe(true);
+    expect(await noteOn(b, "水")).toBe("after it");
+    expect(await b.db.getAllAsync("SELECT name FROM lists WHERE id = 'x'")).toEqual([
+      { name: "x" },
+    ]);
+    expect(await refused(b)).toEqual([expect.stringMatching(/^pull lists x /)]);
+    // Its own older copy does not go back over the server's.
+    expect(onServer("SELECT name FROM lists WHERE id = 'x'")).toEqual([{ name: "y" }]);
+    await expectQuiet();
+
+    await b.db.runAsync("DROP INDEX one_name");
+    await saveNote(a, "火", "a reason to compare");
+    await syncOn(a);
+    await syncOn(b);
+    expect(await b.db.getAllAsync("SELECT name FROM lists WHERE id = 'x'")).toEqual([
+      { name: "y" },
+    ]);
+    expect(await refused(b)).toEqual([]);
+  });
+
+  it("does not have two devices wake each other over rows the server refuses", async () => {
+    const [a, b] = devices;
+    await syncOn(a);
+    server.exec("CREATE UNIQUE INDEX one_name ON lists(name)");
+    server.exec("INSERT INTO lists (id, name, created_at, updated_at) VALUES ('x', 'n', '', '')");
+    for (const device of [a, b]) {
+      await createList(device, `of-${devices.indexOf(device)}`);
+      await device.db.runAsync("UPDATE lists SET name = 'n'");
+      expect((await syncOn(device)).ok).toBe(true);
+      expect(await refused(device)).toHaveLength(1);
+    }
+    await expectQuiet();
+  });
+
+  it("sends and takes a card whose list is missing on the other side", async () => {
+    const [a, b] = devices;
+    await a.db.runAsync("PRAGMA foreign_keys = OFF");
+    await a.db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', 1, 'nowhere', '', 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
+      [now(), now()],
+    );
+    await syncOn(a);
+    await syncOn(b);
+    expect(await count(b, "srs_cards WHERE list_id = 'nowhere'")).toBe(1);
+    expect(await refused(a)).toEqual([]);
+    expect(await refused(b)).toEqual([]);
+    await expectQuiet();
+  });
+});
+
+describe("whose data it is", () => {
+  it("sends and takes nothing unless the data is recorded as this account's", async () => {
+    const [a] = devices;
+    await saveNote(a, "水", "of another account");
+    owner = "someone else";
+    const turso = connect(server);
+    const requests = [vi.spyOn(turso, "execute"), vi.spyOn(turso, "batch")];
+    expect((await a.sync(a.db, turso)).error).toMatch(/not recorded as belonging/);
+    for (const request of requests) expect(request).not.toHaveBeenCalled();
+    expect(server.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
+  });
+
+  it("sends nothing if that changes while it takes what the server has", async () => {
+    const [a, b] = devices;
+    await saveNote(b, "火", "on the server");
+    await syncOn(b);
+    await saveNote(a, "水", "not to be sent");
+    const result = await syncOn(a, async () => {
+      owner = "someone else";
+    });
+    expect(result.error).toMatch(/not recorded as belonging/);
+    expect(onServer("SELECT literal FROM user_kanji_notes")).toEqual([{ literal: "火" }]);
+  });
+});
+
+describe("when it compares", () => {
+  const compares = async (device: Device, background: boolean) => {
+    const turso = connect(server);
+    const batch = vi.spyOn(turso, "batch");
+    expect((await device.sync(device.db, turso, { background })).ok).toBe(true);
+    return batch.mock.calls.length > 0;
+  };
+
+  it("never does on the only device, after the first time", async () => {
+    const [a] = devices;
+    await syncOn(a);
+    for (let i = 0; i < 5; i++) {
+      await saveNote(a, "水", `${i}`);
+      pass(20 * 60_000);
+      expect(await compares(a, i % 2 === 0)).toBe(false);
+    }
+    expect(onServer("SELECT mnemonic FROM user_kanji_notes")).toEqual([{ mnemonic: "4" }]);
+  });
+
+  it("waits ten minutes for another device's changes unless asked, and sends its own", async () => {
+    const [a, b] = devices;
+    await syncOn(a);
+    await syncOn(b);
+    await saveNote(a, "水", "from a");
+    await syncOn(a);
+    await saveNote(b, "火", "from b");
+    expect(await compares(b, true)).toBe(false);
+    expect(onServer("SELECT literal FROM user_kanji_notes ORDER BY literal")).toHaveLength(2);
+    expect(await noteOn(b, "水")).toBeUndefined();
+    pass(10 * 60_000);
+    expect(await compares(b, true)).toBe(true);
+    expect(await noteOn(b, "水")).toBe("from a");
+
+    await saveNote(a, "氷", "again");
+    await syncOn(a);
+    expect(await compares(b, false)).toBe(true);
+    expect(await noteOn(b, "氷")).toBe("again");
+  });
+
+  it("does the first time after an update, and so finds what was missed before", async () => {
+    const [a, b] = devices;
+    await syncOn(a);
+    await syncOn(b);
+    await saveNote(a, "水", "missed");
+    await syncOn(a);
+    // As left by the build before: up to date by its own reckoning.
+    const [{ value }] = onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
+    await b.db.runAsync("DELETE FROM sync_meta WHERE key LIKE 'compared%'");
+    await setMeta(b, "last_seen_push_version", String(value));
+    await setMeta(b, "last_pulled_at", now());
+    expect(await compares(b, true)).toBe(true);
+    expect(await noteOn(b, "水")).toBe("missed");
+  });
+
+  it("does if the clock was set back since the last push", async () => {
+    const [a] = devices;
+    pass(24 * 3_600_000);
+    await syncOn(a);
+    pass(-24 * 3_600_000);
+    await saveNote(a, "水", "after the clock was put right");
+    expect(await compares(a, true)).toBe(true);
+    expect(onServer("SELECT literal FROM user_kanji_notes")).toHaveLength(1);
+  });
+
+  it("sends a row that was written late, under an earlier date", async () => {
+    const [a] = devices;
+    await syncOn(a);
+    const began = now();
+    pass(60_000);
+    await syncOn(a);
+    await a.db.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('水', 'late', ?)",
+      [began],
+    );
+    await syncOn(a);
+    expect(onServer("SELECT mnemonic FROM user_kanji_notes")).toEqual([{ mnemonic: "late" }]);
+  });
+
+  it("settles two edits of the same millisecond on one of them", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "from a");
+    await saveNote(b, "水", "from b");
+    expect(await settle()).toEqual(["ok", "ok"]);
+    expect(await noteOn(a, "水")).toBe(await noteOn(b, "水"));
   });
 });
 

@@ -13,6 +13,7 @@ import {
   LAST_PUSHED_AT_KEY,
   PAGE_SIZE,
   setSyncMeta,
+  shifted,
   writeTogether,
 } from "./sync-local";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
@@ -31,6 +32,16 @@ const COLUMNS_CACHE_KEY = "columns_cache";
 /** Sent with rows, so that other devices know there is something to pull. */
 export const BUMP_PUSH_VERSION: InStatement = {
   sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', CAST(COALESCE((SELECT value FROM sync_meta WHERE key = 'push_version'), '0') AS INTEGER) + 1)",
+  args: [],
+};
+
+/** With these around it, a batch raises the version only if it changed something. */
+export const MARK_CHANGES: InStatement = {
+  sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_mark', total_changes())",
+  args: [],
+};
+export const BUMP_IF_CHANGED: InStatement = {
+  sql: "INSERT OR REPLACE INTO sync_meta (key, value) SELECT 'push_version', CAST(COALESCE((SELECT value FROM sync_meta WHERE key = 'push_version'), '0') AS INTEGER) + 1 WHERE total_changes() > (SELECT CAST(value AS INTEGER) + 1 FROM sync_meta WHERE key = 'push_mark')",
   args: [],
 };
 
@@ -203,7 +214,6 @@ const isSet = (column: LocalColumn) => `${column.name} IS NOT ${column.dflt_valu
 /** A repair moves a row on by 1 ms, and more than one device may have done so. */
 const REPAIR_WINDOW_MS = 10;
 
-const shifted = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 const hasDate = (row: Record<string, any>) => !Number.isNaN(Date.parse(String(row.at)));
 const selectWithSet = (columns: LocalColumn[]) =>
   columns.map((c, i) => `, ${c.name} AS value${i}, ${isSet(c)} AS set${i}`).join("");

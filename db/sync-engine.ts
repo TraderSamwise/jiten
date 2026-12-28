@@ -13,9 +13,16 @@ import {
   PAGE_SIZE,
   placeholdersFor,
   setSyncMeta,
+  shifted,
   writeTogether,
 } from "./sync-local";
-import { BUMP_PUSH_VERSION, prepareServer, type TableColumns } from "./sync-schema";
+import {
+  BUMP_IF_CHANGED,
+  BUMP_PUSH_VERSION,
+  MARK_CHANGES,
+  prepareServer,
+  type TableColumns,
+} from "./sync-schema";
 import { requireOwner } from "@/lib/last-user";
 import { captureException } from "@/lib/sentry";
 
@@ -55,6 +62,8 @@ export const COMPARE_INTERVAL_MS = 10 * 60_000;
 /** Past this many newly refused rows the fault is not in the rows, and the user is told. */
 const MAX_REFUSED_ROWS = 20;
 const PUSH_SIZE = 500;
+/** How long before it is written a row may be dated, as when many are written at once. */
+const LATE_WRITE_MS = 5 * 60_000;
 /** SQLite allows an expression a depth of 1000, and each pair adds to it. */
 const PAIRS_ASKED = 200;
 
@@ -182,9 +191,14 @@ interface Run {
   /** The versions of rows that this device or the server refused, now and earlier. */
   refused: Set<string>;
   refusedBefore: Set<string>;
-  /** The version of each row taken from the server, so as not to send it back. */
-  taken: Map<string, string>;
+  /** The version of each row the server is known to have, so as not to send it again. */
+  known: Map<string, string>;
 }
+
+const lateBy = (at: string) => (at > EPOCH ? shifted(at, -LATE_WRITE_MS) : at);
+
+/** Kept between syncs for rows of late, which the next push looks at again. */
+const knownRows = new WeakMap<WrappedUserDb, Map<string, string>>();
 
 const nameOf = (table: SyncTable, key: string) => `${table.name} ${key}`;
 const refusalOf = (direction: Direction, table: SyncTable, key: string, at: string) =>
@@ -234,8 +248,8 @@ async function notHeld(
   });
 }
 
-/** Write the server's rows here, where they are newer. */
-async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void> {
+/** Write the server's rows here, where they are newer, or as new if it `winsTies`. */
+async function applyRows(run: Run, table: SyncTable, rows: Row[], winsTies = false): Promise<void> {
   if (rows.length === 0) return;
   const { db } = run;
   const { name, pk, timestampCol: at } = table;
@@ -247,7 +261,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
     .filter((c) => c !== pk)
     .map((c) => `${c} = excluded.${c}`)
     .join(", ")} WHERE excluded.${at} > ${name}.${at}
-      OR (excluded.${at} = ${name}.${at} AND NOT COALESCE(${table.pushFilter ?? "1"}, 0))`;
+      OR (excluded.${at} = ${name}.${at} AND NOT COALESCE(${winsTies ? "0" : (table.pushFilter ?? "1")}, 0))`;
   const insert = `INSERT OR IGNORE INTO ${name} (${cols.join(", ")}) VALUES (${placeholdersFor(cols)}) ${mutable ? update : ""}`;
   const pairs = name === "confusion_pairs";
   const onServer = pairs ? await pairIdsOnServer(db, run.turso, rows) : new Set<string>();
@@ -262,7 +276,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
         continue;
       }
       written.push(row);
-      if (mutable) run.taken.set(nameOf(table, key), String(row[at]));
+      if (mutable) run.known.set(nameOf(table, key), String(row[at]));
       try {
         run.pulled += (await db.runAsync(insert, valuesOf(row, cols))).changes;
         // OR IGNORE skips a new row that breaks a rule, but not an update that does.
@@ -277,7 +291,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
       const local = await findSamePair(db, row);
       if (!local) continue;
       await settlePair(db, local, row, cols, onServer);
-      run.taken.set(nameOf(table, String(row.id)), String(row[at]));
+      run.known.set(nameOf(table, String(row.id)), String(row[at]));
       run.pulled++;
     }
   };
@@ -309,7 +323,7 @@ async function pullRows(
   run: Run,
   table: SyncTable,
   keys: string[],
-  onPage?: (rows: number) => void,
+  { winsTies, onPage }: { winsTies?: boolean; onPage?: (rows: number) => void } = {},
 ): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   if (columnsOf(run, table).length === 0) return found;
@@ -317,7 +331,7 @@ async function pullRows(
     const page = keys.slice(i, i + PAGE_SIZE);
     const rows = await fetchRows(run, table, page);
     for (const row of rows) found.set(String(row[table.pk]), String(row[table.timestampCol]));
-    await applyRows(run, table, rows);
+    await applyRows(run, table, rows, winsTies);
     onPage?.(page.length);
   }
   return found;
@@ -325,13 +339,15 @@ async function pullRows(
 
 interface SentRow {
   table: SyncTable;
+  /** Whether it can change, so that the server may have it in a newer version. */
+  mutable: boolean;
   key: string;
   at: string;
 }
 
 interface Outgoing {
   statement: InStatement;
-  /** Absent for a statement that carries no row that can change. */
+  /** Absent for a statement that carries no row. */
   row?: SentRow;
 }
 
@@ -367,10 +383,10 @@ async function rowsToPush(
   const update = `ON CONFLICT(${pk}) DO UPDATE SET ${updates.join(", ")} WHERE excluded.${at} > COALESCE(${name}.${at}, '')`;
   const sql = `INSERT OR IGNORE INTO ${name} (${cols.join(", ")}) VALUES (${placeholdersFor(cols)}) ${mutable ? update : ""}`;
   return rows
-    .filter((row) => run.taken.get(nameOf(table, String(row._pk))) !== String(row._at))
+    .filter((row) => run.known.get(nameOf(table, String(row._pk))) !== String(row._at))
     .map((row) => ({
       statement: { sql, args: valuesOf(row, cols) },
-      row: mutable ? { table, key: String(row._pk), at: String(row._at) } : undefined,
+      row: { table, mutable, key: String(row._pk), at: String(row._at) },
     }));
 }
 
@@ -389,28 +405,35 @@ async function send(
   run: Run,
   outgoing: Outgoing[],
   onProgress?: (progress: number) => void,
-): Promise<{ left: SentRow[]; version: number }> {
+): Promise<{ left: SentRow[]; version: number; pushed: number }> {
   const left: SentRow[] = [];
   let version = NaN;
+  let pushed = 0;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
     const chunk = outgoing.slice(i, i + PUSH_SIZE);
     // With the last rows, so that nobody sees the new version without them.
     const last = i + PUSH_SIZE >= outgoing.length;
-    const after = last ? [BUMP_PUSH_VERSION, READ_PUSH_VERSION] : [];
+    // Unless they change nothing: each new version has every other device compare.
+    const before: InStatement[] = last ? [MARK_CHANGES] : [];
+    const after = last ? [pushed > 0 ? BUMP_PUSH_VERSION : BUMP_IF_CHANGED, READ_PUSH_VERSION] : [];
     for (let sent = false; !sent; ) {
       try {
-        const results = await run.turso.migrate([...chunk.map((o) => o.statement), ...after]);
+        const statements = [...before, ...chunk.map((o) => o.statement), ...after];
+        const results = await run.turso.migrate(statements);
         chunk.forEach(({ row }, j) => {
-          if (row && results[j].rowsAffected === 0) left.push(row);
+          const taken = results[before.length + j].rowsAffected > 0;
+          if (taken) pushed++;
+          if (row && (taken || !row.mutable)) run.known.set(nameOf(row.table, row.key), row.at);
+          else if (row) left.push(row);
         });
-        if (last) version = Number(results[results.length - 1].rows[0].value);
+        if (last) version = Number(results[results.length - 1].rows[0]?.value ?? 0);
         sent = true;
       } catch (err) {
         // A new row that breaks a rule is skipped, but an update that does fails
         // the batch. Leave it out, so that it cannot hold back the rest.
-        const index = refusedStatement(err);
-        const row = index === null ? undefined : chunk[index]?.row;
-        if (index === null || !row) throw err;
+        const index = (refusedStatement(err) ?? NaN) - before.length;
+        const row = chunk[index]?.row;
+        if (!row) throw err;
         refuse(run, "push", row.table, row.key, row.at);
         chunk.splice(index, 1);
         if (newlyRefused(run) > MAX_REFUSED_ROWS) {
@@ -422,16 +445,14 @@ async function send(
     }
     onProgress?.(Math.min(1, (i + PUSH_SIZE) / outgoing.length));
   }
-  return { left, version };
+  return { left, version, pushed };
 }
 
 /** Rows the server did not take: it has a newer version, or refused them. */
 async function takeInstead(run: Run, table: SyncTable, sent: SentRow[]): Promise<void> {
-  const theirs = await pullRows(
-    run,
-    table,
-    sent.map((row) => row.key),
-  );
+  // Two edits of one date: the first to arrive stands, here as well.
+  const keys = sent.map((row) => row.key);
+  const theirs = await pullRows(run, table, keys, { winsTies: true });
   const refused = sent.filter(({ key, at }) => !((theirs.get(key) ?? "") >= at));
   const settled = new Set<string>();
   if (table.name === "confusion_pairs")
@@ -583,7 +604,7 @@ export async function sync(
       pulled: 0,
       refused: new Set(),
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
-      taken: new Map(),
+      known: new Map(knownRows.get(localDb)),
     };
     onProgress?.(0.1);
 
@@ -600,9 +621,9 @@ export async function sync(
     const wanted = [...pull.values()].reduce((n, keys) => n + keys.length, 0);
     let done = 0;
     for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES])
-      await pullRows(run, table, pull.get(table.name) ?? [], (n) =>
-        onProgress?.(0.1 + (0.4 * (done += n)) / wanted),
-      );
+      await pullRows(run, table, pull.get(table.name) ?? [], {
+        onPage: (n) => onProgress?.(0.1 + (0.4 * (done += n)) / wanted),
+      });
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
     onProgress?.(0.5);
@@ -615,20 +636,22 @@ export async function sync(
     const outgoing: Outgoing[] = (await readLosingPairs(localDb)).map((id) => ({
       statement: { sql: "DELETE FROM confusion_pairs WHERE id = ?", args: [id] },
     }));
+    // After a compare that is only a matter of ties, so not worth the whole library.
+    const all = lastPushedAt <= EPOCH || lastPushedAt > startedAt;
+    const since = lateBy(comparing && all ? startedAt : lastPushedAt);
     for (const table of MUTABLE_TABLES) {
-      const since = comparing ? startedAt : lastPushedAt;
-      const changed = await rowsToPush(run, table, since, push.get(table.name) ?? []);
-      // Each push has every other device compare, so one that is bound to be
-      // refused is made only when the user asks for a sync.
-      const refusedBefore = ({ row }: Outgoing) =>
-        !!row && run.refusedBefore.has(refusalOf("push", table, row.key, row.at));
-      outgoing.push(...changed.filter((row) => !background || !refusedBefore(row)));
+      const rows = await rowsToPush(run, table, since, push.get(table.name) ?? []);
+      // A compare tries refused rows again; until then they would fail each time.
+      const wasRefused = ({ row }: Outgoing) =>
+        row && run.refusedBefore.has(refusalOf("push", table, row.key, row.at));
+      outgoing.push(...rows.filter((row) => comparing || !wasRefused(row)));
     }
     // Sessions have no deleted state. Were all of them sent that the server lacks,
     // a history cleared on one device would come back from another.
     for (const table of CLOUD_APPEND_TABLES)
-      outgoing.push(...(await rowsToPush(run, table, lastPushedAt, [])));
+      outgoing.push(...(await rowsToPush(run, table, lateBy(lastPushedAt), [])));
     let seen: number | null = comparing ? version : null;
+    let pushed = 0;
     if (outgoing.length > 0) {
       const sent = await send(run, outgoing, (p) => onProgress?.(0.5 + p * 0.5));
       await localDb.runAsync("DELETE FROM sync_meta WHERE key = ?", [LOSING_PAIRS_KEY]);
@@ -638,9 +661,14 @@ export async function sync(
       }
       // Only if nobody else has pushed since we last knew what the server holds.
       const known = comparing ? version : Number(await getSyncMeta(localDb, COMPARED_VERSION_KEY));
-      if (known === version && sent.version === version + 1) seen = sent.version;
+      const expected = sent.pushed > 0 ? version + 1 : version;
+      pushed = sent.pushed;
+      if (known === version && sent.version === expected) seen = sent.version;
     }
-    await saveRefused(run, comparing && !background);
+    await saveRefused(run, comparing);
+    const late = lateBy(pushStartedAt);
+    for (const [row, at] of run.known) if (at < late) run.known.delete(row);
+    knownRows.set(localDb, run.known);
     await setSyncMeta(localDb, LAST_PUSHED_AT_KEY, pushStartedAt);
     if (seen !== null) {
       await setSyncMeta(localDb, COMPARED_VERSION_KEY, String(seen));
@@ -653,7 +681,7 @@ export async function sync(
     }
     onProgress?.(1);
     onLabel?.("");
-    log(`pushed ${outgoing.length} rows`);
+    log(`pushed ${pushed} rows`);
 
     // 4. Large columns, synced once rather than with every change to their row
     const pulled = run.pulled + (await syncBlobColumns(localDb, turso));
@@ -661,8 +689,8 @@ export async function sync(
       throw new Error(`Sync could not write ${newlyRefused(run)} rows`);
 
     await setSyncMeta(localDb, LAST_SYNC_COMPLETED_AT_KEY, new Date().toISOString());
-    log(`complete: pulled ${pulled}, pushed ${outgoing.length}`);
-    return { ok: true, pulled, pushed: outgoing.length };
+    log(`complete: pulled ${pulled}, pushed ${pushed}`);
+    return { ok: true, pulled, pushed };
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     console.error("[Sync] Error:", errorMsg);

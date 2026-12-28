@@ -12,6 +12,7 @@ export const COMPARED_AT_KEY = "compared_at";
 /** Rows asked for at once. A thousand cards are under a tenth of what the server will send. */
 export const PAGE_SIZE = 1000;
 
+export const shifted = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 export const placeholdersFor = (values: readonly unknown[]) => values.map(() => "?").join(", ");
 
 export async function getSyncMeta(db: WrappedUserDb, key: string): Promise<string | null> {
