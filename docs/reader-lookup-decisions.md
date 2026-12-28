@@ -1861,7 +1861,8 @@ Accepted:
 - A text file or an article with `<ruby>` tags in it shows the tags, where it
   used to show the ruby. Nothing the app offers produces one: the file picker
   asks for plain text, and articles and Syosetu chapters arrive as text. Its
-  saved place is converted to the same character.
+  saved place is converted to the same character. The tags after it are now text
+  still to come, so one that was finished can become unfinished when it is opened.
 - A place saved in a file with `\r\n` can land a little further on, once: one
   character for each line before the loaded slice, which starts ten pages back.
 

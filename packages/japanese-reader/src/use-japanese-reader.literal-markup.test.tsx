@@ -60,7 +60,7 @@ function configField(html: string, name: string): number {
 const openingPosition = (html: string) =>
   configField(html, "sliceCharOffset") + configField(html, "targetLocalChar");
 
-/** Put the document the hook generated on the page, as its own script would. */
+/** Put the document the hook generated on the page, as it does itself when it loads. */
 function boot(html: string) {
   const field = (name: string) => configField(html, name);
   document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
@@ -102,15 +102,17 @@ async function readThrough(
     loadBook: async () => book,
     saveProgress: async (progress) => void saves.push(progress),
   };
-  const { result } = renderHook(() =>
-    useJapaneseReader({
-      bookId: "b1",
-      bookSource,
-      backend: BACKEND,
-      settings: SETTINGS,
-      settingsActions: SETTINGS_ACTIONS,
-      isDark: true,
-    }),
+  const { result, rerender } = renderHook(
+    (settings: JapaneseReaderSettings) =>
+      useJapaneseReader({
+        bookId: "b1",
+        bookSource,
+        backend: BACKEND,
+        settings,
+        settingsActions: SETTINGS_ACTIONS,
+        isDark: true,
+      }),
+    { initialProps: SETTINGS },
   );
   result.current.readerViewRef.current = {
     postMessage: (data: string) => window.dispatchEvent(new MessageEvent("message", { data })),
@@ -133,16 +135,26 @@ async function readThrough(
       while (handled.length > 0) await handled.shift();
     });
   }
-  return {
-    openedAt,
-    saves,
+  const look = () => ({
     text: state.pageEl!.textContent,
     paragraphs: [...state.pageEl!.querySelectorAll("p")].map((p) => p.textContent),
     // All but the page's own spacer.
     elements: [
       ...new Set([...state.pageEl!.querySelectorAll(":not(#end-spacer)")].map((el) => el.tagName)),
     ],
+  });
+  return {
+    openedAt,
+    saves,
+    ...look(),
     atEnd: state.loadedEndChar === state.totalChars,
+    /** What the page shows once a furigana setting has changed under it. */
+    lookAfterSettingChange: async () => {
+      const { sliceId } = state;
+      rerender({ ...SETTINGS, readerCounterFurigana: true });
+      await waitFor(() => expect(state.sliceId).not.toBe(sliceId));
+      return look();
+    },
   };
 }
 
@@ -273,6 +285,25 @@ describe("a book with ruby tags that is not an Aozora download", () => {
       expect(page.elements).toEqual(["P"]);
     },
   );
+
+  test("is still shown as written once a furigana setting changes", async () => {
+    const page = await readThrough(`${ruby}と猫。${REST}`, "import");
+    const after = await page.lookAfterSettingChange();
+    expect(after.text!.startsWith(`${ruby}と猫。`)).toBe(true);
+    expect(after.elements).toEqual(["P"]);
+  });
+
+  test("an Aozora download shows its ruby, and only markup that lays out text", async () => {
+    const page = await readThrough(`${ruby}<button title="x">と</button>猫。<br />`, "aozora");
+    for (const shown of [page, await page.lookAfterSettingChange()]) {
+      expect(shown.text).toBe("犬（いぬ）と猫。");
+      expect(shown.elements).toEqual(["RUBY", "RP", "RT", "BR"]);
+    }
+  });
+
+  test("a place past the end of the text is the end", async () => {
+    expect((await readThrough(REST, "import", { charOffset: 9999 })).openedAt).toBe(REST.length);
+  });
 
   /** It used to be shown whole, as markup, and its place counted the characters that showed. */
   test.each([

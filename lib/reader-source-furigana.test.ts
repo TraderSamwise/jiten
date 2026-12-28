@@ -13,8 +13,8 @@ import type {
 
 // ── Duplicated helpers (same logic as [bookId].tsx) ──
 
-function bookHasSourceFurigana(rawContent: string, source = "aozora"): boolean {
-  return (source === "aozora" && /<ruby[\s>]/.test(rawContent)) || hasAozoraMarkup(rawContent);
+function bookHasSourceFurigana(rawContent: string): boolean {
+  return /<ruby[\s>]/.test(rawContent) || hasAozoraMarkup(rawContent);
 }
 
 function hasFuriganaActive(
@@ -66,10 +66,6 @@ describe("bookHasSourceFurigana", () => {
 
   it("detects XHTML <ruby> tags", () => {
     expect(bookHasSourceFurigana("<ruby>漢字<rt>かんじ</rt></ruby>")).toBe(true);
-  });
-
-  it("takes <ruby> tags for text in a book from anywhere else", () => {
-    expect(bookHasSourceFurigana("<ruby>漢字<rt>かんじ</rt></ruby>", "import")).toBe(false);
   });
 
   it("detects Aozora annotations ［＃", () => {

@@ -34,7 +34,7 @@ const BOOK_TAGS = new Set(
 );
 const BOOK_ATTRIBUTES = new Set("alt class colspan dir height rowspan src style width".split(" "));
 
-/** A book's markup with only the tags and attributes that lay out text. No text is dropped. */
+/** A book's markup with only the tags and attributes that lay out text. */
 export function keepBookMarkup(html: string): string {
   return html.replace(
     /<!--[\s\S]*?-->|<(\/?)([a-z][a-z0-9]*)([^>]*)>?|</gi,

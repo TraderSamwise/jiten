@@ -274,7 +274,7 @@ function placeInModel(
     const before = sliceContent(markup, 0, charOffset).text;
     return Math.min(parseBookContent(before, model.format).totalChars, model.totalChars);
   }
-  if (totalChars < model.totalChars) return charOffset;
+  if (totalChars < model.totalChars) return Math.min(charOffset, model.totalChars);
   // The model counted this book's tags and the page never did, so only the
   // part of the place before the slice has them.
   const before = Math.max(0, charOffset - window);
