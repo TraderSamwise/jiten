@@ -1958,7 +1958,7 @@ place saved further on in the same slice as one of these had counted what the
 page showed. Reading each book from the start and saving at up to 1,500 places,
 of which 1% could not be judged:
 
-- 41% used to open off the text they were saved on, by up to 57 characters. Now
+- 40% used to open off the text they were saved on, by up to 57 characters. Now
   14% do, by up to 25.
 - 7% open further off than they did, by up to 20 characters, most of them places
   that used to open exactly. A place saved from now on opens exactly, unless its
