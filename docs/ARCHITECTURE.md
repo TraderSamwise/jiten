@@ -791,7 +791,16 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
 - **`writeForSure()`** (`db/sync-local.ts`) is the only way to open a transaction once the database is in use: a sync's writes, a list import, a restore, a change of owner and deleting a list (`lib/delete-list.ts`). It is stored whole or not at all. It runs in `db.alone()` (`db/save-turns.ts`): all statements share one connection, so a save made meanwhile would join the transaction and be undone with it, and a read that finds no room would end it. Whatever else the app reads or saves waits until it is over. `work` must use the database it is given, as the app's own would wait for ever. It sets a mark in `sync_meta` first and looks for it after the commit. Any statement can make SQLite undo the transaction, even a read that needs room, and native says nothing of it; what follows would then be stored on its own. So `work` gets a database that looks for the mark after each read and each refused write, and does nothing more once it is gone. As native does not say why it refused a write either, the first refusal is followed by a large write that shows whether there is room.
 - **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN` (only another open transaction makes it fail, and `writeForSure()` leaves none), a failed `COMMIT` outside `writeForSure()`, a failed schema change, an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
-- **Migrations** run on the driver directly, before the wrapper, so a migration that is refused on native is counted as done.
+- **Migrations** are checked, see below.
+
+### Migrations on native
+
+`migrateNative()` (`db/migrate-native.ts`) checks that each step of `USER_DB_MIGRATIONS` took effect. Until JTN-81 a refused step was counted as done once a later one succeeded, and 76 of the 103 could be lost like that without a trace. Web needs none of this: a refused statement throws there, so the launch stops and the next one goes on from the same step.
+
+- **A table, column or index** counts as added once it is there. Whatever is missing is added at every launch, also if an earlier release skipped it. A column that comes late gets its values from the cloud at the next sync, if the device syncs. One that cannot be added is reported to Sentry.
+- **A step that changes rows** reports a refusal itself. The version then stays at that step, and later ones of its kind wait with it, since the one that makes the built-in lists anew deletes what an earlier one was to keep. The app opens all the same.
+- **Rows that an earlier release left as they were** are repaired once, by `SKIPPED_STEP_REPAIRS`: words and confusion pairs without a date, which never reached the cloud, and lists in which no word has a place. The rest cannot be told from what the user did, or does no harm.
+- **A new step** has to be repeatable, and either add one table, column or index or only change rows. `partAddedBy()` tells which.
 
 ## Cloud Sync
 

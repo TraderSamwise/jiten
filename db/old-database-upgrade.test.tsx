@@ -2,9 +2,6 @@
  * @vitest-environment jsdom
  *
  * A database an older release wrote, opened by the real providers.
- *
- * `it.fails` marks a fault that exists today. Fixing one turns its test red; drop
- * the `.fails` in the same change.
  */
 import React from "react";
 import Database from "better-sqlite3";
@@ -16,7 +13,8 @@ import { connect, createSyncServer } from "@/test/sync-server";
 import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
-import { USER_DB_MIGRATIONS } from "./user-migrations";
+import * as migrations from "./migrate-native";
+import { partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 import * as native from "./user-provider.native";
 import * as web from "./user-provider.web";
 
@@ -142,7 +140,16 @@ const contents = (file: Database.Database): Record<string, Row[]> =>
 /** Everything that must not depend on how the upgrade went. */
 const state = (file: Database.Database) => ({
   rows: contents(file),
-  schema: file.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all(),
+  indexes: file
+    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name")
+    .all(),
+  // By name, as a column that was made up for comes last.
+  columns: file
+    .prepare(
+      `SELECT t.name AS "table", c.name, c.type, c."notnull", c.dflt_value, c.pk
+       FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY 1, 2`,
+    )
+    .all(),
   version: file.pragma("user_version", { simple: true }),
   flags: file.prepare("SELECT key FROM app_flags ORDER BY key").pluck().all(),
 });
@@ -190,7 +197,8 @@ describe.each(PLATFORMS)("a database of an older release on %s", (platform) => {
  * then starts the app again. The result must be that of an upgrade left alone.
  */
 async function interruptEach(platform: Platform, how: "killed" | "refused" | "full") {
-  for (const release of [57, 87]) {
+  // The first of them can still have a list of the user's marked as built in.
+  for (const release of [36, 57, 87]) {
     const make = () => {
       const file = oldUserDb(release, platform);
       fill(file, release, platform);
@@ -211,6 +219,9 @@ async function interruptEach(platform: Platform, how: "killed" | "refused" | "fu
     }
   }
 }
+
+/** Fails as it runs, and not before. */
+const REFUSED = "UPDATE never SET x = -1";
 
 const WRITES = /^\s*(PRAGMA user_version =|CREATE|ALTER|INSERT|UPDATE|DELETE)/i;
 
@@ -269,9 +280,145 @@ describe("a write the database cannot store", () => {
   it("on web, is made up for if it was the only one", SLOW, () => interruptEach("web", "refused"));
 
   // op-sqlite hides the error, so the step is counted as done and never comes back.
-  it.fails("on native, is made up for if it was the only one", () =>
+  it("on native, is made up for if it was the only one", SLOW, () =>
     interruptEach("native", "refused"),
   );
+});
+
+describe("a step that an earlier release skipped on native", () => {
+  const upgraded = () => {
+    const file = oldUserDb(USER_DB_MIGRATIONS.length);
+    fill(file, USER_DB_MIGRATIONS.length);
+    return file;
+  };
+  const parts = USER_DB_MIGRATIONS.flatMap((sql) => partAddedBy(sql) ?? []);
+  const drop = (file: Database.Database, part: string) => {
+    const [table, column] = part.split(".");
+    if (column) file.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    else if (part.startsWith("idx_")) file.exec(`DROP INDEX ${part}`);
+    else file.exec(`DROP TABLE ${part}`);
+  };
+
+  it("is made up for, whichever table, column or index it was to add", SLOW, async () => {
+    const whole = upgraded();
+    await launch("native", whole);
+    const { columns, indexes } = state(whole);
+    let dropped = 0;
+    for (const part of parts) {
+      const file = upgraded();
+      try {
+        drop(file, part);
+      } catch {
+        // Another part needs it, so an upgrade without it did not get through.
+        continue;
+      }
+      dropped++;
+      expect(await launch("native", file), part).not.toBeNull();
+      expect(state(file), part).toMatchObject({ columns, indexes });
+    }
+    expect(dropped).toBeGreaterThan(60);
+  });
+
+  it("takes the values of a column it lacked from the cloud", async () => {
+    const server = createSyncServer();
+    const syncs = async (db: WrappedUserDb) => {
+      await setDataOwner(db, "me");
+      expect(await sync(db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
+    };
+    const tablet = upgraded();
+    await launch("native", tablet, async (db) => {
+      await db.runAsync("UPDATE lists SET new_per_session = 40 WHERE id = 'mine'");
+      await syncs(db);
+    });
+
+    const phone = upgraded();
+    drop(phone, "lists.new_per_session");
+    // As it was before this release, which adds the column as it opens.
+    const older = vi.spyOn(migrations, "migrateNative").mockResolvedValue(true);
+    await launch("native", phone, syncs);
+    older.mockRestore();
+    expect(parts).toContain("lists.new_per_session");
+    expect(phone.prepare("SELECT * FROM lists").get()).not.toHaveProperty("new_per_session");
+
+    await launch("native", phone, syncs);
+    const kept = "SELECT new_per_session FROM lists WHERE id = 'mine'";
+    expect(phone.prepare(kept).pluck().get()).toBe(40);
+    expect(server.prepare(kept).pluck().get()).toBe(40);
+  });
+
+  it("dates and ranks the words it left without", async () => {
+    const file = upgraded();
+    file.exec(`UPDATE list_entries SET updated_at = NULL, position = NULL WHERE list_id = 'mine';
+      UPDATE confusion_pairs SET updated_at = NULL`);
+    await launch("native", file);
+    const words = "SELECT entry_id, position, updated_at FROM list_entries WHERE list_id = 'mine'";
+    expect(file.prepare(`${words} ORDER BY entry_id`).raw().all()).toEqual([
+      [1, 0, day(1)],
+      [2, 1, day(1)],
+      [3, 2, day(1)],
+    ]);
+    expect(file.prepare("SELECT updated_at FROM confusion_pairs").pluck().all()).toEqual([day(3)]);
+  });
+
+  it("leaves the order of a list that has places by now", async () => {
+    const file = upgraded();
+    file.exec("UPDATE list_entries SET position = NULL WHERE list_id = 'mine' AND entry_id < 3");
+    const shown = "SELECT entry_id FROM list_entries WHERE list_id = 'mine' ORDER BY position, id";
+    const before = file.prepare(shown).pluck().all();
+    await launch("native", file);
+    expect(file.prepare(shown).pluck().all()).toEqual(before);
+  });
+});
+
+describe("a step that is refused at every launch, on native", () => {
+  const refuseAll = (file: Database.Database, refused: RegExp) => {
+    return new Proxy(file, {
+      get(target, key) {
+        if (key === "prepare")
+          return (sql: string) => target.prepare(refused.test(sql) ? REFUSED : sql);
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+
+  it("does not keep the app from opening, nor cost the user a list", async () => {
+    const file = oldUserDb(36);
+    fill(file, 36);
+    file.exec("CREATE TABLE never (x CHECK (x > 0)); INSERT INTO never VALUES (1)");
+    const refusing = () => refuseAll(file, /UPDATE lists SET is_default = 0/);
+    expect(await launch("native", refusing())).not.toBeNull();
+    // Built-in lists the app makes meanwhile.
+    for (const n of [1, 2])
+      insert(file, "lists", {
+        ...{ id: `default-rtk-lesson-${n}`, name: `RTK Lesson ${n}`, is_default: 1 },
+        ...{ created_at: day(50), updated_at: day(50) },
+      });
+    expect(await launch("native", refusing())).not.toBeNull();
+    expect(file.pragma("user_version", { simple: true })).toBe(33);
+
+    expect(await launch("native", file)).not.toBeNull();
+    expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
+    expect(file.prepare("SELECT id, is_default FROM lists ORDER BY id").raw().all()).toEqual([
+      ["default-rtk-lesson-1", 1],
+      ["default-rtk-lesson-2", 1],
+      ["mine", 0],
+      ["own", 0],
+    ]);
+  });
+
+  it("does not hold up the others, if it is an index", async () => {
+    const file = oldUserDb(87);
+    fill(file, 87);
+    file.exec(`DROP INDEX idx_confusion_pairs_unique;
+      UPDATE confusion_pairs SET kanji_literal_a = '日', kanji_literal_b = '月';
+      INSERT INTO confusion_pairs SELECT 'again', entry_id_a, kanji_literal_a, entry_id_b,
+        kanji_literal_b, confusion_type, confusion_count, last_confused_at, created_at, updated_at,
+        deleted_at FROM confusion_pairs`);
+    for (let i = 0; i < 2; i++) expect(await launch("native", file)).not.toBeNull();
+    expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
+    expect(file.prepare("SELECT COUNT(*) FROM confusion_pairs").pluck().get()).toBe(2);
+  });
 });
 
 it.each(PLATFORMS)("survives an older app being put back, on %s", async (platform) => {

@@ -19,6 +19,13 @@ const unmarkOwnLists = (names: string) =>
      AND created_at NOT IN (SELECT created_at FROM lists WHERE is_default = 1
        GROUP BY created_at HAVING COUNT(*) > 1)`;
 
+/** The built-in lists of before they had fixed ids. Today's stay, however late this runs. */
+const OLD_BUILT_IN_LISTS = "is_default = 1 AND id NOT LIKE 'default-%'";
+
+const DATE_LIST_ENTRIES = "UPDATE list_entries SET updated_at = added_at WHERE updated_at IS NULL";
+const DATE_CONFUSION_PAIRS =
+  "UPDATE confusion_pairs SET updated_at = last_confused_at WHERE updated_at IS NULL";
+
 export const USER_DB_MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS lists (
     id TEXT PRIMARY KEY,
@@ -146,8 +153,8 @@ export const USER_DB_MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_practice_sessions_list ON practice_sessions(list_id)`,
   `CREATE INDEX IF NOT EXISTS idx_practice_sessions_date ON practice_sessions(started_at)`,
   // Re-seed default lists: delete stale defaults and clear flags so seedDefaultListsIfNeeded re-creates them
-  `DELETE FROM srs_cards WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1)`,
-  `DELETE FROM lists WHERE is_default = 1`,
+  `DELETE FROM srs_cards WHERE list_id IN (SELECT id FROM lists WHERE ${OLD_BUILT_IN_LISTS})`,
+  `DELETE FROM lists WHERE ${OLD_BUILT_IN_LISTS}`,
   `DELETE FROM app_flags WHERE key IN ('default_lists_seeded', 'default_vocab_lists_seeded', 'rtk_lessons_seeded')`,
   `ALTER TABLE practice_events ADD COLUMN assisted INTEGER DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS confusion_events (
@@ -172,9 +179,9 @@ export const USER_DB_MIGRATIONS = [
   `ALTER TABLE app_flags ADD COLUMN updated_at TEXT DEFAULT NULL`,
   `ALTER TABLE confusion_pairs ADD COLUMN updated_at TEXT DEFAULT NULL`,
   // Backfill updated_at
-  `UPDATE list_entries SET updated_at = added_at WHERE updated_at IS NULL`,
+  DATE_LIST_ENTRIES,
   `UPDATE app_flags SET updated_at = datetime('now') WHERE updated_at IS NULL`,
-  `UPDATE confusion_pairs SET updated_at = last_confused_at WHERE updated_at IS NULL`,
+  DATE_CONFUSION_PAIRS,
   // Add deleted_at to mutable tables
   `ALTER TABLE lists ADD COLUMN deleted_at TEXT DEFAULT NULL`,
   `ALTER TABLE list_entries ADD COLUMN deleted_at TEXT DEFAULT NULL`,
@@ -291,6 +298,25 @@ export const USER_DB_MIGRATIONS = [
   // engine clones, mixes in about ten.
   `ALTER TABLE lists ADD COLUMN new_per_session INTEGER DEFAULT 10`,
 ];
+
+/**
+ * What can be made up for if one of these was skipped long ago, which phones did not notice.
+ * Without a date, a word or a pair is never sent; built-in words have none, as they never are.
+ * A list with no places at all shows an import in no order. One with some is left as it is.
+ */
+export const SKIPPED_STEP_REPAIRS = [
+  `${DATE_LIST_ENTRIES} AND list_id NOT IN (SELECT id FROM lists WHERE is_default = 1)`,
+  DATE_CONFUSION_PAIRS,
+  `${BACKFILL_LIST_POSITIONS} AND list_entries.list_id NOT IN
+     (SELECT list_id FROM list_entries WHERE position IS NOT NULL)`,
+];
+
+/** What a migration adds, as `table`, `index` or `table.column`. Null if it changes rows. */
+export function partAddedBy(sql: string): string | null {
+  const column = /^\s*ALTER TABLE (\w+) ADD COLUMN (\w+)/i.exec(sql);
+  if (column) return `${column[1]}.${column[2]}`;
+  return /^\s*CREATE (?:UNIQUE )?(?:TABLE|INDEX) IF NOT EXISTS (\w+)/i.exec(sql)?.[1] ?? null;
+}
 
 // The repair of already-ratcheted intervals is deliberately NOT here. It is
 // keyed to an `app_flags` row rather than `PRAGMA user_version`, and the flag is
