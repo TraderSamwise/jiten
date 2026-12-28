@@ -147,8 +147,10 @@ export function shipsOwnRuby(source: string, rawContent: string): boolean {
 
 /** The text of a book as it is stored, in the form its places are counted in. */
 export function parseStoredBook(source: string, rawContent: string): TextModel {
-  // Aozora's own ruby goes to the page whole, which counts all but the readings.
-  if (shipsOwnRuby(source, rawContent)) return parseBookContent(keepBookMarkup(rawContent), "html");
+  // Aozora's own ruby goes to the page whole, which counts all but the readings,
+  // and a line break as one character however it is written.
+  if (shipsOwnRuby(source, rawContent))
+    return parseBookContent(keepBookMarkup(rawContent).replace(/\r\n?/g, "\n"), "html");
   const text = source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
   return hasAozoraMarkup(text)
     ? parseBookContent(stripAozoraBoilerplate(text), "aozora")

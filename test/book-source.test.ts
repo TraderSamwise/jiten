@@ -42,12 +42,15 @@ describe("saving progress in a book", () => {
     expect(await source().loadBook("b1")).toMatchObject({ charOffset: 0, totalChars: 10 });
   });
 
-  it("counts an Aozora book with its own ruby as the page does", async () => {
-    const line = "<ruby>漢字<rp>（</rp><rt>かんじ</rt><rp>）</rp></ruby>を読む。\n";
-    await db.runAsync(
-      "UPDATE books SET source = 'aozora', raw_content = ?, char_offset = 0, scroll_position = 0.5",
-      [line.repeat(200)],
-    );
-    expect(await source().loadBook("b1")).toMatchObject({ charOffset: 900, totalChars: 1800 });
-  });
+  it.each(["\n", "\r\n"])(
+    "counts an Aozora book with its own ruby as the page does",
+    async (end) => {
+      const line = `<ruby>漢字<rp>（</rp><rt>かんじ</rt><rp>）</rp></ruby>を読む。<br />${end}`;
+      await db.runAsync(
+        "UPDATE books SET source = 'aozora', raw_content = ?, char_offset = 0, scroll_position = 0.5",
+        [line.repeat(200)],
+      );
+      expect(await source().loadBook("b1")).toMatchObject({ charOffset: 900, totalChars: 1800 });
+    },
+  );
 });
