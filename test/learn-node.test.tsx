@@ -14,6 +14,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { GenerationState } from "@/hooks/useMnemonicGeneration";
 import type { CourseFrame } from "@/lib/rtk-course";
 
 // vi.mock factories are hoisted above every const in this file, so everything
@@ -38,6 +39,7 @@ const h = vi.hoisted(() => {
     reload: vi.fn(),
     saveMnemonic: vi.fn(async () => {}),
     saveKeyword: vi.fn(async (_text: string) => {}),
+    askForStory: vi.fn(async () => "a story"),
     // A test can take the strokes tier away, as a user without it has.
     noStrokes: false,
     strokesStatus: null as string | null,
@@ -177,13 +179,9 @@ vi.mock("@/hooks/useKanjiMnemonic", () => ({
   }),
 }));
 
-vi.mock("@/hooks/useMnemonicGeneration", () => ({
-  useMnemonicGeneration: () => ({
-    state: { literal: null, story: null, attempt: 0, loading: false, message: null },
-    generate: async () => null,
-    prefetch: async () => {},
-  }),
-}));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({}) }));
+vi.mock("@/lib/env", () => ({ env: {} }));
+vi.mock("@/lib/kanji-mnemonic-ai", () => ({ requestKanjiMnemonic: h.askForStory }));
 
 // The drills, stubbed: a button per callback, and a label naming the question.
 vi.mock("@/components/rtk/MeetFrame", () => ({
@@ -193,17 +191,26 @@ vi.mock("@/components/rtk/MeetFrame", () => ({
     saving,
     saveError,
     canGenerate,
+    generation,
+    onGenerate,
+    onKeyword,
   }: {
     frame: CourseFrame;
     onSave: (s: string, keyword: string | null) => void;
     saving?: boolean;
     saveError?: string | null;
     canGenerate: boolean;
+    generation: GenerationState;
+    onGenerate: (fresh: boolean) => void;
+    onKeyword: (keyword: string) => Promise<void>;
   }) => (
     <div>
       <span>{`MEET:${frame.literal}`}</span>
       <span>{`CANGEN:${canGenerate}`}</span>
       <span>{saving ? "SAVING" : (saveError ?? "")}</span>
+      <span>{generation.loading ? "WRITING" : `STORY:${generation.story}`}</span>
+      <button onClick={() => onGenerate(true)}>generate</button>
+      <button onClick={() => onKeyword("mine").catch(() => {})}>change keyword</button>
       <button onClick={() => onSave("a story", null)}>save</button>
       <button onClick={() => onSave("a story", "mine")}>save both</button>
     </div>
@@ -525,6 +532,31 @@ describe("a node's first visit", () => {
     fireEvent.click(screen.getByText("save both"));
     expect(await screen.findByText(/^DRILL:/)).toBeTruthy();
     expect(h.saveKeyword).toHaveBeenLastCalledWith("mine");
+  });
+
+  it("shows no story for a keyword that was changed while it was written", async () => {
+    h.crown = 0;
+    h.only = 1;
+    const stories: ((story: string) => void)[] = [];
+    h.askForStory.mockImplementation(() => new Promise((resolve) => stories.push(resolve)));
+    render(<LearnNodeScreen />);
+    fireEvent.click(await screen.findByText("generate"));
+
+    // One that was refused is no change.
+    h.saveKeyword.mockRejectedValueOnce(new Error("refused"));
+    await act(async () => fireEvent.click(screen.getByText("change keyword")));
+    expect(screen.getByText("WRITING")).toBeTruthy();
+    await act(async () => stories[0]("the first"));
+    expect(screen.getByText("STORY:the first")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("generate"));
+    await act(async () => fireEvent.click(screen.getByText("change keyword")));
+    await act(async () => stories[1]("too late"));
+    expect(screen.getByText("STORY:the first")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("generate"));
+    await act(async () => stories[2]("for the new one"));
+    expect(screen.getByText("STORY:for the new one")).toBeTruthy();
   });
 
   it("offers no editor before it knows whether there is a story to replace", async () => {

@@ -98,6 +98,7 @@ function MeetStep({
   generation,
   canGenerate,
   onGenerate,
+  onKeywordChanged,
   onDone,
 }: {
   frame: CourseFrame;
@@ -107,6 +108,7 @@ function MeetStep({
   generation: GenerationState;
   canGenerate: boolean;
   onGenerate: (frame: CourseFrame, keyword: string | null, fresh: boolean) => void;
+  onKeywordChanged: () => void;
   onDone: (outcome: "saved" | "skipped") => void;
 }) {
   const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
@@ -174,7 +176,11 @@ function MeetStep({
           setSaveError(NOT_SAVED);
         }
       }}
-      onKeyword={storeKeyword}
+      onKeyword={async (text) => {
+        await storeKeyword(text);
+        // A story still being written lands on the keyword before this one.
+        onKeywordChanged();
+      }}
       onKeep={() => onDone("saved")}
       onSkip={() => onDone("skipped")}
     />
@@ -344,7 +350,7 @@ export default function LearnNodeScreen() {
   const { markDirty } = useSync();
   // Held by the runner, not the step: the story cache and the node-ahead
   // prefetch have to outlive the frame that asked for the first story.
-  const { state: generation, generate } = useMnemonicGeneration();
+  const { state: generation, generate, dropPending } = useMnemonicGeneration();
 
   const ref = useMemo(() => nodeRefFromParams(unit, node), [unit, node]);
   // One sitting of this node: a stable node id alone would collapse every pass
@@ -802,6 +808,7 @@ export default function LearnNodeScreen() {
           generation={generation}
           canGenerate={!strokesArriving}
           onGenerate={onGenerate}
+          onKeywordChanged={dropPending}
           onDone={onDone}
         />
       ) : session.cleared.length > 0 && crowned !== nodeId(ref) ? (

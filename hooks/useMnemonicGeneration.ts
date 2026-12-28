@@ -122,5 +122,11 @@ export function useMnemonicGeneration() {
     [fetchStory],
   );
 
-  return { state, generate };
+  /** The story on its way will not be shown. It is still kept for its own keyword. */
+  const dropPending = useCallback(() => {
+    requestId.current += 1;
+    setState((current) => ({ ...current, loading: false }));
+  }, []);
+
+  return { state, generate, dropPending };
 }

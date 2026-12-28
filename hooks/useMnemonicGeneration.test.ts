@@ -97,7 +97,7 @@ describe("what it will not do", () => {
     const { result } = renderHook(() => useMnemonicGeneration());
     // Warming the frames ahead was removed: it generated for frames nobody had
     // reached and billed the quota for stories that were never shown.
-    expect(Object.keys(result.current).sort()).toEqual(["generate", "state"]);
+    expect(Object.keys(result.current).sort()).toEqual(["dropPending", "generate", "state"]);
   });
 
   it("charges once when two taps race for the same story", async () => {
