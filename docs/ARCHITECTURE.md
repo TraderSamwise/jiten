@@ -661,7 +661,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 ## Kanji notes
 
-`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is.
+`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is, and take no typing meanwhile: a save waits while a restore, a list import or a part of a sync is stored, and the Learn page moves on after it.
 
 ## Web Layout and Header System
 
@@ -784,6 +784,22 @@ Only the worker, OPFS and IndexedDB are modelled there.
 
 `db/web-journal.test.ts` runs the provider on the patched worker itself and cuts its writes off.
 
+### Databases damaged earlier
+
+The journal in memory left databases that are damaged for good. `repairOnce()` (`db/damage.ts`) looks for them as `user.db` is opened on web, before anything is written.
+
+- **What there is.** Of 420 writes cut off at random points, 51 left the database intact, 86 damaged only its indexes, 35 its indexes and unused pages, 211 its tables, and 37 left one that does not open. Most of these open without a message, and answer some queries wrongly.
+- **Repaired without a word:** a database that is intact once `REINDEX` has run and has lost no row. It is one transaction on the on-disk journal, kept only if `integrity_check` then passes, so a repair that is cut off or finds no room changes nothing.
+- **A damaged table** is never repaired. `quick_check` looks at the pages of the tables first: a row can be left in two of them, and filling such a table again would lose the row and the signs of it.
+- **A lost row** shows in the primary key's index, which still names it. `REINDEX` would wipe out that trace, so such a database is not repaired. A row that was being added at the cut can look the same: 10 of the 56 samples with only their indexes damaged go to the recovery screen for that. The other indexes are not asked, as they also hold traces of rows that were only being changed, which are not lost.
+- **Rows held twice.** A row that its index had lost was added again by the next sync or edit. The one changed last stays, with a book's text if only the other had it. If no date tells two different ones apart, the user decides.
+- **Everything else** goes to the recovery screen, for a backup and a reset. "Dismiss" opens the database as it is, if it opens at all, until the page is loaded again.
+- **Once per device.** `PRAGMA application_id = 75` says that a database was found intact or was repaired. A check that fails for another reason, such as no room, lets the app open and is made again at the next start.
+- **`writable_schema`** lets SQLite read a file that is shorter than its first page says. It is on only for the recovery screen's backup, never in a database that the app goes on using.
+- **What it costs.** For 40,000 cards (57 MB, in Node) the check takes 0.7 s, once, and a repair 1.4 s.
+
+`db/damage.test.ts` damages databases in the old way and runs the provider, the recovery screen and sync on them.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
@@ -793,7 +809,16 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
 - **`writeForSure()`** (`db/sync-local.ts`) is the only way to open a transaction once the database is in use: a sync's writes, a list import, a restore, a change of owner and deleting a list (`lib/delete-list.ts`). It is stored whole or not at all. It runs in `db.alone()` (`db/save-turns.ts`): all statements share one connection, so a save made meanwhile would join the transaction and be undone with it, and a read that finds no room would end it. Whatever else the app reads or saves waits until it is over. `work` must use the database it is given, as the app's own would wait for ever. It sets a mark in `sync_meta` first and looks for it after the commit. Any statement can make SQLite undo the transaction, even a read that needs room, and native says nothing of it; what follows would then be stored on its own. So `work` gets a database that looks for the mark after each read and each refused write, and does nothing more once it is gone. As native does not say why it refused a write either, the first refusal is followed by a large write that shows whether there is room.
 - **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN` (only another open transaction makes it fail, and `writeForSure()` leaves none), a failed `COMMIT` outside `writeForSure()`, a failed schema change, an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
-- **Migrations** run on the driver directly, before the wrapper, so a migration that is refused on native is counted as done.
+- **Migrations** are checked, see below.
+
+### Migrations on native
+
+`migrateNative()` (`db/migrate-native.ts`) checks that each step of `USER_DB_MIGRATIONS` took effect. Until JTN-81 a refused step was counted as done once a later one succeeded, and 76 of the 103 could be lost like that without a trace. Web needs none of this: a refused statement throws there, so the launch stops and the next one goes on from the same step.
+
+- **A table, column or index** counts as added once it is there. Whatever is missing is added at every launch, also if an earlier release skipped it. A column that comes late gets its values from the cloud at the next sync, if the device syncs. One that cannot be added is reported to Sentry.
+- **A step that changes rows** reports a refusal itself. The version then stays at that step, and later ones of its kind wait with it, since the one that makes the built-in lists anew deletes what an earlier one was to keep. The app opens all the same. Until all steps have run (`isUpToDate()`), it makes no built-in lists, refuses a hard sync and warns before a change of account, as words can still lack their date and a list of the user's own be marked as built in. A sync that ran meanwhile passed over those, so each step that changes rows makes the next sync compare everything.
+- **Rows that an earlier release left as they were** are repaired once, if that is certain: words and confusion pairs without a date, which never reached the cloud, get theirs, and the next sync compares everything so that they are sent. The rest does no harm, or cannot be told from what is normal. A list in which no word has a place, for one, is also what a hard sync brings back if the list is from before places, and ranking its words would move the place the user has reached.
+- **A new step** has to be repeatable, and either add one table, column or index or only change rows. `partAddedBy()` tells which.
 
 ## Cloud Sync
 
@@ -929,7 +954,7 @@ Built-in lists and the starter book had random ids until March 2026. `giveDefaul
 
 - **Two built-in lists of one name** become one. The one used last keeps its settings, its words in their order and the user's place, and gets the words that only the other has. All cards stay: `dropSpareCards()` drops the spare ones before a study session.
 - **Two starter books on a device that has never synced**: one gets the fixed id, if possible one without a reading place. The other is dropped if it has no place and no pinned readings, and is then no longer marked as built in, so that it does not look like one the user deleted. Otherwise it stays under its own id as an ordinary book, which syncs with its text. A place never moves between ids, or two devices that know both would lose one.
-- **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other. If it made one between a hard sync and the next launch, that one goes, as it was never sent.
+- **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other, also if the user deleted the one there was. If it made one because a hard sync had not brought the books back yet, that one goes at the next launch, as it was never sent, unless the other one was deleted.
 - **Its changes are dated just after the version seen**, not today. What was read on another device since then wins.
 - **Cards that move to a fixed id** are dated so too, and the next sync compares, since cards do sync though their list does not. Builds before JTN-87 left the date alone, so the cloud kept the old list id, and after a hard sync or on another device the cards were in no list. `moveCardsInCloud()` (`db/moved-cards.ts`) moves such cards in the cloud itself, with whatever review is the latest there. It knows what an old id stood for from the cards this device has moved, or from the row of the list, which the builds of 7 March 2026 sent. So it runs once per device before anything replaces the cards here, and if it fails, that sync or hard sync stops before it changes a card, and the next one tries again.
 - **What a repair changed without a date** stays when a card has only been moved. A pulled card dated just after the one here brings its list and whether it is deleted, and nothing else.
@@ -991,7 +1016,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted.
 - **The app meanwhile.** What the app reads or saves waits until the restore is over, as for any `writeForSure()`, so a screen opened meanwhile loads after it. Sign Out is off meanwhile.
 - **Another window.** A hand-over waits 5 seconds for a restore. A longer one, such as 40,000 cards at about 10 seconds, is undone if the user turns to another window, and both the restore and the saves waiting for it are reported as not done.
-- **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
+- **Damage.** A table that cannot be read whole is read in ever smaller parts, and book texts one at a time. `failed` then has, for example, `some books`, whatever could be read, since nothing tells how many rows there were. Such a file can hold a row twice, of which a restore takes the one changed last, and lacks the rows that are lost.
 
 **Lists doubled by earlier restores.** From October to December 2026 a restore put the words of a file beside those of the built-in lists here. `dropDoubledWords()` (`lib/doubled-words.ts`) leaves one of each whenever Lists is opened, before anything is seeded; the check takes a few milliseconds. No card is touched. The place stays at the word that `study_place` notes. Builds before 28 December 2026 made no note, and the count alone does not say whether it was made before or after the doubling. In a list of words `countInWords()` settles it by the flashcard answers in `practice_events`: a word never answered was not passed. Kanji answers are not logged, so in the kanji and RTK lists, as in any list without such answers, the count stays unless it is beyond the last word. Someone who studied one of those in order while it was doubled skips words, and so does someone who had been through a list of words once and started over. A restore reads the place in a file from a doubled device by the same rule.
 
@@ -1160,6 +1185,8 @@ Current stores with `.load()`:
 
 - `useBookmarkStore` — bookmark icons across all screens
 - `useListsStore` — list index (names, entry counts, SRS progress)
+
+Both load through `readBetweenChanges()`, which reads again if a list changed meanwhile. Whatever changes a list on screen calls `noteListChange()` for that, as `addList()`, `removeList()` and `updateList()` do.
 
 **To add a new store:** Add a `.load(userDb)` method to the store, then add the call to `reloadStores()` in `sync-provider.tsx`.
 

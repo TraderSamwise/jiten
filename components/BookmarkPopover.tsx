@@ -5,7 +5,7 @@ import { Text } from "@/components/ui/text";
 import type { WrappedUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
-import { createList } from "@/lib/create-list";
+import { useCreateList } from "@/hooks/useCreateList";
 import { parseListRow } from "@/stores/lists";
 import { Plus, Check, FolderOpen } from "@/lib/icons";
 import {
@@ -48,6 +48,7 @@ export function BookmarkPopover({
   const [loading, setLoading] = useState(true);
   const [showNewList, setShowNewList] = useState(false);
   const [newListName, setNewListName] = useState("");
+  const { create, creating } = useCreateList();
   const [popoverHeight, setPopoverHeight] = useState(0);
 
   const isKanji = kanjiLiteral != null;
@@ -124,7 +125,7 @@ export function BookmarkPopover({
   }
 
   async function handleCreateList() {
-    const list = userDb && (await createList(userDb, newListName));
+    const list = await create(newListName);
     if (!list) return;
     markDirty();
     setLists((prev) => [...prev, list].sort((a, b) => a.name.localeCompare(b.name)));
@@ -159,11 +160,14 @@ export function BookmarkPopover({
                 placeholderTextColor="#999"
                 value={newListName}
                 onChangeText={setNewListName}
+                editable={!creating}
                 onSubmitEditing={handleCreateList}
                 autoFocus
               />
-              <Pressable onPress={handleCreateList} className="px-2 py-1">
-                <Text className="text-sm font-medium text-primary">Create</Text>
+              <Pressable onPress={handleCreateList} disabled={creating} className="px-2 py-1">
+                <Text className="text-sm font-medium text-primary">
+                  {creating ? "Creating..." : "Create"}
+                </Text>
               </Pressable>
             </View>
           ) : (

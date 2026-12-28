@@ -709,7 +709,11 @@ describe.each([
         INSERT INTO sync_meta (key, value)
         VALUES ('remote_schema_version', '1'), ('removed_book:old', '1')`);
       addBook(file, "old", 5, change);
-      for (const whileOpen of [hardSyncs, hardSyncs, syncs]) {
+      const thenOpensLibrary = async (db: WrappedUserDb) => {
+        await hardSyncs(db);
+        await seedDefaultBookIfNeeded(db);
+      };
+      for (const whileOpen of [hardSyncs, thenOpensLibrary, thenOpensLibrary, syncs]) {
         await launch(file, whileOpen);
         expect(live(file, "books", "id, char_offset, saved")).toEqual(books);
       }
@@ -722,7 +726,7 @@ describe.each([
       addBook(file, "unsent", 1, { updated_at: UNTOUCHED_DATE });
       addBook(file, "sent", 5);
       await launch(file, hardSyncs);
-      expect(live(file, "books")).toEqual([]);
+      expect(live(file, "books")).toEqual([STARTER]);
       await launch(file, syncs);
       expect(live(file, "books", BOOK)).toEqual([`${STARTER} 0 1`]);
     });
@@ -760,6 +764,18 @@ describe.each([
       addBook(file, "old", 5, { deleted_at: day(5) });
       await launch(file, syncs);
       expect(live(file, "books")).toEqual([STARTER]);
+    });
+
+    it("keeps the starter book the user left when deleting its double, through a hard sync", async () => {
+      const file = oldDb();
+      file.exec("INSERT INTO sync_meta (key, value) VALUES ('remote_schema_version', '1')");
+      addBook(file, STARTER, 1, { updated_at: UNTOUCHED_DATE });
+      addBook(file, "old", 5, { deleted_at: day(5) });
+      await launch(file, async (db) => {
+        await hardSyncs(db);
+        await seedDefaultBookIfNeeded(db);
+      });
+      expect(live(file, "books", BOOK)).toEqual([`${STARTER} 0 1`]);
     });
 
     it("runs again after a hard sync, and leaves no book without its text", async () => {

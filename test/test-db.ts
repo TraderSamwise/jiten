@@ -24,6 +24,7 @@ export function createMigratedDb(): Database.Database {
       throw err;
     }
   }
+  db.pragma(`user_version = ${USER_DB_MIGRATIONS.length}`);
   return db;
 }
 
