@@ -23,10 +23,9 @@ export function isDictSort(mode: SortMode): boolean {
 
 type SortModes = Record<string, SortMode>;
 
-const KEY = "listSortModes";
 const storage = createJSONStorage<SortModes>(() => AsyncStorage);
 const listSortModesAtom = atomWithStorage<SortModes>(
-  KEY,
+  "listSortModes",
   {},
   {
     ...storage,
@@ -39,6 +38,14 @@ const listSortModesAtom = atomWithStorage<SortModes>(
         return none;
       }
     },
+    // Added to what is stored, as `modes` lacks the other lists if they could not be read.
+    setItem: async (key, modes) => {
+      try {
+        await storage.setItem(key, { ...(await storage.getItem(key, {})), ...modes });
+      } catch (err) {
+        console.warn("[list-sort] could not store the order", err);
+      }
+    },
   },
 );
 
@@ -48,8 +55,8 @@ export function useListSortMode(listId: string | undefined): [SortMode, (mode: S
   const mode = (listId ? modes[listId] : undefined) ?? "list";
   const setMode = (next: SortMode) => {
     if (!listId) return;
-    // Added to what is stored, as what is shown lacks the others if it could not be read.
-    setModes(async () => ({ ...(await storage.getItem(KEY, {})), [listId]: next }));
+    // What was read is still a promise here if nothing was chosen since the page opened.
+    setModes(async (prev) => ({ ...(await prev), [listId]: next }));
   };
   return [mode, setMode];
 }
