@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
+import { importBackup } from "@/lib/data-backup";
 import { cloudFor } from "@/test/local-cloud";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
@@ -782,6 +783,37 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       setUser("ann");
       await pass(6 * 60_000);
       expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+      expect(h.alerts).toEqual([]);
+    },
+  );
+
+  it.runIf(platform === "web")(
+    "ends a restore, and saves what waited for it, before the account's handle ends",
+    async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      const { db, sync } = h.app;
+      const save = "INSERT INTO app_flags (key, value) VALUES (?, 'ann')";
+      const literals = Array.from({ length: 1_000 }, (_, i) => ({
+        literal: `k${i}`,
+        mnemonic: "m",
+      }));
+      const file = JSON.stringify({ version: 1, tables: { user_kanji_notes: literals } });
+      const restoring = sync.withoutSync(() =>
+        db.alone((own: WrappedUserDb) => importBackup(own, file)),
+      );
+      await pass(50);
+      const waiting = db.runAsync(save, ["waiting"]);
+      h.onLeave = (last) => void last.runAsync(save, ["leaving"]);
+      h.answer = null;
+      setUser("ben");
+      await pass(20_000);
+      expect(await restoring).toMatchObject({ totalRows: 1_000, refusedRows: 0 });
+      await waiting;
+      expect(
+        await h.device.getAllAsync("SELECT key FROM app_flags WHERE value = 'ann' ORDER BY key"),
+      ).toEqual([{ key: "leaving" }, { key: "waiting" }]);
       expect(h.alerts).toEqual([]);
     },
   );
