@@ -41,6 +41,8 @@ const WORDS: [kanji: string, kana: string, pos: string][] = [
   ["愛する", "あいする", "vs-s"],
   ["愛", "あい", "n"],
   ["", "する", "vs-i"],
+  ["揺する", "ゆする", "v5r"],
+  ["揺", "ゆり", "n"],
   ["人たち", "ひとたち", "n"],
   ["人", "じん", "n"],
   ["人", "ひと", "n"],
@@ -92,9 +94,12 @@ async function parts(word: string) {
 }
 
 describe("the parts of a word", () => {
-  it.each(["食べる", "助かる", "悪い"])("leave out the kana ending of %s", async (word) => {
-    expect(await parts(word)).toEqual([]);
-  });
+  it.each(["食べる", "助かる", "悪い", "揺する"])(
+    "leave out the kana ending of %s",
+    async (word) => {
+      expect(await parts(word)).toEqual([]);
+    },
+  );
 
   it("leave out the kana ending of a noun made from a verb, or read in another way", async () => {
     expect(await parts("笑い")).toEqual([]);

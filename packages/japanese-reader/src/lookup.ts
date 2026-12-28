@@ -1715,9 +1715,10 @@ export async function nameLookupWithOffset(
   return [];
 }
 
+const SURU_VERB_POS = /^vs-/;
 const INFLECTED_POS = /^(v[1-5]|v[knrz]|vs-|adj-ix?$)/;
-const isInflected = (entry: ReaderDictEntry) =>
-  entry.senses.some((sense) => sense.partOfSpeech.some((pos) => INFLECTED_POS.test(pos)));
+const hasPos = (entry: ReaderDictEntry, wanted: RegExp) =>
+  entry.senses.some((sense) => sense.partOfSpeech.some((pos) => wanted.test(pos)));
 
 const asSpoken = (kana: string) => toHiragana(kana, { convertLongVowelMark: false });
 const withoutVoicing = (kana: string) => kana.normalize("NFD").replace(/[\u3099\u309a]/g, "");
@@ -1761,8 +1762,9 @@ export async function decomposeWord(
   const baseEntries = await Promise.all(
     baseForms.map((form) => lookupExactJapanese(dictDb, form.word)),
   );
-  const hasEnding = [entry, ...baseEntries.flat()].some(isInflected);
-  const isExpression = entry.senses.some((sense) => sense.partOfSpeech.includes("exp"));
+  const hasEnding = [entry, ...baseEntries.flat()].some((e) => hasPos(e, INFLECTED_POS));
+  const isExpression = hasPos(entry, /^exp$/);
+  const isSuruVerb = hasPos(entry, SURU_VERB_POS);
   const kanaTailStart = n - (word.match(/[ぁ-ゖー]*$/)?.[0].length ?? 0);
 
   type Hit = { len: number; result: LookupResult; dictForm: string; isCommon: boolean };
@@ -1780,7 +1782,7 @@ export async function decomposeWord(
     const end = pos + hit.len;
     if (end === n || end < kanaTailStart) return false;
     const rest = word.slice(end);
-    if (rest === "する") return false;
+    if (rest === "する" && isSuruVerb) return false;
     if (hasEnding && !(isExpression && rest.length > 1)) return true;
     const readingBefore = wordReading.slice(0, wordReading.length - (n - end));
     return !hit.result.entries.some((e) =>
