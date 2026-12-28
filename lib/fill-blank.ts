@@ -1,6 +1,5 @@
-import { AiQuotaError, AiUnusableResponseError } from "./ai-errors";
-import { createApiClient } from "./api-client";
-import { getApiErrorMessage } from "./api-error";
+import { AI_UNUSABLE, AiUnusableResponseError } from "./ai-errors";
+import { requestAi, type AiAccess } from "./ai-request";
 import {
   KANA_ONLY,
   normalizeWord,
@@ -209,17 +208,11 @@ export function filterPlayableQuestions(
 const MAX_WORDS_PER_REQUEST = 4;
 const MAX_WORD_LENGTH = 80;
 const MAX_CANDIDATES_PER_WORD = 10;
-// Past the server's own 35s model timeout and its 60s function ceiling, so a
-// request that never answers surfaces as an error instead of an endless spinner.
-const REQUEST_TIMEOUT_MS = 70_000;
 
 export async function requestFillBlankQuestions({
-  apiBaseUrl,
-  getToken,
   words,
-}: {
-  apiBaseUrl?: string;
-  getToken: () => Promise<string | null>;
+  ...access
+}: AiAccess & {
   words: FillBlankRequestWord[];
 }): Promise<FillBlankQuestions> {
   const trimmed = words
@@ -236,65 +229,41 @@ export async function requestFillBlankQuestions({
   if (trimmed.length > MAX_WORDS_PER_REQUEST) {
     throw new Error(`Request at most ${MAX_WORDS_PER_REQUEST} words at a time.`);
   }
-  if (!apiBaseUrl) {
-    throw new Error("API base URL is not configured.");
-  }
 
-  const token = await getToken();
-  if (!token) {
-    throw new Error("Sign in to generate questions.");
-  }
-
-  const client = createApiClient(apiBaseUrl, token);
-
-  // AbortController + timer rather than AbortSignal.timeout: React Native
-  // polyfills the controller but not that static factory.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-  const response = await client.api.words["fill-blank"]
-    .$post(
-      {
-        json: {
-          words: trimmed.map((entry) => ({
-            word: entry.word,
-            reading: entry.reading ?? undefined,
-            glosses: entry.glosses ?? undefined,
-            partOfSpeech: entry.partOfSpeech ?? undefined,
-            // Clamped rather than forwarded raw: the server range-validates this,
-            // so an out-of-range level would 400 the whole batch.
-            jlptLevel: Number.isFinite(entry.jlptLevel)
-              ? Math.min(5, Math.max(1, Math.round(entry.jlptLevel as number)))
-              : undefined,
-            candidates: entry.candidates.map((candidate) => ({
-              word: candidate.word,
-              reading: candidate.reading ?? undefined,
-              glosses: candidate.glosses ?? undefined,
+  const body = await requestAi(
+    access,
+    "Could not generate questions. Try again in a moment.",
+    (client, options) =>
+      client.api.words["fill-blank"].$post(
+        {
+          json: {
+            words: trimmed.map((entry) => ({
+              word: entry.word,
+              reading: entry.reading ?? undefined,
+              glosses: entry.glosses ?? undefined,
+              partOfSpeech: entry.partOfSpeech ?? undefined,
+              // Clamped rather than forwarded raw: the server range-validates this,
+              // so an out-of-range level would 400 the whole batch.
+              jlptLevel: Number.isFinite(entry.jlptLevel)
+                ? Math.min(5, Math.max(1, Math.round(entry.jlptLevel as number)))
+                : undefined,
+              candidates: entry.candidates.map((candidate) => ({
+                word: candidate.word,
+                reading: candidate.reading ?? undefined,
+                glosses: candidate.glosses ?? undefined,
+              })),
             })),
-          })),
+          },
         },
-      },
-      { init: { signal: controller.signal } },
-    )
-    .finally(() => clearTimeout(timer));
-  const body = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    const message = getApiErrorMessage(body, "Could not generate questions.");
-    const code = (body as { code?: string } | null)?.code;
-    // Both mean "stop generating for today" — only the message differs.
-    if (code === "quota_exceeded" || code === "global_quota_exceeded") {
-      throw new AiQuotaError(message);
-    }
-    if (code === "unusable_response") throw new AiUnusableResponseError(message);
-    throw new Error(message);
-  }
+        options,
+      ),
+  );
 
   // Re-filtered here too: the screen renders these straight into buttons, so an
   // unplayable question must never reach it, whatever the server returned.
-  const result = filterPlayableQuestions((body as { result?: unknown } | null)?.result, trimmed);
+  const result = filterPlayableQuestions((body as { result?: unknown }).result, trimmed);
   if (result.items.length === 0) {
-    throw new AiUnusableResponseError("Question response was malformed.");
+    throw new AiUnusableResponseError(AI_UNUSABLE);
   }
   return result;
 }

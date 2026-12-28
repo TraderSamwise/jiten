@@ -74,7 +74,7 @@ describe("word example sentence client", () => {
         getToken: async () => null,
         input: { word: "会う" },
       }),
-    ).rejects.toThrow("Sign in to generate example sentences.");
+    ).rejects.toThrow("Could not confirm your sign-in.");
   });
 
   test("formats quota limit errors", async () => {

@@ -1,5 +1,8 @@
-import { createApiClient } from "./api-client";
-import { getApiErrorMessage } from "./api-error";
+import { AI_UNUSABLE, AiUnusableResponseError } from "./ai-errors";
+import { requestAi, type AiAccess } from "./ai-request";
+
+/** The server explains no more of a selection than this. */
+export const MAX_EXPLAINED_CHARACTERS = 500;
 
 export interface ReaderExplainRequest {
   selectedText: string;
@@ -34,44 +37,31 @@ export type ReaderSentenceExplanationState =
   | { status: "error"; selectedText: string; message: string };
 
 export async function requestReaderSentenceExplanation({
-  apiBaseUrl,
-  getToken,
   input,
-}: {
-  apiBaseUrl?: string;
-  getToken: () => Promise<string | null>;
-  input: ReaderExplainRequest;
-}): Promise<ReaderSentenceExplanation> {
+  ...access
+}: AiAccess & { input: ReaderExplainRequest }): Promise<ReaderSentenceExplanation> {
   const selectedText = input.selectedText.trim();
   if (!selectedText) {
     throw new Error("Select text to explain.");
   }
-  if (!apiBaseUrl) {
-    throw new Error("API base URL is not configured.");
-  }
 
-  const token = await getToken();
-  if (!token) {
-    throw new Error("Sign in to use sentence explanations.");
-  }
-
-  const client = createApiClient(apiBaseUrl, token);
-  const response = await client.api.reader["explain-sentence"].$post({
-    json: {
-      selectedText,
-      bookTitle: input.bookTitle ?? undefined,
-      surroundingText: input.surroundingText ?? undefined,
-    },
-  });
-  const body = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(getApiErrorMessage(body, "Could not explain selection."));
-  }
-  const explanation = (body as { explanation?: unknown } | null)?.explanation;
-  if (!isReaderSentenceExplanation(explanation)) {
-    throw new Error("Explanation response was malformed.");
-  }
+  const body = await requestAi(
+    access,
+    "Could not explain the selection. Try again in a moment.",
+    (client, options) =>
+      client.api.reader["explain-sentence"].$post(
+        {
+          json: {
+            selectedText,
+            bookTitle: input.bookTitle ?? undefined,
+            surroundingText: input.surroundingText ?? undefined,
+          },
+        },
+        options,
+      ),
+  );
+  const { explanation } = body as { explanation?: unknown };
+  if (!isReaderSentenceExplanation(explanation)) throw new AiUnusableResponseError(AI_UNUSABLE);
   return explanation;
 }
 
@@ -81,6 +71,7 @@ export function isReaderSentenceExplanation(value: unknown): value is ReaderSent
   return (
     typeof candidate.summary === "string" &&
     typeof candidate.translation === "string" &&
+    `${candidate.summary}${candidate.translation}`.trim() !== "" &&
     Array.isArray(candidate.grammar) &&
     candidate.grammar.every(
       (item) =>

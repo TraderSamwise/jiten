@@ -2,6 +2,7 @@ import { Hono } from "hono";
 
 import { ApiError } from "../../api/_shared/auth";
 import { createStructuredJson } from "../../api/_shared/openai";
+import { AI_UNUSABLE } from "../../lib/ai-errors";
 import { kanjiMnemonicRequestSchema } from "../../lib/api-contract";
 import { isKanjiMnemonicStory } from "../../lib/kanji-mnemonic-ai";
 import { firstSentences } from "../../lib/wikitext";
@@ -76,7 +77,7 @@ export const kanjiMnemonicRoute = new Hono<{ Variables: AppVariables }>().post(
 
     if (!isKanjiMnemonicStory(result)) {
       console.error("[kanji-mnemonic] Malformed story response");
-      throw new ApiError(502, "Story response was malformed.");
+      throw new ApiError(502, AI_UNUSABLE);
     }
     return c.json({ story: result.story });
   },

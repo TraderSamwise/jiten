@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { MAX_EXPLAINED_CHARACTERS } from "./reader-explain";
+
 // Shared request contract for the API. Lives in lib/ (not a packages/* workspace)
 // so both the RN client and the server bundle it via the same proven relative
 // imports — server/routes already import lib/ modules into the Vercel function.
@@ -38,7 +40,7 @@ export const trimmedArray = (maxItems: number, maxLen: number) =>
     );
 
 export const readerExplainRequestSchema = z.object({
-  selectedText: reqTrimmed(500, "selectedText is required"),
+  selectedText: reqTrimmed(MAX_EXPLAINED_CHARACTERS, "selectedText is required"),
   bookTitle: optTrimmed(160),
   surroundingText: optTrimmed(1200),
 });

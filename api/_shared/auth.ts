@@ -1,4 +1,13 @@
 import { verifyToken } from "@clerk/backend";
+import { TokenVerificationErrorReason } from "@clerk/backend/errors";
+
+/** Clerk's reasons that say nothing about the token: its keys could not be loaded. */
+const NOT_THE_TOKEN: unknown[] = [
+  TokenVerificationErrorReason.RemoteJWKFailedToLoad,
+  TokenVerificationErrorReason.RemoteJWKInvalid,
+  TokenVerificationErrorReason.RemoteJWKMissing,
+  TokenVerificationErrorReason.InvalidSecretKey,
+];
 
 export class ApiError extends Error {
   constructor(
@@ -28,6 +37,12 @@ export async function verifyClerkToken(token: string): Promise<VerifiedApiUser> 
     return { userId: payload.sub };
   } catch (err) {
     console.error("[api-auth] Token verification failed:", err);
-    throw new ApiError(401, "Invalid session token");
+    // A failed connection has no reason, and neither has a token that cannot be parsed.
+    const reason = (err as { reason?: unknown } | null)?.reason;
+    const isUnreadable = err instanceof SyntaxError;
+    if (reason ? NOT_THE_TOKEN.includes(reason) : !isUnreadable) {
+      throw new ApiError(503, "Could not check your sign-in. Try again in a moment.");
+    }
+    throw new ApiError(401, "Your sign-in is no longer valid. Sign in again.");
   }
 }

@@ -294,7 +294,8 @@ export default function SettingsScreen() {
         <Separator className="my-2" />
         <Text className="text-sm text-foreground mb-1">Day Reset Time</Text>
         <Text className="text-xs text-muted-foreground mb-2">
-          When your study day resets. Affects streaks, stats, and review marks.
+          When your study day resets. Affects which cards are due today, streaks, stats, and review
+          marks.
         </Text>
         <View className="flex-row items-center gap-3">
           <Pressable

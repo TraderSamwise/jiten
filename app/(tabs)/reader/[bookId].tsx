@@ -24,8 +24,8 @@ import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
+import { useSentenceExplanation } from "@/hooks/useSentenceExplanation";
 import { useAuth } from "@/lib/auth";
-import { env } from "@/lib/env";
 import {
   BookText,
   ChevronDown,
@@ -37,10 +37,6 @@ import {
   User,
 } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
-import {
-  requestReaderSentenceExplanation,
-  type ReaderSentenceExplanationState,
-} from "@/lib/reader-explain";
 import { bookmarkSetVersion } from "@/lib/bookmark-set-version";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
@@ -510,10 +506,6 @@ export default function BookReaderScreen() {
   const [showAdvancedReadingPatterns, setShowAdvancedReadingPatterns] = useState(false);
   const [advancedReadingPatternsHeight, setAdvancedReadingPatternsHeight] = useState(0);
   const [advancedReadingPatternsAnim] = useState(() => new Animated.Value(0));
-  const [sentenceExplanation, setSentenceExplanation] = useState<ReaderSentenceExplanationState>({
-    status: "idle",
-  });
-  const explanationRequestIdRef = useRef(0);
   const [draftSettings, setDraftSettings] = useState<JapaneseReaderSettingsDraft>({
     fontSize: 22,
     pageAnimations,
@@ -760,37 +752,16 @@ export default function BookReaderScreen() {
     [readerViewRef],
   );
 
-  const currentBookTitle = book?.title ?? null;
-
-  async function handleExplainText(text: string) {
-    const selectedText = text.trim();
-    if (!selectedText) return;
-    const requestId = explanationRequestIdRef.current + 1;
-    explanationRequestIdRef.current = requestId;
-    setSentenceExplanation({ status: "loading", selectedText });
-    try {
-      const result = await requestReaderSentenceExplanation({
-        apiBaseUrl: env.API_BASE_URL,
-        getToken,
-        input: {
-          selectedText,
-          bookTitle: currentBookTitle,
-        },
-      });
-      if (explanationRequestIdRef.current !== requestId) return;
-      setSentenceExplanation({ status: "ready", selectedText, result });
-    } catch (err) {
-      if (explanationRequestIdRef.current !== requestId) return;
-      const message = err instanceof Error ? err.message : "Could not explain selection.";
-      setSentenceExplanation({ status: "error", selectedText, message });
-    }
-  }
+  const {
+    explanation: sentenceExplanation,
+    explain: handleExplainText,
+    close: closeExplanation,
+  } = useSentenceExplanation({ getToken, bookTitle: book?.title ?? null });
 
   const handleCloseLookupPopup = useCallback(() => {
-    explanationRequestIdRef.current += 1;
-    setSentenceExplanation({ status: "idle" });
+    closeExplanation();
     closeLookupPopup();
-  }, [closeLookupPopup]);
+  }, [closeExplanation, closeLookupPopup]);
 
   const handleLookupPopupTopChange = useCallback((top: number) => {
     if (top <= 0) return;
