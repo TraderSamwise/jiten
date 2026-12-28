@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 import { setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle, type UserDrizzle } from "@/db/drizzle";
 import { removeEntryFromList } from "@/lib/quick-bookmark";
-import { answerInPlace, nextSequentialCards } from "@/lib/study-place";
+import { answerInPlace, changeList, nextSequentialCards } from "@/lib/study-place";
 import { connect, createSyncServer } from "./sync-server";
 import { createTestDb } from "./test-db";
 
@@ -48,8 +48,13 @@ class Device {
     }
   }
 
+  /** Words the dictionary on this device does not have. */
+  lacks: number[] = [];
+
   private words = () =>
-    nextSequentialCards(this.drizzle, LIST, 10, async (rows) => rows.map((row) => row.entry_id));
+    nextSequentialCards(this.drizzle, LIST, 10, async (rows) =>
+      rows.map(({ entry_id: word }) => (this.lacks.includes(word) ? null : word)),
+    );
 
   /** The word a session would ask first. */
   next = async () => (await this.words())[0];
@@ -71,7 +76,9 @@ class Device {
 
   async change(sql: string) {
     later();
-    await this.db.runAsync(`UPDATE lists SET ${sql}, updated_at = ?`, [now()]);
+    await changeList(this.drizzle, LIST, (updatedAt) =>
+      this.db.runAsync(`UPDATE lists SET ${sql}, updated_at = ?`, [updatedAt]),
+    );
   }
 
   list = () =>
@@ -158,4 +165,56 @@ it("asks failed words again only on the device they were failed on", async () =>
   await syncAll();
   expect(await a.next()).toBe(1);
   expect(await b.next()).toBe(3);
+});
+
+it.each([
+  { studied: 5, removed: [1], more: 1 },
+  { studied: 10, removed: [1, 2, 3, 4, 5], more: 5 },
+])("moves on though as many words are passed as were removed: $removed", async (example) => {
+  const { studied, removed, more } = example;
+  await a.study(studied);
+  await syncAll();
+  await b.remove(...removed);
+  await b.sync();
+  await a.sync();
+  await a.study(more);
+  await syncAll();
+  expect(await b.next()).toBe(studied + more + 1);
+  expect(await a.next()).toBe(studied + more + 1);
+});
+
+it("moves on though both devices removed the same word", async () => {
+  await a.study(5);
+  await syncAll();
+  await b.remove(1);
+  await a.remove(1);
+  await a.study(1);
+  await syncAll();
+  expect(await a.next()).toBe(7);
+  expect(await b.next()).toBe(7);
+});
+
+it.each(["a", "b"])("stays when the list is renamed after a removal, on %s", async (name) => {
+  await a.study(5);
+  await syncAll();
+  const device = name === "a" ? a : b;
+  await device.remove(1, 2);
+  await device.change("name = 'New'");
+  await syncAll();
+  expect(await a.next()).toBe(6);
+  expect(await b.next()).toBe(6);
+  expect(await b.list()).toMatchObject({ name: "New", place: 3 });
+});
+
+it("asks a word that only one dictionary lacks on that device once it has it", async () => {
+  await syncAll();
+  b.lacks = [2, 3];
+  await b.study(2);
+  await syncAll();
+  expect(await a.next()).toBe(5);
+  expect(await b.next()).toBe(5);
+  b.lacks = [];
+  expect(await b.next()).toBe(2);
+  await b.study(2);
+  expect(await b.next()).toBe(5);
 });

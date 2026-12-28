@@ -473,9 +473,10 @@ describe("the place in a sequential list", () => {
     await wait(1000);
     await remove(bench, 1);
     await wait(1000);
-    await bench.db.runAsync("UPDATE lists SET name = 'New', updated_at = ?", [
-      new Date().toISOString(),
-    ]);
+    await openStudy();
+    await changeSettings("Simple SRS");
+    await changeSettings("Sequential");
+    expect(await position(bench)).toBe(2);
     expect(await reopen()).toEqual([4]);
   });
 
@@ -589,6 +590,17 @@ describe("the place in a sequential list", () => {
       expect(await position(bench)).toBe(3);
       await press(/^Pass/);
       expect(await position(bench)).toBe(19);
+    });
+
+    it("asks them first once the dictionary has them", async () => {
+      await open(30, 3);
+      lackWords(5, 6);
+      await openStudy();
+      await press(/^Pass/);
+      expect(shown()).toBe(7);
+      await press(/^Pass/);
+      lackWords();
+      expect(await reopen(3)).toEqual([5, 6, 8]);
     });
 
     it("starts over when only those are left, a failed one too", async () => {

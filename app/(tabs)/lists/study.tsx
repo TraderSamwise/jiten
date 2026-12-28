@@ -1272,7 +1272,7 @@ function StudyScreen() {
       });
       markDirty();
     } catch (err) {
-      // Tried again when the screen is left.
+      // Tried again when the screen is left, unless another session was begun.
       session.answered += totalItems;
       session.correct += correctCount;
       console.error("could not store the session's summary:", err);
@@ -1477,9 +1477,9 @@ function StudyScreen() {
     return items;
   }
 
-  /** The words of a sequential list as cards, less those the dictionary lacks. */
-  async function resolveWords(rows: SequentialRow[]): Promise<QueueItem[]> {
-    if (!dictDb) return [];
+  /** The words of a sequential list as cards, with null for those the dictionary lacks. */
+  async function resolveWords(rows: SequentialRow[]): Promise<(QueueItem | null)[]> {
+    if (!dictDb) return rows.map(() => null);
     const wordIds = rows.filter((r) => r.kanji_literal == null).map((r) => r.entry_id);
     const literals = rows.map((r) => r.kanji_literal).filter((literal) => literal != null);
     const [entries, kanji] = await Promise.all([
@@ -1488,14 +1488,14 @@ function StudyScreen() {
     ]);
     const entryMap = new Map(entries.map((entry) => [entry.id, entry]));
     const kanjiMap = new Map(kanji.map((k) => [k.literal, k]));
-    return rows.flatMap((row): QueueItem[] => {
+    return rows.map((row): QueueItem | null => {
       const listEntryId = row.id;
       if (row.kanji_literal != null) {
         const found = kanjiMap.get(row.kanji_literal);
-        return found ? [{ kind: "kanji", kanji: found, listEntryId }] : [];
+        return found ? { kind: "kanji", kanji: found, listEntryId } : null;
       }
       const found = entryMap.get(row.entry_id);
-      return found ? [{ kind: "entry", entry: found, listEntryId }] : [];
+      return found ? { kind: "entry", entry: found, listEntryId } : null;
     });
   }
 

@@ -13,7 +13,6 @@ import { generateId, notDeleted, withSoftDelete } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
 import { isEphemeralListId } from "@/lib/smart-review";
 import { startsEdit } from "@/db/web-lock";
-import { removeInPlace } from "@/lib/study-place";
 
 // ---------------------------------------------------------------------------
 // Session state (resets on app restart, shared across components)
@@ -182,19 +181,17 @@ export async function removeEntryFromList(db: UserDrizzle, entryId: number, list
 }
 
 async function unwriteEntryFromList(db: UserDrizzle, entryId: number, listId: string) {
-  await removeInPlace(db, listId, () =>
-    db
-      .update(listEntries)
-      .set(withSoftDelete())
-      .where(
-        and(
-          eq(listEntries.listId, listId),
-          eq(listEntries.entryId, entryId),
-          isNull(listEntries.kanjiLiteral),
-          notDeleted(listEntries.deletedAt),
-        ),
+  await db
+    .update(listEntries)
+    .set(withSoftDelete())
+    .where(
+      and(
+        eq(listEntries.listId, listId),
+        eq(listEntries.entryId, entryId),
+        isNull(listEntries.kanjiLiteral),
+        notDeleted(listEntries.deletedAt),
       ),
-  );
+    );
   await db
     .update(srsCards)
     .set(withSoftDelete())
@@ -325,18 +322,16 @@ export async function removeKanjiFromList(db: UserDrizzle, kanjiLiteral: string,
 }
 
 async function unwriteKanjiFromList(db: UserDrizzle, kanjiLiteral: string, listId: string) {
-  await removeInPlace(db, listId, () =>
-    db
-      .update(listEntries)
-      .set(withSoftDelete())
-      .where(
-        and(
-          eq(listEntries.listId, listId),
-          eq(listEntries.kanjiLiteral, kanjiLiteral),
-          notDeleted(listEntries.deletedAt),
-        ),
+  await db
+    .update(listEntries)
+    .set(withSoftDelete())
+    .where(
+      and(
+        eq(listEntries.listId, listId),
+        eq(listEntries.kanjiLiteral, kanjiLiteral),
+        notDeleted(listEntries.deletedAt),
       ),
-  );
+    );
   await db
     .update(srsCards)
     .set(withSoftDelete())
