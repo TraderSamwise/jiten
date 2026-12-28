@@ -931,6 +931,8 @@ The download queue runs sequentially in priority order:
 3. **Strokes** — kanji stroke order data (~10MB)
 4. **Extended** — synonyms and names (~110MB)
 
+On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200. A failed update therefore leaves the working database alone, and an update needs room for both files.
+
 On native, background downloads are WiFi-gated. On web, the visibility handler retries incomplete background downloads when the tab regains focus. The `bgInitStarted` ref prevents concurrent executions and resets in `.finally()` to allow re-triggering.
 
 ### Sync UI (`components/BackgroundDownloadBanner.tsx`)
@@ -1440,6 +1442,8 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 ```bash
 yarn publish:dict
 ```
+
+The script refuses to upload when `assets/dict-manifest.json` lacks a base, extended or strokes version, and names the missing tier. `yarn build:db` writes the manifest without its `extended` section.
 
 The app downloads the mini DB first (blocking gate), then the full dictionary, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
 
