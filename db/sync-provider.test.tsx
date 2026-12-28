@@ -536,15 +536,18 @@ describe("SyncProvider", () => {
   });
 
   it.each([
-    ["is tried again at the next tick", "SERVER_ERROR: Server returned HTTP status 401", 1],
-    ["waits for a change or the tenth tick", "no such table: lists", 0],
-  ])("a sync that failed %s (%s)", async (_what, error, tries) => {
-    mockSync.mockResolvedValueOnce({ ok: false, error, pulled: 0, pushed: 0 });
-    renderHook(() => useSync(), { wrapper: createWrapper() });
+    ["is tried again at the next tick", "SERVER_ERROR: Server returned HTTP status 401", 2, "idle"],
+    ["waits for a change or the tenth tick", "no such table: lists", 1, "error"],
+  ])("a sync that failed %s (%s)", async (_what, error, syncs, syncStatus) => {
+    mockSync.mockResolvedValue({ ok: false, error, pulled: 0, pushed: 0 });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
     expect(mockSync).toHaveBeenCalledOnce();
+    expect(result.current.syncStatus).toBe("error");
     await advance(SYNC_INTERVAL_MS);
-    expect(mockSync).toHaveBeenCalledTimes(1 + tries);
+    expect(mockSync).toHaveBeenCalledTimes(syncs);
+    // The second try takes the banner away and does not announce the same failure again.
+    expect(result.current).toMatchObject({ syncStatus, lastError: error });
   });
 
   it("asks for another token than the one refused, for 10 seconds at most", async () => {

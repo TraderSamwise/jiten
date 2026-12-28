@@ -639,42 +639,47 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   });
 
   // Builds before JTN-54 noted this too if the session ended at the question of another account.
-  it.each([
-    [
-      "marks",
-      "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('ann', 1, datetime('now'))",
-    ],
-    [
-      "notes on primitives",
-      "INSERT INTO primitive_note_assoc (literal, word, target) VALUES ('ann', 'x', 'y')",
-    ],
-    [
-      "progress in built-in lists",
-      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+  describe.each([
+    ["in the database", () => setDataOwner(h.device, "local")],
+    ["by an old build", async () => void h.storage.set("last_signed_in_user", "local")],
+  ])("noted as made signed out %s", (_where, note) => {
+    it.each([
+      [
+        "marks",
+        "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('ann', 1, datetime('now'))",
+      ],
+      [
+        "notes on primitives",
+        "INSERT INTO primitive_note_assoc (literal, word, target) VALUES ('ann', 'x', 'y')",
+      ],
+      [
+        "progress in built-in lists",
+        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
          scheduled_days, reps, lapses, state, created_at, updated_at)
        VALUES ('ann', 'default-x', 1, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
-    ],
-  ])(
-    "asks before it gives %s to the next account, if nobody knows whose they are",
-    async (_, add) => {
-      await setDataOwner(h.device, "local");
-      await h.device.runAsync(
-        "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES ('default-x', 'x', 1, '', '')",
-      );
-      await h.device.runAsync(add);
-      await start(platform);
-      setUser("ben");
-      await pass(3_000);
-      expect(h.choice.visible).toBe(true);
-      h.choice.onChoice("use-cloud");
-      await pass(20_000);
-      expect(await getDataOwner(h.device)).toBe("ben");
-      expect(await marks()).toEqual([]);
-      expect(await h.device.getAllAsync("SELECT * FROM primitive_note_assoc")).toEqual([]);
-      for (const db of [h.device, h.clouds.ben.db])
-        expect(await db.getAllAsync("SELECT id FROM srs_cards WHERE id = 'ann'")).toEqual([]);
-    },
-  );
+      ],
+    ])(
+      "asks before it gives %s to the next account, if nobody knows whose they are",
+      async (_, add) => {
+        await note();
+        await h.device.runAsync(
+          "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES ('default-x', 'x', 1, '', '')",
+        );
+        await h.device.runAsync(add);
+        await start(platform);
+        setUser("ben");
+        await pass(3_000);
+        expect(h.choice.visible).toBe(true);
+        h.choice.onChoice("use-cloud");
+        await pass(20_000);
+        expect(await getDataOwner(h.device)).toBe("ben");
+        expect(await marks()).toEqual([]);
+        expect(await h.device.getAllAsync("SELECT * FROM primitive_note_assoc")).toEqual([]);
+        for (const db of [h.device, h.clouds.ben.db])
+          expect(await db.getAllAsync("SELECT id FROM srs_cards WHERE id = 'ann'")).toEqual([]);
+      },
+    );
+  });
 
   const MARK =
     "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('m', 1, datetime('now'))";

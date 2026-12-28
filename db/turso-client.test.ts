@@ -88,7 +88,7 @@ it("says that the server refused, and asks again a minute later, if there is no 
   vi.useFakeTimers({ toFake: ["Date"] });
   Object.assign(server, { accepts: "new", makes: [null, "new"] });
   const client = await open();
-  for (let i = 0; i < 3; i++) await expect(read(client)).rejects.toThrow("401");
+  for (let i = 0; i < 3; i++) await expect(read(client)).rejects.toThrow("HTTP status 401");
   expect(server.asked).toBe(1);
   vi.setSystemTime(Date.now() + 60_000);
   expect(await read(client)).toBe(1);
@@ -105,6 +105,6 @@ it("uses a new token that the device has no room to store", async () => {
 it("does not go on asking for tokens that the server refuses", async () => {
   Object.assign(server, { accepts: "none", makes: ["a", "b", "c"] });
   const client = await open();
-  for (let i = 0; i < 3; i++) await expect(read(client)).rejects.toThrow("401");
+  for (let i = 0; i < 3; i++) await expect(read(client)).rejects.toThrow("HTTP status 401");
   expect(server.asked).toBe(1);
 });
