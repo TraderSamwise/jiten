@@ -231,10 +231,16 @@ function trimQuery(query: string): string {
   return query.split("\0").join("").trim().slice(0, MAX_QUERY_LENGTH);
 }
 
+/** "dog" in quotes is dog, but quotes within a text are part of a meaning. */
+function dropOuterQuotes(text: string): string {
+  const inner = text.replace(/^["“”]+|["“”]+$/g, "").trim();
+  return /["“”]/.test(inner) ? text : inner;
+}
+
 /** One spelling of what was typed: ﾃﾚﾋﾞ is テレビ, ｔａｂｅｒｕ is taberu, 食べる。 is 食べる. */
 export function normalizeQuery(query: string): string {
   // One character can become eighteen, so the result is cut as well.
-  const text = trimQuery(trimQuery(query).normalize("NFKC").replace(/[‘’]/g, "'"));
+  const text = dropOuterQuotes(trimQuery(trimQuery(query).normalize("NFKC").replace(/[‘’]/g, "'")));
   if (!hasJapanese(text)) return text;
   return (
     text.replace(/^[\s「『【（(〜~・]+|[\s」』】）)（(。、．，.,！!？?…：:；;・]+$/g, "") || text
@@ -789,7 +795,6 @@ async function searchEnglishLike(
 ): Promise<ScoredEntry[]> {
   const cleaned = input
     .toLowerCase()
-    .replace(/"/g, "")
     .replace(/%/g, "")
     .replace(/_/g, "")
     .replace(/\s+/g, " ")

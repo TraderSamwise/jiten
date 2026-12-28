@@ -419,6 +419,7 @@ describe("searchDictionary on other ways to write a word", () => {
     ["ﾀﾋね", "ﾀﾋぬ"],
     ["オビ＝ワン", "オビ＝ワン・ケノービ"],
     ["【食べる】", "食べる"],
+    ['"食べる"', "食べる"],
     ["café", "カフェ"],
     ["don't", "な"],
     ["don’t", "な"],
@@ -475,6 +476,7 @@ describe("searchDictionary on other ways to write a word", () => {
   test("a sign on its own and a very long paste find nothing", async () => {
     for (const query of [
       "。",
+      '"',
       "'",
       "%",
       "ki".repeat(5000),
@@ -531,8 +533,6 @@ describe("searchDictionary without full-text search, as on web", () => {
     ["eng", ["技師"]],
     ["caf", ["喫茶", "店内"]],
     ["sh", ["嘘", "正"]],
-    ['"dog"', ["犬", "ワン子", "教義"]],
-    ['"', []],
     ["what?", ["何"]],
   ])("%s finds whole words first", async (query, words) => {
     expect((await search(query)).slice(0, words.length)).toEqual(words);

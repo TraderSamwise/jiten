@@ -357,6 +357,16 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, "dog"), "犬");
     });
 
+    test.each(['"dog"', "“dog”", '"dog'])("%s in quotes → 犬", async (query) => {
+      expectFirstKanji(await searchDictionary(db, query), "犬");
+    });
+
+    // Without full-text search the quotes do not match the stored JSON, where they are escaped.
+    test.skipIf(mode === "LIKE")("quotes within a meaning are kept", async () => {
+      const query = 'as (e.g. "as one is told", "as one wishes")';
+      expectFirstKanji(await searchDictionary(db, query), "次第");
+    });
+
     test("'text' → 本文, 条文", async () => {
       const [first, second] = await searchDictionary(db, "text");
       expect([first.kanjiTexts[0], second.kanjiTexts[0]].sort()).toEqual(["本文", "条文"].sort());
