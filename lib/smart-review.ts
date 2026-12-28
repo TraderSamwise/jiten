@@ -1,6 +1,6 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
-import { getLogicalToday } from "./day-boundary";
+import { getDayStartISO, getLogicalToday, shiftDay } from "./day-boundary";
 
 export const SMART_PREFIX = "_smart_";
 export const MARKED_PREFIX = "_marked_";
@@ -42,12 +42,10 @@ export type SmartReviewWindow = number | null;
 function windowStartIso(days: SmartReviewWindow, resetHour: number): string {
   // Sorts before every ISO timestamp, so `marked_at >= ?` keeps every row.
   if (days == null) return "";
-  const today = getLogicalToday(resetHour);
-  const start = new Date(`${today}T00:00:00Z`);
   // Inclusive window: "7 days" means today + the previous 6 logical days.
   // Subtracting `days` directly would yield an 8-day span.
-  start.setUTCDate(start.getUTCDate() - Math.max(0, days - 1));
-  return start.toISOString();
+  const first = shiftDay(getLogicalToday(resetHour), -Math.max(0, days - 1));
+  return getDayStartISO(first, resetHour);
 }
 
 function decayWeight(eventIso: string, nowMs: number): number {

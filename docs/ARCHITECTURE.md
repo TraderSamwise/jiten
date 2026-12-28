@@ -154,6 +154,8 @@ act(() => {
 
 **Mocking heavy providers:** SyncProvider imports ~10 modules. Mock them all with `vi.mock()` before the import. Use `let mockUserDb` + `createTestDb()` for the real SQLite database (enables testing actual DB reads/writes in the provider). See `sync-provider.test.tsx` for the full mock setup.
 
+**The study screen:** `test/study-screen.tsx` renders `app/(tabs)/lists/study.tsx` itself on a local database: `openBench()` makes a list, `openStudy()` opens it, `tap()`, `flip()` and `wait()` act on it, and `shown()` says which word is in view. `test/study-random.test.tsx` studies at random with it and compares the cards, the review log and the statistics with a plain record of the answers. Raise its `SEEDS` after a change to the screen.
+
 **Platform-specific module resolution:** `user-provider` has `.native.tsx` and `.web.tsx` variants with no bare `.ts` file. Vitest can't resolve the bare import, so an alias is added in `vitest.config.ts` pointing to the web variant.
 
 ## Platform Polymorphism
@@ -1351,7 +1353,7 @@ The app uses a configurable "day reset hour" (default 3am, range 0–6) to defin
 - **Stats and streaks** — daily activity, streaks, and heatmap data bin by logical day.
 - **Review marks** — marks are deduplicated per logical day.
 
-The cutoff is timezone-agnostic: it uses local time, so traveling across timezones shifts it naturally.
+All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 
 Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Reset Time".
 
@@ -1361,7 +1363,8 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | ------------------------------------- | ---------------------- | ----------------------------------------------------- |
 | `endOfLogicalDayEpochDays(resetHour)` | `stores/simple-srs.ts` | Due cutoff for Simple SRS queries (epoch days)        |
 | `endOfLogicalDayISO(resetHour)`       | `stores/simple-srs.ts` | Due cutoff for FSRS queries (ISO string)              |
-| `getDayStart(date, resetHour)`        | `lib/day-boundary.ts`  | Start of logical day                                  |
+| `getDayLabel(date, resetHour)`        | `lib/day-boundary.ts`  | Logical day of a time, as a label                     |
+| `shiftDay(day, delta)`                | `lib/day-boundary.ts`  | The day so many days later or earlier                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
 
@@ -1408,6 +1411,9 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     due at once; `DueCardsSection` applies the same cap to its "due today" count
   - When active deque drops below 10 pending cards, pulls more from due pool first, then new pool
   - This naturally introduces new cards as the deque thins out
+- **One answer at a time**: taps go through `answer()`, which drops a second one while the first is being stored, and tells the learner if it could not be. Going back and rating again takes back every later answer: the card, its review log, its practice event and its timer
+- **Reloading the queue** mid-session (a setting saved, statistics cleared, the next batch) goes through `reloadQueue()`, an effect, so that it sees the settings just saved
+- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens. Another device may have made one too, or a sync may still be bringing it. So until it is studied such a card is dated 1970: it is not sent, and it gives way to any other card for the word. `dropSpareCards()` does that before every SRS session, for any card without progress. Two cards with progress both stay: devices choosing between them could each delete the other's
 - **Re-queue**: failed/learning cards push to back of the active deque (~10 cards away, not 300+)
 - Graduated cards (stage 1) pass in 1 correct answer → recalculate interval, removed from session
 - New/learning cards (stage 0) need 3 correct in a row to graduate, counted in

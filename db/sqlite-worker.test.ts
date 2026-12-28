@@ -1,7 +1,7 @@
 /** The patched expo-sqlite worker itself, over an OPFS kept in memory. */
 import path from "path";
 import { build } from "esbuild";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const WORKER = path.resolve(__dirname, "../node_modules/expo-sqlite/web/worker.ts");
 
@@ -190,4 +190,19 @@ describe("the patched SQLite worker", () => {
     await b.open();
     expect(await b.count("x = 'old'")).toBe(2000);
   });
+});
+
+it.each([
+  ["Asia/Tokyo", "2026-03-11 11:00:00"],
+  ["America/New_York", "2026-03-10 22:00:00"],
+])("knows the local time, which the study day goes by (%s)", async (zone, local) => {
+  vi.stubEnv("TZ", zone);
+  try {
+    const worker = startWorker();
+    await worker.open();
+    await worker.exec("CREATE TABLE t (x); INSERT INTO t VALUES ('2026-03-11T02:00:00.000Z')");
+    expect(await worker.count(`datetime(x, 'localtime') = '${local}'`)).toBe(1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

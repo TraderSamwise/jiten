@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   View,
   Pressable,
@@ -23,6 +23,7 @@ import { isRtkReviewList } from "@/lib/rtk-review";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
 import { loadSimpleQueuePools } from "@/db/simple-queue";
+import { addMissingCards, dropSpareCards } from "@/db/missing-cards";
 import {
   getFaceText,
   getKanjiFaceText,
@@ -71,7 +72,8 @@ import {
 import { applyFlickPendingOverride, evaluateTypingInput } from "@/lib/typing-core";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
-import { startsEdit } from "@/db/web-lock";
+import { isElsewhereError, startsEdit } from "@/db/web-lock";
+import { alert } from "@/lib/confirm";
 import { getUserDrizzle } from "@/db/drizzle";
 import { getEntries } from "@/db/search";
 import { reviewCard, Rating, getFsrsInstance, previewIntervals } from "@/stores/srs";
@@ -100,6 +102,7 @@ import {
   type ConfusedWordResult,
 } from "@/lib/confused-words";
 import {
+  deletePracticeEvent,
   logPracticeEvent,
   logSessionSummary,
   recordConfusion,
@@ -920,8 +923,24 @@ interface StudyCard {
   rating?: "pass" | "fail" | "easy" | "hard";
   snapshot?: SrsSnapshot | null;
   reviewLogId?: string | null;
+  practiceEventId?: string | null;
   preStudyPosition?: number | null;
   reQueueOf?: number;
+  /** Failures from "Add to review" that this showing stands for, newest last. */
+  added?: AddedFailure[];
+}
+
+/** What going back needs to take an "Add to review" away again. */
+interface AddedFailure {
+  /** The last card answered by then: undoing that one undoes this. */
+  after: number;
+  /** The word as it was already waiting in the session, if it was. */
+  before: QueueItem | null;
+  card: SrsCardRow;
+  reviewLogId: string | null;
+  returnDue: Date | null;
+  completed: boolean;
+  reviewed: boolean;
 }
 
 function captureSnapshot(card: SrsCardRow): SrsSnapshot {
@@ -1064,7 +1083,9 @@ function StudyScreen() {
   const [navigating, setNavigating] = useState(false);
   type SessionPhase = "studying" | "done" | "waiting";
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
+  /** Simple SRS cards this session is finished with, which a reload must not ask again. */
   const reviewedSrsIdsRef = useRef<Set<string>>(new Set());
+  const queueDayRef = useRef("");
   /**
    * Cards whose entry or kanji the installed dictionary does not have. They
    * cannot be shown, so a reload skips them rather than letting them fill the
@@ -1094,11 +1115,14 @@ function StudyScreen() {
   const revealTimeRef = useRef(0);
   const sessionIdRef = useRef("");
   const sessionStartRef = useRef("");
+  const sessionAnsweredRef = useRef(0);
   const sessionCorrectRef = useRef(0);
   const cursorCardRef = useRef<StudyCardViewHandle>(null);
   // Simple SRS: track correct-in-a-row per card (need 3 to graduate)
   // Simple SRS: track cards that completed this session (graduated or passed review)
   const completedSrsIdsRef = useRef(new Set<string>());
+  /** The answer being stored, during which another tap is not a second answer. */
+  const answeringRef = useRef<Promise<void> | null>(null);
 
   // Dynamic deque: pools of cards to feed into the active deque (both simple SRS and FSRS)
   const duePoolRef = useRef<QueueItem[]>([]);
@@ -1110,6 +1134,7 @@ function StudyScreen() {
   const pendingTimersRef = useRef(
     new Map<string, { timer: ReturnType<typeof setTimeout>; due: Date }>(),
   );
+  const returningRef = useRef(new Map<string, symbol>());
   const [pendingTimerCount, setPendingTimerCount] = useState(0);
   const [nextTimerDue, setNextTimerDue] = useState<Date | null>(null);
   const [countdownText, setCountdownText] = useState("");
@@ -1202,15 +1227,15 @@ function StudyScreen() {
 
   // Log session summary when study session completes
   useEffect(() => {
-    if (sessionPhase === "done" && reviewedCount > 0 && userDb && listId && sessionIdRef.current) {
+    if (sessionPhase === "done" && sessionAnsweredRef.current > 0 && drizzleDb && listId) {
       const practiceMode: PracticeMode = list?.mnemonicCloze ? "rtk_cloze" : askedMode();
-      logSessionSummary(drizzleDb!, {
+      logSessionSummary(drizzleDb, {
         sessionId: sessionIdRef.current,
         listId,
         practiceMode,
         startedAt: sessionStartRef.current,
         durationMs: Date.now() - new Date(sessionStartRef.current).getTime(),
-        totalItems: reviewedCount,
+        totalItems: sessionAnsweredRef.current,
         correctCount: sessionCorrectRef.current,
       }).catch(() => {});
     }
@@ -1274,24 +1299,24 @@ function StudyScreen() {
         if (!isRevealed) {
           cursorCardRef.current?.toggle();
         } else if (preSelectedRating === "fail") {
-          handleFail();
+          answer(() => handleFail());
         } else {
-          handlePass(false);
+          answer(() => handlePass(false));
         }
         return;
       }
       if (!isBrowsingHistory) {
         if (e.key === "1") {
           e.preventDefault();
-          handleFail();
+          answer(() => handleFail());
         }
         if (e.key === "2") {
           e.preventDefault();
-          handlePass(false);
+          answer(() => handlePass(false));
         }
         if (e.key === "3") {
           e.preventDefault();
-          handlePass(true);
+          answer(() => handlePass(true));
         }
       }
     }
@@ -1352,8 +1377,16 @@ function StudyScreen() {
     reviewedSrsIdsRef.current.clear();
     unresolvableIdsRef.current.clear();
     setUnresolvableCount(0);
+    startSession();
     loadQueue();
   }, [dictDb, userDb, list?.id, scope]);
+
+  // An effect, so that the queue is that of the mode and settings just saved
+  // and not of the render whose button was tapped.
+  const [queueReloads, reloadQueue] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    if (queueReloads > 0) loadQueue();
+  }, [queueReloads]);
 
   const srsSelectClause = SRS_CARD_SELECT;
 
@@ -1457,7 +1490,7 @@ function StudyScreen() {
     const nextPending = refilled.findIndex((c, i) => i > cursorPos && c.status === "pending");
     if (nextPending >= 0) {
       moveCursor(nextPending);
-    } else if (sessionMode === "srs" && pendingTimersRef.current.size > 0) {
+    } else if (sessionMode === "srs" && isCardReturning()) {
       // FSRS: learning cards still on timers — show waiting screen
       setSessionPhase("waiting");
     } else {
@@ -1479,10 +1512,20 @@ function StudyScreen() {
     setNextTimerDue(earliest);
   }
 
+  /** Whether a learning card is on its timer, or being read to come back. */
+  const isCardReturning = () => pendingTimersRef.current.size + returningRef.current.size > 0;
+
+  function cancelCardReturn(cardId: string) {
+    returningRef.current.delete(cardId);
+    const pending = pendingTimersRef.current.get(cardId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingTimersRef.current.delete(cardId);
+    updateTimerState();
+  }
+
   function scheduleCardReturn(cardId: string, dueDate: Date) {
-    // Clear existing timer for this card if any
-    const existing = pendingTimersRef.current.get(cardId);
-    if (existing) clearTimeout(existing.timer);
+    cancelCardReturn(cardId);
 
     const delay = dueDate.getTime() - Date.now();
     if (delay <= 0) {
@@ -1499,21 +1542,47 @@ function StudyScreen() {
     updateTimerState();
   }
 
+  /** Brings a learning card back, behind the card in view or, if none is left, into view. */
   async function insertPendingCard(cardId: string) {
     if (!userDb || !dictDb) return;
-    const row = await userDb.getFirstAsync<SrsCardRow>(
-      `${srsSelectClause} FROM srs_cards WHERE id = ? AND deleted_at IS NULL`,
-      [cardId],
-    );
-    if (!row) return;
-    const items = await resolveCards([row]);
-    if (items.length === 0) return;
-    const newStudyCard: StudyCard = { item: items[0], status: "pending", flipped: false };
-    // Insert at front of remaining cards (after cursor)
+    // Undoing its answer or loading another queue takes the card off this list.
+    const returning = Symbol(cardId);
+    returningRef.current.set(cardId, returning);
+    let items: QueueItem[] = [];
+    try {
+      do {
+        // An answer being stored is about to change the row and the cards.
+        while (answeringRef.current) await answeringRef.current;
+        const row = await userDb.getFirstAsync<SrsCardRow>(
+          `${srsSelectClause} FROM srs_cards WHERE id = ? AND deleted_at IS NULL`,
+          [cardId],
+        );
+        items = row ? await resolveCards([row]) : [];
+      } while (answeringRef.current);
+    } catch (err) {
+      console.error("could not bring a card back:", err);
+    }
+    if (returningRef.current.get(cardId) !== returning) return;
+    returningRef.current.delete(cardId);
+
+    // Not from `cursor`: the timer was set in the render that rated the card,
+    // and every answer since has moved it on.
     const updated = [...cardsRef.current];
-    updated.splice(cursor + 1, 0, newStudyCard);
+    const inView = updated.findIndex((card) => card.status !== "rated");
+    if (items.length === 0) {
+      if (inView === -1 && !isCardReturning()) setSessionPhase("done");
+      return;
+    }
+    const card: StudyCard = {
+      item: items[0],
+      status: "pending",
+      flipped: false,
+      reQueueOf: updated.map((card) => card.item.srsCard?.id).lastIndexOf(cardId),
+    };
+    updated.splice(inView === -1 ? updated.length : inView + 1, 0, card);
     cardsRef.current = updated;
     setCards(updated);
+    if (inView === -1) moveCursor(updated.length - 1);
     // If we were at checkpoint/done, go back to studying
     setSessionPhase("studying");
   }
@@ -1531,11 +1600,8 @@ function StudyScreen() {
       }
     }
     if (earliestId) {
-      const entry = timers.get(earliestId);
-      if (entry) clearTimeout(entry.timer);
-      timers.delete(earliestId);
+      cancelCardReturn(earliestId);
       insertPendingCard(earliestId);
-      updateTimerState();
     }
   }
 
@@ -1544,19 +1610,58 @@ function StudyScreen() {
       clearTimeout(timer);
     }
     pendingTimersRef.current.clear();
+    returningRef.current.clear();
     setPendingTimerCount(0);
     setNextTimerDue(null);
+  }
+
+  async function readStudyPosition(): Promise<number> {
+    const row = await userDb!.getFirstAsync<{ study_position: number }>(
+      "SELECT study_position FROM lists WHERE id = ?",
+      [listId],
+    );
+    return row?.study_position ?? 0;
+  }
+
+  function startSession() {
+    sessionIdRef.current = generateId();
+    sessionStartRef.current = new Date().toISOString();
+    sessionAnsweredRef.current = 0;
+    sessionCorrectRef.current = 0;
+    setReviewedCount(0);
   }
 
   async function loadQueue() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
+    clearAllTimers();
+    revealTimeRef.current = 0;
+    // A screen left open overnight: what was answered yesterday may be due.
+    const day = endOfLogicalDayISO(dayResetHour);
+    if (queueDayRef.current !== day) {
+      queueDayRef.current = day;
+      newAnsweredRef.current.clear();
+      reviewedSrsIdsRef.current.clear();
+    }
     translateX.value = 0;
 
     try {
+      if (sessionMode !== "add_order") {
+        await dropSpareCards(userDb, scope).catch((err) =>
+          console.warn("could not drop the spare cards:", err),
+        );
+      }
+      // A single-list act: under a scope there is no one list to stamp the new
+      // cards with. The cards there are can be studied without it.
+      if (sessionMode !== "add_order" && !scope.multi) {
+        await addMissingCards(userDb, listId).catch((err) =>
+          console.warn("could not add the missing cards:", err),
+        );
+      }
+
       if (sessionMode === "add_order") {
-        // add_order mode: unchanged
-        let position = list.studyPosition ?? 0;
+        // Read from the row for the reason `new_per_session` is, below.
+        let position = await readStudyPosition();
         let rows = await userDb.getAllAsync<{ entry_id: number; kanji_literal: string | null }>(
           "SELECT entry_id, kanji_literal FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position ASC, added_at ASC, id ASC LIMIT 10 OFFSET ?",
           [listId, position],
@@ -1618,31 +1723,6 @@ function StudyScreen() {
         else setSessionPhase("studying");
       } else if (sessionMode === "simple_srs") {
         // Simple SRS mode
-        // Ensure srs_cards exist for all list entries (auto-create if missing)
-        const cardCount = await userDb.getFirstAsync<{ c: number }>(
-          `SELECT COUNT(*) as c FROM srs_cards WHERE ${scope.clause} AND deleted_at IS NULL`,
-          [...scope.args],
-        );
-        // Backfilling is a single-list act: under a scope there is no one list
-        // to stamp the new cards with.
-        if (!scope.multi && (!cardCount || cardCount.c === 0)) {
-          const entryRows = await userDb.getAllAsync<{
-            entry_id: number;
-            kanji_literal: string | null;
-          }>(
-            "SELECT entry_id, kanji_literal FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position ASC, added_at ASC, id ASC",
-            [listId],
-          );
-          const now = new Date().toISOString();
-          for (const row of entryRows) {
-            await userDb.runAsync(
-              `INSERT OR IGNORE INTO srs_cards (id, entry_id, kanji_literal, list_id, due, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, state, front_mode, back_mode, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 'kanji', 'english', ?, ?)`,
-              [generateId(), row.entry_id, row.kanji_literal, listId, now, now, now],
-            );
-          }
-        }
-
         const dueCutoffDays = endOfLogicalDayEpochDays(dayResetHour);
 
         {
@@ -1763,9 +1843,6 @@ function StudyScreen() {
     } catch (err) {
       console.error("loadQueue error:", err);
     }
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
-    sessionStartRef.current = new Date().toISOString();
-    sessionCorrectRef.current = 0;
     setLoading(false);
   }
 
@@ -1795,6 +1872,7 @@ function StudyScreen() {
     clearLongPress();
     const targetCard = cardsRef.current[newCursor];
     revealedRef.current = targetCard?.flipped ?? false;
+    revealTimeRef.current = 0;
     // Animate translateX
     const target = -(newCursor * slideDistance);
     if (!swipeAnimationEnabled) {
@@ -1806,6 +1884,39 @@ function StudyScreen() {
 
   const hasPrev = cursor > 0;
   const hasNext = currentCard?.status === "rated" && cursor < cards.length - 1;
+
+  /** Counts an answer in the session and the statistics. Returns the event an undo deletes. */
+  function recordAnswer(item: QueueItem, correct: boolean): string | null {
+    sessionAnsweredRef.current++;
+    if (correct) sessionCorrectRef.current++;
+    if (!drizzleDb || !listId || item.kind !== "entry") return null;
+    const id = generateId();
+    logPracticeEvent(drizzleDb, {
+      id,
+      entryId: item.entry.id,
+      // The card's own list, not the screen's: a scoped session spans many.
+      listId: item.srsCard?.listId ?? listId,
+      practiceMode: askedMode(),
+      correct,
+      responseMs: revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null,
+      sessionId: sessionIdRef.current,
+    }).catch(() => {});
+    return id;
+  }
+
+  function answer(rate: () => Promise<void>, retry = "Rate the card again.") {
+    if (answeringRef.current) return;
+    answeringRef.current = rate()
+      .catch((err) => {
+        console.error("answer error:", err);
+        // Another window has the database: the user is told of that already.
+        if (isElsewhereError(err)) return;
+        alert("Answer not saved", `Your answer could not be saved. ${retry}`);
+      })
+      .finally(() => {
+        answeringRef.current = null;
+      });
+  }
 
   async function handleFail(fromReRate = false) {
     flashRating("fail");
@@ -1820,7 +1931,8 @@ function StudyScreen() {
     }
     // Read from ref for fresh data (reRateCard may have updated cards before calling us)
     const liveCard = cardsRef.current[cursor];
-    if (!liveCard) return;
+    // Rated since this render, by a tap that landed before the next card was up.
+    if (!liveCard || liveCard.status === "rated") return;
 
     const item = liveCard.item;
     const card = item.srsCard;
@@ -1854,6 +1966,7 @@ function StudyScreen() {
       rating: "fail",
       snapshot,
       reviewLogId,
+      practiceEventId: recordAnswer(item, false),
       preStudyPosition: null,
     };
     // Push failed card to end for re-review (non-FSRS only; FSRS uses timer)
@@ -1868,34 +1981,16 @@ function StudyScreen() {
     cardsRef.current = updatedCards;
     setCards(updatedCards);
 
-    // Log practice event
-    if (userDb && listId && item.kind === "entry") {
-      const practiceMode = askedMode();
-      const responseMs = revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null;
-      logPracticeEvent(drizzleDb!, {
-        entryId: item.entry.id,
-        // The card's own list, not the screen's: a scoped session spans many.
-        listId: item.srsCard?.listId ?? listId,
-        practiceMode,
-        correct: false,
-        responseMs,
-        sessionId: sessionIdRef.current,
-      }).catch(() => {});
-    }
-
     // Check for confused words (fire-and-forget, modal appears async) -- skip for kanji
     if (card && sessionMode !== "add_order" && item.kind === "entry") {
       checkForConfusedWords(item.entry, card);
     }
 
-    // Track reviewed SRS card ID for early review exclusion
-    if (card?.id) reviewedSrsIdsRef.current.add(card.id);
-
     // Advance to next card
     if (isSrsMode) {
       advanceDeque(updatedCards, cursor);
     } else if (cursor + 1 >= updatedCards.length) {
-      loadQueue(); // add_order: load next batch
+      reloadQueue(); // add_order: load next batch
     } else {
       moveCursor(cursor + 1);
     }
@@ -1914,7 +2009,8 @@ function StudyScreen() {
     }
     // Read from ref for fresh data (reRateCard may have updated cards before calling us)
     const liveCard = cardsRef.current[cursor];
-    if (!liveCard) return;
+    // Rated since this render, by a tap that landed before the next card was up.
+    if (!liveCard || liveCard.status === "rated") return;
 
     const item = liveCard.item;
     const card = item.srsCard;
@@ -1926,18 +2022,15 @@ function StudyScreen() {
 
     if (sessionMode === "add_order") {
       if (!userDb || !listId) return;
-      const currentList = useListsStore.getState().lists.find((l) => l.id === listId);
-      preStudyPosition = currentList?.studyPosition ?? 0;
+      preStudyPosition = await readStudyPosition();
       await userDb.runAsync(
         "UPDATE lists SET study_position = study_position + 1, updated_at = ? WHERE id = ?",
         [new Date().toISOString(), listId],
       );
-      if (currentList) {
-        updateList(listId, {
-          studyPosition: (currentList.studyPosition ?? 0) + 1,
-          updatedAt: new Date().toISOString(),
-        });
-      }
+      updateList(listId, {
+        studyPosition: preStudyPosition + 1,
+        updatedAt: new Date().toISOString(),
+      });
     } else if (sessionMode === "simple_srs" && card) {
       const simpleAction = isLongPress ? "easy" : "pass";
       const rated = await rateSimpleSrsCard(card, simpleAction as "pass" | "easy");
@@ -1976,6 +2069,7 @@ function StudyScreen() {
       rating: ratingLabel,
       snapshot,
       reviewLogId,
+      practiceEventId: recordAnswer(item, true),
       preStudyPosition,
     };
     if (shouldReQueue) {
@@ -1989,49 +2083,31 @@ function StudyScreen() {
     cardsRef.current = updatedCards;
     setCards(updatedCards);
 
-    // Log practice event
-    if (userDb && listId && item.kind === "entry") {
-      const practiceMode = askedMode();
-      const responseMs = revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null;
-      logPracticeEvent(drizzleDb!, {
-        entryId: item.entry.id,
-        // The card's own list, not the screen's: a scoped session spans many.
-        listId: item.srsCard?.listId ?? listId,
-        practiceMode,
-        correct: true,
-        responseMs,
-        sessionId: sessionIdRef.current,
-      }).catch(() => {});
-    }
-
-    sessionCorrectRef.current++;
     setReviewedCount((c) => c + 1);
-
-    // Track reviewed SRS card ID for early review exclusion
-    if (card?.id) reviewedSrsIdsRef.current.add(card.id);
 
     // Advance
     if (isSrsMode) {
       advanceDeque(updatedCards, cursor);
     } else if (cursor + 1 >= updatedCards.length) {
-      loadQueue(); // add_order: load next batch
+      reloadQueue(); // add_order: load next batch
     } else {
       moveCursor(cursor + 1);
     }
   }
 
-  async function handleHard() {
+  async function handleHard(fromReRate = false) {
     flashRating("hard");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
     }
-    if (isBrowsingHistory) {
+    if (!fromReRate && isBrowsingHistory) {
       await reRateCard("hard", false);
       return;
     }
     const liveCard = cardsRef.current[cursor];
-    if (!liveCard) return;
+    // Rated since this render, by a tap that landed before the next card was up.
+    if (!liveCard || liveCard.status === "rated") return;
 
     const item = liveCard.item;
     const card = item.srsCard;
@@ -2060,44 +2136,30 @@ function StudyScreen() {
       rating: "hard",
       snapshot,
       reviewLogId,
+      practiceEventId: recordAnswer(item, true),
       preStudyPosition: null,
     };
     cardsRef.current = updatedCards;
     setCards(updatedCards);
 
-    if (userDb && listId && item.kind === "entry") {
-      const practiceMode = askedMode();
-      const responseMs = revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null;
-      logPracticeEvent(drizzleDb!, {
-        entryId: item.entry.id,
-        // The card's own list, not the screen's: a scoped session spans many.
-        listId: item.srsCard?.listId ?? listId,
-        practiceMode,
-        correct: true,
-        responseMs,
-        sessionId: sessionIdRef.current,
-      }).catch(() => {});
-    }
-
-    sessionCorrectRef.current++;
     setReviewedCount((c) => c + 1);
-    if (card?.id) reviewedSrsIdsRef.current.add(card.id);
 
     advanceDeque(updatedCards, cursor);
   }
 
-  async function handleEasy() {
+  async function handleEasy(fromReRate = false) {
     flashRating("easy");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
     }
-    if (isBrowsingHistory) {
+    if (!fromReRate && isBrowsingHistory) {
       await reRateCard("easy", true);
       return;
     }
     const liveCard = cardsRef.current[cursor];
-    if (!liveCard) return;
+    // Rated since this render, by a tap that landed before the next card was up.
+    if (!liveCard || liveCard.status === "rated") return;
 
     const item = liveCard.item;
     const card = item.srsCard;
@@ -2126,28 +2188,13 @@ function StudyScreen() {
       rating: "easy",
       snapshot,
       reviewLogId,
+      practiceEventId: recordAnswer(item, true),
       preStudyPosition: null,
     };
     cardsRef.current = updatedCards;
     setCards(updatedCards);
 
-    if (userDb && listId && item.kind === "entry") {
-      const practiceMode = askedMode();
-      const responseMs = revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null;
-      logPracticeEvent(drizzleDb!, {
-        entryId: item.entry.id,
-        // The card's own list, not the screen's: a scoped session spans many.
-        listId: item.srsCard?.listId ?? listId,
-        practiceMode,
-        correct: true,
-        responseMs,
-        sessionId: sessionIdRef.current,
-      }).catch(() => {});
-    }
-
-    sessionCorrectRef.current++;
     setReviewedCount((c) => c + 1);
-    if (card?.id) reviewedSrsIdsRef.current.add(card.id);
 
     advanceDeque(updatedCards, cursor);
   }
@@ -2223,14 +2270,14 @@ function StudyScreen() {
 
     // Hard on review cards → auto-mark for review
     if (rating === Rating.Hard && card.state === 2) {
-      await markForReview(drizzleDb!, card.entryId, card.kanjiLiteral, card.listId, dayResetHour);
-      setMarkedSet((prev) => {
-        const next = new Set(prev);
-        // Same key shape as the prefill and the badge — this wrote `k:`/`e:`,
-        // so the flag never lit up from an automatic mark.
-        next.add(`${card.entryId}-${card.kanjiLiteral ?? ""}`);
-        return next;
-      });
+      // The answer is stored: a flag that fails must not have it given again.
+      await markForReview(drizzleDb!, card.entryId, card.kanjiLiteral, card.listId, dayResetHour)
+        .then(() => {
+          // Same key shape as the prefill and the badge — this wrote `k:`/`e:`,
+          // so the flag never lit up from an automatic mark.
+          setMarkedSet((prev) => new Set(prev).add(`${card.entryId}-${card.kanjiLiteral ?? ""}`));
+        })
+        .catch((err) => console.warn("could not flag the card:", err));
     }
 
     return { state: updated.state, due: updated.due };
@@ -2254,9 +2301,6 @@ function StudyScreen() {
     // The correct-in-a-row count rides in `updates` and is persisted — it used
     // to live in a ref that died with the screen, so a card answered twice and
     // left came back to a count of zero and stayed due forever.
-    // An unseen card's first answer is what spends the session's allowance.
-    if (card.simpleStage == null) newAnsweredRef.current.add(card.id);
-
     const decision = nextSimpleReview(card, action);
     const updates = decision.updates;
     const graduated = decision.graduated;
@@ -2276,6 +2320,10 @@ function StudyScreen() {
         card.id,
       ],
     );
+    // An unseen card's first answer is what spends the session's allowance.
+    if (card.simpleStage == null) newAnsweredRef.current.add(card.id);
+    if (graduated) reviewedSrsIdsRef.current.add(card.id);
+    else reviewedSrsIdsRef.current.delete(card.id);
 
     return {
       graduated,
@@ -2364,6 +2412,20 @@ function StudyScreen() {
   }
 
   async function handleAddConfusedToReview(result: ConfusedWordResult) {
+    while (answeringRef.current) await answeringRef.current;
+    answer(async () => {
+      try {
+        await addConfusedToReview(result);
+      } catch (err) {
+        // Offered again: the tap took it off the screen.
+        setConfusedResults((prev) => [result, ...prev]);
+        setConfusedWordsVisible(true);
+        throw err;
+      }
+    }, "Add the word again.");
+  }
+
+  async function addConfusedToReview(result: ConfusedWordResult) {
     if (!userDb || !listId) return;
 
     // Find the srs_card for this confused entry
@@ -2375,41 +2437,67 @@ function StudyScreen() {
         [...scope.args, result.entry.id],
       ),
     );
+    if (!cardRow) return;
 
-    if (cardRow) {
-      // Fail it so it comes up soon
-      let queuedCard = cardRow;
-      if (sessionMode === "simple_srs") {
-        queuedCard = (await rateSimpleSrsCard(cardRow, "fail")).card;
-      } else if (sessionMode === "srs") {
-        await rateSrsCard(cardRow, Rating.Again);
-      }
+    const cardId = cardRow.id;
+    const isSameCard = (item: QueueItem) => item.srsCard?.id === cardId;
+    const failure: AddedFailure = {
+      after: -1,
+      before: null,
+      card: cardRow,
+      reviewLogId: sessionMode === "srs" ? generateId() : null,
+      returnDue:
+        pendingTimersRef.current.has(cardId) || returningRef.current.has(cardId)
+          ? new Date(cardRow.due)
+          : null,
+      completed: completedSrsIdsRef.current.has(cardId),
+      reviewed: reviewedSrsIdsRef.current.has(cardId),
+    };
 
-      // Drop every stale copy of it first. The pools hold the row as it was at
-      // session start, and the deque may already have pulled one — either
-      // carries a correct-run from before this fail reset it, so answering it
-      // would graduate the card on one pass and write it twice in one session.
-      // Only copies not yet answered are dropped; an answered one is history.
-      const queuedId = queuedCard.id;
-      duePoolRef.current = duePoolRef.current.filter((item) => item.srsCard?.id !== queuedId);
-      newPoolRef.current = newPoolRef.current.filter((item) => item.srsCard?.id !== queuedId);
-
-      // Back in learning, so it is no longer one of the cards finished.
-      completedSrsIdsRef.current.delete(queuedId);
-
-      // Push to end of current session
-      setCards((prev) => [
-        ...prev.filter(
-          (card, index) =>
-            index <= cursor || card.status !== "pending" || card.item.srsCard?.id !== queuedId,
-        ),
-        {
-          item: { kind: "entry" as const, entry: result.entry as DictEntry, srsCard: queuedCard },
-          status: "pending" as CardStatus,
-          flipped: false,
-        },
-      ]);
+    // Fail it so it comes up soon
+    let queuedCard = cardRow;
+    if (sessionMode === "simple_srs") {
+      queuedCard = (await rateSimpleSrsCard(cardRow, "fail")).card;
+    } else if (sessionMode === "srs") {
+      await rateSrsCard(cardRow, Rating.Again, failure.reviewLogId!);
+      queuedCard = (await userDb.getFirstAsync<SrsCardRow>(
+        `${SRS_CARD_SELECT} FROM srs_cards WHERE id = ?`,
+        [cardId],
+      ))!;
+      cancelCardReturn(cardId);
     }
+
+    // It replaces every copy still to be answered, in the deque or the pools:
+    // those carry a correct-run from before this fail reset it, so answering one
+    // would graduate the card on one pass and write it twice in one session.
+    const live = cardsRef.current;
+    const inView = live.findIndex((card) => card.status !== "rated");
+    const waiting = live.find((card) => card.status !== "rated" && isSameCard(card.item));
+    failure.after = (inView === -1 ? live.length : inView) - 1;
+    failure.before =
+      waiting?.item ??
+      duePoolRef.current.find(isSameCard) ??
+      newPoolRef.current.find(isSameCard) ??
+      null;
+    duePoolRef.current = duePoolRef.current.filter((item) => !isSameCard(item));
+    newPoolRef.current = newPoolRef.current.filter((item) => !isSameCard(item));
+
+    // Back in learning, so it is no longer one of the cards finished.
+    completedSrsIdsRef.current.delete(cardId);
+
+    const added: StudyCard = {
+      status: "pending",
+      flipped: false,
+      ...waiting,
+      item: { kind: "entry", entry: result.entry as DictEntry, srsCard: queuedCard },
+      added: [...(waiting?.added ?? []), failure],
+    };
+    const next =
+      waiting && waiting === live[inView]
+        ? live.map((card) => (card === waiting ? added : card))
+        : [...live.filter((card) => card.status === "rated" || !isSameCard(card.item)), added];
+    cardsRef.current = next;
+    setCards(next);
   }
 
   function clearLongPress() {
@@ -2421,14 +2509,11 @@ function StudyScreen() {
     setLongPressActive(false);
   }
 
-  // --- undoSingleCard: undo DB changes for a single StudyCard ---
-  async function undoSingleCard(studyCard: StudyCard) {
-    if (!userDb || !listId) return;
-    const card = studyCard.item.srsCard;
-    const snap = studyCard.snapshot;
+  /** Gives a card the schedule it had before an answer. */
+  async function restoreCard(card: SrsCardRow, snap: SrsSnapshot, reviewLogId?: string | null) {
+    if (!userDb) return;
     const now = new Date().toISOString();
-
-    if (sessionMode === "srs" && card && snap) {
+    if (sessionMode === "srs") {
       // Restore FSRS fields
       await userDb.runAsync(
         `UPDATE srs_cards SET
@@ -2453,13 +2538,13 @@ function StudyScreen() {
         ],
       );
       // Delete review log
-      if (studyCard.reviewLogId) {
-        await userDb.runAsync("DELETE FROM review_logs WHERE id = ?", [studyCard.reviewLogId]);
+      if (reviewLogId) {
+        await userDb.runAsync("DELETE FROM review_logs WHERE id = ?", [reviewLogId]);
       }
+      cancelCardReturn(card.id);
       // Reset completed status on undo
       completedSrsIdsRef.current.delete(card.id);
-      reviewedSrsIdsRef.current.delete(card.id);
-    } else if (sessionMode === "simple_srs" && card && snap) {
+    } else if (sessionMode === "simple_srs") {
       // Restore simple SRS fields
       await userDb.runAsync(
         `UPDATE srs_cards SET simple_stage = ?, simple_n = ?, simple_interval = ?,
@@ -2485,6 +2570,25 @@ function StudyScreen() {
       // session with no new cards while the database still called them unseen.
       if (snap.simpleStage == null) newAnsweredRef.current.delete(card.id);
       reviewedSrsIdsRef.current.delete(card.id);
+    }
+  }
+
+  async function undoAddedFailure(failure: AddedFailure) {
+    const { card } = failure;
+    await restoreCard(card, captureSnapshot(card), failure.reviewLogId);
+    if (failure.completed) completedSrsIdsRef.current.add(card.id);
+    if (failure.reviewed) reviewedSrsIdsRef.current.add(card.id);
+    if (failure.returnDue) scheduleCardReturn(card.id, failure.returnDue);
+  }
+
+  // --- undoSingleCard: undo DB changes for a single StudyCard ---
+  async function undoSingleCard(studyCard: StudyCard) {
+    if (!userDb || !listId) return;
+    const card = studyCard.item.srsCard;
+    const now = new Date().toISOString();
+
+    if (isSrsMode && card && studyCard.snapshot) {
+      await restoreCard(card, studyCard.snapshot, studyCard.reviewLogId);
     } else if (sessionMode === "add_order" && studyCard.preStudyPosition != null) {
       // Restore study_position
       await userDb.runAsync("UPDATE lists SET study_position = ?, updated_at = ? WHERE id = ?", [
@@ -2498,48 +2602,60 @@ function StudyScreen() {
       });
     }
 
+    if (studyCard.practiceEventId && drizzleDb) {
+      await deletePracticeEvent(drizzleDb, studyCard.practiceEventId);
+    }
+    sessionAnsweredRef.current--;
     // Decrement reviewed count for pass/easy/hard
-    if (studyCard.rating === "pass" || studyCard.rating === "easy" || studyCard.rating === "hard") {
+    if (studyCard.rating !== "fail") {
+      sessionCorrectRef.current--;
       setReviewedCount((c) => Math.max(0, c - 1));
     }
   }
 
+  /**
+   * Puts back card `index` without its answer, or takes it out. The showings that
+   * answer led to go too; one owned by an earlier card keeps its place, or its
+   * word would be out of the session for good.
+   */
+  function replaceUndone(index: number, card: StudyCard | null) {
+    const next = cardsRef.current.filter(
+      (other, i) => i <= index || other.reQueueOf == null || other.reQueueOf < index,
+    );
+    next.splice(index, 1, ...(card ? [card] : []));
+    cardsRef.current = next;
+    setCards(next);
+  }
+
   // --- reRateCard: replaces reRateFromHistory ---
   async function reRateCard(action: "pass" | "easy" | "fail" | "hard", isLongPress: boolean) {
-    const card = cards[cursor];
-    if (!card || card.status !== "rated") return;
+    const card = cardsRef.current[cursor];
+    // Not the card this render showed: a tap that landed before the next render.
+    if (card !== cards[cursor] || card?.status !== "rated") return;
 
-    // 1. Undo all rated cards from cursor to end (reverse order)
-    for (let i = cards.length - 1; i >= cursor; i--) {
-      if (cards[i].status === "rated") {
-        await undoSingleCard(cards[i]);
+    // 1. Undo everything from the cursor to the end, last first. Each step is
+    //    kept at once, so another try after a refused write does not repeat it.
+    for (let i = cardsRef.current.length - 1; i >= cursor; i--) {
+      const { item, reQueueOf, added = [], status, flipped } = cardsRef.current[i];
+      if (status === "rated") await undoSingleCard(cardsRef.current[i]);
+      const undone: StudyCard = { item, reQueueOf, added, status: "pending", flipped: false };
+      if (status !== "pending" || flipped) replaceUndone(i, undone);
+
+      let failures = added;
+      let before: QueueItem | null = item;
+      while (before && failures.length > 0) {
+        const failure = failures[failures.length - 1];
+        if (failure.after < cursor) break;
+        await undoAddedFailure(failure);
+        failures = failures.slice(0, -1);
+        before = failure.before;
+        replaceUndone(i, before && { ...undone, item: before, added: failures });
       }
     }
 
-    // 2. Reset cards: cursor -> 'revealed', everything after -> remove re-queue copies + reset to pending
-    const next: StudyCard[] = [];
-    for (let i = 0; i < cursor; i++) {
-      next.push(cards[i]);
-    }
-    next.push({ item: cards[cursor].item, status: "revealed", flipped: true });
-    for (let i = cursor + 1; i < cards.length; i++) {
-      const reQueuedBy = cards[i].reQueueOf;
-      // A re-queue copy is void only if the answer that created it is being
-      // undone. One owned by a card BEFORE the cursor keeps its place: its
-      // owner has already left the pool, so dropping the copy stranded the
-      // card for the rest of the session and the progress bar could never
-      // reach 100%.
-      if (reQueuedBy == null) {
-        next.push({ item: cards[i].item, status: "pending", flipped: false });
-      } else if (reQueuedBy < cursor) {
-        next.push({
-          item: cards[i].item,
-          status: "pending",
-          flipped: false,
-          reQueueOf: reQueuedBy,
-        });
-      }
-    }
+    // 2. Show the card at the cursor as turned over, for its new rating
+    const next = [...cardsRef.current];
+    next[cursor] = { ...next[cursor], status: "revealed", flipped: true };
     cardsRef.current = next;
     setCards(next);
 
@@ -2552,9 +2668,9 @@ function StudyScreen() {
     if (action === "fail") {
       await handleFail(true);
     } else if (action === "hard") {
-      await handleHard();
+      await handleHard(true);
     } else if (action === "easy" && sessionMode === "srs") {
-      await handleEasy();
+      await handleEasy(true);
     } else {
       await handlePass(isLongPress, true);
     }
@@ -2586,7 +2702,7 @@ function StudyScreen() {
     }
     isLongPressRef.current = false;
     setLongPressActive(false);
-    handlePass(wasLongPress);
+    answer(() => handlePass(wasLongPress));
   }
 
   function handleGear() {
@@ -2618,7 +2734,9 @@ function StudyScreen() {
     revealTimeRef.current = Date.now();
     // Update card data: set flipped + revealed
     const next = [...cardsRef.current];
-    next[cursor] = { ...next[cursor], status: "revealed", flipped: true };
+    // A card looked at again keeps its answer, or the next tap would rate it twice.
+    const status = next[cursor].status === "rated" ? "rated" : "revealed";
+    next[cursor] = { ...next[cursor], status, flipped: true };
     cardsRef.current = next;
     setCards(next);
     if (list?.autoPlayAudio && audioDb && displayItem && displayItem.kind === "entry") {
@@ -2642,7 +2760,7 @@ function StudyScreen() {
       setPreSelectedRating("pass");
       handleCardFlip();
       voiceAutoAdvanceRef.current = setTimeout(() => {
-        handlePass(false);
+        answer(() => handlePass(false));
         setVoiceStatus("idle");
       }, 2000);
     } else {
@@ -2726,6 +2844,7 @@ function StudyScreen() {
     clearLongPress();
     const targetCard = cardsRef.current[newCursor];
     revealedRef.current = targetCard?.flipped ?? false;
+    revealTimeRef.current = 0;
   }
 
   // --- Animated styles ---
@@ -2876,8 +2995,8 @@ function StudyScreen() {
             label="Continue Studying"
             onPress={() => {
               setSessionPhase("studying");
-              setReviewedCount(0);
-              loadQueue();
+              startSession();
+              reloadQueue();
             }}
           />
           <Button
@@ -3058,7 +3177,7 @@ function StudyScreen() {
           >
             <Pressable
               ref={failButtonRef}
-              onPress={() => handleFail()}
+              onPress={() => answer(() => handleFail())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-red-500"
             >
               <Text className="font-medium text-white text-xs">Again</Text>
@@ -3067,7 +3186,7 @@ function StudyScreen() {
               )}
             </Pressable>
             <Pressable
-              onPress={() => handleHard()}
+              onPress={() => answer(() => handleHard())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-amber-500"
             >
               <Text className="font-medium text-white text-xs">Hard</Text>
@@ -3077,7 +3196,7 @@ function StudyScreen() {
             </Pressable>
             <Pressable
               ref={passButtonRef}
-              onPress={() => handlePass(false)}
+              onPress={() => answer(() => handlePass(false))}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-green-500"
             >
               <Text className="font-medium text-white text-xs">Good</Text>
@@ -3086,7 +3205,7 @@ function StudyScreen() {
               )}
             </Pressable>
             <Pressable
-              onPress={() => handleEasy()}
+              onPress={() => answer(() => handleEasy())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-blue-500"
             >
               <Text className="font-medium text-white text-xs">Easy</Text>
@@ -3103,7 +3222,7 @@ function StudyScreen() {
           >
             <Pressable
               ref={failButtonRef}
-              onPress={() => handleFail()}
+              onPress={() => answer(() => handleFail())}
               className={`flex-1 items-center justify-center rounded-lg h-14 bg-red-500 ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
             >
               <Text className="font-medium text-white">
@@ -3334,7 +3453,7 @@ function StudyScreen() {
         visible={settingsVisible}
         onClose={(requiresReload) => {
           setSettingsVisible(false);
-          if (requiresReload) loadQueue();
+          if (requiresReload) reloadQueue();
         }}
         listId={listId!}
         list={list}
@@ -3346,7 +3465,11 @@ function StudyScreen() {
         onClose={() => setStatsVisible(false)}
         listId={listId!}
         flashcardMode={sessionMode}
-        onClearStatistics={loadQueue}
+        onClearStatistics={() => {
+          newAnsweredRef.current.clear();
+          reviewedSrsIdsRef.current.clear();
+          reloadQueue();
+        }}
       />
 
       {/* Floating rating labels */}

@@ -10,9 +10,12 @@ import {
   type DayEntryResult,
   type ConfusionCluster,
 } from "@/lib/practice-stats";
+import { shiftDay } from "@/lib/day-boundary";
 import type { DictEntry } from "@/db/types";
 
 interface DayReviewDetailProps {
+  /** The logical day it is now. */
+  today: string;
   day: string;
   sessions: DaySessionDetail[];
   entries: Map<number, DictEntry>;
@@ -24,13 +27,10 @@ interface DayReviewDetailProps {
   confusionClusters?: ConfusionCluster[];
 }
 
-function formatDayHeader(day: string): string {
+function formatDayHeader(day: string, today: string): string {
+  if (day === today) return "Today";
+  if (day === shiftDay(today, -1)) return "Yesterday";
   const date = new Date(day + "T00:00:00");
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diff = Math.round((today.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
   return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
@@ -51,6 +51,7 @@ function formatDuration(ms: number): string {
 }
 
 export function DayReviewDetail({
+  today,
   day,
   sessions,
   entries,
@@ -61,22 +62,15 @@ export function DayReviewDetail({
   onPressKanji,
   confusionClusters,
 }: DayReviewDetailProps) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayStr = today.toISOString().slice(0, 10);
-  const isToday = day === todayStr;
+  const isToday = day === today;
 
   function navigatePrev() {
-    const d = new Date(day + "T00:00:00");
-    d.setDate(d.getDate() - 1);
-    onNavigateDay(d.toISOString().slice(0, 10));
+    onNavigateDay(shiftDay(day, -1));
   }
 
   function navigateNext() {
     if (isToday) return;
-    const d = new Date(day + "T00:00:00");
-    d.setDate(d.getDate() + 1);
-    onNavigateDay(d.toISOString().slice(0, 10));
+    onNavigateDay(shiftDay(day, 1));
   }
 
   const totalReviews = sessions.reduce((sum, s) => sum + s.totalItems, 0);
@@ -92,7 +86,9 @@ export function DayReviewDetail({
           <ChevronLeft size={20} className="text-foreground" />
         </Pressable>
         <Pressable onPress={onClose}>
-          <Text className="text-base font-semibold text-foreground">{formatDayHeader(day)}</Text>
+          <Text className="text-base font-semibold text-foreground">
+            {formatDayHeader(day, today)}
+          </Text>
         </Pressable>
         <Pressable onPress={navigateNext} className="p-1" hitSlop={8} disabled={isToday}>
           <ChevronRight size={20} className={isToday ? "text-muted" : "text-foreground"} />
