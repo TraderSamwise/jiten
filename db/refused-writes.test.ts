@@ -5,8 +5,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createTestDb } from "@/test/test-db";
-import { importBackup } from "@/lib/data-backup";
+import { describeFailedImport, importBackup } from "@/lib/data-backup";
 import { importListToDb, type JitenExportFile } from "@/lib/list-transfer";
+import { changeDataOwner, getDataOwner, setDataOwner } from "./data-owner";
 import type { WrappedUserDb } from "./user-db";
 
 const { notifyDbError, captureException } = vi.hoisted(() => ({
@@ -128,7 +129,138 @@ describe.each([
       JSON.stringify({ version: 1, tables: { list_entries: [orphan] } }),
     );
     expect(result.totalRows).toBe(0);
+    expect(result.refusedRows).toBe(1);
     expect(result.failed.map(({ table }) => table)).toEqual(["list_entries"]);
+  });
+
+  describe("a restore", () => {
+    const some = (count: number, row: (i: number) => object) =>
+      Array.from({ length: count }, (_, i) => row(i));
+    const backup = JSON.stringify({
+      version: 1,
+      tables: {
+        lists: some(3, (i) => ({
+          id: i ? `list-${i}` : "l",
+          name: "theirs",
+          created_at: T,
+          updated_at: "2026-02",
+        })),
+        list_entries: some(200, (i) => ({ id: `e${i}`, list_id: "l", entry_id: i, added_at: T })),
+        books: some(4, (i) => ({
+          id: `b${i}`,
+          title: "t",
+          raw_content: "文".repeat(9000),
+          created_at: T,
+        })),
+        user_kanji_notes: some(100, (i) => ({ literal: `k${i}`, mnemonic: "x".repeat(200) })),
+      },
+    });
+    // Here native refuses single rows for want of room, and the transaction stays open.
+    const listAlone = JSON.stringify({
+      version: 1,
+      tables: {
+        list_entries: some(300, (i) => ({ id: `e${i}`, list_id: "l", entry_id: i, added_at: T })),
+      },
+    });
+    const restore = (file = backup) => db.alone((own) => importBackup(own, file));
+    /** Every row of every table. */
+    const contents = async () => {
+      const all: Record<string, unknown[]> = {};
+      const tables = await db.getAllAsync<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      );
+      for (const { name } of tables) all[name] = await db.getAllAsync(`SELECT * FROM ${name}`);
+      return all;
+    };
+    beforeEach(async () => {
+      await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', ?)", [T]);
+    });
+
+    it.each([
+      ["a library", backup, 4],
+      ["one list", listAlone, 1],
+    ])("of %s changes nothing if there is no room, wherever that shows", async (_, file, step) => {
+      const [{ page_count: pages }] = await db.getAllAsync<{ page_count: number }>(
+        "PRAGMA page_count",
+      );
+      const before = await contents();
+      let failures = 0;
+      for (let room = 0; ; room += step) {
+        await db.getAllAsync(`PRAGMA max_page_count = ${pages + room}`);
+        const err = await restore(file).then(
+          () => null,
+          (reason) => reason,
+        );
+        if (!err) break;
+        failures += 1;
+        expect(describeFailedImport(err)).toMatch(/^Nothing from the file was imported/);
+        expect(await contents()).toEqual(before);
+      }
+      expect(failures).toBeGreaterThan(5);
+      const { lists: _lists, ...rest } = JSON.parse(file).tables;
+      for (const [table, rows] of Object.entries<object[]>(rest))
+        expect(await db.getAllAsync(`SELECT 1 FROM ${table}`)).toHaveLength(rows.length);
+    });
+
+    it("leaves out a row that no database would take, and says how many", async () => {
+      const entry = { id: "good", list_id: "l", entry_id: 1, added_at: T };
+      const entries = [{ ...entry, id: "orphan", list_id: "none" }, entry];
+      const file = JSON.stringify({ version: 1, tables: { list_entries: entries } });
+      expect(await restore(file)).toMatchObject({ totalRows: 1, refusedRows: 1, failed: [] });
+      expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([{ id: "good" }]);
+      expect(await db.getAllAsync("SELECT key FROM sync_meta ORDER BY key")).toEqual([
+        { key: "last_change_stored" },
+        { key: "last_pushed_at" },
+      ]);
+    });
+
+    it("changes nothing if it cannot be committed", async () => {
+      // Refused only at the commit, which leaves the transaction open.
+      await db.runAsync(
+        "CREATE TABLE late (list_id TEXT REFERENCES lists(id) DEFERRABLE INITIALLY DEFERRED)",
+      );
+      await db.runAsync(
+        "CREATE TRIGGER t AFTER INSERT ON books BEGIN INSERT INTO late VALUES ('none'); END",
+      );
+      const before = await contents();
+      await expect(restore()).rejects.toThrow(/constraint|could not store/i);
+      expect(await contents()).toEqual(before);
+      await db.runAsync("BEGIN");
+      await db.runAsync("COMMIT");
+    });
+
+    it("keeps what the app saves meanwhile, even if it fails", async () => {
+      const restoring = db.alone(async (own) => {
+        await own.runAsync("BEGIN");
+        await own.runAsync("DELETE FROM lists");
+        saving = db.runAsync("INSERT INTO app_flags (key, value) VALUES ('mine', '1')");
+        // Reads do not wait.
+        expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([]);
+        await own.runAsync("ROLLBACK");
+        throw new Error("no luck");
+      });
+      let saving: Promise<unknown> | undefined;
+      const later = db.alone((own) => own.getAllAsync("SELECT value FROM app_flags"));
+      await expect(restoring).rejects.toThrow("no luck");
+      await saving;
+      await later;
+      expect(await db.getAllAsync("SELECT key FROM app_flags WHERE key = 'mine'")).toHaveLength(1);
+      expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: "l" }]);
+    });
+  });
+
+  it("does not take a change of owner for stored if its commit failed", async () => {
+    await setDataOwner(db, "first");
+    await db.runAsync(
+      "CREATE TABLE late (list_id TEXT REFERENCES lists(id) DEFERRABLE INITIALLY DEFERRED)",
+    );
+    await expect(
+      changeDataOwner(db, "second", async () => {
+        await db.runAsync("INSERT INTO late VALUES ('l')");
+        await db.runAsync("UPDATE late SET list_id = 'none'");
+      }),
+    ).rejects.toThrow(/constraint|could not store/i);
+    expect(await getDataOwner(db)).toBe("first");
   });
 
   it("imports the rest of a list when a card in the file is incomplete", async () => {

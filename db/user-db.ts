@@ -2,6 +2,7 @@ import type { DB, QueryResult } from "@op-engineering/op-sqlite";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
+import { withTurns } from "./save-turns";
 
 /**
  * Wraps op-sqlite's DB to match the expo-sqlite API our screens already use.
@@ -11,16 +12,16 @@ export interface WrappedUserDb {
   getAllAsync: <T>(sql: string, params?: any[]) => Promise<T[]>;
   getFirstAsync: <T>(sql: string, params?: any[]) => Promise<T | null>;
   runAsync: (sql: string, params?: any[]) => Promise<{ changes: number; lastInsertRowId: number }>;
+  /**
+   * Run `work`, such as a restore, with no other save of the app in between. It has to use
+   * the database it is given. Errors go to the caller alone, not to the recovery screen.
+   */
+  alone: <T>(work: (db: WrappedUserDb) => Promise<T>) => Promise<T>;
   sync: () => void;
 }
 
 interface WrapUserDbOptions {
   shouldNotifyError?: (err: unknown) => boolean;
-}
-
-function shouldNotifyDbError(err: unknown, options?: WrapUserDbOptions): boolean {
-  if (isClosedUserDbConnectionError(err)) return false;
-  return options?.shouldNotifyError ? options.shouldNotifyError(err) : true;
 }
 
 const CHANGES_ROWS = /^\s*(INSERT|REPLACE|UPDATE|DELETE|WITH)\b/i;
@@ -50,7 +51,7 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
   const countsChanges = db.executeSync("PRAGMA count_changes").rows[0]?.count_changes === 1;
   if (!countsChanges) captureException(new Error("count_changes is off: refused writes are lost"));
 
-  return {
+  const statements = (shouldNotify: (err: unknown) => boolean) => ({
     getAllAsync: async <T>(sql: string, params?: any[]): Promise<T[]> => {
       try {
         const result: QueryResult = await db.execute(sql, params);
@@ -59,7 +60,7 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
         // TODO: skip console.error for isClosedUserDbConnectionError (benign DB
         // reconnect race on userId change) — it spams dev LogBox with "Null connection".
         console.error("[UserDB] getAllAsync FAILED:", String(err), "\n  SQL:", sql.slice(0, 200));
-        if (shouldNotifyDbError(err, options)) notifyDbError(err, sql);
+        if (shouldNotify(err)) notifyDbError(err, sql);
         throw err;
       }
     },
@@ -70,7 +71,7 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
         return (result.rows[0] as T) ?? null;
       } catch (err) {
         console.error("[UserDB] getFirstAsync FAILED:", String(err), "\n  SQL:", sql.slice(0, 200));
-        if (shouldNotifyDbError(err, options)) notifyDbError(err, sql);
+        if (shouldNotify(err)) notifyDbError(err, sql);
         throw err;
       }
     },
@@ -81,7 +82,7 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
         result = await db.execute(sql, params);
       } catch (err) {
         console.error("[UserDB] runAsync FAILED:", String(err), "\n  SQL:", sql.slice(0, 200));
-        if (shouldNotifyDbError(err, options)) notifyDbError(err, sql);
+        if (shouldNotify(err)) notifyDbError(err, sql);
         throw err;
       }
       if (countsChanges && wasRefused(sql, result)) throw refusedWrite(sql);
@@ -92,5 +93,12 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
     },
 
     sync: () => db.sync(),
-  };
+  });
+
+  return withTurns(
+    statements(
+      (err) => !isClosedUserDbConnectionError(err) && (options?.shouldNotifyError?.(err) ?? true),
+    ),
+    statements(() => false),
+  );
 }

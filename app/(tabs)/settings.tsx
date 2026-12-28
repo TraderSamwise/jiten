@@ -25,7 +25,12 @@ import { useDatabase } from "@/db/provider";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { HardSyncModal } from "@/components/HardSyncModal";
 import { useUserDb } from "@/db/user-provider";
-import { attemptBackup, importBackup, type ImportResult } from "@/lib/data-backup";
+import {
+  attemptBackup,
+  describeFailedImport,
+  importBackup,
+  type ImportResult,
+} from "@/lib/data-backup";
 import { saveAndShareFile } from "@/lib/file-transfer";
 import { ProgressBar } from "@/components/ProgressBar";
 import * as SQLite from "expo-sqlite";
@@ -469,26 +474,26 @@ export default function SettingsScreen() {
                   // itself whether this worked, so its result does not matter.
                   await triggerSync();
                   const result = await withoutSync(() =>
-                    importBackup(userDb, content, (pct, label) => {
-                      setImportProgress(pct);
-                      setImportLabel(label);
-                    }),
+                    userDb.alone((db) =>
+                      importBackup(db, content, (pct, label) => {
+                        setImportProgress(pct);
+                        setImportLabel(label);
+                      }),
+                    ),
                   );
                   setImportResult(result);
                   setImportStatus("done");
                   triggerSync();
-                  if (result.failed.length > 0) {
+                  if (result.refusedRows > 0) {
+                    const failed = result.failed.map((f) => f.table).join(", ");
                     alert(
                       "Partial import",
-                      `Imported ${result.succeeded.length} tables (${result.totalRows} rows).\nFailed: ${result.failed.map((f) => f.table).join(", ")}`,
+                      `Imported ${result.succeeded.length} tables (${result.totalRows} rows).\nLeft out, as the database refused them: ${result.refusedRows} rows${failed && `\nFailed: ${failed}`}`,
                     );
                   }
                 } catch (err) {
                   setImportStatus("error");
-                  alert(
-                    "Import failed",
-                    err instanceof Error ? err.message : "Invalid backup file.",
-                  );
+                  alert("Import failed", describeFailedImport(err));
                   setTimeout(() => setImportStatus("idle"), 2000);
                 }
               }}
