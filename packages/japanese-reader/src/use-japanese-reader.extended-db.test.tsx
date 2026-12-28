@@ -234,7 +234,8 @@ describe.each([
     const book: ReaderBookRecord = {
       id: "b1",
       title: "t",
-      source: "import",
+      // Only a download is shown with ruby of its own.
+      source: rawContent.includes("<ruby>") ? "aozora" : "import",
       rawContent,
       charOffset,
       totalChars: rawContent.length,

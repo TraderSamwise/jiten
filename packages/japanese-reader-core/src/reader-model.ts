@@ -113,10 +113,13 @@ export function visibleAozoraTextLength(text: string): number {
  */
 export function parseBookContent(text: string, format: BookFormat = "html"): TextModel {
   let totalChars = 0;
+  let rawText = text;
 
   if (format === "aozora" || format === "plain") {
     const counter = format === "aozora" ? visibleAozoraTextLength : (s: string) => s.length;
-    const lines = text.split(/\r?\n/);
+    // Slicing takes a line break for one character, so it has to be one.
+    rawText = text.replace(/\r+\n/g, "\n");
+    const lines = rawText.split("\n");
     for (const line of lines) {
       if (line.trim() === "") continue;
       const len = counter(line);
@@ -126,7 +129,7 @@ export function parseBookContent(text: string, format: BookFormat = "html"): Tex
     totalChars = visibleTextLength(text);
   }
 
-  return { rawText: text, totalChars, format };
+  return { rawText, totalChars, format };
 }
 
 /**
@@ -145,7 +148,7 @@ function visibleCharToRawIndex(
 
   if (format === "aozora") {
     // Walk lines, skipping blank lines and newlines (they aren't visible chars)
-    const lines = text.split(/\r?\n/);
+    const lines = text.split("\n");
     let rawPos = 0;
 
     for (const line of lines) {
@@ -196,7 +199,7 @@ function visibleCharToRawIndex(
   }
 
   if (format === "plain") {
-    const lines = text.split(/\r?\n/);
+    const lines = text.split("\n");
     let rawPos = 0;
 
     for (const line of lines) {

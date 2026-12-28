@@ -1806,6 +1806,70 @@ gained or lost a reading, and every one was read:
 `check:tap-consistency` is unmoved at 98.0% / 128. `sweep:render` moves 30 of
 100 chunks, which is the 34 readings reaching the page.
 
+### A book's text is escaped where it becomes HTML, and nowhere else
+
+2026-12-28, JTN-38. The model counts a book's characters in its text and the
+page counts them in its DOM, and the next slice is only asked for when the two
+agree on where the last one ends. Text went into the page as it was, so `&amp;`
+counted five in the model and one on the page, `<b>` three and none, and the
+reader could not go past the loaded pages. A bare `<` also hid every word up to
+the next `>` from the furigana code.
+
+`plainTextToHtml` and `parseAozoraToHtml` now escape each line before adding any
+markup of their own. The model goes on counting the text. The furigana code
+decodes an entity where it reads one, so `衣&食` is offered and matched as three
+characters, and escapes what it writes back.
+
+Escaping alone would have been a regression. An Aozora download is XHTML, and
+one without `<ruby>` takes the same path: **44 of 200** downloads sampled at
+random, every one of which would have shown its `<br />` tags. They
+already counted short for the same reason, all 44, and the 28 longer than the
+three pages a book opens with stalled. They are now read as text
+(`aozoraXhtmlToText`), decided by where the book came from and not by what it
+looks like, since a tag in an imported file is something the file says.
+
+The same rule decides which books are shown whole, with ruby of their own: only
+an Aozora download, whatever `<ruby>` a file or an article spells out. That
+markup keeps only the tags and attributes that lay out text (`keepBookMarkup`).
+Over 156 such downloads the page's text and its layout are unchanged.
+
+`\r\n` stalled the reader the same way, with no markup in sight: slicing took a
+line break for one character. `parseBookContent` now makes it one.
+
+Measured by cutting real books into slices and comparing the page's count with
+the model's. Books with a slice that comes up short, which stalls any book longer than one:
+
+|                                                | before   | after                  |
+| ---------------------------------------------- | -------- | ---------------------- |
+| Aozora downloads without ruby                  | 44 of 44 | 2 of 44                |
+| Aozora text files with ruby notation (`\r\n`)  | 3 of 3   | 0 of 3                 |
+| Shared articles (Japanese Wikipedia and Qiita) | 2 of 5   | 0 of 5                 |
+| Starter book and `bocchan.txt`                 | 0 of 2   | 0 of 2, HTML identical |
+
+`yarn sweep:render`: 0 of 100 chunks changed. `yarn sweep:furigana`: 0 of
+67,299 surfaces changed.
+
+Accepted:
+
+- An Aozora download without ruby loses its formatting: indents, heading size,
+  blank lines, and the bold or italic that stood in for emphasis dots (9 of the 44).
+  A gaiji, which was a picture that could not load, is `※`.
+- A place saved in one of those downloads is kept in the first ten pages. Further
+  on it counted the tags before the loaded slice, and those are taken out by
+  proportion when the book opens. That is close where the tags are spread evenly
+  and was up to five pages out in the worst sampled book.
+- A text file or an article with `<ruby>` tags in it shows the tags, where it
+  used to show the ruby. Nothing the app offers produces one: the file picker
+  asks for plain text, and articles and Syosetu chapters arrive as text. Its
+  saved place is converted to the same character. The tags after it are now text
+  still to come, so one that was finished can become unfinished when it is opened.
+- A place saved in a file with `\r\n` can land a little further on, once: one
+  character for each line before the loaded slice, which starts ten pages back.
+
+Not fixed: a slice that ends inside the indent of a line comes up short, because
+what is left of that line is blank and is dropped. That is the 2 of 44, and it
+can happen in any indented text.
+
 ## Rejected
 
 ### Rejected: a name-frequency floor in the furigana resolver

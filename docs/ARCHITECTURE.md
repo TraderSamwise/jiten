@@ -258,6 +258,9 @@ Converts Aozora Bunko markup to HTML:
 - Strips header/footer boilerplate, heading annotations, indent markers
 - Halfwidth punctuation → fullwidth (for vertical text consistency)
 - `hasAozoraMarkup()` detects format; `plainTextToHtml()` wraps plain text in `<p>` tags
+- Both converters escape the book's text, so `&amp;` or `<b>` in it is shown as written
+- `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into text before it is parsed
+- Only an Aozora download with `<ruby>` is shown as markup, reduced by `keepBookMarkup()`; from any other source tags are text
 
 #### Text model & slicing (`lib/reader-model.ts`)
 
