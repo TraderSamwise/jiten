@@ -611,7 +611,7 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 
 - **During usage:** `onScroll` writes `contentOffset.y` to cache (direct mutation). After each `setItems`, a `useEffect` syncs items to cache.
 - **On remount:** `loadEntries()` checks cache first. If hit, hydrates items + refs from cache, skips DB query, and restores scroll position via `scrollToOffset`.
-- **Staleness check:** The cache notes the list's version (row count and latest `updated_at`, removed rows included) and the dictionary it was read from. `refreshIfChanged()` compares the version on remount, on focus and after a sync, on every platform, and reloads as many rows as were showing. A new dictionary starts afresh, as it can have words the last one lacked.
+- **Staleness check:** `loadEntriesFresh(true)` runs on remount, on focus and after a sync, on every platform. It reads all of the list's rows, changes nothing if they are the ones showing, and otherwise reloads as many as were. No date or count will do instead: a sync writes rows with the dates they had elsewhere. The cache also notes its dictionary, as a new one can have words the last one lacked.
 - **In-memory only:** Lost on full page refresh (acceptable — user starts from top).
 
 ### Key files
@@ -650,7 +650,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 ## Kanji notes
 
-`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The editor stays open until it is.
+`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is.
 
 ## Web Layout and Header System
 

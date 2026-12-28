@@ -388,6 +388,25 @@ describe("a list carried in a file", () => {
     expect(file.studyHistory!.srsCards).toHaveLength(1);
   });
 
+  test("a file from an older build, with a removed card too, gives one card a word", () => {
+    const one = { entryId: 8, kanjiLiteral: undefined, addedAt: AT };
+    const file = {
+      ...validExport({ entries: [one, one] }),
+      studyHistory: {
+        studyPosition: 0,
+        srsCards: [
+          { entryId: 8, reps: 9 },
+          { entryId: 8, reps: 0 },
+          { entryId: 0, kanjiLiteral: "食", reps: 0 },
+        ],
+      },
+      simpleSrsData: { studyPosition: 0, cards: [{ entryId: 8 }, { entryId: 8, stage: 1 }] },
+    };
+    const read = parseListImport(JSON.stringify(file));
+    expect(read.studyHistory!.srsCards!.map((c) => c.reps)).toEqual([9, 0]);
+    expect(read.simpleSrsData!.cards).toEqual([{ entryId: 8, stage: 1 }]);
+  });
+
   test("each import of one file gets a name of its own", async () => {
     const db = createTestDb();
     for (let i = 0; i < 4; i++) await importListToDb(db, validExport(), false);

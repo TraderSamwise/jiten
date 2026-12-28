@@ -58,6 +58,8 @@ interface KanjiDetailProps {
   literal: string;
 }
 
+const NOT_SAVED = "That did not save. Try again.";
+
 export function KanjiDetail({ literal }: KanjiDetailProps) {
   const { dictDb, strokesDb, isReady } = useDatabase();
   const router = useRouter();
@@ -80,6 +82,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const [editingKeyword, setEditingKeyword] = useState(false);
   const [mnemonicDraft, setMnemonicDraft] = useState("");
   const [keywordDraft, setKeywordDraft] = useState("");
+  /** What the keyword field opened with, which a reload does not change. */
+  const [keywordBefore, setKeywordBefore] = useState("");
+  const [keywordError, setKeywordError] = useState<string | null>(null);
   const keywordInputRef = useRef<TextInput>(null);
 
   const userDb = useUserDb();
@@ -115,22 +120,31 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       setEditingMnemonic(false);
     } catch (err) {
       console.warn("[KanjiDetail] could not save the story", err);
-      setStoryError("That did not save. Try again.");
+      setStoryError(NOT_SAVED);
     }
   };
 
   const startEditKeyword = () => {
-    setKeywordDraft(keyword ?? kanji?.heisigKeyword ?? "");
+    const before = keyword ?? kanji?.heisigKeyword ?? "";
+    setKeywordBefore(before);
+    setKeywordDraft(before);
+    setKeywordError(null);
     setEditingKeyword(true);
     setTimeout(() => keywordInputRef.current?.focus(), 50);
   };
-  const commitKeyword = () => {
+  const commitKeyword = async () => {
     // A keyword equal to the Heisig default (or blank) is stored as null, so it keeps
     // tracking the dictionary rather than freezing a redundant override.
     const trimmed = keywordDraft.trim();
-    setEditingKeyword(false);
-    if (trimmed === (keyword ?? kanji?.heisigKeyword ?? "")) return;
-    saveKeyword(trimmed !== (kanji?.heisigKeyword ?? "") ? trimmed : "");
+    try {
+      if (trimmed !== keywordBefore) {
+        await saveKeyword(trimmed !== (kanji?.heisigKeyword ?? "") ? trimmed : "");
+      }
+      setEditingKeyword(false);
+    } catch (err) {
+      console.warn("[KanjiDetail] could not save the keyword", err);
+      setKeywordError(NOT_SAVED);
+    }
   };
 
   function measureAndRun(callback: () => void) {
@@ -286,17 +300,20 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             {kanji.literal}
           </Text>
           {editingKeyword ? (
-            <TextInput
-              ref={keywordInputRef}
-              className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-blue-500"
-              value={keywordDraft}
-              onChangeText={setKeywordDraft}
-              placeholder={kanji.heisigKeyword ?? "keyword"}
-              placeholderTextColor="#999"
-              autoFocus
-              onSubmitEditing={commitKeyword}
-              onBlur={commitKeyword}
-            />
+            <>
+              <TextInput
+                ref={keywordInputRef}
+                className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-blue-500"
+                value={keywordDraft}
+                onChangeText={setKeywordDraft}
+                placeholder={kanji.heisigKeyword ?? "keyword"}
+                placeholderTextColor="#999"
+                autoFocus
+                onSubmitEditing={commitKeyword}
+                onBlur={commitKeyword}
+              />
+              {keywordError && <Text className="text-sm text-destructive">{keywordError}</Text>}
+            </>
           ) : (
             <Pressable onPress={startEditKeyword} className="mt-1 flex-row items-center gap-1.5">
               <Text

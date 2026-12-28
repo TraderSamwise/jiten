@@ -219,6 +219,7 @@ beforeEach(async () => {
   h.dictDb = { missing: 0 };
   h.os = "ios";
   h.focus = [];
+  h.lastSyncAt = null;
   h.markDirty.mockClear();
   await addList("one", "One");
   useListsStore.setState({ scrollCache: {} });
@@ -264,6 +265,57 @@ describe("the list page", () => {
     await addWord(151, later());
     await comeBack();
     expect(words()).toEqual([1, 2, ...range(4, 151)]);
+  });
+
+  /** The page reads its rows, and has them only once released. */
+  function holdRows() {
+    const read = h.userDb.getAllAsync;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    h.userDb.getAllAsync = async (sql, params) => {
+      h.userDb.getAllAsync = read;
+      const rows = await read(sql, params);
+      await held;
+      return rows as never;
+    };
+    return release;
+  }
+
+  it("shows a removal that a sync brings with an earlier date", async () => {
+    const page = await open(3);
+    await h.userDb.runAsync(
+      "UPDATE list_entries SET deleted_at = ?, updated_at = ? WHERE id = 'w1'",
+      ["2025-01-01", "2025-01-01"],
+    );
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await waitFor(() => expect(words()).toEqual([2, 3]));
+  });
+
+  it("skips and repeats nothing if the next page is asked for during a reload", async () => {
+    await open(250);
+    await removeWord(1);
+    const release = holdRows();
+    await act(async () => h.focus.at(-1)!());
+    fireEvent.click(screen.getByText("more"));
+    release();
+    await settle();
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByText("more"));
+      await settle();
+    }
+    expect(words()).toEqual(range(2, 250));
+  });
+
+  it("keeps a word off the page that was removed during a reload", async () => {
+    await open(3);
+    const release = holdRows();
+    await act(async () => h.focus.at(-1)!());
+    fireEvent.click(screen.getAllByText("Remove")[0]);
+    await settle();
+    await act(async () => release());
+    await settle();
+    expect(words()).toEqual([2, 3]);
   });
 
   it("on web, does not bring back an outdated copy", async () => {
@@ -326,6 +378,27 @@ describe("the bookmark menu", () => {
     expect(screen.queryByText("Smart Review")).toBeNull();
   });
 
+  it("shows what was stored when a save is refused half way", async () => {
+    // Neither the entry's insert nor the reads, only the card's.
+    const write = h.userDb.runAsync;
+    const read = h.userDb.getAllAsync;
+    const refuse = (sql: string) => {
+      if (/^insert.*srs_cards/i.test(sql)) throw new Error("refused");
+    };
+    h.userDb.runAsync = async (sql, params) => (refuse(sql), write(sql, params));
+    h.userDb.getAllAsync = async (sql, params) => (refuse(sql), read(sql, params) as never);
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+    fireEvent.click(await screen.findByText("One"));
+    await settle();
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).toHaveBeenCalledOnce();
+    expect(await read("SELECT id FROM list_entries")).toHaveLength(1);
+    expect(screen.queryByText("tick")).not.toBeNull();
+    expect(h.markDirty).toHaveBeenCalled();
+  });
+
   it("makes one list however often Create is tapped", async () => {
     await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
     fireEvent.click(screen.getByText("New List..."));
@@ -377,11 +450,34 @@ describe("the kanji page", () => {
     await h.userDb.runAsync(
       "INSERT INTO user_kanji_notes (literal, mnemonic, keyword, updated_at) VALUES ('食', 'Theirs', 'dine', '')",
     );
-    // A keyword opened and left as it was says nothing about the new one.
     fireEvent.click(screen.getByText("pencil"));
-    fireEvent.blur(screen.getByPlaceholderText("eat"));
     await act(async () => h.focus.forEach((focus) => focus()));
     await screen.findByText("Theirs");
-    expect(screen.getByText("dine")).toBeTruthy();
+    // Left as it was opened, which says nothing about the keyword that has come since.
+    fireEvent.blur(screen.getByPlaceholderText("eat"));
+    await screen.findByText("dine");
+    expect(
+      await h.userDb.getAllAsync("SELECT mnemonic, keyword, deleted_at FROM user_kanji_notes"),
+    ).toEqual([{ mnemonic: "Theirs", keyword: "dine", deleted_at: null }]);
+  });
+
+  it("keeps a keyword in its field until it is stored", async () => {
+    await show(<KanjiDetail literal="食" />);
+    await screen.findByText(/Tap to add/);
+    fireEvent.click(screen.getByText("pencil"));
+    fireEvent.change(screen.getByPlaceholderText("eat"), { target: { value: "dine" } });
+    const write = h.userDb.runAsync;
+    h.userDb.runAsync = async () => {
+      throw new Error("refused");
+    };
+    fireEvent.blur(screen.getByPlaceholderText("eat"));
+    await screen.findByText(/did not save/);
+    expect(screen.getByDisplayValue("dine")).toBeTruthy();
+    h.userDb.runAsync = write;
+    fireEvent.blur(screen.getByPlaceholderText("eat"));
+    await screen.findByText("dine");
+    expect(await h.userDb.getAllAsync("SELECT keyword FROM user_kanji_notes")).toEqual([
+      { keyword: "dine" },
+    ]);
   });
 });

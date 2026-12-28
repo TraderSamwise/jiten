@@ -13,8 +13,7 @@ export interface ListScrollCache {
   allRows: ListEntryRow[];
   loadedCount: number;
   sortMode: SortMode;
-  /** What it was read from: the list's rows as of a change, and the dictionary. */
-  version: string;
+  /** The dictionary it was read from. */
   dictDb: unknown;
 }
 

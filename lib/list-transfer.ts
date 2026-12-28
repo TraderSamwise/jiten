@@ -231,8 +231,23 @@ const FLASHCARD_MODES: readonly unknown[] = [
   "srs",
 ] satisfies FlashcardMode[];
 
-function entryKey(entry: JitenExportEntry): string {
-  return isKanjiEntry(entry) ? `k:${entry.kanjiLiteral}` : `e:${entry.entryId}`;
+function entryKey(of: { entryId?: number; kanjiLiteral?: string | null }): string {
+  return of.kanjiLiteral ? `k:${of.kanjiLiteral}` : `e:${of.entryId}`;
+}
+
+/**
+ * Older builds exported removed words with their cards, so a word added again
+ * has two. The one studied more is kept.
+ */
+function oneCardPerWord<T extends { entryId: number; kanjiLiteral?: string; reps?: number }>(
+  cards: T[],
+): T[] {
+  const kept = new Map<string, T>();
+  for (const card of cards) {
+    const other = kept.get(entryKey(card));
+    if (!other || (card.reps ?? 0) >= (other.reps ?? 0)) kept.set(entryKey(card), card);
+  }
+  return [...kept.values()];
 }
 
 /** Null if it names neither a word nor a kanji. */
@@ -275,7 +290,17 @@ export function parseListImport(json: string): JitenExportFile {
     if (!entries.has(entryKey(entry))) entries.set(entryKey(entry), entry);
   });
 
-  return { ...data, entries: [...entries.values()] };
+  const { studyHistory, simpleSrsData } = data;
+  return {
+    ...data,
+    entries: [...entries.values()],
+    ...(studyHistory?.srsCards && {
+      studyHistory: { ...studyHistory, srsCards: oneCardPerWord(studyHistory.srsCards) },
+    }),
+    ...(simpleSrsData?.cards && {
+      simpleSrsData: { ...simpleSrsData, cards: oneCardPerWord(simpleSrsData.cards) },
+    }),
+  };
 }
 
 // ─── Import ───
@@ -411,13 +436,7 @@ export async function importListToDb(
       }
 
       // Also create srs_cards for entries without SRS data (unseen cards)
-      const srsEntryKeys = new Set(
-        data.simpleSrsData.cards.map((c) =>
-          "kanjiLiteral" in c && (c as any).kanjiLiteral
-            ? `k:${(c as any).kanjiLiteral}`
-            : `e:${c.entryId}`,
-        ),
-      );
+      const srsEntryKeys = new Set(data.simpleSrsData.cards.map(entryKey));
       for (const entry of data.entries) {
         if (!srsEntryKeys.has(entryKey(entry))) {
           const kanjiLiteral = isKanjiEntry(entry) ? entry.kanjiLiteral : null;

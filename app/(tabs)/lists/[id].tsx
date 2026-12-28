@@ -23,7 +23,6 @@ import { GamesModal } from "@/components/GamesModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { Trash2, EllipsisVertical, Check } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
-import type { WrappedUserDb } from "@/db/user-db";
 import { useDatabase } from "@/db/provider";
 import { getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
@@ -77,13 +76,11 @@ async function resolvePageItems(dictDb: any, rows: ListEntryRow[]): Promise<List
   return items;
 }
 
-/** Differs after any change to the list's rows, a removal included. */
-async function readListVersion(userDb: WrappedUserDb, id: string): Promise<string> {
-  const row = await userDb.getFirstAsync<{ version: string }>(
-    "SELECT COUNT(*) || ' ' || COALESCE(MAX(updated_at), '') AS version FROM list_entries WHERE list_id = ?",
-    [id],
+function sameRows(a: ListEntryRow[], b: ListEntryRow[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((r, i) => r.entry_id === b[i].entry_id && r.kanji_literal === b[i].kanji_literal)
   );
-  return row?.version ?? "";
 }
 
 export default function ListDetailScreen() {
@@ -110,6 +107,8 @@ export default function ListDetailScreen() {
   const [newCount, setNewCount] = useState(0);
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
+  const searchRef = useRef(search);
+  searchRef.current = search;
   const [searchResults, setSearchResults] = useState<ListItem[] | null>(null);
   const [searching, setSearching] = useState(false);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -125,8 +124,8 @@ export default function ListDetailScreen() {
   const sortModeRef = useRef(sortMode);
   sortModeRef.current = sortMode;
   const loadGenRef = useRef(0);
-  /** The rows on screen, as of this version. Null until some are. */
-  const shownVersionRef = useRef<string | null>(null);
+  /** Whether allRowsRef and items are of this list and this dictionary. */
+  const isShownRef = useRef(false);
 
   // Load list from DB if not in store (e.g. direct navigation / refresh)
 
@@ -191,14 +190,14 @@ export default function ListDetailScreen() {
   useEffect(() => {
     if (prevSyncAt.current === lastSyncAt) return;
     prevSyncAt.current = lastSyncAt;
-    if (lastSyncAt) refreshIfChanged();
+    if (lastSyncAt) loadEntriesFresh(true);
   }, [lastSyncAt]);
 
   // A word can be removed or added on the page it was opened from here.
   useFocusEffect(
     useCallback(() => {
       setStudyLoading(false);
-      refreshIfChanged();
+      if (isShownRef.current) loadEntriesFresh(true);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [userDb, dictDb, id]),
   );
@@ -249,7 +248,7 @@ export default function ListDetailScreen() {
     // Claim the latest generation so any in-flight loadEntriesFresh becomes stale
     // and can't clobber this load's committed state.
     ++loadGenRef.current;
-    shownVersionRef.current = null;
+    isShownRef.current = false;
 
     // Web only: try to restore from scroll cache (only if it was cached under the
     // current sort — otherwise fall through to a fresh sorted load).
@@ -263,14 +262,14 @@ export default function ListDetailScreen() {
       ) {
         allRowsRef.current = cached.allRows;
         loadedCountRef.current = cached.loadedCount;
-        shownVersionRef.current = cached.version;
+        isShownRef.current = true;
         setTotalCount(cached.allRows.length);
         setHasKanji(cached.allRows.some((r) => r.kanji_literal != null));
         setItems(cached.items);
         restoredOffsetRef.current = cached.scrollOffset;
         setLoading(false);
 
-        refreshIfChanged();
+        loadEntriesFresh(true);
         return;
       }
     }
@@ -278,15 +277,10 @@ export default function ListDetailScreen() {
     await loadEntriesFresh();
   }
 
-  async function refreshIfChanged() {
-    const shown = shownVersionRef.current;
-    if (!userDb || !id || shown === null) return;
-    const gen = loadGenRef.current;
-    const version = await readListVersion(userDb, id);
-    if (version !== shown && gen === loadGenRef.current) await loadEntriesFresh(true);
-  }
-
-  /** `silent` keeps the spinner away and as many rows on screen as there were. */
+  /**
+   * `silent` keeps the spinner away and as many rows on screen as there were. It
+   * reads every row, as a sync can change one without giving it a newer date.
+   */
   async function loadEntriesFresh(silent = false) {
     if (!userDb || !dictDb || !id) return;
     const gen = ++loadGenRef.current;
@@ -295,8 +289,6 @@ export default function ListDetailScreen() {
 
     // "added" sorts newest-first in SQL; every other mode starts from list order,
     // and dict-derived modes then re-sort in JS (dict data is a separate DB).
-    // Read first, so that a change made meanwhile shows as one next time.
-    const version = await readListVersion(userDb, id);
     const orderBy =
       mode === "added"
         ? "ORDER BY added_at DESC, id ASC"
@@ -312,11 +304,17 @@ export default function ListDetailScreen() {
       if (gen !== loadGenRef.current) return;
     }
 
+    if (silent && isShownRef.current && sameRows(rows, allRowsRef.current)) {
+      setLoading(false);
+      return;
+    }
+
     if (rows.length === 0) {
       setHasKanji(false);
       allRowsRef.current = rows;
       setTotalCount(0);
-      shownVersionRef.current = version;
+      setSearchResults((prev) => prev && []);
+      isShownRef.current = true;
       setItems([]);
       loadedCountRef.current = 0;
       setLoading(false);
@@ -336,10 +334,11 @@ export default function ListDetailScreen() {
     setHasKanji(kanjiPresent);
     allRowsRef.current = rows;
     setTotalCount(rows.length);
-    shownVersionRef.current = version;
+    isShownRef.current = true;
     loadedCountRef.current = firstPage.length;
     setItems(resolved);
     setLoading(false);
+    if (searchRef.current.trim()) runSearch(searchRef.current);
 
     if (Platform.OS === "web") {
       const { getScrollCache, setScrollCache } = useListsStore.getState();
@@ -349,7 +348,6 @@ export default function ListDetailScreen() {
         allRows: rows,
         loadedCount: firstPage.length,
         sortMode: mode,
-        version,
         dictDb,
       });
     }
@@ -357,7 +355,6 @@ export default function ListDetailScreen() {
 
   const loadMore = useCallback(async () => {
     if (!dictDb || loadingMoreRef.current) return;
-    const gen = loadGenRef.current;
     const rows = allRowsRef.current;
     const loaded = loadedCountRef.current;
     if (loaded >= rows.length) return;
@@ -368,8 +365,8 @@ export default function ListDetailScreen() {
     const resolved = await resolvePageItems(dictDb, nextPage);
     setLoadingMore(false);
     loadingMoreRef.current = false;
-    // The rows were loaded again, perhaps in another order.
-    if (gen !== loadGenRef.current) return;
+    // The rows changed meanwhile, so the next page is another one.
+    if (allRowsRef.current !== rows) return loadMore();
     loadedCountRef.current += nextPage.length;
     setItems((prev) => [...prev, ...resolved]);
   }, [dictDb, id]);
@@ -519,8 +516,10 @@ export default function ListDetailScreen() {
     }
 
     markDirty();
+    // A load already under way may have read the word, so another replaces it.
+    loadEntriesFresh(true);
 
-    // A second tap may have got here first, and a reload may have come between.
+    // A second tap may have got here first.
     const rows = allRowsRef.current;
     const rest = rows.filter((r) => !isItem(r));
     if (rest.length === rows.length) return;

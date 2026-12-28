@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions, Modal, Pressable, View, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
+import type { WrappedUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { createList } from "@/lib/create-list";
@@ -64,14 +65,19 @@ export function BookmarkPopover({
     const allLists = await userDb.getAllAsync<WordList>(
       "SELECT * FROM lists WHERE is_default = 0 AND deleted_at IS NULL ORDER BY name",
     );
-    const memberships = await userDb.getAllAsync<{ list_id: string }>(
+    const memberships = await readMemberships(userDb);
+    // Together: a list shown before its tick is a list that a tap adds to twice.
+    setMembershipMap(memberships);
+    setLists(allLists.filter((list) => !isEphemeralListId(list.id)).map(parseListRow));
+  }
+
+  async function readMemberships(db: WrappedUserDb): Promise<Set<string>> {
+    const rows = await db.getAllAsync<{ list_id: string }>(
       `SELECT list_id FROM list_entries
        WHERE ${isKanji ? "kanji_literal = ?" : "entry_id = ? AND kanji_literal IS NULL"} AND deleted_at IS NULL`,
       [isKanji ? kanjiLiteral : (entryId ?? null)],
     );
-    // Together: a list shown before its tick is a list that a tap adds to twice.
-    setMembershipMap(new Set(memberships.map((m) => m.list_id)));
-    setLists(allLists.filter((list) => !isEphemeralListId(list.id)).map(parseListRow));
+    return new Set(rows.map((row) => row.list_id));
   }
 
   /**
@@ -79,10 +85,10 @@ export function BookmarkPopover({
    *
    * Saving is several statements against the user database, and this row is
    * what the finger is on — waiting for them is what made it feel slow. If
-   * the write fails the tick goes back, and the database wrapper reports it.
+   * the write fails the tick shows what was stored, and the database wrapper reports it.
    */
   async function toggleList(listId: string) {
-    if (!drizzleDb) return;
+    if (!userDb || !drizzleDb) return;
     const adding = !membershipMap.has(listId);
 
     setMembershipMap((prev) => {
@@ -102,16 +108,19 @@ export function BookmarkPopover({
         else if (entryId != null) await removeEntryFromList(drizzleDb, entryId, listId);
       }
     } catch (err) {
+      const stored = await readMemberships(userDb).catch(() => null);
+      const holds = stored ? stored.has(listId) : !adding;
       setMembershipMap((prev) => {
         const next = new Set(prev);
-        if (adding) next.delete(listId);
-        else next.add(listId);
+        if (holds) next.add(listId);
+        else next.delete(listId);
         return next;
       });
-      onListToggled?.(listId, !adding);
+      if (holds !== adding) onListToggled?.(listId, holds);
       throw err;
+    } finally {
+      markDirty();
     }
-    markDirty();
   }
 
   async function handleCreateList() {
