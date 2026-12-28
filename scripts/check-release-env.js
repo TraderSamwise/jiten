@@ -5,7 +5,6 @@ const path = require("path");
 
 const root = path.join(__dirname, "..");
 const envProductionPath = path.join(root, ".env.production");
-const envPath = path.join(root, ".env");
 const envLocalPath = path.join(root, ".env.local");
 const easJsonPath = path.join(root, "eas.json");
 const envTypesPath = path.join(root, "environment.d.ts");
@@ -99,15 +98,6 @@ function findDeclaredPublicEnvKeys() {
   return [...keys].sort();
 }
 
-function readReleaseEnv() {
-  const envFilePath = fs.existsSync(envProductionPath) ? envProductionPath : envPath;
-  if (!fs.existsSync(envFilePath)) return { envFilePath, values: {} };
-  return {
-    envFilePath,
-    values: parseEnvFile(fs.readFileSync(envFilePath, "utf8")),
-  };
-}
-
 function readEnvFile(envFilePath) {
   if (!fs.existsSync(envFilePath)) return {};
   return parseEnvFile(fs.readFileSync(envFilePath, "utf8"));
@@ -118,7 +108,8 @@ if (!fs.existsSync(easJsonPath)) {
   process.exit(1);
 }
 
-const { envFilePath, values: releaseEnv } = readReleaseEnv();
+// The only settings file a cloud build receives, so a plain .env cannot stand in for it.
+const releaseEnv = readEnvFile(envProductionPath);
 const localEnv = readEnvFile(envLocalPath);
 const effectiveReleaseEnv = { ...releaseEnv, ...localEnv, ...process.env };
 const easJson = JSON.parse(fs.readFileSync(easJsonPath, "utf8"));
@@ -150,7 +141,7 @@ for (const location of findDisallowedDirectEnvReads()) {
 
 for (const key of requiredReleaseEnvKeys) {
   if (!releaseEnv[key]) {
-    errors.push(`${path.relative(root, envFilePath)} missing ${key}`);
+    errors.push(`${path.relative(root, envProductionPath)} missing ${key}`);
   }
   if (!effectiveReleaseEnv[key]) {
     const localHint =
@@ -171,7 +162,7 @@ for (const key of requiredReleaseEnvKeys) {
 for (const key of easPublicKeys) {
   if (releaseEnv[key] && releaseEnv[key] !== easEnv[key]) {
     errors.push(
-      `${key} differs between ${path.relative(root, envFilePath)} and eas.json build.${profile}.env`,
+      `${key} differs between ${path.relative(root, envProductionPath)} and eas.json build.${profile}.env`,
     );
   }
 }
