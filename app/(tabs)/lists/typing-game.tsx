@@ -64,6 +64,8 @@ import {
   logPracticeEvent,
   logSessionSummary,
   recordConfusion,
+  takeBackConfusion,
+  type RecordedConfusion,
 } from "@/lib/practice-logger";
 import { findReadingConfusion, findMeaningConfusion } from "@/lib/confused-words";
 import { useWordFilter } from "@/hooks/useWordFilter";
@@ -415,6 +417,8 @@ export default function TypingGameScreen() {
 
   // Per-word romaji answers for backspace-to-previous (reset each batch)
   const answers = useRef<string[]>(initialSnapshot?.answers ?? []);
+  /** What each word of the page was mixed up with, for going back to it. */
+  const confusions = useRef<Promise<RecordedConfusion | null>[][]>([]);
   // Flick keyboard detection: true when user is typing kana directly (not romaji)
   const isKanaInput = useRef(initialSnapshot?.isKanaInput ?? false);
   const [flickPendingState, setFlickPendingState] = useState(
@@ -658,6 +662,8 @@ export default function TypingGameScreen() {
     if (isAnswered) return;
     const wasAssisted = autoFuriganaRevealed;
     answers.current[currentWordIndex] = raw;
+    const recording: Promise<RecordedConfusion | null>[] = [];
+    confusions.current[currentWordIndex] = recording;
 
     if (isCorrect && !wasAssisted) {
       setCorrectCount((c) => c + 1);
@@ -690,25 +696,26 @@ export default function TypingGameScreen() {
 
       // Reading-based confusion detection on incorrect answers
       if (!isCorrect && converted.length >= 2 && dictDb) {
-        findReadingConfusion(
+        const reading = findReadingConfusion(
           currentEntry.id,
           converted,
           wordFilter.getFilteredEntryIds("all"),
           (ids) => getEntries(dictDb, ids),
         )
-          .then((confused) => {
-            if (confused) {
-              recordConfusion(
-                drizzleDb!,
-                { entryId: currentEntry.id },
-                { entryId: confused.id },
-                "reading",
-                listId,
-                "typing_game",
-              ).catch(() => {});
-            }
-          })
-          .catch(() => {});
+          .then((confused) =>
+            confused
+              ? recordConfusion(
+                  drizzleDb!,
+                  { entryId: currentEntry.id },
+                  { entryId: confused.id },
+                  "reading",
+                  listId,
+                  "typing_game",
+                )
+              : null,
+          )
+          .catch(() => null);
+        recording.push(reading);
       }
 
       // Meaning-based confusion detection on incorrect answers
@@ -716,14 +723,16 @@ export default function TypingGameScreen() {
         const candidates = words.map((w) => w.entry);
         const meaningResults = findMeaningConfusion(currentEntry, candidates);
         for (const mr of meaningResults) {
-          recordConfusion(
-            drizzleDb!,
-            { entryId: currentEntry.id },
-            { entryId: mr.entry.id },
-            "meaning",
-            listId,
-            "typing_game",
-          ).catch(() => {});
+          recording.push(
+            recordConfusion(
+              drizzleDb!,
+              { entryId: currentEntry.id },
+              { entryId: mr.entry.id },
+              "meaning",
+              listId,
+              "typing_game",
+            ).catch(() => null),
+          );
         }
       }
     }
@@ -842,6 +851,11 @@ export default function TypingGameScreen() {
       }
       if (drizzleDb) {
         deleteSessionAnswer(drizzleDb, sessionIdRef.current, prevWord.entry.id).catch(() => {});
+        for (const recorded of confusions.current[prevIndex] ?? []) {
+          recorded
+            .then((record) => record && takeBackConfusion(drizzleDb, record))
+            .catch((err) => console.warn("could not take back a confusion:", err));
+        }
       }
     }
 

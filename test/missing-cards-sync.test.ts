@@ -2,7 +2,8 @@
 import type { InStatement } from "@libsql/client/web";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
-import { addMissingCards, dropSpareCards } from "@/db/missing-cards";
+import { addCrownedCards, addMissingCards, dropSpareCards } from "@/db/missing-cards";
+import type { CourseProgressRow } from "@/db/rtk-progress";
 import { setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
 import { singleList } from "@/lib/list-scope";
@@ -378,6 +379,32 @@ describe("a kanji crowned on two devices", () => {
       )
     ).map((row) => row.card);
 
+  /** The first node of the lesson is crowned: 1 and four more, but not 2 and 3. */
+  const openCourse = ({ db }: Device) =>
+    addCrownedCards(db, dictionary, [{ unit: 1, node: 0, crown: 3 }] as CourseProgressRow[]);
+  const dictionary = {
+    getAllAsync: async () =>
+      ["1", "a", "b", "c", "d", "2", "3"].map((literal, i) => ({
+        literal,
+        heisig_index: i + 1,
+        heisig_keyword: "",
+        heisig_lesson: 1,
+      })),
+  } as unknown as Parameters<typeof addCrownedCards>[1];
+
+  it("gets the card it was crowned without, unless it was removed from the lesson", async () => {
+    const device = await addLesson();
+    await openCourse(device);
+    await openCourse(device);
+    expect(await kanji(device)).toEqual(["1:0"]);
+    await device.db.runAsync("UPDATE srs_cards SET deleted_at = 'then'");
+    await device.db.runAsync(
+      "UPDATE list_entries SET deleted_at = 'then' WHERE kanji_literal = '1'",
+    );
+    await openCourse(device);
+    expect(await kanji(device)).toEqual([]);
+  });
+
   it("is sent, though its lesson was opened as a list before", async () => {
     const [a, b] = [await addLesson(), await addLesson()];
     await crown(a, "1");
@@ -411,6 +438,33 @@ describe("a kanji crowned on two devices", () => {
     for (const device of [b, a, b, a]) await device.sync();
     expect(await kanji(a)).toEqual(["1:0"]);
     expect(await kanji(b)).toEqual(["1:0"]);
+  });
+
+  it("keeps a card, though both devices took an answer back", async () => {
+    const [a, b] = [await addLesson(), await addLesson()];
+    await crown(a, "1");
+    await a.db.runAsync("UPDATE srs_cards SET id = 'first'");
+    await crown(b, "1");
+    await b.db.runAsync("UPDATE srs_cards SET id = 'second'");
+    await a.db.runAsync(ANSWER, [2, 1, new Date().toISOString(), "first"]);
+    await b.db.runAsync(ANSWER, [2, 1, new Date().toISOString(), "second"]);
+    for (const device of [a, b, a]) await device.sync();
+    await a.db.runAsync(ANSWER, [0, 0, new Date().toISOString(), "first"]);
+    await b.db.runAsync(ANSWER, [0, 0, new Date().toISOString(), "second"]);
+    later();
+    await open(a, LESSON);
+    await open(b, LESSON);
+    for (const device of [b, a, b, a]) await device.sync();
+    // Each dropped the card that the other had kept.
+    for (const device of [a, b]) {
+      expect(await kanji(device)).toEqual([]);
+      await openCourse(device);
+      expect(await kanji(device)).toEqual(["1:0"]);
+    }
+    await settle(LESSON, a, b);
+    await study(a, LESSON, 0);
+    await settle(LESSON, a, b);
+    for (const device of [a, b]) expect(await kanji(device)).toEqual(["1:9"]);
   });
 
   it("keeps what one of them had studied", async () => {

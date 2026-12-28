@@ -7,7 +7,9 @@ import {
   flip,
   has,
   lackWords,
+  key,
   leaveStudy,
+  look,
   openBench,
   openStudy,
   press,
@@ -21,6 +23,8 @@ import {
   wait,
   type StudyBench,
 } from "./study-screen";
+import { dropSpareCards } from "@/db/missing-cards";
+import { singleList } from "@/lib/list-scope";
 
 import { getUserDrizzle } from "@/db/drizzle";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
@@ -85,6 +89,7 @@ describe("two quick taps on a rating", () => {
   it("store one FSRS answer", async () => {
     const bench = await openBench({ mode: "srs", words: 3 });
     await openStudy();
+    await look();
     tap(/^Pass/);
     tap(/^Pass/);
     await settle();
@@ -96,6 +101,7 @@ describe("two quick taps on a rating", () => {
   it("store the first of two different ones", async () => {
     const bench = await openBench({ mode: "simple_srs", words: 3 });
     await openStudy();
+    await look();
     tap(/^Fail/);
     tap(/^Pass/);
     await settle();
@@ -106,11 +112,50 @@ describe("two quick taps on a rating", () => {
   it("do not move a sequential list on by two", async () => {
     const bench = await openBench({ mode: "add_order", words: 3 });
     await openStudy();
+    await look();
     tap(/^Pass/);
     tap(/^Pass/);
     await settle();
     expect(shown()).toBe(2);
     expect(await position(bench)).toBe(1);
+  });
+});
+
+describe("a tap or a key that lands when the next card is just up", () => {
+  it.each(["srs", "simple_srs", "add_order"] as const)("does not rate it (%s)", async (mode) => {
+    const bench = await openBench({ mode, words: 3 });
+    await openStudy();
+    await press(/^Pass/);
+    await wait(200);
+    tap(/^Pass/);
+    await settle();
+    expect(await events(bench)).toEqual(["1:1"]);
+    expect(shown()).toBe(2);
+    await wait(100);
+    tap(/^Pass/);
+    await settle();
+    expect(await events(bench)).toEqual(["1:1", "2:1"]);
+  });
+
+  it.each(["2", " ", "Enter"])("does not rate it while a key is held down (%j)", async (held) => {
+    const bench = await openBench({ mode: "srs", words: 9 });
+    await openStudy();
+    await look();
+    for (let i = 0; i < 30; i++) {
+      key(held, i > 0);
+      await wait(100);
+    }
+    // Space and Enter turn the card over first, and rate it when pressed again.
+    if (held !== "2") {
+      expect(await events(bench)).toEqual([]);
+      key(held);
+      await settle();
+      for (let i = 0; i < 10; i++) {
+        key(held, true);
+        await wait(100);
+      }
+    }
+    expect(await events(bench)).toEqual(["1:1"]);
   });
 });
 
@@ -256,13 +301,107 @@ describe("going back", () => {
   );
 });
 
+describe("an answer taken back", () => {
+  const marks = ({ db }: StudyBench) => db.getAllAsync("SELECT entry_id FROM review_marks");
+  const underReview = async () => {
+    const bench = await openBench({ mode: "srs", words: 3 });
+    await bench.db.runAsync(
+      `UPDATE srs_cards SET state = 2, stability = 5, difficulty = 5, reps = 3,
+         scheduled_days = 5, last_review = '2026-03-05T10:00:00.000Z'`,
+    );
+    return bench;
+  };
+
+  it("takes the flag along that Hard had set", async () => {
+    const bench = await underReview();
+    await openStudy();
+    await press("Hard");
+    expect(await marks(bench)).toEqual([{ entry_id: 1 }]);
+    await back(1);
+    await press("Good");
+    expect(await marks(bench)).toEqual([]);
+  });
+
+  it("leaves a flag that was there before", async () => {
+    const bench = await underReview();
+    await bench.db.runAsync(
+      "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('own', 1, ?, ?)",
+      [LIST, new Date().toISOString()],
+    );
+    await openStudy();
+    await press("Hard");
+    await back(1);
+    await press("Good");
+    expect(await marks(bench)).toEqual([{ entry_id: 1 }]);
+  });
+
+  it.each(["srs", "simple_srs"] as const)("takes its confusions along (%s)", async (mode) => {
+    const bench = await openBench({ mode, words: 3 });
+    spellLikeWord1(3);
+    await bench.db.runAsync("UPDATE srs_cards SET reps = 5, lapses = 4 WHERE id = 'card1'");
+    const confusions = async () => ({
+      pairs: await bench.db.getAllAsync(
+        "SELECT confusion_count FROM confusion_pairs WHERE deleted_at IS NULL",
+      ),
+      events: await bench.db.getAllAsync("SELECT entry_id_b FROM confusion_events"),
+    });
+    const once = { pairs: [{ confusion_count: 1 }], events: [{ entry_id_b: 3 }] };
+    await openStudy();
+    await press(/^Fail/);
+    expect(await confusions()).toEqual(once);
+    await back(1);
+    await press(/^Fail/); // the same again, so it is still one
+    expect(await confusions()).toEqual(once);
+    await back(1);
+    await press(/^Pass/);
+    expect(await confusions()).toEqual({ pairs: [], events: [] });
+  });
+});
+
+describe("a card that another screen has dropped", () => {
+  /** A sync brings the card another device made for word 1, and the list is opened again. */
+  async function dropCard1({ db }: StudyBench, state = 0) {
+    await db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, simple_stage, simple_n, simple_interval, created_at, updated_at)
+       SELECT 'other', 1, list_id, due, ?, ?, 0, 0, ?, 0, ?, ?, 0, 1, created_at, ?
+       FROM srs_cards WHERE id = 'card1'`,
+      [state, state, state, state, state ? 1 : null, new Date().toISOString()],
+    );
+    await dropSpareCards(db, singleList(LIST));
+  }
+  const ofWord1 = ({ db }: StudyBench) =>
+    db.getAllAsync("SELECT id, reps FROM srs_cards WHERE entry_id = 1 AND deleted_at IS NULL");
+
+  it.each(["srs", "simple_srs"] as const)("gives its answer to the one left (%s)", async (mode) => {
+    const bench = await openBench({ mode, words: 2 });
+    await openStudy();
+    await dropCard1(bench);
+    await press(/^Pass/);
+    expect(await ofWord1(bench)).toEqual([{ id: "other", reps: 1 }]);
+    await back(1);
+    await press(/^Fail/);
+    expect(await ofWord1(bench)).toEqual([{ id: "other", reps: 1 }]);
+    expect((await bench.db.getAllAsync("SELECT * FROM practice_events")).length).toBe(1);
+  });
+
+  it("goes on from what was studied on that one", async () => {
+    const bench = await openBench({ mode: "srs", words: 2 });
+    await openStudy();
+    await dropCard1(bench, 2);
+    await press(/^Pass/);
+    expect(await ofWord1(bench)).toEqual([{ id: "other", reps: 3 }]);
+  });
+});
+
 describe("a rating changed at a bad moment", () => {
   it("does not bring the card back for the answer it replaces", async () => {
     const bench = await openBench({ mode: "srs", words: 4 });
     await openStudy();
     await press(/^Fail/); // word 1, back in a minute
-    await wait(MINUTE - 1);
+    await wait(MINUTE - 301);
     await back(1);
+    await look();
     tap(/^Pass/);
     await wait(1); // the minute is over while the failure is being undone
     const asked: (number | null)[] = [];
@@ -361,7 +500,7 @@ describe("a session left midway", () => {
     expect(await sessions(bench)).toEqual([]);
     await leaveStudy();
     expect(await sessions(bench)).toEqual([
-      { total_items: 3, correct_count: 2, duration_ms: 5000 },
+      { total_items: 3, correct_count: 2, duration_ms: 5600 },
     ]);
   });
 
@@ -369,6 +508,7 @@ describe("a session left midway", () => {
     const bench = await openBench({ mode: "simple_srs", words: 3 });
     await openStudy();
     const letThrough = bench.hold((sql) => sql.startsWith("UPDATE srs_cards"));
+    await look();
     tap(/^Pass/);
     await leaveStudy();
     expect(await sessions(bench)).toEqual([]);
