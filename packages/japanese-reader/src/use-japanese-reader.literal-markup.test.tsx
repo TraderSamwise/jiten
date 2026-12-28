@@ -1,0 +1,223 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * JTN-38: a book whose text spells out `&amp;` or `<b>` must show exactly that.
+ * The page counts the characters it shows and the model counts the text's, and
+ * the next slice is only asked for when the two agree on where the last one ends.
+ *
+ * The hook here talks to the page's own message listener and measuring code, so
+ * the counts are the ones the reader compares. Only layout is stood in for.
+ */
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+vi.mock("react-native", () => ({
+  Dimensions: { get: () => ({ width: 390, height: 844 }) },
+}));
+
+import { calcCharsPerPage } from "@tradersamwise/jiten-reader-core";
+import { setupMessageListener } from "../../reader-webview/src/bridge";
+import { goToPage, setupContent } from "../../reader-webview/src/pagination";
+import { state } from "../../reader-webview/src/state";
+import type { JapaneseReaderBackend, ReaderBookSource } from "./backend";
+import type { ReaderBookRecord } from "./types";
+import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
+
+const FONT_SIZE = 18;
+/** The hook opens a book at 0 with three pages, and loads three more at a time. */
+const SLICE = calcCharsPerPage(390, 844, FONT_SIZE, false) * 3;
+
+const NO_LEVELS = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
+const SETTINGS: JapaneseReaderSettings = {
+  pageAnimations: false,
+  sourceFuriganaEnabled: false,
+  readerCounterFurigana: false,
+  readerNameFurigana: false,
+  readerBookmarkHighlights: false,
+  furiganaRuleLevels: {
+    matchAnyKanji: NO_LEVELS,
+    matchWordLevel: NO_LEVELS,
+    matchIrregularReading: NO_LEVELS,
+    matchMostlyKunyomi: NO_LEVELS,
+    matchMostlyOnyomi: NO_LEVELS,
+    matchMixedOnKun: NO_LEVELS,
+  },
+};
+const SETTINGS_ACTIONS = {
+  setPageAnimations: () => {},
+  setSourceFuriganaEnabled: () => {},
+  setReaderCounterFurigana: () => {},
+  setReaderNameFurigana: () => {},
+  setReaderBookmarkHighlights: () => {},
+  setFuriganaRuleLevels: () => {},
+};
+const BACKEND: JapaneseReaderBackend = { dictDb: null };
+
+setupMessageListener();
+
+/** Put the document the hook generated on the page, as its own script would. */
+function boot(html: string) {
+  const config = /__READER_CONFIG__=(\{.*?\})<\/script>/.exec(html)![1];
+  const field = (name: string) => Number(new RegExp(`\\b${name}:(\\d+)`).exec(config)![1]);
+  document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
+  state.contentEl = document.getElementById("content");
+  state.pageEl = document.getElementById("page");
+  state.pageNumEl = document.getElementById("page-num");
+  state.btnNext = document.getElementById("btn-next") as HTMLButtonElement;
+  state.btnPrev = document.getElementById("btn-prev") as HTMLButtonElement;
+  Object.assign(state, {
+    sliceId: field("sliceId"),
+    sliceCharOffset: field("sliceCharOffset"),
+    loadedEndChar: field("loadedEndChar"),
+    totalChars: field("totalChars"),
+    canonicalCharOffset: -1,
+    totalPages: 1,
+    columnWidth: 10,
+  });
+  setupContent();
+}
+
+/** Turn to the end of what is loaded until nothing more comes, and answer the page's text. */
+async function readThrough(rawContent: string, source: ReaderBookRecord["source"]) {
+  const book: ReaderBookRecord = {
+    id: "b1",
+    title: "t",
+    source,
+    rawContent,
+    scrollPosition: 0,
+    charOffset: 0,
+    totalChars: rawContent.length,
+    fontSize: FONT_SIZE,
+  };
+  const bookSource: ReaderBookSource = {
+    loadBook: async () => book,
+    saveProgress: async () => {},
+  };
+  const { result } = renderHook(() =>
+    useJapaneseReader({
+      bookId: "b1",
+      bookSource,
+      backend: BACKEND,
+      settings: SETTINGS,
+      settingsActions: SETTINGS_ACTIONS,
+      isDark: true,
+    }),
+  );
+  result.current.readerViewRef.current = {
+    postMessage: (data: string) => window.dispatchEvent(new MessageEvent("message", { data })),
+    injectJavaScript: () => {},
+  } as never;
+  await waitFor(() => expect(result.current.html).not.toBeNull());
+
+  const handled: unknown[] = [];
+  Object.assign(window, {
+    ReactNativeWebView: {
+      postMessage: (raw: string) => handled.push(result.current.readerViewProps!.onMessage(raw)),
+    },
+  });
+  boot(result.current.html!);
+  for (let loaded = -1; loaded !== state.loadedEndChar; ) {
+    loaded = state.loadedEndChar;
+    await act(async () => {
+      goToPage(1);
+      while (handled.length > 0) await handled.shift();
+    });
+  }
+  return {
+    text: state.pageEl!.textContent,
+    paragraphs: [...state.pageEl!.querySelectorAll("p")].map((p) => p.textContent),
+    // All but the page's own spacer.
+    elements: [
+      ...new Set([...state.pageEl!.querySelectorAll(":not(#end-spacer)")].map((el) => el.tagName)),
+    ],
+    atEnd: state.loadedEndChar === state.totalChars,
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
+  // jsdom has no layout: every character is given the same visible rect.
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10);
+  Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** Two and a half slices, so the book is only read through if two more are loaded. */
+const REST = "あ".repeat(SLICE * 2.5) + "終";
+
+const LITERAL = [
+  ["ordinary text", "犬と猫"],
+  ["an entity", "犬&amp;猫"],
+  ["a numeric entity", "犬&#xABC;猫"],
+  ["a bare ampersand", "犬&猫"],
+  ["an ampersand and a semicolon near it", "犬&猫;鳥"],
+  ["a bare less-than", "犬<猫"],
+  ["a bare greater-than", "犬>猫"],
+  ["angle brackets around Japanese", "犬<猫>鳥"],
+  ["a tag", "犬<b>猫</b>鳥"],
+  ["a tag that is never closed", "犬<i class=x 猫"],
+  ["a comment", "犬<!-- 猫 -->鳥"],
+  ["a closing tag", "犬</p></div>猫"],
+] as const;
+
+describe.each(LITERAL)("a book containing %s", (_name, literal) => {
+  test("plain text is shown as written, to its end", async () => {
+    const page = await readThrough(literal + REST, "import");
+    expect(page.atEnd, "the last slice was loaded").toBe(true);
+    expect(page.text!.slice(0, 20)).toBe((literal.replace("!", "！") + REST).slice(0, 20));
+    expect(page.text!.endsWith("終")).toBe(true);
+    expect(page.text).toHaveLength(literal.length + REST.length);
+    expect(page.elements).toEqual(["P"]);
+  });
+
+  test("text with ruby notation is shown as written, to its end", async () => {
+    const page = await readThrough(`坐《すわ》って${literal}${REST}`, "import");
+    expect(page.atEnd, "the last slice was loaded").toBe(true);
+    expect(page.text!.slice(0, 20)).toBe(`坐って${literal.replace("!", "！")}${REST}`.slice(0, 20));
+    expect(page.text).toHaveLength(3 + literal.length + REST.length);
+    expect(page.elements).toEqual(["P"]);
+  });
+});
+
+describe("a book with Windows line endings", () => {
+  test.each([
+    ["plain text", "犬。\r\n\r\n猫。\r\n"],
+    ["text with ruby notation", "犬《いぬ》。\r\n\r\n猫。\r\n"],
+  ])("%s is shown to its end", async (_name, lines) => {
+    const page = await readThrough(lines + REST, "import");
+    expect(page.atEnd, "the last slice was loaded").toBe(true);
+    expect(page.text).toBe(`犬。猫。${REST}`);
+  });
+});
+
+/** What an Aozora download without ruby looks like: XHTML, though no part of it is text. */
+describe("an Aozora download without ruby", () => {
+  const gaiji =
+    '<img src="../../../gaiji/1-02/1-02-22.png" alt="※(二の字点、1-2-22)" class="gaiji" />';
+  const xhtml =
+    `<br />\r\n<div class="jisage_2" style="margin-left: 2em"><h4 class="naka-midashi">` +
+    `<a class="midashi_anchor" id="midashi10">一</a></h4></div>\r\n<br />\r\n` +
+    `　<em class="sesame_dot">犬</em>と${gaiji}猫&amp;鳥。<br />\r\n${REST}<br />\r\n`;
+
+  test.each([
+    ["", ""],
+    [" and with an editor's note", '<span class="notes">［＃ページの左右中央］</span><br />\r\n'],
+  ])("is shown as its text, to its end%s", async (_name, note) => {
+    const page = await readThrough(note + xhtml, "aozora");
+    expect(page.atEnd, "the last slice was loaded").toBe(true);
+    expect(page.paragraphs.filter((text) => text !== "").slice(0, 2)).toEqual([
+      "一",
+      "　犬と※猫&鳥。",
+    ]);
+    expect(page.text).toHaveLength("一　犬と※猫&鳥。".length + REST.length);
+    expect(page.elements).toEqual(["P"]);
+  });
+
+  test("the same text in an imported file is shown as written", async () => {
+    const page = await readThrough(`一<br />二${REST}`, "import");
+    expect(page.text!.slice(0, 8)).toBe("一<br />二");
+  });
+});

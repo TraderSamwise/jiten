@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions } from "react-native";
 import {
+  aozoraXhtmlToText,
   calcCharsPerPage,
   type BookFormat,
   generateReaderHtml,
@@ -1451,8 +1452,10 @@ export function useJapaneseReader({
           openDocument(bootSlice, readerHtml);
         } else {
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
-          const isAozora = hasAozoraMarkup(rawContent);
-          const stripped = isAozora ? stripAozoraBoilerplate(rawContent) : rawContent;
+          // Aozora downloads are XHTML; from anywhere else, a tag is something the text says.
+          const text = nextBook.source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
+          const isAozora = hasAozoraMarkup(text);
+          const stripped = isAozora ? stripAozoraBoilerplate(text) : text;
           const format: BookFormat = isAozora ? "aozora" : "plain";
           const model = parseBookContent(stripped, format);
 

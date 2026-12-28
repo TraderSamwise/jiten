@@ -1,3 +1,4 @@
+import { htmlToText } from "@tradersamwise/jiten-reader-core";
 import { proxyUrl } from "./proxy";
 
 export interface SyosetuNovel {
@@ -58,18 +59,7 @@ export async function fetchChapterText(ncode: string, chapter: number): Promise<
   const match = html.match(/<div\s+class="js-novel-text p-novel__text">([\s\S]*?)<\/div>/);
   if (!match) return "";
 
-  // Convert <br> tags to newlines, strip other HTML tags, decode entities
-  let text = match[1];
-  text = text.replace(/<br\s*\/?>/gi, "\n");
-  text = text.replace(/<[^>]+>/g, "");
-  text = text
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"');
-  text = text.trim();
-
-  return text;
+  return htmlToText(match[1]).trim();
 }
 
 export async function fetchTableOfContents(ncode: string): Promise<SyosetuTocSection[]> {
