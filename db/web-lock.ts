@@ -371,7 +371,7 @@ export async function startsEdit<T>(read: PromiseLike<T>): Promise<T> {
   }
 }
 
-function reportRefusedEdit() {
+export function reportRefusedEdit() {
   const alreadyTold = Date.now() - lastRefusedAt < SAME_WORK_MS;
   if (elsewhere) {
     editRefused = true;

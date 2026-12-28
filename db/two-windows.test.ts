@@ -56,6 +56,20 @@ async function writeBatch(page: BrowserWindow, prefix: string, rows: number) {
   await db.runAsync("COMMIT");
 }
 
+it("can still back up the data when an error screen takes the app's place", async () => {
+  const page = await openWindow("A");
+  origin.userFile.exec("INSERT INTO sync_meta (key, value) VALUES ('last_sync_at', '2026-01-01')");
+  page.reportUnhandled("no such table: lists");
+  await wait(1000);
+  expect(page.text).toContain("You previously synced");
+  page.press("Back Up Data");
+  await wait(1000);
+  expect(page.text).toMatch(/Backed up 14 tables(?! \()/);
+  page.press("Dismiss");
+  await wait(2000);
+  expectInUse(page);
+});
+
 describe("two windows in view", () => {
   it("leaves the databases with the one opened last, and the other says so", async () => {
     const a = await openWindow("A");

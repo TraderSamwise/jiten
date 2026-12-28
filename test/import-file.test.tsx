@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+
+/**
+ * A text file on its way into the library, through the real screen, decoder and
+ * database. Only the file picker and the phone's file reader are stand-ins.
+ */
+import React, { useEffect } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import Encoding from "encoding-japanese";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNativeTestDb } from "@/test/native-user-db";
+
+const h = vi.hoisted(() => ({
+  db: null as any,
+  os: "web",
+  file: new Uint8Array() as Uint8Array,
+  pick: vi.fn(),
+  push: vi.fn(),
+  alert: vi.fn(),
+  sync: { triggerSync: vi.fn(), isDirty: false, syncStatus: "disabled" },
+}));
+
+type Box = { children?: React.ReactNode };
+vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return h.os;
+    },
+  },
+  View: ({ children }: Box) => <div>{children}</div>,
+  Pressable: ({ children }: Box) => <div>{children}</div>,
+  ActivityIndicator: () => <i>busy</i>,
+  RefreshControl: () => null,
+  SectionList: () => null,
+  Linking: {},
+}));
+vi.mock("expo-document-picker", () => ({ getDocumentAsync: h.pick }));
+vi.mock("expo-file-system/legacy", () => ({
+  EncodingType: { UTF8: "utf8", Base64: "base64" },
+  // As UTF-8, iOS fails on a byte that is not, and Android replaces it.
+  readAsStringAsync: async (_uri: string, { encoding }: { encoding: string }) =>
+    encoding === "base64"
+      ? Buffer.from(h.file).toString("base64")
+      : new TextDecoder("utf-8", { fatal: h.os === "ios", ignoreBOM: true }).decode(h.file),
+}));
+vi.mock("expo-router", () => ({ useRouter: () => ({ push: h.push }) }));
+vi.mock("@react-navigation/native", () => ({
+  useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
+}));
+vi.mock("@/components/ui/text", () => ({ Text: ({ children }: Box) => <span>{children}</span> }));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
+}));
+vi.mock("@/components/BookCard", () => ({ BookCard: () => null }));
+vi.mock("@/components/SwipeableRow", () => ({ SwipeableRow: () => null }));
+vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
+vi.mock("@/lib/icons", () => ({ Trash2: null, ExternalLink: null, Bookmark: null }));
+vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: async () => true }));
+vi.mock("@/lib/seed-default-lists", () => ({ seedDefaultBookIfNeeded: async () => {} }));
+vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
+vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
+
+import LibraryScreen from "@/app/(tabs)/reader/index";
+
+const TEXT = "　吾輩は猫である。\r\n名前はまだ無い。\r\n";
+const utf8 = (text: string) => new TextEncoder().encode(text);
+const as = (to: "SJIS" | "EUCJP" | "UTF16LE" | "UTF16BE", text = TEXT) =>
+  new Uint8Array(Encoding.convert(Encoding.stringToCode(text), { to, from: "UNICODE" }));
+
+/** With one byte of its second character gone wrong. */
+const damaged = utf8(TEXT);
+damaged[4] = 0xff;
+
+const books = () => h.db.getAllAsync("SELECT id, title, raw_content FROM books");
+
+async function importFile(file: Uint8Array) {
+  h.file = file;
+  render(<LibraryScreen />);
+  fireEvent.click(screen.getByText("Import"));
+  await waitFor(() =>
+    expect(h.push.mock.calls.length + h.alert.mock.calls.length).toBeGreaterThan(0),
+  );
+  await waitFor(() => expect(screen.queryByText("busy")).toBeNull());
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  h.db = createNativeTestDb();
+  h.pick.mockResolvedValue({ canceled: false, assets: [{ uri: "file:x", name: "猫.txt" }] });
+  vi.stubGlobal("fetch", async () => new Response(h.file as BodyInit));
+});
+afterEach(() => {
+  cleanup();
+  h.db?.close();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
+  beforeEach(() => {
+    h.os = os;
+  });
+
+  it.each([
+    ["UTF-8", utf8(TEXT), TEXT],
+    ["UTF-8 with a byte order mark", utf8("\ufeff" + TEXT), TEXT],
+    ["Shift_JIS", as("SJIS"), TEXT],
+    [
+      "Shift_JIS with a character of Windows' own",
+      new Uint8Array([0xfb, 0xfc, ...as("SJIS")]),
+      "髙" + TEXT,
+    ],
+    ["EUC-JP", as("EUCJP"), TEXT],
+    ["UTF-16", new Uint8Array([0xff, 0xfe, ...as("UTF16LE")]), TEXT],
+    ["big-endian UTF-16", new Uint8Array([0xfe, 0xff, ...as("UTF16BE")]), TEXT],
+    ["UTF-8 with a damaged character", damaged, null],
+    ["UTF-8 that was cut off in a character", utf8(TEXT + "猫").slice(0, -1), TEXT + "\ufffd"],
+    ["lines that end in CR", utf8("一\r二"), "一\n二"],
+  ])("reads %s", async (_name, file, text) => {
+    await importFile(file);
+    const [book, ...others] = await books();
+    expect(others).toEqual([]);
+    expect(book.title).toBe("猫");
+    if (text) expect(book.raw_content).toBe(text);
+    // All but the one character.
+    else expect(book.raw_content).toMatch(/^　\ufffd+輩は猫である。\r\n名前はまだ無い。\r\n$/);
+    expect(h.push).toHaveBeenCalledWith(`/reader/${book.id}`);
+    expect(h.alert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an empty file", new Uint8Array()],
+    ["a file of blank lines", utf8("\ufeff\r\n　\r\n")],
+  ])("refuses %s", async (_name, file) => {
+    await importFile(file);
+    expect(h.alert).toHaveBeenCalledWith("Import failed", "There is no text in this file.");
+    expect(await books()).toEqual([]);
+    expect(h.push).not.toHaveBeenCalled();
+  });
+});
+
+it("says so when the library is not open, and does not stay busy", async () => {
+  h.db.close();
+  h.db = null;
+  await importFile(utf8(TEXT));
+  expect(h.alert).toHaveBeenCalledWith("Import failed", expect.any(String));
+  expect(h.push).not.toHaveBeenCalled();
+});
+
+it("does nothing when no file is chosen", async () => {
+  h.pick.mockResolvedValue({ canceled: true, assets: null });
+  render(<LibraryScreen />);
+  fireEvent.click(screen.getByText("Import"));
+  await waitFor(() => expect(h.pick).toHaveBeenCalled());
+  expect(screen.queryByText("busy")).toBeNull();
+  expect(await books()).toEqual([]);
+  expect(h.alert).not.toHaveBeenCalled();
+});

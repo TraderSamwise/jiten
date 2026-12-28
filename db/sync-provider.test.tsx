@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { AppState } from "react-native";
 import { createTestDb } from "@/test/test-db";
+import { setDataOwner } from "./data-owner";
 import type { WrappedUserDb } from "./user-db";
 
 // ---------------------------------------------------------------------------
@@ -54,11 +55,6 @@ vi.mock("@/stores/lists", () => ({
   useListsStore: Object.assign(() => ({}), {
     getState: () => ({ load: vi.fn().mockResolvedValue(undefined) }),
   }),
-}));
-
-vi.mock("@/lib/last-user", () => ({
-  getLastUser: vi.fn().mockResolvedValue("test-user"),
-  setLastUser: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("./sync-helpers", async (original) => ({
@@ -113,9 +109,10 @@ async function advance(ms: number) {
 describe("SyncProvider", () => {
   let db: ReturnType<typeof createTestDb>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers();
     db = createTestDb();
+    await setDataOwner(db, "test-user");
     mockUserDb = db;
     mockSync.mockClear();
     mockSync.mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });

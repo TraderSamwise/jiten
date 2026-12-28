@@ -1,6 +1,6 @@
+import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
-import { DatabaseElsewhereError } from "@/db/web-lock";
 import { UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
@@ -530,6 +530,20 @@ export async function importBackup(
   const now = new Date().toISOString();
   const synced = await syncState(db, now);
 
+  // The next sync compares everything, because rows that kept their dates are
+  // older than its cursors and would never be pushed. Before the first row,
+  // so that a restore cut short sends what it did write.
+  try {
+    await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
+    await db.runAsync(
+      // Before even the epoch, which older builds gave to notes with no date.
+      "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
+    );
+  } catch (err) {
+    if (isClosedUserDbConnectionError(err)) throw err;
+    console.error("[Import] Failed to reset the sync cursors:", err);
+  }
+
   for (const tableName of IMPORT_ORDER) {
     const rows = data.tables[tableName];
     if (!rows || rows.length === 0) {
@@ -666,7 +680,7 @@ export async function importBackup(
           }
         } catch (rowErr) {
           // No row after this one can go in either.
-          if (rowErr instanceof DatabaseElsewhereError) throw rowErr;
+          if (isClosedUserDbConnectionError(rowErr)) throw rowErr;
           // One bad row is not the table. Collect it and keep going, so a
           // truncated or hand-edited file costs that row and not the rest.
           rowErrors.push(String(rowErr));
@@ -687,6 +701,7 @@ export async function importBackup(
       result.totalRows += written;
       result.keptRows += kept;
     } catch (err) {
+      if (isClosedUserDbConnectionError(err)) throw err;
       console.error(`[Import] Failed to import ${tableName}:`, err);
       result.failed.push({ table: tableName, error: String(err) });
       processedRows += rows.length;
@@ -698,21 +713,8 @@ export async function importBackup(
   try {
     await db.runAsync(BACKFILL_LIST_POSITIONS);
   } catch (err) {
-    if (err instanceof DatabaseElsewhereError) throw err;
+    if (isClosedUserDbConnectionError(err)) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);
-  }
-
-  // The next sync compares everything, because rows that kept their dates are
-  // older than its cursors and would never be pushed.
-  try {
-    await db.runAsync("DELETE FROM sync_meta WHERE key = 'last_seen_push_version'");
-    await db.runAsync(
-      // Before even the epoch, which older builds gave to notes with no date.
-      "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
-    );
-  } catch (err) {
-    if (err instanceof DatabaseElsewhereError) throw err;
-    console.error("[Import] Failed to reset the sync cursors:", err);
   }
 
   onProgress?.(100, "Done");

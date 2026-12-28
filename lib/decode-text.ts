@@ -57,16 +57,35 @@ function decode(bytes: Uint8Array): string {
 
   const utf8 = new TextDecoder("utf-8").decode(bytes);
   if (/\x1b\$[@B]/.test(utf8)) return convert(bytes, "JIS");
-  // Text in another encoding has next to nothing that is also good UTF-8, so a few
-  // bad bytes among more good ones are damage.
-  const bad = utf8.match(/\ufffd/g)?.length ?? 0;
-  if (bad === 0) return utf8;
-  const good = (utf8.match(/[^\0-\x7f]/g)?.length ?? 0) - bad;
-  if (good > bad) return utf8;
+  const count = (chars: RegExp) => utf8.match(chars)?.length ?? 0;
+  const bad = count(/\ufffd/g);
+  // The character itself can be in good UTF-8, where text was damaged before.
+  if (bad === 0 || isUtf8(bytes)) return utf8;
+  // Otherwise a few bad bytes among good characters are damage. Shift_JIS and EUC-JP
+  // are good UTF-8 in places, but as letters of other languages, and up to 7 for each bad.
+  const good = count(/[^\0-\x7f\ufffd]/g);
+  const japanese = count(/[\u2010-\u203b\u3000-\u9fff\uff00-\uffef]/g);
+  if (japanese > bad || good > bad * 8) return utf8;
 
-  return Encoding.detect(bytes, "EUCJP")
-    ? convert(bytes, "EUCJP")
-    : convert(withKnownCodes(bytes), "SJIS");
+  if (Encoding.detect(bytes, "EUCJP")) {
+    // A word or two of Shift_JIS can be good EUC-JP: 車 is a half-width letter there,
+    // and a word in half-width letters is rare kanji.
+    const eucJp = convert(bytes, "EUCJP");
+    const canBeHalfWidth = bytes.every((byte) => byte < 0x80 || (byte > 0xa0 && byte < 0xe0));
+    if ((canBeHalfWidth ? /[\u3041-\u30fa]/ : /[\u3041-\u30fa\u4e00-\u9fff]/).test(eucJp)) {
+      return eucJp;
+    }
+  }
+  return convert(withKnownCodes(bytes), "SJIS");
+}
+
+function isUtf8(bytes: Uint8Array): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
