@@ -110,14 +110,31 @@ vi.mock("expo-file-system/legacy", () => {
   };
 });
 
+vi.mock("expo-sqlite", () => ({
+  openDatabaseAsync: async (name: string) => {
+    const db = new Database(path.join(device.root, "SQLite", name));
+    return {
+      execAsync: async (sql: string) => void db.exec(sql),
+      getFirstAsync: async (sql: string) => db.prepare(sql).get() ?? null,
+      closeAsync: async () => void db.close(),
+    };
+  },
+}));
+
 import {
   downloadAudio,
   downloadDictionary,
   downloadExtendedDb,
   downloadFullDictionary,
   downloadStrokesDb,
+  getStoredDictVersion,
+  isDictFull,
+  isDictReady,
+  setDictFull,
+  setLocalVersion,
   type DictManifest,
 } from "./dict-download";
+import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 
 const MANIFEST: DictManifest = {
   version: 23,
@@ -223,6 +240,51 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       expect(fs.readFileSync(installed(filename)).equals(after)).toBe(true);
       expect(fs.readdirSync(sqliteDir())).toEqual([filename]);
     });
+  });
+
+  it("brings a full dictionary up to date, as the mini one was", async () => {
+    const file = path.join(device.root, "published.db");
+    const published = new Database(file);
+    published.exec(`
+      CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT);
+      INSERT INTO dict_meta VALUES ('version', '${DICT_BASE_VERSION}');
+      CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER);
+    `);
+    published.close();
+    setReply({ kind: "complete", bytes: fs.readFileSync(file) });
+    await downloadFullDictionary(MANIFEST);
+
+    const full = new Database(installed("dictionary-full.db"));
+    expect(full.prepare("SELECT value FROM dict_meta").pluck().get()).toBe(String(DICT_VERSION));
+    full.close();
+    expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
+  });
+
+  it("keeps an installed dictionary that client migrations can bring up to date", async () => {
+    const stored = async (version: number, app: number) => {
+      await setLocalVersion(version);
+      await AsyncStorage.setItem("dict-db-format", String(app));
+      await setDictFull();
+      fs.writeFileSync(installed("dictionary-full.db"), "");
+      const ready = await isDictReady();
+      const full = (await isDictFull()) && fs.existsSync(installed("dictionary-full.db"));
+      return { ready, version: await getStoredDictVersion(), full };
+    };
+    const [base, now] = [DICT_BASE_VERSION, DICT_VERSION];
+    expect(await stored(base, now - 1)).toEqual({ ready: false, version: base, full: true });
+    // A newer app was rolled back, or this one is newer than the app that downloaded it.
+    expect(await stored(now + 1, now + 1)).toEqual({ ready: true, version: now + 1, full: true });
+    expect(await stored(now, now - 1)).toEqual({ ready: true, version: now, full: true });
+    expect(await stored(base - 1, base - 1)).toEqual({ ready: false, version: null, full: false });
+  });
+
+  it("does not keep the old full dictionary beside a new mini one", async () => {
+    await setDictFull();
+    fs.writeFileSync(installed("dictionary-full.db"), "old");
+    setReply({ kind: "complete", bytes: databaseBytes("new") });
+    await downloadDictionary({ ...MANIFEST, version: DICT_VERSION + 1 });
+    expect(await isDictFull()).toBe(false);
+    expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary.db"]);
   });
 
   it("does not mistake what a killed app left behind for a download", async () => {

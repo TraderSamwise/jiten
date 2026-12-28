@@ -40,6 +40,7 @@ describe("runClientDictMigrations", () => {
   });
 
   it("skips every registered migration below the device's version", async () => {
+    rawDb.exec(`UPDATE dict_meta SET value = '${DICT_VERSION}'`);
     const result = await runClientDictMigrations(db, DICT_VERSION, DICT_VERSION);
     expect(result).toBe(DICT_VERSION);
   });
@@ -282,17 +283,20 @@ describe("re-applying the migrations the way web now does", () => {
     }
   });
 
-  it("would NOT survive a second run against an already-migrated image", async () => {
-    // The reason the stored version must stay at the base on web: if the
-    // migrated database were persisted and the version left behind, the next
-    // boot would re-run `ALTER TABLE ADD COLUMN` on a table that already has
-    // it, and `runClientDictMigrations` has no duplicate-column guard — it
-    // stops at the first failure.
+  it("goes by the version in the file, not by the one the app has stored", async () => {
+    // A launch cut off before the app stored the new version, or a full dictionary
+    // that arrived after the mini one was migrated.
     const { raw, db } = baseImage();
+    expect(await runClientDictMigrations(db, DICT_BASE_VERSION, 24)).toBe(24);
     expect(await runClientDictMigrations(db, DICT_BASE_VERSION, DICT_VERSION)).toBe(DICT_VERSION);
-    const second = await runClientDictMigrations(db, DICT_BASE_VERSION, DICT_VERSION);
-    expect(second).toBe(DICT_BASE_VERSION);
+    expect(await runClientDictMigrations(db, DICT_BASE_VERSION, DICT_VERSION)).toBe(DICT_VERSION);
     raw.close();
+
+    const full = baseImage();
+    expect(await runClientDictMigrations(full.db, DICT_VERSION, DICT_VERSION)).toBe(DICT_VERSION);
+    const index = "SELECT 1 FROM sqlite_master WHERE name = 'idx_kc_heisig_lesson'";
+    expect(full.raw.prepare(index).get()).toBeDefined();
+    full.raw.close();
   });
 });
 
