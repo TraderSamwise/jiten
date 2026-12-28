@@ -364,6 +364,16 @@ describe("when the site cannot be reached", () => {
     expect(screen.queryByText("Try again")).toBeNull();
   });
 
+  it("the app on a phone says nothing of the website", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }));
+    h.params = {};
+    render(<BrowseSyosetuScreen />);
+    expect(screen.queryByText(/website/)).toBeNull();
+    h.params = { ncode: "n1", title: "山", writer: "川" };
+    render(<NovelSyosetuScreen />);
+    await waitFor(() => screen.getByText(/Failed to fetch ToC page 1: 403$/));
+  });
+
   it("a chapter can be tapped again", async () => {
     await openNovel();
     broken = () => true;

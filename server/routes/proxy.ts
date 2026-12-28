@@ -5,35 +5,36 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { AppVariables } from "../types";
 
 // Reverse-proxy for external sites that reject cross-origin/host-mismatched
-// requests. Two entry forms: the query form (/api/proxy?route=&path=, hit in prod
-// via vercel.json rewrites) and the path form (/proxy/:route/*, hit directly by
-// the local dev server). Both funnel through handleProxy.
+// requests, at /proxy/:route/*. In prod a vercel.json rewrite brings these paths
+// here as they are; the local dev server mounts the same app.
 const ORIGINS: Record<string, string> = {
   aozora: "https://www.aozora.gr.jp",
   "syosetu-api": "https://api.syosetu.com",
   syosetu: "https://ncode.syosetu.com",
 };
 
-async function handleProxy(c: Context, route: string | undefined, path: string | undefined) {
-  if (!route || !ORIGINS[route]) {
+/** The name of api/[...route].ts as a parameter, with or without its brackets. */
+const VERCEL_ROUTE = /^(?:\[|%5B)?\.\.\.route(?:\]|%5D)?=/i;
+
+async function handleProxy(c: Context) {
+  // From the address itself, since Hono decodes a path, and %2F is not the same as /.
+  const { pathname, search } = new URL(c.req.url);
+  const [, route, path] = pathname.match(/^\/proxy\/([^/]*)\/(.*)$/) ?? [];
+  if (!route || !Object.hasOwn(ORIGINS, route)) {
     return c.json({ error: "Unknown proxy route" }, 404);
   }
 
-  const forward = new URLSearchParams();
-  for (const [k, v] of Object.entries(c.req.query())) {
-    if (k === "route" || k === "path") continue;
-    forward.set(k, v);
-  }
-  const qs = forward.toString();
-  const targetUrl = `${ORIGINS[route]}/${path ?? ""}${qs ? `?${qs}` : ""}`;
-  const parsed = new URL(targetUrl);
+  // Vercel can add which file of api/ it ran to the query. The rest goes on as it is.
+  const asked = search.slice(1).split("&");
+  const query = asked.filter((part) => !VERCEL_ROUTE.test(part)).join("&");
+  const targetUrl = `${ORIGINS[route]}/${path}${query ? `?${query}` : ""}`;
 
   try {
     const upstream = await fetch(targetUrl, {
       // No explicit Host header: undici treats it as a forbidden header and sets
       // it from targetUrl's host anyway, which is already the correct upstream.
       headers: {
-        referer: `https://${parsed.hostname}/`,
+        referer: `${ORIGINS[route]}/`,
         "user-agent": c.req.header("user-agent") ?? "Mozilla/5.0 (compatible)",
         accept: c.req.header("accept") ?? "*/*",
       },
@@ -63,7 +64,5 @@ const asData: MiddlewareHandler = async (c, next) => {
 };
 
 export const proxyRoute = new Hono<{ Variables: AppVariables }>()
-  .use("/api/proxy", asData)
   .use("/proxy/*", asData)
-  .get("/api/proxy", (c) => handleProxy(c, c.req.query("route"), c.req.query("path")))
-  .get("/proxy/:route/:rest{.*}", (c) => handleProxy(c, c.req.param("route"), c.req.param("rest")));
+  .get("/proxy/*", handleProxy);

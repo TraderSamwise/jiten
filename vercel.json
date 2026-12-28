@@ -11,16 +11,8 @@
       "destination": "/api/[...route]"
     },
     {
-      "source": "/proxy/aozora/:path*",
-      "destination": "/api/proxy?route=aozora&path=:path*"
-    },
-    {
-      "source": "/proxy/syosetu-api/:path*",
-      "destination": "/api/proxy?route=syosetu-api&path=:path*"
-    },
-    {
-      "source": "/proxy/syosetu/:path*",
-      "destination": "/api/proxy?route=syosetu&path=:path*"
+      "source": "/proxy/(.*)",
+      "destination": "/api/[...route]"
     },
     {
       "source": "/((?!_next|assets|proxy|api).*)",
