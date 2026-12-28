@@ -43,6 +43,7 @@ export function useMnemonicGeneration() {
   const { getToken } = useAuth();
   const [state, setState] = useState<GenerationState>(NOTHING);
   const requestId = useRef(0);
+  const latest = useRef<KanjiMnemonicRequest | null>(null);
   const stories = useRef(new Map<string, string>());
   const attempts = useRef(new Map<string, number>());
   const inFlight = useRef(new Map<string, Promise<string>>());
@@ -79,6 +80,7 @@ export function useMnemonicGeneration() {
   const generate = useCallback(
     async (request: KanjiMnemonicRequest, opts?: { fresh?: boolean }): Promise<string | null> => {
       const id = ++requestId.current;
+      latest.current = request;
       const cached = opts?.fresh ? undefined : stories.current.get(cacheKey(request));
       if (cached) {
         setState({
@@ -122,5 +124,12 @@ export function useMnemonicGeneration() {
     [fetchStory],
   );
 
-  return { state, generate };
+  /** A story on its way for this kanji but another keyword will not be shown, only kept for that. */
+  const dropOthers = useCallback(({ kanji, keyword }: KanjiMnemonicRequest) => {
+    if (latest.current?.kanji !== kanji || latest.current.keyword === keyword) return;
+    requestId.current += 1;
+    setState((current) => ({ ...current, loading: false }));
+  }, []);
+
+  return { state, generate, dropOthers };
 }

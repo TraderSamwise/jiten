@@ -21,8 +21,33 @@ export function isDictSort(mode: SortMode): boolean {
   return mode === "freq" || mode === "heisig" || mode === "strokes";
 }
 
-const storage = createJSONStorage<Record<string, SortMode>>(() => AsyncStorage);
-const listSortModesAtom = atomWithStorage<Record<string, SortMode>>("listSortModes", {}, storage);
+type SortModes = Record<string, SortMode>;
+
+const storage = createJSONStorage<SortModes>(() => AsyncStorage);
+const listSortModesAtom = atomWithStorage<SortModes>(
+  "listSortModes",
+  {},
+  {
+    ...storage,
+    // A list opens all the same if this fails, in its own order until the next time.
+    getItem: async (key, none) => {
+      try {
+        return await storage.getItem(key, none);
+      } catch (err) {
+        console.warn("[list-sort] could not read the orders", err);
+        return none;
+      }
+    },
+    // Added to what is stored, as `modes` lacks the other lists if they could not be read.
+    setItem: async (key, modes) => {
+      try {
+        await storage.setItem(key, { ...(await storage.getItem(key, {})), ...modes });
+      } catch (err) {
+        console.warn("[list-sort] could not store the order", err);
+      }
+    },
+  },
+);
 
 /** Per-list sort preference, persisted locally (view-only; does not affect study order). */
 export function useListSortMode(listId: string | undefined): [SortMode, (mode: SortMode) => void] {
@@ -30,7 +55,7 @@ export function useListSortMode(listId: string | undefined): [SortMode, (mode: S
   const mode = (listId ? modes[listId] : undefined) ?? "list";
   const setMode = (next: SortMode) => {
     if (!listId) return;
-    // What is stored is still a promise here if nothing was chosen since the page opened.
+    // What was read is still a promise here if nothing was chosen since the page opened.
     setModes(async (prev) => ({ ...(await prev), [listId]: next }));
   };
   return [mode, setMode];

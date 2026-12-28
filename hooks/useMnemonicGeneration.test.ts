@@ -77,6 +77,22 @@ describe("asking for a story", () => {
 });
 
 describe("what it will not do", () => {
+  it("drops a story on its way only if its kanji has another keyword by now", async () => {
+    const releases: ((story: string) => void)[] = [];
+    asked.mockImplementation(() => new Promise<string>((resolve) => releases.push(resolve)));
+    const { result } = renderHook(() => useMnemonicGeneration());
+    const landsAfter = async (kept: { kanji: string; keyword: string }) => {
+      act(() => void result.current.generate(request("二"), { fresh: true }));
+      act(() => result.current.dropOthers({ ...kept, primitives: [] }));
+      await act(async () => releases.pop()!(`after ${kept.kanji} ${kept.keyword}`));
+      expect(result.current.state.loading).toBe(false);
+      return result.current.state.story;
+    };
+    expect(await landsAfter({ kanji: "二", keyword: "kw-二" })).toBe("after 二 kw-二");
+    expect(await landsAfter({ kanji: "一", keyword: "mine" })).toBe("after 一 mine");
+    expect(await landsAfter({ kanji: "二", keyword: "mine" })).toBe("after 一 mine");
+  });
+
   it("does not lose the story when writing another one fails", async () => {
     const { result } = renderHook(() => useMnemonicGeneration());
     await act(async () => {
@@ -97,7 +113,7 @@ describe("what it will not do", () => {
     const { result } = renderHook(() => useMnemonicGeneration());
     // Warming the frames ahead was removed: it generated for frames nobody had
     // reached and billed the quota for stories that were never shown.
-    expect(Object.keys(result.current).sort()).toEqual(["generate", "state"]);
+    expect(Object.keys(result.current).sort()).toEqual(["dropOthers", "generate", "state"]);
   });
 
   it("charges once when two taps race for the same story", async () => {

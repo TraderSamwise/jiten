@@ -98,6 +98,7 @@ function MeetStep({
   generation,
   canGenerate,
   onGenerate,
+  onKeywordStored,
   onDone,
 }: {
   frame: CourseFrame;
@@ -107,6 +108,7 @@ function MeetStep({
   generation: GenerationState;
   canGenerate: boolean;
   onGenerate: (frame: CourseFrame, keyword: string | null, fresh: boolean) => void;
+  onKeywordStored: (frame: CourseFrame, keyword: string) => void;
   onDone: (outcome: "saved" | "skipped") => void;
 }) {
   const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
@@ -119,7 +121,10 @@ function MeetStep({
 
   // A keyword equal to Heisig's is no override, so it is stored as none —
   // the same rule KanjiDetail applies.
-  const storeKeyword = (text: string) => saveKeyword(text.trim() === frame.keyword ? "" : text);
+  const storeKeyword = async (text: string) => {
+    await saveKeyword(text.trim() === frame.keyword ? "" : text);
+    onKeywordStored(frame, text);
+  };
 
   // Until the note is read there seems to be no story, and one written then
   // would replace the learner's own.
@@ -344,7 +349,7 @@ export default function LearnNodeScreen() {
   const { markDirty } = useSync();
   // Held by the runner, not the step: the story cache and the node-ahead
   // prefetch have to outlive the frame that asked for the first story.
-  const { state: generation, generate } = useMnemonicGeneration();
+  const { state: generation, generate, dropOthers } = useMnemonicGeneration();
 
   const ref = useMemo(() => nodeRefFromParams(unit, node), [unit, node]);
   // One sitting of this node: a stable node id alone would collapse every pass
@@ -658,6 +663,15 @@ export default function LearnNodeScreen() {
     [primitives, generate],
   );
 
+  /** A story for the keyword before this one is no longer wanted. */
+  const onKeywordStored = useCallback(
+    (frame: CourseFrame, keyword: string) => {
+      const request = mnemonicRequestFor(frame, [], keyword);
+      if (request) dropOthers(request);
+    },
+    [dropOthers],
+  );
+
   const headerWith = (right: React.ReactNode) => (
     <View className="flex-row items-center justify-between px-4 py-2">
       <Pressable onPress={goBack} className="p-2 active:opacity-70" accessibilityLabel="Leave node">
@@ -802,6 +816,7 @@ export default function LearnNodeScreen() {
           generation={generation}
           canGenerate={!strokesArriving}
           onGenerate={onGenerate}
+          onKeywordStored={onKeywordStored}
           onDone={onDone}
         />
       ) : session.cleared.length > 0 && crowned !== nodeId(ref) ? (
