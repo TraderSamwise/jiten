@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { practiceEvents, practiceSessions, confusionPairs, confusionEvents } from "@/db/schema";
 import { generateId } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
@@ -56,15 +56,19 @@ export async function deletePracticeEvent(db: UserDrizzle, id: string): Promise<
   await db.delete(practiceEvents).where(eq(practiceEvents.id, id));
 }
 
-/** As above, where a session asks each word once. */
+/** Takes back the session's last answer to a word, which a list can hold twice. */
 export async function deleteSessionAnswer(
   db: UserDrizzle,
   sessionId: string,
   entryId: number,
 ): Promise<void> {
-  await db
-    .delete(practiceEvents)
-    .where(and(eq(practiceEvents.sessionId, sessionId), eq(practiceEvents.entryId, entryId)));
+  const last = db
+    .select({ id: practiceEvents.id })
+    .from(practiceEvents)
+    .where(and(eq(practiceEvents.sessionId, sessionId), eq(practiceEvents.entryId, entryId)))
+    .orderBy(sql`rowid DESC`)
+    .limit(1);
+  await db.delete(practiceEvents).where(inArray(practiceEvents.id, last));
 }
 
 export async function logSessionSummary(
