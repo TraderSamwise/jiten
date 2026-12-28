@@ -240,6 +240,16 @@ export function nextSequentialCards<T>(
   });
 }
 
+/**
+ * For a list that gets another id or takes in words of a double, in a transaction while
+ * nobody studies: the note says which word was reached, whatever the count comes to mean.
+ */
+export async function movePlace(db: UserDrizzle, from: string, to: string): Promise<void> {
+  const place = await readPlace(db, from);
+  await db.run(sql`DELETE FROM app_flags WHERE key IN (${noteKey(from)}, ${noteKey(to)})`);
+  if (place.after || place.owed.length > 0) await writeNote(db, to, place);
+}
+
 /** Runs a write to the list row, once its count is right without the words removed since. */
 export function changeList(
   db: UserDrizzle,

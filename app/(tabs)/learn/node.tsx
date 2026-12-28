@@ -88,6 +88,8 @@ function SkipStep({ onSkip }: { onSkip: () => void }) {
   );
 }
 
+const NOT_SAVED = "That did not save. Try again.";
+
 /** The frame's own saved story and keyword; everything else is the runner's. */
 function MeetStep({
   frame,
@@ -107,14 +109,44 @@ function MeetStep({
   onGenerate: (frame: CourseFrame, keyword: string | null, fresh: boolean) => void;
   onDone: (outcome: "saved" | "skipped") => void;
 }) {
-  const { mnemonic, keyword, loaded, saveMnemonic, saveKeyword } = useKanjiMnemonic(frame.literal);
+  const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
+    useKanjiMnemonic(frame.literal);
   // Saving is an async write; two taps would advance the queue twice and the
   // next frame would be marked answered without ever being shown.
   const saving = useRef(false);
+  const [showSaving, setShowSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // A keyword equal to Heisig's is no override, so it is stored as none —
+  // the same rule KanjiDetail applies.
+  const storeKeyword = (text: string) => saveKeyword(text.trim() === frame.keyword ? "" : text);
+
+  // Until the note is read there seems to be no story, and one written then
+  // would replace the learner's own.
+  if (!loaded) {
+    return (
+      <Centred>
+        <ActivityIndicator size="large" />
+      </Centred>
+    );
+  }
+  if (readFailed) {
+    return (
+      <Centred>
+        <Text className="text-center text-base text-foreground">Your story could not be read.</Text>
+        <Pressable onPress={reload} className="mt-6 rounded-xl bg-primary px-6 py-3">
+          <Text className="text-base font-semibold text-primary-foreground">Try again</Text>
+        </Pressable>
+        <Pressable onPress={() => onDone("skipped")} className="mt-3 px-6 py-3">
+          <Text className="text-base text-muted-foreground">Skip for now</Text>
+        </Pressable>
+      </Centred>
+    );
+  }
 
   return (
     <MeetFrame
+      saving={showSaving}
       saveError={saveError}
       frame={frame}
       primitives={primitives}
@@ -124,27 +156,25 @@ function MeetStep({
       generation={generation}
       canGenerate={canGenerate}
       onGenerate={(fresh) => onGenerate(frame, keyword, fresh)}
-      onSave={(text) => {
+      onSave={async (text, keywordDraft) => {
         if (saving.current) return;
         saving.current = true;
+        setShowSaving(true);
         setSaveError(null);
-        saveMnemonic(text)
-          .then(() => onDone("saved"))
-          .catch((err) => {
-            // Not `finally`: a write that failed must not advance the queue and
-            // report the frame as met, with the learner's text gone.
-            console.warn("[learn] could not save the story", err);
-            saving.current = false;
-            setSaveError("That did not save. Try again.");
-          });
+        try {
+          if (keywordDraft !== null) await storeKeyword(keywordDraft);
+          await saveMnemonic(text);
+          onDone("saved");
+        } catch (err) {
+          // Not `finally`: a write that failed must not advance the queue and
+          // report the frame as met, with the learner's text gone.
+          console.warn("[learn] could not save the story", err);
+          saving.current = false;
+          setShowSaving(false);
+          setSaveError(NOT_SAVED);
+        }
       }}
-      onKeyword={(text) => {
-        if (!loaded) return;
-        // A keyword equal to Heisig's is no override, so it is stored as none —
-        // the same rule KanjiDetail applies.
-        const own = text.trim() === frame.keyword ? "" : text;
-        saveKeyword(own).catch((err) => console.warn("[learn] could not save the keyword", err));
-      }}
+      onKeyword={storeKeyword}
       onKeep={() => onDone("saved")}
       onSkip={() => onDone("skipped")}
     />

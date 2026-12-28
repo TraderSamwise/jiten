@@ -4,14 +4,17 @@
  * or replaces rows can ask here first. Null before the first sign-in.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { setSyncMeta, writeForSure } from "./sync-local";
+import { EPOCH, setSyncMeta, writeForSure } from "./sync-local";
 import { DATA_OWNER_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 /** Where builds before JTN-54 kept it. */
 const OLD_KEY = "last_signed_in_user";
 
-/** What those builds noted if the session ended before the user had chosen. It is no account. */
+/**
+ * What those builds noted if the session ended while a question about the data was open: the
+ * first sign-in's choice, or whether another account's data may go. It is no account.
+ */
 const SIGNED_OUT = "local";
 
 /** One row whether or not there is an owner, as native gives none for a read that failed. */
@@ -35,6 +38,23 @@ export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
       console.warn("[DataOwner] Could not move the old record:", err),
     );
   return old;
+}
+
+/**
+ * Whether the data can be another account's though nothing says so, and there is some that
+ * `hasLocalData` passes over: progress in built-in lists, and what never leaves the device.
+ */
+export async function mayBeAnothers(db: WrappedUserDb): Promise<boolean> {
+  const isUnclear =
+    (await readOwner(db)) === SIGNED_OUT || (await AsyncStorage.getItem(OLD_KEY)) === SIGNED_OUT;
+  if (!isUnclear) return false;
+  const row = await db.getFirstAsync<{ found: number }>(
+    `SELECT EXISTS (SELECT 1 FROM review_marks) OR EXISTS (SELECT 1 FROM primitive_note_assoc)
+       OR EXISTS (SELECT 1 FROM srs_cards WHERE updated_at > ?) AS found`,
+    [EPOCH],
+  );
+  if (!row) throw new Error("The database could not be read.");
+  return !!row.found;
 }
 
 /** Refuse to go on unless this device's data is recorded as belonging to `userId`. */

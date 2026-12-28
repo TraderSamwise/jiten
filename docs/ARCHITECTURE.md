@@ -445,6 +445,8 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 - `preprocessing-src.js` runs in the web page: Readability finds the article, and `webPageToText()` gives its lines and readings. `yarn build:preprocessing` bundles it. It is part of the native build, so an OTA update does not change it
 - `articleLink()` (`lib/share-extension/article-link.ts`) hands the article to the app in a link, with up to 200,000 characters of text; the user is told if it was cut. expo-router decodes a link several times and reads it as a query again in between, so what is in it has to survive that
 - `importArticle()` opens the copy already here if the address and text are the same
+- `looksLikeSignInPage()` makes the app ask before it saves a page that has at most 500 characters and calls itself a sign-in page, in its title or, if it has none, its first line. On saved pages of December 2026 it found 25 of 29 sign-in pages that had text. Of 58 other pages it asked about one, a dictionary's page saying that it has no such entry; but only 12 of the 58 were that short, so how often it asks about a short article is not known. Three of the 4 missed pages do say what they are in `<title>`: two of them share another title (`og:title`), and one is in French. Those two, and the password field that all 4 have, are visible only to the script in the page, which needs a native build. Many sign-in pages are drawn by scripts, so how much text they have in a browser was not measured. The beginning of an article that ends in an offer to subscribe is saved as it is
+- expo-router keeps `import-article` open and only changes its parameters if another article is shared meanwhile, so the screen starts afresh for each link. One that still waits for an answer or a write finishes without navigating
 
 #### File import
 
@@ -659,7 +661,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 ## Kanji notes
 
-`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is.
+`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is, and take no typing meanwhile: a save waits while a restore, a list import or a part of a sync is stored, and the Learn page moves on after it.
 
 ## Web Layout and Header System
 
@@ -782,6 +784,22 @@ Only the worker, OPFS and IndexedDB are modelled there.
 
 `db/web-journal.test.ts` runs the provider on the patched worker itself and cuts its writes off.
 
+### Databases damaged earlier
+
+The journal in memory left databases that are damaged for good. `repairOnce()` (`db/damage.ts`) looks for them as `user.db` is opened on web, before anything is written.
+
+- **What there is.** Of 420 writes cut off at random points, 51 left the database intact, 86 damaged only its indexes, 35 its indexes and unused pages, 211 its tables, and 37 left one that does not open. Most of these open without a message, and answer some queries wrongly.
+- **Repaired without a word:** a database that is intact once `REINDEX` has run and has lost no row. It is one transaction on the on-disk journal, kept only if `integrity_check` then passes, so a repair that is cut off or finds no room changes nothing.
+- **A damaged table** is never repaired. `quick_check` looks at the pages of the tables first: a row can be left in two of them, and filling such a table again would lose the row and the signs of it.
+- **A lost row** shows in the primary key's index, which still names it. `REINDEX` would wipe out that trace, so such a database is not repaired. A row that was being added at the cut can look the same: 10 of the 56 samples with only their indexes damaged go to the recovery screen for that. The other indexes are not asked, as they also hold traces of rows that were only being changed, which are not lost.
+- **Rows held twice.** A row that its index had lost was added again by the next sync or edit. The one changed last stays, with a book's text if only the other had it. If no date tells two different ones apart, the user decides.
+- **Everything else** goes to the recovery screen, for a backup and a reset. "Dismiss" opens the database as it is, if it opens at all, until the page is loaded again.
+- **Once per device.** `PRAGMA application_id = 75` says that a database was found intact or was repaired. A check that fails for another reason, such as no room, lets the app open and is made again at the next start.
+- **`writable_schema`** lets SQLite read a file that is shorter than its first page says. It is on only for the recovery screen's backup, never in a database that the app goes on using.
+- **What it costs.** For 40,000 cards (57 MB, in Node) the check takes 0.7 s, once, and a repair 1.4 s.
+
+`db/damage.test.ts` damages databases in the old way and runs the provider, the recovery screen and sync on them.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
@@ -791,7 +809,16 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
 - **`writeForSure()`** (`db/sync-local.ts`) is the only way to open a transaction once the database is in use: a sync's writes, a list import, a restore, a change of owner and deleting a list (`lib/delete-list.ts`). It is stored whole or not at all. It runs in `db.alone()` (`db/save-turns.ts`): all statements share one connection, so a save made meanwhile would join the transaction and be undone with it, and a read that finds no room would end it. Whatever else the app reads or saves waits until it is over. `work` must use the database it is given, as the app's own would wait for ever. It sets a mark in `sync_meta` first and looks for it after the commit. Any statement can make SQLite undo the transaction, even a read that needs room, and native says nothing of it; what follows would then be stored on its own. So `work` gets a database that looks for the mark after each read and each refused write, and does nothing more once it is gone. As native does not say why it refused a write either, the first refusal is followed by a large write that shows whether there is room.
 - **Not noticed on native:** a read that fails part of the way (it returns fewer rows), a failed `BEGIN` (only another open transaction makes it fail, and `writeForSure()` leaves none), a failed `COMMIT` outside `writeForSure()`, a failed schema change, an upsert that updates a row and then fails as it is committed (its count is 0 either way), and a write with `RETURNING`, which gets no count. The app has none of the last.
-- **Migrations** run on the driver directly, before the wrapper, so a migration that is refused on native is counted as done.
+- **Migrations** are checked, see below.
+
+### Migrations on native
+
+`migrateNative()` (`db/migrate-native.ts`) checks that each step of `USER_DB_MIGRATIONS` took effect. Until JTN-81 a refused step was counted as done once a later one succeeded, and 76 of the 103 could be lost like that without a trace. Web needs none of this: a refused statement throws there, so the launch stops and the next one goes on from the same step.
+
+- **A table, column or index** counts as added once it is there. Whatever is missing is added at every launch, also if an earlier release skipped it. A column that comes late gets its values from the cloud at the next sync, if the device syncs. One that cannot be added is reported to Sentry.
+- **A step that changes rows** reports a refusal itself. The version then stays at that step, and later ones of its kind wait with it, since the one that makes the built-in lists anew deletes what an earlier one was to keep. The app opens all the same. Until all steps have run (`isUpToDate()`), it makes no built-in lists, refuses a hard sync and warns before a change of account, as words can still lack their date and a list of the user's own be marked as built in. A sync that ran meanwhile passed over those, so each step that changes rows makes the next sync compare everything.
+- **Rows that an earlier release left as they were** are repaired once, if that is certain: words and confusion pairs without a date, which never reached the cloud, get theirs, and the next sync compares everything so that they are sent. The rest does no harm, or cannot be told from what is normal. A list in which no word has a place, for one, is also what a hard sync brings back if the list is from before places, and ranking its words would move the place the user has reached.
+- **A new step** has to be repeatable, and either add one table, column or index or only change rows. `partAddedBy()` tells which.
 
 ## Cloud Sync
 
@@ -841,7 +868,7 @@ The same `hashUserId()` function is duplicated in `db/turso-client.ts` (client-s
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token does not expire and is kept on the device. If the server answers 401, because the token was revoked or is another account's, the client asks for a new one and sends the request again. If that one is refused too, it stops asking until the client is made anew. `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token does not expire and is kept on the device. If the server answers 401, because the token was revoked or is another account's, the client asks for a new one, for up to 10 seconds, and sends the request again. If there is none, the server's refusal is what the sync reports, and the client asks again after a minute at the earliest. If the new one is refused too, it stops asking until the client is made anew. A token that the device has no room to store is used all the same. `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
 
 **Client-side env vars**:
 
@@ -925,9 +952,9 @@ The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it lo
 
 Built-in lists and the starter book had random ids until March 2026. `giveDefaultsFixedIds()` (`db/default-ids.ts`), the same on every platform, gives them fixed ones, in one transaction that never stops the launch. It runs once, and again after a hard sync, so it must be right for rows from the cloud too.
 
-- **Two built-in lists of one name** become one. The one used last keeps its settings, and a word in both stays once. All cards stay: `dropSpareCards()` drops the spare ones before a study session.
+- **Two built-in lists of one name** become one. The one used last keeps its settings, its words in their order and the user's place, and gets the words that only the other has. All cards stay: `dropSpareCards()` drops the spare ones before a study session.
 - **Two starter books on a device that has never synced**: one gets the fixed id, if possible one without a reading place. The other is dropped if it has no place and no pinned readings, and is then no longer marked as built in, so that it does not look like one the user deleted. Otherwise it stays under its own id as an ordinary book, which syncs with its text. A place never moves between ids, or two devices that know both would lose one.
-- **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other. If it made one between a hard sync and the next launch, that one goes, as it was never sent.
+- **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other, also if the user deleted the one there was. If it made one because a hard sync had not brought the books back yet, that one goes at the next launch, as it was never sent, unless the other one was deleted.
 - **Its changes are dated just after the version seen**, not today. What was read on another device since then wins.
 
 #### Column exclusions
@@ -962,7 +989,7 @@ Once per install, before a sync, `queueUnsentChanges()` sends old practice sessi
 
 #### Network error detection
 
-`isNetworkError(err)` classifies fetch failures (CORS, DNS, connectivity) separately from application errors (auth, schema). Network errors trigger silent retry; application errors show an error banner.
+`isNetworkError(err)` classifies fetch failures (CORS, DNS, connectivity) separately from application errors (auth, schema). Network errors are tried again silently, unless the user asked for the sync; application errors show an error banner (see "Offline resilience").
 
 ### Backup and restore (`lib/data-backup.ts`)
 
@@ -986,7 +1013,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted.
 - **The app meanwhile.** What the app reads or saves waits until the restore is over, as for any `writeForSure()`, so a screen opened meanwhile loads after it. Sign Out is off meanwhile.
 - **Another window.** A hand-over waits 5 seconds for a restore. A longer one, such as 40,000 cards at about 10 seconds, is undone if the user turns to another window, and both the restore and the saves waiting for it are reported as not done.
-- **Damage.** Book texts are read one at a time, and if the `books` table cannot be read whole, so are its rows. `failed` then has `some books`.
+- **Damage.** A table that cannot be read whole is read in ever smaller parts, and book texts one at a time. `failed` then has, for example, `some books`, whatever could be read, since nothing tells how many rows there were. Such a file can hold a row twice, of which a restore takes the one changed last, and lacks the rows that are lost.
 
 **Lists doubled by earlier restores.** From October to December 2026 a restore put the words of a file beside those of the built-in lists here. `dropDoubledWords()` (`lib/doubled-words.ts`) leaves one of each whenever Lists is opened, before anything is seeded; the check takes a few milliseconds. No card is touched. The place stays at the word that `study_place` notes. Builds before 28 December 2026 made no note, and the count alone does not say whether it was made before or after the doubling. In a list of words `countInWords()` settles it by the flashcard answers in `practice_events`: a word never answered was not passed. Kanji answers are not logged, so in the kanji and RTK lists, as in any list without such answers, the count stays unless it is beyond the last word. Someone who studied one of those in order while it was doubled skips words, and so does someone who had been through a list of words once and started over. A restore reads the place in a file from a doubled device by the same rule.
 
@@ -995,7 +1022,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 Orchestrates when and how sync runs. Exposes `useSync()` hook with:
 
 - `syncStatus` — `"disabled" | "idle" | "syncing" | "error"`
-- `triggerSync(compareNow?)` — pass `true` when the user asked for the sync, so that it does not wait for the ten minutes between compares
+- `triggerSync(compareNow?)` — pass `true` when the user asked for the sync, so that it does not wait for the ten minutes between compares and says so if there is no connection. Resolves with the result of the sync that covers the request, also if it had to be queued, so never await it inside `withoutSync()`
 - `markDirty()` — marks data as changed, persists `sync_dirty` flag to `sync_meta`
 - `withoutSync(task)` — waits for a running sync, then runs `task` with none until it is over. For anything that rewrites what a sync reads
 - `isSilentSync` — true when the current sync should not show progress UI
@@ -1005,36 +1032,36 @@ Orchestrates when and how sync runs. Exposes `useSync()` hook with:
 The sync system follows these rules exactly:
 
 1. **Dirty flag** — `markDirty()` persists `sync_dirty=1` to `sync_meta` (survives app kills). On app background/unmount, if dirty, a silent sync is attempted. If it fails (e.g. not enough time), the flag persists and triggers a visible sync on next app load.
-2. **Sync loop** — A single `setInterval` at `SYNC_INTERVAL_MS` (30s). Each tick increments a counter. If dirty, syncs silently. Every `FORCE_SYNC_EVERY_N` ticks (10 = 5 min), syncs unconditionally (catches remote-only changes). Both constants are factored out at the top of the file.
+2. **Sync loop** — A single `setInterval` at `SYNC_INTERVAL_MS` (30s). Each tick increments a counter. If dirty, or if the last sync did not get through, syncs silently. Every `FORCE_SYNC_EVERY_N` ticks (10 = 5 min), syncs unconditionally (catches remote-only changes). Both constants are factored out at the top of the file.
 3. **Visible sync triggers** — Importing, creating, or deleting lists/books calls `triggerSync()` for immediate visible sync.
 4. **markDirty actions** — Adding/removing a word from a list, changing ebook page (scroll), finishing a game, rating an SRS card, saving kanji notes, changing flashcard settings, clearing SRS statistics, renaming a list.
 5. **Foreground handler** — On app return to foreground: if dirty OR elapsed since last sync >= `SYNC_INTERVAL_MS`, visible sync. Otherwise skip.
 6. **Background handler** — On app going to background: if dirty, attempt silent sync (fire-and-forget).
 7. **Any sync clears dirty** — After any successful sync (loop, explicit, foreground), `dirtyRef` and persisted `sync_dirty` are cleared, unless something was marked changed while it ran.
-8. **Any sync resets loop timer** — `resetInterval()` restarts the loop countdown and resets the tick counter.
-9. **App load** — Init effect checks persisted `sync_dirty` flag (→ forced visible sync) and `last_sync_at` elapsed time (→ visible sync if > `SYNC_INTERVAL_MS`).
-10. **Size-1 queue** — If a sync is in progress, exactly one more can be queued. `force` is sticky-true, `silent` is sticky-false. Queue drains in `finally`.
+8. **A sync resets the loop timer** — After a success, and after a failure that was announced so that its banner stays for its 15 seconds, `resetInterval()` restarts the loop countdown and resets the tick counter.
+9. **App load** — Init effect checks persisted `sync_dirty` flag (→ visible sync) and `last_sync_at` elapsed time (→ visible sync if > `SYNC_INTERVAL_MS`).
+10. **Size-1 queue** — If a sync is in progress, exactly one more can be queued. `asked` is sticky-true, `silent` is sticky-false. Queue drains in `finally`, or shares the failure of a sync that found no connection.
 
 #### What calls what
 
-| Action                            | Function                        | Visible?      |
-| --------------------------------- | ------------------------------- | ------------- |
-| Import/create/delete list or book | `triggerSync()`                 | Yes           |
-| Add/remove word from list         | `markDirty()`                   | No (deferred) |
-| Change ebook page / scroll        | `markDirty()`                   | No (deferred) |
-| Finish a game                     | `markDirty()`                   | No (deferred) |
-| Rate SRS card                     | `markDirty()`                   | No (deferred) |
-| Save kanji note                   | `markDirty()`                   | No (deferred) |
-| Change flashcard settings         | `markDirty()`                   | No (deferred) |
-| Clear SRS statistics              | `markDirty()`                   | No (deferred) |
-| Rename list                       | `markDirty()`                   | No (deferred) |
-| Manual sync (settings)            | `triggerSync(true)`             | Yes           |
-| Delete data modal                 | `triggerSync()`                 | Yes           |
-| Hard sync                         | `triggerSync()`                 | Yes           |
-| Loop tick (dirty)                 | `triggerSync({ silent: true })` | No            |
-| Loop tick (force, every Nth)      | `triggerSync({ silent: true })` | No            |
-| Return to foreground              | `triggerSync()`                 | Yes           |
-| Go to background (dirty)          | `triggerSync({ silent: true })` | No            |
+| Action                            | Function                       | Visible?      |
+| --------------------------------- | ------------------------------ | ------------- |
+| Import/create/delete list or book | `triggerSync()`                | Yes           |
+| Add/remove word from list         | `markDirty()`                  | No (deferred) |
+| Change ebook page / scroll        | `markDirty()`                  | No (deferred) |
+| Finish a game                     | `markDirty()`                  | No (deferred) |
+| Rate SRS card                     | `markDirty()`                  | No (deferred) |
+| Save kanji note                   | `markDirty()`                  | No (deferred) |
+| Change flashcard settings         | `markDirty()`                  | No (deferred) |
+| Clear SRS statistics              | `markDirty()`                  | No (deferred) |
+| Rename list                       | `markDirty()`                  | No (deferred) |
+| Manual sync (settings)            | `triggerSync(true)`            | Yes           |
+| Delete data modal                 | `triggerSync()`                | Yes           |
+| Hard sync                         | `triggerSync(true)`            | Yes           |
+| Loop tick (dirty, or a retry)     | `doSync({ silent: true })`     | No            |
+| Loop tick (force, every Nth)      | `doSync({ silent: true })`     | No            |
+| Return to foreground              | `doSync({ compareNow: true })` | Yes           |
+| Go to background (dirty)          | `doSync({ silent: true })`     | No            |
 
 #### Writes that don't need sync
 
@@ -1045,27 +1072,29 @@ The sync system follows these rules exactly:
 
 #### Silent sync
 
-Loop and background syncs pass `silent: true` to suppress the progress banner. Foreground return, imports, deletes, and manual syncs show the progress UI. Errors always show regardless of the silent flag.
+Loop and background syncs pass `silent: true` to suppress the progress banner. Foreground return, imports, deletes, and manual syncs show the progress UI. An error shows regardless of the silent flag, but the loop does not repeat one that was already announced (see "Offline resilience").
 
 #### Sync queue
 
-A length-1 queue handles overlapping sync requests. If a sync is in progress when a new request arrives:
+A length-1 queue handles overlapping sync requests. The loop queues nothing: a tick during a sync is skipped. If a sync is in progress when another request arrives:
 
-- The request is queued (not dropped)
-- `force` is sticky-true: if either the queued or new request is forced, the dequeued sync is forced
+- The request is queued (not dropped), and its promise settles with the queued sync's result
+- `asked` is sticky-true: if the user asked for either, they are told if there is no connection
 - `silent` is sticky-false: if either request is non-silent, the dequeued sync shows UI
 
-The queue drains in the `finally` block after the current sync completes.
+The queue drains in the `finally` block after the current sync completes. If that sync found no connection, the queued one is not tried: it would fail too, so it gets the same result, and the user is told if they asked for either.
 
 #### Offline resilience
 
-Network errors set an `isOfflineRef` flag. While offline:
+A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. It gets 10 seconds, as Clerk goes on trying for minutes, and holds up nothing that waits in `withoutSync()`. A token that comes later is stored for the next try. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
 
-- Loop and background syncs skip silently (no error banner)
-- Forced syncs still attempt (gives one shot)
-- Foreground return clears the flag and retries
+- No connection, which includes a request that timed out and Clerk giving no session token: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
+- No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
+- Anything else: the error banner, for 15 seconds
 
-No external dependencies (NetInfo, exponential backoff) — offline detection is purely based on failed fetch errors, and the 30s loop + dirty flag provides natural retry.
+A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
+
+No external dependencies (NetInfo, exponential backoff). Nothing remembers being offline: each tick finds out for itself.
 
 #### Account change detection
 
@@ -1080,18 +1109,18 @@ On mount, compares current `userId` against the owner of the data on the device:
 
 All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
 
-- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it. They noted `local` if the session ended while the first sign-in's choice was open, which counts as no owner.
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it. They noted `local` if the session ended while the first sign-in's choice was open, or the question about another account's data. It counts as no owner. As the data can be another account's, the next one is then also asked if all there is are marked words, associations or progress in built-in lists (`mayBeAnothers()`).
 - **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
-- **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On both a transaction under way ends first, and then the saves that waited for it. The next account's handle waits for all that. The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
+- **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On both a transaction under way ends first, and then the saves that waited for it. The next account's handle waits for all that, about 3 seconds for a list of 3,000 words. After half a second the banner says why (`db/last-account.ts`). The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
 - **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
-- **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused.
+- **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused. What an import does after its transaction can fail with it too, and the import is then stored all the same.
 - **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question.
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
 - **Deleting the account wipes the device too**, cursors included. If the deletion fails, the owner is put back and the next sync brings back what the cloud has.
 
-The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it did the same as "merge", and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
+The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
 ### Sync metadata (`sync_meta` table)
 
@@ -1134,7 +1163,7 @@ A slim progress bar + label displayed above the tab bar (native) or below the na
 
 - **Syncing**: blue progress bar with phase labels ("Syncing — Uploading lists...")
 - **Background download**: progress bar with download label and percentage
-- **Sync error**: red bar, auto-dismisses after 15 seconds
+- **Sync error**: red bar, dismissed after 15 seconds or when the next sync starts
 - **Session expired**: blue "Signed out — Sign in to sync" banner, auto-dismisses after 30 seconds
 - **Silent sync**: progress bar hidden entirely (timer-based syncs)
 
@@ -1154,6 +1183,8 @@ Current stores with `.load()`:
 
 - `useBookmarkStore` — bookmark icons across all screens
 - `useListsStore` — list index (names, entry counts, SRS progress)
+
+Both load through `readBetweenChanges()`, which reads again if a list changed meanwhile. Whatever changes a list on screen calls `noteListChange()` for that, as `addList()`, `removeList()` and `updateList()` do.
 
 **To add a new store:** Add a `.load(userDb)` method to the store, then add the call to `reloadStores()` in `sync-provider.tsx`.
 
@@ -1197,11 +1228,12 @@ Screens using this pattern:
 
 Available in Settings > Data when signed in. `resetLocalUserData()` wipes the local copy of what the cloud has, the in-memory stores are reloaded, and a sync then fetches everything. "Use Cloud Data" after a refresh does the same.
 
-- **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner and the note that nothing of an earlier build is unsent). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
+- **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner, the note that nothing of an earlier build is unsent, and `sent_until`, see below). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
 - **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe. What the app saves during the wipe waits for its end (`userDb.alone()`), or it would be wiped too, or undone with a wipe that failed.
 - **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history and the device-only tables too (`wipeAccountData()`), as nobody knows whose they are.
 - **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next mount replaces the words of the default lists and creates what is missing, which mends a damaged one.
-- **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them.
+- **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them. A lifted card with a change that was never sent goes, or it could outlive its list: the wipe notes in `sent_until` when the last push was, and keeps only cards from before. A restore clears that note.
+- **Then the download.** If the sync that follows fails, the dialog says so. It is tried again like any other.
 
 ### Data deletion (`components/DeleteDataModal.tsx`)
 

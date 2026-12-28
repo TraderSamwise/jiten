@@ -22,13 +22,15 @@ import { useUserDb } from "@/db/user-provider";
 import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
-import { createList } from "@/lib/create-list";
+import { useCreateList } from "@/hooks/useCreateList";
+import { runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
+import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { isElsewhereError } from "@/db/web-lock";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
@@ -47,8 +49,11 @@ export default function ListsIndexScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
   const [newName, setNewName] = useState("");
+  const { create, creating } = useCreateList();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  /** The list whose new name is being stored, which can take as long as a restore. */
+  const [savingNameOf, setSavingNameOf] = useState<string | null>(null);
   const renameInputRef = useRef<TextInput>(null);
   const [importing, setImporting] = useState<number | null>(null);
   const [defaultsExpanded, setDefaultsExpanded] = useState(false);
@@ -93,9 +98,11 @@ export default function ListsIndexScreen() {
     async (choice: SyncChoice) => {
       setShowSyncChoice(false);
       setRefreshing(true);
-      await syncWithChoice(choice);
-      await loadLists();
-      await useBookmarkStore.getState().load(userDb!);
+      await runSyncChoice(async () => {
+        await syncWithChoice(choice);
+        await loadLists();
+        await useBookmarkStore.getState().load(userDb!);
+      });
       setRefreshing(false);
     },
     [syncWithChoice, userDb],
@@ -142,7 +149,7 @@ export default function ListsIndexScreen() {
   }
 
   async function handleCreateList() {
-    if (!userDb || !(await createList(userDb, newName))) return;
+    if (!(await create(newName))) return;
     setNewName("");
     setShowCreate(false);
     triggerSync();
@@ -155,20 +162,27 @@ export default function ListsIndexScreen() {
   }
 
   async function handleRenameSubmit(id: string) {
+    if (savingNameOf === id) return;
     if (!renameValue.trim() || !userDb) {
       setRenamingId(null);
       return;
     }
-    const updatedAt = await changeList(getUserDrizzle(userDb), id, (now) =>
-      userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
-        renameValue.trim(),
-        now,
-        id,
-      ]),
-    );
-    updateList(id, { name: renameValue.trim(), updatedAt });
-    markDirty();
-    setRenamingId(null);
+    setSavingNameOf(id);
+    try {
+      const updatedAt = await changeList(getUserDrizzle(userDb), id, (now) =>
+        userDb.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
+          renameValue.trim(),
+          now,
+          id,
+        ]),
+      );
+      updateList(id, { name: renameValue.trim(), updatedAt });
+      markDirty();
+      // Another list may be being renamed by now.
+      setRenamingId((current) => (current === id ? null : current));
+    } finally {
+      setSavingNameOf((current) => (current === id ? null : current));
+    }
   }
 
   async function doDeleteList(id: string) {
@@ -246,9 +260,15 @@ export default function ListsIndexScreen() {
           importListToDb(userDb, data, importStudy, setImporting),
         );
 
-        // Refresh stores
-        await loadLists();
-        await useBookmarkStore.getState().load(userDb);
+        // The list is stored, so what fails from here on is not the import.
+        try {
+          await loadLists();
+          await useBookmarkStore.getState().load(userDb);
+        } catch (err) {
+          console.warn("could not load the lists after an import:", err);
+          // Its account has left, and the next one has no such list to be shown.
+          if (isClosedUserDbConnectionError(err)) return;
+        }
         triggerSync();
 
         router.push(`/lists/${newListId}`);
@@ -256,7 +276,9 @@ export default function ListsIndexScreen() {
         setImporting(null);
       }
     } catch (err) {
-      alert("Import Error", String(err instanceof Error ? err.message : err));
+      if (isClosedUserDbConnectionError(err) && !isElsewhereError(err)) {
+        alert("List not imported", "The account changed before the import began.");
+      } else alert("Import Error", String(err instanceof Error ? err.message : err));
     }
   }
 
@@ -272,6 +294,7 @@ export default function ListsIndexScreen() {
             className="text-lg font-semibold text-card-foreground bg-transparent p-0"
             value={renameValue}
             onChangeText={setRenameValue}
+            editable={savingNameOf !== item.id}
             onSubmitEditing={() => handleRenameSubmit(item.id)}
             onBlur={() => handleRenameSubmit(item.id)}
             autoFocus
@@ -340,6 +363,7 @@ export default function ListsIndexScreen() {
             size="sm"
             label={showCreate ? "Cancel" : "New List"}
             onPress={() => setShowCreate(!showCreate)}
+            disabled={creating}
           />
         </View>
       </View>
@@ -351,10 +375,16 @@ export default function ListsIndexScreen() {
             placeholder="List name..."
             value={newName}
             onChangeText={setNewName}
+            editable={!creating}
             onSubmitEditing={handleCreateList}
             autoFocus
           />
-          <Button size="sm" label="Create" onPress={handleCreateList} />
+          <Button
+            size="sm"
+            label={creating ? "Creating..." : "Create"}
+            onPress={handleCreateList}
+            disabled={creating}
+          />
         </View>
       )}
 

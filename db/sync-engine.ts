@@ -583,7 +583,7 @@ const READ_PUSH_VERSION = "SELECT value FROM sync_meta WHERE key = 'push_version
 
 export function isNetworkError(err: unknown): boolean {
   const msg = String(err);
-  return /Failed to fetch|NetworkError|ERR_FAILED|net::ERR_|CORS|Load failed|Network request failed/i.test(
+  return /Failed to fetch|NetworkError|ERR_FAILED|net::ERR_|CORS|Load failed|Network request (failed|timed out)/i.test(
     msg,
   );
 }

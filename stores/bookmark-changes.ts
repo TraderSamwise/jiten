@@ -10,8 +10,8 @@ export const changesUnderWay: BookmarkChange[] = [];
 
 let changes = 0;
 
-/** What the lists hold has changed, so what was read before is out of date. */
-export function noteBookmarkChange(): void {
+/** A list or what it holds has changed, so what was read before is out of date. */
+export function noteListChange(): void {
   changes++;
 }
 

@@ -26,11 +26,13 @@ import { createRoot } from "react-dom/client";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
+import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { UserDatabaseProvider, useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { deleteList } from "@/lib/delete-list";
 import { markForReview } from "@/lib/review-marks";
 
+window.app.setSignedIn = setRecoverySignedIn;
 window.app.deleteList = (db) => deleteList(db, "x");
 window.app.markForReview = (db) => markForReview(getUserDrizzle(db), 1, null, null, 4);
 
@@ -60,6 +62,7 @@ createRoot(document.getElementById("root")).render(
 const STUBS: Record<string, string> = {
   "expo-sqlite": `
     export const openDatabaseAsync = (name) => window.host.sqlite.open(name);
+    export const deleteDatabaseAsync = (name) => window.host.sqlite.delete(name);
     export const deserializeDatabaseAsync = () => window.host.sqlite.open(":memory:");
     globalThis.__expoSqliteCloseVFS = () => window.host.sqlite.closeVfs();`,
   "react-native": `
@@ -80,7 +83,7 @@ const STUBS: Record<string, string> = {
     };`,
   "@/lib/env": `export const env = { DICT_MANIFEST_URL: "https://example.com/dict-manifest.json" };`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
-  "@/lib/file-transfer": `export const saveAndShareFile = async () => {};`,
+  "@/lib/file-transfer": `export const saveAndShareFile = async (name, text) => void window.host.files.push(text);`,
 };
 
 const stubs: Plugin = {
@@ -282,6 +285,10 @@ class RealWorker {
     return worker;
   }
 
+  async delete(file: string) {
+    await (await this.started)?.send("deleteDatabase", { databasePath: file });
+  }
+
   async closeVfs() {
     await (await this.started)?.closeVfs();
   }
@@ -307,6 +314,8 @@ function fakeIndexedDb(page: BrowserWindow) {
 
 export class BrowserWindow {
   readonly alerts: string[] = [];
+  /** The text of each file the user was given to keep. */
+  readonly files: string[] = [];
   /** Reloads the page asked for. The page stays as it is: jsdom cannot navigate. */
   reloads = 0;
   readonly worker: ModelWorker | RealWorker;
@@ -380,7 +389,7 @@ export class BrowserWindow {
     });
     Object.assign(page, {
       app: { userDb: null },
-      host: { sqlite: this.worker, stored: origin.stored },
+      host: { sqlite: this.worker, stored: origin.stored, files: this.files },
       BroadcastChannel: Channel,
       MessageChannel: undefined,
       ErrorUtils: { setGlobalHandler() {} },
@@ -410,6 +419,11 @@ export class BrowserWindow {
 
   get userDb(): WrappedUserDb | null {
     return (this.dom.window as any).app.userDb;
+  }
+
+  /** What the app knows of the account once it has loaded. */
+  setSignedIn(signedIn: boolean) {
+    (this.dom.window as any).app.setSignedIn(signedIn);
   }
 
   /** What a screen does as it unmounts, such as the reader saving the position. */
