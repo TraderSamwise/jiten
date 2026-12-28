@@ -468,34 +468,29 @@ describe.each([
 
     // After a hard sync the library makes a starter book, if it is opened before the relaunch.
     it.each([
-      ["has the same one", "old", 0, ["old 0 1"], ["old 0 1"]],
-      ["reads one of its own", STARTER, 43, [`${STARTER} 43 1`, "old 0 1"], null],
-    ])(
-      "takes no starter book from a device that %s",
-      async (_what, id, place, hardSynced, untouched) => {
-        const [here, there] = [oldDb(), oldDb()];
-        for (const file of [here, there])
-          file.exec(`INSERT INTO app_flags (key, value)
+      ["has the same one", "old", 0, ["old 0 1"]],
+      ["reads one of its own", STARTER, 43, [`${STARTER} 43 1`, "old 0 1"]],
+    ])("takes no starter book from a device that %s", async (_what, id, place, books) => {
+      const [here, there] = [oldDb(), oldDb()];
+      for (const file of [here, there])
+        file.exec(`INSERT INTO app_flags (key, value)
             VALUES ('default_ids_migrated', '1'), ('default_book_seeded', '1')`);
-        addBook(there, "old", 5);
-        addBook(here, id, 6, { char_offset: place });
-        for (const file of [there, here, there]) await launch(file, syncs);
+      addBook(there, "old", 5);
+      addBook(here, id, 6, { char_offset: place });
+      for (const file of [there, here, there]) await launch(file, syncs);
 
-        await launch(here, hardSyncs);
-        await launch(here, syncs);
-        await launch(here, async (db) => {
-          await hardSyncs(db);
-          await syncs(db);
-        });
-        for (const [n, file] of [here, there, here, there].entries()) {
-          addList(file, `list ${n}`, 28, { is_default: 0 });
-          await launch(file, syncs);
-        }
-        expect(live(here, "books", BOOK)).toEqual(hardSynced);
-        if (untouched) expect(live(there, "books", BOOK)).toEqual(untouched);
-        expect(live(there, "books", BOOK)).toContain("old 0 1");
-      },
-    );
+      await launch(here, hardSyncs);
+      await launch(here, syncs);
+      await launch(here, async (db) => {
+        await hardSyncs(db);
+        await syncs(db);
+      });
+      for (const [n, file] of [here, there, here, there].entries()) {
+        addList(file, `list ${n}`, 28, { is_default: 0 });
+        await launch(file, syncs);
+      }
+      for (const file of [here, there]) expect(live(file, "books", BOOK)).toEqual(books);
+    });
 
     it("keeps the library's own starter book if the other one was deleted", async () => {
       const file = oldDb();

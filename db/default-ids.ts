@@ -119,12 +119,6 @@ async function dropDoubles(db: WrappedUserDb, listId: string, doubles: string[])
  */
 async function fixStarterBook(db: WrappedUserDb) {
   const fixedId = makeDefaultListId("yume-juuya");
-  // Books come from the cloud without a text if they are built in. This one is known.
-  await db.runAsync(
-    `UPDATE books SET raw_content = ?
-     WHERE is_default = 1 AND raw_content IS NULL AND deleted_at IS NULL`,
-    [STARTER_BOOK_CONTENT],
-  );
   // Builds before March 2026 noted the place in `scroll_position`.
   const books = await db.getAllAsync<{
     id: string;
@@ -173,8 +167,10 @@ async function fixStarterBook(db: WrappedUserDb) {
     // One that stays is an ordinary book of the user's from now on, which syncs with its text.
     // One that goes is not built in either, or it would look like a starter the user deleted.
     await db.runAsync(
-      `UPDATE books SET is_default = 0, deleted_at = ?, updated_at = ${NEXT_VERSION} WHERE id = ?`,
-      [unwanted ? new Date().toISOString() : null, other.id],
+      `UPDATE books SET is_default = 0, raw_content = COALESCE(raw_content, ?), deleted_at = ?,
+         updated_at = ${NEXT_VERSION}
+       WHERE id = ?`,
+      [STARTER_BOOK_CONTENT, unwanted ? new Date().toISOString() : null, other.id],
     );
   }
 }
