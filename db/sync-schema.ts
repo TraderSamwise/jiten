@@ -203,6 +203,7 @@ async function setUpServer(
 
 type MutableTable = (typeof MUTABLE_TABLES)[number];
 const CHUNK_SIZE = 500;
+const PAGE_SIZE = 1000;
 
 /** SQL for "this column holds something other than its default". */
 const isSet = (column: LocalColumn) => `${column.name} IS NOT ${column.dflt_value ?? "NULL"}`;
@@ -261,34 +262,41 @@ async function fetchColumns(
   columns: LocalColumn[],
   others: string[],
 ): Promise<void> {
-  const { rows } = await turso.execute(
-    `SELECT ${pk} AS pk, ${at} AS at${selectWithSet(columns)}${others.map((c) => `, ${c}`).join("")} FROM ${name} WHERE ${columns.map(isSet).join(" OR ")}`,
-  );
-  const dated = rows.filter(hasDate);
-  if (dated.length === 0) return;
-  await writeTogether(db, async () => {
-    for (const row of dated) {
-      const theirs = setValues(row, columns);
-      const fill = theirs.map(({ column }) => `${column.name} = ?`);
-      const values = theirs.map(({ value }) => value);
-      await db.runAsync(`UPDATE ${name} SET ${fill.join(", ")} WHERE ${pk} = ? AND ${at} = ?`, [
-        ...values,
-        row.pk,
-        row.at,
-      ]);
-      await db.runAsync(
-        `UPDATE ${name} SET ${[...fill, ...others.map((c) => `${c} = ?`), `${at} = ?`].join(", ")} WHERE ${pk} = ? AND ${at} >= ? AND ${at} < ?`,
-        [
+  // In pages, because the server limits the size of an answer.
+  let after = "";
+  for (;;) {
+    const { rows } = await turso.execute({
+      sql: `SELECT ${pk} AS pk, ${at} AS at${selectWithSet(columns)}${others.map((c) => `, ${c}`).join("")} FROM ${name} WHERE (${columns.map(isSet).join(" OR ")}) AND ${pk} > ? ORDER BY ${pk} LIMIT ${PAGE_SIZE}`,
+      args: [after],
+    });
+    const write = async () => {
+      for (const row of rows.filter(hasDate)) {
+        const theirs = setValues(row, columns);
+        const fill = theirs.map(({ column }) => `${column.name} = ?`);
+        const values = theirs.map(({ value }) => value);
+        await db.runAsync(`UPDATE ${name} SET ${fill.join(", ")} WHERE ${pk} = ? AND ${at} = ?`, [
           ...values,
-          ...others.map((c) => row[c] ?? null),
-          row.at,
           row.pk,
-          shifted(String(row.at), -REPAIR_WINDOW_MS),
           row.at,
-        ],
-      );
-    }
-  });
+        ]);
+        await db.runAsync(
+          `UPDATE ${name} SET ${[...fill, ...others.map((c) => `${c} = ?`), `${at} = ?`].join(", ")} WHERE ${pk} = ? AND ${at} >= ? AND ${at} < ?`,
+          [
+            ...values,
+            ...others.map((c) => row[c] ?? null),
+            row.at,
+            row.pk,
+            shifted(String(row.at), -REPAIR_WINDOW_MS),
+            row.at,
+          ],
+        );
+      }
+    };
+    // As in the pull, a card may be in a built-in list this device does not have.
+    if (rows.length > 0) await writeTogether(db, write, true);
+    if (rows.length < PAGE_SIZE) return;
+    after = String(rows[rows.length - 1].pk);
+  }
 }
 
 /**
@@ -301,13 +309,14 @@ async function catchUp(
   turso: Client,
   known: TableColumns,
   shared: TableColumns,
-  required: LocalColumns,
+  local: LocalColumns,
   version: number,
 ): Promise<void> {
   const isNew = addedAfter(version);
-  const missing = missingFrom(known, required);
+  const required = missingFrom(known, requiredColumns(local));
+  const missing = missingFrom(known, local);
 
-  const skipped = [...missing.keys()].filter((table) => !known.get(table)?.length);
+  const skipped = [...required.keys()].filter((table) => !known.get(table)?.length);
   if (skipped.length > 0) {
     await setSyncMeta(db, LAST_PULLED_AT_KEY, EPOCH);
     // Without this a sync that fails before its pull leaves the next one to skip
@@ -318,12 +327,15 @@ async function catchUp(
 
   for (const table of MUTABLE_TABLES) {
     if (skipped.includes(table.name)) continue;
-    const columns = missing.get(table.name);
-    if (!columns) continue;
-    const unsent = columns.filter((column) => !isNew.has(`${table.name}.${column.name}`));
+    const synced = shared.get(table.name) ?? [];
+    const columns = (missing.get(table.name) ?? []).filter(({ name }) => synced.includes(name));
+    if (columns.length === 0) continue;
+    const unsent = (required.get(table.name) ?? []).filter(
+      (column) => !isNew.has(`${table.name}.${column.name}`),
+    );
     if (unsent.length > 0) await resendColumns(db, turso, table, unsent);
     const excluded: readonly string[] = "excludeCols" in table ? table.excludeCols : [];
-    const others = (shared.get(table.name) ?? []).filter(
+    const others = synced.filter(
       (name) =>
         name !== table.pk &&
         name !== table.timestampCol &&
@@ -348,7 +360,7 @@ export async function prepareServer(db: WrappedUserDb, turso: Client): Promise<S
   console.log(`[Sync] Setting up the server (${version + 1}→${latest})`);
   const { before, after } = await setUpServer(turso, required);
   const columns = sharedColumns(after, local);
-  if (version >= 0) await catchUp(db, turso, cached ?? before, columns, required, version);
+  if (version >= 0) await catchUp(db, turso, cached ?? before, columns, local, version);
 
   await setSyncMeta(db, COLUMNS_CACHE_KEY, JSON.stringify(Object.fromEntries(columns)));
   await setSyncMeta(db, SCHEMA_VERSION_KEY, String(latest));

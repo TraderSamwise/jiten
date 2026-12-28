@@ -393,10 +393,15 @@ describe("setting up the server", () => {
     const add = "ALTER TABLE user_kanji_notes ADD COLUMN from_the_future TEXT";
     server.exec(add);
     for (const { db } of devices) await db.runAsync(add);
-    await recordSetUp(a, LATEST, serverColumns);
     await saveNote(b, "水", "from b");
     await b.db.runAsync("UPDATE user_kanji_notes SET from_the_future = 'kept'");
     await syncOn(b);
+    // Pulled before the column was synced here, and now due for a repair.
+    await syncOn(a);
+    await a.db.runAsync("UPDATE user_kanji_notes SET from_the_future = NULL");
+    await recordSetUp(a, LATEST, (table) =>
+      serverColumns(table).filter((c) => c !== "from_the_future" && c !== "new_per_session"),
+    );
     await syncOn(a);
     await saveNote(a, "水", "edited on a");
     await syncOn(a);
@@ -514,6 +519,40 @@ describe("setting up the server", () => {
       const both = "SELECT new_per_session AS pace, mnemonic_cloze AS cloze FROM lists";
       expect(onServer(both)).toEqual([{ pace: 33, cloze: 1 }]);
       expect(await b.db.getAllAsync(both)).toEqual([{ pace: 33, cloze: 1 }]);
+    });
+
+    it("takes more rows than fit in one answer", async () => {
+      const [a] = devices;
+      await syncOn(a);
+      for (const db of [a.db, server]) {
+        const sql = `INSERT INTO lists (id, name, new_per_session, created_at, updated_at)
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2100)
+          SELECT 'l' || i, 'l', ${db === server ? 20 : 10}, '2026', '2026-01-01T00:00:00.000Z' FROM n`;
+        if ("runAsync" in db) await db.runAsync(sql);
+        else db.exec(sql);
+      }
+      await recordSetUp(a, LATEST, (table) =>
+        serverColumns(table).filter((column) => column !== "new_per_session"),
+      );
+      await syncOn(a);
+      expect(await count(a, "lists WHERE new_per_session = 20")).toBe(2100);
+    });
+
+    it("takes a card in a built-in list this device does not have", async () => {
+      const [a] = devices;
+      await syncOn(a);
+      const card = (list: string, at: string, position: number) =>
+        `INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at, position)
+         VALUES ('e', ${list}, 1, '', '2026-01-01T00:00:00.${at}Z', ${position})`;
+      server.exec("PRAGMA foreign_keys = OFF");
+      server.exec(card("'default-x'", "005", 7));
+      await a.db.runAsync("PRAGMA foreign_keys = OFF");
+      await a.db.runAsync(card("'default-y'", "000", 0));
+      await recordSetUp(a, LATEST, (table) =>
+        serverColumns(table).filter((column) => table !== "list_entries" || column !== "position"),
+      );
+      expect((await syncOn(a)).error).toBeUndefined();
+      expect(await count(a, "list_entries WHERE list_id = 'default-x' AND position = 7")).toBe(1);
     });
 
     it("fills in only what the server lacks, and moves the row on only for that", async () => {
