@@ -22,6 +22,7 @@ interface SyncContextType {
   markDirty: () => void;
   isDirty: boolean;
   syncWithChoice: (choice: "merge" | "use-cloud" | "use-local") => Promise<void>;
+  withoutSync: <T>(task: () => Promise<T>) => Promise<T>;
   isSilentSync: boolean;
   tursoClient: Client | null;
   needsReconciliation: boolean;
@@ -67,6 +68,7 @@ const SyncContext = createContext<SyncContextType>({
   markDirty: () => {},
   isDirty: false,
   syncWithChoice: async () => {},
+  withoutSync: (task) => task(),
   isSilentSync: false,
   tursoClient: null,
   needsReconciliation: false,
@@ -402,6 +404,21 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     [userDb, isRealUser, resetInterval],
   );
 
+  // Run a task that rewrites the tables with no sync before it is over. A sync
+  // asked for meanwhile is queued, as it is behind another sync.
+  const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
+    while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
+    syncingRef.current = true;
+    try {
+      return await task();
+    } finally {
+      syncingRef.current = false;
+      const pending = pendingSyncRef.current;
+      pendingSyncRef.current = null;
+      if (pending) doSyncRef.current(pending);
+    }
+  }, []);
+
   // Public triggerSync: always marks dirty before syncing
   const triggerSync = useCallback((): Promise<SyncResult> => {
     markDirty();
@@ -490,6 +507,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         markDirty,
         isDirty: isDirtyState,
         syncWithChoice,
+        withoutSync,
         isSilentSync,
         tursoClient: tursoRef.current,
         needsReconciliation,

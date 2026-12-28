@@ -158,9 +158,12 @@ export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<vo
   const now = new Date().toISOString();
   const id = makeDefaultListId("yume-juuya");
 
+  // The row can be here first, from a backup or the cloud, and neither is sure
+  // to carry its text.
   await userDb.runAsync(
-    `INSERT OR IGNORE INTO books (id, title, author, source, aozora_id, source_id, raw_content, is_default, created_at, updated_at)
-     VALUES (?, ?, ?, 'aozora', ?, ?, ?, 1, ?, ?)`,
+    `INSERT INTO books (id, title, author, source, aozora_id, source_id, raw_content, is_default, created_at, updated_at)
+     VALUES (?, ?, ?, 'aozora', ?, ?, ?, 1, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET raw_content = COALESCE(raw_content, excluded.raw_content)`,
     [id, "夢十夜", "夏目漱石", 799, "799", STARTER_BOOK_CONTENT, now, now],
   );
 
