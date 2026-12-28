@@ -222,6 +222,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     if (!isRealUser || !userDb) return;
 
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     (async () => {
       const currentDb = userDb;
       const owner = await getDataOwner(currentDb);
@@ -252,10 +253,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       captureException(err, { tags: { type: "account_switch" } });
       setSyncStatus("error");
       setLastError(err instanceof Error ? err.message : String(err));
+      // The screens get no database before this has worked. There may be room again soon.
+      retry = setTimeout(() => setAccountChecks((n) => n + 1), SYNC_INTERVAL_MS);
     });
 
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
   }, [userId, isRealUser, userDb, accountChecks]);
 
