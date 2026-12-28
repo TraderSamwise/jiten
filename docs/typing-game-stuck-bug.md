@@ -45,6 +45,13 @@ Fixed in three places:
 
 Covered by `db/search.test.ts` and `hooks/useWordFilter.test.tsx`.
 
+## Confirmed cause: leaving a finished page (fixed)
+
+The next page was brought up by a timer of the screen that had just been closed. Leaving within
+1.5 seconds of the last word of a page and coming back restored the finished page from
+`activeTypingGames`, where every word is done and nothing takes input. An effect now brings up the
+next page whenever a finished one is on the screen. Covered by `test/typing-game.test.tsx`.
+
 ## Still unverified: index skip (double-advance from stale TextInput events)
 
 When a word completes, `advanceWord` queues `setCurrentWordIndex(N+1)` and `setTypedRomaji("")`. On React Native, the controlled TextInput's native value may not clear immediately. If `onChangeText` fires with the old text after React commits the new state, `handleInput` runs against word N+1 with leftover kana from word N. If the kana count auto-advance triggers (`kanaCount >= targetLen`), word N+1 gets wrongly completed and the index jumps to N+2.

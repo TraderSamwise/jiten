@@ -1,11 +1,7 @@
 import Database from "better-sqlite3";
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import {
-  getKanji,
-  getSimilarKanji,
-  searchKanjiByMeaning,
-  getSimilarByMeaning,
-} from "./kanji-search";
+import type { SQLiteDatabase } from "expo-sqlite";
+import { afterEach, beforeEach, describe, it, expect, beforeAll, afterAll } from "vitest";
+import { getKanji, getSimilarKanji, searchKanjiAsync, getSimilarByMeaning } from "./kanji-search";
 
 let db: Database.Database;
 
@@ -98,6 +94,36 @@ function setupTestDb(d: Database.Database) {
   insert.run("水", 4, 223, '["water"]', '["スイ"]', '["みず"]', "[]", "U+6C34");
   insert.run("山", 3, 131, '["mountain"]', '["サン"]', '["やま"]', "[]", "U+5C71");
 
+  insert.run(
+    "占",
+    5,
+    1000,
+    '["fortune-telling","divining (by lot)"]',
+    '["セン"]',
+    '["し.める"]',
+    "[]",
+    "U+5360",
+  );
+  insert.run("緯", 16, 1700, '["left & right"]', '["イ"]', "[]", "[]", "U+7DEF");
+  insert.run("戯", 15, 1400, '["child\'s play"]', '["ギ"]', '["たわむ.れる"]', "[]", "U+622F");
+  insert.run("藻", 19, 1900, '["seaweed"]', '["ソウ"]', '["も"]', "[]", "U+85FB");
+  insert.run("亜", 7, 1500, '["Asia"]', '["ア"]', '["つ.ぐ"]', "[]", "U+4E9C");
+  insert.run("吾", 7, 1300, '["I"]', '["ゴ"]', '["あ-"]', "[]", "U+543E");
+  insert.run("日", 4, 1, '["sun"]', '["ニチ"]', '["ひ"]', "[]", "U+65E5");
+  insert.run("寸", 3, 1200, '["measurement"]', '["スン"]', "[]", "[]", "U+5BF8");
+  insert.run("龕", 22, null, '["niche"]', '["ガン"]', "[]", "[]", "U+9F95");
+
+  // The published database has no value where a kanji has no reading of a kind.
+  insert.run("畑", 9, 800, '["field"]', null, '["はた","はたけ"]', "[]", "U+7551");
+  insert.run("畠", 10, 1950, '["field"]', '["ハク"]', '["はたけ"]', "[]", "U+7560");
+  insert.run("里", 7, 1100, '["ri","village"]', '["リ"]', '["さと"]', "[]", "U+91CC");
+  insert.run("将", 10, 600, '["commander"]', '["ショウ"]', null, "[]", "U+5C06");
+  insert.run("続", 13, 300, '["continue"]', '["ゾク"]', '["つづ.く"]', "[]", "U+7D9A");
+  insert.run("龢", 22, null, '["continue"]', '["ワ"]', "[]", "[]", "U+9FA2");
+  for (let i = 0; i < 60; i++) {
+    insert.run(`甲${i}`, 5, 2000 + i, '["shell"]', '["コウ"]', "[]", "[]", "U+7532");
+  }
+
   // Similarity data
   const insertSim = d.prepare(
     "INSERT INTO kanji_similarity (literal, similar, score, rank) VALUES (?, ?, ?, ?)",
@@ -151,25 +177,106 @@ describe("getSimilarKanji", () => {
   });
 });
 
-describe("searchKanjiByMeaning", () => {
-  it("finds kanji by English meaning", () => {
-    const results = searchKanjiByMeaning(
-      db as unknown as Parameters<typeof searchKanjiByMeaning>[0],
-      "quiet",
-    );
-    const literals = results.map((k) => k.literal);
-    expect(literals).toContain("穏");
-    expect(literals).toContain("静");
-    expect(literals).toContain("安");
+describe("searchKanjiAsync", () => {
+  let hasFts = true;
+  afterEach(() => {
+    hasFts = true;
+  });
+  const search = async (query: string) => {
+    const wrapped = {
+      getAllAsync: async (sql: string, params: unknown[]) => {
+        if (!hasFts && sql.includes("MATCH")) throw new Error("no such module: fts5");
+        return db.prepare(sql).all(...params);
+      },
+    } as unknown as SQLiteDatabase;
+    return (await searchKanjiAsync(wrapped, query)).map((k) => k.literal);
+  };
+
+  it("finds kanji by English meaning, the most frequent first", async () => {
+    expect(await search("quiet")).toEqual(["安", "静", "穏"]);
   });
 
-  it("uses porter stemming (e.g. 'burning' matches 'burn')", () => {
-    const results = searchKanjiByMeaning(
-      db as unknown as Parameters<typeof searchKanjiByMeaning>[0],
-      "burning",
-    );
-    const literals = results.map((k) => k.literal);
-    expect(literals).toContain("燃");
+  it("uses porter stemming (e.g. 'burning' matches 'burn')", async () => {
+    expect(await search("burning")).toEqual(["燃"]);
+  });
+
+  it.each([
+    ["fortune-telling", "占"],
+    ["divining (by lot)", "占"],
+    ["left & right", "緯"],
+    ["child's play", "戯"],
+    ['"warm"', "温"],
+  ])("takes the punctuation in %s for text", async (query, expected) => {
+    expect(await search(query)).toEqual([expected]);
+  });
+
+  it.each(["AND", "NOT", '"', "-", "(", "*"])("%s alone is no error", async (query) => {
+    expect(await search(query)).toEqual([]);
+  });
+
+  it.each([
+    ["スイ", ["水"]],
+    ["すい", ["水"]],
+    ["sui", ["水"]],
+    ["みず", ["水"]],
+    ["もえる", ["燃"]],
+    ["moeru", ["燃"]],
+    ["モエル", ["燃"]],
+    ["やすい", ["安"]],
+    ["しょう", ["将"]],
+    ["やす.い", ["安"]],
+    ["SUI", ["水"]],
+    ["tsuzuku", ["続"]],
+    // 畑 has no on-reading, and is the more frequent.
+    ["はたけ", ["畑", "畠"]],
+  ])("finds the reading %s", async (query, expected) => {
+    expect(await search(query)).toEqual(expected);
+  });
+
+  it("lists whole readings above the stem of a longer one", async () => {
+    expect(await search("も")).toEqual(["藻", "燃"]);
+  });
+
+  it("lists on-readings first for katakana, and by frequency for the rest", async () => {
+    expect(await search("ア")).toEqual(["亜", "吾"]);
+    expect(await search("あ")).toEqual(["吾", "亜"]);
+  });
+
+  it("lists a meaning above a reading in romaji", async () => {
+    expect(await search("sun")).toEqual(["日", "寸"]);
+  });
+
+  it("lists a kanji once that has both the meaning and the reading", async () => {
+    expect(await search("ri")).toEqual(["里"]);
+  });
+
+  it("lists every kanji of a reading that many share", async () => {
+    expect(await search("こう")).toHaveLength(60);
+  });
+
+  describe("on web, which has no full-text search", () => {
+    beforeEach(() => {
+      hasFts = false;
+    });
+
+    it.each([
+      ["quiet", ["安", "静", "穏"]],
+      ["light", ["灯"]],
+      ["counter for lights", ["灯"]],
+      ["left & right", ["緯"]],
+      ["low", ["安"]],
+      ["sui", ["水"]],
+      ["sun", ["日", "寸"]],
+      ["100%", []],
+      ["&", []],
+    ])("finds %s", async (query, expected) => {
+      expect(await search(query)).toEqual(expected);
+    });
+  });
+
+  it("leaves out kanji that are in no list", async () => {
+    expect(await search("ガン")).toEqual([]);
+    expect(await search("continue")).toEqual(["続"]);
   });
 });
 

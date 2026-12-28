@@ -1473,23 +1473,24 @@ export async function searchListEntries(
 export async function getWordsForKanjiAsync(
   db: SQLite.SQLiteDatabase,
   kanjiChar: string,
-): Promise<DictEntry[]> {
-  const rows = await db.getAllAsync<{ entry_id: number }>(
-    `SELECT DISTINCT k.entry_id
+): Promise<{ words: DictEntry[]; total: number }> {
+  // A word page does not show a search-only spelling, so none makes it a word of this kanji.
+  const rows = await db.getAllAsync<{ entry_id: number; total: number }>(
+    `SELECT k.entry_id, COUNT(*) OVER () AS total
      FROM kanji k
      JOIN entries e ON k.entry_id = e.id
-     WHERE k.text LIKE ?
+     WHERE k.text LIKE ? AND (k.tags IS NULL OR k.tags NOT LIKE '%"sK"%')
+     GROUP BY k.entry_id
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT 30`,
     [`%${kanjiChar}%`],
   );
 
-  if (rows.length === 0) return [];
-
-  return getEntries(
+  const words = await getEntries(
     db,
     rows.map((r) => r.entry_id),
   );
+  return { words, total: rows[0]?.total ?? 0 };
 }
 
 export async function getEntry(

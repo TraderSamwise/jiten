@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   markDirty: () => {},
   noteClock: () => {},
   goBack: () => {},
-  dictDb: {},
+  dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
   similar: {} as Record<string, string>,
   /** Until one fails. */
@@ -50,12 +50,15 @@ vi.mock("react-native", async () => {
     Text: ({ children }: Props) => React.createElement("span", null, children),
     Switch: () => null,
     KeyboardAvoidingView: box,
-    TextInput: ({ value, onChangeText, onKeyPress, placeholder }: Props) =>
+    TextInput: ({ value, onChangeText, onKeyPress, onSubmitEditing, placeholder }: Props) =>
       React.createElement("input", {
         value,
         placeholder,
         onChange: (event: Props) => onChangeText?.(event.target.value),
-        onKeyDown: (event: Props) => onKeyPress?.({ nativeEvent: { key: event.key } }),
+        onKeyDown: (event: Props) => {
+          onKeyPress?.({ nativeEvent: { key: event.key } });
+          if (event.key === "Enter") onSubmitEditing?.();
+        },
       }),
     Pressable: ({ children, onPress, onPressIn, onPressOut, disabled }: Props) =>
       React.createElement(
@@ -339,10 +342,20 @@ export async function openBench(options: {
   };
 }
 
+let redraw = () => {};
+
 export async function openScreen(Screen: React.ComponentType) {
-  render(<Screen />);
+  const { rerender } = render(<Screen />);
+  redraw = () => rerender(<Screen />);
   await wait(100);
   lookedAt = Date.now();
+}
+
+/** Another window takes the dictionary, or hands it back. */
+export async function holdDictionary(held: boolean) {
+  h.dictDb = held ? {} : null;
+  redraw();
+  await settle();
 }
 
 export const openStudy = () => openScreen(StudyScreen);
@@ -351,6 +364,7 @@ export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
   h.missing = [];
+  h.dictDb = {};
   h.noteClock = h.markDirty = () => {};
   cleanup();
   await settle();

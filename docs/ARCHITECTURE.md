@@ -641,6 +641,10 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 - Dictionary forms always rank below exact and prefix matches, and are dropped when those already fill the page.
 - Romaji is converted to kana and treated the same way, but only when the query matches nothing in English, so English results never change.
 
+## Kanji search
+
+`searchKanjiAsync()` in `db/kanji-search.ts` lists the kanji with that meaning, then those with that reading. A reading may be typed in hiragana, katakana or romaji, whole (たべる for 食) or only up to the okurigana (た), whole readings first. Katakana puts on-readings first.
+
 ## List Search
 
 The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a list. Search queries persist via `?q=` URL param so they survive navigation.
@@ -1213,6 +1217,8 @@ The download queue runs sequentially in priority order:
 
 On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200. A failed update therefore leaves the working database alone, and an update needs room for both files.
 
+Audio, strokes and extended data are each opened once and stay open until the file is replaced or the databases move to another window (`ensureOptionalDb()` in `db/provider.tsx`). On web every open copies the whole file into SQLite's memory, which ends at 2 GB. When every return to the tab opened audio and strokes again, the seventh filled it. Our patch to expo-sqlite makes an open that finds no room there fail. Without it, the file was written over all open databases, `user.db` included, and none worked until a reload.
+
 On native, background downloads are WiFi-gated. On web, the visibility handler retries incomplete background downloads when the tab regains focus. The `bgInitStarted` ref prevents concurrent executions and resets in `.finally()` to allow re-triggering.
 
 ### Sync UI (`components/BackgroundDownloadBanner.tsx`)
@@ -1480,6 +1486,19 @@ status, flick-keyboard intermediates, completion, and over-length. It takes a pl
 target, so it drives the typing game and study screen (target = a `DictEntry` reading) and
 Read in Context (target = a conjugated surface reading inside a sentence) from one
 implementation.
+
+- **Several readings.** Input is wrong only once it is no longer the beginning of any accepted
+  reading, and as long as the one it followed furthest (`reading`), so a slip can still be taken
+  back. The screens color and show that one, not always the first.
+- **A whole reading that could still go on** (アダプタ of アダプター) is `waiting`:
+  `useAnswerPause()` takes it when nothing follows for `ANSWER_PAUSE_MS`, and Enter takes it at
+  once. If kana follow that lead to no longer reading, the word is right and the typing game gives
+  the rest (`answer.rest`) to the next word. A syllable or flick under way decides nothing yet.
+- **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
+  Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
+  is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is
+  ぱあせんと. The games show kana, never romaji, and taking such spellings would let one word pass
+  for another.
 
 ## Dev Server
 
