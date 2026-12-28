@@ -265,6 +265,67 @@ describe.each([
       expect(result.succeeded).toContain("lists");
     });
 
+    test("counts each thing that is no row, and restores all the rest", async () => {
+      const [old, here] = [await device(), await device()];
+      await study(old, 3, T1);
+      await addCard(old, "theirs");
+      const file = withOldIds(await backup(old));
+      const noRows = [null, 7, "x", ["a"]];
+      for (const table of ["lists", "list_entries", "srs_cards"])
+        file[table].splice(1, 0, ...noRows);
+      const result = await importBackup(here, JSON.stringify({ version: 1, tables: file }));
+      expect(result.failed).toEqual([]);
+      expect(result.refusedRows).toBe(3 * noRows.length);
+      expect(await list(here)).toEqual(studied(3));
+      expect(await words(here)).toEqual(KANJI);
+      expect(await count(here, `srs_cards WHERE list_id = '${N5}'`)).toBe(1);
+    });
+
+    test("restores a list that has no id, and takes no row for one of it", async () => {
+      for (const id of [null, undefined]) {
+        const [old, here] = [await device(), await device()];
+        await study(old, 3, T1);
+        await addCard(old, "own");
+        const file = withOldIds(await backup(old));
+        const n5 = file.lists.find((row) => row.name === "JLPT N5 Kanji");
+        file.lists = [{ ...n5, id }, file.lists.find((row) => row !== n5)];
+        file.srs_cards = [{ ...file.srs_cards[0], list_id: null }, null, 7];
+        const word = file.list_entries[0];
+        file.list_entries = [
+          7,
+          7,
+          { ...word, list_id: undefined },
+          { ...word, id: "b", list_id: id },
+        ];
+        file.practice_events = [null];
+        const result = await importBackup(here, JSON.stringify({ version: 1, tables: file }));
+        // Two things among the cards, all four words and the one answer.
+        expect(result.refusedRows).toBe(7);
+        expect(result.succeeded).toEqual(expect.arrayContaining(["lists", "srs_cards"]));
+        expect(await list(here)).toEqual(studied(3));
+        expect(await words(here)).toEqual(KANJI);
+        expect(await here.getAllAsync("SELECT id, list_id FROM srs_cards")).toEqual([
+          { id: "own", list_id: null },
+        ]);
+        // The other list was made along with that one, so it is still a built-in one.
+        expect(await count(here, "lists WHERE id NOT LIKE 'default-%'")).toBe(0);
+      }
+    });
+
+    test("keeps a list with its words if a copy of it has a damaged date", async () => {
+      const [old, here] = [await device(), await device()];
+      await study(old, 3, T1);
+      await addCard(old, "theirs");
+      const file = withOldIds(await backup(old));
+      const n5 = file.lists.find((row) => row.name === "JLPT N5 Kanji");
+      file.lists.push({ ...n5, study_position: 2, created_at: T1, updated_at: T2 });
+      await restore(here, file);
+      expect(await list(here)).toEqual(studied(2));
+      expect(await words(here)).toEqual(KANJI);
+      expect(await count(here, `srs_cards WHERE list_id = '${N5}'`)).toBe(1);
+      expect(await count(here, "lists WHERE id NOT LIKE 'default-%'")).toBe(0);
+    });
+
     test("leaves the user a list of their own that was only named like one", async () => {
       const here = await device();
       const file = withOldIds(await backup(here));
