@@ -57,7 +57,10 @@ vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }))
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/icons", () => ({ Trash2: null, ExternalLink: null, Bookmark: null }));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: async () => true }));
-vi.mock("@/lib/seed-default-lists", () => ({ seedDefaultBookIfNeeded: async () => {} }));
+vi.mock("@/lib/seed-default-lists", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  seedDefaultBookIfNeeded: async () => {},
+}));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
 

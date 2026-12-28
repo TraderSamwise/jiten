@@ -33,7 +33,11 @@ const h = vi.hoisted(() => {
     // Null is "this frame has no story"; a test can give it one to reach cloze.
     story: null as string | null,
     glyphOrigin: null as string | null,
+    noteLoaded: true,
+    noteUnreadable: false,
+    reload: vi.fn(),
     saveMnemonic: vi.fn(async () => {}),
+    saveKeyword: vi.fn(async (_text: string) => {}),
     // A test can take the strokes tier away, as a user without it has.
     noStrokes: false,
     strokesStatus: null as string | null,
@@ -164,9 +168,11 @@ vi.mock("@/hooks/useKanjiMnemonic", () => ({
   useKanjiMnemonic: () => ({
     mnemonic: h.story,
     keyword: null,
-    loaded: true,
+    loaded: h.noteLoaded,
+    readFailed: h.noteUnreadable,
+    reload: h.reload,
     saveMnemonic: h.saveMnemonic,
-    saveKeyword: async () => {},
+    saveKeyword: h.saveKeyword,
   }),
 }));
 
@@ -183,16 +189,22 @@ vi.mock("@/components/rtk/MeetFrame", () => ({
   MeetFrame: ({
     frame,
     onSave,
+    saving,
+    saveError,
     canGenerate,
   }: {
     frame: CourseFrame;
-    onSave: (s: string) => void;
+    onSave: (s: string, keyword: string | null) => void;
+    saving?: boolean;
+    saveError?: string | null;
     canGenerate: boolean;
   }) => (
     <div>
       <span>{`MEET:${frame.literal}`}</span>
       <span>{`CANGEN:${canGenerate}`}</span>
-      <button onClick={() => onSave("a story")}>save</button>
+      <span>{saving ? "SAVING" : (saveError ?? "")}</span>
+      <button onClick={() => onSave("a story", null)}>save</button>
+      <button onClick={() => onSave("a story", "mine")}>save both</button>
     </div>
   ),
 }));
@@ -310,6 +322,8 @@ afterEach(() => {
   h.strokesStatus = null;
   h.crown = 1;
   h.story = null;
+  h.noteLoaded = true;
+  h.noteUnreadable = false;
 });
 
 beforeEach(() => {
@@ -483,6 +497,57 @@ describe("a node's first visit", () => {
     // Two taps on an async write would advance twice and skip the next frame.
     expect(h.saveMnemonic).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/^DRILL:/)).toBeTruthy();
+  });
+
+  it("holds the frame while the story is being saved, and lets go of it if that fails", async () => {
+    h.crown = 0;
+    h.only = 1;
+    let refuse!: (err: Error) => void;
+    h.saveMnemonic.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+    render(<LearnNodeScreen />);
+    fireEvent.click(await screen.findByText("save"));
+    expect(screen.getByText("SAVING")).toBeTruthy();
+    await act(async () => refuse(new Error("refused")));
+    expect(screen.queryByText("SAVING")).toBeNull();
+    expect(screen.getByText(/did not save/)).toBeTruthy();
+    fireEvent.click(screen.getByText("save"));
+    expect(await screen.findByText(/^DRILL:/)).toBeTruthy();
+  });
+
+  it("moves on only once the keyword is stored as well", async () => {
+    h.crown = 0;
+    h.only = 1;
+    h.saveKeyword.mockRejectedValueOnce(new Error("refused"));
+    render(<LearnNodeScreen />);
+    fireEvent.click(await screen.findByText("save both"));
+    expect(await screen.findByText(/did not save/)).toBeTruthy();
+    fireEvent.click(screen.getByText("save both"));
+    expect(await screen.findByText(/^DRILL:/)).toBeTruthy();
+    expect(h.saveKeyword).toHaveBeenLastCalledWith("mine");
+  });
+
+  it("offers no editor before it knows whether there is a story to replace", async () => {
+    h.crown = 0;
+    h.noteLoaded = false;
+    const page = render(<LearnNodeScreen />);
+    await screen.findByText(/ of \d+$/);
+    expect(screen.queryByText(/^MEET:/)).toBeNull();
+    h.noteLoaded = true;
+    page.rerender(<LearnNodeScreen />);
+    expect(await screen.findByText(/^MEET:/)).toBeTruthy();
+  });
+
+  it("nor when the story could not be read, which can be tried again or skipped", async () => {
+    h.crown = 0;
+    h.noteUnreadable = true;
+    render(<LearnNodeScreen />);
+    await screen.findByText(/could not be read/);
+    expect(screen.queryByText(/^MEET:/)).toBeNull();
+    fireEvent.click(screen.getByText("Try again"));
+    expect(h.reload).toHaveBeenCalledOnce();
+    h.noteUnreadable = false;
+    fireEvent.click(screen.getByText("Skip for now"));
+    expect(await screen.findByText("MEET:二")).toBeTruthy();
   });
 });
 

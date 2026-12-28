@@ -34,8 +34,15 @@ function wasRefused(sql: string, { rows, rowsAffected }: QueryResult): boolean {
 }
 
 /** The driver drops the reason, so this cannot say which constraint it was. */
+export class RefusedWriteError extends Error {
+  constructor() {
+    super("Write refused: a constraint failed, or the database could not store it");
+    this.name = "RefusedWriteError";
+  }
+}
+
 function refusedWrite(sql: string): Error {
-  const err = new Error("Write refused: a constraint failed, or the database could not store it");
+  const err = new RefusedWriteError();
   console.error("[UserDB] runAsync REFUSED\n  SQL:", sql.slice(0, 200));
   // Not the recovery screen: resetting the database is no cure for a refused row.
   captureException(err, {
