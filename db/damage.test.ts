@@ -833,6 +833,71 @@ describe("the merge of words added twice, in a damaged database that was dismiss
       expect(live(file)).toEqual(["a", "b"]);
     });
 
+    /** Adds entries of list `list`, each given as its id and its word. */
+    const addTo = (file: Database.Database, list: string, entries: [string, number][]) =>
+      file.exec(
+        `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+         VALUES ${entries.map(([id, word]) => `('${id}', '${list}', ${word}, '${T}', 3, '${T}')`).join(", ")}`,
+      );
+
+    it("makes one of a word in the user's list, whatever is wrong in a built-in one", async () => {
+      const file = wordTwice();
+      // The cloud can have a built-in list under such an old id.
+      file.exec(`INSERT INTO lists (id, name, is_default, created_at, updated_at)
+        VALUES ('old', 'RTK Lesson 1', 1, '${T}', '${T}')`);
+      const own: [string, number][] = [
+        ["c", 1],
+        ["d", 1],
+      ];
+      const builtIn: [string, number][] = [
+        ["e", 0],
+        ["f", 0],
+        ["g", 1],
+        ["h", 1],
+      ];
+      addTo(file, "l", own);
+      addTo(file, "old", builtIn);
+      // SQLite refuses a change of f. The entries d and h are there twice under one id.
+      await loseWords(asWorker(file), ["d", "h"], KEY_INDEX);
+      await loseWords(asWorker(file), ["d", "f", "h"], { idx_list_entries_updated: "updated_at" });
+      addTo(file, "l", [["d", 1]]);
+      addTo(file, "old", [["h", 1]]);
+
+      expect((await mergeWordsAddedTwice(createTestDb(file))).sort()).toEqual(["a", "b"]);
+      expect(live(file)).toEqual(["b", "c", "d", "d", "e", "f", "g", "h", "h"]);
+    });
+
+    it("undoes the words it had made one of if SQLite refuses a later one", async () => {
+      const file = wordTwice();
+      addTo(file, "l", [
+        ["c", 1],
+        ["d", 1],
+      ]);
+      await loseWords(asWorker(file), ["d"], { idx_list_entries_updated: "updated_at" });
+      const entries = () => file.prepare("SELECT * FROM list_entries NOT INDEXED").all();
+      const before = entries();
+      expect(await mergeWordsAddedTwice(createTestDb(file))).toEqual([]);
+      expect(entries()).toEqual(before);
+    });
+
+    it.each([
+      "sqlite_autoindex_list_entries_1",
+      "idx_list_entries_list",
+      "idx_list_entries_list_position",
+      "idx_list_entries_kanji",
+      "idx_list_entries_updated",
+    ])("does not fail if %s cannot be read", async (index) => {
+      const file = wordTwice();
+      const root = file.prepare("SELECT rootpage FROM sqlite_master WHERE name = ?").pluck();
+      const page = root.get(index) as number;
+      const bytes = file.serialize();
+      const pageSize = bytes.readUInt16BE(16);
+      bytes.fill(0, (page - 1) * pageSize, page * pageSize);
+      const damaged = new Database(bytes);
+      await mergeWordsAddedTwice(createTestDb(damaged));
+      expect(live(damaged)).toContain("b");
+    });
+
     it("is left out also if the free pages are damaged", async () => {
       const file = wordTwice();
       file.exec(`CREATE TABLE part (x); ${numbers(200)} INSERT INTO part SELECT zeroblob(3000) FROM n;

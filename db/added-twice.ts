@@ -39,42 +39,47 @@ const after = (date: string, ms: number) =>
  * by the user after that wins.
  *
  * A damaged database stays as it is where it holds an entry of the word twice, as either could
- * be the true one, and as a whole if SQLite refuses a change. The recovery screen tells of it.
+ * be the true one, and as a whole if SQLite refuses a read or a change. The recovery screen
+ * tells of it.
  */
 export async function mergeWordsAddedTwice(db: WrappedUserDb): Promise<string[]> {
-  if ((await readWordsAddedTwice(db)).length === 0) return [];
-  return writeForSure(db, async (tx) => {
-    const changed: string[] = [];
-    const now = new Date().toISOString();
-    const heldTwice = await tx.getAllAsync<{ id: string }>(doubles("list_entries", "id"));
-    const unclear = new Set(heldTwice.map((row) => row.id));
-    for (const { list_id, entry_id, kanji_literal, newest } of await readWordsAddedTwice(tx)) {
-      const rows = await tx.getAllAsync<{ id: string }>(
-        `SELECT id FROM list_entries
-         WHERE list_id = ? AND entry_id = ? AND kanji_literal IS ? AND deleted_at IS NULL
-         GROUP BY id ORDER BY MAX(COALESCE(position, -1)) DESC, MAX(added_at) DESC, id DESC`,
-        [list_id, entry_id, kanji_literal],
-      );
-      if (rows.some((row) => unclear.has(row.id))) continue;
-      const [kept, ...dropped] = rows.map((row) => row.id);
-      const { changes } = await tx.runAsync(
-        `UPDATE list_entries SET updated_at = ${after("?", 2)} WHERE id = ?`,
-        [newest, kept],
-      );
-      // An index has lost it, so it could not be sent either.
-      if (changes === 0) continue;
-      for (const id of dropped)
-        await tx.runAsync(
-          `UPDATE list_entries SET deleted_at = ?, updated_at = ${after("updated_at", 1)} WHERE id = ?`,
-          [now, id],
-        );
-      changed.push(kept, ...dropped);
-    }
-    return changed;
-  }).catch((err) => {
+  try {
+    if ((await readWordsAddedTwice(db)).length === 0) return [];
+    return await writeForSure(db, merge);
+  } catch (err) {
     // The sync would fail here each time, and send nothing any more.
     if (!isDamageError(err)) throw err;
     console.warn("[Sync] Could not make one of words added twice:", String(err));
     return [];
-  });
+  }
+}
+
+async function merge(tx: WrappedUserDb): Promise<string[]> {
+  const changed: string[] = [];
+  const now = new Date().toISOString();
+  const heldTwice = await tx.getAllAsync<{ id: string }>(doubles("list_entries", "id"));
+  const unclear = new Set(heldTwice.map((row) => row.id));
+  for (const { list_id, entry_id, kanji_literal, newest } of await readWordsAddedTwice(tx)) {
+    const rows = await tx.getAllAsync<{ id: string }>(
+      `SELECT id FROM list_entries
+       WHERE list_id = ? AND entry_id = ? AND kanji_literal IS ? AND deleted_at IS NULL
+       GROUP BY id ORDER BY MAX(COALESCE(position, -1)) DESC, MAX(added_at) DESC, id DESC`,
+      [list_id, entry_id, kanji_literal],
+    );
+    if (rows.some((row) => unclear.has(row.id))) continue;
+    const [kept, ...dropped] = rows.map((row) => row.id);
+    const { changes } = await tx.runAsync(
+      `UPDATE list_entries SET updated_at = ${after("?", 2)} WHERE id = ?`,
+      [newest, kept],
+    );
+    // An index has lost it, so it may never have been sent.
+    if (changes === 0) continue;
+    for (const id of dropped)
+      await tx.runAsync(
+        `UPDATE list_entries SET deleted_at = ?, updated_at = ${after("updated_at", 1)} WHERE id = ?`,
+        [now, id],
+      );
+    changed.push(kept, ...dropped);
+  }
+  return changed;
 }
