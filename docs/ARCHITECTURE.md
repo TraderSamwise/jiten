@@ -661,7 +661,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 ## Kanji notes
 
-`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is.
+`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is, and take no typing meanwhile: a save waits while a restore, a list import or a part of a sync is stored, and the Learn page moves on after it.
 
 ## Web Layout and Header System
 
@@ -1172,6 +1172,8 @@ Current stores with `.load()`:
 
 - `useBookmarkStore` — bookmark icons across all screens
 - `useListsStore` — list index (names, entry counts, SRS progress)
+
+Both load through `readBetweenChanges()`, which reads again if a list changed meanwhile. Whatever changes a list on screen calls `noteListChange()` for that, as `addList()`, `removeList()` and `updateList()` do.
 
 **To add a new store:** Add a `.load(userDb)` method to the store, then add the call to `reloadStores()` in `sync-provider.tsx`.
 

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 
 import { MnemonicEditor } from "@/components/MnemonicEditor";
@@ -27,9 +27,12 @@ interface Props {
    */
   canGenerate: boolean;
   onGenerate: (fresh: boolean) => void;
-  onSave: (story: string) => void;
-  /** Saves the learner's own keyword for this frame, replacing Heisig's. */
-  onKeyword: (keyword: string) => void;
+  /** With the keyword still in its field, if there is one. */
+  onSave: (story: string, keywordDraft: string | null) => void;
+  /** The story is being stored, and the page moves on after it. What is typed then would be lost. */
+  saving?: boolean;
+  /** Saves the learner's own keyword for this frame, replacing Heisig's. Rejects if it was not stored. */
+  onKeyword: (keyword: string) => Promise<void>;
   /** Moves on from a frame that already has a story: met, not skipped. */
   onKeep: () => void;
   /** Shown when a save failed, so the learner knows their text is still here. */
@@ -94,6 +97,7 @@ export function MeetFrame({
   onKeyword,
   onKeep,
   onSkip,
+  saving = false,
   saveError,
 }: Props) {
   // Only the learner's intent is state. The draft is derived, so no render ever
@@ -102,8 +106,15 @@ export function MeetFrame({
   // The editor instance the learner dismissed; a new one reopens on its own.
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [keywordDraft, setKeywordDraft] = useState<string | null>(null);
-  // Set by Regenerate: an ask from inside the editor, which may replace the text.
-  const [asked, setAsked] = useState(false);
+  // `shown` alone may be a keyword that was refused, or stored since the field opened.
+  const [keywordBefore, setKeywordBefore] = useState("");
+  const [savingKeyword, setSavingKeyword] = useState(false);
+  const [keywordFailed, setKeywordFailed] = useState(false);
+  const storingKeyword = useRef<Promise<boolean> | null>(null);
+  const leaving = useRef(false);
+  // Set by Regenerate: an ask from inside the editor, so a story later than this
+  // attempt may replace the text.
+  const [askedAfter, setAskedAfter] = useState<number | null>(null);
 
   const shown = keyword ?? frame.keyword;
   const mine = generation.literal === frame.literal;
@@ -114,32 +125,78 @@ export function MeetFrame({
   // A story that lands while the learner is writing their OWN must not replace
   // it: they opened the editor themselves and nothing warned them. Regenerate,
   // from inside the editor, is an explicit ask — that one does replace.
-  const theirs = opened > 0 && !asked;
+  const theirs = opened > 0 && (askedAfter === null || generation.attempt <= askedAfter);
   const takeGenerated = generated && !theirs;
 
   const draft = takeGenerated ? generation.story! : (story ?? "");
   // Remounting on a new attempt is what lets a regenerate replace the text:
   // MnemonicEditor reads initialValue once. A regenerate therefore discards
   // tweaks when the new story lands — but not while it is still on its way.
-  const editorKey = `${frame.literal}:${generated ? generation.attempt : 0}:${opened}`;
+  const editorKey = `${frame.literal}:${takeGenerated ? generation.attempt : 0}:${opened}`;
   // Not `|| loading`: on the FIRST generate there is no story yet, and an empty
   // editor while waiting is worse than the spinner. A regenerate keeps the
   // editor because the hook keeps the story it already has.
   const editing = (opened > 0 || generated) && dismissed !== editorKey;
+  // A move that still waits for the keyword would take the open editor with it.
+  useEffect(() => {
+    if (editing) leaving.current = false;
+  }, [editing]);
 
   // Commits on blur as well as submit, like the kanji page: tapping away must
-  // not discard what was typed.
-  const commitKeyword = () => {
-    if (keywordDraft !== null) onKeyword(keywordDraft);
-    setKeywordDraft(null);
+  // not discard what was typed. The field holds the only copy until it is stored.
+  const storeKeyword = async (text: string) => {
+    setSavingKeyword(true);
+    setKeywordFailed(false);
+    try {
+      await onKeyword(text);
+      setKeywordDraft(null);
+      return true;
+    } catch (err) {
+      console.warn("[learn] could not save the keyword", err);
+      setKeywordFailed(true);
+      return false;
+    } finally {
+      storingKeyword.current = null;
+      setSavingKeyword(false);
+    }
   };
+  const commitKeyword = () => {
+    // With the story being saved, the keyword goes with it.
+    if (keywordDraft === null || saving || storingKeyword.current) return;
+    if (keywordDraft.trim() === keywordBefore && keywordBefore === shown) {
+      setKeywordDraft(null);
+      setKeywordFailed(false);
+      return;
+    }
+    storingKeyword.current = storeKeyword(keywordDraft);
+  };
+  /** On a phone the tap that moves on leaves the focus in the keyword field. */
+  const leave = async (moveOn: () => void) => {
+    commitKeyword();
+    if (!storingKeyword.current) return moveOn();
+    // Two taps would skip the next frame.
+    if (leaving.current) return;
+    leaving.current = true;
+    const stored = await storingKeyword.current;
+    const stillLeaving = leaving.current;
+    leaving.current = false;
+    if (stored && stillLeaving) moveOn();
+  };
+
   return (
     <View className="flex-1 p-4">
       <View className="items-center">
         <Text className="text-xs text-muted-foreground">Frame {frame.index}</Text>
         <Text className="text-7xl text-foreground">{frame.literal}</Text>
         {keywordDraft === null ? (
-          <Pressable onPress={() => setKeywordDraft(shown)} className="active:opacity-70">
+          <Pressable
+            onPress={() => {
+              setKeywordBefore(shown);
+              setKeywordDraft(shown);
+            }}
+            disabled={saving}
+            className="active:opacity-70"
+          >
             <Text className="mt-1 text-xl font-semibold text-foreground">{shown}</Text>
           </Pressable>
         ) : (
@@ -147,12 +204,16 @@ export function MeetFrame({
             className="mt-1 rounded-lg bg-secondary/50 px-3 py-1 text-xl font-semibold text-foreground"
             value={keywordDraft}
             onChangeText={setKeywordDraft}
+            editable={!saving && !savingKeyword}
             autoFocus
             returnKeyType="done"
             onSubmitEditing={commitKeyword}
             onBlur={commitKeyword}
           />
         )}
+        {keywordFailed && !saving ? (
+          <Text className="text-sm text-destructive">That did not save. Try again.</Text>
+        ) : null}
       </View>
 
       <PrimitiveChips primitives={primitives} className="mt-4" />
@@ -177,10 +238,10 @@ export function MeetFrame({
             <Pressable
               onPress={() => {
                 setDismissed(null);
-                setAsked(true);
+                setAskedAfter(mine ? generation.attempt : 0);
                 onGenerate(true);
               }}
-              disabled={!canGenerate || loading}
+              disabled={!canGenerate || loading || saving}
               className="rounded-lg border border-border px-3 py-1.5 active:opacity-70"
             >
               <Text className="text-xs font-medium text-foreground">
@@ -193,7 +254,11 @@ export function MeetFrame({
             literal={frame.literal}
             initialValue={draft}
             primitives={primitives}
-            onSave={onSave}
+            saving={saving}
+            onSave={(text) => {
+              setKeywordFailed(false);
+              onSave(text, keywordDraft);
+            }}
             onCancel={() => setDismissed(editorKey)}
           />
         </View>
@@ -222,7 +287,10 @@ export function MeetFrame({
           <View className="flex-row gap-3">
             <Action
               label={story ? "Edit it" : "Write it"}
-              onPress={() => setOpened((n) => n + 1)}
+              onPress={() => {
+                setAskedAfter(null);
+                setOpened((n) => n + 1);
+              }}
             />
             <Action
               label="Generate"
@@ -231,6 +299,9 @@ export function MeetFrame({
               disabled={!canGenerate || loading}
               onPress={() => {
                 setDismissed(null);
+                // Nothing is being typed, so the story has nothing to spare.
+                setOpened(0);
+                leaving.current = false;
                 onGenerate(false);
               }}
             />
@@ -240,9 +311,9 @@ export function MeetFrame({
               without one it is still a button, not a line of small print. */}
           <View className="flex-row">
             <Action
-              label={story ? "Next frame" : "Skip for now"}
+              label={savingKeyword ? "Saving..." : story ? "Next frame" : "Skip for now"}
               primary={!!story}
-              onPress={story ? onKeep : onSkip}
+              onPress={() => leave(story ? onKeep : onSkip)}
             />
           </View>
         </View>

@@ -2,7 +2,7 @@ import { and, count, eq, inArray, isNull, max } from "drizzle-orm";
 import { createNewCard } from "@/stores/srs";
 import {
   changesUnderWay,
-  noteBookmarkChange,
+  noteListChange,
   readBetweenChanges,
   type BookmarkChange,
 } from "@/stores/bookmark-changes";
@@ -277,7 +277,7 @@ async function changeBookmark(
 
   function end() {
     changesUnderWay.splice(changesUnderWay.indexOf(change), 1);
-    noteBookmarkChange();
+    noteListChange();
   }
 }
 
