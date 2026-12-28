@@ -32,7 +32,7 @@ vi.mock("expo-sqlite", () => ({
       getAllAsync: async (sql: string, params: unknown[] = []) => db.prepare(sql).all(...params),
       getFirstAsync: async (sql: string, params: unknown[] = []) =>
         db.prepare(sql).get(...params) ?? null,
-      runAsync: async (sql: string, params: unknown[]) => {
+      runAsync: async (sql: string, params: unknown[] = []) => {
         const statement = db.prepare(sql);
         if (statement.reader) return { changes: statement.all(...params).length };
         return statement.run(...params);
@@ -207,6 +207,8 @@ async function interruptEach(platform: Platform, how: "killed" | "refused" | "fu
     for (let step = 0; step < writes(); step++) {
       const file = make();
       await launch(platform, failingAt(file, step, how).file);
+      // As the next open does with a transaction the app was killed in.
+      if (file.inTransaction) file.exec("ROLLBACK");
       expect(await launch(platform, file), `${release}, step ${step}`).not.toBeNull();
       expect(state(file), `${release}, step ${step}`).toEqual(wanted);
     }
@@ -314,8 +316,7 @@ describe.each([57, 77])("built-in rows made twice, before they had fixed ids (%i
     expect(await launch("native", twice())).not.toBeNull();
   });
 
-  // JTN-61: the second rename meets the first one's id, at every launch.
-  it.fails("open on web", async () => {
+  it("open on web", async () => {
     expect(await launch("web", twice())).not.toBeNull();
   });
 });

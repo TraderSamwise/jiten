@@ -4,8 +4,8 @@ import type { WrappedUserDb } from "./user-db";
 import { UserDbContext } from "./user-db-context";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
+import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
-import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
@@ -19,7 +19,6 @@ import {
   ensureLockAvailable,
   isDatabaseElsewhere,
   onReleaseRequested,
-  reportRefusedEdit,
   reportRefusedWrite,
   trackTransaction,
   trackWork,
@@ -30,10 +29,6 @@ import {
 // ensureLockAvailable() each time — so every attempt re-asks the holder to
 // release, giving a busy tab (mid heavy work) more chances to hand off.
 const OPEN_RETRY_LIMIT = 6;
-
-/** A transaction with no statement for this long was given up. */
-const TRANSACTION_PAUSE_LIMIT_MS = 2000;
-const CHECK_EVERY_MS = 20;
 
 export { useUserDb } from "./user-db-context";
 
@@ -68,7 +63,6 @@ let lastClosed: Promise<void> = Promise.resolve();
 function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): AccountHandle {
   let leaving = false;
   let left = false;
-  let lastStatementAt = 0;
   const running = new Set<Promise<unknown>>();
 
   // A statement after the hand-over must not reach the worker, which would take
@@ -98,11 +92,10 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
       throw err;
     } finally {
       if (work) running.delete(work);
-      lastStatementAt = Date.now();
     }
   };
 
-  // A transaction is under way until it ends, however long its statements are apart.
+  // For another window that wants the databases, which waits for it to end.
   let endTransaction: (() => void) | null = null;
   const followTransaction = (sql: string) => {
     if (BEGINS.test(sql)) {
@@ -110,27 +103,19 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
     } else if (/^\s*(COMMIT|END|ROLLBACK)\b/i.test(sql)) {
       endTransaction?.();
       endTransaction = null;
-      left = leaving;
     }
   };
 
   const letGo = async () => {
-    // A restore ends first, and then the saves that were waiting for it.
+    // A transaction ends first, and then the saves that were waiting for it.
     await wrapped.noTurn();
     leaving = true;
     // The screens close after this, in the same step, and what they save is among these.
     await Promise.allSettled(running);
-    // An edit already reported as saved may be in a sync's transaction, so that ends first.
-    const isUnderWay = () =>
-      running.size > 0 || Date.now() - lastStatementAt < TRANSACTION_PAUSE_LIMIT_MS;
-    while (endTransaction && isUnderWay())
-      await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
     left = true;
     await Promise.allSettled(running);
-    if (endTransaction && !handedOver()) {
-      await db.execAsync("ROLLBACK").catch(() => {});
-      reportRefusedEdit();
-    }
+    // One that began just then holds nothing of the user's.
+    if (endTransaction && !handedOver()) await db.execAsync("ROLLBACK").catch(() => {});
     followTransaction("ROLLBACK");
   };
 
@@ -178,11 +163,22 @@ class NeedsRecoveryError extends Error {
 /** The user chose to go on with a damaged database, until the page is loaded again. */
 let evenIfDamaged = false;
 
-async function openAndMigrateUserDb(): Promise<OpenUserDb> {
-  await lastClosed;
-  // Proactively ask other windows to release OPFS locks before opening.
-  await ensureLockAvailable();
-  return trackWork(openUserDb());
+/** Settles once the last open is over, whether or not it worked. */
+let lastOpened: Promise<void> = Promise.resolve();
+
+/** One at a time: opens share a connection, and must not start inside another's transaction. */
+function openAndMigrateUserDb(): Promise<OpenUserDb> {
+  const opened = lastOpened.then(async () => {
+    await lastClosed;
+    // Proactively ask other windows to release OPFS locks before opening.
+    await ensureLockAvailable();
+    return trackWork(openUserDb());
+  });
+  lastOpened = opened.then(
+    () => {},
+    () => {},
+  );
+  return opened;
 }
 
 async function openUserDb(): Promise<OpenUserDb> {
@@ -236,44 +232,7 @@ async function migrateUserDb(
   const lifted = await repairRatchetedIntervals(wrapped);
   if (lifted > 0) console.log(`[UserDB Web] Lifted ${lifted} ratcheted cards`);
 
-  // Programmatic migration: rename random default IDs → deterministic slugs
-  // Disable FKs during migration — UPDATE on PK internally does DELETE+INSERT
-  // which triggers CASCADE and destroys the FK references we just updated.
-  const migrated = await wrapped.getFirstAsync<{ value: string }>(
-    "SELECT value FROM app_flags WHERE key = 'default_ids_migrated'",
-  );
-  if (!migrated) {
-    await db.execAsync("PRAGMA foreign_keys = OFF");
-    const defaults = await wrapped.getAllAsync<{ id: string; name: string }>(
-      "SELECT id, name FROM lists WHERE is_default = 1",
-    );
-    for (const list of defaults) {
-      const newId = makeDefaultListId(list.name);
-      if (list.id === newId) continue;
-      await wrapped.runAsync("UPDATE list_entries SET list_id = ? WHERE list_id = ?", [
-        newId,
-        list.id,
-      ]);
-      await wrapped.runAsync("UPDATE srs_cards SET list_id = ? WHERE list_id = ?", [
-        newId,
-        list.id,
-      ]);
-      await wrapped.runAsync("UPDATE lists SET id = ? WHERE id = ?", [newId, list.id]);
-    }
-    // Also migrate default books
-    const defaultBooks = await wrapped.getAllAsync<{ id: string; title: string }>(
-      "SELECT id, title FROM books WHERE is_default = 1",
-    );
-    for (const book of defaultBooks) {
-      const newId = makeDefaultListId("yume-juuya");
-      if (book.id === newId) continue;
-      await wrapped.runAsync("UPDATE books SET id = ? WHERE id = ?", [newId, book.id]);
-    }
-    await wrapped.runAsync(
-      "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
-    );
-    await db.execAsync("PRAGMA foreign_keys = ON");
-  }
+  await giveDefaultsFixedIds(wrapped);
 
   // One-time conversion of legacy mnemonic markup (**x**/*x*) to the new grammar.
   // Best-effort: a failure must not brick init; the flag is set last so it retries.
