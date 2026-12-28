@@ -71,7 +71,13 @@ test.each([
   }
 });
 
-test("a bar far from any reading does not move a cut to it", () => {
-  const model = parseBookContent(`|${"犬".repeat(500)}と猫《ねこ》`, "aozora");
-  expect(sliceContent(model, 300, 100)).toMatchObject({ charOffset: 300, endChar: 400 });
+test("a described character stays with its reading, whichever side of it is cut", () => {
+  const model = parseBookContent("山｜外※［＃「x」］《が》あい", "aozora");
+  expect(sliceContent(model, 0, 3)).toMatchObject({ charOffset: 0, endChar: 3 });
+  expect(sliceContent(model, 3, 1)).toMatchObject({ charOffset: 3, endChar: 4, text: "あ" });
+});
+
+test("a group is one word however long, and however many bars are in it", () => {
+  const model = parseBookContent(`犬${"|鳥".repeat(500)}《とり》と猫`, "aozora");
+  expect(sliceContent(model, 300, 100)).toMatchObject({ charOffset: 1, endChar: 501 });
 });

@@ -75,6 +75,12 @@ describe("replaceOffscreenContent", () => {
     expect(state.pageEl!.innerHTML).toContain(`${DOG}<p>猫</p>`);
   });
 
+  it("keeps the reading of a word that ends where the next slice starts", () => {
+    show("<p>と<ruby>犬<rt>いぬ</rt></ruby>鳥</p>");
+    replaceOffscreenContent(2, "<p>猫</p>");
+    expect(state.pageEl!.innerHTML).toContain(`${DOG}<p>猫</p>`);
+  });
+
   it("still replaces what is after the place", () => {
     show(`${DOG}<p>鳥</p>`);
     replaceOffscreenContent(1, "<p>猫</p>");

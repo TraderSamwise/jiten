@@ -271,8 +271,8 @@ function visibleCharToRawIndex(
   return text.length;
 }
 
-/** A ruby group is looked for this far back: a bar further off is one the text says. */
-const LONGEST_RUBY_BASE = 100;
+/** A reading, and what may stand between it and its word. None of it is counted. */
+const READING_OF_WORD_BEFORE = /^(?:［＃[^］]*］|[｜|])*《[^》]*》/;
 
 /**
  * The part of a line that a cut at `at` would break: a ruby group, or a line of
@@ -282,11 +282,12 @@ function brokenByCut(line: string, at: number, format: BookFormat): [number, num
   let from = at;
   let to = at;
   if (format === "aozora") {
-    const near = Math.max(line.lastIndexOf("《", at - 1) + 1, at - LONGEST_RUBY_BASE);
-    const bar = at > 0 ? line.slice(near, at).search(/[｜|]/) : -1;
+    const head = line.slice(0, at);
+    const base = head.lastIndexOf("《") + 1;
+    const bar = head.slice(base).search(/[｜|]/);
     const open = line.indexOf("《", at);
     const close = line.indexOf("》", open + 1);
-    if (bar >= 0 && open >= 0 && close >= 0) [from, to] = [near + bar, close + 1];
+    if (bar >= 0 && open >= 0 && close >= 0) [from, to] = [base + bar, close + 1];
   }
   const isBlank = (part: string) => part !== "" && part.trim() === "";
   if (isBlank(line.slice(0, from)) || isBlank(line.slice(from))) return [0, line.length];
@@ -317,9 +318,9 @@ function cutAt(
   // What is not counted stays with the text before it, so the place is the same:
   // the notation that ends a line, and the reading of a word.
   if (index > lineStart) {
-    const close = rawText[index] === "《" ? line.indexOf("》", index - lineStart) : -1;
-    if (count(line.slice(index - lineStart)) === 0) index = lineStart + line.length;
-    else if (format === "aozora" && close >= 0) index = lineStart + close + 1;
+    const rest = line.slice(index - lineStart);
+    if (count(rest) === 0) index += rest.length;
+    else if (format === "aozora") index += READING_OF_WORD_BEFORE.exec(rest)?.[0].length ?? 0;
   }
   const broken = brokenByCut(line, index - lineStart, format);
   if (!broken) return { index, place };
