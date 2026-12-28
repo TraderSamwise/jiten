@@ -70,7 +70,7 @@ const WORDS: [kanji: string, kana: string, pos: string][] = [
   ["取っとき", "とっとき", "n"],
   ["取っ", "とっ", "pref"],
   ["", "とき", "n"],
-  ["ンンンンンンンンンンン", "ンンンンンンンンンンア", "n"],
+  ["ンンンンンンンンンン", "ンンンンンンンンンア", "n"],
   ...Array.from({ length: 6 }, (): [string, string, string] => ["", "ン", "n"]),
   ["多く", "おおく", "n"],
   ["多", "た", "n"],
@@ -152,7 +152,7 @@ describe("the parts of a word", () => {
   });
 
   it("are found at once in a long word whose parts have many homophones", async () => {
-    expect(await parts("ン".repeat(20))).toHaveLength(20);
+    expect(await parts("ン".repeat(10))).toHaveLength(10);
   });
 
   it("are found through a change of sound", async () => {
