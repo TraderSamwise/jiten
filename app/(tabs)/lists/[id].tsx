@@ -23,6 +23,7 @@ import { GamesModal } from "@/components/GamesModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { Trash2, EllipsisVertical, Check } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
+import { getUserDrizzle } from "@/db/drizzle";
 import { useDatabase } from "@/db/provider";
 import { getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
@@ -37,7 +38,7 @@ import {
 } from "@/stores/list-sort";
 import { sortRowsByDictKey } from "@/lib/list-sort-keys";
 import { ExportListModal } from "@/components/ExportListModal";
-import { softDelete } from "@/db/sync-helpers";
+import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { countNewWords } from "@/db/missing-cards";
 import { useSync } from "@/db/sync-provider";
 import { listItemKey } from "@/db/types";
@@ -499,33 +500,15 @@ export default function ListDetailScreen() {
         : r.entry_id === item.entry.id && r.kanji_literal == null;
     if (!allRowsRef.current.some(isItem)) return;
 
-    if (item.kind === "kanji") {
-      const literal = item.kanji.literal;
-      await softDelete(userDb, "list_entries", "list_id = ? AND kanji_literal = ?", [id, literal]);
-      await softDelete(userDb, "srs_cards", "list_id = ? AND kanji_literal = ?", [id, literal]);
-      // The store knows which lists hold it, so it decides whether this was
-      // the last one — no second count query on the way out.
-      useBookmarkStore.getState().remove(`k:${literal}`, id);
-    } else {
-      const entryId = item.entry.id;
-      await softDelete(
-        userDb,
-        "list_entries",
-        "list_id = ? AND entry_id = ? AND kanji_literal IS NULL",
-        [id, entryId],
-      );
-      await softDelete(
-        userDb,
-        "srs_cards",
-        "list_id = ? AND entry_id = ? AND kanji_literal IS NULL",
-        [id, entryId],
-      );
-      useBookmarkStore.getState().remove(`e:${entryId}`, id);
+    const db = getUserDrizzle(userDb);
+    try {
+      if (item.kind === "kanji") await removeKanjiFromList(db, item.kanji.literal, id);
+      else await removeEntryFromList(db, item.entry.id, id);
+    } finally {
+      markDirty();
+      // A load already under way may have read the word, so another replaces it.
+      loadEntriesFresh(true);
     }
-
-    markDirty();
-    // A load already under way may have read the word, so another replaces it.
-    loadEntriesFresh(true);
 
     // A second tap may have got here first.
     const rows = allRowsRef.current;
@@ -539,14 +522,6 @@ export default function ListDetailScreen() {
     setItems((prev) => prev.filter(others));
     setSearchResults((prev) => prev && prev.filter(others));
     if (searchRef.current.trim()) runSearch(searchRef.current);
-
-    // Update entry count in lists store
-    const currentList = useListsStore.getState().lists.find((l) => l.id === id);
-    if (currentList) {
-      useListsStore.getState().updateList(id!, {
-        entryCount: rest.length,
-      });
-    }
   }
 
   const renderItem = useCallback(

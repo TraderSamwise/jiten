@@ -85,6 +85,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   /** What the keyword field opened with, which a reload does not change. */
   const [keywordBefore, setKeywordBefore] = useState("");
   const [keywordError, setKeywordError] = useState<string | null>(null);
+  const [savingKeyword, setSavingKeyword] = useState(false);
   const keywordInputRef = useRef<TextInput>(null);
 
   const userDb = useUserDb();
@@ -98,6 +99,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
     useKanjiMnemonic(literal);
   const [storyError, setStoryError] = useState<string | null>(null);
+  const [savingStory, setSavingStory] = useState(false);
   const { lastSyncAt } = useSync();
 
   // The same kanji can be open in another tab, or edited on another device.
@@ -115,12 +117,15 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   };
   // The editor holds the only copy of the text until it is stored.
   const commitStory = async (text: string) => {
+    setSavingStory(true);
     try {
       if (text !== mnemonicDraft) await saveMnemonic(text);
       setEditingMnemonic(false);
     } catch (err) {
       console.warn("[KanjiDetail] could not save the story", err);
       setStoryError(NOT_SAVED);
+    } finally {
+      setSavingStory(false);
     }
   };
 
@@ -136,6 +141,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     // A keyword equal to the Heisig default (or blank) is stored as null, so it keeps
     // tracking the dictionary rather than freezing a redundant override.
     const trimmed = keywordDraft.trim();
+    setSavingKeyword(true);
     try {
       if (trimmed !== keywordBefore) {
         await saveKeyword(trimmed !== (kanji?.heisigKeyword ?? "") ? trimmed : "");
@@ -144,6 +150,8 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     } catch (err) {
       console.warn("[KanjiDetail] could not save the keyword", err);
       setKeywordError(NOT_SAVED);
+    } finally {
+      setSavingKeyword(false);
     }
   };
 
@@ -306,6 +314,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                 className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-blue-500"
                 value={keywordDraft}
                 onChangeText={setKeywordDraft}
+                editable={!savingKeyword}
                 placeholder={kanji.heisigKeyword ?? "keyword"}
                 placeholderTextColor="#999"
                 autoFocus
@@ -393,6 +402,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
               initialValue={mnemonicDraft}
               primitives={primitives}
               autoFocus
+              saving={savingStory}
               onSave={commitStory}
               onCancel={() => setEditingMnemonic(false)}
             />

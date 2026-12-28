@@ -52,8 +52,10 @@ vi.mock("react-native", () => {
       placeholder?: string;
       onChangeText: (t: string) => void;
       onBlur?: () => void;
+      editable?: boolean;
     }) => (
       <input
+        readOnly={p.editable === false}
         placeholder={p.placeholder}
         value={p.value}
         onChange={(e) => p.onChangeText(e.target.value)}
@@ -145,8 +147,10 @@ vi.mock("@/components/CollapsibleSection", () => ({ CollapsibleSection: () => nu
 vi.mock("@/components/PrimitiveGlyph", () => ({ PrimitiveGlyph: () => null }));
 vi.mock("@/components/MnemonicText", () => ({ MnemonicText: ({ mnemonic }: any) => mnemonic }));
 vi.mock("@/components/MnemonicEditor", () => ({
-  MnemonicEditor: ({ onSave }: any) => (
-    <button onClick={() => onSave("My story")}>save story</button>
+  MnemonicEditor: ({ onSave, saving }: any) => (
+    <button disabled={saving} onClick={() => onSave("My story")}>
+      save story
+    </button>
   ),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
@@ -283,6 +287,15 @@ describe("the list page", () => {
     await addWord(151, later());
     await comeBack();
     expect(words()).toEqual([1, 2, ...range(4, 151)]);
+  });
+
+  it("counts the words that are stored, not the ones it shows, after a removal", async () => {
+    await open(3);
+    await addWord(4, later());
+    fireEvent.click(screen.getAllByText("Remove")[0]);
+    await settle();
+    expect(words()).toEqual([2, 3, 4]);
+    expect(useListsStore.getState().lists[0].entryCount).toBe(3);
   });
 
   /** The page reads its rows, and has them only once released. */
@@ -526,6 +539,31 @@ describe("the kanji page", () => {
     await waitFor(() => expect(screen.queryByText("save story")).toBeNull());
     expect(await h.userDb.getAllAsync("SELECT mnemonic FROM user_kanji_notes")).toEqual([
       { mnemonic: "My story" },
+    ]);
+  });
+
+  it("takes no more typing while it is saving, as that would be lost", async () => {
+    await show(<KanjiDetail literal="食" />);
+    const write = h.userDb.runAsync;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    h.userDb.runAsync = async (sql, params) => {
+      await held;
+      return write(sql, params);
+    };
+    fireEvent.click(await screen.findByText(/Tap to add/));
+    fireEvent.click(screen.getByText("save story"));
+    fireEvent.click(screen.getByText("pencil"));
+    const keyword = screen.getByPlaceholderText<HTMLInputElement>("eat");
+    fireEvent.change(keyword, { target: { value: "dine" } });
+    fireEvent.blur(keyword);
+    await settle();
+    expect(screen.getByText<HTMLButtonElement>("save story").disabled).toBe(true);
+    expect(keyword.readOnly).toBe(true);
+    await act(async () => release());
+    await screen.findByText("dine");
+    expect(await h.userDb.getAllAsync("SELECT mnemonic, keyword FROM user_kanji_notes")).toEqual([
+      { mnemonic: "My story", keyword: "dine" },
     ]);
   });
 

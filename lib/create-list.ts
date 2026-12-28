@@ -17,8 +17,8 @@ export async function createList(userDb: WrappedUserDb, name: string): Promise<W
       "INSERT OR IGNORE INTO lists (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
       [id, trimmed, now, now],
     );
-    const row = await userDb.getFirstAsync("SELECT * FROM lists WHERE id = ?", [id]);
-    const list: WordList = { ...parseListRow(row), entryCount: 0 };
+    // Not read back: if that failed, the list would be there and seem not to be.
+    const list = parseListRow({ id, name: trimmed, createdAt: now, updatedAt: now, entryCount: 0 });
     useListsStore.getState().addList(list);
     return list;
   } finally {

@@ -12,7 +12,7 @@ export function validSteps(raw: unknown): string[] | null {
     }
   }
   if (!Array.isArray(steps) || steps.length === 0) return null;
-  return steps.every((s) => typeof s === "string" && /^\d+[mhd]$/.test(s) && parseInt(s) > 0)
+  return steps.every((s) => typeof s === "string" && /^\d{1,6}[mhd]$/.test(s) && parseInt(s) > 0)
     ? steps
     : null;
 }

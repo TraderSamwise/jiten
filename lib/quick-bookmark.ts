@@ -212,12 +212,13 @@ async function unwriteEntryFromList(db: UserDrizzle, entryId: number, listId: st
  * landed and delete a membership the user had just asked for.
  */
 async function reconcileBookmark(key: string, readListIds: () => Promise<string[]>): Promise<void> {
-  const listIds = await readListIds();
-  if (changesUnderWay.some((change) => change.key === key)) return;
-  const { listIdsByKey, add, remove } = useBookmarkStore.getState();
-  const held = listIdsByKey.get(key) ?? new Set<string>();
-  for (const listId of listIds) if (!held.has(listId)) add(key, listId);
-  for (const listId of held) if (!listIds.includes(listId)) remove(key, listId);
+  await readBetweenChanges(readListIds, (listIds) => {
+    if (changesUnderWay.some((change) => change.key === key)) return;
+    const { listIdsByKey, add, remove } = useBookmarkStore.getState();
+    const held = listIdsByKey.get(key) ?? new Set<string>();
+    for (const listId of listIds) if (!held.has(listId)) add(key, listId);
+    for (const listId of held) if (!listIds.includes(listId)) remove(key, listId);
+  });
 }
 
 /** Lists whose count on screen was only moved by one, and not yet read again. */
