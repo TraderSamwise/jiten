@@ -52,9 +52,10 @@ export async function addDownloaded(
   const now = new Date().toISOString();
   const id = generateId();
   await db.runAsync(
-    `UPDATE books SET raw_content = ?
+    // As a recent book of today, or the next clean-up of old ones would drop it.
+    `UPDATE books SET raw_content = ?, created_at = CASE saved WHEN 0 THEN ? ELSE created_at END
      WHERE source = ? AND ${SOURCE_ID} = ? AND deleted_at IS NULL AND raw_content IS NULL`,
-    [rawContent, source, sourceId],
+    [rawContent, now, source, sourceId],
   );
   // In one statement, so that two downloads of a book cannot both find none.
   await db.runAsync(

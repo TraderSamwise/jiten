@@ -7,6 +7,7 @@
 import React, { useEffect } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dropStaleUnsaved } from "@/lib/saved-books";
 import { createNativeTestDb } from "@/test/native-user-db";
 
 const h = vi.hoisted(() => {
@@ -261,6 +262,9 @@ describe("a chapter from the list", () => {
     expect(await books()).toContainEqual(
       expect.objectContaining({ id: "2", raw_content: "2番目の話。" }),
     );
+    // Nor does the one that the library makes of old books.
+    await dropStaleUnsaved(h.db, "2026-03-01");
+    expect((await books()).map((book: any) => book.id)).toEqual(["2"]);
   });
 
   it("says when it could not be stored, or taken out of the library", async () => {

@@ -144,16 +144,20 @@ export async function fetchBookContent(xhtmlUrl: string): Promise<string> {
   if (!/<\/(?:body|html)\s*>/i.test(html)) {
     throw new Error("The download was cut off. Please try again.");
   }
-  // A whole page with nothing after the text that says where the text ends.
-  const toEnd = html.match(/<div[^>]+class="main_text"[^>]*>([\s\S]*)<\/body\s*>/i);
+  // Comments and scripts are not text, wherever the page has them.
+  const page = html.replace(
+    /<!--[\s\S]*?-->|<(script|style|noscript|head)\b[\s\S]*?<\/\1\s*>/gi,
+    "",
+  );
+  // A whole page with no colophon to say where the text ends.
+  const toEnd = page.match(
+    /<div[^>]+class="main_text"[^>]*>([\s\S]*?)(?:<div[^>]+(?:class="notation_notes"|id="card")|<\/body\s*>)/i,
+  );
   if (toEnd) return withText(toEnd[1]);
   if (CONVERTED_PAGE.test(xhtmlUrl)) throw new Error(NO_BOOK);
 
   // Pages from before the converter, and those on other sites, are laid out by hand.
-  const body = html.match(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i)?.[1] ?? html;
-  return withText(
-    body.replace(/<!--[\s\S]*?-->|<(script|style|noscript|head)\b[\s\S]*?<\/\1\s*>/gi, ""),
-  );
+  return withText(page.match(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i)?.[1] ?? page);
 }
 
 const NO_BOOK = "The page that was downloaded does not have the text of this book.";

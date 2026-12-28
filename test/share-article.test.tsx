@@ -143,6 +143,11 @@ describe("sharing an article", () => {
     ]);
   });
 
+  it("breaks the lines of a very long text too", () => {
+    const { content } = readPage(`<article><pre>${"一行。\n".repeat(50_000)}</pre></article>`);
+    expect(content.match(/一行。\n/g)).toHaveLength(49_999);
+  }, 20_000);
+
   it("brings every character of the text, title and address", async () => {
     const text = "100%、50%20、%E7%8C%AB、a+b & c=d #x ?y 𠮟る <b>太字</b> \"'_5F\n\n二行目";
     const page = { title: text, content: text, byline: text, url: URL_OF_PAGE };

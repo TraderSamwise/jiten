@@ -18,6 +18,11 @@ const PAGE =
   `<div id="contents" style="display:none"></div><div class="main_text">${TEXT}</div>\r\n` +
   '<div class="bibliographical_information">\r\n底本：「山」<br />\r\n</div>\r\n</body>\r\n</html>\r\n';
 
+/** What follows the colophon. */
+const TAIL =
+  '<div class="notation_notes">\r\n●表記について<br />\r\n</div>\r\n<div id="card">\r\n●図書カード' +
+  '<script type="text/javascript">goLibCard();</script>\r\n</div>';
+
 let api: typeof import("./aozora-api");
 beforeEach(async () => {
   vi.resetModules();
@@ -46,7 +51,7 @@ describe("fetchBookContent", () => {
   });
 
   it("takes all of the text when no colophon follows it", async () => {
-    answer(sjis(PAGE.replace(/<div class="bibliographical_information">[\s\S]*?<\/div>/, "")));
+    answer(sjis(PAGE.replace(/<div class="bibliographical_information">[\s\S]*?<\/div>/, TAIL)));
     const content = await api.fetchBookContent(PAGE_URL);
     expect(content.startsWith(TEXT)).toBe(true);
     expect(content.slice(TEXT.length)).not.toMatch(/[^\s<>/div]/);
