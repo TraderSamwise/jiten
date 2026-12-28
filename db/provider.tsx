@@ -455,7 +455,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const runInit = useCallback(async () => {
     const opening = {};
     let claimed = false;
-    // Handed over while it was opening. What it opened is closed with everything else.
+    // Handed over while it was opening. The SQLite worker takes one message at a time, so the
+    // hand-over, sent after the open, closes that copy with everything else.
     const lostClaim = () => claimed && dictOpenRef.current !== opening;
     // An init that waited for the manifest may find that a later one did not have to.
     // It leaves its manifest, which the other may have failed to get.

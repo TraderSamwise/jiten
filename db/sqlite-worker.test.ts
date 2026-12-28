@@ -172,6 +172,27 @@ describe("the patched SQLite worker", () => {
     await a.closeVfs();
   });
 
+  it("closes a database that was still opening when the handles were given up", async () => {
+    const a = startWorker();
+    await a.open();
+    await a.exec("CREATE TABLE t (x); INSERT INTO t VALUES (1)");
+    const image = await a.send("serialize", { nativeDatabaseId: 1, schemaName: "main" });
+    await a.closeVfs();
+
+    // The dictionary's copy in memory and the user's file, neither waited for.
+    const copy = { nativeDatabaseId: 2, databasePath: ":memory:", options: {} };
+    const opening = [a.send("open", { ...copy, serializedData: image }), a.open(3)];
+    await a.closeVfs();
+    await Promise.all(opening);
+    expect(a.handles()).toBe(0);
+    await expect(a.exec("SELECT * FROM t", 2)).rejects.toThrow("Database not found");
+    await expect(a.exec("SELECT * FROM t", 3)).rejects.toThrow("Database not found");
+
+    const b = startWorker();
+    await b.open();
+    expect(await b.count()).toBe(1);
+  });
+
   it("rolls back a transaction that is cut off, even with a statement left open", async () => {
     const a = startWorker();
     await a.open();
