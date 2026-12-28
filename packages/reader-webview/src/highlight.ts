@@ -234,11 +234,11 @@ export function applyHighlight(startDelta: number, len: number): void {
 
 export function highlightAbsRange(absStart: number, absEnd: number): void {
   if (absEnd <= absStart) return;
-  if (absStart < 0) absStart = 0;
   activeCharRange = {
     start: state.sliceCharOffset + absStart,
     end: state.sliceCharOffset + absEnd,
   };
+  if (absStart < 0) absStart = 0;
   suppressOverlappingRubyBookmarks(absStart, absEnd);
 
   if (useHighlightAPI) {

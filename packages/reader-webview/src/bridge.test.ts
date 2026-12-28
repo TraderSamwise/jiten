@@ -97,6 +97,20 @@ describe("what the page reports about its slice", () => {
     expect(painted()).toBe("五六");
   });
 
+  it("paints a highlight again when the slice it is in comes back", () => {
+    const show = (html: string, sliceId: number, sliceCharOffset: number) => {
+      const loadedEndChar = sliceCharOffset + 10;
+      receive({ type: "reloadContent", html, sliceId, sliceCharOffset, loadedEndChar });
+      receive({ type: "setBookmarkHighlights", version: String(sliceId), runs: [] });
+    };
+    state.lastTapCharOffset = 104;
+    applyHighlight(0, 2);
+    show("<p>後後後後後後後後後後</p>", 2, 500);
+    expect(painted()).toBe("");
+    show("<p>一二三四五六七八九十</p>", 3, 100);
+    expect(painted()).toBe("五六");
+  });
+
   it("keeps a highlight where it is when bookmarks are repainted after a prepend", () => {
     state.lastTapCharOffset = 104;
     applyHighlight(0, 2);
