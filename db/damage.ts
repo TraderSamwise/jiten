@@ -102,7 +102,7 @@ async function exists(db: Db, query: string): Promise<boolean> {
 }
 
 /** Keys held twice. The index had lost the row, so the next sync or edit added it again. */
-const doubles = (table: string, key: string) =>
+export const doubles = (table: string, key: string) =>
   `SELECT ${key} FROM ${table} NOT INDEXED GROUP BY ${key} HAVING COUNT(*) > 1`;
 
 /** Drops a row's older versions and its exact copies. Any others stay, and stop the repair. */
