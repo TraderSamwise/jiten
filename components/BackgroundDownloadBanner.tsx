@@ -6,7 +6,8 @@ import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { useAuth } from "@/lib/auth";
-import { getLastUser } from "@/lib/last-user";
+import { getDataOwner } from "@/db/data-owner";
+import { useUserDb } from "@/db/user-provider";
 
 const TAB_BAR_HEIGHT = 49;
 
@@ -45,20 +46,26 @@ export function BackgroundDownloadBanner() {
 
   // Show "signed out" notice for users whose session expired
   const { isSignedIn, isLoaded } = useAuth();
+  const userDb = useUserDb();
   const [showSignedOut, setShowSignedOut] = useState(false);
   useEffect(() => {
-    if (!isLoaded || isSignedIn) return;
+    if (!isLoaded || isSignedIn || !userDb) return;
     let cancelled = false;
-    getLastUser().then((lastUser) => {
-      if (cancelled || !lastUser) return;
-      setShowSignedOut(true);
-      const timer = setTimeout(() => setShowSignedOut(false), 30_000);
-      return () => clearTimeout(timer);
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    getDataOwner(userDb)
+      .then((owner) => {
+        if (cancelled || !owner) return;
+        setShowSignedOut(true);
+        timer = setTimeout(() => setShowSignedOut(false), 30_000);
+      })
+      .catch((err) => {
+        if (!cancelled) console.warn("[Banner] Could not read the data's owner:", err);
+      });
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, userDb]);
   // Dismiss signed-out notice when user signs in or other activity starts
   if (showSignedOut && (isSignedIn || isSyncing || !!activeItem)) {
     setShowSignedOut(false);

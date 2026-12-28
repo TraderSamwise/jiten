@@ -68,6 +68,7 @@ import {
 import { findReadingConfusion, findMeaningConfusion } from "@/lib/confused-words";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { useSync } from "@/db/sync-provider";
+import { useAuth } from "@/lib/auth";
 import type { DictEntry } from "@/db/types";
 
 // ─── Layout estimation constants ───
@@ -367,8 +368,10 @@ function GlowOverlay() {
 
 export default function TypingGameScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
-  const listKey = typeof listId === "string" ? listId : "";
-  const initialSnapshot = listKey ? activeTypingGames.get(listKey) : undefined;
+  // The built-in lists have the same id for everyone, and a game is one account's.
+  const { userId } = useAuth();
+  const gameKey = typeof listId === "string" ? `${userId}:${listId}` : "";
+  const initialSnapshot = gameKey ? activeTypingGames.get(gameKey) : undefined;
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
@@ -439,18 +442,18 @@ export default function TypingGameScreen() {
   }, []);
 
   const clearSavedGame = useCallback(() => {
-    if (listKey) activeTypingGames.delete(listKey);
-  }, [listKey]);
+    if (gameKey) activeTypingGames.delete(gameKey);
+  }, [gameKey]);
 
   useEffect(() => {
-    if (!listKey) return;
+    if (!gameKey) return;
 
     if (phase !== "playing") {
-      activeTypingGames.delete(listKey);
+      activeTypingGames.delete(gameKey);
       return;
     }
 
-    activeTypingGames.set(listKey, {
+    activeTypingGames.set(gameKey, {
       phase,
       settingsOpen,
       autoFuriganaRevealed,
@@ -475,7 +478,7 @@ export default function TypingGameScreen() {
       sessionDirty: sessionDirtyRef.current,
     });
   }, [
-    listKey,
+    gameKey,
     phase,
     settingsOpen,
     autoFuriganaRevealed,

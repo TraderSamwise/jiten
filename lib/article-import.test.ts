@@ -97,6 +97,38 @@ describe("importArticle", () => {
   });
 });
 
+describe("the same page again", () => {
+  const count = async () =>
+    (await rawDb.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM books"))?.n;
+
+  test("opens the copy that is here, at the place it was left", async () => {
+    const id = await importArticle(db, makeArticle());
+    await rawDb.runAsync(
+      "UPDATE books SET char_offset = 7, created_at = '2025-01-01', updated_at = '2025-01-02' WHERE id = ?",
+      [id],
+    );
+    expect(await importArticle(db, makeArticle())).toBe(id);
+    expect(await count()).toBe(1);
+
+    // It is a recent article again, so ten more would have to come to push it out.
+    for (let i = 0; i < 9; i++) await importArticle(db, makeArticle({ url: `https://e.com/${i}` }));
+    const row = await rawDb.getFirstAsync(
+      "SELECT char_offset, updated_at FROM books WHERE id = ?",
+      [id],
+    );
+    // Not an edit, which would win over what another device did with it since.
+    expect(row).toEqual({ char_offset: 7, updated_at: "2025-01-02" });
+  });
+
+  test("keeps both when its text has changed, and a new one after a deletion", async () => {
+    const id = await importArticle(db, makeArticle());
+    expect(await importArticle(db, makeArticle({ content: "New text" }))).not.toBe(id);
+    await rawDb.runAsync("UPDATE books SET deleted_at = '2026-01-01' WHERE id = ?", [id]);
+    expect(await importArticle(db, makeArticle())).not.toBe(id);
+    expect(await count()).toBe(3);
+  });
+});
+
 // ─── Eviction ───
 
 describe("eviction of old unsaved articles", () => {
