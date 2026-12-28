@@ -1,5 +1,7 @@
-import { describe, test, expect, beforeEach, afterAll } from "vitest";
+import { describe, test, expect, beforeEach, afterAll, vi } from "vitest";
+import { createNativeTestDb } from "@/test/native-user-db";
 import { createTestDb } from "@/test/test-db";
+import { attemptBackup, importBackup } from "./data-backup";
 import {
   seedDefaultBookIfNeeded,
   makeDefaultListId,
@@ -7,6 +9,9 @@ import {
 } from "./seed-default-lists";
 import type { WrappedUserDb } from "@/db/user-db";
 import type * as SQLite from "expo-sqlite";
+
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
+vi.mock("@/lib/sentry", () => ({ captureException: () => {}, captureMessage: () => {} }));
 
 let db: WrappedUserDb & { close: () => void };
 
@@ -200,6 +205,53 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(await Promise.all(runs)).toEqual([true, false]);
     const count = (table: string) => db.getFirstAsync(`SELECT COUNT(*) AS n FROM ${table}`);
     expect(await count("list_entries")).toEqual(await count("lists"));
+  });
+
+  // The app has no way to add or remove words in a built-in list, so they are the dictionary's.
+  test.each([
+    ["web", createTestDb],
+    ["native", createNativeTestDb],
+  ])("leaves built-in lists from a backup as they were on %s", async (_, open) => {
+    const dictDb = {
+      getAllAsync: async (sql: string) =>
+        sql.includes("FROM entries")
+          ? [{ id: 1 }, { id: 2 }]
+          : [{ literal: "日" }, { literal: "月" }],
+      getFirstAsync: async () => null,
+    } as unknown as SQLite.SQLiteDatabase;
+    const contents = async (device: WrappedUserDb) => ({
+      lists: await device.getAllAsync("SELECT * FROM lists ORDER BY id"),
+      cards: await device.getAllAsync("SELECT * FROM srs_cards ORDER BY id"),
+      words: await device.getAllAsync(
+        `SELECT list_id, entry_id, kanji_literal, position FROM list_entries
+         WHERE deleted_at IS NULL ORDER BY list_id, position`,
+      ),
+    });
+    const then = "2026-01-01T00:00:00.000Z";
+
+    await seedDefaultListsIfNeeded(db, dictDb);
+    for (const name of ["JLPT N5 Kanji", "JLPT N5 Words", "RTK Lesson 1"]) {
+      const id = makeDefaultListId(name);
+      await db.runAsync(
+        `UPDATE lists SET study_position = 1, flashcard_mode = 'srs', configured = 1,
+           new_per_session = 7, updated_at = ? WHERE id = ?`,
+        [then, id],
+      );
+      await db.runAsync(
+        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, ?, 1, ?, 3, 5, 1, 4, 2, 0, 2, ?, ?)`,
+        [id, id, then, then, then],
+      );
+    }
+    const before = await contents(db);
+    const { tables } = await attemptBackup(db);
+
+    const device = open();
+    await device.alone((own) => importBackup(own, JSON.stringify({ version: 1, tables })));
+    expect(await seedDefaultListsIfNeeded(device, dictDb)).toBe(true);
+    expect(await contents(device)).toEqual(before);
+    device.close();
   });
 
   test("skips if flags already set", async () => {
