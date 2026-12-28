@@ -91,6 +91,8 @@ describe("a particle or adverb is not a verb stem", () => {
     ["なりしましょう", "なる"],
     ["きりしながら", "きる"],
     ["つまりしませんでした", "つまる"],
+    ["はりしなきゃ", "はる"],
+    ["かしなきゃ", "かする"],
     ["尽きたい", "尽く"],
     ["まいたい", "まう"],
     ["もしませんでした", "もす"],
@@ -165,6 +167,7 @@ describe("endings that finish through another rule", () => {
     expect(bases("飲まなきゃ")).toContain("飲む");
     expect(bases("食べなきゃ")).toContain("食べる");
     expect(bases("しなきゃ")).toContain("する");
+    expect(bases("話さなきゃ")).toContain("話す");
   });
 
   it("undoes ～かったら and ～かったり", () => {

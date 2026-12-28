@@ -79,6 +79,9 @@ describe.skipIf(!hasBothDbs)("ordinary text keeps its own words", () => {
     ["かなりしませんでした。", "な", "かなりしません", "可也"],
     ["それきりしませんでした。", "き", "それきりしません", "それ切り"],
     ["つまりしませんでした。", "つ", "つまりしません", "詰まり"],
+    ["やはりしなきゃ。", "は", "やはり", "矢張り"],
+    ["何かしなきゃ。", "か", "何か", "何か"],
+    ["何かしなきゃ。", "な", "しなきゃ", "為る"],
   ])("%s", async (text, at, span, head) => {
     expect(await tap(text, text.indexOf(at))).toEqual({ span, head });
   });

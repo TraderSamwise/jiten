@@ -2285,6 +2285,9 @@ below came from the corpus and every other one from those sentences:
   かなり 成る, それきり 斬る, and つまり itself 詰まる. None of the four is a する-noun in
   JMdict. 張りしましょう in kanji, and はりませんでした, はりたい and はりました, answer 張る
   as before.
+- **～なきゃ takes the same list**, where it had refused only で: 何**か**しなきゃ answered 科する,
+  何**も**しなきゃ 模する and や**は**りしなきゃ 張る. Of the 68 passages with しなきゃ in Tatoeba and
+  the prose, one changes, どうしてこうしなきゃ, whose こう goes from 稿 to てく, both wrong.
 - **～ながら, ～ましょう, ～なきゃ, ～かったら and the short causative passive are
   guesses**, so いながら keeps 居ながら, and 知らされる and 遣わされる keep 知らす and
   遣わす rather than 知る and 使う. A guess only yields to a literal as long as itself,
@@ -2350,8 +2353,13 @@ character: 12 of 5,314 taps change and none loses its own entry.
   four in front of one of these endings, so the other tails are left alone. Nor has
   Bocchan: word mode, auto mode, `yarn sweep:furigana`, `yarn why:highlight` and
   `yarn check:tap-consistency` are all identical with and without the refusal.
-- **おはりしましょう**, お張りしましょう in kana, no longer reaches the verb. It did not
-  before these rules either.
+- **A kana はり or きり after a noun no longer reaches its verb**: おはりしましょう,
+  シールはりしましょう and 切手をおはりしませんでした answered 張る and now 梁 or お針, 爪きりしましょう
+  桐 where it had 斬る. That is what they answered before these rules, and none of these
+  shapes is in Tatoeba or the prose. Dictionary search finds nothing for a bare
+  はりしませんでした, where it found 張る; はりませんでした and はりたい still do.
+- **やはりしなかったら still answers 張る on its last character**, as does ～たり. The rest of the
+  form resolves, and its rule sees しなかった rather than the stem.
 
 **Rejected: ～そう on a verb** (勤まりそう, 続きそう). It moves 43 taps in Bocchan, and
 the ones on そう get worse: そうもない, そうにない and そうだ are entries, and 切れそう +
