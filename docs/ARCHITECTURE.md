@@ -899,9 +899,9 @@ Every step checks, or follows a check, that this device's data is recorded as be
 
 #### Comparing
 
-A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a checksum over keys and times of day), and only days that differ are listed row by row. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key.
+A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a checksum over keys and times of day), and only days that differ are listed row by row. Two sets of rows that add up to the same are taken for equal and stay apart, so the checksum must not add up keys or times as they are: rows restored or imported together share a date, and the keys of notes are single characters. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key.
 
-- **When.** The server raises `push_version` with every push that changed something. A device compares when that is not the version it last knew: at once when the app is opened or the user asks, and otherwise at most every ten minutes (`COMPARE_INTERVAL_MS`). It also does the first time after an update, after a repair or a restored backup, and when the clock was set back. After its own push it knows the new version without comparing, if nobody else pushed in between. So a single device never compares again after the first time.
+- **When.** The server raises `push_version` with every push that changed something. A device compares when that is not the version it last knew: at once when the app is opened or the user asks, and otherwise at most every ten minutes (`COMPARE_INTERVAL_MS`). It also does the first time after an update, after a repair or a restored backup, and when the clock was set back. After its own push it knows the new version without comparing, if nobody else pushed in between. So a single device never compares again after the first time. Were a compare found to miss something, a new name for its mark (`COMPARED_VERSION_KEY`) has every device do one more.
 - **Cost.** A compare reads every row on the server, and Turso bills rows read. Between compares, a push takes the rows edited since `last_pushed_at`, which costs no reads. It looks back five minutes further, because rows written together can carry the time at which the writing began.
 - **What takes part.** What the push filters let through, on both sides. An unsaved book on the server takes part as well, unless this device had it and dropped it to make room. The starter book does not until it is opened, nor does a card dated 1970 (`UNTOUCHED_DATE`) that has no progress, nor an entry whose list is gone.
 - **Rows removed outright**, not marked deleted, look as if they had been missed. Any new code that deletes rows of a synced table has to be covered in `db/sync-compare.test.ts`.
@@ -1139,7 +1139,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | Key                      | Purpose                                                      |
 | ------------------------ | ------------------------------------------------------------ |
 | `last_sync_completed_at` | ISO timestamp of last successful sync                        |
-| `compared_version`       | The server's version when this device last knew all it holds |
+| `compared_at_version`    | The server's version when this device last knew all it holds |
 | `compared_at`            | When it last compared                                        |
 | `last_pushed_at`         | Edits since then go with the next push                       |
 | `last_pulled_at`         | When this device last held all that the server had           |

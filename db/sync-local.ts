@@ -7,8 +7,11 @@ export const EPOCH = "1970-01-01T00:00:00.000Z";
 export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
-/** The server's version when this device last knew all it holds, and when it compared. */
-export const COMPARED_VERSION_KEY = "compared_version";
+/**
+ * The server's version when this device last knew all it holds, and when it compared.
+ * A new name for the first has every device compare once, after a compare missed something.
+ */
+export const COMPARED_VERSION_KEY = "compared_at_version";
 export const COMPARED_AT_KEY = "compared_at";
 
 /** The mark of the last `writeForSure`. */

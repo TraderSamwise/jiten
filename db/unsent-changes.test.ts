@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getUserDrizzle } from "@/db/drizzle";
 import { REFUSED_KEY, sync } from "@/db/sync-engine";
-import { setSyncMeta } from "@/db/sync-local";
+import { COMPARED_VERSION_KEY, setSyncMeta } from "@/db/sync-local";
 import { softDelete } from "@/db/sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
@@ -558,7 +558,7 @@ describe("hasUnsentChanges", () => {
     expect(await hasUnsentChanges(db)).toBe(true);
     await queueUnsentChanges(db, turso);
     expect(await hasUnsentChanges(db)).toBe(false);
-    await db.runAsync("DELETE FROM sync_meta WHERE key = 'compared_version'");
+    await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
     expect(await hasUnsentChanges(db)).toBe(true);
   });
 
