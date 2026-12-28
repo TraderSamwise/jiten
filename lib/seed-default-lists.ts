@@ -56,6 +56,28 @@ export function makeDefaultListId(name: string): string {
 }
 
 /**
+ * Take the words out of these lists. The list itself stays, with its settings, its
+ * cards and the user's place, unless its id is from before they were fixed. One the
+ * user deleted is made anew, without the place, and dated so that a backup's wins.
+ */
+async function clearDefaultLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<void> {
+  const lists = await userDb.getAllAsync<{ id: string; name: string }>(
+    `SELECT id, name FROM lists WHERE name IN (${defs.map(() => "?").join(",")}) AND is_default = 1`,
+    defs.map((def) => def.name),
+  );
+  for (const { id, name } of lists) {
+    await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [id]);
+    await userDb.runAsync(
+      id === makeDefaultListId(name)
+        ? `UPDATE lists SET deleted_at = NULL, study_position = 0, updated_at = created_at
+           WHERE id = ? AND deleted_at IS NOT NULL`
+        : "DELETE FROM lists WHERE id = ?",
+      [id],
+    );
+  }
+}
+
+/**
  * Builds of early March 2026 deleted the built-in lists at every launch and kept
  * the flag that says they were made. A list the user deleted still has its row.
  */
@@ -93,18 +115,8 @@ async function seedDefaultLists(
   if (!kanjiFlag || !(await haveLists(userDb, KANJI_LIST_DEFS))) {
     // Cut short with the flag set, the lists made so far would pass for all of them.
     await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [FLAG_KEY]);
-    // Delete old default kanji lists (JLPT levels changed in v18)
-    const oldKanjiListNames = KANJI_LIST_DEFS.map((d) => d.name);
-    const ph = oldKanjiListNames.map(() => "?").join(",");
-    const oldLists = await userDb.getAllAsync<{ id: string }>(
-      `SELECT id FROM lists WHERE name IN (${ph}) AND is_default = 1`,
-      oldKanjiListNames,
-    );
-    for (const list of oldLists) {
-      await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [list.id]);
-      await userDb.runAsync("DELETE FROM lists WHERE id = ?", [list.id]);
-    }
-
+    // JLPT levels changed in v18
+    await clearDefaultLists(userDb, KANJI_LIST_DEFS);
     await seedKanjiLists(userDb, dictDb);
     await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [
       FLAG_KEY,
@@ -121,18 +133,8 @@ async function seedDefaultLists(
   );
   if (!vocabFlag || !(await haveLists(userDb, VOCAB_LIST_DEFS))) {
     await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [VOCAB_FLAG_KEY]);
-    // Delete old default vocab lists (JLPT levels changed in v19)
-    const oldVocabListNames = VOCAB_LIST_DEFS.map((d) => d.name);
-    const vph = oldVocabListNames.map(() => "?").join(",");
-    const oldVocabLists = await userDb.getAllAsync<{ id: string }>(
-      `SELECT id FROM lists WHERE name IN (${vph}) AND is_default = 1`,
-      oldVocabListNames,
-    );
-    for (const list of oldVocabLists) {
-      await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [list.id]);
-      await userDb.runAsync("DELETE FROM lists WHERE id = ?", [list.id]);
-    }
-
+    // JLPT levels changed in v19
+    await clearDefaultLists(userDb, VOCAB_LIST_DEFS);
     await seedVocabLists(userDb, dictDb);
     await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [
       VOCAB_FLAG_KEY,
@@ -240,6 +242,7 @@ export async function seedRtkLessonsIfNeeded(
     const listName = `RTK Lesson ${lesson}`;
     const listId = makeDefaultListId(listName);
 
+    await clearDefaultLists(userDb, [{ name: listName }]);
     await userDb.runAsync(
       "INSERT OR IGNORE INTO lists (id, name, description, is_default, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
       [listId, listName, null, now, now],

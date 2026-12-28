@@ -57,6 +57,9 @@ const h = vi.hoisted(() => ({
   slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
   DeleteDataModal: null as any,
+  /** Set, the screen is the dialog of the hard sync. */
+  hardSync: false,
+  HardSyncModal: null as any,
 }));
 
 vi.stubGlobal("__DEV__", true);
@@ -187,6 +190,7 @@ vi.mock("@/components/AssociationBackfill", () => ({
     h.app = { sync: h.syncProvider.useSync(), db };
     useEffect(() => () => void (db && h.onLeave?.(db)), [db]);
     useEffect(() => () => void (h.app = { ...h.app, db: null }), []);
+    if (h.hardSync) return <h.HardSyncModal visible onClose={() => {}} />;
     if (!h.deleteAccount) return null;
     return (
       <h.DeleteDataModal visible isSignedIn onClose={() => {}} deleteAccount={h.deleteAccount} />
@@ -340,6 +344,7 @@ async function start(platform: "web" | "native") {
   h.syncProvider = await import("@/db/sync-provider");
   h.lock = await import("@/db/web-lock");
   h.DeleteDataModal = (await import("@/components/DeleteDataModal")).DeleteDataModal;
+  h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
   for (let i = 0; i < 100 && !h.app?.db && !h.questions.length; i++) await pass(10);
@@ -369,6 +374,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     Object.assign(h, {
       failSignOut: false,
       deleteAccount: null,
+      hardSync: false,
       hydrated: [],
       slow: null,
     });
@@ -544,6 +550,49 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.choice.visible).toBe(false);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     expect(await rows(h.device)).not.toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each([
+    ["a hard sync", () => fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }))],
+    ["the cloud's data", () => void h.app.sync.syncWithChoice("use-cloud")],
+  ])("gets everything back from %s asked for during a sync", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const lost: string[] = [];
+    for (let wait = 0; wait <= 1_600; wait += 200) {
+      await edit("ann");
+      void h.app.sync.triggerSync();
+      await pass(wait);
+      ask();
+      await pass(8_000);
+      const [here, there] = [await rows(h.device), await rows(h.clouds.ann.db)];
+      if (String(here) !== String(there)) lost.push(`after ${wait} ms`);
+    }
+    expect(lost).toEqual([]);
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("clears nothing if a hard sync is cancelled while it waits", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    void h.app.sync.triggerSync();
+    await pass(200);
+    fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }));
+    await pass(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // The sync has most likely read what to send by now, so only this device has it.
+    const name = await edit("ann");
+    await h.device.runAsync("CREATE TABLE wiped (id)");
+    await h.device.runAsync(
+      "CREATE TRIGGER wipe AFTER DELETE ON lists BEGIN INSERT INTO wiped VALUES (OLD.id); END",
+    );
+    await pass(20_000);
+    expect(await h.device.getAllAsync("SELECT id FROM wiped")).toEqual([]);
+    expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
   it("does not warn of changes that the cloud's data has replaced", async () => {

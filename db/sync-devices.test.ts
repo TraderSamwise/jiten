@@ -16,13 +16,23 @@ import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
 import { clearPin, setPin } from "@/lib/furigana-pins";
 import { importListToDb } from "@/lib/list-transfer";
 import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
+import { getEntryPracticeStats } from "@/lib/practice-stats";
+import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
 import type { SyncOptions, SyncResult } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 import { awardCrown } from "./rtk-progress";
-import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "./sync-helpers";
+import { repairRatchetedIntervals } from "./simple-repair";
+import {
+  CLOUD_APPEND_TABLES,
+  deleteSelectedData,
+  LOCAL_APPEND_TABLES,
+  MUTABLE_TABLES,
+  resetLocalUserData,
+  softDelete,
+} from "./sync-helpers";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -1547,3 +1557,262 @@ async function newestEditWins(seed: number): Promise<boolean> {
   }
   return true;
 }
+
+describe("taking everything from the cloud again", () => {
+  /** One row in each table, all with the same id, so that each finds its parent. */
+  async function fill({ db }: Device) {
+    for (const { name } of [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]) {
+      const columns = (
+        await db.getAllAsync<{ name: string; type: string }>(`PRAGMA table_info(${name})`)
+      ).filter((column) => column.name !== "deleted_at" && !column.name.startsWith("is_"));
+      const values = columns.map((column) =>
+        column.type !== "TEXT" ? 1 : /_at$|^due$/.test(column.name) ? now() : "x",
+      );
+      await db.runAsync(
+        `INSERT INTO ${name} (${columns.map((column) => column.name)})
+         VALUES (${values.map(() => "?")})`,
+        values,
+      );
+    }
+  }
+  const SYNCED: string[] = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES].map((table) => table.name);
+  const ONLY_HERE = LOCAL_APPEND_TABLES.map((table) => table.name).filter(
+    (name) => !SYNCED.includes(name),
+  );
+  const empty = async (device: Device, tables: string[]) => {
+    const counts = await Promise.all(tables.map((table) => count(device, table)));
+    return tables.filter((_, i) => counts[i] === 0);
+  };
+
+  /** A hard sync, with the app starting `save` once its transaction is open. */
+  async function resetWhile({ db }: Device, save: () => Promise<unknown>) {
+    let saving: Promise<unknown> | undefined;
+    const watched = (inner: WrappedUserDb): WrappedUserDb => ({
+      ...inner,
+      runAsync: async (sql, params) => {
+        const result = await inner.runAsync(sql, params);
+        if (sql === "BEGIN") saving = save();
+        return result;
+      },
+      alone: (work) => inner.alone((own) => work(watched(own))),
+    });
+    try {
+      await resetLocalUserData(watched(db));
+    } finally {
+      await saving;
+    }
+  }
+
+  it("gets it all back wherever the app is closed on the way", async () => {
+    const [a] = devices;
+    await fill(a);
+    await syncOn(a);
+    const run = a.db.runAsync;
+    const lost: string[] = [];
+    let n = 0;
+    for (let closed = true; closed; n++) {
+      let writes = 0;
+      const closing: WrappedUserDb = {
+        ...a.db,
+        runAsync: async (sql, params) => {
+          if (writes++ >= n) throw new Error("closed");
+          return run(sql, params);
+        },
+        alone: (work) => work(closing),
+      };
+      closed = await resetLocalUserData(closing).then(
+        () => false,
+        () => true,
+      );
+      await run("ROLLBACK").catch(() => {});
+      await run("PRAGMA foreign_keys = ON");
+      expect((await syncOn(a)).ok).toBe(true);
+      const missing = await empty(a, SYNCED);
+      if (missing.length) lost.push(`${n} writes: ${missing}`);
+      // Whatever that did, the next one starts with everything here.
+      await run("DELETE FROM sync_meta WHERE key LIKE 'last_%' OR key LIKE 'compared_%'");
+      await syncOn(a);
+    }
+    expect(lost).toEqual([]);
+    expect(n).toBeGreaterThan(SYNCED.length);
+  });
+
+  it("neither loses nor undoes what the app saves meanwhile", async () => {
+    const [a] = devices;
+    const save = (key: string) =>
+      a.db.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, 'x')", [key]);
+    const saved = () =>
+      a.db.getAllAsync<Row>("SELECT key FROM sync_meta WHERE key LIKE 'saved%' ORDER BY key");
+
+    await resetWhile(a, () => save("saved_1"));
+    expect(await saved()).toEqual([{ key: "saved_1" }]);
+    await a.db.runAsync(
+      "CREATE TRIGGER refuse BEFORE DELETE ON sync_meta BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    await expect(resetWhile(a, () => save("saved_2"))).rejects.toThrow("refused");
+    await a.db.runAsync("DROP TRIGGER refuse");
+    expect(await saved()).toEqual([{ key: "saved_1" }, { key: "saved_2" }]);
+  });
+
+  it("keeps the history that only this device has", async () => {
+    const [a] = devices;
+    await fill(a);
+    await syncOn(a);
+    const before = await getEntryPracticeStats(a.db, 1);
+    expect(before.total).toBe(2);
+    await resetLocalUserData(a.db);
+    expect(await empty(a, SYNCED)).toEqual(SYNCED);
+    await syncOn(a);
+    expect(await empty(a, [...SYNCED, ...ONLY_HERE])).toEqual([]);
+    expect(await getEntryPracticeStats(a.db, 1)).toEqual(before);
+    expect(await a.db.getAllAsync("PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  const dict = {
+    getFirstAsync: async () => ({}),
+    getAllAsync: async (sql: string) =>
+      sql.includes("FROM entries")
+        ? [{ id: 1 }, { id: 2 }]
+        : [{ literal: "日" }, { literal: "月" }],
+  } as unknown as Parameters<typeof seedDefaultListsIfNeeded>[1];
+
+  it("makes the default lists anew once the user has deleted all lists", async () => {
+    const [a] = devices;
+    await seedDefaultListsIfNeeded(a.db, dict);
+    const all = await count(a, "lists");
+    const id = "default-jlpt-n5-kanji";
+    await a.db.runAsync("UPDATE lists SET study_position = 1 WHERE id = ?", [id]);
+    await a.db.runAsync(
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', ?, 1, '', 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
+      [id, now(), now()],
+    );
+    await deleteSelectedData(a.db, null, new Set(["lists"]));
+    expect(await seedDefaultListsIfNeeded(a.db, dict)).toBe(true);
+    expect(await count(a, "lists WHERE deleted_at IS NULL AND study_position = 0")).toBe(all);
+    expect(await count(a, "list_entries WHERE deleted_at IS NULL")).toBe(all * 2);
+    expect(await count(a, `srs_cards WHERE list_id = '${id}'`)).toBe(1);
+  });
+
+  it("keeps the place and settings in default lists, and restores their words", async () => {
+    const [a] = devices;
+    const launch = () => seedDefaultListsIfNeeded(a.db, dict);
+    const ids = ["default-jlpt-n5-kanji", "default-jlpt-n5-words", "default-rtk-lesson-1"];
+    const lists = () =>
+      a.db.getAllAsync<Row>(
+        `SELECT id, study_position, flashcard_mode,
+           (SELECT COUNT(*) FROM list_entries WHERE list_id = lists.id) AS words,
+           (SELECT COUNT(*) FROM srs_cards WHERE list_id = lists.id) AS cards
+         FROM lists WHERE id IN (?, ?, ?) ORDER BY id`,
+        ids,
+      );
+    await launch();
+    const all = await count(a, "lists");
+    for (const id of ids) {
+      await a.db.runAsync(
+        "UPDATE lists SET study_position = 1, flashcard_mode = 'srs', updated_at = ? WHERE id = ?",
+        [now(), id],
+      );
+      await a.db.runAsync(
+        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, ?, 1, '', 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
+        [id, id, now(), now()],
+      );
+    }
+    await syncOn(a);
+    const before = await lists();
+    expect(before).toEqual(
+      ids.map((id) => ({ id, study_position: 1, flashcard_mode: "srs", words: 2, cards: 1 })),
+    );
+    // What a user may run it for: a word missing here, a whole list there.
+    await a.db.runAsync("DELETE FROM list_entries WHERE list_id = ? AND position = 0", [ids[0]]);
+    await softDelete(a.db, "lists", "id = ?", ["default-jlpt-n1-words"]);
+
+    await resetLocalUserData(a.db);
+    expect(await count(a, "srs_cards")).toBe(0);
+    await syncOn(a);
+    expect((await lists()).map((list) => list.words)).toEqual([1, 2, 2]);
+    await launch();
+    expect(await lists()).toEqual(before);
+    expect(await count(a, "lists WHERE deleted_at IS NULL")).toBe(all);
+    expect(await count(a, "list_entries")).toBe(all * 2);
+  });
+
+  /** An answer to a simple-SRS card that has been through a lot. */
+  const review = ({ db }: Device, id: string, interval: number) =>
+    db.runAsync(
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, simple_stage, simple_n, simple_interval,
+           created_at, updated_at)
+         VALUES (?, 'l', 1, '', 0, 0, 0, 0, 15, 3, 0, 1, julianday(?) - 2451910.5 + ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET simple_n = excluded.simple_n,
+           simple_interval = excluded.simple_interval, updated_at = excluded.updated_at`,
+      [id, now(), interval, interval, now(), now()],
+    );
+
+  it("leaves repaired intervals as they are, and repairs no card again", async () => {
+    const [a, b] = devices;
+    const cards = () =>
+      a.db.getAllAsync<Row>("SELECT id, simple_n, simple_interval FROM srs_cards ORDER BY id");
+    // SQLite's own clock is the real one, and the repair reads it.
+    vi.setSystemTime(vi.getRealSystemTime() - 90 * 86_400_000);
+    await createList(a, "l");
+    for (const id of ["climbing", "ratcheted", "reviewed", "reviewed elsewhere"])
+      await review(a, id, id === "climbing" ? 5 : 1 / 3);
+    await syncOn(a);
+    await syncOn(b);
+    vi.setSystemTime(vi.getRealSystemTime());
+    // Closed before it is noted as done, which the next launch then does.
+    const { runAsync } = a.db;
+    a.db.runAsync = async (sql, params) => {
+      if (sql.includes("INTO app_flags")) throw new Error("closed");
+      return runAsync(sql, params);
+    };
+    await repairRatchetedIntervals(a.db);
+    a.db.runAsync = runAsync;
+    pass(86_400_000);
+    expect(await repairRatchetedIntervals(a.db)).toBe(0);
+    expect(await count(a, "srs_cards WHERE simple_interval >= 2")).toBe(4);
+    // Back at the floor honestly, which looks like what the repair is for.
+    await review(a, "reviewed", 1 / 3);
+    await syncOn(a);
+    const before = await cards();
+    await b.db.runAsync(
+      "UPDATE srs_cards SET simple_interval = 9, updated_at = ? WHERE id = 'reviewed elsewhere'",
+      [now()],
+    );
+    await syncOn(b);
+
+    // Twice, as when the sync after the first one found no network.
+    await resetLocalUserData(a.db);
+    await resetLocalUserData(a.db);
+    expect((await cards()).map((card) => card.id)).toEqual(["ratcheted", "reviewed elsewhere"]);
+    await syncOn(a);
+    expect(await repairRatchetedIntervals(a.db)).toBe(-1);
+    const after = await cards();
+    expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+    expect(after[3].simple_interval).toBe(9);
+  });
+
+  it.each([
+    ["since the last push", (a: Device) => syncOn(a)],
+    ["as there never was a push", async () => {}],
+    [
+      "as a restore says",
+      (a: Device) =>
+        a.db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', '')"),
+    ],
+  ])("keeps no repaired card that was never sent, %s", async (_, before) => {
+    const [a] = devices;
+    vi.setSystemTime(vi.getRealSystemTime() - 90 * 86_400_000);
+    await before(a);
+    await createList(a, "l");
+    await review(a, "unsent", 1 / 3);
+    vi.setSystemTime(vi.getRealSystemTime());
+    expect(await repairRatchetedIntervals(a.db)).toBe(1);
+    await resetLocalUserData(a.db);
+    expect(await count(a, "srs_cards")).toBe(0);
+  });
+});
