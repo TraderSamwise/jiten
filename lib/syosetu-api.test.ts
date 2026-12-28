@@ -12,6 +12,13 @@ const text = (lines: string) => `<div class="js-novel-text p-novel__text">\n${li
 const volume = (title: string) => `<div class="p-eplist__chapter-title">${title}</div>\n`;
 const chapter = (number: number, title: string) =>
   `<div class="p-eplist__sublist">\n<a href="/n1/${number}/" class="p-eplist__subtitle">\n${title}\n</a>\n</div>\n`;
+const datedChapter = (number: number, title: string, published: string, revised?: string) =>
+  chapter(number, title).replace(
+    "</a>\n",
+    `</a>\n\n<div class="p-eplist__update">\n${published}\n${
+      revised ? `<span title="${revised} 改稿">（<u>改</u>）</span>` : ""
+    }\n</div>\n`,
+  );
 const next = (number: number) => `<a href="/n1/?p=${number}" class="c-pager__item">次へ</a>\n`;
 
 /** What each path of the site answers; any other is a 404. */
@@ -66,6 +73,31 @@ describe("fetchTableOfContents", () => {
         ],
       },
       { volumeTitle: "第二章", chapters: [{ number: 3, title: "海" }] },
+    ]);
+  });
+
+  it("says since when a chapter has its number, and when it was last revised", async () => {
+    site({
+      "n1/": page(
+        datedChapter(1, "山", "2026/01/01 08:59", "2026/03/01 09:00") +
+          datedChapter(2, "川", "2026/02/01 09:00"),
+      ).replace("</body>", next(2) + "</body>"),
+      "n1/?p=2": page(
+        datedChapter(3, "海", "2026/01/02 09:00") + datedChapter(4, "空", "2026/02/02 09:00"),
+      ),
+    });
+    const [{ chapters }] = await fetchTableOfContents("n1");
+    // The second was put in before the third, which was there already.
+    expect(chapters).toEqual([
+      {
+        number: 1,
+        title: "山",
+        numberedAt: "2025-12-31T23:59:00.000Z",
+        revisedAt: "2026-03-01T00:00:00.000Z",
+      },
+      { number: 2, title: "川", numberedAt: "2026-02-01T00:00:00.000Z" },
+      { number: 3, title: "海", numberedAt: "2026-02-01T00:00:00.000Z" },
+      { number: 4, title: "空", numberedAt: "2026-02-02T00:00:00.000Z" },
     ]);
   });
 

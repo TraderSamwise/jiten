@@ -74,7 +74,7 @@ vi.mock("@/components/SwipeableRow", () => ({
     </div>
   ),
 }));
-vi.mock("@/lib/icons", () => ({ Download: null, Trash2: null }));
+vi.mock("@/lib/icons", () => ({ Download: null, RefreshCw: null, Trash2: null }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
@@ -254,7 +254,7 @@ describe("a chapter from the list", () => {
   it("fills a copy that came from another device without its text", async () => {
     await h.db.runAsync(
       `INSERT INTO books (id, title, source, source_id, saved, char_offset, created_at, updated_at)
-       VALUES ('other', '山', 'syosetu', 'n1/2', 1, 3, '2026', '2026')`,
+       VALUES ('other', '山 — 第2話', 'syosetu', 'n1/2', 1, 3, '2026', '2026')`,
     );
     await openNovel();
     fireEvent.click(card("第2話"));
@@ -268,8 +268,8 @@ describe("a chapter from the list", () => {
     const add = (id: string, at: string, content: string | null) =>
       h.db.runAsync(
         `INSERT INTO books (id, title, source, source_id, raw_content, saved, created_at, updated_at)
-         VALUES (?, '山', 'syosetu', ?, ?, 0, ?, ?)`,
-        [id, `n1/${id}`, content, at, at],
+         VALUES (?, ?, 'syosetu', ?, ?, 0, ?, ?)`,
+        [id, `山 — 第${id}話`, `n1/${id}`, content, at, at],
       );
     await add("2", "2026-01-01", null);
     for (let i = 0; i < 10; i++) await add(`x${i}`, "2026-02-01", "本文");
@@ -302,6 +302,186 @@ describe("a chapter from the list", () => {
     fireEvent.click(card("第2話"));
     await waitFor(() => expect(h.alert).toHaveBeenCalledTimes(2));
     expect(h.push).not.toHaveBeenCalled();
+  });
+});
+
+describe("a chapter that is not as it was when it was downloaded", () => {
+  type Listed = { title: string; published?: string; revised?: string };
+  const REVISED = "Revised since you downloaded it";
+
+  /** The list as the author has it now. The text of a chapter gives its title and `edition`. */
+  async function openList(chapters: Listed[], edition = "") {
+    cleanup();
+    h.push.mockClear();
+    answers = (url) => {
+      if (url !== SITE) {
+        return text(
+          `<p>${chapters[Number(url.match(/(\d+)\/$/)![1]) - 1].title}の話${edition}</p>`,
+        );
+      }
+      const entry = ({ title, published = "2025/01/01 09:00", revised }: Listed, i: number) =>
+        `<a href="/n1/${i + 1}/" class="p-eplist__subtitle">${title}</a>
+         <div class="p-eplist__update">${published}
+         ${revised ? `<span title="${revised} 改稿">（<u>改</u>）</span>` : ""}</div>`;
+      return page(chapters.map(entry).join("\n"));
+    };
+    render(<NovelSyosetuScreen />);
+    await waitFor(() => card(chapters[0].title));
+    await settle();
+  }
+  const read = async (title: string) => {
+    h.push.mockClear();
+    fireEvent.click(card(title));
+    await waitFor(() => expect(h.push).toHaveBeenCalledTimes(1));
+    const id = h.push.mock.lastCall![0].replace("/reader/", "");
+    await settle();
+    return (await books()).find((book: any) => book.id === id);
+  };
+  /** Of the chapters 山 and 川, 川 was imported on 1 January 2026 and read up to 5. */
+  async function importSecond() {
+    await openList([{ title: "山" }, { title: "川" }]);
+    press("川", "Import");
+    await waitFor(async () => expect(await books()).toHaveLength(1));
+    await settle();
+    await h.db.runAsync(
+      "UPDATE books SET created_at = '2026-01-01T00:00:00.000Z', char_offset = 5",
+    );
+    return (await books())[0];
+  }
+
+  it("opens the chapter that is tapped after one was inserted", async () => {
+    const old = await importSecond();
+    await openList([
+      { title: "山" },
+      { title: "谷", published: "2026/02/01 09:00" },
+      { title: "川" },
+    ]);
+    expect(await read("谷")).toMatchObject({ raw_content: "谷の話", source_id: "n1/2" });
+    expect(await read("川")).toMatchObject({ raw_content: "川の話", source_id: "n1/3" });
+    // The old one is as it was, and a second tap downloads nothing more.
+    await read("谷");
+    expect(await books()).toHaveLength(3);
+    expect(await books()).toContainEqual(old);
+  });
+
+  it("tells chapters of the same title apart by the time one was inserted", async () => {
+    await openList([{ title: "序" }, { title: "無題" }]);
+    await read("無題");
+    await h.db.runAsync("UPDATE books SET created_at = '2026-01-01T00:00:00.000Z'");
+    await openList(
+      [{ title: "新", published: "2026/01/01 09:01" }, { title: "無題" }, { title: "跋" }],
+      "二",
+    );
+    expect(await read("無題")).toMatchObject({ raw_content: "無題の話二" });
+    expect(await books()).toHaveLength(2);
+  });
+
+  it("does not take a copy for another when chapters come after it, or the novel is renamed", async () => {
+    const old = await importSecond();
+    h.params = { ...h.params, title: "山と海" };
+    await openList([
+      { title: "山" },
+      { title: "川" },
+      { title: "海", published: "2026/02/01 09:00" },
+    ]);
+    expect(await read("川")).toEqual(old);
+    expect(screen.queryByText(REVISED)).toBeNull();
+  });
+
+  it("does not put the text in the row of another chapter", async () => {
+    await h.db.runAsync(
+      `INSERT INTO books (id, title, source, source_id, saved, created_at, updated_at)
+       VALUES ('other', '山 — 川', 'syosetu', 'n1/2', 1, '2026', '2026')`,
+    );
+    await openList([{ title: "山" }, { title: "谷" }, { title: "川" }]);
+    expect((await read("谷")).id).not.toBe("other");
+    expect(await books()).toContainEqual(
+      expect.objectContaining({ id: "other", raw_content: null }),
+    );
+  });
+
+  it("is marked when it was revised, and downloaded again only when asked", async () => {
+    const old = await importSecond();
+    await openList([{ title: "山" }, { title: "川", revised: "2026/02/01 09:00" }], "改");
+    expect(card("川").textContent).toContain(REVISED);
+    expect(card("山").textContent).not.toContain(REVISED);
+    expect(await read("川")).toEqual(old);
+
+    await h.db.runAsync("UPDATE books SET last_read_at = '2026-01-02T00:00:00.000Z'");
+    old.last_read_at = "2026-01-02T00:00:00.000Z";
+    press("川", "Download again");
+    await waitFor(async () => expect(await books()).toHaveLength(2));
+    await waitFor(() => expect(card("川").textContent).not.toContain(REVISED));
+    await settle();
+    expect(h.push).toHaveBeenCalledTimes(1);
+    expect(await books()).toContainEqual(old);
+    expect(await read("川")).toMatchObject({ raw_content: "川の話改", saved: 1, char_offset: 0 });
+    expect(await books()).toHaveLength(2);
+  });
+
+  it("does not make room for itself among the recent books by dropping its older copy", async () => {
+    const old = await importSecond();
+    await h.db.runAsync("UPDATE books SET saved = 0");
+    for (let i = 0; i < 9; i++) {
+      await h.db.runAsync(
+        `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at)
+         VALUES (?, '本', '本文', 0, '2026-01-05', '2026')`,
+        [`x${i}`],
+      );
+    }
+    await openList([{ title: "山" }, { title: "川", revised: "2026/02/01 09:00" }]);
+    press("川", "Download again");
+    await waitFor(async () => expect(await books()).toHaveLength(11));
+    await settle();
+    expect(await books()).toContainEqual({ ...old, saved: 0 });
+  });
+
+  it("is not dropped as the oldest of the recent books when the clock is slow", async () => {
+    for (let i = 0; i < 10; i++) {
+      await h.db.runAsync(
+        `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at)
+         VALUES (?, '本', '本文', 0, '2099-01-01', '2099')`,
+        [`x${i}`],
+      );
+    }
+    await openList([{ title: "山" }]);
+    expect(await read("山")).toMatchObject({ raw_content: "山の話" });
+  });
+
+  it("is the copy that was stored with entities in its title", async () => {
+    const old = await importSecond();
+    await h.db.runAsync("UPDATE books SET title = '山 — 川&amp;&lt;海&gt;'");
+    await openList([{ title: "山" }, { title: "川&amp;&lt;海&gt;" }]);
+    expect((await read("川&<海>")).id).toBe(old.id);
+    expect(await books()).toHaveLength(1);
+  });
+
+  it("is offered again when the author revises it once more", async () => {
+    await importSecond();
+    await openList([{ title: "山" }, { title: "川", revised: "2026/02/01 09:00" }]);
+    press("川", "Download again");
+    await waitFor(async () => expect(await books()).toHaveLength(2));
+    await settle();
+    // Also while the clock of the device is behind the site.
+    await openList([{ title: "山" }, { title: "川", revised: "2099/01/01 09:00" }]);
+    press("川", "Download again");
+    await waitFor(async () => expect(await books()).toHaveLength(3));
+    await waitFor(() => expect(card("川").textContent).not.toContain(REVISED));
+    expect(h.alert).not.toHaveBeenCalled();
+  });
+
+  it("is one more book when it is asked for twice", async () => {
+    await importSecond();
+    await openList([{ title: "山" }, { title: "川", revised: "2026/02/01 09:00" }]);
+    hold = (url) => url === `${SITE}2/`;
+    press("川", "Download again");
+    await waitFor(() => expect(held.size).toBe(1));
+    hold = () => false;
+    press("川", "Download again");
+    await waitFor(async () => expect(await books()).toHaveLength(2));
+    await release(`${SITE}2/`);
+    await settle();
+    expect(await books()).toHaveLength(2);
   });
 });
 
