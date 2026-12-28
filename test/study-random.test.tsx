@@ -9,6 +9,7 @@ import {
   flip,
   has,
   leaveStudy,
+  look,
   openBench,
   openStudy,
   press,
@@ -196,6 +197,7 @@ class Learner {
     if (action === "answer" || action === "twice") {
       const label = this.label();
       this.story.push(`${action} ${word} ${label}`);
+      await look();
       tap(label);
       if (action === "twice") tap(this.label());
       await settle();

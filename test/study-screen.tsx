@@ -205,12 +205,17 @@ export async function settle(rounds = 40) {
   for (let i = 0; i < rounds; i++) await act(tick);
 }
 
+/** When the card in view may have come up. */
+let lookedAt = 0;
+
 /** Moves the clock, timers included. */
 export async function wait(ms: number) {
+  const before = shown();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
   await settle();
+  if (shown() !== before) lookedAt = Date.now();
 }
 
 type Raw = ReturnType<typeof createTestDb>;
@@ -313,6 +318,7 @@ export async function openBench(options: {
 export async function openScreen(Screen: React.ComponentType) {
   render(<Screen />);
   await wait(100);
+  lookedAt = Date.now();
 }
 
 export const openStudy = () => openScreen(StudyScreen);
@@ -355,13 +361,23 @@ export function tap(label: string | RegExp) {
   fireEvent.click(target);
 }
 
+/** Long enough that a tap on the card in view is not taken for the last one's double. */
+export async function look() {
+  const sinceLast = Date.now() - lookedAt;
+  if (sinceLast >= 0 && sinceLast < 300) await wait(300 - sinceLast);
+  lookedAt = Date.now();
+}
+
+/** A tap made after a look at the screen. */
 export async function press(label: string | RegExp) {
+  await look();
   tap(label);
   await settle();
 }
 
 /** Taps answered one after the other, with nothing drawn in between. */
 export async function slowTaps(...labels: (string | RegExp)[]) {
+  await look();
   await act(async () => {
     for (const label of labels) {
       tap(label);
@@ -371,8 +387,8 @@ export async function slowTaps(...labels: (string | RegExp)[]) {
   await settle();
 }
 
-export function key(name: string) {
-  fireEvent.keyDown(document, { key: name });
+export function key(name: string, repeat = false) {
+  fireEvent.keyDown(document, { key: name, repeat });
 }
 
 export const has = (label: string | RegExp) => screen.queryAllByText(label).length > 0;

@@ -11,7 +11,7 @@ import type { Client } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { oldSync } from "@/test/old-app";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
 import { clearPin, setPin } from "@/lib/furigana-pins";
 import { importListToDb } from "@/lib/list-transfer";
@@ -19,13 +19,15 @@ import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
 import { getEntryPracticeStats } from "@/lib/practice-stats";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
-import { setBookSaved } from "@/lib/saved-books";
+import { addDownloaded, setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
+import { isStorageFullError } from "./db-errors";
 import type { SyncOptions, SyncResult } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 import { awardCrown } from "./rtk-progress";
 import { repairRatchetedIntervals } from "./simple-repair";
+import { isEdit } from "./web-lock";
 import {
   CLOUD_APPEND_TABLES,
   deleteSelectedData,
@@ -1295,10 +1297,14 @@ describe("a row that one side refuses", () => {
     const [a, b] = devices;
     await saveNote(a, "水", "from a");
     await syncOn(a);
-    const run = b.db.runAsync;
     const statements: string[] = [];
-    b.db.runAsync = (sql, params) => (statements.push(sql), run(sql, params));
+    const { close } = b.db;
+    const watched = withStatements(b.db, (db) => ({
+      runAsync: (sql, params) => (statements.push(sql), db.runAsync(sql, params)),
+    }));
+    b.db = { ...watched, close };
     await syncOn(b);
+    expect(statements).toContain("COMMIT");
     expect(statements).not.toContain("PRAGMA foreign_keys = OFF");
   });
 
@@ -1317,6 +1323,53 @@ describe("a row that one side refuses", () => {
     expect(await refused(a)).toEqual([]);
     expect(await refused(b)).toEqual([]);
     await expectQuiet();
+  });
+});
+
+describe("a server without room", () => {
+  const FULL = /server is full/;
+  const cap = (pages: number) => server.pragma(`max_page_count = ${pages}`);
+  const size = () => Number(server.pragma("page_count", { simple: true }));
+
+  it("is not taken for a full device, and gets everything once it has room", async () => {
+    const [a] = devices;
+    await syncOn(a);
+    cap(size());
+    for (let i = 0; i < 100; i++) await saveNote(a, `k${i}`, "x".repeat(500));
+    const { ok, error } = await syncOn(a);
+    expect(ok).toBe(false);
+    expect(isStorageFullError(error)).toBe(false);
+    expect(error).toMatch(FULL);
+
+    cap(100_000);
+    expect((await syncOn(a)).ok).toBe(true);
+    expect(onServer("SELECT COUNT(*) AS n FROM user_kanji_notes")).toEqual([{ n: 100 }]);
+  });
+
+  it("is not taken for a full device over the text of a book either", async () => {
+    const [a] = devices;
+    await syncOn(a);
+    await a.db.runAsync(
+      "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES ('b', 'B', ?, ?, ?)",
+      ["文".repeat(100_000), now(), now()],
+    );
+    cap(size() + 5);
+    expect((await syncOn(a)).error).toMatch(FULL);
+  });
+
+  it("is told apart from a full device", async () => {
+    const [a, b] = devices;
+    for (let i = 0; i < 100; i++) await saveNote(a, `k${i}`, "x".repeat(500));
+    await syncOn(a);
+    await syncOn(b);
+    const [{ page_count: pages }] = await b.db.getAllAsync<{ page_count: number }>(
+      "PRAGMA page_count",
+    );
+    for (let i = 100; i < 300; i++) await saveNote(a, `k${i}`, "x".repeat(500));
+    await syncOn(a);
+    await b.db.getAllAsync(`PRAGMA max_page_count = ${pages}`);
+    const { error } = await syncOn(b);
+    expect(isStorageFullError(error)).toBe(true);
   });
 });
 
@@ -1830,5 +1883,68 @@ describe("taking everything from the cloud again", () => {
     expect(await repairRatchetedIntervals(a.db)).toBe(1);
     await resetLocalUserData(a.db);
     expect(await count(a, "srs_cards")).toBe(0);
+  });
+});
+
+describe.each([
+  ["web", createTestDb],
+  ["native", createNativeTestDb],
+])("the text of a chapter on %s", (_, open) => {
+  const chapter = {
+    source: "syosetu" as const,
+    sourceId: "n1/1",
+    title: "第一話",
+    author: "x",
+    rawContent: "today",
+  };
+  const textOn = async ({ db }: Device) =>
+    (await db.getAllAsync<Row>("SELECT raw_content AS text FROM books")).map((row) => row.text);
+  let b: Device;
+
+  /** Another device saved the chapter long ago, and `b` is about to hear of it. */
+  beforeEach(async () => {
+    devices.pop()!.db.close();
+    b = await addDevice(open);
+    await addDownloaded(devices[0].db, { ...chapter, rawContent: "of old" }, 1);
+    await syncOn(devices[0]);
+  });
+
+  /** Sync `b`, and do `meanwhile` while the server's text is on its way. */
+  function syncWhile(meanwhile: () => Promise<unknown>) {
+    const turso = connect(server);
+    const execute = turso.execute.bind(turso) as (statement: any) => Promise<any>;
+    turso.execute = (async (statement: any) => {
+      const answer = await execute(statement);
+      if (/^SELECT raw_content FROM books/.test(statement.sql)) await meanwhile();
+      return answer;
+    }) as Client["execute"];
+    return b.sync(b.db, turso);
+  }
+
+  it("comes from the server if there is none here, and is no edit of the user's", async () => {
+    const written: string[] = [];
+    const { close } = b.db;
+    const watched = withStatements(b.db, (db) => ({
+      runAsync: (sql, params) => {
+        if (params?.includes("of old")) written.push(sql);
+        return db.runAsync(sql, params);
+      },
+    }));
+    b.db = { ...watched, close };
+    expect(await syncWhile(async () => {})).toMatchObject({ ok: true, pulled: 2 });
+    expect(await textOn(b)).toEqual(["of old"]);
+    expect(written.map(isEdit)).toEqual([false]);
+    // The text in a backup is the user's.
+    expect(isEdit("UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL")).toBe(
+      true,
+    );
+  });
+
+  it("stays as downloaded here while the server's was on its way", async () => {
+    const result = await syncWhile(() => addDownloaded(b.db, chapter, 0));
+    expect(await textOn(b)).toEqual(["today"]);
+    expect(result).toMatchObject({ ok: true, pulled: 1 });
+    await syncOn(b);
+    expect(await textOn(b)).toEqual(["today"]);
   });
 });
