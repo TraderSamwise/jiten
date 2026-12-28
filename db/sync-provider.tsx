@@ -506,7 +506,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           compareNow ||= waited.request.compareNow;
         }
         // A comparison reads the whole library, so only one more try makes it at once.
-        if (unreached) retryRef.current = { silent: true, compareNow: compareNow && !silent };
+        // After a refused token (401) too, as nothing says when a new one can be had.
+        if (unreached || /HTTP status 401/.test(reason))
+          retryRef.current = { silent: true, compareNow: compareNow && !silent };
         const before = failureRef.current?.error === error ? failureRef.current : null;
         // No access is announced only if it lasts: a new account's database takes a moment.
         const worthTelling = before ? !before.told || !silent : !!tursoRef.current;

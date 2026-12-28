@@ -891,7 +891,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 2. **Compare** (`db/sync-compare.ts`), if the server has changed — finds every row that is newer on one side, or missing there. See [Comparing](#comparing)
 3. **Pull (server → device)** — takes the rows that are newer on the server by key, 1000 at a time. They are stored 200 to a transaction, as what the app saves meanwhile has to wait for it. The server refuses to send too much at once (10 MB by default in libsql-server, about 13,000 cards); a page that is still too large is halved
 4. **Push (device → server)** — sends what the compare found and what changed since the last push, 500 rows at a time. The server only replaces an older version. A row it did not take is fetched instead
-5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pushes content once when remote is missing it; pulls when local is missing. Runs after the regular push so metadata rows exist on remote before content is attached. A text the app stored while the server's was on its way stays
+5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pulls when local is missing it; pushes once when remote is missing it. Pulls also if the push failed because the server is full. Runs after the regular push so metadata rows exist on remote before content is attached. A text the app stored while the server's was on its way stays
 
 Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
 
@@ -899,9 +899,9 @@ Every step checks, or follows a check, that this device's data is recorded as be
 
 #### Comparing
 
-A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a checksum over keys and times of day), and only days that differ are listed row by row. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key.
+A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a checksum over keys and times of day), and only days that differ are listed row by row. Two sets of rows that add up to the same are taken for equal and stay apart, so the checksum must not add up keys or times as they are: rows restored or imported together share a date, and the keys of notes are single characters. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key.
 
-- **When.** The server raises `push_version` with every push that changed something. A device compares when that is not the version it last knew: at once when the app is opened or the user asks, and otherwise at most every ten minutes (`COMPARE_INTERVAL_MS`). It also does the first time after an update, after a repair or a restored backup, and when the clock was set back. After its own push it knows the new version without comparing, if nobody else pushed in between. So a single device never compares again after the first time.
+- **When.** The server raises `push_version` with every push that changed something. A device compares when that is not the version it last knew: at once when the app is opened or the user asks, and otherwise at most every ten minutes (`COMPARE_INTERVAL_MS`). It also does the first time after an update, after a repair or a restored backup, and when the clock was set back. After its own push it knows the new version without comparing, if nobody else pushed in between. So a single device never compares again after the first time. Were a compare found to miss something, a new name for its mark (`COMPARED_VERSION_KEY`) has every device do one more.
 - **Cost.** A compare reads every row on the server, and Turso bills rows read. Between compares, a push takes the rows edited since `last_pushed_at`, which costs no reads. It looks back five minutes further, because rows written together can carry the time at which the writing began.
 - **What takes part.** What the push filters let through, on both sides. An unsaved book on the server takes part as well, unless this device had it and dropped it to make room. The starter book does not until it is opened, nor does a card dated 1970 (`UNTOUCHED_DATE`) that has no progress, nor an entry whose list is gone.
 - **Rows removed outright**, not marked deleted, look as if they had been missed. Any new code that deletes rows of a synced table has to be covered in `db/sync-compare.test.ts`.
@@ -934,6 +934,16 @@ One row must not stop the others, and on web a failed local statement also reloa
 Rows with the same date count as the same version, and each side keeps its own. So what the app changes here without moving the date, as a migration does, stays; two edits made in the same millisecond stay apart until the next edit.
 
 **Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible. Only `practice_sessions` goes to the cloud. Its cursor column is an expression, the time the session **ended**: syncs run during a session, so a row picked by its start time would already be behind the cursor when it is written.
+
+**What one device removes while another uses it** (`test/two-device-deletions.test.ts`) ends the same on both, in any order. Nothing that was studied is deleted for it:
+
+- **A word removed here and reviewed there since** stays out of the list. `cardsIn()` (`lib/list-scope.ts`) leaves its card out of sessions, counts and exports. The card keeps its progress and goes on if the word is added again. This is for the user's own lists: the words of a built-in one go only along with their list, until that is made anew.
+- **A list deleted here and studied there since** comes back as a row, since studying in order writes it, but without its words. `isListShown()` leaves it out of the lists screen and the bookmark menu. It is known by its entries, which all have the one date of the deletion. So a list of one word does come back, empty, and so does one that lost a word on the other device that this one had not heard of. A list restored from a backup without words stays hidden if it had several when it was deleted. If a word was added to the list since, it is shown with that word.
+- **A word added on both devices** is two rows of `list_entries`. After a compare, `mergeWordsAddedTwice()` (`db/added-twice.ts`) keeps the one that is last in the list, so that nobody studying it in order skips that word. The kept one is dated just after the newest of them, and the others just after themselves. What `lib/study-place.ts` had noted to ask again goes to the kept one. A device that has not yet heard of a word's double removes only the one it knows. Then the word stays, unless another device had already made them one.
+
+A place in a list studied in order syncs as a count of words. If a word before it goes on one device, removed or as a double, while another that has not heard of that studies on and syncs the count, the count takes in one word too many, and that word waits until the list starts over.
+
+An older build beside these goes on showing such a word, list or double as before.
 
 #### Soft deletes
 
@@ -1089,9 +1099,11 @@ The queue drains in the `finally` block after the current sync completes. If tha
 
 A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. It gets 10 seconds, as Clerk goes on trying for minutes, and holds up nothing that waits in `withoutSync()`. A token that comes later is stored for the next try. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
 
-- No connection, which includes a request that timed out and Clerk giving no session token: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
+If the server refuses the token in use and no new one can be had, the sync fails with that refusal, "HTTP status 401", and is tried again at every tick too. A new token is asked for at most once a minute, as described under [Turso client](#turso-client-dbturso-clientts).
+
+- No connection, which includes a request that timed out and Clerk giving no session token at the start of a sync: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
 - No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
-- Anything else: the error banner, for 15 seconds
+- Anything else, a refused token included: the error banner, for 15 seconds
 
 A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
 
@@ -1128,7 +1140,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | Key                      | Purpose                                                      |
 | ------------------------ | ------------------------------------------------------------ |
 | `last_sync_completed_at` | ISO timestamp of last successful sync                        |
-| `compared_version`       | The server's version when this device last knew all it holds |
+| `compared_at_version`    | The server's version when this device last knew all it holds |
 | `compared_at`            | When it last compared                                        |
 | `last_pushed_at`         | Edits since then go with the next push                       |
 | `last_pulled_at`         | When this device last held all that the server had           |

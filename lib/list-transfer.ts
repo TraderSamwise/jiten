@@ -1,3 +1,4 @@
+import { cardsIn, singleList } from "./list-scope";
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { CardFace, FlashcardMode } from "@/db/types";
@@ -150,12 +151,13 @@ export async function buildListExport(
 
   if (includeStudyHistory) {
     const studyPosition = await countStudied(getUserDrizzle(userDb), listId);
+    const inList = cardsIn(singleList(listId));
 
     if (flashcardMode === "simple_srs") {
       // Export simple SRS data
       const srsRows = await userDb.getAllAsync<any>(
-        "SELECT entry_id, kanji_literal, simple_stage, simple_n, simple_interval, simple_relearning, simple_run FROM srs_cards WHERE list_id = ? AND simple_stage IS NOT NULL AND deleted_at IS NULL",
-        [listId],
+        `SELECT entry_id, kanji_literal, simple_stage, simple_n, simple_interval, simple_relearning, simple_run FROM srs_cards WHERE ${inList.clause} AND simple_stage IS NOT NULL AND deleted_at IS NULL`,
+        inList.args,
       );
 
       result.simpleSrsData = {
@@ -177,8 +179,8 @@ export async function buildListExport(
     } else {
       // Export FSRS data
       const srsRows = await userDb.getAllAsync<any>(
-        "SELECT * FROM srs_cards WHERE list_id = ? AND deleted_at IS NULL",
-        [listId],
+        `SELECT * FROM srs_cards WHERE ${inList.clause} AND deleted_at IS NULL`,
+        inList.args,
       );
 
       const srsCards = [];

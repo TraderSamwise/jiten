@@ -36,6 +36,7 @@ import {
   resetLocalUserData,
   softDelete,
 } from "./sync-helpers";
+import { COMPARED_VERSION_KEY } from "./sync-local";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -817,7 +818,7 @@ describe("a row that cannot simply be written", () => {
     }
     for (const device of devices) {
       await setMeta(device, "last_pushed_at", now());
-      await setMeta(device, "compared_version", "-1");
+      await setMeta(device, COMPARED_VERSION_KEY, "-1");
     }
     pass(1000);
   }
@@ -865,7 +866,7 @@ describe("a row that cannot simply be written", () => {
     pass(1000);
     // a has not heard of b's row, so it sends the pair too.
     const [{ value }] = onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
-    await setMeta(a, "compared_version", String(value));
+    await setMeta(a, COMPARED_VERSION_KEY, String(value));
     await setMeta(a, "last_seen_push_version", String(value));
     await a.db.runAsync("UPDATE confusion_pairs SET updated_at = ?", [now()]);
     await syncOn(a);
@@ -1355,6 +1356,22 @@ describe("a server without room", () => {
     );
     cap(size() + 5);
     expect((await syncOn(a)).error).toMatch(FULL);
+  });
+
+  it("still gives a device with something to send the texts of new books", async () => {
+    const [a, b] = devices;
+    await syncOn(b);
+    await a.db.runAsync(
+      "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES ('b', 'B', 'text', ?, ?)",
+      [now(), now()],
+    );
+    await syncOn(a);
+    cap(size());
+    for (let i = 0; i < 100; i++) await saveNote(b, `k${i}`, "x".repeat(500));
+    expect((await syncOn(b)).error).toMatch(FULL);
+    expect(await b.db.getAllAsync("SELECT raw_content FROM books")).toEqual([
+      { raw_content: "text" },
+    ]);
   });
 
   it("is told apart from a full device", async () => {

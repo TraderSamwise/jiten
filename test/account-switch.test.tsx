@@ -392,8 +392,9 @@ async function start(platform: "web" | "native") {
   h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
-  for (let i = 0; i < 100 && !h.app?.db && !h.questions.length; i++) await pass(10);
-  expect(h.app.db || h.questions.length).toBeTruthy();
+  const isUp = () => h.app?.db || h.questions.length || h.choice?.visible;
+  for (let i = 0; i < 100 && !isUp(); i++) await pass(10);
+  expect(isUp()).toBeTruthy();
 }
 /** Delete the account in the app's dialog, with the first kind of data left unticked. */
 async function deleteAccount() {
@@ -427,7 +428,14 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       getToken: async () => "t",
       tokenStatus: 200,
     });
-    Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
+    Object.assign(h, {
+      app: null,
+      choice: null,
+      questions: [],
+      alerts: [],
+      onUser: new Set(),
+      clouds: {},
+    });
     Object.assign(h, {
       onLeave: null,
       handOvers: 0,
@@ -625,46 +633,83 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     },
   );
 
+  it("does not take data made signed out for another account's if it opens signed in", async () => {
+    h.storage.set("last_signed_in_user", "local");
+    const name = await add(h.device, "ann");
+    setUser("ann");
+    await start(platform);
+    expect(h.questions).toEqual([]);
+    expect(h.choice.visible).toBe(true);
+    expect(await rows(h.device)).toEqual(inAll([name]));
+  });
+
   // Builds before JTN-54 noted this too if the session ended at the question of another account.
-  it.each([
-    [
-      "marks",
-      "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('ann', 1, datetime('now'))",
-    ],
-    [
-      "progress in built-in lists",
-      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+  describe.each([
+    ["in the database", () => setDataOwner(h.device, "local")],
+    ["by an old build", async () => void h.storage.set("last_signed_in_user", "local")],
+  ])("noted as made signed out %s", (_where, note) => {
+    it.each([
+      [
+        "marks",
+        "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('ann', 1, datetime('now'))",
+      ],
+      [
+        "notes on primitives",
+        "INSERT INTO primitive_note_assoc (literal, word, target) VALUES ('ann', 'x', 'y')",
+      ],
+      [
+        "progress in built-in lists",
+        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
          scheduled_days, reps, lapses, state, created_at, updated_at)
        VALUES ('ann', 'default-x', 1, '', 0, 0, 0, 0, 1, 0, 2, '2026-01-01', '2026-01-01')`,
-    ],
-  ])(
-    "asks before it gives %s to the next account, if nobody knows whose they are",
-    async (_, add) => {
-      await setDataOwner(h.device, "local");
-      await h.device.runAsync(
-        "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES ('default-x', 'x', 1, '', '')",
-      );
-      await h.device.runAsync(add);
-      await start(platform);
-      setUser("ben");
-      await pass(3_000);
-      expect(h.choice.visible).toBe(true);
-      h.choice.onChoice("use-cloud");
-      await pass(20_000);
-      expect(await getDataOwner(h.device)).toBe("ben");
-      expect(await marks()).toEqual([]);
-      for (const db of [h.device, h.clouds.ben.db])
-        expect(await db.getAllAsync("SELECT id FROM srs_cards WHERE id = 'ann'")).toEqual([]);
-    },
-  );
+      ],
+    ])(
+      "asks before it gives %s to the next account, if nobody knows whose they are",
+      async (_, add) => {
+        await note();
+        await h.device.runAsync(
+          "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES ('default-x', 'x', 1, '', '')",
+        );
+        await h.device.runAsync(add);
+        await start(platform);
+        setUser("ben");
+        await pass(3_000);
+        expect(h.choice.visible).toBe(true);
+        h.choice.onChoice("use-cloud");
+        await pass(20_000);
+        expect(await getDataOwner(h.device)).toBe("ben");
+        expect(await marks()).toEqual([]);
+        expect(await h.device.getAllAsync("SELECT * FROM primitive_note_assoc")).toEqual([]);
+        for (const db of [h.device, h.clouds.ben.db])
+          expect(await db.getAllAsync("SELECT id FROM srs_cards WHERE id = 'ann'")).toEqual([]);
+      },
+    );
+  });
 
-  it("asks nothing of the first account on an empty device, whatever was noted", async () => {
-    await setDataOwner(h.device, "local");
+  const MARK =
+    "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('m', 1, datetime('now'))";
+  it.each([
+    ["on an empty device, whatever was noted", "local", []],
+    ["with marks of their own", null, [MARK]],
+    [
+      "with cards that nobody has studied",
+      "local",
+      [
+        "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES ('default-x', 'x', 1, '', '')",
+        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES ('new', 'default-x', 1, '', 0, 0, 0, 0, 0, 0, 0, '', '1970-01-01T00:00:00.000Z')`,
+      ],
+    ],
+  ])("asks nothing of the first account %s", async (_what, noted, filled) => {
+    if (noted) await setDataOwner(h.device, noted);
+    for (const sql of filled) await h.device.runAsync(sql);
     await start(platform);
     setUser("ann");
     await pass(20_000);
     expect(h.choice.visible).toBe(false);
-    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    expect(await getDataOwner(h.device)).toBe("ann");
+    expect(await rows(h.device)).toEqual(expect.arrayContaining(await rows(h.clouds.ann.db)));
   });
 
   it("replaces the local data with the cloud's whole or not at all", async () => {

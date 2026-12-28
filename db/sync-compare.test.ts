@@ -8,6 +8,7 @@ import type * as SQLite from "expo-sqlite";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createTestDb } from "@/test/test-db";
 import { importArticle } from "@/lib/article-import";
+import { importBackup } from "@/lib/data-backup";
 import { logSessionSummary } from "@/lib/practice-logger";
 import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
 import {
@@ -23,6 +24,7 @@ import {
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
+import { COMPARED_VERSION_KEY, LAST_SEEN_PUSH_VERSION_KEY } from "./sync-local";
 import { DATA_CATEGORIES, deleteSelectedData, MUTABLE_TABLES } from "./sync-helpers";
 import { noteRemovedBooks } from "./unsent-changes";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
@@ -161,6 +163,72 @@ describe("rows of one day that are not the same rows", () => {
       ["x", "y"].map((key, i): [string, string] => [key, times[i]]),
     );
     expect(await differing(here, there)).toEqual([["y"], ["x"]]);
+  });
+
+  it.each(["00:00:00.000", "12:34:56.789"])(
+    "are found at %s though their keys add up to the same",
+    async (at) => {
+      const [here, there] = ["丈下", "三上"].map((keys) =>
+        [...keys].map((key): [string, string] => [key, at]),
+      );
+      expect(await differing(here, there)).toEqual([
+        ["丈", "下"],
+        ["三", "上"],
+      ]);
+    },
+  );
+
+  it("are found though they are the same node of two course units", async () => {
+    const at = "00:00:10.000";
+    expect(await differing([["rtk:12:10", at]], [["rtk:22:10", at]])).toEqual([
+      ["rtk:12:10"],
+      ["rtk:22:10"],
+    ]);
+  });
+
+  it("reach the server after a backup is restored", async () => {
+    const restore = (early: string, late: string, last: string) => {
+      const notes = [...early, ...late].map((literal, i) => {
+        const updated_at = `2026-0${i < 2 ? 2 : last}-02T00:00:00.000Z`;
+        return { literal, mnemonic: updated_at, updated_at, deleted_at: null };
+      });
+      return importBackup(a, JSON.stringify({ version: 1, tables: { user_kanji_notes: notes } }));
+    };
+    await restore("三上", "丈下", "1");
+    await syncOn(a);
+    pass(120_000);
+    await restore("丈下", "三上", "3");
+    await syncOn(a);
+    const all = "SELECT literal, mnemonic, updated_at FROM user_kanji_notes ORDER BY literal";
+    expect(server.prepare(all).all()).toEqual(await a.getAllAsync(all));
+  });
+});
+
+describe("rows that earlier builds left behind", () => {
+  it("reach the server with one compare after the update, also from the only device", async () => {
+    await a.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES (?, ?, ?)",
+      ["丈", "new", now()],
+    );
+    pass(600_000);
+    await syncOn(a);
+    server.exec(
+      "UPDATE user_kanji_notes SET mnemonic = 'old', updated_at = '2026-01-01T00:00:00.000Z'",
+    );
+    // The mark of those builds, which says that nothing differs.
+    await a.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+    await a.runAsync(
+      "INSERT INTO sync_meta (key, value) SELECT 'compared_version', value FROM sync_meta WHERE key = ?",
+      [LAST_SEEN_PUSH_VERSION_KEY],
+    );
+    vi.mocked(console.log).mockClear();
+    for (let time = 0; time < 3; time++) await syncOn(a);
+    expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").all()).toEqual([
+      { mnemonic: "new" },
+    ]);
+    const said = vi.mocked(console.log).mock.calls.join("\n");
+    expect(said.match(/ms compared at/g)).toHaveLength(1);
+    expect(said.match(/ms no compare at/g)).toHaveLength(2);
   });
 });
 
