@@ -1315,7 +1315,7 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 
-3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. Same routes as the Vercel rewrites in `vercel.json`:
+3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app, which passes the path and query on as they are:
 
 | Dev URL                              | Proxied to                    |
 | ------------------------------------ | ----------------------------- |
@@ -1323,7 +1323,9 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 | `localhost:3001/proxy/syosetu-api/*` | `https://api.syosetu.com/*`   |
 | `localhost:3001/proxy/syosetu/*`     | `https://ncode.syosetu.com/*` |
 
-In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by Vercel rewrites.
+In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by the Vercel rewrite; `server/routes/proxy.test.ts` puts every address the app builds through it.
+
+Syosetu answers the production server with a 403 for every page of a novel, whatever headers it sends, so novels open only in the native app. The search works. The website says so (`NOVELS_REFUSED` in `lib/syosetu-api.ts`).
 
 The API is deployed to Vercel as a single catch-all function (`api/[...route].ts` → `getRequestListener(app.fetch)` on the Node runtime; a `vercel.json` rewrite routes nested `/api/*` paths to it). Native (iOS/Android) doesn't use the local proxy — it calls external APIs directly — and uses the configured `EXPO_PUBLIC_API_BASE_URL` for the backend.
 
