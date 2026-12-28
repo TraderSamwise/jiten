@@ -1527,14 +1527,14 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   };
   const both = Object.entries(replace);
 
-  /** Keep the cloud from answering whether it is there, until this is called. */
-  const holdAnswer = () => {
+  /** Keep the cloud from answering whether it is there the nth time, until this is called. */
+  const holdAnswer = (nth: number) => {
     const { client } = h.clouds.ann;
     const { execute } = client;
     let answer!: () => void;
     const held = new Promise<void>((resolve) => (answer = resolve));
     client.execute = async (query: unknown) => {
-      if (query === "SELECT 1") await held;
+      if (query === "SELECT 1" && --nth <= 0) await held;
       return execute(query);
     };
     return answer;
@@ -1707,7 +1707,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    const answer = holdAnswer();
+    const answer = holdAnswer(2);
     ask();
     await pass(5_000);
     const name = await edit("ann");
@@ -1724,7 +1724,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await start(platform);
       setUser("ann");
       await pass(20_000);
-      const answer = holdAnswer();
+      const answer = holdAnswer(2);
       ask();
       await pass(5_000);
       const at = new Date().toISOString();
@@ -1744,7 +1744,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     setUser("ann");
     await pass(20_000);
     const before = await rows(h.device);
-    holdAnswer();
+    holdAnswer(2);
     ask();
     await pass(20_000);
     expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*connection/i)]);
@@ -1754,6 +1754,44 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
+  it.each(both)("gives up %s if a sync already waits for the cloud without end", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { client } = h.clouds.ann;
+    for (const call of Object.keys(client)) client[call] = () => new Promise(() => {});
+    await edit("ann");
+    await pass(40_000);
+    expect(h.app.sync.syncStatus).toBe("syncing");
+    const before = await rows(h.device);
+    ask();
+    await pass(11_000);
+    expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*connection/i)]);
+    expect(await rows(h.device)).toEqual(before);
+  });
+
+  it.each(both)("clears no other account's data for %s", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.offline = true;
+    const name = await edit("ann");
+    setUser(null);
+    await pass(1_000);
+    h.offline = false;
+    h.answer = null;
+    setUser("ben");
+    await pass(20_000);
+    expect(h.questions).toHaveLength(1);
+    ask();
+    await pass(20_000);
+    expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+    expect(h.questions).toHaveLength(1);
+    expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*account/i)]);
+  });
+
   it.each(["answers", "never answers"])(
     "says and clears nothing once a hard sync is cancelled, if the cloud %s",
     async (what) => {
@@ -1761,7 +1799,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await start(platform);
       setUser("ann");
       await pass(20_000);
-      const answer = holdAnswer();
+      const answer = holdAnswer(2);
       replace["a hard sync"]();
       await pass(5_000);
       const hydrated = h.hydrated.length;
@@ -1779,7 +1817,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    holdAnswer();
+    holdAnswer(2);
     ask();
     await pass(5_000);
     setUser("ben");
@@ -1831,7 +1869,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     const name = await edit("ann");
     setUser("ann");
     await pass(3_000);
-    holdAnswer();
+    holdAnswer(1);
     h.choice.onChoice("use-cloud");
     await pass(20_000);
     expect(await rows(h.device)).toEqual(inAll([name]));

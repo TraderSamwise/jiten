@@ -169,10 +169,9 @@ const ONLY_HERE = {
 };
 
 /**
- * Have the next sync fetch everything again. In one transaction, or an app closed
- * halfway would never fetch what is gone. What the cloud has no copy of stays, and
- * reviews wait for their cards to come back. What the app saves meanwhile waits too.
- * `check` sees all that was saved before, and nothing is cleared if it throws.
+ * Have the next sync fetch everything again, but for what the cloud has no copy of. In one
+ * transaction, or an app closed halfway would never fetch it. What the app saves meanwhile
+ * waits. `check` sees all that was saved before, and nothing is cleared if it throws.
  */
 export const resetLocalUserData = (
   db: WrappedUserDb,

@@ -243,8 +243,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   /** Throws unless the cloud answers this account now. For before anything is cleared. */
   const requireCloud = useCallback(async () => {
     try {
-      const turso = await connect();
-      await withLimit(turso.execute("SELECT 1"));
+      await withLimit(connect().then((turso) => turso.execute("SELECT 1")));
     } catch (err) {
       throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
     }
@@ -429,24 +428,30 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   const replaceWithCloud = useCallback(
     async ({ signal, mayLose }: ReplaceOptions = {}) => {
-      if (!userDb) return;
+      // Until then the data may be another account's, and no sync would send or fetch any.
+      if (!userDb || !reconciled)
+        throw new Error(
+          "Nothing on this device was cleared, as its data is not ready for this account yet.",
+        );
       // Nobody waits for it any more, and it must not speak to the next account.
       const isOver = () => !!signal?.aborted || !mountedRef.current;
       let cleared = false;
       try {
         const askedAt = new Date().toISOString();
+        // Before waiting for any sync, as one has no limit if the cloud never answers.
+        await requireCloud();
+        if (isOver()) return;
         if (mayLose) {
           const sent = await doSyncRef.current({ asked: true, compareNow: true });
           if (isOver()) return;
-          if (!sent.ok || (await hasRefusedChanges(userDb))) {
-            await requireCloud();
-            // Outside withoutSync(), as the answer can take any time.
-            if (isOver() || !(await mayLose(sent.error))) return;
-          }
+          // Outside withoutSync(), as the answer can take any time.
+          if (!sent.ok || (await hasRefusedChanges(userDb)))
+            if (!(await mayLose(sent.error))) return;
         }
         // A sync still running would record as compared what is wiped here.
         await withoutSync(async () => {
           if (isOver()) return;
+          // Again, as all of that may have taken long.
           await requireCloud();
           if (isOver()) return;
           await resetLocalUserData(userDb, async (tx) => {
@@ -472,7 +477,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         `This device was cleared, but the download failed: ${error} It is tried again while the app is open.`,
       );
     },
-    [userDb, withoutSync, requireCloud],
+    [userDb, reconciled, withoutSync, requireCloud],
   );
 
   const syncWithChoice = useCallback(
