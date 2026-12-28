@@ -231,10 +231,16 @@ function trimQuery(query: string): string {
   return query.split("\0").join("").trim().slice(0, MAX_QUERY_LENGTH);
 }
 
+/** "dog" in quotes is dog, but quotes within a text are part of a meaning. */
+function dropOuterQuotes(text: string): string {
+  const inner = text.replace(/^["“”]+|["“”]+$/g, "").trim();
+  return /["“”]/.test(inner) ? text : inner;
+}
+
 /** One spelling of what was typed: ﾃﾚﾋﾞ is テレビ, ｔａｂｅｒｕ is taberu, 食べる。 is 食べる. */
 export function normalizeQuery(query: string): string {
   // One character can become eighteen, so the result is cut as well.
-  const text = trimQuery(trimQuery(query).normalize("NFKC").replace(/[‘’]/g, "'"));
+  const text = dropOuterQuotes(trimQuery(trimQuery(query).normalize("NFKC").replace(/[‘’]/g, "'")));
   if (!hasJapanese(text)) return text;
   return (
     text.replace(/^[\s「『【（(〜~・]+|[\s」』】）)（(。、．，.,！!？?…：:；;・]+$/g, "") || text
@@ -775,6 +781,12 @@ async function searchEnglishFts(
   return allResults;
 }
 
+/** The stored JSON without its keys: "text", "lang" and "eng" would match every sense. */
+const GLOSS_TEXT = `LOWER(REPLACE(s.glosses, '"lang":"eng","text":', ''))`;
+
+/** What GLOB takes for the edge of a word. Letters with an accent are part of it: café, shō. */
+const WORD_EDGE = "[^a-z0-9À-ỿ]";
+
 async function searchEnglishLike(
   db: SQLite.SQLiteDatabase,
   input: string,
@@ -792,16 +804,20 @@ async function searchEnglishLike(
   const seenIds = new Set<number>();
   const allResults: ScoredEntry[] = [];
 
-  // Tier 0: Exact word LIKE — ensures entries with the exact word aren't
+  // GLOB can say "no letter before or after", as in "dog (Canis familiaris)" and "to hurry".
+  // It has to look at every character, so LIKE sorts out most of the rows first.
+  const literal = cleaned.replace(/[*?[]/g, "[$&]");
+
+  // Tier 0: Exact word — ensures entries with the exact word aren't
   // drowned by prefix matches (e.g. "go" vs "good", "going", ...)
   const tier0Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
     `SELECT DISTINCT s.entry_id, e.priority, e.common
      FROM senses s
      JOIN entries e ON s.entry_id = e.id
-     WHERE s.glosses LIKE ? OR s.glosses LIKE ? OR s.glosses LIKE ? OR s.glosses LIKE ?
+     WHERE s.glosses LIKE ? AND ${GLOSS_TEXT} GLOB ?
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT ?`,
-    [`%"${cleaned}"%`, `%"${cleaned}",%`, `% ${cleaned} %`, `% ${cleaned},%`, limit * 2],
+    [`%${cleaned}%`, `*${WORD_EDGE}${literal}${WORD_EDGE}*`, limit * 2],
   );
   const tier0 = await applyGlossBonus(db, tier0Rows, input, 1500);
   for (const r of tier0) {
@@ -814,10 +830,10 @@ async function searchEnglishLike(
     `SELECT DISTINCT s.entry_id, e.priority, e.common
      FROM senses s
      JOIN entries e ON s.entry_id = e.id
-     WHERE s.glosses LIKE ? OR s.glosses LIKE ?
+     WHERE s.glosses LIKE ? AND ${GLOSS_TEXT} GLOB ?
      ORDER BY e.priority + (e.common * 50) DESC
      LIMIT ?`,
-    [`% ${cleaned}%`, `%"${cleaned}%`, limit * 4],
+    [`%${cleaned}%`, `*${WORD_EDGE}${literal}*`, limit * 4],
   );
   const tier1 = await applyGlossBonus(db, tier1Rows, input, 1000);
   for (const r of tier1) {
