@@ -62,7 +62,14 @@ export function fill(db: Database.Database, release: number, platform: Platform 
   const at = { created_at: day(1), updated_at: day(2) };
   insert(db, "lists", { id: "mine", name: "My words", study_position: 3, configured: 1, ...at });
   // Not a built-in list, though it is called like one.
-  insert(db, "lists", { id: "own", name: "JLPT N5 Words", configured: 1, ...at });
+  insert(db, "lists", {
+    id: "own",
+    name: "JLPT N5 Words",
+    configured: 1,
+    // Launches of these releases marked it by its name.
+    is_default: release >= 35 && release < FIRST_VERSIONED ? 1 : 0,
+    ...at,
+  });
   // An import dates many words alike, and its ids are random.
   for (const [i, id] of ["z", "b", "m"].entries())
     insert(db, "list_entries", {

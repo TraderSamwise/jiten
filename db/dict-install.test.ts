@@ -130,6 +130,7 @@ import {
   getStoredDictVersion,
   isDictFull,
   isDictReady,
+  setDictFull,
   setLocalVersion,
   type DictManifest,
 } from "./dict-download";
@@ -263,14 +264,27 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     const stored = async (version: number, app: number) => {
       await setLocalVersion(version);
       await AsyncStorage.setItem("dict-db-format", String(app));
-      await AsyncStorage.setItem("dict-db-full", "true");
-      expect(await isDictReady()).toBe(false);
-      return [await getStoredDictVersion(), await isDictFull()];
+      await setDictFull();
+      fs.writeFileSync(installed("dictionary-full.db"), "");
+      const ready = await isDictReady();
+      const full = (await isDictFull()) && fs.existsSync(installed("dictionary-full.db"));
+      return { ready, version: await getStoredDictVersion(), full };
     };
-    expect(await stored(DICT_BASE_VERSION, DICT_VERSION - 1)).toEqual([DICT_BASE_VERSION, true]);
-    // A newer app was rolled back.
-    expect(await stored(DICT_VERSION + 1, DICT_VERSION + 1)).toEqual([DICT_VERSION + 1, true]);
-    expect(await stored(DICT_BASE_VERSION - 1, DICT_BASE_VERSION - 1)).toEqual([null, false]);
+    const [base, now] = [DICT_BASE_VERSION, DICT_VERSION];
+    expect(await stored(base, now - 1)).toEqual({ ready: false, version: base, full: true });
+    // A newer app was rolled back, or this one is newer than the app that downloaded it.
+    expect(await stored(now + 1, now + 1)).toEqual({ ready: true, version: now + 1, full: true });
+    expect(await stored(now, now - 1)).toEqual({ ready: true, version: now, full: true });
+    expect(await stored(base - 1, base - 1)).toEqual({ ready: false, version: null, full: false });
+  });
+
+  it("does not keep the old full dictionary beside a new mini one", async () => {
+    await setDictFull();
+    fs.writeFileSync(installed("dictionary-full.db"), "old");
+    setReply({ kind: "complete", bytes: databaseBytes("new") });
+    await downloadDictionary({ ...MANIFEST, version: DICT_VERSION + 1 });
+    expect(await isDictFull()).toBe(false);
+    expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary.db"]);
   });
 
   it("does not mistake what a killed app left behind for a download", async () => {

@@ -12,7 +12,8 @@ export const BACKFILL_LIST_POSITIONS = `UPDATE list_entries SET position = ranke
    WHERE ranked.id = list_entries.id AND list_entries.position IS NULL`;
 
 /** Takes the built-in mark off a list the user made under a built-in list's name.
- *  Built-in lists were always made several at a time, with one date. */
+ *  Built-in lists were made several at a time, with one date. One left alone by a
+ *  launch cut short stays as the user's: too many lists is better than too few. */
 const unmarkOwnLists = (names: string) =>
   `UPDATE lists SET is_default = 0 WHERE is_default = 1 AND name IN (${names})
      AND created_at NOT IN (SELECT created_at FROM lists WHERE is_default = 1

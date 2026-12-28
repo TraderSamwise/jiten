@@ -41,4 +41,13 @@ describe("saving progress in a book", () => {
     await source().saveProgress({ bookId: "b1", charOffset: 0, totalChars: 10 });
     expect(await source().loadBook("b1")).toMatchObject({ charOffset: 0, totalChars: 10 });
   });
+
+  it("does not count the readings of an Aozora book with its own ruby", async () => {
+    const line = "<ruby>漢字<rp>（</rp><rt>かんじ</rt><rp>）</rp></ruby>を読む。";
+    await db.runAsync(
+      "UPDATE books SET source = 'aozora', raw_content = ?, char_offset = 0, scroll_position = 0.5",
+      [line.repeat(200)],
+    );
+    expect(await source().loadBook("b1")).toMatchObject({ charOffset: 600, totalChars: 1200 });
+  });
 });

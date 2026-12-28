@@ -134,19 +134,20 @@ export async function isDictReady(): Promise<boolean> {
     await clearStaleWebData(format);
     await AsyncStorage.removeItem(VERSION_KEY);
     await AsyncStorage.removeItem(FORMAT_KEY);
-    // Invalidate full DB so it gets re-downloaded with the new version
-    await AsyncStorage.removeItem(FULL_DB_KEY);
-    if (Platform.OS !== "web") {
-      try {
-        const FileSystem = require("expo-file-system/legacy");
-        const fullPath = `${FileSystem.documentDirectory}SQLite/${FULL_DB_NAME}`;
-        await FileSystem.deleteAsync(fullPath, { idempotent: true });
-        console.log("[DB] Deleted stale full dictionary DB");
-      } catch {}
-    }
+    await dropFullDictionary();
     return false;
   }
-  return version !== null && version >= DICT_VERSION && format === DICT_VERSION;
+  return version !== null && version >= DICT_VERSION;
+}
+
+/** The full file has no version of its own on record, so a new base must not keep an old one. */
+async function dropFullDictionary(): Promise<void> {
+  await clearDictFull();
+  if (Platform.OS === "web") return;
+  const fileSystem = await import("expo-file-system/legacy");
+  await fileSystem
+    .deleteAsync(`${fileSystem.documentDirectory}SQLite/${FULL_DB_NAME}`, { idempotent: true })
+    .catch((err) => console.warn("[DB] Could not delete the old full dictionary:", err));
 }
 
 /** Get the locally stored dict version (for use by provider init). */
@@ -156,8 +157,7 @@ export async function getStoredDictVersion(): Promise<number | null> {
 
 export async function checkForUpdate(manifest: DictManifest): Promise<boolean> {
   const local = await getLocalVersion();
-  const format = await getLocalFormat();
-  return local === null || format !== DICT_VERSION || manifest.version > local;
+  return local === null || manifest.version > local;
 }
 
 /**
@@ -200,8 +200,8 @@ export async function downloadDictionary(
       onProgress,
     });
   }
+  await dropFullDictionary();
   await setLocalVersion(manifest.version);
-  // Note: do NOT set dict-db-full — this is the mini version
 }
 
 export async function downloadFullDictionary(

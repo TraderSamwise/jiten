@@ -1,4 +1,4 @@
-import { and, eq, isNull, max } from "drizzle-orm";
+import { and, count, eq, isNull, max } from "drizzle-orm";
 import { createNewCard } from "@/stores/srs";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
@@ -79,15 +79,18 @@ function endWrite(key: string): void {
   else writesInFlight.delete(key);
 }
 
-/** Next append position for a list (MAX(position) + 1, or 0 for an empty list). */
+/**
+ * Next append position for a list, 0 for an empty one. Entries may have come from
+ * the cloud without a position, and the devices that ranked them counted those too.
+ */
 async function nextListPosition(db: UserDrizzle, listId: string): Promise<number> {
   const [row] = await startsEdit(
     db
-      .select({ maxPos: max(listEntries.position) })
+      .select({ maxPos: max(listEntries.position), entries: count() })
       .from(listEntries)
       .where(eq(listEntries.listId, listId)),
   );
-  return (row?.maxPos ?? -1) + 1;
+  return Math.max((row?.maxPos ?? -1) + 1, row?.entries ?? 0);
 }
 
 // ---------------------------------------------------------------------------

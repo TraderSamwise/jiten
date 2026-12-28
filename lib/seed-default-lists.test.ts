@@ -169,6 +169,28 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(await seedDefaultListsIfNeeded(db, dictDb)).toBe(false);
   });
 
+  test("finishes making lists again after being cut short", async () => {
+    const dictDb = (dies: boolean) => {
+      let reads = 0;
+      return {
+        getAllAsync: async () => {
+          if (dies && ++reads > 3) throw new Error("killed");
+          return [{ id: 1, literal: "日" }];
+        },
+        getFirstAsync: async () => null,
+      } as unknown as SQLite.SQLiteDatabase;
+    };
+    for (const key of ["default_lists_seeded_v3", "default_vocab_lists_seeded_v2"])
+      await db.runAsync("INSERT INTO app_flags (key, value) VALUES (?, '1')", [key]);
+    await expect(seedDefaultListsIfNeeded(db, dictDb(true))).rejects.toThrow("killed");
+    await seedDefaultListsIfNeeded(db, dictDb(false));
+
+    const count = (table: string) => db.getFirstAsync(`SELECT COUNT(*) AS n FROM ${table}`);
+    const made = await db.getAllAsync("SELECT id FROM lists WHERE name NOT LIKE 'RTK%'");
+    expect(made).toHaveLength(16);
+    expect(await count("list_entries")).toEqual(await count("lists"));
+  });
+
   test("skips if flags already set", async () => {
     await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('default_lists_seeded_v3', '1')");
     await db.runAsync(

@@ -79,6 +79,8 @@ export async function seedDefaultListsIfNeeded(
     [FLAG_KEY],
   );
   if (!kanjiFlag || !(await haveLists(userDb, KANJI_LIST_DEFS))) {
+    // Cut short with the flag set, the lists made so far would pass for all of them.
+    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [FLAG_KEY]);
     // Delete old default kanji lists (JLPT levels changed in v18)
     const oldKanjiListNames = KANJI_LIST_DEFS.map((d) => d.name);
     const ph = oldKanjiListNames.map(() => "?").join(",");
@@ -106,6 +108,7 @@ export async function seedDefaultListsIfNeeded(
     [VOCAB_FLAG_KEY],
   );
   if (!vocabFlag || !(await haveLists(userDb, VOCAB_LIST_DEFS))) {
+    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [VOCAB_FLAG_KEY]);
     // Delete old default vocab lists (JLPT levels changed in v19)
     const oldVocabListNames = VOCAB_LIST_DEFS.map((d) => d.name);
     const vph = oldVocabListNames.map(() => "?").join(",");

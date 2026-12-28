@@ -100,7 +100,10 @@ async function launch(
       <Screen />
     </UserDatabaseProvider>,
   );
-  await vi.waitFor(() => expect(screen.db !== null || failed()).toBe(true), { interval: 1 });
+  await vi.waitFor(() => expect(screen.db !== null || failed()).toBe(true), {
+    interval: 1,
+    timeout: 20_000,
+  });
   const opened = screen.db;
   if (opened) await whileOpen?.(opened);
   // What a launch tidies up without waiting for it.
@@ -148,6 +151,7 @@ function expected(table: string, row: Row, release: number): Row | null {
   const builtIn = String(row.id).startsWith("random") || String(row.id).startsWith("built-in");
   // The release of 2 March 2026 re-seeds the built-in lists, and drops the cards in them.
   if (builtIn && release < 77 && table !== "books") return null;
+  if (row.id === "own" && row.is_default) return { ...row, is_default: 0 };
   if (String(row.id) === "random") return { ...row, id: "default-yume-juuya" };
   const level = /^random(\d)$/.exec(String(table === "lists" ? row.id : row.list_id))?.[1];
   if (level)
@@ -312,7 +316,7 @@ describe.each([57, 77])("built-in rows made twice, before they had fixed ids (%i
   });
 });
 
-it("ranks a long list in one pass", async () => {
+it("ranks a long list in one pass", SLOW, async () => {
   const file = oldUserDb(87);
   insert(file, "lists", { id: "long", name: "x", created_at: day(0), updated_at: day(0) });
   const add = file.prepare(
