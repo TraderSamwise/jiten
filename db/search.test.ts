@@ -366,6 +366,127 @@ describe("searchDictionary on text that begins many words", () => {
   });
 });
 
+describe("searchDictionary on other ways to write a word", () => {
+  beforeEach(() => {
+    const noun = (kana: string, romaji: string, gloss: string, kanji?: string): Word =>
+      ({ kanji, kana, romaji, pos: ["n"], glosses: [gloss] }) as Word;
+    const words = [
+      noun("テレビ", "terebi", "television"),
+      noun("てれびっこ", "terebikko", "child who watches a lot of television", "てれびっ子"),
+      noun("ティーシャツ", "teiishatsu", "T-shirt", "Ｔシャツ"),
+      noun("さんがつ", "sangatsu", "March", "３月"),
+      noun("ケーワイ", "keewai", "unable to read the situation", "ＫＹ"),
+      noun("きょう", "kyou", "today", "今日"),
+      noun("とうきょう", "toukyou", "Tokyo", "東京"),
+      noun("カフェ", "kafe", "café"),
+      noun("な", "na", "don't"),
+      noun("じ", "ji", "o'clock", "時"),
+      noun("どんたく", "dontaku", "Dontaku festival"),
+      { ...noun("たべる", "taberu", "to eat", "食べる"), pos: ["v1", "vt"] },
+      { ...noun("たかい", "takai", "high", "高い"), pos: ["adj-i"] },
+      { ...noun("しずか", "shizuka", "quiet", "静か"), pos: ["adj-na"] },
+      noun("おおさか", "oosaka", "Osaka", "大阪"),
+      noun("コーヒー", "koohii", "coffee"),
+      { ...noun("しぬ", "shinu", "to die", "ﾀﾋぬ"), pos: ["v5n", "vi"] },
+      noun("オビ＝ワン・ケノービ", "obi=wan/kenoobi", "Obi-Wan Kenobi"),
+      { ...noun("ただす", "tadasu", "to correct", "正す"), pos: ["v5s", "vt"] },
+      { ...noun("ただしい", "tadashii", "right", "正しい"), pos: ["adj-i"] },
+    ];
+    words.forEach((word, i) => addWord(raw, 4000000 + i, word));
+  });
+
+  const search = async (query: string) => {
+    const { japanese, englishMatches } = await searchDictionary(db, query);
+    return (englishMatches?.length ? englishMatches.map((m) => m.entry) : japanese).map(
+      getDisplayText,
+    );
+  };
+
+  test.each([
+    ["てれび", "テレビ"],
+    ["ﾃﾚﾋﾞ", "テレビ"],
+    ["Tシャツ", "Ｔシャツ"],
+    ["tシャツ", "Ｔシャツ"],
+    ["3月", "３月"],
+    ["KY", "ＫＹ"],
+    ["ｔａｂｅｒｕ", "食べる"],
+    ["食べる。", "食べる"],
+    ["「食べる」", "食べる"],
+    ["tōkyō", "東京"],
+    ["Ōsaka", "大阪"],
+    ["kōhī", "コーヒー"],
+    ["ﾀﾋぬ", "ﾀﾋぬ"],
+    ["ﾀﾋね", "ﾀﾋぬ"],
+    ["オビ＝ワン", "オビ＝ワン・ケノービ"],
+    ["【食べる】", "食べる"],
+    ["café", "カフェ"],
+    ["don't", "な"],
+    ["don’t", "な"],
+    ["o'clock", "時"],
+    ["食べすぎました", "食べる"],
+    ["高過ぎる", "高い"],
+    ["静かすぎて", "静か"],
+  ])("%s finds %s first", async (query, word) => {
+    expect((await search(query))[0]).toBe(word);
+  });
+
+  test("the word as it was typed comes before the same reading in katakana", async () => {
+    addWord(raw, 4000100, {
+      kanji: "照美",
+      kana: "てれび",
+      romaji: "terebi",
+      pos: ["n"],
+      glosses: ["x"],
+    });
+    expect(await search("てれび")).toEqual(["照美", "テレビ", "てれびっ子"]);
+  });
+
+  test("small letters are romaji and not a headword in capitals", async () => {
+    expect(await search("ky")).toEqual(["今日"]);
+  });
+
+  test("正しすぎる can be 正しい and 正す", async () => {
+    expect((await search("正しすぎる")).sort()).toEqual(["正しい", "正す"].sort());
+  });
+
+  test("a headword in full width does not cut the English list short", async () => {
+    const extra = ["ＴＶ", "画面", "消す"];
+    extra.forEach((kanji, i) => {
+      const word = { kanji, kana: `あ${i}`, romaji: `a${i}`, pos: ["n"] };
+      addWord(raw, 4000200 + i, { ...word, glosses: [["x", "TV", "wall of TVs"][i]] });
+    });
+    expect((await search("TV")).sort()).toEqual([...extra].sort());
+  });
+
+  test("shows the same meaning for full-width as for plain letters", async () => {
+    addWord(raw, 4000300, {
+      kanji: "丸",
+      kana: "まる",
+      romaji: "maru",
+      pos: ["n"],
+      glosses: ["yen", "circle"],
+    });
+    for (const query of ["circ", "ｃｉｒｃ"]) {
+      const { englishMatches } = await searchDictionary(db, query);
+      expect(englishMatches?.[0].matchedGloss).toBe("circle");
+    }
+  });
+
+  test("a sign on its own and a very long paste find nothing", async () => {
+    for (const query of [
+      "。",
+      "'",
+      "%",
+      "ki".repeat(5000),
+      "きの".repeat(5000),
+      "\0",
+      "\ufdfa".repeat(200),
+    ]) {
+      expect(await search(query)).toEqual([]);
+    }
+  });
+});
+
 describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictionaries", () => {
   let dictRaw: Database.Database;
   let extRaw: Database.Database;
