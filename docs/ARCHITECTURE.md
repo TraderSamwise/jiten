@@ -765,7 +765,7 @@ over a `BroadcastChannel`.
   finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
   with `DatabaseElsewhereError`, and the user is told, once for a run of them. A refused read is not
   reported, as screens read for themselves, so wrap the read that an edit starts with in `startsEdit()`.
-- One open of the dictionary at a time: whoever opens it, a start or a download, holds the claim in `db/provider.tsx` (`dictOpenRef`). A hand-over clears it. On web, after 30 seconds that the page was running, an open that has not ended no longer keeps the next return to the window from trying again, and closes its copy if it ends after all.
+- One open of the dictionary at a time: whoever opens it, a start or a download, holds the claim in `db/provider.tsx` (`dictOpenRef`). A hand-over clears it. On web, after 30 seconds that the page was running, an open that has not ended no longer keeps the next return to the window from trying again, or a download from replacing the file and opening that. It closes its copy if it ends after all.
 - Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
   they are leaving.
 - Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
