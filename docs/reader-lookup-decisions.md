@@ -1920,6 +1920,49 @@ counted. Most of it is the next entry. What is left:
   counts its text, so the page comes up short there. None of the sampled books
   uses that note.
 
+### A slice takes in whole paragraphs, or whole sentences of a very long one
+
+2026-12-28, JTN-134. The page gives every slice paragraphs of its own, so a cut
+inside a paragraph showed it as two: the line stopped early and the text went on
+as if in a new paragraph. The starter book had 庄太 | 郎は元来 in it. Furigana and
+the marks of saved words are looked up in each half alone, so a cut word also got
+a wrong reading: 冷 | たい was read ひや, 自 | 分 じ.
+
+`sliceContent` now takes in a paragraph of up to 1,000 characters whole. A longer
+one, as in a book stored as a single line, is cut after a sentence, and after the
+sentence's own reading or note. 「行くよ。」と云った。 is one sentence, and talk without
+anything between ends at 」「. A sentence of more than 1,000 characters is cut where the
+budget ends, as before. The rule for the edges is the same as above: a
+start only moves back, an end only moves on. Slices are cut when they are loaded
+and never stored, so a book already on a device gains from this as well, and no
+saved place, mark or pin has moved.
+
+Each book read through from its start, at 15 combinations of screen, font size
+and furigana. Readings are compared with those of the book rendered in one piece,
+at 6 slice sizes for the starter book and 2 for 坊っちゃん:
+
+|                                          | Starter book       | 坊っちゃん, one line of 40,000 |
+| ---------------------------------------- | ------------------ | ------------------------------ |
+| Cuts inside a paragraph, phone           | 29 of 30 → 0 of 27 | 77 of 77 → 74 of 74            |
+| of them inside a word                    | 13 → 0             | 24 → 0                         |
+| Readings that differ from the whole book | 20 → 0             | 17 → 0                         |
+
+A tap reads across a cut once both slices are on the page, and is not changed by
+this. While only the first is, it sees the text end there: of the taps on the last
+12 characters of a phone's slices, 28 of 321 (starter book) and 53 of 863 (坊っちゃん) were
+answered differently for it, どうし for どうしても. Now none are.
+
+Accepted:
+
+- A paragraph of more than 1,000 characters still shows a false new line at each
+  cut. Joining the halves is work for the page, not for the cut.
+- A slice is up to about 1,000 characters longer at either end. Rendering takes
+  about 110 ms more for each 1,000 characters, and 135 ms for a slice of 516.
+- Cutting a very long line reads its sentences from the start. In Hermes on a
+  computer, near the end of a line of 300,000 characters, that takes 150 ms where it
+  took 10. Copy nothing in that loop: Hermes copies what `slice` returns, V8 does not,
+  and one such copy per sentence took 5 s there and could not be seen under Node.
+
 ### A reading or a note belongs to the word before it
 
 2026-12-28, JTN-45. The model skips every `《…》` and `［＃…］`. The page showed some

@@ -225,7 +225,7 @@ No virtual DOM or framework — vanilla TypeScript compiled to a single JS bundl
 
 The reader never holds a whole book. `sliceContent(model, startChar, cpp * 3)` cuts a
 **slice** of three pages — about 600 characters on a phone, 1800 on a tablet, per
-`calcCharsPerPage` — and `renderSliceHtml` in `use-japanese-reader.ts` turns it into HTML:
+`calcCharsPerPage`, and on to the end of a paragraph — and `renderSliceHtml` in `use-japanese-reader.ts` turns it into HTML:
 
 ```
 sliceText → getBaseSliceHtml      (aozora/markup → HTML)
@@ -280,7 +280,8 @@ Handles format-aware text measurement and slicing for streaming pagination:
 - `parseBookContent()` → `TextModel` with total visible char count
 - In Aozora text, readings, notes and the `｜` before a word with a reading are not counted. Any other bar is on the page and counts. Before JTN-72 none was counted if a 《 followed in its line; `barsNotCounted()` converts places saved then
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
-- `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping
+- `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping,
+  and keeps a paragraph of up to 1,000 characters whole (a longer one is cut between sentences)
 - `calcCharsPerPage()` estimates viewport capacity from font size and furigana toggle
 - `calcTotalPages()` derives total pages for the progress bar
 

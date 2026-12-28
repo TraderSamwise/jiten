@@ -122,7 +122,8 @@ export function barsNotCounted(model: TextModel, start = Infinity): number {
     for (let i = 0; i < line.length; ) {
       if (i === blankEnd && start >= counted && start < counted + line.length - i) {
         // Any other note there is, for a place right before it, not blank.
-        const notes = line.slice(lastCounted, i).replace(NOTES_ON_WORD_BEFORE, "");
+        const between = line.slice(lastCounted, i);
+        const notes = between.slice(afterNotes(between, 0));
         if (start > counted || notes === "") return missedBefore;
       }
       if (line[i] === "《") {
@@ -321,7 +322,51 @@ function visibleCharToRawIndex(
  * What is said of the word before: its reading, with what may stand between them,
  * and any note that quotes it. None of it is counted.
  */
-const NOTES_ON_WORD_BEFORE = /^(?:［＃「[^］]*］|(?:［＃[^］]*］)*《[^》]*》)+/;
+const NOTES_ON_WORD_BEFORE = /(?:［＃「[^］]*］|(?:［＃[^］]*］)*《[^》]*》)+/y;
+
+/** Where what is said of the word before `at` ends. A copy of the line's rest would be slow. */
+function afterNotes(line: string, at: number): number {
+  NOTES_ON_WORD_BEFORE.lastIndex = at;
+  return NOTES_ON_WORD_BEFORE.test(line) ? NOTES_ON_WORD_BEFORE.lastIndex : at;
+}
+
+/** A longer paragraph is loaded in parts, of whole sentences if none is longer still. */
+const LONGEST_WHOLE = 1000;
+
+/** Where a sentence may end, with the brackets that close there. Or notation, to pass over. */
+const STOPS = /[｜|][^｜|《]+《[^》]+》|《[^》]*》?|［＃[^］]*］?|[。！？!?」』）)】〉”〟]+/g;
+
+/** 「行くよ。」と云った。 has one sentence, and 「行くよ」「待て」 has two. */
+function endsSentence(stop: string, next: string | undefined): boolean {
+  if (/^[｜|《［]/.test(stop)) return false;
+  return /[。！？!?]$/.test(stop) || (/[」』]$/.test(stop) && (next === "「" || next === "『"));
+}
+
+/**
+ * The paragraph or else the sentence that a cut at `at` would break. The page gives each
+ * side a line of its own, and looks up readings and words in each on its own.
+ */
+function textBrokenByCut(
+  line: string,
+  at: number,
+  count: (text: string) => number,
+  longest: number,
+): [number, number] | null {
+  if (at <= 0 || at >= line.length) return null;
+  if (count(line) <= longest) return [0, line.length];
+  let from = 0;
+  let to = line.length;
+  for (const { 0: stop, index } of line.matchAll(STOPS)) {
+    if (!endsSentence(stop, line[index + stop.length])) continue;
+    const end = afterNotes(line, index + stop.length);
+    if (end >= at) {
+      to = end;
+      break;
+    }
+    from = end;
+  }
+  return at < to && count(line.slice(from, to)) <= longest ? [from, to] : null;
+}
 
 /**
  * The part of a line that a cut at `at` would break: a ruby group, or a line of
@@ -350,6 +395,7 @@ function cutAt(
   model: TextModel,
   place: number,
   edge: "start" | "end",
+  longest: number,
 ): { index: number; place: number } {
   const { rawText, format, totalChars } = model;
   if (place <= 0) return { index: 0, place: 0 };
@@ -367,31 +413,35 @@ function cutAt(
   if (index > lineStart) {
     const rest = line.slice(index - lineStart);
     if (count(rest) === 0) index += rest.length;
-    else if (format === "aozora") index += NOTES_ON_WORD_BEFORE.exec(rest)?.[0].length ?? 0;
+    else if (format === "aozora") index = lineStart + afterNotes(line, index - lineStart);
   }
-  const broken = brokenByCut(line, index - lineStart, format);
+  const broken =
+    brokenByCut(line, index - lineStart, format) ??
+    textBrokenByCut(line, index - lineStart, count, longest);
   if (!broken) return { index, place };
 
   const [from, to] = broken;
   const after = place + count(line.slice(index - lineStart, to));
   const moved = edge === "end" ? after : after - count(line.slice(from, to));
   // Looked up again, so that a place is cut at one index however it was reached.
-  if (edge === "end" ? moved > place : moved < place) return cutAt(model, moved, edge);
+  if (edge === "end" ? moved > place : moved < place) return cutAt(model, moved, edge, longest);
   return { index: lineStart + (edge === "end" ? to : from), place };
 }
 
 /**
  * The `charBudget` characters of the book from `startVisibleChar`, and what is
- * around them where a cut would lose or add characters on the page. `charOffset`
- * and `endChar` are where the slice starts and ends.
+ * around them where a cut would lose or add characters on the page, or break a
+ * paragraph of up to `longest`. `charOffset` and `endChar` are where the slice
+ * starts and ends.
  */
 export function sliceContent(
   model: TextModel,
   startVisibleChar: number,
   charBudget: number,
+  longest = LONGEST_WHOLE,
 ): { text: string; charOffset: number; endChar: number } {
-  const start = cutAt(model, startVisibleChar, "start");
-  const end = cutAt(model, startVisibleChar + charBudget, "end");
+  const start = cutAt(model, startVisibleChar, "start", longest);
+  const end = cutAt(model, startVisibleChar + charBudget, "end", longest);
   return {
     text: model.rawText.slice(start.index, end.index),
     charOffset: start.place,

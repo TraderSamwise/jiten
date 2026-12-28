@@ -64,7 +64,10 @@ const SETTINGS_ACTIONS = {
 const ignoreWarning = () => {};
 
 const FILLER = "あ";
-const pad = (text: string, length: number) => text + FILLER.repeat(length - text.length);
+/** A paragraph of this length, so that the book can be cut after it. */
+const pad = (text: string, length: number) => `${text}${FILLER.repeat(length - text.length)}\n`;
+/** A line break is not among the characters of a book. */
+const charsIn = (book: string) => book.replaceAll("\n", "").length;
 
 /** 杏子 is on the first slice and again on the next; 丸木 is only on the next. */
 const FORWARD_BOOK = pad("杏子は帰った。", SLICE) + pad("杏子は泣いた。丸木は笑った。", SLICE);
@@ -238,7 +241,7 @@ describe.each([
       source: rawContent.includes("<ruby>") ? "aozora" : "import",
       rawContent,
       charOffset,
-      totalChars: rawContent.length,
+      totalChars: charsIn(rawContent),
       fontSize: FONT_SIZE,
     };
     // A new object each time, as a row read from the database is.
@@ -716,7 +719,7 @@ describe.each([
         lastCharOffset: (lastLoaded + 1) * CHARS_PER_PAGE - 1,
         localPage: 13,
       });
-      expect(reader.last("setNextContent")?.loadedEndChar).toBe(LONG_BOOK.length);
+      expect(reader.last("setNextContent")?.loadedEndChar).toBe(charsIn(LONG_BOOK));
       const report = { type: "scroll", charOffset: lastLoaded * CHARS_PER_PAGE, isLastPage: true };
       await reader.send(report, before);
       await reader.send(report, before);
@@ -869,7 +872,7 @@ describe.each([
       next.release();
       await act(() => jump);
       await settle();
-      expect(target(reader.last("reloadContent"))).toBe(LONG_BOOK.length);
+      expect(target(reader.last("reloadContent"))).toBe(charsIn(LONG_BOOK));
     });
 
     /** Pins re-run the opening. This one is being read while the second run is held. */
@@ -978,7 +981,7 @@ describe.each([
       pad("丸木は笑った。", CHARS_PER_PAGE) +
       LONG_BOOK.slice(CHARS_PER_PAGE).replace("丸木は笑った。", "杏子は泣いた。");
     const TURNED_TO = OPENED_AT + CHARS_PER_PAGE;
-    const JUMPED_TO = Math.round(LONG_BOOK.length * 0.83);
+    const JUMPED_TO = Math.round(charsIn(LONG_BOOK) * 0.83);
 
     test("leaving while a jump is still being rendered saves where the jump was going", async () => {
       const { reader } = await openMidJump();
@@ -994,12 +997,12 @@ describe.each([
       const { reader, finish } = await openMidJump(
         100,
         OPENED_AT,
-        LONG_BOOK.slice(0, -7) + "丸木は笑った。",
+        LONG_BOOK.slice(0, -8) + "丸木は笑った。",
       );
       await finish({ failing: false });
       await reader.swap(other);
       expect(reader.repaints()).toHaveLength(2);
-      expect(target(reader.last("reloadContent"))).toBe(LONG_BOOK.length);
+      expect(target(reader.last("reloadContent"))).toBe(charsIn(LONG_BOOK));
     });
 
     test("leaving while a jump to the start is still being rendered saves the start", async () => {
@@ -1128,7 +1131,7 @@ describe.each([
       slow.release();
       await act(() => jump);
       expect(reader.repaints()).toHaveLength(1);
-      expect(target(reader.last("reloadContent"))).toBe(Math.round(LONG_BOOK.length * 0.83));
+      expect(target(reader.last("reloadContent"))).toBe(Math.round(charsIn(LONG_BOOK) * 0.83));
     });
 
     test("a reload that fails leaves the reader listening to its page", async () => {
