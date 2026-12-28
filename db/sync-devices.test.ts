@@ -1250,6 +1250,7 @@ describe("taking everything from the cloud again", () => {
     await softDelete(a.db, "lists", "id = ?", ["default-jlpt-n1-words"]);
 
     await resetLocalUserData(a.db);
+    expect(await count(a, "srs_cards")).toBe(0);
     await syncOn(a);
     expect((await lists()).map((list) => list.words)).toEqual([1, 2, 2]);
     await launch();
