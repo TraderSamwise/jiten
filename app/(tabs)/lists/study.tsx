@@ -1741,6 +1741,7 @@ function StudyScreen() {
           listId,
           SEQUENTIAL_BATCH,
           resolveWords,
+          markDirty,
         );
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);

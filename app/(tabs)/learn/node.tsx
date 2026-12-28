@@ -532,10 +532,10 @@ export default function LearnNodeScreen() {
   // not have must not leave a synced progress row behind.
   useEffect(() => {
     if (!ref || !userDb || !frames?.length) return;
-    markNodeSeen(userDb, ref).catch((err) =>
-      console.warn("[learn] could not record the node as seen", err),
-    );
-  }, [userDb, ref, frames?.length]);
+    markNodeSeen(userDb, ref)
+      .then((isNews) => isNews && markDirty())
+      .catch((err) => console.warn("[learn] could not record the node as seen", err));
+  }, [userDb, ref, frames?.length, markDirty]);
 
   const onDone = useCallback((outcome: "saved" | "skipped") => {
     setSession((current) =>

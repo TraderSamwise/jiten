@@ -8,6 +8,7 @@ import {
   flip,
   has,
   lackWords,
+  onMarkDirty,
   onNoteClock,
   key,
   leaveStudy,
@@ -779,6 +780,18 @@ describe("the place in a sequential list", () => {
     expect(shown()).toBe(1);
     expect(await position(bench)).toBe(0);
     expect(await reopen()).toEqual([1]);
+  });
+
+  it("tells the sync when it starts over as it is opened, and only then", async () => {
+    const bench = await openBench({ mode: "add_order", words: 2, list: { study_position: 2 } });
+    const places: Promise<number>[] = [];
+    onMarkDirty(() => places.push(position(bench)));
+    await openStudy();
+    expect(await Promise.all(places)).toEqual([0]);
+    await leaveStudy();
+    onMarkDirty(() => places.push(position(bench)));
+    await openStudy();
+    expect(places).toHaveLength(1);
   });
 
   it("starts over when the statistics are cleared", async () => {

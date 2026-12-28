@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   has,
   leaveStudy,
+  onMarkDirty,
   openBench,
   openScreen,
   press,
@@ -105,6 +106,55 @@ it("takes back what a word was mixed up with, along with its answer", async () =
   expect(await confusions()).toEqual([]);
   await type(reading(first));
   expect(await confusions()).toEqual([]);
+});
+
+describe("tells the sync", () => {
+  /** What there was to send, each time the game told it. */
+  const watch = ({ db }: StudyBench) => {
+    const seen: Promise<{ sessions: number; pairs: number }>[] = [];
+    onMarkDirty(() => {
+      const query = `SELECT (SELECT COUNT(*) FROM practice_sessions) AS sessions,
+        (SELECT COUNT(*) FROM confusion_pairs WHERE deleted_at IS NULL) AS pairs`;
+      seen.push(db.getFirstAsync(query) as Promise<{ sessions: number; pairs: number }>);
+    });
+    return () => Promise.all(seen);
+  };
+
+  it("once the result of the game is stored", async () => {
+    const bench = await start(2);
+    const told = watch(bench);
+    for (const id of page()) await type(reading(id));
+    await settle();
+    expect((await told()).at(-1)).toEqual({ sessions: 1, pairs: 0 });
+  });
+
+  it("once a word is mixed up, and once that is taken back", async () => {
+    const bench = await start(4);
+    const told = watch(bench);
+    const [first, second, other] = page();
+    await type(reading(first));
+    await type(reading(other));
+    await settle();
+    expect((await told()).at(-1)).toEqual({ sessions: 0, pairs: 1 });
+    fireEvent.keyDown(input(), { key: "Backspace" });
+    await settle();
+    expect((await told()).at(-1)).toEqual({ sessions: 0, pairs: 0 });
+    // Nothing to send but the answer itself, which stays on the device.
+    const before = (await told()).length;
+    await type(reading(second));
+    expect(await told()).toHaveLength(before);
+  });
+
+  it("of what is taken back, though the note of it on this device stays", async () => {
+    const bench = await start(3);
+    const told = watch(bench);
+    await type(reading(page()[1]));
+    await settle();
+    bench.refuse((sql) => /delete from "confusion_events"/i.test(sql));
+    fireEvent.keyDown(input(), { key: "Backspace" });
+    await settle();
+    expect((await told()).at(-1)).toEqual({ sessions: 0, pairs: 0 });
+  });
 });
 
 describe("the time of the first word", () => {
