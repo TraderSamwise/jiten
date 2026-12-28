@@ -5,7 +5,7 @@ import { getUserDrizzle } from "@/db/drizzle";
 import { deleteSelectedData } from "@/db/sync-helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { createNativeTestDb } from "@/test/native-user-db";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import { attemptBackup, importBackup } from "./data-backup";
 import { dropDoubledWords } from "./doubled-words";
 import { graduateFrames } from "./rtk-graduate";
@@ -47,7 +47,7 @@ describe.each([
   const backup = async (db: WrappedUserDb) => (await attemptBackup(db)).tables;
   const restore = async (db: WrappedUserDb, tables: Record<string, any[]>) => {
     const file = JSON.stringify({ version: 1, tables });
-    const result = await db.alone((own) => importBackup(own, file));
+    const result = await importBackup(db, file);
     expect(result.failed).toEqual([]);
     expect(result.refusedRows).toBe(0);
     return result;
@@ -187,21 +187,13 @@ describe.each([
       const before = await everything(here);
       const file = JSON.stringify({ version: 1, tables: await backup(old) });
       let left = 1;
-      await expect(
-        here.alone((own) =>
-          importBackup(
-            {
-              ...own,
-              runAsync: async (sql, params) => {
-                if (/INTO list_entries/.test(sql) && left-- <= 0)
-                  throw new Error("Null connection");
-                return own.runAsync(sql, params);
-              },
-            },
-            file,
-          ),
-        ),
-      ).rejects.toThrow("Null connection");
+      const cutOff = withStatements(here, (own) => ({
+        runAsync: async (sql, params) => {
+          if (/INTO list_entries/.test(sql) && left-- <= 0) throw new Error("Null connection");
+          return own.runAsync(sql, params);
+        },
+      }));
+      await expect(importBackup(cutOff, file)).rejects.toThrow("Null connection");
       expect(await everything(here)).toEqual(before);
       await restore(here, JSON.parse(file).tables);
       expect(await words(here)).toEqual(KANJI);
@@ -378,15 +370,15 @@ describe.each([
       expect(await kanji()).toEqual(["月", "火", "水", "水"]);
 
       // Cut off before the words are gone, then done again.
-      await expect(
-        dropDoubledWords({
-          ...here,
-          runAsync: async (sql, params) => {
-            if (sql.startsWith("DELETE")) throw new Error("killed");
-            return here.runAsync(sql, params);
-          },
-        }),
-      ).rejects.toThrow("killed");
+      const doubled = await everything(here);
+      const cutOff = withStatements(here, (own) => ({
+        runAsync: async (sql, params) => {
+          if (sql.startsWith("DELETE FROM list_entries")) throw new Error("killed");
+          return own.runAsync(sql, params);
+        },
+      }));
+      await expect(dropDoubledWords(cutOff)).rejects.toThrow("killed");
+      expect(await everything(here)).toEqual(doubled);
       await dropDoubledWords(here);
       const once = await everything(here);
       expect(await kanji()).toEqual(["月", "水"]);

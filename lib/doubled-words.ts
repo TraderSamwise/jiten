@@ -1,3 +1,4 @@
+import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { inTurn, noteKey, type Note } from "./study-place";
 
@@ -13,20 +14,22 @@ interface DoubledList {
  */
 export function dropDoubledWords(db: WrappedUserDb): Promise<void> {
   return inTurn(async () => {
-    const doubled = await db.getAllAsync<DoubledList>(
-      `SELECT id, study_position, updated_at FROM lists WHERE id IN (
-         SELECT list_id FROM list_entries
-         WHERE deleted_at IS NULL AND list_id IN (SELECT id FROM lists WHERE is_default = 1)
-         GROUP BY list_id, entry_id, kanji_literal HAVING COUNT(*) > 1)`,
-    );
-    for (const list of doubled) await dropDoublesOf(db, list);
+    if ((await readDoubled(db)).length === 0) return;
+    await writeForSure(db, async (tx) => {
+      for (const list of await readDoubled(tx)) await dropDoublesOf(tx, list);
+    });
   });
 }
 
-/**
- * The words go last, in one statement: cut off before that, the next run finds the list
- * doubled and comes to the same place. Built-in lists never sync, so no row has to stay.
- */
+const readDoubled = (db: WrappedUserDb) =>
+  db.getAllAsync<DoubledList>(
+    `SELECT id, study_position, updated_at FROM lists WHERE id IN (
+       SELECT list_id FROM list_entries
+       WHERE deleted_at IS NULL AND list_id IN (SELECT id FROM lists WHERE is_default = 1)
+       GROUP BY list_id, entry_id, kanji_literal HAVING COUNT(*) > 1)`,
+  );
+
+/** Built-in lists never sync, so no row has to stay to say that it is gone. */
 async function dropDoublesOf(db: WrappedUserDb, { id, study_position, updated_at }: DoubledList) {
   const entries = await db.getAllAsync<{ id: string; word: string }>(
     `SELECT id, entry_id || ':' || COALESCE(kanji_literal, '') AS word FROM list_entries
