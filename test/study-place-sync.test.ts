@@ -1,6 +1,7 @@
 /** The place in a sequential list that several devices study, through the real sync engine. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
+import { setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle, type UserDrizzle } from "@/db/drizzle";
 import { removeEntryFromList } from "@/lib/quick-bookmark";
 import { answerInPlace, nextSequentialCards } from "@/lib/study-place";
@@ -23,12 +24,14 @@ class Device {
 
   static async add() {
     vi.resetModules(); // the engine caches the server's columns per device
-    return new Device(await import("@/db/sync-engine"));
+    const device = new Device(await import("@/db/sync-engine"));
+    await setDataOwner(device.db, "me");
+    return device;
   }
 
   async sync() {
     later();
-    await this.engine.sync(this.db, connect(server));
+    await this.engine.sync(this.db, connect(server), { userId: "me" });
     later();
   }
 
