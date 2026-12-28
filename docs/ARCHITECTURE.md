@@ -274,6 +274,7 @@ Converts Aozora Bunko markup to HTML:
 Handles format-aware text measurement and slicing for streaming pagination:
 
 - `parseBookContent()` → `TextModel` with total visible char count
+- In Aozora text, readings, notes and the `｜` before a word with a reading are not counted. Any other bar is on the page and counts. Before JTN-72 none was counted if a 《 followed in its line; `barsNotCounted()` converts places saved then
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping
 - `calcCharsPerPage()` estimates viewport capacity from font size and furigana toggle
@@ -769,6 +770,7 @@ over a `BroadcastChannel`.
   finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
   with `DatabaseElsewhereError`, and the user is told, once for a run of them. A refused read is not
   reported, as screens read for themselves, so wrap the read that an edit starts with in `startsEdit()`.
+- One open of the dictionary at a time: whoever opens it, a start or a download, holds the claim in `db/provider.tsx` (`dictOpenRef`). A hand-over clears it. On web, after 30 seconds that the page was running, an open that has not ended no longer keeps the next return to the window from trying again, or a download from replacing the file and opening that. It closes its copy if it ends after all.
 - Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
   they are leaving.
 - Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
@@ -1213,7 +1215,7 @@ Background downloads are deferred until the first sync attempt completes. This e
 
 The download queue runs sequentially in priority order:
 
-1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB atomically before closing the old one to avoid null-flash. Marks `dict-db-full` in AsyncStorage only after successful open/swap.
+1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
 2. **Audio** — word pronunciation MP3s (~190MB). Has resume support on native via `DownloadResumable` state persisted to AsyncStorage.
 3. **Strokes** — kanji stroke order data (~10MB)
 4. **Extended** — synonyms and names (~110MB)
@@ -1416,12 +1418,19 @@ before it reaches the renderer:
 
 - `targetSurface` occurs in `sentence` **exactly once** — the red span is found with
   `indexOf`, so a second occurrence would be ambiguous.
-- `targetSurface` contains kanji — a kana-only target has nothing to read.
-- `targetReading` is kana only — it is compared against what the player types.
+- `targetSurface` is not all kana — kanji, letters and digits (Ｔシャツ, ２０) have to be read.
+- `targetReading` is kana only — it is compared against what the player types. The dots of
+  シー・エム are taken out first.
 - The surface belongs to the **requested** headword (`matchesHeadword`): it shares a kanji
   with it and, when the headword starts with kanji, opens with that same kanji (allowing a
-  leading お/ご/御). Without this, a sentence targeting an unrelated word passes every other
-  check.
+  leading お/ご/御). A headword of letters or digits has to be there as it is, in either width.
+  Without this, a sentence targeting an unrelated word passes every other check.
+
+The answer names a word only by its spelling, so entries spelled the same (方, かた and ほう) are
+never in one batch (`keyOf` of the pump). `surfaceReadings()` then checks the reading against the
+entry, drops a sentence written for the other word, and gives every reading of the entry in the
+form of the sentence: 明日 may be typed as あした or あす. A sound that changes in a count (びき, ろっ),
+なん for 何 and いい for 良い are taken, though the entry does not list them.
 
 Sentences that fail are dropped, not repaired. A word that loses all of its sentences simply
 doesn't come back; only an entirely empty result is an error.
@@ -1448,7 +1457,10 @@ has no kanji to anchor on, and a first-mora check would reject irregulars (来�
 
 A round needs **four distinct headwords** (`MIN_FILL_BLANK_WORDS`); below that no word has
 three others to stand beside it. Entries sharing a headword collapse, so the check counts
-headwords, not entries.
+headwords, not entries. A choice that sounds like the answer, is part of it or is its
+polite form (母 and お母さん) could be right as well and is never offered. `toAskableEntries()`
+leaves out a word with fewer than three other choices before a request is paid for it; it can
+still be a choice for the others.
 
 ### No cache, by design
 

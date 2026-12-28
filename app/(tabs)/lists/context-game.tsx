@@ -92,6 +92,7 @@ interface RoundAnswer {
   assisted: boolean;
   typedRomaji: string;
   typedKana: string;
+  reading: string;
   statuses: CharStatus[];
 }
 
@@ -124,6 +125,8 @@ export default function ContextGameScreen() {
   const [typedRomaji, setTypedRomaji] = useState("");
   const [typedKana, setTypedKana] = useState("");
   const [statuses, setStatuses] = useState<CharStatus[]>([]);
+  /** The reading the input follows; before that, the sentence's own is shown. */
+  const [followed, setFollowed] = useState<string | null>(null);
   /** The input, while it is a whole reading that could still go on. */
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -233,9 +236,24 @@ export default function ContextGameScreen() {
   // The queue ran dry and nothing more is coming — that's the end of the round
   useEffect(() => {
     if (phase !== "playing" || round || sentences.hasMore || answeredThisRound) return;
+    if (sentences.rounds.length === 0) {
+      setStartError(
+        sentences.error ??
+          "No sentences could be built from these words. Try again or pick another set.",
+      );
+      setPhase("select");
+      return;
+    }
     setEndTime(Date.now());
     setPhase("done");
-  }, [phase, round, sentences.hasMore, answeredThisRound]);
+  }, [
+    phase,
+    round,
+    sentences.hasMore,
+    sentences.rounds.length,
+    sentences.error,
+    answeredThisRound,
+  ]);
 
   useEffect(() => {
     if (phase !== "done" || !drizzleDb || !listId || !sessionIdRef.current) return;
@@ -281,6 +299,7 @@ export default function ContextGameScreen() {
     setTypedRomaji("");
     setTypedKana("");
     setStatuses([]);
+    setFollowed(null);
     setRevealed(false);
     setAnswers({});
     answeredRef.current = false;
@@ -332,6 +351,7 @@ export default function ContextGameScreen() {
       setTypedRomaji("");
       setTypedKana("");
       setStatuses([]);
+      setFollowed(null);
       setRevealed(false);
       latestRaw.current = "";
     }
@@ -368,7 +388,7 @@ export default function ContextGameScreen() {
     const evaluation = evaluateTypingInput({
       raw,
       target,
-      acceptedReadings: [target],
+      acceptedReadings: round.readings,
       isKanaInput: isKanaInput.current,
     });
 
@@ -379,6 +399,7 @@ export default function ContextGameScreen() {
         assisted: wasAssisted,
         typedRomaji: raw,
         typedKana: evaluation.converted,
+        reading: evaluation.reading,
         statuses: evaluation.statuses,
       },
     }));
@@ -422,12 +443,13 @@ export default function ContextGameScreen() {
     const evaluation = evaluateTypingInput({
       raw,
       target,
-      acceptedReadings: [target],
+      acceptedReadings: round.readings,
       isKanaInput: isKanaInput.current,
     });
 
     setTypedKana(evaluation.converted);
     setStatuses(evaluation.statuses);
+    setFollowed(evaluation.reading);
     setWaitingFor(evaluation.waiting ? raw : null);
 
     if (evaluation.isCorrect && evaluation.answer) {
@@ -458,7 +480,7 @@ export default function ContextGameScreen() {
     const { waiting, answer } = evaluateTypingInput({
       raw: typedRomaji,
       target: round.sentence.targetReading,
-      acceptedReadings: [round.sentence.targetReading],
+      acceptedReadings: round.readings,
       isKanaInput: isKanaInput.current,
     });
     if (!waiting || !answer) return false;
@@ -743,6 +765,11 @@ export default function ContextGameScreen() {
                           {item ? (
                             <SentenceView
                               sentence={item.sentence}
+                              reading={
+                                answer?.reading ??
+                                (isCurrent ? followed : null) ??
+                                item.sentence.targetReading
+                              }
                               statuses={answer?.statuses ?? (isCurrent ? statuses : [])}
                               revealed={answer !== null || (isCurrent && revealed)}
                               completed={answer !== null}

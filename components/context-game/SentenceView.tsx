@@ -21,6 +21,7 @@ function statusColor(status: CharStatus | undefined): string {
  */
 export function SentenceView({
   sentence,
+  reading,
   statuses,
   revealed,
   completed,
@@ -29,6 +30,8 @@ export function SentenceView({
   onPressTarget,
 }: {
   sentence: ContextSentence;
+  /** The reading that `statuses` is for: the sentence's own, or another one being typed. */
+  reading: string;
   statuses: CharStatus[];
   /** Assist: show the answer reading above the target. */
   revealed: boolean;
@@ -38,13 +41,13 @@ export function SentenceView({
   /** Opens the word's dictionary entry. Omitted, the target isn't tappable. */
   onPressTarget?: () => void;
 }) {
-  const { targetSurface, targetReading } = sentence;
+  const { targetSurface } = sentence;
   const at = sentence.sentence.indexOf(targetSurface);
   const prefix = at >= 0 ? sentence.sentence.slice(0, at) : sentence.sentence;
   const suffix = at >= 0 ? sentence.sentence.slice(at + targetSurface.length) : "";
 
   const surfaceChars = [...targetSurface];
-  const readingChars = [...targetReading];
+  const readingChars = [...reading];
   const showReading = revealed || completed;
 
   const targetColor = completed
@@ -69,7 +72,7 @@ export function SentenceView({
               ))}
             </View>
           ) : (
-            <Text className="text-base text-transparent">{targetReading}</Text>
+            <Text className="text-base text-transparent">{reading}</Text>
           )}
 
           <View className="flex-row">

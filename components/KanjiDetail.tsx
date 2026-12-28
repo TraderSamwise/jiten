@@ -41,7 +41,7 @@ import {
   getStrokePathsAsync,
   getPrimitivesForKanjiAsync,
 } from "@/db/kanji-search";
-import { getWordsForKanjiAsync } from "@/db/search";
+import { getWordsForKanjiAsync, type SearchOnlySpelling } from "@/db/search";
 import { EntryCard } from "@/components/EntryCard";
 import { StrokeOrderDiagram } from "@/components/StrokeOrderDiagram";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
@@ -84,6 +84,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const [primitives, setPrimitives] = useState<KanjiPrimitive[]>([]);
   const [words, setWords] = useState<DictEntry[]>([]);
   const [wordTotal, setWordTotal] = useState(0);
+  const [searchOnly, setSearchOnly] = useState<SearchOnlySpelling | null>(null);
   const [usedIn, setUsedIn] = useState<KanjiCharacter[]>([]);
   const [usedInTotal, setUsedInTotal] = useState(0);
   const [componentKanji, setComponentKanji] = useState<Map<string, KanjiCharacter>>(new Map());
@@ -179,6 +180,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
 
   useEffect(() => {
     if (!dictDb || !isReady || !literal) return;
+    let cancelled = false;
 
     const task = InteractionManager.runAfterInteractions(() => {
       getKanjiAsync(dictDb, literal)
@@ -201,8 +203,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         .catch(() => {});
       getWordsForKanjiAsync(dictDb, literal)
         .then((found) => {
+          // The small dictionary may answer after the full one.
+          if (cancelled) return;
           setWords(found.words);
           setWordTotal(found.total);
+          setSearchOnly(found.searchOnly);
         })
         .catch(() => {});
       getKanjiUsingRadicalAsync(dictDb, literal)
@@ -212,7 +217,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         })
         .catch(() => {});
     });
-    return () => task.cancel();
+    return () => {
+      cancelled = true;
+      task.cancel();
+    };
   }, [dictDb, isReady, literal]);
 
   // Lazy-load stroke paths from background-downloaded strokes DB
@@ -291,11 +299,16 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     });
   };
 
-  const wordList = words.length > 0 && (
+  const wordList = (words.length > 0 || searchOnly) && (
     <View className="mb-6">
       <Text className="text-sm font-medium text-muted-foreground mb-2">
         {listTitle("Words", words.length, wordTotal)}
       </Text>
+      {searchOnly && (
+        <Text className="text-muted-foreground">
+          {`No word is usually written with this kanji. It is only in spellings of words that are kept for searching, such as ${searchOnly.text} for ${searchOnly.shown}.`}
+        </Text>
+      )}
       {words.map((entry) => (
         <EntryCard key={entry.id} entry={entry} surface={spellingWithKanji(entry.kanji, literal)} />
       ))}

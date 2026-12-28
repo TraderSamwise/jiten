@@ -46,6 +46,24 @@ describe("useBatchPrefetch", () => {
     await waitFor(() => expect(result.current.rounds).toHaveLength(4));
   });
 
+  it("never puts two items with the same key into one batch", async () => {
+    const fetchBatch = vi.fn(async (batch: number[]) => batch.map(String));
+    const { result } = renderHook(() =>
+      useBatchPrefetch<number, string>({
+        batchSize: 2,
+        lookahead: 10,
+        defaultErrorMessage: "Could not generate.",
+        keyOf: (item) => item % 10,
+        fetchBatch,
+      }),
+    );
+    await act(async () => {
+      await result.current.start([1, 11, 21, 2, 3]);
+    });
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(fetchBatch.mock.calls.map(([batch]) => batch)).toEqual([[1, 2], [11, 3], [21]]);
+  });
+
   it("falls back to the default message when a non-Error is thrown", async () => {
     const fetchBatch = vi
       .fn<(batch: number[]) => Promise<string[]>>()

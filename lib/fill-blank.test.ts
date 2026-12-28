@@ -4,6 +4,7 @@ import { AiQuotaError, AiUnusableResponseError } from "./ai-errors";
 import {
   filterPlayableQuestions,
   requestFillBlankQuestions,
+  toCandidatePool,
   toPlayableOption,
   toPlayableQuestion,
   type FillBlankRequestWord,
@@ -13,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const pool = (...words: string[]) => new Map(words.map((word) => [word, word]));
+const pool = (...words: string[]) => toCandidatePool(words.map((word) => ({ word })));
 const CANDIDATES = pool("食べる", "見る", "書く", "聞く");
 
 const option = (word: string, surface: string, reading: string) => ({ word, surface, reading });
@@ -150,6 +151,68 @@ describe("toPlayableQuestion", () => {
     );
 
     expect(result?.distractors.map((d) => d.word)).toEqual(["書く", "聞く", "食べる"]);
+  });
+
+  test("keeps two wrong choices that sound alike", () => {
+    const result = toPlayableQuestion(
+      {
+        ...validQuestion,
+        answerSurface: "手紙",
+        answerReading: "てがみ",
+        sentence: "友達に手紙を書く。",
+        distractors: [
+          option("橋", "橋", "はし"),
+          option("箸", "箸", "はし"),
+          option("水", "水", "みず"),
+        ],
+      },
+      "手紙",
+      pool("橋", "箸", "水"),
+    );
+    expect(result?.distractors.map((d) => d.word)).toEqual(["橋", "箸", "水"]);
+  });
+
+  test("rejects a choice that is part of the answer — 母 fits where お母さん does", () => {
+    const result = toPlayableQuestion(
+      {
+        ...validQuestion,
+        answerSurface: "お母さん",
+        answerReading: "おかあさん",
+        sentence: "お母さんは医者です。",
+        distractors: [
+          option("母", "母", "はは"),
+          option("駅", "駅", "えき"),
+          option("水", "水", "みず"),
+        ],
+      },
+      "お母さん",
+      pool("母", "駅", "水"),
+    );
+    expect(result).toBeNull();
+  });
+
+  test("takes words of letters or 御, as the answer and as choices", () => {
+    const result = toPlayableQuestion(
+      {
+        ...validQuestion,
+        answerSurface: "Tシャツ",
+        answerReading: "ティー・シャツ",
+        sentence: "新しいTシャツを着る。",
+        distractors: [
+          option("ＣＭ", "CM", "シー・エム"),
+          option("御中", "御中", "おんちゅう"),
+          option("ＡＴＭ", "ATM", "エーティーエム"),
+        ],
+      },
+      "Ｔシャツ",
+      pool("ＣＭ", "御中", "ＡＴＭ"),
+    );
+    expect(result?.answerReading).toBe("ティーシャツ");
+    expect(result?.distractors.map((d) => d.reading)).toEqual([
+      "シーエム",
+      "おんちゅう",
+      "エーティーエム",
+    ]);
   });
 
   test("rejects the question outright when dropping a homophone leaves too few", () => {

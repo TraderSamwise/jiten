@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { parseAozoraToHtml, plainTextToHtml } from "./aozora-parser";
-import { parseBookContent, sliceContent, visibleTextLength, type BookFormat } from "./reader-model";
+import {
+  barsNotCounted,
+  parseBookContent,
+  sliceContent,
+  visibleTextLength,
+  type BookFormat,
+} from "./reader-model";
 
 const TEXTS: [string, BookFormat, string][] = [
   ["indented lines", "plain", "　　一\n\n　犬と猫。\n  \n    鳥 と魚　\n　\n　　　　虫。  \n終"],
@@ -15,6 +21,11 @@ const TEXTS: [string, BookFormat, string][] = [
     "lines of only an indent and a note",
     "aozora",
     "　［＃ここから］\n　　［＃改行］\n犬《いぬ》\n　　［＃図］\n　　［＃「図」は太字］　猫",
+  ],
+  [
+    "bars that mark no word",
+    "aozora",
+    "犬|猫と｜山猫《やまねこ》\n　|A|B|\n｜東｜西《にし》|南［＃「南」に傍点］|北《きた》|",
   ],
 ];
 
@@ -33,6 +44,10 @@ describe.each(TEXTS)("a slice of %s", (_name, format, text) => {
         );
       }
     }
+  });
+
+  test("is counted as the page counts it", () => {
+    expect(model.totalChars).toBe(visibleTextLength(toHtml(text)));
   });
 
   test("holds what was asked for, and starts and ends no nearer", () => {
@@ -87,10 +102,39 @@ test("a word keeps its emphasis note when the cut is between them", () => {
   expect(sliceContent(model, 6, 1).text).toBe("は");
 });
 
-test.each([
-  ["however long", `|${"鳥".repeat(500)}`],
-  ["however many bars are in it", "|鳥".repeat(500)],
-])("a group is one word %s", (_name, base) => {
-  const model = parseBookContent(`犬${base}《とり》と猫`, "aozora");
+test("a group is one word however long", () => {
+  const model = parseBookContent(`犬|${"鳥".repeat(500)}《とり》と猫`, "aozora");
   expect(sliceContent(model, 300, 100)).toMatchObject({ charOffset: 1, endChar: 501 });
+});
+
+test("only the last of many bars belongs to the word", () => {
+  const model = parseBookContent(`犬${"|鳥".repeat(500)}《とり》と猫`, "aozora");
+  expect(model.totalChars).toBe(1002);
+  expect(sliceContent(model, 300, 100)).toMatchObject({ charOffset: 300, endChar: 400 });
+  expect(sliceContent(model, 999, 1).text).toBe("|鳥《とり》");
+});
+
+describe("the bars a version before JTN-72 did not count", () => {
+  // It counted 犬猫と山猫 / a|b / 鳥魚虫, 11 characters.
+  const model = parseBookContent("犬|猫と｜山猫《やまねこ》\na|b\n鳥|魚｜虫《むし》", "aozora");
+
+  test.each([
+    ["none, at the start of the text", 0, 0],
+    ["none, inside the words up to the reading, as the slice began before the bar", 4, 0],
+    ["one, after the reading", 5, 1],
+    ["no more for a bar in a line with no reading", 9, 1],
+    ["all, at the end", 11, 2],
+    ["all, in the whole book", Infinity, 2],
+  ])("%s", (_name, start, bars) => {
+    expect(barsNotCounted(model, start)).toBe(bars);
+  });
+
+  test("none of a line whose blank end it began in, as the slice began with the line", () => {
+    const ends = parseBookContent("犬|猫《ねこ》|鳥|魚《さかな》　\n虫", "aozora");
+    expect([3, 4, 5].map((start) => barsNotCounted(ends, start))).toEqual([0, 0, 1]);
+  });
+
+  test("none in a book without notation", () => {
+    expect(barsNotCounted(parseBookContent("犬|猫|《鳥》", "plain"))).toBe(0);
+  });
 });

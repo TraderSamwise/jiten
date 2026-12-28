@@ -93,7 +93,7 @@ describe("useFillBlankQuestions", () => {
 
     const { result } = renderQuestions();
     await act(async () => {
-      await result.current.start(entries);
+      await result.current.start(entries, entries);
     });
 
     await waitFor(() => expect(result.current.rounds).toHaveLength(2));
@@ -106,7 +106,7 @@ describe("useFillBlankQuestions", () => {
 
     const { result } = renderQuestions();
     await act(async () => {
-      await result.current.start(entries);
+      await result.current.start(entries, entries);
     });
 
     // Batch size is 4, so the fifth word can only come from the stashed pool
@@ -124,7 +124,7 @@ describe("useFillBlankQuestions", () => {
 
     const { result } = renderQuestions();
     await act(async () => {
-      await result.current.start(entries);
+      await result.current.start(entries, entries);
     });
 
     await waitFor(() => expect(result.current.rounds).toHaveLength(1));
@@ -134,7 +134,7 @@ describe("useFillBlankQuestions", () => {
   it("does not call the API for a batch with too few candidates to choose from", async () => {
     const { result } = renderQuestions();
     await act(async () => {
-      await result.current.start([entry(1, "食べる", "たべる")]);
+      await result.current.start([entry(1, "食べる", "たべる")], [entry(1, "食べる", "たべる")]);
     });
 
     // One word alone has no distractors, so there is nothing to ask about —

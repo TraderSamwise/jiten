@@ -42,6 +42,30 @@ describe("matchesHeadword", () => {
   });
 });
 
+describe("headwords without kanji, or with an honorific of their own", () => {
+  test("letters and digits are matched in either width", () => {
+    expect(matchesHeadword("Tシャツ", "Ｔシャツ")).toBe(true);
+    expect(matchesHeadword("２０", "２０")).toBe(true);
+    expect(matchesHeadword("水", "Ｔシャツ")).toBe(false);
+    expect(matchesHeadword("2020", "２０")).toBe(false);
+    expect(surfaceBelongsToHeadword("Ｔシャツ", "Ｔシャツ")).toBe(true);
+    expect(surfaceBelongsToHeadword("シャツ", "Ｔシャツ")).toBe(false);
+  });
+
+  test("御 belongs to 御中", () => {
+    expect(matchesHeadword("御中", "御中")).toBe(true);
+    expect(matchesHeadword("御社", "社")).toBe(true);
+    expect(matchesHeadword("御社", "御中")).toBe(false);
+    expect(matchesHeadword("お御輿", "御輿")).toBe(true);
+  });
+
+  test("dots may be there or not", () => {
+    expect(surfaceBelongsToHeadword("ジエンド", "ジ・エンド")).toBe(true);
+    expect(surfaceBelongsToHeadword("ジ・エンド", "ジ・エンド")).toBe(true);
+    expect(surfaceBelongsToHeadword("終わり", "ジ・エンド")).toBe(false);
+  });
+});
+
 describe("surfaceBelongsToHeadword", () => {
   test("defers to matchesHeadword when the headword has kanji", () => {
     expect(surfaceBelongsToHeadword("食べました", "食べる")).toBe(true);

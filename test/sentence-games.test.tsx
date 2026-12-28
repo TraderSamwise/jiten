@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /** The games whose sentences the server writes, played to the end. */
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   has,
@@ -11,6 +11,7 @@ import {
   openScreen,
   press,
   settle,
+  spellWords,
   useStudyClock,
   wait,
 } from "./study-screen";
@@ -21,6 +22,7 @@ const batch = vi.hoisted(() => {
     {
       entry: { id: 1 },
       sentence: { targetReading: "な" },
+      readings: ["な", "に", "にほん"],
       options: [{ surface: "right" }, { surface: "wrong" }],
       answerIndex: 0,
     },
@@ -28,11 +30,12 @@ const batch = vi.hoisted(() => {
   const state = {
     rounds,
     hasMore: false,
+    error: null as string | null,
     ensureAhead: () => {},
-    start: async () => rounds.length,
+    start: vi.fn(async (_asked: unknown[], _choices?: unknown[]) => rounds.length),
     reset: () => {},
   };
-  return () => state;
+  return Object.assign(() => state, { state, rounds });
 });
 vi.mock("@/hooks/useContextSentences", () => ({
   useContextSentences: batch,
@@ -40,7 +43,13 @@ vi.mock("@/hooks/useContextSentences", () => ({
 }));
 vi.mock("@/hooks/useFillBlankQuestions", () => ({ useFillBlankQuestions: batch }));
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
-vi.mock("@/components/context-game/SentenceView", () => ({ SentenceView: () => null }));
+const openWord = vi.hoisted(() => ({ press: () => {} }));
+vi.mock("@/components/context-game/SentenceView", () => ({
+  SentenceView: ({ reading, onPressTarget }: { reading: string; onPressTarget?: () => void }) => {
+    if (onPressTarget) openWord.press = onPressTarget;
+    return `shows ${reading}`;
+  },
+}));
 vi.mock("@/components/fill-blank/BlankSentence", () => ({ BlankSentence: () => null }));
 
 import ContextGameScreen from "@/app/(tabs)/lists/context-game";
@@ -49,6 +58,8 @@ import FillBlankScreen from "@/app/(tabs)/lists/fill-blank";
 beforeEach(() => useStudyClock("2026-03-10T10:00:00Z"));
 afterEach(async () => {
   await leaveStudy();
+  Object.assign(batch.state, { rounds: batch.rounds, error: null, hasMore: false });
+  batch.state.start.mockClear();
   vi.useRealTimers();
 });
 
@@ -67,7 +78,75 @@ it.each([
   expect((await Promise.all(stored)).at(-1)).toEqual([{ total_items: 1 }]);
 });
 
-async function typeAnswer() {
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "な" } });
+it("the context game takes every reading of the word", async () => {
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  expect(document.body.textContent).toContain("shows な");
+  await typeAnswer("に");
+  expect(document.body.textContent).toContain("shows に");
+  await wait(2_000);
+  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
+});
+
+it("the context game takes another reading after a pause as well", async () => {
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  await typeAnswer("nihon");
+  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([]);
+  await wait(500);
+  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
+  expect(document.body.textContent).toContain("shows にほん");
+});
+
+it("the context game takes no answer behind the page of the word", async () => {
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  await typeAnswer("nihon");
+  await act(async () => openWord.press());
+  await wait(3_000);
+  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([]);
+});
+
+it.each([
+  [null, "No sentences could be built from these words."],
+  ["Daily limit reached.", "Daily limit reached."],
+])("the context game says why no sentence is left to play (%s)", async (error, message) => {
+  Object.assign(batch.state, { rounds: [], error });
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  expect(document.body.textContent).toContain(message);
+  expect(await db.getAllAsync("SELECT * FROM practice_sessions")).toEqual([]);
+});
+
+it("fill-in-the-blank asks no question that has too few choices", async () => {
+  batch.state.hasMore = true;
+  await openBench({ mode: "srs", words: 4 });
+  spellWords({ 1: "お母さん", 2: "母" });
+  await openScreen(FillBlankScreen);
+  await press("Start");
+  const ids = (words: unknown[] = []) => (words as { id: number }[]).map((word) => word.id).sort();
+  const [asked, choices] = batch.state.start.mock.calls[0];
+  expect([ids(asked), ids(choices)]).toEqual([
+    [3, 4],
+    [1, 2, 3, 4],
+  ]);
+  expect(document.body.textContent).toContain("1/2");
+});
+
+it("fill-in-the-blank says what the list needs, and sends no request", async () => {
+  await openBench({ mode: "srs", words: 4 });
+  spellWords({ 1: "母", 2: "お母さん", 3: "父", 4: "お父さん" });
+  await openScreen(FillBlankScreen);
+  await press("Start");
+  expect(document.body.textContent).toContain("This needs 4 words that differ");
+  expect(batch.state.start).not.toHaveBeenCalled();
+});
+
+async function typeAnswer(kana = "な") {
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: kana } });
   await settle();
 }
