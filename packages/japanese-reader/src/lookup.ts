@@ -1715,46 +1715,104 @@ export async function nameLookupWithOffset(
   return [];
 }
 
+const INFLECTED_POS = /^(v[1-5]|v[knrz]|vs-|adj-ix?$)/;
+const isInflected = (entry: ReaderDictEntry) =>
+  entry.senses.some((sense) => sense.partOfSpeech.some((pos) => INFLECTED_POS.test(pos)));
+
+const asSpoken = (kana: string) => toHiragana(kana, { convertLongVowelMark: false });
+const withoutVoicing = (kana: string) => kana.normalize("NFD").replace(/[\u3099\u309a]/g, "");
+
+/** A reading of the dictionary form, as the part itself is read: 取り of とる is とり. */
+function readingOfPart(part: string, dictForm: string, kana: string): string {
+  let same = 0;
+  while (same < part.length && part[same] === dictForm[same]) same++;
+  const ending = dictForm.slice(same);
+  if (!kana.endsWith(ending)) return asSpoken(kana);
+  return asSpoken(kana.slice(0, kana.length - ending.length) + part.slice(same));
+}
+
+/** How well a part's reading suits its place in the word: 2, 1 with a sound change (ほん + ばこ), or 0. */
+function readingFit(partReading: string, wordReading: string, isFirst: boolean, isLast: boolean) {
+  const occurs = (part: string, word: string) =>
+    isFirst ? word.startsWith(part) : isLast ? word.endsWith(part) : word.includes(part);
+  if (occurs(partReading, wordReading)) return 2;
+  const [part, word] = [withoutVoicing(partReading), withoutVoicing(wordReading)];
+  if (occurs(part, word)) return 1;
+  return !isLast && occurs(part.replace(/[きくちつ]$/, "っ"), word) ? 1 : 0;
+}
+
 /**
  * Decompose a compound word into sub-words, maximizing the number of common entries.
  * Uses DP over all valid partitions (word length is small, typically ≤10 chars).
+ * The entry and the reading that occur in the word come first in each part.
  * Returns [] if the word can't be split into 2+ parts.
  */
-export async function decomposeWord(word: string, dictDb: ReaderSqlDb): Promise<LookupResult[]> {
+export async function decomposeWord(
+  entry: ReaderDictEntry,
+  dictDb: ReaderSqlDb,
+): Promise<LookupResult[]> {
+  const word = entry.kanji[0]?.text ?? entry.kana[0]?.text ?? "";
   if (word.length < 2 || word.length > 20) return [];
   const maxMatchLen = word.length - 1;
   const n = word.length;
+  const wordReading = asSpoken(entry.kana[0]?.text ?? word);
+  // 笑い is a form of 笑う, and its い is no more a word than that う.
+  const baseForms = deinflect(word).filter((form) => form.word !== word);
+  const baseEntries = await Promise.all(
+    baseForms.map((form) => lookupExactJapanese(dictDb, form.word)),
+  );
+  const hasEnding = [entry, ...baseEntries.flat()].some(isInflected);
+  const isExpression = entry.senses.some((sense) => sense.partOfSpeech.includes("exp"));
+  const kanaTailStart = n - (word.match(/[ぁ-ゖー]*$/)?.[0].length ?? 0);
+
+  type Hit = { len: number; result: LookupResult; dictForm: string; isCommon: boolean };
+
+  const fitAt = (hit: Hit, pos: number, kana: string, within = wordReading) =>
+    readingFit(
+      readingOfPart(hit.result.matchedText, hit.dictForm, kana),
+      within,
+      pos === 0,
+      pos + hit.len === n || within !== wordReading,
+    );
+
+  /** 食 before べる: whether what follows this part is only the word's kana ending. */
+  function leavesKanaEnding(hit: Hit, pos: number): boolean {
+    const end = pos + hit.len;
+    if (end === n || end < kanaTailStart) return false;
+    const rest = word.slice(end);
+    if (rest === "する") return false;
+    if (hasEnding && !(isExpression && rest.length > 1)) return true;
+    const readingBefore = wordReading.slice(0, wordReading.length - (n - end));
+    return !hit.result.entries.some((e) =>
+      e.kana.some((k) => fitAt(hit, pos, k.text, readingBefore) > 0),
+    );
+  }
 
   // Precompute: for each position, find all possible sub-word matches starting there
-  const matchesAt: Map<number, { len: number; result: LookupResult; isCommon: boolean }[]> =
-    new Map();
+  const matchesAt: Map<number, Hit[]> = new Map();
 
   for (let pos = 0; pos < n; pos++) {
     const remaining = word.slice(pos);
     const tryLen = Math.min(remaining.length, maxMatchLen, 15);
-    const hits: { len: number; result: LookupResult; isCommon: boolean }[] = [];
+    const hits: Hit[] = [];
 
     for (let len = 1; len <= tryLen; len++) {
       const substr = remaining.slice(0, len);
-      const candidates = deinflect(substr);
+      let best: Hit | null = null;
 
-      let best: LookupResult | null = null;
-      let bestCommon = false;
-
-      for (const candidate of candidates) {
+      for (const candidate of deinflect(substr)) {
+        if (candidate.word === word) continue;
         const entries = await lookupExactJapanese(dictDb, candidate.word);
         if (entries.length > 0) {
-          const hasCommon = entries.some((e) => e.common);
-          if (!best || (hasCommon && !bestCommon)) {
-            best = { matchedText: substr, entries, deinflectReasons: candidate.reasons };
-            bestCommon = hasCommon;
+          const isCommon = entries.some((e) => e.common);
+          if (!best || (isCommon && !best.isCommon)) {
+            const result = { matchedText: substr, entries, deinflectReasons: candidate.reasons };
+            best = { len, result, dictForm: candidate.word, isCommon };
           }
         }
       }
 
-      if (best) {
-        hits.push({ len, result: best, isCommon: bestCommon });
-      }
+      if (best && !leavesKanaEnding(best, pos)) hits.push(best);
     }
 
     matchesAt.set(pos, hits);
@@ -1762,8 +1820,9 @@ export async function decomposeWord(word: string, dictDb: ReaderSqlDb): Promise<
 
   // DP: dp[pos] = best partition of word[pos..n]
   // Score: fewest parts first, then most common words as tiebreaker
-  const dp: (null | { partCount: number; commonCount: number; parts: LookupResult[] })[] =
-    new Array(n + 1).fill(null);
+  const dp: (null | { partCount: number; commonCount: number; parts: Hit[] })[] = new Array(
+    n + 1,
+  ).fill(null);
   dp[n] = { partCount: 0, commonCount: 0, parts: [] };
 
   for (let pos = n - 1; pos >= 0; pos--) {
@@ -1778,13 +1837,27 @@ export async function decomposeWord(word: string, dictDb: ReaderSqlDb): Promise<
         partCount < dp[pos]!.partCount ||
         (partCount === dp[pos]!.partCount && commonCount > dp[pos]!.commonCount);
       if (better) {
-        dp[pos] = { partCount, commonCount, parts: [hit.result, ...next.parts] };
+        dp[pos] = { partCount, commonCount, parts: [hit, ...next.parts] };
       }
     }
   }
 
   const best = dp[0];
-  return best && best.parts.length >= 2 ? best.parts : [];
+  if (!best || best.parts.length < 2) return [];
+
+  let pos = 0;
+  return best.parts.map((hit) => {
+    const at = pos;
+    pos += hit.len;
+    const entries = hit.result.entries
+      .map((e) => {
+        const kana = e.kana.map((k) => ({ k, fit: fitAt(hit, at, k.text) }));
+        kana.sort((a, b) => b.fit - a.fit);
+        return { entry: { ...e, kana: kana.map(({ k }) => k) }, fit: kana[0]?.fit ?? 0 };
+      })
+      .sort((a, b) => b.fit - a.fit);
+    return { ...hit.result, entries: entries.map((e) => e.entry) };
+  });
 }
 
 /** Simple name lookup: greedy longest-first match from start of text. */
