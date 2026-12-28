@@ -10,7 +10,7 @@ import {
   hasAozoraMarkup,
   parseAozoraToHtml,
   plainTextToHtml,
-  visibleAozoraTextLength,
+  shownLength,
   visibleTextLength,
 } from "@tradersamwise/jiten-reader-core";
 
@@ -44,7 +44,7 @@ describe("Ruby annotations", () => {
     const html = parseAozoraToHtml(text);
     expect(html).toContain(`<ruby>${base}<rt>${reading}</rt></ruby>`);
     expect(html).not.toMatch(/[《》［］]/);
-    expect(visibleTextLength(html)).toBe(visibleAozoraTextLength(text));
+    expect(visibleTextLength(html)).toBe(shownLength(text, "aozora"));
   });
 
   test("brackets after anything but kanji are not a reading", () => {
@@ -142,6 +142,12 @@ describe("Page breaks", () => {
     expect(html).toContain('<div class="page-break"></div>');
     expect(html).toContain("前のページ");
     expect(html).toContain("次のページ");
+  });
+
+  test("a page break keeps the text of its line", () => {
+    expect(parseAozoraToHtml("前の文。［＃改ページ］　次の文")).toBe(
+      '<p>前の文。</p><div class="page-break"></div><p>　次の文</p>',
+    );
   });
 
   test("half-width page break marker", () => {

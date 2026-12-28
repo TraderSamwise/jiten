@@ -4,17 +4,14 @@ import {
   calcCharsPerPage,
   generateReaderHtml,
   getReaderProgressFlushMode,
-  hasAozoraMarkup,
   keepBookMarkup,
   isBookFinished,
-  parseAozoraToHtml,
-  barsNotCounted,
-  parseBookContent,
+  bookTextToHtml,
   parseStoredBook,
-  plainTextToHtml,
-  RUBY_TAG,
+  placeNow,
   shipsOwnRuby,
   sliceContent,
+  type TextFormat,
   type TextModel,
 } from "@tradersamwise/jiten-reader-core";
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
@@ -244,42 +241,6 @@ function buildReaderLoadSequence({
   return stages;
 }
 
-function bookHasSourceFurigana(source: ReaderBookSourceKind, rawContent: string): boolean {
-  return shipsOwnRuby(source, rawContent) || hasAozoraMarkup(rawContent);
-}
-
-/**
- * Where a place saved by a version that counted this book differently is in `model`.
- * `window` is how far back of the place such a version began the slice it opened.
- */
-function placeInModel(
-  book: Pick<ReaderBookRecord, "source" | "charOffset" | "totalChars">,
-  rawContent: string,
-  model: TextModel,
-  window: number,
-): number {
-  const { source, charOffset, totalChars } = book;
-  if (totalChars === model.totalChars) return Math.min(charOffset, model.totalChars);
-  const length = model.totalChars - barsNotCounted(model);
-  if (totalChars !== length && source !== "aozora" && RUBY_TAG.test(rawContent)) {
-    // It was shown as markup, so its tags and readings were not counted.
-    const markup = parseBookContent(rawContent.replace(/\r\n/g, "\n"), "html");
-    let before = sliceContent(markup, 0, charOffset).text;
-    // No part of a reading is counted, so neither is one that the cut goes through.
-    if (model.format === "aozora") before = before.replace(/《[^》\n]*$/, "《…》");
-    return Math.min(parseBookContent(before, model.format).totalChars, model.totalChars);
-  }
-  // The model counted this book's tags, or not all of its bars, and the page always
-  // counted what it shows, so only the part of the place before the slice is off.
-  let place = charOffset;
-  if (totalChars > length) {
-    const before = Math.max(0, charOffset - window);
-    place += Math.round((before / totalChars) * length) - before;
-  }
-  place = Math.min(place, length);
-  return place + barsNotCounted(model, Math.max(0, place - window));
-}
-
 /**
  * Whether the page will carry ruby at all.
  *
@@ -491,7 +452,7 @@ export function useJapaneseReader({
   /** What the document's own HTML holds, and so what it shows whenever it boots. */
   const bootSliceRef = useRef<PageSlice | null>(null);
   const documentReadyRef = useRef(false);
-  const isAozoraRef = useRef(false);
+  const formatRef = useRef<TextFormat>("plain");
   const kanjiSetRef = useRef<FuriganaKanjiSet | null>(null);
   const hasSourceFuriganaRef = useRef(false);
   const furiganaEntryCacheRef = useRef<Map<string, FuriganaEntry | null>>(new Map());
@@ -906,23 +867,21 @@ export function useJapaneseReader({
       sliceText,
       startChar,
       charCount,
-      isAozora,
+      format,
     }: {
       sliceText: string;
       startChar: number;
       charCount: number;
-      isAozora: boolean;
+      format: TextFormat;
     }) => {
-      const cacheKey = [isAozora ? "a" : "p", startChar, charCount].join(":");
+      const cacheKey = [startChar, charCount].join(":");
       const cachedHtml = baseSliceHtmlCacheRef.current.get(cacheKey);
       if (cachedHtml != null) {
         setCachedHtml(baseSliceHtmlCacheRef.current, cacheKey, cachedHtml);
         return { cacheKey, html: cachedHtml };
       }
 
-      const nextHtml = isAozora
-        ? parseAozoraToHtml(sliceText, { strip: false })
-        : plainTextToHtml(sliceText);
+      const nextHtml = bookTextToHtml(sliceText, format);
       setCachedHtml(baseSliceHtmlCacheRef.current, cacheKey, nextHtml);
       return { cacheKey, html: nextHtml };
     },
@@ -933,7 +892,7 @@ export function useJapaneseReader({
     async ({
       baseHtml,
       baseCacheKey,
-      isAozora,
+      format,
       hasFuri,
       sourceDefault,
       ruleLevels,
@@ -943,7 +902,7 @@ export function useJapaneseReader({
     }: {
       baseHtml: string;
       baseCacheKey: string;
-      isAozora: boolean;
+      format: TextFormat;
       hasFuri: boolean;
       sourceDefault: boolean;
       ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>;
@@ -968,7 +927,7 @@ export function useJapaneseReader({
       }
 
       const epoch = furiganaEpochRef.current;
-      let sliceHtml = isAozora && !sourceDefault ? stripRubyTags(baseHtml) : baseHtml;
+      let sliceHtml = format !== "plain" && !sourceDefault ? stripRubyTags(baseHtml) : baseHtml;
       const pins = furiganaPinsRef.current;
       // Aozora's own ruby is generated before this runs, so a pin on one of
       // its words is applied to the ruby rather than to the text under it.
@@ -1014,7 +973,7 @@ export function useJapaneseReader({
         // No dictionary furigana is active at all, but a pin is still a
         // reading the user asked for.
         sliceHtml = applyFuriganaToHtml(
-          !hasFuri && isAozora ? stripRubyTags(sliceHtml) : sliceHtml,
+          !hasFuri && format !== "plain" ? stripRubyTags(sliceHtml) : sliceHtml,
           new Map(),
           { all: true, chars: new Set() },
           {
@@ -1026,7 +985,7 @@ export function useJapaneseReader({
           },
         );
         sliceHtml = injectRubySpacers(sliceHtml);
-      } else if (!hasFuri && isAozora) {
+      } else if (!hasFuri && format !== "plain") {
         sliceHtml = stripRubyTags(sliceHtml);
       }
 
@@ -1043,7 +1002,7 @@ export function useJapaneseReader({
       sliceText,
       startChar,
       charCount,
-      isAozora,
+      format,
       hasFuri,
       sourceDefault,
       ruleLevels,
@@ -1054,7 +1013,7 @@ export function useJapaneseReader({
       sliceText: string;
       startChar: number;
       charCount: number;
-      isAozora: boolean;
+      format: TextFormat;
       hasFuri: boolean;
       sourceDefault: boolean;
       ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>;
@@ -1062,11 +1021,11 @@ export function useJapaneseReader({
       includeNames: boolean;
       onStage?: (stage: ReaderLoadStage) => void;
     }) => {
-      const baseSlice = getBaseSliceHtml({ sliceText, startChar, charCount, isAozora });
+      const baseSlice = getBaseSliceHtml({ sliceText, startChar, charCount, format });
       const furiganaSlice = await getFuriganaSliceHtml({
         baseHtml: baseSlice.html,
         baseCacheKey: baseSlice.cacheKey,
-        isAozora,
+        format,
         hasFuri,
         sourceDefault,
         ruleLevels,
@@ -1263,7 +1222,7 @@ export function useJapaneseReader({
       reloadRef.current = reload;
       const superseded = () => epoch !== furiganaEpochRef.current || reload !== reloadRef.current;
       const currentFontSize = fontSizeRef.current;
-      const isAozora = isAozoraRef.current;
+      const format = formatRef.current;
       const bookHasSource = hasSourceFuriganaRef.current;
       const sourceDefault = sourceFuriganaEnabledRef.current;
       const showCounters = readerCounterFuriganaRef.current;
@@ -1293,7 +1252,7 @@ export function useJapaneseReader({
         sliceText: slice.text,
         startChar,
         charCount: slice.text.length,
-        isAozora,
+        format,
         hasFuri,
         sourceDefault,
         ruleLevels,
@@ -1433,9 +1392,6 @@ export function useJapaneseReader({
         const pinsKey = furiganaPinsCacheKey(pins);
         setFuriganaPinsKey(pinsKey);
 
-        const hasSource = bookHasSourceFurigana(nextBook.source, rawContent);
-        hasSourceFuriganaRef.current = hasSource;
-        setHasSourceFurigana(hasSource);
         clearBaseAndTransformCaches();
         const sourceDefault = sourceFuriganaEnabledRef.current;
         const showNames = readerNameFuriganaRef.current;
@@ -1472,6 +1428,8 @@ export function useJapaneseReader({
 
         if (hasRubyTags) {
           modelRef.current = null;
+          hasSourceFuriganaRef.current = true;
+          setHasSourceFurigana(true);
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "generatingPages");
           const { content, hasFuri } = await renderPreformattedReaderContent({
             rawContent: keepBookMarkup(rawContent),
@@ -1503,7 +1461,10 @@ export function useJapaneseReader({
         } else {
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
           const model = parseStoredBook(nextBook.source, rawContent);
-          const isAozora = model.format === "aozora";
+          const format = model.format as TextFormat;
+          const hasSource = format !== "plain";
+          hasSourceFuriganaRef.current = hasSource;
+          setHasSourceFurigana(hasSource);
 
           const screen = Dimensions.get("window");
           const hasFuri = hasFuriganaActive(
@@ -1511,19 +1472,19 @@ export function useJapaneseReader({
             showNames,
             showCounters,
             ruleLevels,
-            isAozora,
+            hasSource,
             pins.size > 0,
           );
           const cpp = calcCharsPerPage(screen.width, screen.height, nextBook.fontSize, hasFuri);
 
-          const charOffset = placeInModel(nextBook, rawContent, model, cpp * 10);
+          const charOffset = placeNow(model, nextBook.source, rawContent, nextBook, cpp * 10);
           const from = Math.max(0, charOffset - cpp * 10);
           const slice = sliceContent(model, from, charOffset - from + cpp * 3);
           const { charOffset: startChar, endChar } = slice;
           const targetLocalChar = charOffset - startChar;
 
           modelRef.current = model;
-          isAozoraRef.current = isAozora;
+          formatRef.current = format;
 
           if (!dictDb && hasInjectedFuriganaActive(showNames, showCounters, ruleLevels, false)) {
             warnOnce(
@@ -1544,7 +1505,7 @@ export function useJapaneseReader({
             sliceText: slice.text,
             startChar,
             charCount: slice.text.length,
-            isAozora,
+            format,
             hasFuri,
             sourceDefault,
             ruleLevels,
@@ -1918,7 +1879,7 @@ export function useJapaneseReader({
               sliceText: nextSlice.text,
               startChar: nextStart,
               charCount: nextSlice.text.length,
-              isAozora: isAozoraRef.current,
+              format: formatRef.current,
               hasFuri,
               sourceDefault: sourceFuriganaEnabledRef.current,
               ruleLevels: furiganaRuleLevelsRef.current,
@@ -1968,7 +1929,7 @@ export function useJapaneseReader({
                 sliceText: backSlice.text,
                 startChar: backStart,
                 charCount: backSlice.text.length,
-                isAozora: isAozoraRef.current,
+                format: formatRef.current,
                 hasFuri,
                 sourceDefault: sourceFuriganaEnabledRef.current,
                 ruleLevels: furiganaRuleLevelsRef.current,

@@ -262,7 +262,7 @@ pass to hook, by design.
 
 #### Aozora parser (`packages/japanese-reader-core/src/aozora-parser.ts`)
 
-Converts Aozora Bunko markup to HTML:
+Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split into text, words with readings and notes is decided in one place, `readLine()` (`book-notation.ts`), which the text model counts by too. There are three formats: `aozora` for Aozora's texts and imported files, `marked` for Syosetu chapters and articles, where only a word after `｜` has a reading and all else is text, and `plain`.
 
 - Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`. Without `｜` the reading belongs to the run of kanji before it (`々` and a described `※［＃…］` included)
 - Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`
@@ -278,7 +278,7 @@ Converts Aozora Bunko markup to HTML:
 Handles format-aware text measurement and slicing for streaming pagination:
 
 - `parseBookContent()` → `TextModel` with total visible char count
-- In Aozora text, readings, notes and the `｜` before a word with a reading are not counted. Any other bar is on the page and counts. Before JTN-72 none was counted if a 《 followed in its line; `barsNotCounted()` converts places saved then
+- Readings, notes and the `｜` before a word with a reading are not counted. Any other bar or bracket is on the page and counts. Places that were saved when some of those were not counted are converted by `placeNow()` (`former-places.ts`) once, when the book is opened: a book whose stored length is not today's was counted differently
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping,
   and keeps a paragraph of up to 1,000 characters whole (a longer one is cut between sentences)

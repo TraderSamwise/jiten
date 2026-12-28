@@ -1,3 +1,4 @@
+import { readLine, type Piece, type TextFormat } from "./book-notation";
 import { escapeHtmlText, htmlToText } from "./html-text";
 
 /**
@@ -47,33 +48,51 @@ export function aozoraXhtmlToText(xhtml: string): string {
   return htmlToText(xhtml.replace(/<img\b[^>]*\bclass="gaiji"[^>]*>/gi, "※"));
 }
 
-/** A bar marks where a word with a reading starts only if no other bar is between them. */
-export const BAR_WITH_READING = /[｜|]([^｜|《]+)《([^》]+)》/;
-const BARS_WITH_READING = new RegExp(BAR_WITH_READING, "g");
-
-/**
- * What a reading with no ｜ belongs to: a run of kanji, where ※ is one that the
- * note after it describes. Not kana, Latin letters or 〇: outside Aozora, 《》 after
- * those are brackets around a name, and ruby would hide it when furigana is off.
- */
-const WORD_WITH_READING =
-  /((?:[々〆ヶ\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u{20000}-\u{3ffff}]|※［＃[^］]*］)+)《([^》]+)》/gu;
-
-/**
- * Puts dots on the word before each emphasis note, which only repeats it. Runs
- * before ruby goes in, so that dropping a note cannot drop half of a ruby tag.
- */
-function emphasise(html: string): string {
-  let out = "";
-  let end = 0;
-  for (const note of html.matchAll(/［＃「([^」]+)」に傍点］/g)) {
-    out += html.slice(end, note.index);
-    end = note.index + note[0].length;
-    const word = note[1];
-    if (out.endsWith(word) && !/[｜|《》]/.test(word))
-      out = `${out.slice(0, -word.length)}<em class="bouten">${word}</em>`;
+/** The markup for a note, after `html`, the part of the paragraph before it. */
+function withNote(html: string, note: string, before: Piece | undefined): string {
+  // The dots go on the word before the note, which only repeats it.
+  const word = /^［＃「([^」]+)」に傍点］$/.exec(note)?.[1];
+  if (word && before && !before.reading && before.text.endsWith(word)) {
+    const plain = escapeHtmlText(word);
+    return `${html.slice(0, -plain.length)}<em class="bouten">${plain}</em>`;
   }
-  return out + html.slice(end);
+  const indent = /^［＃(\d+)字下げ］$/.exec(note)?.[1];
+  if (indent) return `${html}<span style="margin-inline-start: ${indent}em">`;
+  return note === "［＃字下げ終わり］" ? `${html}</span>` : html;
+}
+
+function piecesToHtml(pieces: Piece[]): string {
+  let html = "";
+  pieces.forEach(({ text, word, reading, note }, i) => {
+    if (note) html = withNote(html, note, pieces[i - 1]);
+    else if (word) html += `<ruby>${piecesToHtml(word)}<rt>${escapeHtmlText(reading!)}</rt></ruby>`;
+    else html += escapeHtmlText(text);
+  });
+  return html;
+}
+
+/** The page's HTML for text of a book, a paragraph for each line that is not blank. */
+export function bookTextToHtml(text: string, format: TextFormat): string {
+  const html: string[] = [];
+  let paragraph: Piece[] = [];
+  const endParagraph = () => {
+    if (paragraph.length > 0)
+      html.push(`<p>${toFullwidthPunctuation(piecesToHtml(paragraph))}</p>`);
+    paragraph = [];
+  };
+
+  // The page leaves out a NUL, which would then be counted here and not there.
+  for (const line of text.replace(/\0/g, "\ufffd").split(/\r?\n/)) {
+    if (line.trim() === "") continue;
+    for (const piece of readLine(line, format)) {
+      if (piece.note?.slice(2, -1) === "改ページ") {
+        endParagraph();
+        html.push('<div class="page-break"></div>');
+      } else paragraph.push(piece);
+    }
+    endParagraph();
+  }
+  return html.join("");
 }
 
 /**
@@ -81,36 +100,7 @@ function emphasise(html: string): string {
  * Also handles plain text gracefully.
  */
 export function parseAozoraToHtml(rawText: string, { strip = true } = {}): string {
-  const text = strip ? stripAozoraBoilerplate(rawText) : rawText;
-
-  const lines = text.split(/\r?\n/);
-  const htmlParts: string[] = [];
-
-  for (const line of lines) {
-    if (line.trim() === "") continue;
-
-    if (line.includes("［＃改ページ］") || line.includes("[#改ページ]")) {
-      htmlParts.push('<div class="page-break"></div>');
-      continue;
-    }
-
-    // Before any markup of ours goes in: the notation uses none of these characters.
-    let processed = emphasise(escapeHtmlText(line));
-
-    processed = processed.replace(BARS_WITH_READING, "<ruby>$1<rt>$2</rt></ruby>");
-    processed = processed.replace(WORD_WITH_READING, "<ruby>$1<rt>$2</rt></ruby>");
-    processed = processed.replace(
-      /［＃(\d+)字下げ］/g,
-      (_match, n) => `<span style="margin-inline-start: ${n}em">`,
-    );
-    processed = processed.replace(/［＃字下げ終わり］/g, "</span>");
-    processed = processed.replace(/［＃[^］]*見出し］/g, "");
-    processed = processed.replace(/［＃[^］]*］/g, "");
-
-    htmlParts.push(`<p>${toFullwidthPunctuation(processed)}</p>`);
-  }
-
-  return htmlParts.join("");
+  return bookTextToHtml(strip ? stripAozoraBoilerplate(rawText) : rawText, "aozora");
 }
 
 /**
@@ -118,11 +108,7 @@ export function parseAozoraToHtml(rawText: string, { strip = true } = {}): strin
  * Wraps each non-empty line in a <p> tag.
  */
 export function plainTextToHtml(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .filter((line) => line.trim() !== "")
-    .map((line) => `<p>${toFullwidthPunctuation(escapeHtmlText(line))}</p>`)
-    .join("");
+  return bookTextToHtml(text, "plain");
 }
 
 /**

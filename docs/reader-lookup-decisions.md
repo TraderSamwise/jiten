@@ -1916,9 +1916,9 @@ open nearer: exactly at their place unless notation below comes in between.
 Not fixed there: notation the page itself showed differently from how it is
 counted. Most of it is the next entry. What is left:
 
-- A line with text and `［＃改ページ］` shows only the page break, and the model
-  counts its text, so the page comes up short there. None of the sampled books
-  uses that note.
+- A line with text and `［＃改ページ］` showed only the page break, and the model
+  counted its text, so the page came up short there. None of the sampled books
+  uses that note. Fixed since, with JTN-141.
 
 ### A slice takes in whole paragraphs, or whole sentences of a very long one
 
@@ -2017,13 +2017,71 @@ Accepted:
   ruby, `我々《ギルド》`, and hidden with furigana off. They already were after
   common kanji, and in the 50 books these are all readings.
 
-Not fixed: `《…》` after kana, Latin letters, `〇` or punctuation. The page shows it
-and the model does not count it, so the page still skips there. By Aozora's rules it is
-a reading after any of these but punctuation, and the 50 books have two, `Ｘ《エッキス》` and
-`Ｕ《ユウ》`, 10 characters in all. In web novels and other imported text it is a name
-in brackets, `彼は《スキル》を使う` or `新作VRMMO《アルカディア》`, and as ruby that would
-vanish with furigana off. Agreeing would take counting it in the model, which moves
-the places saved after it.
+`《…》` after kana, Latin letters, `〇` or punctuation stays text. By Aozora's rules it
+is a reading after any of these but punctuation, and the 50 books have two, `Ｘ《エッキス》` and
+`Ｕ《ユウ》`. In web novels and other imported text it is a name in brackets, `彼は《スキル》を使う`
+or `新作VRMMO《アルカディア》`, and as ruby that would vanish with furigana off. The model did
+not count it until the next entry, which cost far more than the 10 characters in those books.
+
+### The page and the count go by one reading of a line
+
+2026-12-28, JTN-141. The parser had its rules for notation and the model had others. Where
+they differed, the page showed characters that were not counted, and the next slice then
+skipped as many of the book: a chapter with names in brackets lost whole lines. `readLine()`
+(`packages/japanese-reader-core/src/book-notation.ts`) now splits a line into text, words with
+readings and notes. The page is made of those pieces and the model counts them, so a
+difference has nowhere to come from. A test puts bits of notation, whole and broken, together
+at random and compares both, for the whole text and for a slice of it.
+
+That also settles what differed besides brackets: a line with `［＃改ページ］` keeps its text,
+`[#改ページ]` is not counted, and a NUL is shown as `\ufffd`, since a page leaves it out.
+
+**From a web page, only `｜` marks a reading.** Syosetu chapters and shared articles are stored
+with `｜` before each word that had ruby. Any other `《》`, `［＃` or `|` there is something the
+page says. In a file `固有技能《鑑定》` stays a reading, as Aozora's own files need it.
+
+Chapters saved before readings were marked have them as the page's brackets, some in `()` and
+some in `《》`, whichever the author typed. Nothing in the text tells those from a name. They
+are shown as text, `陽務《ひづとめ》`, as those in `()` always were. Nothing is lost that way,
+where a name taken for a reading is gone with furigana off. Older articles had the reading
+right after its word without any mark, so nothing changes for them.
+
+Read through by the shipping hook, a line being cut or gone if it is not on the page whole:
+
+|                                              | before         | after |
+| -------------------------------------------- | -------------- | ----- |
+| Syosetu n3652gg, chapter 3, 2,200 characters | 39 lost        | 0     |
+| the same, chapter 30, 956 characters         | 12 lost        | 0     |
+| 400 made-up lines with a name in each        | 77 lines short | 0     |
+
+`yarn sweep:render`: 0 of 100 chunks changed. `yarn check:tap-consistency`: 98.1% of 11,364,
+the same output before and after. Neither calls the parser.
+
+**Saved places.** `placeNow()` (`former-places.ts`) converts a place that was saved with
+another length, and took over what `barsNotCounted()` did for JTN-72. The page always counted
+what it showed from the start of the slice it had loaded. So it finds where the slice began
+that the old version opens for the place, and counts on from there as the page did. The place
+is where that version would open it. Marks and pins are kept by word and not by place.
+
+Sessions of up to 6 pages in the version before this, each opened somewhere in the text, and
+how far from the character it was left on the book then opens, in characters:
+
+|                                             | not converted | converted     |
+| ------------------------------------------- | ------------- | ------------- |
+| n3652gg, chapter 3                          | 73% exact, 10 | 73% exact, 10 |
+| n6169dz, chapter 2, as saved before marking | 21% exact, 27 | 73% exact, 3  |
+| 6,000 made-up characters as a chapter       | 31% exact, 56 | 35% exact, 33 |
+| the same as a file of 37,000                | 5% exact, 707 | 17% exact, 50 |
+
+A page is about 240 characters. What is left comes from the old version itself: it skipped
+text after about three pages, and nothing it saved says where. Counting on from 2 pages back
+and not 10 is nearer after sessions of up to 19 pages, 24 against 81 in the last text, but
+further off after short ones, 54 against 50 there and 24 against 10 in the real chapter.
+
+Accepted: a device that has not updated scales the part of a new place before its last ten
+pages by length. It opens 9 to 30 characters off in the made-up texts, 0.7 and 1.7 in two
+real ones. That adds up if a book goes to and fro without being read, to 142 after five
+rounds in the worst, and ends when both devices have updated.
 
 ## Rejected
 
