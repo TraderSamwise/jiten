@@ -400,6 +400,18 @@ describe("the text of a book", () => {
     ]);
   });
 
+  it("is not blanked by a newer version that has none", async () => {
+    const [full, empty] = [device(), device()];
+    await add(full, "book");
+    await add(empty, "book", T1);
+    await empty.runAsync("UPDATE books SET raw_content = NULL");
+    await restore(full, await backupOf(empty));
+    expect(await full.getFirstAsync("SELECT raw_content, updated_at FROM books")).toEqual({
+      raw_content: "bookの本文",
+      updated_at: T1,
+    });
+  });
+
   it("is left out for a deleted book", async () => {
     const db = device();
     await add(db, "book");

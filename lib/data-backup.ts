@@ -364,9 +364,7 @@ async function readBookTexts(db: WrappedUserDb, books: any[]): Promise<boolean> 
         "SELECT raw_content FROM books WHERE id = ?",
         [book.id],
       );
-      // Left out rather than written as null, which a restore would copy over
-      // a text the other device still has.
-      if (row?.raw_content != null) book.raw_content = row.raw_content;
+      book.raw_content = row?.raw_content;
     } catch (err) {
       console.error(`[Recovery] Failed to back up the text of book ${book.id}:`, err);
       complete = false;
@@ -580,7 +578,10 @@ export async function importBackup(
         // column default. So a column the backup never had is left out of the
         // statement entirely, and takes its default.
         const dated = row.updated_at == null ? { ...row, updated_at: UNKNOWN_DATE } : row;
-        const named = cols.filter((col) => dated[col] !== undefined);
+        // So is a text the backup has none of, or it would blank the one here.
+        const named = cols.filter((col) =>
+          col === "raw_content" ? dated[col] != null : dated[col] !== undefined,
+        );
         await db.runAsync(
           upsert(named, verb),
           named.map((col) => dated[col]),
