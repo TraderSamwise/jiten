@@ -444,8 +444,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const runInit = useCallback(async () => {
     const opening = {};
     // An init that waited for the manifest may find that a later one did not have to.
-    const claimOpening = () => {
-      if (dictDbRef.current || dictOpenRef.current) return false;
+    // It leaves its manifest, which the other may have failed to get.
+    const claimOpening = (fetched?: DictManifest) => {
+      if (dictDbRef.current || dictOpenRef.current) {
+        if (fetched) manifestForBg.current = fetched;
+        if (dictDbRef.current) maybeStartBackgroundDownloads();
+        return false;
+      }
       dictOpenRef.current = opening;
       return true;
     };
@@ -482,7 +487,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           );
         }
 
-        if (!claimOpening()) return;
+        if (!claimOpening(fetchedManifest)) return;
         const db = await openDictDb();
         openRetryAttempt.current = 0;
         dictDbRef.current = db;
@@ -495,7 +500,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         await initInstalledOptionalData();
 
         // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
-        manifestForBg.current = fetchedManifest;
+        manifestForBg.current = fetchedManifest ?? manifestForBg.current;
         maybeStartBackgroundDownloads();
       } else {
         // Dict is not at DICT_VERSION — check if we can apply client migrations
@@ -535,7 +540,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
         if (action.type === "client-migration") {
           // Open DB, run lightweight client migrations, update version
-          if (!claimOpening()) return;
+          if (!claimOpening(fetchedManifest)) return;
           setDownloadStatus({ state: "preparing" });
           console.log(
             `[DB] Running client migrations: v${action.fromVersion} → v${action.toVersion}`,
@@ -571,7 +576,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           await initInstalledOptionalData();
 
           // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
-          manifestForBg.current = fetchedManifest;
+          manifestForBg.current = fetchedManifest ?? manifestForBg.current;
           maybeStartBackgroundDownloads();
         } else if (action.type === "full-download") {
           setIsReady(true);
@@ -579,7 +584,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         } else {
           // action.type === "none" — should not normally reach here,
           // but handle gracefully by opening the DB
-          if (!claimOpening()) return;
+          if (!claimOpening(fetchedManifest)) return;
           const db = await openDictDb();
           openRetryAttempt.current = 0;
           dictDbRef.current = db;
@@ -589,7 +594,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           setDownloadStatus({ state: "ready" });
           setIsReady(true);
           await initInstalledOptionalData();
-          manifestForBg.current = fetchedManifest;
+          manifestForBg.current = fetchedManifest ?? manifestForBg.current;
           maybeStartBackgroundDownloads();
         }
       }

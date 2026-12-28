@@ -247,6 +247,37 @@ describe("DatabaseProvider", () => {
       expect(dictDownloadMocks.loadWebDictDb).toHaveBeenCalledOnce();
     });
 
+    it.each([
+      ["after it has opened", true],
+      ["while it is opening", false],
+    ])("downloads by the manifest of an init that gave way %s", async (_when, opened) => {
+      const answers: ((manifest?: object) => void)[] = [];
+      dictDownloadMocks.isDictFull.mockResolvedValue(true);
+      dictDownloadMocks.isAudioReady.mockResolvedValue(true);
+      extendedDownloadMocks.isExtendedReady.mockResolvedValue(false);
+      dictDownloadMocks.fetchManifest.mockImplementation(
+        () =>
+          new Promise((resolve, reject) =>
+            answers.push((manifest) =>
+              manifest ? resolve(manifest) : reject(new Error("offline")),
+            ),
+          ),
+      );
+      const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await returnToTab();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[1]());
+      await waitFor(() => expect(finishOpens).toHaveLength(1));
+      const extended = { version: 4, sizeBytes: 1, url: "https://example.com/extended.db" };
+      if (opened) await act(async () => finishOpens[0]());
+      await act(async () => answers[0]({ version: 23, extended }));
+      if (!opened) await act(async () => finishOpens[0]());
+      await waitFor(() => expect(result.current.dictDb).not.toBeNull());
+      await waitFor(() => expect(extendedDownloadMocks.downloadExtendedDb).toHaveBeenCalledOnce());
+      expect(finishOpens).toHaveLength(1);
+    });
+
     it("is ready once migrated, though an init that lost the race ends later", async () => {
       const answers: (() => void)[] = [];
       dictDownloadMocks.isDictReady.mockResolvedValue(false);
