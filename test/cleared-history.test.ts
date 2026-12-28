@@ -5,7 +5,7 @@ import { type Client, LibsqlError } from "@libsql/client/web";
 import { changeDataOwner, setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
 import { deleteSelectedData, resetLocalUserData, wipeAccountData } from "@/db/sync-helpers";
-import { hasChangedSince, hasUnsentChanges } from "@/db/unsent-changes";
+import { hasChangedSince, hasUnsentChanges, thisMoment } from "@/db/unsent-changes";
 import type { WrappedUserDb } from "@/db/user-db";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
@@ -197,11 +197,11 @@ describe("a history cleared offline", () => {
 
   it("keeps a hard sync from going on if it was made since that was asked for", async () => {
     await clear(b, { online: false });
-    const askedAt = new Date().toISOString();
-    expect(await hasChangedSince(b.db, askedAt)).toBe(false);
+    const asked = await thisMoment(b.db);
+    expect(await hasChangedSince(b.db, asked)).toBe(false);
     pass(MINUTE);
     await clear(b, { online: false });
-    expect(await hasChangedSince(b.db, askedAt)).toBe(true);
+    expect(await hasChangedSince(b.db, asked)).toBe(true);
   });
 
   it("counts as a change the cloud does not have", async () => {

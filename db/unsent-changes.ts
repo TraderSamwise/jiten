@@ -61,14 +61,43 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   return hasRowsDated(db, pushedAt, "9999");
 }
 
+/** A time, and what this device had then with a date after it, from a clock that was ahead. */
+export interface Moment {
+  at: string;
+  ahead: Set<string>;
+}
+
+/** What `hasChangedSince` later compares with. */
+export async function thisMoment(db: WrappedUserDb): Promise<Moment> {
+  const at = new Date().toISOString();
+  return { at, ahead: await versionsAfter(db, at) };
+}
+
 /**
- * Whether something the cloud would get was changed here after `since`. A row dated later
- * than now does not count, as another device with a wrong clock made it.
+ * Whether something the cloud would get was changed here since. A row with a date in the
+ * future counts only if it has another one than it had: an edit moves that on.
  */
-export async function hasChangedSince(db: WrappedUserDb, since: string): Promise<boolean> {
+export async function hasChangedSince(db: WrappedUserDb, { at, ahead }: Moment): Promise<boolean> {
   // It leaves no row behind.
-  if (((await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) ?? "") > since) return true;
-  return hasRowsDated(db, since, new Date().toISOString());
+  if (((await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) ?? "") > at) return true;
+  return [...(await versionsAfter(db, at))].some((version) => !ahead.has(version));
+}
+
+/** The rows dated after `at`, each as its table, key and date. In one query, so of one moment. */
+async function versionsAfter(db: WrappedUserDb, at: string): Promise<Set<string>> {
+  const tables = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
+  const versions = tables.map((table) => {
+    const { name, pk, timestampCol } = table;
+    const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
+    return `SELECT '${name} ' || ${pk} || ' ' || ${timestampCol} AS version FROM ${name} WHERE ${timestampCol} > ?${filter}`;
+  });
+  const query = `SELECT json_group_array(version) AS found FROM (${versions.join(" UNION ALL ")})`;
+  const { found } = await readRow<{ found: string }>(
+    db,
+    query,
+    tables.map(() => at),
+  );
+  return new Set(JSON.parse(found) as string[]);
 }
 
 async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Promise<boolean> {
