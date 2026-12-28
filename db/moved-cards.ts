@@ -1,0 +1,75 @@
+import type { Client } from "@libsql/client/web";
+import { makeDefaultListId } from "@/lib/seed-default-lists";
+import { CARDS_MOVED_KEY, getSyncMeta, MOVED_VERSION, setSyncMeta } from "./sync-local";
+import { BUMP_IF_CHANGED, MARK_CHANGES, prepareServer } from "./sync-schema";
+import type { WrappedUserDb } from "./user-db";
+
+/**
+ * Builds before JTN-87 gave the built-in lists their fixed ids without a word to the cloud,
+ * where the cards stayed in a list that no longer exists. Moves them there, as they are: the
+ * latest review stays, whichever device it is from. Every device takes them from there.
+ *
+ * Which list an old id stood for is known from the cards that this device moved, or from the
+ * list itself, which the builds of 7 March 2026 sent. So this comes before anything that
+ * replaces the cards here: a pull, or a hard sync, which must not go on if this fails.
+ */
+export async function moveCardsInCloud(db: WrappedUserDb, turso: Client | null): Promise<void> {
+  if (await getSyncMeta(db, CARDS_MOVED_KEY)) return;
+  if (!turso) throw new Error("There is no connection to the cloud.");
+  // Before a hard sync, no sync may have done so yet. It asks for nothing once it is done.
+  await prepareServer(db, turso);
+  const inOldList = `list_id NOT LIKE 'default-%'
+    AND list_id NOT IN (SELECT id FROM lists WHERE is_default IS NOT 1)`;
+  const [{ rows: lists }, { rows: cards }, { rows: sessions }] = await turso.batch(
+    [
+      // One alone of its date is the user's own: releases before March 2026 marked those too
+      // that were named like a built-in one, but made the built-in ones several at a time.
+      `SELECT id, name FROM lists WHERE is_default = 1 AND id NOT LIKE 'default-%'
+         AND created_at IN (SELECT created_at FROM lists WHERE is_default = 1
+           GROUP BY created_at HAVING COUNT(*) > 1)`,
+      `SELECT id, list_id FROM srs_cards WHERE ${inOldList}`,
+      `SELECT DISTINCT list_id FROM practice_sessions WHERE ${inOldList}`,
+    ],
+    "read",
+  );
+  const movedHere = await db.getAllAsync<{ id: string; list_id: string }>(
+    `SELECT id, list_id FROM srs_cards
+     WHERE list_id LIKE 'default-%' AND id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(cards.map((card) => card.id))],
+  );
+  // The user's own by what this device knows, or one that has yet to get its fixed id here,
+  // along with its cards. `giveDefaultsFixedIds` has the cloud looked through again then.
+  const keptHere = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM lists WHERE (is_default = 0 OR deleted_at IS NULL)
+       AND id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(lists.map((list) => list.id))],
+  );
+  const listHere = new Map(movedHere.map((card) => [card.id, card.list_id]));
+  const fixedIds = new Map(
+    lists.map((list) => [String(list.id), makeDefaultListId(String(list.name))]),
+  );
+  for (const card of cards) {
+    const fixedId = listHere.get(String(card.id));
+    if (fixedId) fixedIds.set(String(card.list_id), fixedId);
+  }
+  for (const { id } of keptHere) fixedIds.delete(id);
+  const inUse = new Set([...cards, ...sessions].map((row) => String(row.list_id)));
+  const moves = [...fixedIds].filter(([oldId]) => inUse.has(oldId));
+  if (moves.length > 0) {
+    // In one statement for each table, as each reads the whole table.
+    const args = Array(2).fill(JSON.stringify(Object.fromEntries(moves)));
+    const move = (table: string, alsoSet = "") => ({
+      sql: `UPDATE ${table} SET list_id = (SELECT value FROM json_each(?) WHERE key = list_id)${alsoSet}
+        WHERE list_id IN (SELECT key FROM json_each(?))`,
+      args,
+    });
+    // Without foreign keys, as the cloud never has a built-in list.
+    await turso.migrate([
+      MARK_CHANGES,
+      move("srs_cards", `, updated_at = ${MOVED_VERSION}`),
+      move("practice_sessions"),
+      BUMP_IF_CHANGED,
+    ]);
+  }
+  await setSyncMeta(db, CARDS_MOVED_KEY, "1");
+}

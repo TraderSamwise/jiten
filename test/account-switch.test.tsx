@@ -726,6 +726,41 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).not.toEqual(expect.arrayContaining(inAll([name])));
   });
 
+  // Which list an old id in the cloud stood for is known from the cards that are cleared.
+  it.each([
+    ["a hard sync", () => fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }))],
+    ["the cloud's data", () => void h.app.sync.syncWithChoice("use-cloud").catch(() => {})],
+  ])("moves cards out of old lists in the cloud before %s, or clears nothing", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { db: cloud, client } = h.clouds.ann;
+    const [{ id }] = await cloud.getAllAsync("SELECT id FROM srs_cards");
+    const list = "default-jlpt-n5-words";
+    await h.device.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'x', 1, '', '')",
+      [list],
+    );
+    await h.device.runAsync("UPDATE srs_cards SET list_id = ? WHERE id = ?", [list, id]);
+    await cloud.runAsync("PRAGMA foreign_keys = OFF");
+    await cloud.runAsync("UPDATE srs_cards SET list_id = 'old' WHERE id = ?", [id]);
+    await h.device.runAsync("DELETE FROM sync_meta WHERE key = 'cards_moved_in_cloud'");
+    const listOf = async (db: WrappedUserDb) =>
+      (await db.getAllAsync<any>("SELECT list_id FROM srs_cards WHERE id = ?", [id]))[0]?.list_id;
+
+    const { migrate } = client;
+    client.migrate = async () => Promise.reject(new Error("HTTP status 502"));
+    const before = await rows(h.device);
+    ask();
+    await pass(1_000);
+    expect(await rows(h.device)).toEqual(before);
+    client.migrate = migrate;
+    ask();
+    await pass(8_000);
+    for (const db of [cloud, h.device]) expect(await listOf(db)).toBe(list);
+  });
+
   it.each([
     ["a hard sync", () => fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }))],
     ["the cloud's data", () => void h.app.sync.syncWithChoice("use-cloud")],

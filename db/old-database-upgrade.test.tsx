@@ -12,8 +12,10 @@ import { card, day, fill, insert, oldUserDb, RELEASES, type Platform } from "@/t
 import { connect, createSyncServer } from "@/test/sync-server";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { setDataOwner } from "./data-owner";
+import { moveCardsInCloud } from "./moved-cards";
 import { sync } from "./sync-engine";
 import { resetLocalUserData } from "./sync-helpers";
+import { shifted } from "./sync-local";
 import { hasUnsentChanges, queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as migrations from "./migrate-native";
@@ -166,8 +168,16 @@ function expected(table: string, row: Row, release: number): Row | null {
   if (row.id === "own" && row.is_default) return { ...row, is_default: 0 };
   if (String(row.id) === "random") return { ...row, id: "default-yume-juuya" };
   const level = /^random(\d)$/.exec(String(table === "lists" ? row.id : row.list_id))?.[1];
-  if (level)
-    return { ...row, [table === "lists" ? "id" : "list_id"]: `default-jlpt-n${level}-kanji` };
+  if (level) {
+    const fixed = {
+      ...row,
+      [table === "lists" ? "id" : "list_id"]: `default-jlpt-n${level}-kanji`,
+    };
+    // The cloud has to hear of a card that moves.
+    return table === "srs_cards"
+      ? { ...fixed, updated_at: shifted(`${row.updated_at}`, 5) }
+      : fixed;
+  }
   return row;
 }
 
@@ -463,6 +473,35 @@ describe("a step that is refused at every launch, on native", () => {
     },
   );
 
+  it("lets no card move to a built-in list from the user's own, but from an old one after it", async () => {
+    const server = createSyncServer();
+    const syncs = async (db: WrappedUserDb) => {
+      await setDataOwner(db, "me");
+      expect(await sync(db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
+    };
+    await launch("native", oldUserDb(57), syncs);
+    // The builds of 7 March 2026 sent lists marked as built in, whoever had made them.
+    const at = { is_default: 1, created_at: day(0), updated_at: day(2) };
+    insert(server, "lists", { id: "own", name: "JLPT N5 Words", ...at, created_at: day(1) });
+    for (const n of [5, 4])
+      insert(server, "lists", { id: `random${n}`, name: `JLPT N${n} Kanji`, ...at });
+    insert(server, "srs_cards", card("theirs", "random5"));
+
+    const file = oldUserDb(57);
+    fill(file, 57);
+    file.exec("CREATE TABLE never (x CHECK (x > 0)); INSERT INTO never VALUES (1)");
+    const listsOf = (db: Database.Database) =>
+      db
+        .prepare("SELECT list_id FROM srs_cards WHERE id IN ('own-card', 'theirs') ORDER BY id")
+        .pluck()
+        .all();
+    await launch("native", refuseAll(file, /UPDATE lists SET is_default = 0/), syncs);
+    for (const db of [file, server]) expect(listsOf(db)).toEqual(["own", "random5"]);
+    // Now the old built-in lists go, and with them what their ids stood for here.
+    for (let i = 0; i < 2; i++) await launch("native", file, syncs);
+    for (const db of [file, server]) expect(listsOf(db)).toEqual(["own", "default-jlpt-n5-kanji"]);
+  });
+
   it("does not hold up the others, if it is an index", async () => {
     const file = oldUserDb(87);
     fill(file, 87);
@@ -476,6 +515,28 @@ describe("a step that is refused at every launch, on native", () => {
     expect(file.prepare("SELECT COUNT(*) FROM confusion_pairs").pluck().get()).toBe(2);
   });
 });
+
+it.each([0, ...RELEASES])(
+  "moves cards out of old lists in a cloud that no sync has readied (%i migrations)",
+  async (release) => {
+    // An empty cloud, or one that was last written by that release.
+    const server = createSyncServer();
+    for (const sql of USER_DB_MIGRATIONS.slice(0, release)) server.exec(sql);
+    if (release > 0) {
+      const at = { is_default: 1, created_at: day(0), updated_at: day(0) };
+      insert(server, "lists", { id: "old", name: "JLPT N5 Kanji", ...at });
+      insert(server, "lists", { id: "old too", name: "JLPT N4 Kanji", ...at });
+      insert(server, "srs_cards", card("a", "old"));
+    }
+    const isMarked = server
+      .prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'is_default'")
+      .get();
+    const file = oldUserDb(USER_DB_MIGRATIONS.length);
+    await launch("web", file, (db) => moveCardsInCloud(db, connect(server)));
+    const lists = server.prepare("SELECT list_id FROM srs_cards").pluck().all();
+    expect(lists).toEqual(release === 0 ? [] : [isMarked ? "default-jlpt-n5-kanji" : "old"]);
+  },
+);
 
 it.each(PLATFORMS)("survives an older app being put back, on %s", async (platform) => {
   const file = oldUserDb(87, platform);

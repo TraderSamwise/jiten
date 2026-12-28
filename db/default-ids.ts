@@ -7,16 +7,15 @@ import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
 import { getUserDrizzle } from "./drizzle";
 import { generateId } from "./helpers";
-import { writeForSure } from "./sync-local";
+import {
+  CARDS_MOVED_KEY,
+  COMPARED_VERSION_KEY,
+  MOVED_VERSION,
+  NEXT_VERSION,
+  writeForSure,
+} from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isDatabaseElsewhere } from "./web-lock";
-
-/**
- * Just after the version seen here. A device back after months must not win over what was
- * read on another since, which dating its changes today would do.
- */
-const NEXT_VERSION =
-  "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)";
 
 /**
  * Gives the built-in lists and the starter book, which used to get random ids, their
@@ -34,15 +33,17 @@ export async function giveDefaultsFixedIds(db: WrappedUserDb): Promise<void> {
         "SELECT value FROM app_flags WHERE key = 'default_ids_migrated'",
       );
       if (done) return;
-      await writeForSure(own, async (tx) => {
-        // Words and cards move to the new id before their list does. Ends with the transaction.
-        await tx.runAsync("PRAGMA defer_foreign_keys = ON");
+      const work = async (tx: WrappedUserDb) => {
         await fixLists(tx);
         await fixStarterBook(tx);
         await tx.runAsync(
           "INSERT OR REPLACE INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')",
         );
-      });
+        await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [CARDS_MOVED_KEY]);
+      };
+      // Words and cards move to the new id before their list does, and cards from the cloud can
+      // be there already. SQLite counts those wrongly, and then refuses the commit.
+      await writeForSure(own, work, { anyParent: true });
     });
   } catch (err) {
     console.warn("[UserDB] default id migration failed:", String(err));
@@ -53,9 +54,24 @@ export async function giveDefaultsFixedIds(db: WrappedUserDb): Promise<void> {
 }
 
 const OF_A_LIST = [
-  ...["list_entries", "srs_cards", "review_marks", "game_scores"],
+  ...["list_entries", "review_marks", "game_scores"],
   ...["practice_events", "practice_sessions", "confusion_events"],
 ];
+
+/**
+ * The cloud and other devices have to hear of it, or the cards are in no list there. So the
+ * next sync compares, as the new dates are old too, once `moveCardsInCloud` has moved those
+ * reviewed elsewhere since. Cards dated as untouched were never sent.
+ */
+async function moveCards(db: WrappedUserDb, from: string, to: string) {
+  const { changes } = await db.runAsync(
+    `UPDATE srs_cards SET list_id = ?,
+       updated_at = CASE updated_at WHEN '${UNTOUCHED_DATE}' THEN updated_at ELSE ${MOVED_VERSION} END
+     WHERE list_id = ?`,
+    [to, from],
+  );
+  if (changes > 0) await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+}
 
 /** All cards stay, as they do sync: `dropSpareCards`, before a study session, drops spare ones. */
 async function fixLists(db: WrappedUserDb) {
@@ -87,6 +103,7 @@ async function fixLists(db: WrappedUserDb) {
     }
     for (const id of [first, ...others]) {
       if (id === fixedId) continue;
+      await moveCards(db, id, fixedId);
       for (const table of OF_A_LIST)
         await db.runAsync(`UPDATE ${table} SET list_id = ? WHERE list_id = ?`, [fixedId, id]);
     }
