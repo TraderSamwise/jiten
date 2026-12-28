@@ -370,6 +370,63 @@ it.each(
   }
 });
 
+describe("a kanji crowned on two devices", () => {
+  const kanji = async ({ db }: Device) =>
+    (
+      await db.getAllAsync<{ card: string }>(
+        `SELECT kanji_literal || ':' || reps AS card FROM srs_cards
+         WHERE list_id = ? AND deleted_at IS NULL ORDER BY 1`,
+        [LESSON],
+      )
+    ).map((row) => row.card);
+
+  it("is sent, though its lesson was opened as a list before", async () => {
+    const [a, b] = [await addLesson(), await addLesson()];
+    await crown(a, "1");
+    await a.sync();
+    await open(b, LESSON);
+    await b.sync();
+    await crown(b, "2");
+    await b.sync();
+    await a.sync();
+    await open(b, LESSON);
+    expect(await kanji(a)).toEqual(["1:0", "2:0"]);
+    expect(await kanji(b)).toEqual(["1:0", "2:0", "3:0"]);
+  });
+
+  it("keeps a card, though an answer to one was taken back", async () => {
+    const [a, b] = [await addLesson(), await addLesson()];
+    await crown(a, "1");
+    await a.db.runAsync("UPDATE srs_cards SET id = 'first'");
+    await a.sync();
+    await crown(b, "1");
+    await b.db.runAsync("UPDATE srs_cards SET id = 'second'");
+    await b.sync();
+    await b.db.runAsync(ANSWER, [2, 1, new Date().toISOString(), "second"]);
+    later();
+    await b.sync();
+    await a.sync();
+    await b.db.runAsync(ANSWER, [0, 0, new Date().toISOString(), "second"]);
+    later();
+    await open(a, LESSON);
+    await open(b, LESSON);
+    for (const device of [b, a, b, a]) await device.sync();
+    expect(await kanji(a)).toEqual(["1:0"]);
+    expect(await kanji(b)).toEqual(["1:0"]);
+  });
+
+  it("keeps what one of them had studied", async () => {
+    const [a, b] = [await addLesson(), await addLesson()];
+    await crown(a, "1");
+    await study(a, LESSON, 0);
+    await a.sync();
+    await crown(b, "1"); // later, and before its first sync
+    await settle(LESSON, b, a);
+    expect(await kanji(a)).toEqual(["1:9"]);
+    expect(await kanji(b)).toEqual(["1:9"]);
+  });
+});
+
 it("does not hold up a list of thousands", async () => {
   const { db } = await addDevice();
   const words = JSON.stringify(Array.from({ length: 30_000 }, (_, i) => i + 10));
