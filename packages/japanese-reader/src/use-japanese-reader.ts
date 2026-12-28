@@ -8,6 +8,7 @@ import {
   keepBookMarkup,
   isBookFinished,
   parseAozoraToHtml,
+  barsNotCounted,
   parseBookContent,
   parseStoredBook,
   plainTextToHtml,
@@ -259,18 +260,24 @@ function placeInModel(
 ): number {
   const { source, charOffset, totalChars } = book;
   if (totalChars === model.totalChars) return Math.min(charOffset, model.totalChars);
-  if (source !== "aozora" && RUBY_TAG.test(rawContent)) {
+  const length = model.totalChars - barsNotCounted(model);
+  if (totalChars !== length && source !== "aozora" && RUBY_TAG.test(rawContent)) {
     // It was shown as markup, so its tags and readings were not counted.
     const markup = parseBookContent(rawContent.replace(/\r\n/g, "\n"), "html");
-    const before = sliceContent(markup, 0, charOffset).text;
+    let before = sliceContent(markup, 0, charOffset).text;
+    // No part of a reading is counted, so neither is one that the cut goes through.
+    if (model.format === "aozora") before = before.replace(/《[^》\n]*$/, "《…》");
     return Math.min(parseBookContent(before, model.format).totalChars, model.totalChars);
   }
-  if (totalChars < model.totalChars) return Math.min(charOffset, model.totalChars);
-  // The model counted this book's tags and the page never did, so only the
-  // part of the place before the slice has them.
-  const before = Math.max(0, charOffset - window);
-  const text = Math.round((before / totalChars) * model.totalChars);
-  return Math.min(text + charOffset - before, model.totalChars);
+  // The model counted this book's tags, or not all of its bars, and the page always
+  // counted what it shows, so only the part of the place before the slice is off.
+  let place = charOffset;
+  if (totalChars > length) {
+    const before = Math.max(0, charOffset - window);
+    place += Math.round((before / totalChars) * length) - before;
+  }
+  place = Math.min(place, length);
+  return place + barsNotCounted(model, Math.max(0, place - window));
 }
 
 /**

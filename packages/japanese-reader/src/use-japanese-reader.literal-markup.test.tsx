@@ -376,6 +376,48 @@ describe("an Aozora download without ruby", () => {
   });
 });
 
+/** JTN-72: the page shows every bar but the one before a word with a reading. */
+describe("a book with bars before its readings", () => {
+  const line = "犬|猫と|鳥と｜山猫《やまねこ》がいた。\n";
+  const shown = "犬|猫と|鳥と山猫がいた。";
+  const lines = line.repeat(400);
+
+  test("is read to its end, and opens at the place it was left at", async () => {
+    const page = await readThrough(lines, "import");
+    expect(page.atEnd).toBe(true);
+    expect(page.text).toBe(shown.repeat(400));
+    const place = shown.length * 300 + shown.indexOf("鳥");
+    expect((await page.lookAfterJumpTo(place)).at).toBe("鳥と山猫が");
+  });
+
+  /** The page counted the bars even then, so only what is before the slice was off. */
+  test.each([
+    ["with the length of then", line, 1],
+    ["with no length", line, 0],
+    // Not as one saved when its tags were markup.
+    ["in a book with ruby tags", line.replace("\n", "<ruby>\n"), 1],
+  ])("opens where it did if saved before they were counted, %s", async (_name, text, known) => {
+    const length = text.replace("｜", "").replace("《やまねこ》", "").trimEnd().length;
+    const back = (SLICE / 3) * 10;
+    const place = length * 300 + back;
+    const page = await readThrough(text.repeat(900), "import", {
+      charOffset: (length - 2) * 300 + back,
+      totalChars: (length - 2) * 900 * known,
+    });
+    expect(page.openedAt).toBe(place);
+    expect(page.saves[0]).toMatchObject({ charOffset: place, totalChars: length * 900 });
+  });
+
+  test("opens after the word if it was left in its reading, shown as markup then", async () => {
+    const tagged = "<b>犬</b>と｜山猫《やまねこ》がいた。";
+    const page = await readThrough(`<ruby>犬</ruby>\n${tagged}\n${REST}`, "import", {
+      charOffset: "犬\n犬と｜山猫《やま".length,
+      totalChars: 5000,
+    });
+    expect(page.openedAt).toBe("<ruby>犬</ruby><b>犬</b>と山猫".length);
+  });
+});
+
 test.each([0, REST.length])(
   "a place past the end of the text is the end, saved with the total %i",
   async (totalChars) => {

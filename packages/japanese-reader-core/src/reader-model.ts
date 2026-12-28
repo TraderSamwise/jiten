@@ -1,4 +1,9 @@
-import { aozoraXhtmlToText, hasAozoraMarkup, stripAozoraBoilerplate } from "./aozora-parser";
+import {
+  aozoraXhtmlToText,
+  BAR_WITH_READING,
+  hasAozoraMarkup,
+  stripAozoraBoilerplate,
+} from "./aozora-parser";
 import { keepBookMarkup } from "./html-text";
 
 export type BookFormat = "aozora" | "plain" | "html";
@@ -63,47 +68,82 @@ export function visibleTextLength(html: string): number {
   return count;
 }
 
+const BAR_WITH_READING_HERE = new RegExp(BAR_WITH_READING, "y");
+
 /**
- * Count visible characters in raw Aozora markup text.
- * Skips 《...》 (ruby readings), ｜ (group marker), and ［＃...］ (formatting directives).
- * Produces the same counts as visibleTextLength(parseAozoraToHtml(line)).
+ * Where the notation that starts at `i` in a line of Aozora text ends, or `i` if
+ * the character there is on the page: 《...》 (a reading), ［＃...］ (a note), and
+ * the bar before a word with a reading. Any other bar is part of the text.
  */
-export function visibleAozoraTextLength(text: string): number {
+function skipAozoraNotation(line: string, i: number): number {
+  const ch = line[i];
+  if (ch === "《" || (ch === "［" && line[i + 1] === "＃")) {
+    const close = line.indexOf(ch === "《" ? "》" : "］", i + 1);
+    return close >= 0 ? close + 1 : i + 1;
+  }
+  if (ch === "｜" || ch === "|") {
+    BAR_WITH_READING_HERE.lastIndex = i;
+    if (BAR_WITH_READING_HERE.test(line)) return i + 1;
+  }
+  return i;
+}
+
+/** Count the characters of a line of raw Aozora markup that are on the page. */
+export function visibleAozoraTextLength(line: string): number {
   let count = 0;
   let i = 0;
 
-  while (i < text.length) {
-    const ch = text[i];
-
-    // Skip ruby reading: 《...》
-    if (ch === "《") {
-      const close = text.indexOf("》", i + 1);
-      i = close >= 0 ? close + 1 : i + 1;
-      continue;
-    }
-
-    // Skip group marker: ｜ or |
-    if (ch === "｜" || ch === "|") {
-      // Only skip if followed by text + 《》 (actual ruby delimiter usage)
-      const rubyStart = text.indexOf("《", i + 1);
-      if (rubyStart !== -1) {
-        i++;
-        continue;
-      }
-    }
-
-    // Skip formatting directive: ［＃...］
-    if (ch === "［" && i + 1 < text.length && text[i + 1] === "＃") {
-      const close = text.indexOf("］", i + 2);
-      i = close >= 0 ? close + 1 : i + 1;
-      continue;
-    }
-
-    count++;
-    i++;
+  while (i < line.length) {
+    const next = skipAozoraNotation(line, i);
+    if (next === i) count++;
+    i = Math.max(next, i + 1);
   }
 
   return count;
+}
+
+/**
+ * Until JTN-72 a bar on the page was not counted if a 《 followed in its line. How many
+ * such bars are before the slice that a version of then began at `start`, in its own
+ * count. It began one that would cut a word, or such a bar from its reading, before them,
+ * and one that would begin in the blank end of a line, where the line does.
+ */
+export function barsNotCounted(model: TextModel, start = Infinity): number {
+  if (model.format !== "aozora" || start <= 0) return 0;
+  let counted = 0;
+  let missed = 0;
+  for (const line of model.rawText.split("\n")) {
+    if (line.trim() === "") continue;
+    const lastReading = line.lastIndexOf("《");
+    const blankEnd = line.trimEnd().length;
+    const missedBefore = missed;
+    let sinceReading = 0;
+    let lastCounted = 0;
+    for (let i = 0; i < line.length; ) {
+      if (i === blankEnd && start >= counted && start < counted + line.length - i) {
+        // Any other note there is, for a place right before it, not blank.
+        const notes = line.slice(lastCounted, i).replace(NOTES_ON_WORD_BEFORE, "");
+        if (start > counted || notes === "") return missedBefore;
+      }
+      if (line[i] === "《") {
+        if (counted > start) return missed;
+        missed += sinceReading;
+        sinceReading = 0;
+      }
+      const next = skipAozoraNotation(line, i);
+      if (next === i) {
+        if ((line[i] === "｜" || line[i] === "|") && i < lastReading) sinceReading++;
+        else {
+          counted++;
+          lastCounted = i + 1;
+        }
+      }
+      i = Math.max(next, i + 1);
+    }
+    if (counted > start) return missed;
+    missed += sinceReading;
+  }
+  return missed;
 }
 
 /**
@@ -188,28 +228,9 @@ function visibleCharToRawIndex(
           return rawPos + j;
         }
 
-        const ch = line[j];
-
-        // Skip ruby reading: 《...》
-        if (ch === "《") {
-          const close = line.indexOf("》", j + 1);
-          j = close >= 0 ? close + 1 : j + 1;
-          continue;
-        }
-
-        // Skip group marker: ｜ or |
-        if (ch === "｜" || ch === "|") {
-          const rubyStart = line.indexOf("《", j + 1);
-          if (rubyStart !== -1) {
-            j++;
-            continue;
-          }
-        }
-
-        // Skip formatting directive: ［＃...］
-        if (ch === "［" && j + 1 < line.length && line[j + 1] === "＃") {
-          const close = line.indexOf("］", j + 2);
-          j = close >= 0 ? close + 1 : j + 1;
+        const next = skipAozoraNotation(line, j);
+        if (next > j) {
+          j = next;
           continue;
         }
 
@@ -300,7 +321,7 @@ function visibleCharToRawIndex(
  * What is said of the word before: its reading, with what may stand between them,
  * and any note that quotes it. None of it is counted.
  */
-const NOTES_ON_WORD_BEFORE = /^(?:［＃「[^］]*］|(?:［＃[^］]*］|[｜|])*《[^》]*》)+/;
+const NOTES_ON_WORD_BEFORE = /^(?:［＃「[^］]*］|(?:［＃[^］]*］)*《[^》]*》)+/;
 
 /**
  * The part of a line that a cut at `at` would break: a ruby group, or a line of
@@ -310,12 +331,10 @@ function brokenByCut(line: string, at: number, format: BookFormat): [number, num
   let from = at;
   let to = at;
   if (format === "aozora") {
-    const head = line.slice(0, at);
-    const base = head.lastIndexOf("《") + 1;
-    const bar = head.slice(base).search(/[｜|]/);
-    const open = line.indexOf("《", at);
-    const close = line.indexOf("》", open + 1);
-    if (bar >= 0 && open >= 0 && close >= 0) [from, to] = [base + bar, close + 1];
+    const bar = Math.max(line.lastIndexOf("｜", at - 1), line.lastIndexOf("|", at - 1));
+    BAR_WITH_READING_HERE.lastIndex = Math.max(bar, 0);
+    const group = at > 0 ? BAR_WITH_READING_HERE.exec(line)?.[0] : undefined;
+    if (group && at < bar + group.length) [from, to] = [bar, bar + group.length];
   }
   const isBlank = (part: string) => part !== "" && part.trim() === "";
   if (isBlank(line.slice(0, from)) || isBlank(line.slice(from))) return [0, line.length];
