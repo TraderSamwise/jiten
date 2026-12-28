@@ -1,0 +1,45 @@
+/** The sync engine's own bookkeeping and transactions on this device's database. */
+import type { WrappedUserDb } from "./user-db";
+
+export const EPOCH = "1970-01-01T00:00:00.000Z";
+export const LAST_PULLED_AT_KEY = "last_pulled_at";
+export const LAST_PUSHED_AT_KEY = "last_pushed_at";
+export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
+
+export async function getSyncMeta(db: WrappedUserDb, key: string): Promise<string | null> {
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM sync_meta WHERE key = ?",
+    [key],
+  );
+  return row?.value ?? null;
+}
+
+export async function setSyncMeta(db: WrappedUserDb, key: string, value: string): Promise<void> {
+  await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [key, value]);
+}
+
+/**
+ * Run `work` as one transaction, without checking parent rows if `anyParent`.
+ * BEGIN is outside the inner try: it fails (on web) if the app has a transaction
+ * open on this connection, and a ROLLBACK would undo the app's work.
+ */
+export async function writeTogether(
+  db: WrappedUserDb,
+  work: () => Promise<void>,
+  anyParent = false,
+): Promise<void> {
+  // SQLite ignores this pragma inside a transaction, so it goes around it.
+  if (anyParent) await db.runAsync("PRAGMA foreign_keys = OFF");
+  try {
+    await db.runAsync("BEGIN");
+    try {
+      await work();
+      await db.runAsync("COMMIT");
+    } catch (err) {
+      await db.runAsync("ROLLBACK").catch(() => {});
+      throw err;
+    }
+  } finally {
+    if (anyParent) await db.runAsync("PRAGMA foreign_keys = ON");
+  }
+}

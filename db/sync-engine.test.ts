@@ -2,106 +2,17 @@
  * Sync engine integration tests.
  *
  * Uses two in-memory SQLite databases (via createTestDb) — one "local" and one
- * "remote" — with the remote wrapped in a mock Turso Client adapter. This lets
+ * "remote" — with the remote behind the client in test/sync-server.ts. This lets
  * us test real SQL on both sides without network calls.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import { sync, isNetworkError } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
-import type { Client, ResultSet, InStatement, TransactionMode, Row } from "@libsql/client/web";
-import Database from "better-sqlite3";
+import type { Client } from "@libsql/client/web";
+import type Database from "better-sqlite3";
+import { connect, createSyncServer } from "@/test/sync-server";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
-
-// ---------------------------------------------------------------------------
-// Mock Turso Client — wraps a second in-memory SQLite as the "remote"
-// ---------------------------------------------------------------------------
-
-/** Convert better-sqlite3 rows to Turso-style Row objects (index + name access). */
-function toTursoRows(columns: string[], rawRows: Record<string, any>[]): Row[] {
-  return rawRows.map((raw) => {
-    const row: any = { length: columns.length };
-    columns.forEach((col, i) => {
-      row[i] = raw[col] ?? null;
-      row[col] = raw[col] ?? null;
-    });
-    return row as Row;
-  });
-}
-
-function makeResultSet(columns: string[], rawRows: Record<string, any>[]): ResultSet {
-  return {
-    columns,
-    columnTypes: columns.map(() => ""),
-    rows: toTursoRows(columns, rawRows),
-    rowsAffected: 0,
-    lastInsertRowid: undefined as any,
-    toJSON: () => ({}),
-  };
-}
-
-function createMockTurso(db: Database.Database): Client {
-  function exec(stmt: InStatement | string, args?: any[]): ResultSet {
-    let sql: string;
-    let params: any[];
-    if (typeof stmt === "string") {
-      sql = stmt;
-      params = args ?? [];
-    } else {
-      sql = stmt.sql;
-      params = (stmt.args as any[]) ?? [];
-    }
-
-    const trimmed = sql.trim().toUpperCase();
-    if (trimmed.startsWith("PRAGMA TABLE_INFO")) {
-      // PRAGMA returns rows with specific column names
-      const tableName = sql.match(/PRAGMA\s+table_info\((\w+)\)/i)?.[1];
-      if (!tableName) return makeResultSet([], []);
-      const rows = db.prepare(`PRAGMA table_info(${tableName})`).all() as any[];
-      return makeResultSet(["cid", "name", "type", "notnull", "dflt_value", "pk"], rows);
-    }
-
-    const prepared = db.prepare(sql);
-
-    if (trimmed.startsWith("SELECT") || trimmed.startsWith("PRAGMA")) {
-      const rows = (params.length > 0 ? prepared.all(...params) : prepared.all()) as Record<
-        string,
-        any
-      >[];
-      const columns =
-        rows.length > 0 ? Object.keys(rows[0]) : prepared.columns().map((c) => c.name);
-      return makeResultSet(columns, rows);
-    } else {
-      const result = params.length > 0 ? prepared.run(...params) : prepared.run();
-      return {
-        columns: [],
-        columnTypes: [],
-        rows: [],
-        rowsAffected: result.changes,
-        lastInsertRowid: undefined as any,
-        toJSON: () => ({}),
-      };
-    }
-  }
-
-  return {
-    execute: async (stmt: any, args?: any[]): Promise<ResultSet> => {
-      return exec(stmt, args);
-    },
-    batch: async (stmts: any[], _mode?: TransactionMode): Promise<ResultSet[]> => {
-      return stmts.map((s: any) => exec(s));
-    },
-    // Stubs for unused methods
-    transaction: (() => {}) as any,
-    executeMultiple: (async () => {}) as any,
-    migrate: (async () => {}) as any,
-    sync: (async () => ({ frames_synced: 0, frame_no: 0 })) as any,
-    close: () => {},
-    closed: false,
-    protocol: "http" as any,
-    reconnect: () => {},
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -110,9 +21,7 @@ function createMockTurso(db: Database.Database): Client {
 type TestDb = WrappedUserDb & { close: () => void };
 
 function createRemoteDb(): { db: Database.Database; client: Client } {
-  const db = new Database(":memory:");
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
+  const db = createSyncServer();
   // Apply all migrations (same as local)
   for (const sql of USER_DB_MIGRATIONS) {
     try {
@@ -122,7 +31,7 @@ function createRemoteDb(): { db: Database.Database; client: Client } {
       throw err;
     }
   }
-  return { db, client: createMockTurso(db) };
+  return { db, client: connect(db) };
 }
 
 const noop = () => {};

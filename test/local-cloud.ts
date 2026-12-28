@@ -14,5 +14,5 @@ export function cloudFor(db: WrappedUserDb): Client {
     for (const stmt of stmts) results.push(await execute(stmt));
     return results;
   };
-  return { execute, batch } as unknown as Client;
+  return { execute, batch, migrate: batch } as unknown as Client;
 }
