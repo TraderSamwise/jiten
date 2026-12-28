@@ -265,9 +265,11 @@ async function byRow(
       for (const row of rows) if (row.at != null) ours.set(String(row.pk), String(row.at));
     }
     const heldOut = new Set(alone);
+    // The words of a built-in list can be in the cloud under its old id, and are better here.
+    const givesWay = !appendOnly && name !== "list_entries";
     const pull = [...theirs].filter(([key, at]) => {
       const held = ours.get(key);
-      return held === undefined || held < at || (held === at && heldOut.has(key) && !appendOnly);
+      return held === undefined || held < at || (held === at && heldOut.has(key) && givesWay);
     });
     const push = appendOnly
       ? []

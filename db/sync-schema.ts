@@ -11,6 +11,7 @@ import {
   EPOCH,
   getSyncMeta,
   LAST_PUSHED_AT_KEY,
+  MOVED_VERSION,
   PAGE_SIZE,
   setSyncMeta,
   shifted,
@@ -267,8 +268,9 @@ async function fetchColumns(
     const write = async (tx: WrappedUserDb) => {
       for (const row of rows) {
         const theirs = setValues(row, columns);
+        // Of a card that was only moved to another list, the pull takes just the list.
         await tx.runAsync(
-          `UPDATE ${name} SET ${theirs.map(({ column }) => `${column.name} = ?`).join(", ")} WHERE ${pk} = ? AND ${at} = ?`,
+          `UPDATE ${name} SET ${theirs.map(({ column }) => `${column.name} = ?`).join(", ")} WHERE ${pk} = ? AND ? IN (${at}, ${MOVED_VERSION})`,
           [...theirs.map(({ value }) => value), row.pk, row.at],
         );
       }
