@@ -34,7 +34,7 @@ vi.mock("expo-router", () => {
 import BrowseSyosetuScreen from "@/app/(tabs)/reader/browse-syosetu";
 import NovelSyosetuScreen from "@/app/(tabs)/reader/novel-syosetu";
 
-const REFUSED = /Syosetu does not let the website open its novels\. .* Jiten app on your phone\./;
+const REFUSED = /Syosetu does not let the website open its novels\. .* Jiten app for iPhone\./;
 
 beforeEach(() => {
   stubXhr();

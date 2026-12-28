@@ -7,7 +7,7 @@ import { download, RefusedDownload } from "./download";
  * though not for a search. The app on a phone asks Syosetu itself.
  */
 export const NOVELS_REFUSED =
-  "Syosetu does not let the website open its novels. You can open them in the Jiten app on your phone.";
+  "Syosetu does not let the website open its novels. You can open them in the Jiten app for iPhone.";
 /** Where that is known beforehand. In development the proxy runs on your own computer. */
 export const areNovelsRefused = Platform.OS === "web" && !__DEV__;
 
