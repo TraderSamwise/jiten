@@ -134,6 +134,12 @@ export const DATA_OWNER_KEY = "data_owner";
 /** `sync_meta` key: `queueUnsentChanges` has made up for what earlier builds never sent. */
 export const UNSENT_QUEUED_KEY = "unsent_changes_queued";
 
+/** `sync_meta` key: when the practice history was cleared here, until the server knows. */
+export const SESSIONS_CLEARED_HERE_KEY = "sessions_cleared_here";
+
+/** `sync_meta` key: sessions from a backup or from before the first sign-in, until the next sync. */
+export const SESSIONS_ADDED_HERE_KEY = "sessions_added_here";
+
 /** The owner stays noted: data that is left, or comes back, is still theirs. */
 async function clearTables(
   db: WrappedUserDb,
@@ -165,7 +171,7 @@ const ONLY_HERE = {
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
-  sync_meta: `key = '${SENT_UNTIL_KEY}'`,
+  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}')`,
 };
 
 /**
@@ -228,6 +234,15 @@ export const DATA_CATEGORIES: Record<
   course: { label: "Course Progress", mutable: ["course_progress"], append: [] },
 };
 
+/** Have the next sync clear the history elsewhere. Without an owner no cloud has any of it. */
+async function noteHistoryCleared(db: WrappedUserDb, at: string) {
+  await db.runAsync(
+    `INSERT OR REPLACE INTO sync_meta (key, value)
+     SELECT ?, ? WHERE EXISTS (SELECT 1 FROM sync_meta WHERE key = ? AND value != 'local')`,
+    [SESSIONS_CLEARED_HERE_KEY, at, DATA_OWNER_KEY],
+  );
+}
+
 /** Delete selected data categories locally (soft-delete mutable, hard-delete append) and remotely. */
 export async function deleteSelectedData(
   db: WrappedUserDb,
@@ -248,6 +263,9 @@ export async function deleteSelectedData(
       );
     }
 
+    // First, so that nothing is deleted here only
+    if (cat.append.includes("practice_sessions")) await noteHistoryCleared(db, now);
+
     // Hard-delete append tables locally
     for (const table of cat.append) {
       await db.runAsync(`DELETE FROM ${table}`);
@@ -255,20 +273,17 @@ export async function deleteSelectedData(
   }
 
   // Hard-delete append tables remotely (can't sync deletions for append-only). All at once, as
-  // each waits minutes for a cloud that does not answer.
+  // each waits minutes for a cloud that does not answer. Sessions are left to the next sync: this
+  // may arrive late, and other devices can have sent some since.
   await Promise.all(
     [...categories]
       .flatMap((key) => DATA_CATEGORIES[key]?.append ?? [])
-      .map((table) => {
-        // Another device may have sent a session since, or this one before the request arrives.
-        const sessions = CLOUD_APPEND_TABLES.find(({ name }) => name === table);
-        const statement = sessions
-          ? { sql: `DELETE FROM ${table} WHERE ${sessions.timestampCol} <= ?`, args: [now] }
-          : `DELETE FROM ${table}`;
-        return turso
-          ?.execute(statement)
-          .catch((e) => console.warn(`[DeleteData] Remote delete ${table} failed:`, e));
-      }),
+      .filter((table) => table !== "practice_sessions")
+      .map((table) =>
+        turso
+          ?.execute(`DELETE FROM ${table}`)
+          .catch((e) => console.warn(`[DeleteData] Remote delete ${table} failed:`, e)),
+      ),
   );
 
   // Clear seeding flags so defaults can re-create if user wants
