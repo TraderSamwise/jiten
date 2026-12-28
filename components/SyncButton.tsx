@@ -10,7 +10,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { RefreshCw } from "@/lib/icons";
 import { useSync } from "@/db/sync-provider";
-import { runSyncChoice } from "@/lib/sync-choice";
+import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 
 interface SyncButtonProps {
@@ -64,8 +64,11 @@ export function SyncButton({ onSyncComplete }: SyncButtonProps) {
     async (choice: "merge" | "use-cloud" | "use-local") => {
       setShowSyncChoice(false);
       await runSyncChoice(async () => {
-        await syncWithChoice(choice);
-        await onSyncComplete?.();
+        try {
+          await syncWithChoice(choice);
+        } finally {
+          await onSyncComplete?.();
+        }
       });
     },
     [syncWithChoice, onSyncComplete],
@@ -96,12 +99,7 @@ export function SyncButton({ onSyncComplete }: SyncButtonProps) {
         </Animated.View>
       </Pressable>
 
-      <SyncChoiceModal
-        visible={showSyncChoice}
-        onChoice={handleSyncChoice}
-        title="Unsaved Local Changes"
-        description="You have local changes that haven't been synced yet. How should we handle the refresh?"
-      />
+      <SyncChoiceModal visible={showSyncChoice} onChoice={handleSyncChoice} {...REFRESH_QUESTION} />
     </>
   );
 }

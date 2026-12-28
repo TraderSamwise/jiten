@@ -23,7 +23,7 @@ import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
-import { runSyncChoice } from "@/lib/sync-choice";
+import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -99,9 +99,12 @@ export default function ListsIndexScreen() {
       setShowSyncChoice(false);
       setRefreshing(true);
       await runSyncChoice(async () => {
-        await syncWithChoice(choice);
-        await loadLists();
-        await useBookmarkStore.getState().load(userDb!);
+        try {
+          await syncWithChoice(choice);
+        } finally {
+          await loadLists();
+          await useBookmarkStore.getState().load(userDb!);
+        }
       });
       setRefreshing(false);
     },
@@ -431,12 +434,7 @@ export default function ListsIndexScreen() {
         )}
       </ScrollView>
 
-      <SyncChoiceModal
-        visible={showSyncChoice}
-        onChoice={handleSyncChoice}
-        title="Unsaved Local Changes"
-        description="You have local changes that haven't been synced yet. How should we handle the refresh?"
-      />
+      <SyncChoiceModal visible={showSyncChoice} onChoice={handleSyncChoice} {...REFRESH_QUESTION} />
 
       {importing !== null && (
         <View

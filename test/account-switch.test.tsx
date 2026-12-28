@@ -13,6 +13,7 @@ import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
 import { importBackup } from "@/lib/data-backup";
+import { runSyncChoice } from "@/lib/sync-choice";
 import { importListToDb } from "@/lib/list-transfer";
 import { cloudFor } from "@/test/local-cloud";
 import { likeOpSqlite } from "@/test/native-user-db";
@@ -58,6 +59,8 @@ const h = vi.hoisted(() => ({
   handOvers: 0,
   /** Nothing outside the device answers. */
   offline: false,
+  /** The cloud no longer takes this device's token. */
+  refused: false,
   /** The sign-in service's word for who this is. */
   getToken: async (): Promise<string | null> => "t",
   /** What the server answers a request for a token with. */
@@ -420,6 +423,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       hydrated: [],
       slow: null,
       offline: false,
+      refused: false,
       getToken: async () => "t",
       tokenStatus: 200,
     });
@@ -445,6 +449,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       const slow = (call: string) => async (arg: any) => {
         await new Promise((resolve) => setTimeout(resolve, 20 + random() * 200));
         reach();
+        if (h.refused) throw new Error("SERVER_ERROR: Server returned HTTP status 401");
         return cloud[call](arg);
       };
       const client = Object.fromEntries(Object.keys(cloud).map((call) => [call, slow(call)]));
@@ -1368,23 +1373,149 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
-  it.each([
-    ["", () => {}],
-    [", also with another sync asked for", () => void h.app.sync.triggerSync()],
-  ])("says that a hard sync could not download anything%s", async (_, alsoAsk) => {
+  /** The two ways to clear this device and take everything from the cloud. */
+  const replace = {
+    "a hard sync": () => fireEvent.click(screen.getByRole("button", { name: "Hard Sync" })),
+    "the cloud's data": () =>
+      runSyncChoice(() => h.app.sync.syncWithChoice("use-cloud") as Promise<void>),
+  };
+  const both = Object.entries(replace);
+
+  it.each(
+    both.flatMap(([what, ask]) =>
+      (["offline", "refused", "tokenStatus"] as const).map((trouble) => [what, trouble, ask]),
+    ) as [string, "offline" | "refused" | "tokenStatus", () => void][],
+  )("clears nothing for %s that the cloud does not answer (%s)", async (_, trouble, ask) => {
     h.hardSync = true;
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    h.offline = true;
-    fireEvent.click(screen.getByRole("button", { name: "Hard Sync" }));
-    await pass(5);
-    alsoAsk();
+    if (trouble === "tokenStatus") {
+      setUser(null);
+      await pass(100);
+      h.storage.clear();
+    }
+    Object.assign(h, { [trouble]: trouble === "tokenStatus" ? 500 : true });
+    setUser("ann");
+    await pass(3_000);
+    const name = await edit("ann");
+    const before = await rows(h.device);
+    ask();
+    await pass(30_000);
+    expect(await rows(h.device)).toEqual(before);
+    expect(h.alerts).toEqual([
+      expect.stringMatching(/nothing on this device was cleared.*(connection|401|500)/i),
+    ]);
+    expect(h.questions).toEqual([]);
+    Object.assign(h, { offline: false, refused: false, tokenStatus: 200 });
+    await pass(40_000);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it("sends what is unsent before a hard sync clears it", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
     await pass(20_000);
-    expect(h.alerts).toEqual([expect.stringMatching(/connection/)]);
-    h.offline = false;
+    const name = await edit("ann");
+    replace["a hard sync"]();
+    await pass(20_000);
+    expect(h.alerts).toEqual([]);
+    expect(h.questions).toEqual([]);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("does not send what the cloud's data is to replace", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const name = await edit("ann");
+    replace["the cloud's data"]();
+    await pass(20_000);
+    expect(await rows(h.clouds.ann.db)).not.toEqual(expect.arrayContaining(inAll([name])));
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it.each([true, false])("asks before a hard sync loses what cannot be sent (%s)", async (yes) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.clouds.ann.client.migrate = async () => {
+      throw new Error("BLOCKED: writes are blocked");
+    };
+    const name = await edit("ann");
+    h.answer = yes;
+    replace["a hard sync"]();
+    await pass(20_000);
+    expect(h.questions).toEqual([expect.stringMatching(/could not be uploaded.*will be lost/)]);
+    expect(h.questions[0]).toContain("writes are blocked");
+    if (yes) expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    else expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each(both)("says that %s could not be downloaded, and goes on trying", async (_, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await h.device.runAsync("CREATE TABLE wiped (id)");
+    await h.device.runAsync(
+      "CREATE TRIGGER wipe AFTER DELETE ON lists BEGIN INSERT INTO wiped VALUES (OLD.id); END",
+    );
+    const { client } = h.clouds.ann;
+    const works = { ...client };
+    ask();
+    while (!(await h.device.getFirstAsync("SELECT id FROM wiped"))) await pass(1);
+    for (const call of Object.keys(client))
+      client[call] = async () => {
+        throw new Error("the server is out of order");
+      };
+    await pass(20_000);
+    expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*failed.*out of order/)]);
+    Object.assign(client, works);
     await pass(40_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("clears nothing at a first sign-in that the cloud does not answer", async () => {
+    await start(platform);
+    const name = await edit("ann");
+    h.tokenStatus = 500;
+    setUser("ann");
+    await pass(3_000);
+    h.choice.onChoice("use-cloud");
+    await pass(20_000);
+    expect(await rows(h.device)).toEqual(inAll([name]));
+    expect(h.choice.visible).toBe(true);
+    expect(h.choice.description).toMatch(/500/);
+    h.tokenStatus = 200;
+    h.choice.onChoice("use-cloud");
+    await pass(60_000);
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("answers a sync that waited for one whose own request for a token failed", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    setUser(null);
+    await pass(100);
+    h.storage.clear();
+    const requests: ((token: Promise<string>) => void)[] = [];
+    h.getToken = () => new Promise((resolve) => requests.push(resolve));
+    setUser("ann");
+    while (!requests[0]) await pass(1);
+    void h.app.sync.triggerSync();
+    while (!requests[1]) await pass(1);
+    let answer: unknown;
+    void h.app.sync.triggerSync().then((result: unknown) => (answer = result));
+    requests[0](Promise.resolve("t"));
+    await pass(500);
+    requests[1](Promise.reject(new Error("no such session")));
+    await pass(8_000);
+    expect(answer).toMatchObject({ ok: true });
   });
 
   it("ignores an answer given after its account has left", async () => {

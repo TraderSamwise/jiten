@@ -635,6 +635,38 @@ describe("SyncProvider", () => {
     expect(background).toEqual([false, false, true, true]);
   });
 
+  it("tries what the user asks for, though the loop's sync before it found no connection", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    let finishSync: (v: any) => void;
+    mockSync.mockImplementationOnce(() => new Promise((resolve) => (finishSync = resolve)));
+    act(() => result.current.markDirty());
+    await advance(SYNC_INTERVAL_MS);
+    let answer: SyncResult | undefined;
+    await act(async () => void result.current.triggerSync(true).then((r) => (answer = r)));
+    await act(async () => finishSync!({ ok: false, error: "Failed to fetch" }));
+    await advance(600);
+    expect(answer).toMatchObject({ ok: true });
+    expect(result.current.lastError).toBeNull();
+  });
+
+  it("compares in the next try if a return to the app waited for the sync that failed", async () => {
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    let finishSync: (v: any) => void;
+    mockSync.mockImplementationOnce(() => new Promise((resolve) => (finishSync = resolve)));
+    await act(async () => void result.current.triggerSync());
+    await act(async () => (AppState as any)._simulateChange("active"));
+    const calls = mockSync.mock.calls.length;
+    await act(async () => finishSync!({ ok: false, error: "Failed to fetch" }));
+    await advance(600);
+    expect(mockSync).toHaveBeenCalledTimes(calls);
+    await advance(SYNC_INTERVAL_MS);
+    expect(mockSync.mock.calls.at(-1)![2].background).toBe(false);
+  });
+
   it("tells the user who asked, though the app asked for the same sync later", async () => {
     let finishSync: (v: any) => void;
     mockSync.mockImplementation(() => new Promise((resolve) => (finishSync = resolve)));

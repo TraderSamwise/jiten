@@ -27,6 +27,11 @@ interface SyncContextType {
   markDirty: () => void;
   isDirty: boolean;
   syncWithChoice: (choice: "merge" | "use-cloud" | "use-local") => Promise<void>;
+  /**
+   * Clear this device and download everything again. `mayClear` has the last word, once the
+   * cloud has answered. Throws if the cloud does not, or if the download fails.
+   */
+  replaceWithCloud: (mayClear?: () => Promise<boolean>) => Promise<void>;
   withoutSync: <T>(task: () => Promise<T>) => Promise<T>;
   isSilentSync: boolean;
   tursoClient: Client | null;
@@ -54,6 +59,14 @@ interface QueuedSync {
   result: Promise<SyncResult>;
   settle: (result: Promise<SyncResult>) => void;
 }
+
+/** Why a request to the cloud failed, for the user. */
+const reasonOf = (err: unknown) =>
+  isNetworkError(err)
+    ? "There is no connection to the cloud."
+    : err instanceof Error
+      ? err.message
+      : String(err);
 
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
@@ -93,6 +106,7 @@ const SyncContext = createContext<SyncContextType>({
   markDirty: () => {},
   isDirty: false,
   syncWithChoice: async () => {},
+  replaceWithCloud: async () => {},
   withoutSync: (task) => task(),
   isSilentSync: false,
   tursoClient: null,
@@ -194,6 +208,15 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     return tursoRef.current;
   }, [userId]);
 
+  /** Throws unless the cloud answers this account now. For before anything is cleared. */
+  const requireCloud = useCallback(async () => {
+    try {
+      await (await connect()).execute("SELECT 1");
+    } catch (err) {
+      throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`);
+    }
+  }, [connect]);
+
   // Check dirty flag and trigger initial sync (waits for reconciliation)
   useEffect(() => {
     if (!isRealUser || !reconciled || !userDb) return;
@@ -228,7 +251,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const elapsed = lastSyncRow ? Date.now() - new Date(lastSyncRow.value).getTime() : Infinity;
         if (elapsed < SYNC_INTERVAL_MS) {
           // Deleting data needs the client before the next sync does.
-          connect().catch(() => (retryRef.current = { silent: true }));
+          connect().catch(() => (retryRef.current ??= { silent: true }));
           return;
         }
         doSyncRef.current({ compareNow: true });
@@ -325,6 +348,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (!userDb) return;
       setNeedsFirstSyncChoice(false);
       try {
+        if (choice === "use-cloud") await requireCloud();
         await changeDataOwner(userDb, userId, async (tx) => {
           if (choice === "use-cloud") {
             // Wipe local, pull from cloud
@@ -350,7 +374,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         setNeedsFirstSyncChoice(true);
       }
     },
-    [userId, userDb],
+    [userId, userDb, requireCloud],
   );
 
   const markDirty = useCallback(() => {
@@ -379,18 +403,34 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     [runQueuedSync],
   );
 
+  const replaceWithCloud = useCallback(
+    async (mayClear?: () => Promise<boolean>) => {
+      if (!userDb) return;
+      // A sync still running would record as compared what is wiped here.
+      const cleared = await withoutSync(async () => {
+        await requireCloud();
+        if (mayClear && !(await mayClear())) return false;
+        await resetLocalUserData(userDb);
+        await hydrateUserStores(userDb);
+        return true;
+      });
+      if (!cleared) return;
+      // Dirty, so that a download that fails is tried again at every tick.
+      markDirty();
+      const result = await doSyncRef.current({ asked: true, compareNow: true });
+      if (!result.ok)
+        throw new Error(
+          `This device was cleared, but the download failed: ${result.error} It is tried again while the app is open.`,
+        );
+    },
+    [userDb, withoutSync, requireCloud, markDirty],
+  );
+
   const syncWithChoice = useCallback(
     async (choice: "merge" | "use-cloud" | "use-local") => {
       if (!userDb) return;
-      if (choice === "use-cloud") {
-        await withoutSync(async () => {
-          await resetLocalUserData(userDb);
-          dirtyRef.current = false;
-          setIsDirtyState(false);
-          await userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]);
-          await hydrateUserStores(userDb);
-        });
-      } else if (choice === "use-local") {
+      if (choice === "use-cloud") return replaceWithCloud();
+      if (choice === "use-local") {
         // Reset sync cursors so everything pushes fresh
         await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
           LAST_PULLED_AT_KEY,
@@ -399,10 +439,10 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           LAST_SYNC_COMPLETED_AT_KEY,
         ]);
       }
-      // All paths: trigger a visible sync
+      // Trigger a visible sync
       await doSyncRef.current({ asked: true, compareNow: true });
     },
-    [userDb, withoutSync],
+    [userDb, replaceWithCloud],
   );
 
   // Periodic sync loop (30s), started anew after a sync that succeeded or whose failure
@@ -459,15 +499,15 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
       const fail = (err: unknown): SyncResult => {
         const offline = isNetworkError(err);
-        const reason = err instanceof Error ? err.message : String(err);
-        const error = offline ? "There is no connection to the cloud." : reason;
+        const error = reasonOf(err);
         const unreached = offline || !tursoRef.current;
-        // What waited for this sync would fail too, and take its message away. It shares it.
-        const waited = unreached ? pendingSyncRef.current : null;
+        // One that waited shares the failure, or it would fail at once and take the message
+        // away. Unless the user waits for it and not for this one: it may get through now.
+        let waited = unreached ? pendingSyncRef.current : null;
+        if (waited && ((waited.request.asked && !asked) || (!waited.request.silent && silent)))
+          waited = null;
         if (waited) {
           pendingSyncRef.current = null;
-          asked ||= waited.request.asked;
-          silent &&= waited.request.silent;
           compareNow ||= waited.request.compareNow;
         }
         // A comparison reads the whole library, so only one more try makes it at once.
@@ -496,7 +536,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       } catch (err) {
         connectingRef.current = false;
         setIsSilentSync(false);
-        return fail(err);
+        const failed = fail(err);
+        if (!syncingRef.current) runQueuedSync();
+        return failed;
       }
       connectingRef.current = false;
       // Work in withoutSync() does not wait for a connection, so it may have begun.
@@ -647,6 +689,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         markDirty,
         isDirty: isDirtyState,
         syncWithChoice,
+        replaceWithCloud,
         withoutSync,
         isSilentSync,
         tursoClient,

@@ -1024,6 +1024,7 @@ Orchestrates when and how sync runs. Exposes `useSync()` hook with:
 - `syncStatus` — `"disabled" | "idle" | "syncing" | "error"`
 - `triggerSync(compareNow?)` — pass `true` when the user asked for the sync, so that it does not wait for the ten minutes between compares and says so if there is no connection. Resolves with the result of the sync that covers the request, also if it had to be queued, so never await it inside `withoutSync()`
 - `markDirty()` — marks data as changed, persists `sync_dirty` flag to `sync_meta`
+- `replaceWithCloud(mayClear?)` — clears this device and downloads everything again, if the cloud answers; see [Hard Sync](#hard-sync-componentshardsyncmodaltsx)
 - `withoutSync(task)` — waits for a running sync, then runs `task` with none until it is over. For anything that rewrites what a sync reads
 - `isSilentSync` — true when the current sync should not show progress UI
 
@@ -1040,7 +1041,7 @@ The sync system follows these rules exactly:
 7. **Any sync clears dirty** — After any successful sync (loop, explicit, foreground), `dirtyRef` and persisted `sync_dirty` are cleared, unless something was marked changed while it ran.
 8. **A sync resets the loop timer** — After a success, and after a failure that was announced so that its banner stays for its 15 seconds, `resetInterval()` restarts the loop countdown and resets the tick counter.
 9. **App load** — Init effect checks persisted `sync_dirty` flag (→ visible sync) and `last_sync_at` elapsed time (→ visible sync if > `SYNC_INTERVAL_MS`).
-10. **Size-1 queue** — If a sync is in progress, exactly one more can be queued. `asked` is sticky-true, `silent` is sticky-false. Queue drains in `finally`, or shares the failure of a sync that found no connection.
+10. **Size-1 queue** — If a sync is in progress, exactly one more can be queued. `asked` is sticky-true, `silent` is sticky-false. Queue drains in `finally`, or most often shares the failure of a sync that found no connection.
 
 #### What calls what
 
@@ -1082,7 +1083,7 @@ A length-1 queue handles overlapping sync requests. The loop queues nothing: a t
 - `asked` is sticky-true: if the user asked for either, they are told if there is no connection
 - `silent` is sticky-false: if either request is non-silent, the dequeued sync shows UI
 
-The queue drains in the `finally` block after the current sync completes. If that sync found no connection, the queued one is not tried: it would fail too, so it gets the same result, and the user is told if they asked for either.
+The queue drains in the `finally` block after the current sync completes. If that sync found no connection, the queued one shares its result instead of being tried at once: it would most likely fail too, and take away what the user was told. But it is tried if the user waits for it and did not for the first, as when they press Sync Now, or come back to the app, during a sync of the loop.
 
 #### Offline resilience
 
@@ -1226,14 +1227,18 @@ Screens using this pattern:
 
 ### Hard Sync (`components/HardSyncModal.tsx`)
 
-Available in Settings > Data when signed in. `resetLocalUserData()` wipes the local copy of what the cloud has, the in-memory stores are reloaded, and a sync then fetches everything. "Use Cloud Data" after a refresh does the same.
+Available in Settings > Data when signed in. `resetLocalUserData()` wipes the local copy of what the cloud has, the in-memory stores are reloaded, and a sync then fetches everything. "Use Cloud Data" after a refresh does the same. Both go through `replaceWithCloud()` in the sync provider.
+
+- **Nothing is cleared before the cloud has answered.** `requireCloud()` connects and sends a query that needs nothing but a token the server takes. If that fails, the user is told why and the device stays as it is. The first sign-in's "Use Cloud Data" asks first too.
+- **Hard Sync sends what is unsent first**, with an ordinary sync. It is there to mend a device, not to undo the user's work, and the loop would have sent those changes within 30 seconds anyway. A sync that fails though the cloud answers does not stop it, or it could not mend what makes the sync fail. If changes are still unsent then, the user is asked, and told that they will be lost.
+- **"Use Cloud Data" does not send them**: to drop them is what the user chose, over "Merge", and the dialog says so.
 
 - **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner, the note that nothing of an earlier build is unsent, and `sent_until`, see below). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
 - **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe. What the app saves during the wipe waits for its end (`userDb.alone()`), or it would be wiped too, or undone with a wipe that failed.
 - **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history too (`wipeLocalData()`), as nobody knows whose it is.
 - **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next mount replaces the words of the default lists and creates what is missing, which mends a damaged one.
 - **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them. A lifted card with a change that was never sent goes, or it could outlive its list: the wipe notes in `sent_until` when the last push was, and keeps only cards from before. A restore clears that note.
-- **Then the download.** If the sync that follows fails, the dialog says so. It is tried again like any other.
+- **Then the download.** If the sync that follows fails, the user is told, and it is tried again at every tick.
 
 ### Data deletion (`components/DeleteDataModal.tsx`)
 
