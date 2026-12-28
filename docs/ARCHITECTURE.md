@@ -863,7 +863,7 @@ Large columns that should sync once (not with every change to their row) are con
 
 This keeps progress updates lightweight (no megabytes re-pushed) while ensuring imported book content is available on all devices. The `filter` option restricts which rows participate — default books have content seeded locally so they don't need blob sync.
 
-**Important for new INSERT/UPDATE statements:** Any INSERT into a synced table must set `updated_at` (or the table's `timestampCol`). If `updated_at` is NULL, the row will never sync (`NULL > timestamp` is always false in SQL). Similarly, any UPDATE that modifies synced columns must also update `updated_at`, or the change won't propagate to other devices. The date must be the time of the write: a row that keeps an older one, such as the date in an imported file, is behind the cursor and is never sent.
+**Important for new INSERT/UPDATE statements:** Any INSERT into a synced table must set `updated_at` (or the table's `timestampCol`). If `updated_at` is NULL, the row will never sync (`NULL > timestamp` is always false in SQL). Similarly, any UPDATE that modifies synced columns must also update `updated_at`, or the change won't propagate to other devices. The date must be the time of the write: a row that keeps an older one, such as the date in an imported file, is not sent until the next compare, which a single device may never make.
 
 #### Changes earlier builds never sent (`db/unsent-changes.ts`)
 
@@ -897,7 +897,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 Orchestrates when and how sync runs. Exposes `useSync()` hook with:
 
 - `syncStatus` — `"disabled" | "idle" | "syncing" | "error"`
-- `triggerSync(opts?)` — accepts `{ force?: boolean, silent?: boolean }` or legacy `boolean`
+- `triggerSync(compareNow?)` — pass `true` when the user asked for the sync, so that it does not wait for the ten minutes between compares
 - `markDirty()` — marks data as changed, persists `sync_dirty` flag to `sync_meta`
 - `withoutSync(task)` — waits for a running sync, then runs `task` with none until it is over. For anything that opens a transaction
 - `isSilentSync` — true when the current sync should not show progress UI

@@ -10,7 +10,7 @@ import { createTestDb } from "@/test/test-db";
 import { importArticle } from "@/lib/article-import";
 import { logSessionSummary } from "@/lib/practice-logger";
 import { capUnsavedBooks, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
-import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
+import { seedDefaultBookIfNeeded, seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import {
   cleanupOrphanedSmartLists,
   getOrCreateSmartList,
@@ -240,6 +240,35 @@ describe("lists that stay on the device", () => {
     await compareAfterNews();
     expect(["lists", "list_entries", "srs_cards"].flatMap(serverIds)).toEqual([]);
     expect(await ids(a, "lists")).toEqual([]);
+    await expectNoDifference(a);
+  });
+});
+
+describe("rows held here that do not take part", () => {
+  it("include the starter book until it is opened", async () => {
+    await seedDefaultBookIfNeeded(a);
+    await compareAfterNews();
+    expect(serverIds("books")).toEqual([]);
+    await expectNoDifference(a);
+  });
+
+  it("are neither sent nor asked for if the server has an older version", async () => {
+    await createList(a, "l");
+    await createCard(a, "c", "l");
+    await syncOn(a);
+    await a.runAsync("UPDATE srs_cards SET list_id = NULL, updated_at = ?", [now()]);
+    await expectNoDifference(a);
+    await compareAfterNews();
+    expect(serverIds("srs_cards WHERE list_id = 'l'")).toEqual(["c"]);
+  });
+
+  it("include an old imported card for a word that has a newer card", async () => {
+    await createList(a, "l");
+    await createCard(a, "mine", "l");
+    await a.runAsync("UPDATE srs_cards SET updated_at = '2026-01-01T00:00:00.000Z'");
+    await createCard(a, "other", "l");
+    await compareAfterNews();
+    expect(serverIds("srs_cards")).toEqual(["other"]);
     await expectNoDifference(a);
   });
 });

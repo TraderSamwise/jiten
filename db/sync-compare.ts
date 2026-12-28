@@ -266,7 +266,9 @@ async function byRow(
     });
     const push = appendOnly
       ? []
-      : [...ours].filter(([key, at]) => !theirs.has(key) || at > theirs.get(key)!);
+      : [...ours].filter(
+          ([key, at]) => !heldOut.has(key) && (!theirs.has(key) || at > theirs.get(key)!),
+        );
     if (pull.length > 0)
       difference.pull.set(
         name,

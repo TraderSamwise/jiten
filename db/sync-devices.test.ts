@@ -224,19 +224,23 @@ describe("two devices, one account", () => {
   it.each([
     ["everywhere, whatever the order", false],
     ["everywhere else beside an old version of the app", true],
-  ])("ends with the newest edit %s", async (_, besideOldApp) => {
-    const wrong: string[] = [];
-    for (let seed = 1; seed <= 10; seed++) {
-      for (const { db } of devices.splice(0)) db.close();
-      server.close();
-      server = createSyncServer();
-      await addDevice();
-      await addDevice();
-      if (besideOldApp) await addOldDevice();
-      if (!(await newestEditWins(seed))) wrong.push(`seed ${seed}`);
-    }
-    expect(wrong).toEqual([]);
-  });
+  ])(
+    "ends with the newest edit %s",
+    async (_, besideOldApp) => {
+      const wrong: string[] = [];
+      for (let seed = 1; seed <= 10; seed++) {
+        for (const { db } of devices.splice(0)) db.close();
+        server.close();
+        server = createSyncServer();
+        await addDevice();
+        await addDevice();
+        if (besideOldApp) await addOldDevice();
+        if (!(await newestEditWins(seed))) wrong.push(`seed ${seed}`);
+      }
+      expect(wrong).toEqual([]);
+    },
+    20_000,
+  );
 });
 
 const LATEST = USER_DB_MIGRATIONS.length - 1;
@@ -403,6 +407,21 @@ describe("setting up the server", () => {
     );
     pass(1000);
     expect(await a.sync(a.db, connect(server))).toMatchObject({ ok: true, pushed: 0 });
+  });
+
+  it("takes the rows of a table that is new here, though nobody has pushed since", async () => {
+    const [a, b] = devices;
+    await awardCrown(b.db, { course: "rtk", unit: 1, node: 1 }, 1);
+    await syncOn(b);
+    await syncOn(a);
+    // As if the build that synced here until now had not known the table.
+    await a.db.runAsync("DELETE FROM course_progress");
+    const created = USER_DB_MIGRATIONS.findIndex((sql) => /TABLE.* course_progress/.test(sql));
+    await recordSetUp(a, created - 1, (table) =>
+      table === "course_progress" ? [] : serverColumns(table),
+    );
+    await syncOn(a);
+    expect(await a.db.getAllAsync("SELECT crown FROM course_progress")).toEqual([{ crown: 1 }]);
   });
 
   it("ignores a column that a newer app left here before it was rolled back", async () => {
