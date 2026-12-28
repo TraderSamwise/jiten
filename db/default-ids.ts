@@ -1,3 +1,4 @@
+import { dropDoublesIn } from "@/lib/doubled-words";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { pinId } from "@/lib/furigana-pins";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
@@ -14,13 +15,6 @@ import { isDatabaseElsewhere } from "./web-lock";
  */
 const NEXT_VERSION =
   "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)";
-
-const drop = (db: WrappedUserDb, table: string, where: string, params: any[]) =>
-  db.runAsync(
-    `UPDATE ${table} SET deleted_at = ?, updated_at = ${NEXT_VERSION}
-     WHERE deleted_at IS NULL AND ${where}`,
-    [new Date().toISOString(), ...params],
-  );
 
 /**
  * Gives the built-in lists and the starter book, which used to get random ids, their
@@ -85,27 +79,17 @@ async function fixLists(db: WrappedUserDb) {
     if (others.includes(fixedId)) await rename(fixedId, aside);
     if (first !== fixedId) await rename(first, fixedId);
     const doubles = others.map((id) => (id === fixedId ? aside : id));
-    if (doubles.length > 0) await dropDoubles(db, fixedId, doubles);
+    // Built-in lists never sync, so nothing is lost elsewhere.
+    for (const id of doubles)
+      await db.runAsync(
+        `UPDATE lists SET deleted_at = ?, updated_at = ${NEXT_VERSION}
+         WHERE id = ? AND deleted_at IS NULL`,
+        [new Date().toISOString(), id],
+      );
   }
-}
-
-/**
- * Built-in lists and their words never sync, so nothing is lost elsewhere. Their cards
- * do, and all stay: `dropSpareCards`, before a study session, drops those it safely can.
- */
-async function dropDoubles(db: WrappedUserDb, listId: string, doubles: string[]) {
-  const marks = doubles.map(() => "?").join(", ");
-  await drop(db, "lists", `id IN (${marks})`, doubles);
-  // Ranked in one pass, since a built-in list has thousands of words.
-  await drop(
-    db,
-    "list_entries",
-    `id IN (SELECT id FROM (
-       SELECT id, ROW_NUMBER() OVER (
-         PARTITION BY entry_id, kanji_literal ORDER BY position, added_at, id) AS nth
-       FROM list_entries WHERE list_id = ? AND deleted_at IS NULL) WHERE nth > 1)`,
-    [listId],
-  );
+  // Their cards do sync, and all stay: `dropSpareCards`, before a study session, drops
+  // those it safely can.
+  await dropDoublesIn(db);
 }
 
 /**

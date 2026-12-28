@@ -11,10 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listPins, setPin } from "@/lib/furigana-pins";
 import { singleList } from "@/lib/list-scope";
 import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
+import { nextSequentialCards } from "@/lib/study-place";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb } from "@/test/test-db";
+import { getUserDrizzle } from "./drizzle";
 import { dropSpareCards } from "./missing-cards";
 import { sync } from "./sync-engine";
 import { DATA_OWNER_KEY, resetLocalUserData } from "./sync-helpers";
@@ -230,6 +232,27 @@ describe.each([
     const before = contents(file);
     expect(await launch(file)).not.toBeNull();
     expect(contents(file)).toEqual(before);
+  });
+
+  it.each([
+    ["one copy of each word", ""],
+    ["its words twice", "b"],
+  ])("goes on at the same word in a list that was there twice, with %s", async (_what, twin) => {
+    const file = oldDb();
+    addList(file, "one", 3);
+    addList(file, "two", 5, { study_position: 3, flashcard_mode: "add_order" });
+    for (const list of ["one", "two"])
+      for (const word of [1, 2, 3, 4, 5, 6]) addWord(file, list, word, word);
+    if (twin)
+      file.exec(
+        `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+         SELECT id || '${twin}', list_id, entry_id, added_at, position, updated_at
+         FROM list_entries`,
+      );
+    await launch(file, async (db) => {
+      const next = await nextSequentialCards(getUserDrizzle(db), WORDS, 9, async (rows) => rows);
+      expect(next.map((row) => row.entry_id)).toEqual([4, 5, 6]);
+    });
   });
 
   // The web app stopped after it had moved the second list's words, at every launch.
