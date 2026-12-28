@@ -1,8 +1,11 @@
+import { dropDoublesIn } from "@/lib/doubled-words";
+import { movePlace } from "@/lib/study-place";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
 import { pinId } from "@/lib/furigana-pins";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { captureException } from "@/lib/sentry";
 import { isClosedUserDbConnectionError } from "./db-errors";
+import { getUserDrizzle } from "./drizzle";
 import { generateId } from "./helpers";
 import { writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -14,13 +17,6 @@ import { isDatabaseElsewhere } from "./web-lock";
  */
 const NEXT_VERSION =
   "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)";
-
-const drop = (db: WrappedUserDb, table: string, where: string, params: any[]) =>
-  db.runAsync(
-    `UPDATE ${table} SET deleted_at = ?, updated_at = ${NEXT_VERSION}
-     WHERE deleted_at IS NULL AND ${where}`,
-    [new Date().toISOString(), ...params],
-  );
 
 /**
  * Gives the built-in lists and the starter book, which used to get random ids, their
@@ -61,7 +57,10 @@ const OF_A_LIST = [
   ...["practice_events", "practice_sessions", "confusion_events"],
 ];
 
+/** All cards stay, as they do sync: `dropSpareCards`, before a study session, drops spare ones. */
 async function fixLists(db: WrappedUserDb) {
+  // First, while each list has only its own answers to say what its count means.
+  await dropDoublesIn(db);
   // Of two, the one in use keeps its settings and place.
   const lists = await db.getAllAsync<{ id: string; name: string }>(
     `SELECT id, name FROM lists WHERE is_default = 1
@@ -73,6 +72,19 @@ async function fixLists(db: WrappedUserDb) {
     sameName.set(fixedId, [...(sameName.get(fixedId) ?? []), id]);
   }
   for (const [fixedId, [first, ...others]] of sameName) {
+    await movePlace(getUserDrizzle(db), first, fixedId);
+    // Its words stay as they are, in their order, and it gets those that only a double has.
+    // Built-in lists never sync, so no row has to stay to say that a word is gone.
+    for (const id of others) {
+      await db.runAsync(
+        `DELETE FROM list_entries WHERE list_id = ? AND (deleted_at IS NOT NULL
+           OR (entry_id, COALESCE(kanji_literal, '')) IN (
+             SELECT entry_id, COALESCE(kanji_literal, '') FROM list_entries
+             WHERE list_id = ? AND deleted_at IS NULL))`,
+        [id, first],
+      );
+      await db.runAsync("UPDATE list_entries SET list_id = ? WHERE list_id = ?", [first, id]);
+    }
     for (const id of [first, ...others]) {
       if (id === fixedId) continue;
       for (const table of OF_A_LIST)
@@ -85,27 +97,13 @@ async function fixLists(db: WrappedUserDb) {
     if (others.includes(fixedId)) await rename(fixedId, aside);
     if (first !== fixedId) await rename(first, fixedId);
     const doubles = others.map((id) => (id === fixedId ? aside : id));
-    if (doubles.length > 0) await dropDoubles(db, fixedId, doubles);
+    for (const id of doubles)
+      await db.runAsync(
+        `UPDATE lists SET deleted_at = ?, updated_at = ${NEXT_VERSION}
+         WHERE id = ? AND deleted_at IS NULL`,
+        [new Date().toISOString(), id],
+      );
   }
-}
-
-/**
- * Built-in lists and their words never sync, so nothing is lost elsewhere. Their cards
- * do, and all stay: `dropSpareCards`, before a study session, drops those it safely can.
- */
-async function dropDoubles(db: WrappedUserDb, listId: string, doubles: string[]) {
-  const marks = doubles.map(() => "?").join(", ");
-  await drop(db, "lists", `id IN (${marks})`, doubles);
-  // Ranked in one pass, since a built-in list has thousands of words.
-  await drop(
-    db,
-    "list_entries",
-    `id IN (SELECT id FROM (
-       SELECT id, ROW_NUMBER() OVER (
-         PARTITION BY entry_id, kanji_literal ORDER BY position, added_at, id) AS nth
-       FROM list_entries WHERE list_id = ? AND deleted_at IS NULL) WHERE nth > 1)`,
-    [listId],
-  );
 }
 
 /**
