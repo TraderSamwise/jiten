@@ -13,12 +13,14 @@ vi.mock("react-native", () => ({
     children,
     onPress,
     onPressIn,
+    disabled,
   }: {
     children?: React.ReactNode;
     onPress?: () => void;
     onPressIn?: () => void;
+    disabled?: boolean;
   }) => (
-    <button onMouseDown={onPressIn} onClick={onPress}>
+    <button disabled={disabled} onMouseDown={onPressIn} onClick={onPress}>
       {children}
     </button>
   ),
@@ -28,6 +30,7 @@ vi.mock("react-native", () => ({
       value={props.value as string}
       onBlur={props.onBlur as React.FocusEventHandler}
       readOnly
+      disabled={props.editable === false}
     />
   ),
 }));
@@ -143,6 +146,36 @@ describe("MnemonicEditor", () => {
 
     fireEvent.click(getByText("Save"));
     expect(onSave).toHaveBeenCalledWith("my story");
+  });
+
+  it("cannot be changed, saved again or left while it is saving", () => {
+    const ambient = {
+      span: { start: 3, end: 8, text: "house" },
+      candidate: { target: "p51", keyword: "house", confidence: 1, source: "keyword" },
+    };
+    hookMocks.useMnemonicSuggestor.mockReturnValue({ ambient, dropdown: null, suppress: vi.fn() });
+    const onSave = vi.fn();
+    const onCancel = vi.fn();
+    const editor = (saving: boolean) => (
+      <MnemonicEditor
+        literal="安"
+        initialValue="at house"
+        primitives={PRIMS}
+        saving={saving}
+        onSave={onSave}
+        onCancel={onCancel}
+      />
+    );
+    const { getByText, getByTestId, rerender } = render(editor(true));
+    expect(getByTestId("input").matches(":disabled")).toBe(true);
+    fireEvent.click(getByText("Cancel"));
+    fireEvent.click(getByText("Saving..."));
+    fireEvent.click(getByText(/Link/));
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+    rerender(editor(false));
+    fireEvent.click(getByText("Save"));
+    expect(onSave).toHaveBeenCalledWith("at house");
   });
 
   it("does not save when the input merely blurs (saving is explicit)", () => {

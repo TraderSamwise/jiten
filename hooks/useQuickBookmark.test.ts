@@ -12,6 +12,7 @@ import { createTestDb } from "@/test/test-db";
 
 let userDb: WrappedUserDb;
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => userDb }));
+vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ markDirty() {} }) }));
 
 import { useQuickBookmark, useQuickBookmarkKanji } from "./useQuickBookmark";
 

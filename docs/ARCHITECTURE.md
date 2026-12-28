@@ -620,7 +620,7 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 
 - **During usage:** `onScroll` writes `contentOffset.y` to cache (direct mutation). After each `setItems`, a `useEffect` syncs items to cache.
 - **On remount:** `loadEntries()` checks cache first. If hit, hydrates items + refs from cache, skips DB query, and restores scroll position via `scrollToOffset`.
-- **Staleness check:** Background query compares DB count to cached count; invalidates on mismatch.
+- **Staleness check:** `loadEntriesFresh(true)` runs on remount, on focus and after a sync, on every platform. It reads all of the list's rows, changes nothing if they are the ones showing, and otherwise reloads as many as were. No date or count will do instead: a sync writes rows with the dates they had elsewhere. The cache also notes its dictionary, as a new one can have words the last one lacked.
 - **In-memory only:** Lost on full page refresh (acceptable — user starts from top).
 
 ### Key files
@@ -648,6 +648,18 @@ The dict DB and user DB are separate SQLite databases, so we can't do a cross-DB
 **Limitation:** If a list has thousands of entries and the search term matches many words in the dictionary but only a few are in the list, results may be incomplete if those few fall outside the top 500 dict results. If this becomes a problem, the fix would be to add an `entryIdFilter` parameter to each internal search function (`searchJapanese`, `searchRomaji`, `searchEnglish`) with `AND entry_id IN (...)` constraints pushed into the SQL queries.
 
 Kanji entries in lists are searched separately via simple literal/meaning matching since kanji lists are small.
+
+## List files
+
+`lib/list-transfer.ts` writes a list to a `.jiten` file (JSON) and reads it back: its words in order, its card settings, and optionally its study progress. Removed words stay in the database as deleted rows, so every query here needs `deleted_at IS NULL`.
+
+- A field added to the format is optional, since older builds read newer files and the other way round. A new list setting has to be added here by hand.
+- People edit these files. `parseListImport()` refuses one with an entry it cannot read, and takes a word listed twice once.
+- Words are stored by dictionary id. One that this device's dictionary lacks is imported, and shown once the full dictionary arrives.
+
+## Kanji notes
+
+`user_kanji_notes` holds a kanji's story and the user's own keyword in one row, and one kanji can be open on several pages. So `useKanjiMnemonic()` writes only the column that was edited, writes nothing if it already says that, and rejects if the text was not stored. The story and keyword fields stay open until it is.
 
 ## Web Layout and Header System
 
@@ -1398,10 +1410,13 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 A list studied in order (`add_order`) has no schedule, only the learner's place in it.
 
 - **The place is a word.** `lists.study_position` counts the words up to it. That number syncs and is what the other screens show, but removing an earlier word shifts it. So the device also notes in `app_flags` (`study_place:<list id>`) which list entry the count stands for. Removed entries keep their row, so the place holds even if that word is the one removed
-- **The note holds while the count is the one it was made with.** Another device, a restore or "Clear All" writes another count, and then the count says where the learner is. That is also how a place stored by an earlier version carries over
-- **Remove words through `removeInPlace()`**, which writes the count that is right without them, so that other devices get it with the removal
+- **Without a note that holds, the count is read as of the date of the list row**: entries removed after `lists.updated_at` were counted, those removed before were not. That is how a place carries over from an earlier version and to other devices
+- **Removing a word never writes the list.** A sync takes the newer version of the whole row, so on a device that has yet to sync it would undo the progress and settings made on another. The count is put right by the next word passed. Until then "Studied" and "Remaining" are off by the words removed
+- **When a note holds:** the count is the one it was made with, and the list row has the same date, or a later one with as many words left up to the place as this device left there. Otherwise another device removed words and passed as many. For that, remove words through `removeInPlace()`, which keeps the note up to date
 - **Failed words** are noted too, until they are passed. The next session asks them first, then goes on after the place. They are only known on the device they were failed on
+- **Words the dictionary lacks** are passed over, but the place moves only once there is a card to show, since a fuller dictionary may still be downloading
 - Past the end the list starts over, once no failed word is left
+- **What the dates cannot tell.** A device takes over a place that is off by one word for each word removed before it in two cases: the word was removed there before the other device, not knowing of it, passed its last word; or the other device removed it and then changed the list, for instance its name, before passing another. Only the word itself on the synced row would settle that, which needs a column
 
 ### Practice statistics (`lib/practice-stats.ts`)
 

@@ -212,3 +212,15 @@ describe("unlinkedPrimitives", () => {
     ]);
   });
 });
+
+describe("text that would not survive a link", () => {
+  it("offers none for a word after a backslash, which would escape it", () => {
+    expect(wordEndingAtCursor("a\\house", 7)).toBeNull();
+    expect(wordEndingAtCursor("a\\\\house", 8)?.text).toBe("house");
+  });
+
+  it("leaves the story alone once the word has moved", () => {
+    const span = { start: 0, end: 5, text: "house" };
+    expect(wrapAsRef("My house", span, "p5").text).toBe("My house");
+  });
+});

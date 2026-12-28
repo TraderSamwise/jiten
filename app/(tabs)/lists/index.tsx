@@ -22,6 +22,7 @@ import { useUserDb } from "@/db/user-provider";
 import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
+import { createList } from "@/lib/create-list";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
@@ -30,17 +31,12 @@ import { useSync } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
 
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
-}
-
 export default function ListsIndexScreen() {
   const router = useRouter();
   const userDb = useUserDb();
   const { dictDb } = useDatabase();
   const lists = useListsStore((s) => s.lists);
   const listsLoaded = useListsStore((s) => s.listsLoaded);
-  const addList = useListsStore((s) => s.addList);
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
   const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
@@ -139,40 +135,11 @@ export default function ListsIndexScreen() {
   }, [userDb, dictDb]);
 
   async function loadLists() {
-    if (!userDb) return;
-    await useListsStore.getState().load(userDb);
+    if (userDb) await useListsStore.getState().load(userDb);
   }
 
   async function handleCreateList() {
-    if (!newName.trim() || !userDb) return;
-    const now = new Date().toISOString();
-    const list: WordList = {
-      id: generateId(),
-      name: newName.trim(),
-      description: null,
-      configured: false,
-      flashcardMode: "add_order",
-      frontFaces: ["kanji"],
-      backFaces: ["english"],
-      studyPosition: 0,
-      autoPlayAudio: false,
-      confusionDetection: true,
-      voiceMode: false,
-      typingMode: false,
-      mnemonicCloze: false,
-      disableFlipAnimation: false,
-      disableSwipeAnimation: false,
-      learningSteps: null,
-      relearningSteps: null,
-      isDefault: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await userDb.runAsync(
-      "INSERT OR IGNORE INTO lists (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-      [list.id, list.name, list.description, list.createdAt, list.updatedAt],
-    );
-    addList({ ...list, entryCount: 0 });
+    if (!userDb || !(await createList(userDb, newName))) return;
     setNewName("");
     setShowCreate(false);
     triggerSync();

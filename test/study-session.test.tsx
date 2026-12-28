@@ -6,6 +6,7 @@ import {
   LIST,
   flip,
   has,
+  lackWords,
   leaveStudy,
   openBench,
   openStudy,
@@ -384,6 +385,17 @@ describe("a session left midway", () => {
     expect(await sessions(bench)).toEqual([]);
   });
 
+  it("is stored when the screen is left if it could not be before", async () => {
+    const bench = await openBench({ mode: "simple_srs", words: 1 });
+    await openStudy();
+    bench.refuse((sql) => sql.includes("practice_sessions"));
+    for (let i = 0; i < 3; i++) await press(/^Pass/);
+    bench.refuse(null);
+    expect(await sessions(bench)).toEqual([]);
+    await leaveStudy();
+    expect(await sessions(bench)).toMatchObject([{ total_items: 3, correct_count: 3 }]);
+  });
+
   it("has no second one when it was done", async () => {
     const bench = await openBench({ mode: "simple_srs", words: 1 });
     await openStudy();
@@ -449,9 +461,30 @@ describe("the place in a sequential list", () => {
     for (let i = 0; i < 3; i++) await press(/^Pass/);
     await leaveStudy();
     await remove(bench, 1);
-    expect(await position(bench)).toBe(2);
-    expect(storedList().studyPosition).toBe(2);
+    expect(await reopen(2)).toEqual([4, 5]);
+    expect(await position(bench)).toBe(3);
+    expect(storedList().studyPosition).toBe(3);
+  });
+
+  it("stays when a word is removed and then the list is changed", async () => {
+    const bench = await open(6);
+    await openStudy();
+    for (let i = 0; i < 3; i++) await press(/^Pass/);
+    await wait(1000);
+    await remove(bench, 1);
+    await wait(1000);
+    await bench.db.runAsync("UPDATE lists SET name = 'New', updated_at = ?", [
+      new Date().toISOString(),
+    ]);
     expect(await reopen()).toEqual([4]);
+  });
+
+  it("leaves the list as it was when a word is removed", async () => {
+    const bench = await open(6, 3);
+    const before = await bench.db.getFirstAsync("SELECT * FROM lists");
+    await wait(1000);
+    await remove(bench, 1);
+    expect(await bench.db.getFirstAsync("SELECT * FROM lists")).toEqual(before);
   });
 
   it("stays when the word it was at is removed", async () => {
@@ -476,7 +509,6 @@ describe("the place in a sequential list", () => {
   it("is carried over if words are removed before the list is studied again", async () => {
     const bench = await open(6, 3);
     await Promise.all([remove(bench, 1), remove(bench, 2), remove(bench, 5)]);
-    expect(await position(bench)).toBe(1);
     expect(await reopen(2)).toEqual([4, 6]);
   });
 
@@ -546,6 +578,39 @@ describe("the place in a sequential list", () => {
     await press(/^Pass/);
     await clearStatistics();
     expect(await reopen(3)).toEqual([1, 2, 3]);
+  });
+
+  describe("with words the dictionary lacks", () => {
+    it("moves past them", async () => {
+      const bench = await open(30, 3);
+      lackWords(...Array.from({ length: 15 }, (_, i) => i + 4));
+      await openStudy();
+      expect(shown()).toBe(19);
+      expect(await position(bench)).toBe(3);
+      await press(/^Pass/);
+      expect(await position(bench)).toBe(19);
+    });
+
+    it("starts over when only those are left, a failed one too", async () => {
+      const bench = await open(4);
+      await openStudy();
+      await press(/^Fail/);
+      await press(/^Pass/);
+      await press(/^Pass/);
+      await leaveStudy();
+      lackWords(1, 4);
+      await openStudy();
+      expect(shown()).toBe(2);
+      expect(await position(bench)).toBe(0);
+    });
+
+    it("stays where it is if there is no other", async () => {
+      const bench = await open(4, 2);
+      lackWords(1, 2, 3, 4);
+      await openStudy();
+      expect(has("Nothing to study!")).toBe(true);
+      expect(await position(bench)).toBe(2);
+    });
   });
 
   describe("of a session with failed words", () => {
