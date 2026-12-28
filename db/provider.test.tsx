@@ -268,10 +268,32 @@ describe("DatabaseProvider", () => {
       expect(result.current.extendedDb).toBe(downloaded);
     });
 
+    it("opens the file once when a tab takes the databases back", async () => {
+      extendedDownloadMocks.isExtendedReady.mockResolvedValue(true);
+      const { result } = await mountWithExtended();
+      const finishOpens: (() => void)[] = [];
+      extendedDbMocks.openExtendedDb.mockClear();
+      extendedDbMocks.openExtendedDb.mockImplementation(
+        () => new Promise((resolve) => finishOpens.push(() => resolve({ name: "reopened" }))),
+      );
+      const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      act(() => webLockMocks.release());
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      // Both the local install and the background check have asked for it by now.
+      await waitFor(() => expect(finishOpens.length).toBeGreaterThan(0));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(extendedDownloadMocks.hasInstalledExtendedDb).toHaveBeenCalledTimes(2);
+      expect(extendedDownloadMocks.isExtendedReady).toHaveBeenCalled();
+
+      await act(async () => finishOpens.forEach((finish) => finish()));
+      visible.mockRestore();
+      expect(result.current.extendedDb).toEqual({ name: "reopened" });
+      expect(extendedDbMocks.openExtendedDb).toHaveBeenCalledOnce();
+    });
+
     it("does not keep a handle that was closed while it was opening", async () => {
       extendedDownloadMocks.isExtendedReady.mockResolvedValue(true);
       const { result } = await mountWithExtended();
-      // The local install and the background check each open it; hold them both.
       const finishOpens: (() => void)[] = [];
       extendedDbMocks.openExtendedDb.mockImplementation(
         () => new Promise((resolve) => finishOpens.push(() => resolve({ name: "closed" }))),
@@ -279,7 +301,7 @@ describe("DatabaseProvider", () => {
       const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
       act(() => webLockMocks.release());
       act(() => void document.dispatchEvent(new Event("visibilitychange")));
-      await waitFor(() => expect(finishOpens).toHaveLength(2));
+      await waitFor(() => expect(finishOpens).toHaveLength(1));
 
       act(() => webLockMocks.release());
       extendedDbMocks.openExtendedDb.mockImplementation(async () => ({ name: "extended-db" }));

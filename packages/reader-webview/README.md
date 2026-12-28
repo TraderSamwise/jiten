@@ -54,13 +54,21 @@ budget = (charOffset - startChar) + charsPerPage * 3
 slice = sliceContent(model, startChar, budget)
 ```
 
-**Forward prefetch**: When `pageRendered` reports a `lastCharIndex` near the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left.
+**Forward prefetch**: When `pageRendered` reports a `lastCharOffset` at the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left.
 
 **Backward prefetch**: When the user navigates to early pages, RN sends `setPrevContent` which calls `prependBackSlice()` — prepending earlier content to the right side of `#page` and adjusting the spacer/scroll to keep the current page stable.
 
 ### Slice char offset tracking
 
 `state.sliceCharOffset` tracks the global char index of the first character in the WebView. When content is prepended, this decreases. The global position of any local char index is `sliceCharOffset + localIndex`.
+
+### What a report refers to
+
+A report can cross on the bridge with a message that changes what it describes, so:
+
+- `reloadContent` gives the page a new `sliceId`, and `ready`, `scroll`, `pageRendered` and `backPrefetchDone` send back the one the page holds. RN ignores a report about a slice it has replaced.
+- Positions on the bridge are global, because a prepend moves local ones within the same slice.
+- `scroll` says where its loaded content ends (`loadedEndChar`), because a forward prefetch moves the end after the page last looked.
 
 ## Text Walker
 

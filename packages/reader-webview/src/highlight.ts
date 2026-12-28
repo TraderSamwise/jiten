@@ -30,7 +30,8 @@ function getHighlightBg(): string {
 // Keep references so we can clear ranges directly
 let activeHighlight: Highlight | null = null;
 let activeRanges: Range[] = [];
-let activeAbsRange: { start: number; end: number } | null = null;
+/** Positions in the book: content before the highlight can arrive while it is up. */
+let activeCharRange: { start: number; end: number } | null = null;
 let suppressedRubyBookmarks: {
   span: HTMLElement;
   parent: Node;
@@ -103,16 +104,21 @@ function clearHighlightPaintOnly(): void {
 
   // Always clear ruby highlight classes (used as supplement on Safari)
   clearRubyHighlight();
-  activeAbsRange = null;
+  activeCharRange = null;
 }
 
 export function withPreservedHighlight(mutator: () => void): void {
-  const previousRange = activeAbsRange;
+  const previousRange = activeCharRange;
   if (previousRange) clearHighlightPaintOnly();
   try {
     mutator();
   } finally {
-    if (previousRange) highlightAbsRange(previousRange.start, previousRange.end);
+    if (previousRange) {
+      highlightAbsRange(
+        previousRange.start - state.sliceCharOffset,
+        previousRange.end - state.sliceCharOffset,
+      );
+    }
   }
 }
 
@@ -222,16 +228,17 @@ function restoreSuppressedRubyBookmarks(): void {
 // ---------- Apply ----------
 
 export function applyHighlight(startDelta: number, len: number): void {
-  highlightAbsRange(
-    state.lastTapAbsOffset + (startDelta || 0),
-    state.lastTapAbsOffset + (startDelta || 0) + len,
-  );
+  const start = state.lastTapCharOffset - state.sliceCharOffset + (startDelta || 0);
+  highlightAbsRange(start, start + len);
 }
 
 export function highlightAbsRange(absStart: number, absEnd: number): void {
   if (absEnd <= absStart) return;
+  activeCharRange = {
+    start: state.sliceCharOffset + absStart,
+    end: state.sliceCharOffset + absEnd,
+  };
   if (absStart < 0) absStart = 0;
-  activeAbsRange = { start: absStart, end: absEnd };
   suppressOverlappingRubyBookmarks(absStart, absEnd);
 
   if (useHighlightAPI) {

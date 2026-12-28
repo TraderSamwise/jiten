@@ -92,7 +92,7 @@ export function setupMessageListener(): void {
         // Refine heuristic highlight with actual match length
         const start = msg.start ?? 0;
         const length = msg.length ?? 0;
-        const absStart = state.lastTapAbsOffset + start;
+        const absStart = state.lastTapCharOffset - state.sliceCharOffset + start;
         const absEnd = absStart + length;
         clearHighlight();
         applyHighlight(start, length);
@@ -114,7 +114,8 @@ export function setupMessageListener(): void {
       } else if (msg.type === "clearHighlight") {
         clearHighlight();
       } else if (msg.type === "setNextContent") {
-        replaceOffscreenContent(msg.replaceFromChar, msg.html);
+        replaceOffscreenContent(msg.replaceFromChar - state.sliceCharOffset, msg.html);
+        state.loadedEndChar = msg.loadedEndChar;
         resetBookmarkHighlightState();
       } else if (msg.type === "setPrevContent") {
         prependBackSlice(msg.html, msg.charCount);
@@ -129,7 +130,9 @@ export function setupMessageListener(): void {
         const temp = document.createElement("div");
         temp.innerHTML = msg.html;
         while (temp.firstChild) state.pageEl!.appendChild(temp.firstChild);
-        if (msg.sliceCharOffset != null) state.sliceCharOffset = msg.sliceCharOffset;
+        state.sliceId = msg.sliceId;
+        state.sliceCharOffset = msg.sliceCharOffset;
+        state.loadedEndChar = msg.loadedEndChar;
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
         resetBookmarkHighlightState();

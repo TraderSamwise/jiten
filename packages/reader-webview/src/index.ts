@@ -17,6 +17,7 @@ import {
   goToPage,
   nextPage,
   prevPage,
+  postSliceReport,
 } from "./pagination";
 import { setupTouchHandlers } from "./touch";
 import { setupMouseHandlers } from "./mouse";
@@ -27,7 +28,9 @@ declare const window: Window & {
   __READER_CONFIG__: {
     scrollPosition: number;
     targetLocalChar?: number;
+    sliceId: number;
     sliceCharOffset?: number;
+    loadedEndChar?: number;
     totalChars?: number;
     pageAnimations?: boolean;
   };
@@ -121,7 +124,7 @@ declare const window: Window & {
 
     state.lastTapNode = node;
     state.lastTapOffset = offset;
-    state.lastTapAbsOffset = nodeOffsetToAbsolute(node, offset);
+    state.lastTapCharOffset = state.sliceCharOffset + nodeOffsetToAbsolute(node, offset);
 
     const before = getTextBeforePosition(node, offset, 15);
     const after = getTextFromPosition(node, offset, 20);
@@ -155,7 +158,9 @@ declare const window: Window & {
   setupMessageListener();
 
   // Char-offset config
+  state.sliceId = window.__READER_CONFIG__.sliceId;
   state.sliceCharOffset = window.__READER_CONFIG__.sliceCharOffset || 0;
+  state.loadedEndChar = window.__READER_CONFIG__.loadedEndChar || 0;
   state.totalChars = window.__READER_CONFIG__.totalChars || 0;
   state.pageAnimations = window.__READER_CONFIG__.pageAnimations !== false;
   const targetLocalChar = window.__READER_CONFIG__.targetLocalChar || 0;
@@ -198,5 +203,5 @@ declare const window: Window & {
   });
 
   // Notify RN that the reader is ready
-  window.ReactNativeWebView.postMessage(JSON.stringify({ type: "ready" }));
+  postSliceReport({ type: "ready" });
 })();

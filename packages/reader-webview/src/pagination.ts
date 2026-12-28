@@ -11,6 +11,14 @@ declare const window: Window & {
   ReactNativeWebView: { postMessage(msg: string): void };
 };
 
+/**
+ * Tell RN something about the slice the page holds. RN may have sent another
+ * one since, so the report names its slice and gives positions in the book.
+ */
+export function postSliceReport(report: { type: string; [field: string]: unknown }): void {
+  window.ReactNativeWebView.postMessage(JSON.stringify({ ...report, sliceId: state.sliceId }));
+}
+
 /** Ceil that snaps to the nearest integer when within sub-pixel tolerance. */
 function ceilPages(scrollW: number, colW: number): number {
   const raw = scrollW / colW;
@@ -343,13 +351,11 @@ function updatePageInfo(): void {
 function reportPageRendered(): void {
   const lastChar = measureLastVisibleChar();
   if (lastChar >= 0) {
-    window.ReactNativeWebView.postMessage(
-      JSON.stringify({
-        type: "pageRendered",
-        lastCharIndex: lastChar,
-        localPage: state.currentPage,
-      }),
-    );
+    postSliceReport({
+      type: "pageRendered",
+      lastCharOffset: state.sliceCharOffset + lastChar,
+      localPage: state.currentPage,
+    });
   }
 }
 
@@ -523,14 +529,14 @@ export function reportScroll(): void {
   // This prevents drift from spacer/prepend shifting column boundaries.
   const globalChar =
     state.canonicalCharOffset >= 0 ? state.canonicalCharOffset : state.sliceCharOffset + firstChar;
-  window.ReactNativeWebView.postMessage(
-    JSON.stringify({
-      type: "scroll",
-      charOffset: globalChar,
-      // Never claim last-page before the first measure — state defaults to 1/1.
-      isLastPage: state.paginated && state.currentPage >= state.totalPages,
-    }),
-  );
+  postSliceReport({
+    type: "scroll",
+    charOffset: globalChar,
+    // Never claim last-page before the first measure — state defaults to 1/1.
+    isLastPage: state.paginated && state.currentPage >= state.totalPages,
+    // Last page of what: more may be on its way here already.
+    loadedEndChar: state.loadedEndChar,
+  });
 }
 
 // Prepend content for backward navigation.
@@ -565,5 +571,5 @@ export function prependBackSlice(html: string, charCount?: number): void {
   updatePageInfo();
   reportPageRendered();
 
-  window.ReactNativeWebView.postMessage(JSON.stringify({ type: "backPrefetchDone" }));
+  postSliceReport({ type: "backPrefetchDone" });
 }
