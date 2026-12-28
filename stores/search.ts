@@ -23,6 +23,8 @@ interface SearchState {
   nameFilter: NameFilter;
   counterResults: CounterEntry[];
   selectedRadicals: string[];
+  /** The kanji in the field whose page was opened, so that only typing opens one again. */
+  openedKanji: string | null;
   setQuery: (query: string) => void;
   setResults: (results: SearchResults) => void;
   setIsSearching: (isSearching: boolean) => void;
@@ -34,6 +36,7 @@ interface SearchState {
   setCounterResults: (results: CounterEntry[]) => void;
   toggleRadical: (radical: string) => void;
   setSelectedRadicals: (radicals: string[]) => void;
+  setOpenedKanji: (literal: string) => void;
   clear: () => void;
 }
 
@@ -48,7 +51,8 @@ export const useSearchStore = create<SearchState>((set) => ({
   nameFilter: "all" as NameFilter,
   counterResults: [],
   selectedRadicals: [],
-  setQuery: (query) => set({ query }),
+  openedKanji: null,
+  setQuery: (query) => set({ query, openedKanji: null }),
   setResults: (results) => set({ results, isSearching: false }),
   setIsSearching: (isSearching) => set({ isSearching }),
   setSelectedGlossGroup: (selectedGlossGroup) => set({ selectedGlossGroup }),
@@ -60,6 +64,7 @@ export const useSearchStore = create<SearchState>((set) => ({
       nameFilter: "all",
       counterResults: [],
       selectedRadicals: [],
+      openedKanji: null,
       query: "",
     }),
   setKanjiResults: (kanjiResults) => set({ kanjiResults, isSearching: false }),
@@ -73,6 +78,7 @@ export const useSearchStore = create<SearchState>((set) => ({
         : [...state.selectedRadicals, radical],
     })),
   setSelectedRadicals: (selectedRadicals) => set({ selectedRadicals }),
+  setOpenedKanji: (openedKanji) => set({ openedKanji }),
   clear: () =>
     set({
       query: "",
@@ -84,5 +90,6 @@ export const useSearchStore = create<SearchState>((set) => ({
       nameFilter: "all",
       counterResults: [],
       selectedRadicals: [],
+      openedKanji: null,
     }),
 }));
