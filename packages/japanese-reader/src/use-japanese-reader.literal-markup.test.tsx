@@ -1,12 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * JTN-38: a book whose text spells out `&amp;` or `<b>` must show exactly that.
- * The page counts the characters it shows and the model counts the text's, and
- * the next slice is only asked for when the two agree on where the last one ends.
- *
- * The hook here talks to the page's own message listener and measuring code, so
- * the counts are the ones the reader compares. Only layout is stood in for.
+ * JTN-38: the next slice is only asked for when the page and the model count the
+ * same characters. Both sides here are the shipping code; only layout is stood in for.
  */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -55,10 +51,18 @@ const BACKEND: JapaneseReaderBackend = { dictDb: null };
 
 setupMessageListener();
 
+/** A number from the settings the hook baked into the document. */
+function configField(html: string, name: string): number {
+  const config = /__READER_CONFIG__=(\{.*?\})<\/script>/.exec(html)![1];
+  return Number(new RegExp(`\\b${name}:(\\d+)`).exec(config)![1]);
+}
+
+const openingPosition = (html: string) =>
+  configField(html, "sliceCharOffset") + configField(html, "targetLocalChar");
+
 /** Put the document the hook generated on the page, as its own script would. */
 function boot(html: string) {
-  const config = /__READER_CONFIG__=(\{.*?\})<\/script>/.exec(html)![1];
-  const field = (name: string) => Number(new RegExp(`\\b${name}:(\\d+)`).exec(config)![1]);
+  const field = (name: string) => configField(html, name);
   document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
   state.contentEl = document.getElementById("content");
   state.pageEl = document.getElementById("page");
@@ -78,7 +82,11 @@ function boot(html: string) {
 }
 
 /** Turn to the end of what is loaded until nothing more comes, and answer the page's text. */
-async function readThrough(rawContent: string, source: ReaderBookRecord["source"]) {
+async function readThrough(
+  rawContent: string,
+  source: ReaderBookRecord["source"],
+  saved: Partial<ReaderBookRecord> = {},
+) {
   const book: ReaderBookRecord = {
     id: "b1",
     title: "t",
@@ -86,8 +94,9 @@ async function readThrough(rawContent: string, source: ReaderBookRecord["source"
     rawContent,
     scrollPosition: 0,
     charOffset: 0,
-    totalChars: rawContent.length,
+    totalChars: 0,
     fontSize: FONT_SIZE,
+    ...saved,
   };
   const bookSource: ReaderBookSource = {
     loadBook: async () => book,
@@ -116,6 +125,7 @@ async function readThrough(rawContent: string, source: ReaderBookRecord["source"
     },
   });
   boot(result.current.html!);
+  const openedAt = openingPosition(result.current.html!);
   for (let loaded = -1; loaded !== state.loadedEndChar; ) {
     loaded = state.loadedEndChar;
     await act(async () => {
@@ -124,6 +134,7 @@ async function readThrough(rawContent: string, source: ReaderBookRecord["source"
     });
   }
   return {
+    openedAt,
     text: state.pageEl!.textContent,
     paragraphs: [...state.pageEl!.querySelectorAll("p")].map((p) => p.textContent),
     // All but the page's own spacer.
@@ -186,6 +197,7 @@ describe("a book with Windows line endings", () => {
   test.each([
     ["plain text", "犬。\r\n\r\n猫。\r\n"],
     ["text with ruby notation", "犬《いぬ》。\r\n\r\n猫。\r\n"],
+    ["text converted to them twice", "犬。\r\r\n\r\r\n猫。\r\r\n"],
   ])("%s is shown to its end", async (_name, lines) => {
     const page = await readThrough(lines + REST, "import");
     expect(page.atEnd, "the last slice was loaded").toBe(true);
@@ -214,6 +226,23 @@ describe("an Aozora download without ruby", () => {
     ]);
     expect(page.text).toHaveLength("一　犬と※猫&鳥。".length + REST.length);
     expect(page.elements).toEqual(["P"]);
+  });
+
+  test("a place saved when the tags were counted opens at the same part of the book", async () => {
+    const lines = "あ。<br />\r\n".repeat(SLICE * 5);
+    const counted = "あ。<br />".length * SLICE * 5;
+    const page = await readThrough(lines, "aozora", {
+      charOffset: counted / 2,
+      totalChars: counted,
+    });
+    expect(page.openedAt).toBe(SLICE * 5);
+    expect(page.text).not.toBe("");
+    expect(page.atEnd).toBe(true);
+  });
+
+  test("a place saved with the present count is kept", async () => {
+    const saved = { charOffset: 7, totalChars: REST.length };
+    expect((await readThrough(REST, "import", saved)).openedAt).toBe(7);
   });
 
   test("the same text in an imported file is shown as written", async () => {

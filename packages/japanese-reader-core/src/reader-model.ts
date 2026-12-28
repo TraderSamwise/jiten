@@ -118,7 +118,7 @@ export function parseBookContent(text: string, format: BookFormat = "html"): Tex
   if (format === "aozora" || format === "plain") {
     const counter = format === "aozora" ? visibleAozoraTextLength : (s: string) => s.length;
     // Slicing takes a line break for one character, so it has to be one.
-    rawText = text.replace(/\r\n/g, "\n");
+    rawText = text.replace(/\r+\n/g, "\n");
     const lines = rawText.split("\n");
     for (const line of lines) {
       if (line.trim() === "") continue;

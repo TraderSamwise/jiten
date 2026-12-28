@@ -1822,8 +1822,9 @@ characters, and escapes what it writes back.
 
 Escaping alone would have been a regression. An Aozora download is XHTML, and
 one without `<ruby>` takes the same path: **44 of 200** downloads sampled at
-random, every one of which would have shown its `<br />` tags. They were
-already stalling for the same reason, all 44. They are now read as text
+random, every one of which would have shown its `<br />` tags. They
+already counted short for the same reason, all 44, and the 28 longer than the
+three pages a book opens with stalled. They are now read as text
 (`aozoraXhtmlToText`), decided by where the book came from and not by what it
 looks like, since a tag in an imported file is something the file says.
 
@@ -1831,7 +1832,7 @@ looks like, since a tag in an imported file is something the file says.
 line break for one character. `parseBookContent` now makes it one.
 
 Measured by cutting real books into slices and comparing the page's count with
-the model's. Books with a slice that comes up short, which is what stalls:
+the model's. Books with a slice that comes up short, which stalls any book longer than one:
 
 |                                                | before   | after                  |
 | ---------------------------------------------- | -------- | ---------------------- |
@@ -1846,10 +1847,12 @@ the model's. Books with a slice that comes up short, which is what stalls:
 Accepted:
 
 - An Aozora download without ruby loses its formatting: indents, heading size,
-  blank lines, and the bold or italic that stood in for emphasis dots (9 of 40).
+  blank lines, and the bold or italic that stood in for emphasis dots (9 of the 44).
   A gaiji, which was a picture that could not load, is `※`.
-- A saved place in one of those downloads, or in a file with `\r\n`, can land a
-  little further on than it was, once.
+- A place saved in one of those downloads counted the tags, so it is scaled to
+  the new total when the book opens, which is close and not exact.
+- A place saved in a file with `\r\n` can land a little further on, once: about
+  one character for each line before it.
 
 Not fixed: a slice that ends inside the indent of a line comes up short, because
 what is left of that line is blank and is dropped. That is the 2 of 44, and it

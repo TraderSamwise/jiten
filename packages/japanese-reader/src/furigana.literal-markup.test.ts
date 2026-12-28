@@ -46,8 +46,8 @@ describe("furigana over text that spells out markup", () => {
   });
 
   it("offers a surface across an ampersand as the text has it", () => {
-    const surfaces = extractSurfacesFromHtml(plainTextToHtml("衣&食"), allKanji);
-    expect(surfaces).toContain("衣&食");
+    const surfaces = extractSurfacesFromHtml(plainTextToHtml("衣&食;"), allKanji);
+    expect(surfaces).toContain("衣&食;");
     expect(surfaces.join("")).not.toContain("amp");
   });
 
@@ -57,6 +57,19 @@ describe("furigana over text that spells out markup", () => {
     );
     expect(render("衣&食", {}, new Map([["衣&食", "いしょく"]]))).toBe(
       "<p><ruby>衣&amp;食<rt>いしょく</rt></ruby></p>",
+    );
+  });
+
+  it("finds a pinned run that begins with an ampersand", () => {
+    expect(render("衣&食", {}, new Map([["&食", "しょく"]]))).toBe(
+      "<p>衣<ruby>&amp;食<rt>しょく</rt></ruby></p>",
+    );
+  });
+
+  it("counts an ampersand once in a word whose reading is turned off", () => {
+    const off = { ...entry("いしょく", 3), isName: true };
+    expect(render("衣&食猫", { "衣&食": off, 猫: entry("ねこ", 1) })).toBe(
+      "<p>衣&amp;食<ruby>猫<rt>ねこ</rt></ruby></p>",
     );
   });
 

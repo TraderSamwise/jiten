@@ -1280,16 +1280,6 @@ export function applyFuriganaToHtml(
 
     // ── Text content — try kanji matching ──
 
-    // HTML entity — emit as-is
-    if (ch === "&") {
-      const semi = html.indexOf(";", i);
-      if (semi >= 0 && semi - i <= 8) {
-        out += html.slice(i, semi + 1);
-        i = semi + 1;
-        continue;
-      }
-    }
-
     // Before `blockedVisibleChars`, which would otherwise swallow a pin that
     // begins inside the shadow of a rejected longer surface, and before the
     // `tryMatch` gate, which a run like お父さん does not pass.
@@ -1305,6 +1295,17 @@ export function applyFuriganaToHtml(
             : escapeHtmlText(pinned);
         i = advanceHtmlPastChars(html, i, [...pinned].length);
         blockedVisibleChars = 0;
+        continue;
+      }
+    }
+
+    // HTML entity — emit as-is
+    if (ch === "&") {
+      const semi = html.indexOf(";", i);
+      if (semi >= 0 && semi - i <= 8) {
+        out += html.slice(i, semi + 1);
+        i = semi + 1;
+        if (blockedVisibleChars > 0) blockedVisibleChars--;
         continue;
       }
     }
