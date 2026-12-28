@@ -175,16 +175,20 @@ const ONLY_HERE = {
 };
 
 /**
- * Have the next sync fetch everything again. In one transaction, or an app closed
- * halfway would never fetch what is gone. What the cloud has no copy of stays, and
- * reviews wait for their cards to come back. What the app saves meanwhile waits too.
+ * Have the next sync fetch everything again, but for what the cloud has no copy of. In one
+ * transaction, or an app closed halfway would never fetch it. What the app saves meanwhile
+ * waits. `check` sees all that was saved before, and nothing is cleared if it throws.
  */
-export const resetLocalUserData = (db: WrappedUserDb) =>
+export const resetLocalUserData = (
+  db: WrappedUserDb,
+  check?: (tx: WrappedUserDb) => Promise<void>,
+) =>
   writeForSure(
     db,
     async (tx) => {
       if (!(await isUpToDate(tx)))
         throw new Error("The last update of the app is not finished. Restart the app first.");
+      await check?.(tx);
       await tx.runAsync(
         `INSERT OR REPLACE INTO sync_meta (key, value)
          SELECT ?, value FROM sync_meta WHERE key = 'last_pushed_at' AND value != ''`,

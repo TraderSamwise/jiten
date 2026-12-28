@@ -2,6 +2,13 @@ import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-error
 import { STORAGE_FULL_MESSAGE, wasStorageFullTold } from "@/db/storage-full";
 import { alert } from "@/lib/confirm";
 
+/** What the choice is about when the user refreshes. */
+export const REFRESH_QUESTION = {
+  title: "Unsaved Local Changes",
+  description:
+    "You have local changes that haven't been synced yet. Merge them with the cloud's data, or use only the cloud's data and lose them?",
+};
+
 /** Acts on the user's choice for a refresh, and says why if this device could not. */
 export async function runSyncChoice(act: () => Promise<void>): Promise<void> {
   const startedAt = Date.now();
