@@ -2,7 +2,7 @@ import { eq, and, sql } from "drizzle-orm";
 import { reviewMarks } from "@/db/schema";
 import type { UserDrizzle } from "@/db/drizzle";
 import { startsEdit } from "@/db/web-lock";
-import { getLogicalToday, sqlDayExpr } from "./day-boundary";
+import { getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
 
 // ─── Types ───
 
@@ -228,12 +228,6 @@ export async function getMarkedInWindows(
     });
   }
   return result;
-}
-
-function shiftDay(day: string, delta: number): string {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + delta);
-  return d.toISOString().slice(0, 10);
 }
 
 /** Get marks grouped by week, Monday to Sunday. */

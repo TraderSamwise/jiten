@@ -1,25 +1,22 @@
 import React from "react";
 import { View } from "react-native";
 import Svg, { Rect } from "react-native-svg";
+import { shiftDay } from "@/lib/day-boundary";
 
 interface HeatmapProps {
+  /** The logical day it is now, which the last cell shows. */
+  today: string;
   data: { day: string; count: number }[];
   days?: number;
   onDayPress?: (day: string) => void;
   selectedDay?: string | null;
 }
 
-export function Heatmap({ data, days = 90, onDayPress, selectedDay }: HeatmapProps) {
+export function Heatmap({ today, data, days = 90, onDayPress, selectedDay }: HeatmapProps) {
   const countMap = new Map(data.map((d) => [d.day, d.count]));
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const dates: Date[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    dates.push(d);
-  }
+  const dates: string[] = [];
+  for (let i = days - 1; i >= 0; i--) dates.push(shiftDay(today, -i));
 
   const maxCount = Math.max(1, ...data.map((d) => d.count));
 
@@ -27,7 +24,7 @@ export function Heatmap({ data, days = 90, onDayPress, selectedDay }: HeatmapPro
   const gap = 2;
   const step = cellSize + gap;
 
-  const startDow = dates[0].getDay(); // 0=Sun
+  const startDow = new Date(`${dates[0]}T00:00:00Z`).getUTCDay(); // 0=Sun
   const totalCells = startDow + dates.length;
   const numWeeks = Math.ceil(totalCells / 7);
 
@@ -46,8 +43,7 @@ export function Heatmap({ data, days = 90, onDayPress, selectedDay }: HeatmapPro
   return (
     <View>
       <Svg width={svgWidth} height={svgHeight}>
-        {dates.map((date, i) => {
-          const dayStr = date.toISOString().slice(0, 10);
+        {dates.map((dayStr, i) => {
           const count = countMap.get(dayStr) ?? 0;
           const col = Math.floor((i + startDow) / 7);
           const row = (i + startDow) % 7;

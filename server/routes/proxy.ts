@@ -37,11 +37,17 @@ async function handleProxy(c: Context, route: string | undefined, path: string |
         "user-agent": c.req.header("user-agent") ?? "Mozilla/5.0 (compatible)",
         accept: c.req.header("accept") ?? "*/*",
       },
+      // Nor is there anyone to wait for the site once the app has given up.
+      signal: c.req.raw.signal,
     });
 
     const ct = upstream.headers.get("content-type");
-    const body = await upstream.arrayBuffer();
-    return c.body(body, upstream.status as ContentfulStatusCode, ct ? { "content-type": ct } : {});
+    // Passed on as it comes in: the app gives up on a download that falls silent.
+    if (ct) c.header("content-type", ct);
+    // Without this the adapter reads ahead, and passes off what came in before the
+    // connection broke as the whole answer.
+    if (upstream.body) c.header("transfer-encoding", "chunked");
+    return c.body(upstream.body as ReadableStream, upstream.status as ContentfulStatusCode);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`Proxy error for ${targetUrl}:`, msg);
@@ -49,7 +55,7 @@ async function handleProxy(c: Context, route: string | undefined, path: string |
   }
 }
 
-/** The app reads what is proxied with fetch, so every answer is served as data. */
+/** The app reads what is proxied itself, so every answer is served as data. */
 const asData: MiddlewareHandler = async (c, next) => {
   await next();
   c.res.headers.set("content-security-policy", "sandbox");

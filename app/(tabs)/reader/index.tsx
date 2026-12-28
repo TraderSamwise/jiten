@@ -21,7 +21,7 @@ import { alert, confirm } from "@/lib/confirm";
 import { decodeText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
-import { dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { addImported, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
 import { useSync } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
@@ -30,10 +30,6 @@ import type { Book } from "@/db/types";
 
 const isIOS = Platform.OS === "ios";
 const STALE_DAYS = 30;
-
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
-}
 
 function parseBookRow(row: any): Book {
   return {
@@ -155,14 +151,7 @@ export default function LibraryScreen() {
       if (!content.trim()) throw new Error("There is no text in this file.");
 
       const title = asset.name?.replace(/\.txt$/i, "") ?? "Imported Book";
-      const now = new Date().toISOString();
-      const id = generateId();
-
-      await userDb.runAsync(
-        `INSERT OR IGNORE INTO books (id, title, author, source, raw_content, created_at, updated_at)
-         VALUES (?, ?, '', 'import', ?, ?, ?)`,
-        [id, title, content, now, now],
-      );
+      const id = await addImported(userDb, title, content);
 
       setLoading(false);
       await loadBooks();

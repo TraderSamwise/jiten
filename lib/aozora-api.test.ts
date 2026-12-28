@@ -2,6 +2,8 @@ import Encoding from "encoding-japanese";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubXhr } from "@/test/xhr-over-fetch";
+
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
 
 const PAGE_URL = "https://www.aozora.gr.jp/cards/000001/files/1_2.html";
@@ -25,6 +27,7 @@ const TAIL =
 
 let api: typeof import("./aozora-api");
 beforeEach(async () => {
+  stubXhr();
   vi.resetModules();
   api = await import("./aozora-api");
 });
