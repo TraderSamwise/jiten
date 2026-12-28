@@ -194,10 +194,11 @@ Whitespace text nodes between these elements are visited by `textWalker` and cou
 
 On `setFontSize` message from RN:
 
-1. Capture MFVC before the change
+1. `holdPlace()`: finish a page turn still animating, and make its first visible char canonical
 2. Apply new font size to `#content`
-3. Re-paginate (new column width)
-4. Run `alignToTargetChar(capturedMFVC)` to place the same char in the rightmost column
+3. On the next frame, re-paginate (new column width) and align to the canonical char
+
+A resize and a reload go the same way. Several in one frame are laid out once, at the canonical char as it is by then. A page turned before that frame lays the page out first, so it is never measured in the layout before.
 
 ## File Map
 

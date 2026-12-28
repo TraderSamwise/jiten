@@ -18,12 +18,31 @@ export function postSliceReport(report: { type: string; [field: string]: unknown
   window.ReactNativeWebView.postMessage(JSON.stringify({ ...report, sliceId: state.sliceId }));
 }
 
-/** Run on the next frame, unless other content has come by then: it brings its own place. */
-export function onNextFrame(step: () => void): void {
-  const held = state.sliceId;
-  requestAnimationFrame(function () {
-    if (state.sliceId === held) step();
-  });
+let layoutDue = false;
+
+/** Lay out the page at its canonical place, once whatever else changes this frame has. */
+export function layOutOnNextFrame(): void {
+  layoutDue = true;
+  requestAnimationFrame(layOutIfDue);
+}
+
+function layOutIfDue(): void {
+  if (!layoutDue) return;
+  layoutDue = false;
+  updateSizing();
+  paginate();
+  const target = state.canonicalCharOffset - state.sliceCharOffset;
+  if (target > 0) alignToTargetChar(target);
+  else goToPage(1);
+}
+
+/** Before a change to what is shown or how: keep the place, or the one being turned to. */
+export function holdPlace(): number {
+  cancelPageAnimation();
+  if (state.canonicalCharOffset < 0) {
+    state.canonicalCharOffset = state.sliceCharOffset + measureFirstVisibleChar();
+  }
+  return state.canonicalCharOffset;
 }
 
 /** Ceil that snaps to the nearest integer when within sub-pixel tolerance. */
@@ -445,15 +464,17 @@ function scrollToOffset(offset: number): void {
 
 // Page turns: scroll-relative (+-columnWidth from current scrollLeft).
 // Clears canonicalCharOffset — after a page turn, MFVC becomes the new anchor.
-export function cancelPageAnimation(): void {
-  if (animTimer !== null) {
-    clearTimeout(animTimer);
-    animTimer = null;
-    state.pageEl!.scrollLeft = -animTargetScroll;
-  }
+// Says whether there was a turn to finish, which has then yet to be reported.
+export function cancelPageAnimation(): boolean {
+  if (animTimer === null) return false;
+  clearTimeout(animTimer);
+  animTimer = null;
+  state.pageEl!.scrollLeft = -animTargetScroll;
+  return true;
 }
 
 export function nextPage(): void {
+  layOutIfDue();
   cancelPageAnimation();
   state.canonicalCharOffset = -1;
   const cW = state.columnWidth;
@@ -463,6 +484,7 @@ export function nextPage(): void {
 }
 
 export function prevPage(): void {
+  layOutIfDue();
   cancelPageAnimation();
   state.canonicalCharOffset = -1;
   const cW = state.columnWidth;
@@ -568,10 +590,14 @@ export function reportScroll(): void {
 // Prepend content for backward navigation.
 // Adjusts scrollLeft by the exact prepend width to keep content stable.
 export function prependBackSlice(html: string, charCount?: number): void {
+  // The rest of a turn would scroll to where its page was before the prepend.
+  const turned = cancelPageAnimation();
+  // Read before the spacers go: the page moves back by what padded the beginning.
+  const beginPad = parseFloat(document.getElementById("begin-spacer")?.style.width ?? "") || 0;
+  const prevScrollLeft = Math.min(0, state.pageEl!.scrollLeft + beginPad);
   // Remove spacers before measuring — they'll be re-added after
   removeSpacers();
   const prevScrollWidth = state.pageEl!.scrollWidth;
-  const prevScrollLeft = state.pageEl!.scrollLeft;
 
   // Prepend HTML to #page
   const temp = document.createElement("div");
@@ -595,6 +621,7 @@ export function prependBackSlice(html: string, charCount?: number): void {
   state.currentPage = Math.round(-state.pageEl!.scrollLeft / state.columnWidth) + 1;
   state.currentPage = Math.max(1, Math.min(state.currentPage, state.totalPages));
   updatePageInfo();
+  if (turned) reportScroll();
   reportPageRendered();
 
   postSliceReport({ type: "backPrefetchDone" });

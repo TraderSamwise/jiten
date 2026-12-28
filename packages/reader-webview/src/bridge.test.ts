@@ -100,7 +100,8 @@ describe("what the page reports about its slice", () => {
   it("paints a highlight again when the slice it is in comes back", () => {
     const show = (html: string, sliceId: number, sliceCharOffset: number) => {
       const loadedEndChar = sliceCharOffset + 10;
-      receive({ type: "reloadContent", html, sliceId, sliceCharOffset, loadedEndChar });
+      const slice = { sliceId, sliceCharOffset, loadedEndChar, targetLocalChar: 0 };
+      receive({ type: "reloadContent", html, ...slice });
       receive({ type: "setBookmarkHighlights", version: String(sliceId), runs: [] });
     };
     state.lastTapCharOffset = 104;

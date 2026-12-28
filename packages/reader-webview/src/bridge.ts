@@ -2,17 +2,15 @@ import { state } from "./state";
 import { clearHighlight, applyHighlight } from "./highlight";
 import { absoluteToChar, getAbsRangeBounds } from "./text";
 import {
-  onNextFrame,
+  holdPlace,
+  layOutOnNextFrame,
   paginate,
   goToPage,
-  measureFirstVisibleChar,
-  alignToTargetChar,
   replaceOffscreenContent,
   setLoadedEnd,
   prependBackSlice,
   expandPageForHighlight,
   contractPageForHighlight,
-  cancelPageAnimation,
 } from "./pagination";
 import { resetBookmarkHighlightState, setBookmarkHighlights } from "./bookmarks";
 
@@ -65,26 +63,16 @@ function peekForHighlight(absStart: number, absEnd: number): void {
   }
 }
 
-function canonicalOrMFVC(): number {
-  return state.canonicalCharOffset >= 0
-    ? state.canonicalCharOffset - state.sliceCharOffset
-    : measureFirstVisibleChar();
-}
-
 // Listen for messages from React Native
 export function setupMessageListener(): void {
   window.addEventListener("message", function (e: MessageEvent) {
     try {
       const msg = JSON.parse(e.data);
       if (msg.type === "setFontSize") {
-        // Use canonical char to prevent drift on repeated font changes
-        const charBefore = canonicalOrMFVC();
+        holdPlace();
         state.contentEl!.style.fontSize = msg.size + "px";
         if (msg.lineHeight) state.contentEl!.style.lineHeight = String(msg.lineHeight);
-        onNextFrame(function () {
-          paginate();
-          alignToTargetChar(charBefore);
-        });
+        layOutOnNextFrame();
       } else if (msg.type === "scrollTo") {
         state.canonicalCharOffset = -1; // user navigated — MFVC becomes truth
         paginate();
@@ -123,9 +111,7 @@ export function setupMessageListener(): void {
         prependBackSlice(msg.html, msg.charCount);
         resetBookmarkHighlightState();
       } else if (msg.type === "reloadContent") {
-        // Its remaining steps would scroll the new content to the old offset.
-        cancelPageAnimation();
-        const charBefore = canonicalOrMFVC();
+        holdPlace();
         if (msg.fontSize) state.contentEl!.style.fontSize = msg.fontSize + "px";
         if (msg.lineHeight) state.contentEl!.style.lineHeight = String(msg.lineHeight);
         state.pageEl!.classList.toggle("furigana-active", !!msg.hasFurigana);
@@ -139,12 +125,8 @@ export function setupMessageListener(): void {
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
         resetBookmarkHighlightState();
-        const target = msg.targetLocalChar ?? charBefore;
-        state.canonicalCharOffset = state.sliceCharOffset + target;
-        onNextFrame(function () {
-          paginate();
-          alignToTargetChar(target);
-        });
+        state.canonicalCharOffset = state.sliceCharOffset + msg.targetLocalChar;
+        layOutOnNextFrame();
       } else if (msg.type === "setPageAnimations") {
         state.pageAnimations = !!msg.enabled;
       } else if (msg.type === "setTheme") {
