@@ -59,10 +59,16 @@ import {
 } from "@/stores/settings";
 import { PitchAccent, splitMorae } from "@/components/PitchAccent";
 import { playEntryAudio } from "@/lib/audio";
-import { logPracticeEvent, logSessionSummary, recordConfusion } from "@/lib/practice-logger";
+import {
+  deleteSessionAnswer,
+  logPracticeEvent,
+  logSessionSummary,
+  recordConfusion,
+} from "@/lib/practice-logger";
 import { findReadingConfusion, findMeaningConfusion } from "@/lib/confused-words";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { useSync } from "@/db/sync-provider";
+import { useAuth } from "@/lib/auth";
 import type { DictEntry } from "@/db/types";
 
 // ─── Layout estimation constants ───
@@ -362,8 +368,10 @@ function GlowOverlay() {
 
 export default function TypingGameScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
-  const listKey = typeof listId === "string" ? listId : "";
-  const initialSnapshot = listKey ? activeTypingGames.get(listKey) : undefined;
+  // The built-in lists have the same id for everyone, and a game is one account's.
+  const { userId } = useAuth();
+  const gameKey = typeof listId === "string" ? `${userId}:${listId}` : "";
+  const initialSnapshot = gameKey ? activeTypingGames.get(gameKey) : undefined;
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
@@ -434,18 +442,18 @@ export default function TypingGameScreen() {
   }, []);
 
   const clearSavedGame = useCallback(() => {
-    if (listKey) activeTypingGames.delete(listKey);
-  }, [listKey]);
+    if (gameKey) activeTypingGames.delete(gameKey);
+  }, [gameKey]);
 
   useEffect(() => {
-    if (!listKey) return;
+    if (!gameKey) return;
 
     if (phase !== "playing") {
-      activeTypingGames.delete(listKey);
+      activeTypingGames.delete(gameKey);
       return;
     }
 
-    activeTypingGames.set(listKey, {
+    activeTypingGames.set(gameKey, {
       phase,
       settingsOpen,
       autoFuriganaRevealed,
@@ -470,7 +478,7 @@ export default function TypingGameScreen() {
       sessionDirty: sessionDirtyRef.current,
     });
   }, [
-    listKey,
+    gameKey,
     phase,
     settingsOpen,
     autoFuriganaRevealed,
@@ -614,6 +622,8 @@ export default function TypingGameScreen() {
     setTypedRomaji("");
     setTypedKana("");
     setStartTime(Date.now());
+    // The first word keeps index 0, so the effect that times a word does not run.
+    wordStartTime.current = Date.now();
     setEndTime(0);
     setPhase("playing");
 
@@ -641,7 +651,11 @@ export default function TypingGameScreen() {
 
   // ─── Advance to next word (or next batch / done) ───
 
+  /** The last word of a page stays current until the next page is up. */
+  const isAnswered = words[currentWordIndex]?.completed ?? true;
+
   function advanceWord(raw: string, isCorrect: boolean) {
+    if (isAnswered) return;
     const wasAssisted = autoFuriganaRevealed;
     answers.current[currentWordIndex] = raw;
 
@@ -753,7 +767,7 @@ export default function TypingGameScreen() {
   // ─── Handle Typing ───
 
   function handleInput(raw: string) {
-    if (phase !== "playing" || currentWordIndex >= words.length) return;
+    if (phase !== "playing" || isAnswered) return;
 
     // Detect kana keyboard: if raw text ends with kana, user is on a kana/flick keyboard
     if (raw.length > 0) {
@@ -810,7 +824,7 @@ export default function TypingGameScreen() {
   function handleKeyPress(e: NativeSyntheticEvent<TextInputKeyPressEventData>) {
     if (e.nativeEvent.key !== "Backspace") return;
     if (typedRomaji !== "" || currentWordIndex === 0) return;
-    if (phase !== "playing") return;
+    if (phase !== "playing" || isAnswered) return;
 
     const prevIndex = currentWordIndex - 1;
     const prevRomaji = answers.current[prevIndex] || "";
@@ -825,6 +839,9 @@ export default function TypingGameScreen() {
         setAssistedCount((c) => c - 1);
       } else {
         setIncorrectCount((c) => c - 1);
+      }
+      if (drizzleDb) {
+        deleteSessionAnswer(drizzleDb, sessionIdRef.current, prevWord.entry.id).catch(() => {});
       }
     }
 

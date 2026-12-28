@@ -38,6 +38,7 @@ import {
 import { sortRowsByDictKey } from "@/lib/list-sort-keys";
 import { ExportListModal } from "@/components/ExportListModal";
 import { softDelete } from "@/db/sync-helpers";
+import { countNewWords } from "@/db/missing-cards";
 import { useSync } from "@/db/sync-provider";
 import { listItemKey } from "@/db/types";
 import type { ListItem, KanjiCharacter, DictEntry } from "@/db/types";
@@ -239,12 +240,8 @@ export default function ListDetailScreen() {
         "SELECT COUNT(*) as count FROM srs_cards WHERE list_id = ? AND state != 0 AND due <= ? AND deleted_at IS NULL",
         [id, new Date().toISOString()],
       );
-      const newRow = await userDb.getFirstAsync<{ count: number }>(
-        "SELECT COUNT(*) as count FROM srs_cards WHERE list_id = ? AND state = 0 AND deleted_at IS NULL",
-        [id],
-      );
       setReviewCount(reviewRow?.count ?? 0);
-      setNewCount(newRow?.count ?? 0);
+      setNewCount(await countNewWords(userDb, id));
     }
   }
 

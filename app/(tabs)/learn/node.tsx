@@ -341,6 +341,7 @@ export default function LearnNodeScreen() {
   // real pass from ever awarding.
   const awardedFor = useRef<string | null>(null);
   const [crowned, setCrowned] = useState<string | null>(null);
+  const [notStored, setNotStored] = useState<string | null>(null);
   const [pieces, setPieces] = useState<AssemblePiece[] | null>(null);
   const [strokes, setStrokes] = useState<Map<string, StrokePath[]>>(new Map());
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
@@ -474,18 +475,28 @@ export default function LearnNodeScreen() {
     if (awardedFor.current === id) return;
     if (!isComplete(session) || session.cleared.length === 0) return;
     awardedFor.current = id;
-    setCrowned(id);
-    const next = nextCrown(crown);
-    awardCrown(userDb, ref, next).catch((err) =>
-      console.warn("[learn] could not award the crown", err),
-    );
-    if (drizzleDb && frames?.length) {
+    storePass();
+  }, [ref, userDb, session]);
+
+  /**
+   * The cards first: cut off between the two, a node without its crown is
+   * walked again, but one crowned for the last time asks nothing, ever.
+   */
+  async function storePass() {
+    if (!ref || !userDb || !drizzleDb || !frames) return;
+    const id = nodeId(ref);
+    setNotStored(null);
+    try {
       // Idempotent: a frame carded at crown 1 is not carded again at 2 or 3.
-      graduateFrames(drizzleDb, frames, ref.unit).catch((err) =>
-        console.warn("[learn] could not make the cards", err),
-      );
+      await graduateFrames(drizzleDb, frames, ref.unit);
+      await awardCrown(userDb, ref, nextCrown(crown));
+      setCrowned(id);
+      markDirty();
+    } catch (err) {
+      console.warn("[learn] could not store the pass", err);
+      setNotStored(id);
     }
-  }, [ref, userDb, drizzleDb, session, crown, frames]);
+  }
 
   // Only once the node is known to exist: a link naming a node the course does
   // not have must not leave a synced progress row behind.
@@ -763,6 +774,24 @@ export default function LearnNodeScreen() {
           onGenerate={onGenerate}
           onDone={onDone}
         />
+      ) : session.cleared.length > 0 && crowned !== nodeId(ref) ? (
+        <Centred>
+          {notStored === nodeId(ref) ? (
+            <>
+              <Text className="text-center text-base text-foreground">
+                This pass could not be saved.
+              </Text>
+              <Pressable
+                onPress={storePass}
+                className="mt-6 rounded-xl bg-primary px-5 py-3 active:opacity-80"
+              >
+                <Text className="text-base font-semibold text-primary-foreground">Try again</Text>
+              </Pressable>
+            </>
+          ) : (
+            <ActivityIndicator size="large" />
+          )}
+        </Centred>
       ) : (
         <Centred>
           <Text className="text-xl font-semibold text-foreground">

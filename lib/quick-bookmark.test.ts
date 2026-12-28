@@ -337,3 +337,46 @@ describe("two saves of the same word at once", () => {
     expect(shown).not.toContain(false);
   });
 });
+
+/** Taps do not wait for each other, and a write takes several statements. */
+describe("toggling faster than the database writes", () => {
+  let slow: UserDrizzle;
+
+  beforeEach(async () => {
+    await createList("one", "One");
+    await useListsStore.getState().load(rawDb);
+    const later = <T>(run: () => Promise<T>) =>
+      new Promise<T>((resolve, reject) => setImmediate(() => run().then(resolve, reject)));
+    slow = getUserDrizzle({
+      ...rawDb,
+      getAllAsync: (sql, params) => later(() => rawDb.getAllAsync(sql, params)),
+      runAsync: (sql, params) => later(() => rawDb.runAsync(sql, params)),
+    });
+  });
+
+  const live = async (table: "list_entries" | "srs_cards") =>
+    (await rawDb.getAllAsync(`SELECT id FROM ${table} WHERE deleted_at IS NULL`)).length;
+
+  test.each([
+    ["on, off", [true, false], 0],
+    ["on, off, on", [true, false, true], 1],
+    ["on, on", [true, true], 1],
+    ["on, off, on, off", [true, false, true, false], 0],
+  ])("%s leaves what the last tap asked for", async (_name, taps, expected) => {
+    for (const [add, remove, id] of [
+      [addEntryToList, removeEntryFromList, 1001],
+      [addKanjiToList, removeKanjiFromList, "食"],
+    ] as const) {
+      await rawDb.runAsync("DELETE FROM list_entries");
+      await rawDb.runAsync("DELETE FROM srs_cards");
+      useBookmarkStore.setState({ bookmarkedIds: new Set(), listIdsByKey: new Map() });
+      useListsStore.getState().updateList("one", { entryCount: 0 });
+
+      await Promise.all(taps.map((on) => (on ? add : remove)(slow, id as never, "one")));
+      expect(await live("list_entries")).toBe(expected);
+      expect(await live("srs_cards")).toBe(expected);
+      expect(useBookmarkStore.getState().bookmarkedIds.size).toBe(expected);
+      expect(useListsStore.getState().lists[0].entryCount).toBe(expected);
+    }
+  });
+});

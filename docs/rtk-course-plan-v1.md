@@ -311,8 +311,8 @@ Each phase ends typecheck- and lint-clean and is committed on `master`.
 ### Phase 7 — Graduation, cloze, and the archive in context
 
 - `lib/rtk-graduate.ts`: a cracked node's frames become FSRS cards in the lesson's **existing**
-  default list (`default-rtk-lesson-<unit>`), through `writeKanjiToList` — the database half of
-  `addKanjiToList`, newly exported, because the bookmark path it belongs to calls
+  default list (`default-rtk-lesson-<unit>`), through its own insert rather than
+  `addKanjiToList`, because the bookmark path calls
   `getKanjiListIds`, which deliberately cannot see default lists and would reconcile the word
   straight back off. Graduation runs at every crown and each write inserts a fresh row, so it skips
   a frame already in the list: a frame drilled to crown 3 owns one card, not three.

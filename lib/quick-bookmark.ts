@@ -38,6 +38,9 @@ export function setLastQuickActionKanjiLiteral(literal: string | null) {
  * does not land; nothing here swallows the error.
  */
 function showBookmarkNow(key: string, listId: string, added: boolean): () => void {
+  const held = useBookmarkStore.getState().listIdsByKey.get(key)?.has(listId) ?? false;
+  if (held === added) return () => {};
+
   const lists = useListsStore.getState();
   const before = lists.lists.find((list) => list.id === listId)?.entryCount;
 
@@ -80,6 +83,26 @@ function endWrite(key: string): void {
   else writesInFlight.delete(key);
 }
 
+/** The latest write to each word of each list, done or under way. */
+const lastWrites = new Map<string, Promise<void>>();
+
+/**
+ * Writes to one word of one list in the order they were asked for. Each takes
+ * several statements, so an add overtaken by the removal after it left the word
+ * in the list.
+ */
+async function writeInTurn(key: string, listId: string, write: () => Promise<void>) {
+  const place = `${key} ${listId}`;
+  const before = lastWrites.get(place);
+  const turn = before ? before.catch(() => {}).then(write) : write();
+  lastWrites.set(place, turn);
+  try {
+    await turn;
+  } finally {
+    if (lastWrites.get(place) === turn) lastWrites.delete(place);
+  }
+}
+
 /** Next append position for a list (MAX(position) + 1, or 0 for an empty list). */
 async function nextListPosition(db: UserDrizzle, listId: string): Promise<number> {
   const [row] = await startsEdit(
@@ -101,7 +124,9 @@ export async function addEntryToList(db: UserDrizzle, entryId: number, listId: s
   const undo = showBookmarkNow(key, listId, true);
   beginWrite(key);
   try {
-    await writeEntryToList(db, entryId, listId, now);
+    await writeInTurn(key, listId, () =>
+      writeToList(db, { entryId, kanjiLiteral: null }, listId, now),
+    );
   } catch (err) {
     undo();
     await showStored(db, key, listId, () => getEntryListIds(db, entryId));
@@ -112,30 +137,52 @@ export async function addEntryToList(db: UserDrizzle, entryId: number, listId: s
   reconcileBookmark(key, await getEntryListIds(db, entryId));
 }
 
-async function writeEntryToList(
+/** Adds what is missing of a list entry and its card, and nothing twice. */
+async function writeToList(
   db: UserDrizzle,
-  entryId: number,
+  item: { entryId: number; kanjiLiteral: string | null },
   listId: string,
   now: string,
 ): Promise<void> {
-  await db
-    .insert(listEntries)
-    .values({
-      id: generateId(),
-      listId,
-      entryId,
-      addedAt: now,
-      position: await nextListPosition(db, listId),
-      updatedAt: now,
-    })
-    .onConflictDoNothing();
+  const inList = (table: typeof listEntries | typeof srsCards) =>
+    and(
+      eq(table.listId, listId),
+      eq(table.entryId, item.entryId),
+      item.kanjiLiteral == null
+        ? isNull(table.kanjiLiteral)
+        : eq(table.kanjiLiteral, item.kanjiLiteral),
+      notDeleted(table.deletedAt),
+    );
 
+  const [entry] = await startsEdit(
+    db.select({ id: listEntries.id }).from(listEntries).where(inList(listEntries)).limit(1),
+  );
+  if (!entry) {
+    await db
+      .insert(listEntries)
+      .values({
+        id: generateId(),
+        listId,
+        ...item,
+        addedAt: now,
+        position: await nextListPosition(db, listId),
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+  }
+
+  const [existing] = await db
+    .select({ id: srsCards.id })
+    .from(srsCards)
+    .where(inList(srsCards))
+    .limit(1);
+  if (existing) return;
   const card = createNewCard();
   await db
     .insert(srsCards)
     .values({
       id: generateId(),
-      entryId,
+      ...item,
       listId,
       due: card.due.toISOString(),
       stability: card.stability,
@@ -159,7 +206,7 @@ export async function removeEntryFromList(db: UserDrizzle, entryId: number, list
   const undo = showBookmarkNow(key, listId, false);
   beginWrite(key);
   try {
-    await unwriteEntryFromList(db, entryId, listId);
+    await writeInTurn(key, listId, () => unwriteEntryFromList(db, entryId, listId));
   } catch (err) {
     undo();
     await showStored(db, key, listId, () => getEntryListIds(db, entryId));
@@ -257,7 +304,9 @@ export async function addKanjiToList(db: UserDrizzle, kanjiLiteral: string, list
   const undo = showBookmarkNow(key, listId, true);
   beginWrite(key);
   try {
-    await writeKanjiToList(db, kanjiLiteral, listId, now);
+    await writeInTurn(key, listId, () =>
+      writeToList(db, { entryId: 0, kanjiLiteral }, listId, now),
+    );
   } catch (err) {
     undo();
     await showStored(db, key, listId, () => getKanjiListIds(db, kanjiLiteral));
@@ -268,62 +317,12 @@ export async function addKanjiToList(db: UserDrizzle, kanjiLiteral: string, list
   reconcileBookmark(key, await getKanjiListIds(db, kanjiLiteral));
 }
 
-/**
- * The database half of adding a kanji: the list entry and a new FSRS card, with
- * none of the bookmark UI around it. Exported for the RTK course, which
- * graduates frames into a DEFAULT list — one `getKanjiListIds` cannot see, so
- * the optimistic bookmark path would add the word and then reconcile it away.
- */
-export async function writeKanjiToList(
-  db: UserDrizzle,
-  kanjiLiteral: string,
-  listId: string,
-  now: string,
-): Promise<void> {
-  await db
-    .insert(listEntries)
-    .values({
-      id: generateId(),
-      listId,
-      entryId: 0,
-      kanjiLiteral,
-      addedAt: now,
-      position: await nextListPosition(db, listId),
-      updatedAt: now,
-    })
-    .onConflictDoNothing();
-
-  const card = createNewCard();
-  await db
-    .insert(srsCards)
-    .values({
-      id: generateId(),
-      entryId: 0,
-      kanjiLiteral,
-      listId,
-      due: card.due.toISOString(),
-      stability: card.stability,
-      difficulty: card.difficulty,
-      elapsedDays: card.elapsed_days,
-      scheduledDays: card.scheduled_days,
-      reps: card.reps,
-      lapses: card.lapses,
-      state: card.state,
-      lastReview: card.last_review?.toISOString() ?? null,
-      frontMode: "kanji",
-      backMode: "english",
-      createdAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoNothing();
-}
-
 export async function removeKanjiFromList(db: UserDrizzle, kanjiLiteral: string, listId: string) {
   const key = `k:${kanjiLiteral}`;
   const undo = showBookmarkNow(key, listId, false);
   beginWrite(key);
   try {
-    await unwriteKanjiFromList(db, kanjiLiteral, listId);
+    await writeInTurn(key, listId, () => unwriteKanjiFromList(db, kanjiLiteral, listId));
   } catch (err) {
     undo();
     await showStored(db, key, listId, () => getKanjiListIds(db, kanjiLiteral));

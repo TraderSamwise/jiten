@@ -593,8 +593,8 @@ describe("without the strokes tier", () => {
     fireEvent.click(screen.getByText("seen"));
 
     // The node is finished: there is no third question to wait for.
+    expect(await screen.findByText("Back to the path")).toBeTruthy();
     expect(screen.queryByText(/^ASSEMBLE:/)).toBeNull();
-    expect(screen.getByText("Back to the path")).toBeTruthy();
   });
 });
 
@@ -612,11 +612,35 @@ describe("finishing a node", () => {
     fireEvent.click(screen.getByText("built"));
     fireEvent.click(screen.getByText("seen"));
 
-    expect(screen.getByText("Crowned")).toBeTruthy();
+    expect(await screen.findByText("Crowned")).toBeTruthy();
     expect(h.awardCrown).toHaveBeenCalledTimes(1);
     expect(h.awardCrown.mock.calls[0][2]).toBe(2);
     expect(h.graduateFrames).toHaveBeenCalledTimes(1);
     expect(h.graduateFrames.mock.calls[0][2]).toBe(1);
+  });
+
+  it.each([
+    ["the cards", h.graduateFrames, 0],
+    ["the crown", h.awardCrown, 1],
+  ])("does not say so when %s could not be stored", async (_what, refused, crowns) => {
+    refused.mockRejectedValueOnce(new Error("Write refused"));
+    h.only = 1;
+    h.noStrokes = true;
+    await open();
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByText("right"));
+      fireEvent.click(screen.getByText("seen"));
+    }
+
+    const again = await screen.findByText("Try again");
+    expect(screen.queryByText("Crowned")).toBeNull();
+    // A crown without its cards would leave nothing to come back for.
+    expect(h.awardCrown).toHaveBeenCalledTimes(crowns);
+
+    fireEvent.click(again);
+    expect(await screen.findByText("Crowned")).toBeTruthy();
+    expect(h.graduateFrames).toHaveBeenCalledTimes(2);
+    expect(h.awardCrown).toHaveBeenCalledTimes(crowns + 1);
   });
 
   it("awards nothing when every step was skipped", async () => {
