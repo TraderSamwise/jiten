@@ -55,4 +55,10 @@ export function takeUntold(): string[] {
   return untold.map(({ reason }) => reason!);
 }
 
+/** Once it is stored, so that a later version of it has its two tries as well. */
+export function noteStored(file: string) {
+  const { [file]: _, ...others } = read();
+  write(others);
+}
+
 export const forgetNotStored = () => sessionStorage.removeItem(KEY);

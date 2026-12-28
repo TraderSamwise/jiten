@@ -32,7 +32,7 @@ import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
 import { openExtendedDb } from "./extended-db";
 import { openDbFile } from "./install-db-file";
-import { noteNotStored, NotStoredError, takeUntold, whyNotStored } from "./not-stored";
+import { noteNotStored, noteStored, NotStoredError, takeUntold, whyNotStored } from "./not-stored";
 import {
   isExtendedReady,
   hasInstalledExtendedDb,
@@ -337,6 +337,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         console.log(`[DB] Downloading ${key} in background...`);
         try {
           await fetchIt((progress) => updateBgItem(key, { state: "downloading", progress }));
+          if (Platform.OS === "web") noteStored(key);
         } catch (err) {
           if (err instanceof NotStoredError) {
             const { label } = plannedItems.find((item) => item.key === key)!;

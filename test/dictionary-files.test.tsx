@@ -46,7 +46,11 @@ loader._load = (request, ...rest) => {
 
 vi.mock("expo-document-picker", () => ({}));
 vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({}), useUser: () => ({}) }));
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({}),
+  useUser: () => ({}),
+  useAccountDeletion: () => undefined,
+}));
 vi.mock("@/lib/version", () => ({ getVersionString: () => "" }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => ({}) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => null }));
@@ -441,6 +445,19 @@ describe("in a browser", () => {
       await returnToTab();
       expect((await labels()).audio).toBe("new audio");
       expect(device.downloads).toHaveLength(2);
+      expect(device.alerts).toEqual([]);
+    });
+
+    it("tries a later file of the same kind twice as well", async () => {
+      await startAndFail(1);
+      await returnToTab();
+      await waitFor(() => expect(jobs().audio).toBe("ready"));
+      cleanup();
+      await AsyncStorage.removeItem("dict-audio-version");
+      await startAndFail(1);
+      await returnToTab();
+      await waitFor(() => expect(jobs().audio).toBe("ready"));
+      expect(device.downloads).toHaveLength(4);
       expect(device.alerts).toEqual([]);
     });
 
