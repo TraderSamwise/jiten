@@ -1,5 +1,6 @@
+import { htmlToText } from "@tradersamwise/jiten-reader-core";
 import { unzipSync } from "fflate";
-import Encoding from "encoding-japanese";
+import { decodeText } from "./decode-text";
 import { proxyUrl } from "./proxy";
 
 const CATALOG_ZIP_URL = "https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip";
@@ -7,11 +8,12 @@ const CATALOG_ZIP_URL = "https://www.aozora.gr.jp/index_pages/list_person_all_ex
 export interface AozoraBook {
   bookId: number;
   title: string;
+  /** Everyone who had a hand in it, whoever wrote it first. */
   authors: { lastName: string; firstName: string }[];
   xhtmlUrl: string | null;
 }
 
-let catalogCache: AozoraBook[] | null = null;
+let catalog: Promise<AozoraBook[]> | null = null;
 
 function parseCSV(text: string): string[][] {
   const rows: string[][] = [];
@@ -54,9 +56,16 @@ function parseCSV(text: string): string[][] {
   return rows;
 }
 
-async function loadCatalog(): Promise<AozoraBook[]> {
-  if (catalogCache) return catalogCache;
+/** One download, however many searches wait for it. A failed one is not kept. */
+function loadCatalog(): Promise<AozoraBook[]> {
+  catalog ??= downloadCatalog().catch((err) => {
+    catalog = null;
+    throw err;
+  });
+  return catalog;
+}
 
+async function downloadCatalog(): Promise<AozoraBook[]> {
   const resp = await fetch(proxyUrl(CATALOG_ZIP_URL));
   if (!resp.ok) throw new Error(`Failed to download Aozora catalog: ${resp.status}`);
 
@@ -73,37 +82,37 @@ async function loadCatalog(): Promise<AozoraBook[]> {
   // Skip header row
   const dataRows = rows.slice(1);
 
-  // Deduplicate by book ID (keep first row per book)
-  const seen = new Set<number>();
-  const books: AozoraBook[] = [];
-
+  // A book has a row for each person: its author, and a translator or an editor.
+  const books = new Map<number, AozoraBook>();
+  const authored = new Set<number>();
   for (const cols of dataRows) {
     const bookId = parseInt(cols[0], 10);
-    if (isNaN(bookId) || seen.has(bookId)) continue;
-    seen.add(bookId);
+    if (isNaN(bookId)) continue;
 
-    const title = cols[1] ?? "";
-    const lastName = cols[15] ?? "";
-    const firstName = cols[16] ?? "";
-    const xhtmlUrl = cols[50]?.trim() || null;
-
-    books.push({
-      bookId,
-      title,
-      authors: [{ lastName, firstName }],
-      xhtmlUrl,
-    });
+    let book = books.get(bookId);
+    if (!book) {
+      // Hundreds of books in one series have the same title and author.
+      const title = [cols[1], cols[4]].filter(Boolean).join("　");
+      book = { bookId, title, authors: [], xhtmlUrl: cols[50]?.trim() || null };
+      books.set(bookId, book);
+    }
+    const person = { lastName: cols[15] ?? "", firstName: cols[16] ?? "" };
+    if (cols[23] === "著者" && !authored.has(bookId)) {
+      authored.add(bookId);
+      book.authors.unshift(person);
+    } else {
+      book.authors.push(person);
+    }
   }
 
-  catalogCache = books;
-  return books;
+  return [...books.values()];
 }
 
 export async function searchBooks(query: string): Promise<AozoraBook[]> {
-  const catalog = await loadCatalog();
+  const books = await loadCatalog();
   const q = query.toLowerCase();
 
-  const matches = catalog.filter((book) => {
+  const matches = books.filter((book) => {
     const title = book.title.toLowerCase();
     const author = book.authors
       .map((a) => `${a.lastName}${a.firstName}`)
@@ -115,34 +124,47 @@ export async function searchBooks(query: string): Promise<AozoraBook[]> {
   return matches.slice(0, 50);
 }
 
+/** Pages that Aozora's own converter made, which is all but some hundred. */
+const CONVERTED_PAGE = /^https:\/\/www\.aozora\.gr\.jp\/cards\/\d+\/files\/\d+_\d+\.html$/;
+
+/** The book in a page, without what is around it. Throws if the page does not hold all of one. */
 export async function fetchBookContent(xhtmlUrl: string): Promise<string> {
   const resp = await fetch(proxyUrl(xhtmlUrl));
   if (!resp.ok) throw new Error(`Failed to download book: ${resp.status}`);
 
-  const buffer = await resp.arrayBuffer();
-  // Aozora XHTML files are Shift-JIS encoded — use encoding-japanese
-  // since Hermes's TextDecoder doesn't support shift-jis
-  const uint8 = new Uint8Array(buffer);
-  const unicodeArray = Encoding.convert(uint8, { to: "UNICODE", from: "SJIS" });
-  const html = Encoding.codeToString(unicodeArray);
+  // Most pages are Shift_JIS, but books kept on other sites are often UTF-8.
+  const html = decodeText(new Uint8Array(await resp.arrayBuffer()));
 
   // Extract <div class="main_text"> content
   const mainTextMatch = html.match(
     /<div[^>]+class="main_text"[^>]*>([\s\S]*?)<\/div>\s*<div[^>]+class="bibliographical_information"/,
   );
-  if (mainTextMatch) {
-    return mainTextMatch[1].trim();
-  }
+  if (mainTextMatch) return withText(mainTextMatch[1]);
 
-  // Fallback: try to find main_text div without the bibliographical boundary
-  const fallbackMatch = html.match(/<div[^>]+class="main_text"[^>]*>([\s\S]*?)<\/div>\s*$/m);
-  if (fallbackMatch) {
-    return fallbackMatch[1].trim();
+  if (!/<\/(?:body|html)\s*>/i.test(html)) {
+    throw new Error("The download was cut off. Please try again.");
   }
+  // Comments and scripts are not text, wherever the page has them.
+  const page = html.replace(
+    /<!--[\s\S]*?-->|<(script|style|noscript|head)\b[\s\S]*?<\/\1\s*>/gi,
+    "",
+  );
+  // A whole page with no colophon to say where the text ends.
+  const toEnd = page.match(
+    /<div[^>]+class="main_text"[^>]*>([\s\S]*?)(?:<div[^>]+(?:class="notation_notes"|id="card")|<\/body\s*>)/i,
+  );
+  if (toEnd) return withText(toEnd[1]);
+  if (CONVERTED_PAGE.test(xhtmlUrl)) throw new Error(NO_BOOK);
 
-  // Last resort: return the body content
-  const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/);
-  return bodyMatch ? bodyMatch[1].trim() : html;
+  // Pages from before the converter, and those on other sites, are laid out by hand.
+  return withText(page.match(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i)?.[1] ?? page);
+}
+
+const NO_BOOK = "The page that was downloaded does not have the text of this book.";
+
+function withText(content: string): string {
+  if (!htmlToText(content).trim()) throw new Error(NO_BOOK);
+  return content.trim();
 }
 
 export function getAuthorName(book: AozoraBook): string {
