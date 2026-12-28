@@ -623,6 +623,22 @@ describe.each([
         for (const each of [server, file]) expect(cards(each)).toEqual([`a ${WORDS} 9`]);
       });
 
+      it.each([
+        ["", 1],
+        [", also when another has pushed since", 2],
+      ])("leaves the list its words though the cloud has the old one%s", async (_when, syncs) => {
+        const file = older();
+        await launch(file, appSyncs);
+        addList(server, "one", 3);
+        updates(file);
+        for (let i = 0; i < syncs; i++) {
+          await launch(file, appSyncs);
+          server.exec("UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'");
+        }
+        expect(live(file, "list_entries", "id, list_id")).toEqual([`one-1 ${WORDS}`]);
+        expect(cards(file)).toEqual([`a ${WORDS} 4`]);
+      });
+
       it("is found by the list that the first builds sent, on a device that has no other hint", async () => {
         const [file, other] = [older(), oldDb()];
         insert(file, "practice_sessions", {

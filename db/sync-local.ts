@@ -25,8 +25,8 @@ const laterBy = (seconds: number) =>
  */
 export const NEXT_VERSION = laterBy(0.001);
 /**
- * The same for a card that only moves to another list. Whatever else dates a row just after
- * another does so by 1 ms, so a pull can tell by this that there is nothing more to take.
+ * The same for a card that only moves to another list. Any other such change to a card adds
+ * 1 ms, which is how a pull tells that there is nothing more to take.
  */
 export const MOVED_VERSION = laterBy(0.005);
 
