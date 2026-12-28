@@ -5,6 +5,7 @@ import {
   MUTABLE_TABLES,
   REMOVED_BOOK,
   REMOVED_BOOK_KEY,
+  SESSIONS_CLEARED_HERE_KEY,
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
 import { REFUSED_KEY } from "./sync-engine";
@@ -53,6 +54,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
   if (pushedAt > completedAt) return true;
   if (await hasRefusedChanges(db)) return true;
+  if (await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
@@ -63,8 +65,11 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
  * Whether something the cloud would get was changed here after `since`. A row dated later
  * than now does not count, as another device with a wrong clock made it.
  */
-export const hasChangedSince = (db: WrappedUserDb, since: string) =>
-  hasRowsDated(db, since, new Date().toISOString());
+export async function hasChangedSince(db: WrappedUserDb, since: string): Promise<boolean> {
+  // It leaves no row behind.
+  if (((await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) ?? "") > since) return true;
+  return hasRowsDated(db, since, new Date().toISOString());
+}
 
 async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Promise<boolean> {
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {

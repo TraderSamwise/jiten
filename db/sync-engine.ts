@@ -2,6 +2,7 @@ import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
+import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { isServerFullError, SERVER_FULL_MESSAGE } from "./db-errors";
 import { isRecent, LastFound } from "./last-found";
@@ -194,6 +195,8 @@ interface Run {
   refusedBefore: Set<string>;
   /** The version of each row the server is known to have, so as not to send it again. */
   known: Map<string, string>;
+  /** The date until which the practice history is cleared. */
+  clearedUntil: string;
 }
 
 const lateBy = (at: string) => (at > EPOCH ? shifted(at, -LATE_WRITE_MS) : at);
@@ -331,10 +334,12 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
 
 /** Ask for rows by key. The server limits the size of an answer, so ask for less if told to. */
 async function fetchRows(run: Run, table: SyncTable, keys: string[]): Promise<Row[]> {
+  const isSession = table.name === "practice_sessions";
+  const notCleared = isSession ? ` AND NOT (${IS_CLEARED})` : "";
   try {
     const { rows } = await run.turso.execute({
-      sql: `SELECT ${columnsOf(run, table).join(", ")} FROM ${table.name} WHERE ${table.pk} IN (${placeholdersFor(keys)})`,
-      args: keys,
+      sql: `SELECT ${columnsOf(run, table).join(", ")} FROM ${table.name} WHERE ${table.pk} IN (${placeholdersFor(keys)})${notCleared}`,
+      args: isSession ? [...keys, run.clearedUntil] : keys,
     });
     return rows;
   } catch (err) {
@@ -685,6 +690,10 @@ export async function sync(
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
     await moveCardsInCloud(localDb, turso, background);
+    const { version, clearedUntil, hasAdded, unsent } = await settleClearedHistory(localDb, turso);
+    if (unsent && isNetworkError(unsent.reason)) throw unsent.reason;
+    // For good, as this sync can still fail.
+    if (hasAdded) knownRows.delete(localDb);
     const run: Run = {
       db: localDb,
       turso,
@@ -693,12 +702,11 @@ export async function sync(
       refused: new Set(),
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
       known: new Map(knownRows.get(localDb)),
+      clearedUntil,
     };
     onProgress?.(0.1);
 
     // 2. If the server has changed, find what differs and take what is newer there
-    const { rows } = await turso.execute(READ_PUSH_VERSION);
-    const version = Number(rows[0]?.value ?? 0);
     const startedAt = new Date().toISOString();
     let found = background ? await foundBefore(localDb, turso) : null;
     const comparing = !found && (await isCompareDue(localDb, version, background));
@@ -729,6 +737,7 @@ export async function sync(
     onProgress?.(0.5);
 
     // 3. Send what is newer here. A compare has found everything up to its start.
+    if (unsent) throw unsent.reason;
     onLabel?.("Uploading...");
     await requireOwner(localDb, userId);
     const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;
@@ -747,7 +756,7 @@ export async function sync(
       outgoing.push(...rows.filter((row) => found || !wasRefused(row)));
     }
     // Sessions have no deleted state. Were all of them sent that the server lacks,
-    // a history cleared on one device would come back from another.
+    // a history cleared on an older build would come back from another device.
     for (const table of CLOUD_APPEND_TABLES)
       outgoing.push(...(await rowsToPush(run, table, lateBy(lastPushedAt), [])));
     let seen: number | null = found && known === version ? version : null;

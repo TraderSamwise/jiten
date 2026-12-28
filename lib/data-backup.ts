@@ -1,6 +1,7 @@
 import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { SENT_UNTIL_KEY } from "@/db/simple-repair";
+import { noteSessionsAdded, ownSessionId } from "@/db/cleared-history";
 import { COMPARED_AT_KEY, NotStoredError, writeForSure } from "@/db/sync-local";
 import { generateId } from "@/db/helpers";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -613,6 +614,15 @@ function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]>
   return { ...tables, lists: lists.map(counted) };
 }
 
+/** A session that was put back once is the same one as in an older file. */
+function withOwnSessionIds(tables: Record<string, any[]>): Record<string, any[]> {
+  if (!Array.isArray(tables.practice_sessions)) return tables;
+  const sessions = tables.practice_sessions.map((row) =>
+    typeof row?.id === "string" ? { ...row, id: ownSessionId(row.id) } : row,
+  );
+  return { ...tables, practice_sessions: sessions };
+}
+
 const compare = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
 
 const wordInList = (entry: any) => JSON.stringify([entry.list_id, wordOf(entry)]);
@@ -647,7 +657,7 @@ export async function importBackup(
     throw new Error("Invalid backup file format");
   }
 
-  const tables = withPlacesInWords(withFixedListIds(data.tables));
+  const tables = withOwnSessionIds(withPlacesInWords(withFixedListIds(data.tables)));
 
   // Count total rows across all tables for progress tracking
   let totalRowCount = 0;
@@ -923,6 +933,12 @@ async function restoreTables(
       }
       if (rowErrors.length > 0) {
         console.warn(`[Import] ${rowErrors.length} row(s) of ${tableName} failed`, rowErrors[0]);
+      }
+
+      // They are to come back also if the history was cleared before this.
+      if (tableName === "practice_sessions") {
+        const ids = wantedRows.map((row) => row?.[pk]).filter((id) => typeof id === "string");
+        await noteSessionsAdded(db, now, ids);
       }
 
       result.succeeded.push(tableName);
