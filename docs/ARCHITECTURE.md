@@ -831,6 +831,24 @@ This keeps progress updates lightweight (no megabytes re-pushed) while ensuring 
 
 `isNetworkError(err)` classifies fetch failures (CORS, DNS, connectivity) separately from application errors (auth, schema). Network errors trigger silent retry; application errors show an error banner.
 
+### Backup and restore (`lib/data-backup.ts`)
+
+Settings exports the user tables to one JSON file and restores it; the recovery screen exports the same file from a database that may be damaged. `lib/data-backup.test.ts` fails when a schema column is neither backed up nor listed there with a reason.
+
+A restore merges by the sync rule, newest `updated_at` wins, with one exception:
+
+| Row in the backup                      | Row on this device                     | After the restore                                         |
+| -------------------------------------- | -------------------------------------- | --------------------------------------------------------- |
+| live or deleted                        | absent, older, or an untouched default | as in the backup                                          |
+| live                                   | deleted later                          | **comes back**, stamped now so the cloud's deletion loses |
+| live or deleted                        | changed later                          | left alone, and counted as kept                           |
+| live, from a file with no `deleted_at` | the same version, deleted              | stays deleted                                             |
+
+- Files written before `deleted_at` was exported do not say which rows were deleted. Those rows come back live and dated a millisecond early, so a cloud copy that knows better wins the next sync.
+- A restored row keeps its own date, so a restore cannot overwrite newer work in the cloud. The cost is that a deletion this install has not heard of wins the next sync; restoring again after it brings the row back.
+- A restore clears the sync cursors. Restored rows are older than them, and would otherwise never be pushed.
+- `books.raw_content` is read one book at a time, so an unreadable text costs only itself (`failed` then has `book text`). A text is only ever filled in, never blanked.
+
 ### Sync provider (`db/sync-provider.tsx`)
 
 Orchestrates when and how sync runs. Exposes `useSync()` hook with:

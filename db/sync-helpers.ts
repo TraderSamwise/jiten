@@ -104,6 +104,16 @@ export async function resetLocalUserData(db: WrappedUserDb) {
   await db.runAsync("DELETE FROM app_flags");
 }
 
+/** Make the next sync compare every row again instead of only recent changes. */
+export async function resetSyncCursors(db: WrappedUserDb) {
+  await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
+    "last_pulled_at",
+    "last_pushed_at",
+    "last_seen_push_version",
+    "last_sync_completed_at",
+  ]);
+}
+
 /** Maps user-facing category keys to their underlying tables */
 export const DATA_CATEGORIES: Record<
   string,

@@ -415,6 +415,9 @@ export default function SettingsScreen() {
                   await saveAndShareFile(`jiten-backup-${date}.json`, json, "application/json");
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
+                  if (backup.failed.length > 0) {
+                    alert("Partial export", `Could not read: ${backup.failed.join(", ")}`);
+                  }
                 } catch {
                   setExportStatus("error");
                   alert("Export failed", "Could not export data. Please try again.");
@@ -433,7 +436,7 @@ export default function SettingsScreen() {
                     ? `Imported ${importResult?.totalRows ?? 0} rows`
                     : "Import Data"
               }
-              disabled={importStatus === "importing"}
+              disabled={importStatus === "importing" || syncStatus === "syncing"}
               onPress={async () => {
                 try {
                   const pickerResult = await DocumentPicker.getDocumentAsync({
@@ -467,6 +470,7 @@ export default function SettingsScreen() {
                   });
                   setImportResult(result);
                   setImportStatus("done");
+                  triggerSync();
                   if (result.failed.length > 0) {
                     alert(
                       "Partial import",
@@ -496,6 +500,8 @@ export default function SettingsScreen() {
               <Text className="text-xs text-muted-foreground mb-2">
                 {importResult.succeeded.length > 0 &&
                   `Restored: ${importResult.succeeded.join(", ")}`}
+                {importResult.keptRows > 0 &&
+                  `\nKept as they are, already the same or newer here: ${importResult.keptRows} rows`}
                 {importResult.failed.length > 0 &&
                   `\nFailed: ${importResult.failed.map((f) => f.table).join(", ")}`}
                 {importResult.skipped.length > 0 &&

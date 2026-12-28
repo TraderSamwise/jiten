@@ -69,6 +69,22 @@ describe("seedDefaultBookIfNeeded", () => {
     expect(books).toHaveLength(1);
   });
 
+  test("gives its text to a row that a restore or a sync put there first", async () => {
+    const id = makeDefaultListId("yume-juuya");
+    await db.runAsync(
+      `INSERT INTO books (id, title, char_offset, is_default, created_at, updated_at)
+       VALUES (?, '夢十夜', 500, 1, 'then', 'then')`,
+      [id],
+    );
+    await seedDefaultBookIfNeeded(db);
+
+    const book = await db.getFirstAsync<Record<string, unknown>>(
+      "SELECT char_offset, updated_at, length(raw_content) > 0 AS has_text FROM books WHERE id = ?",
+      [id],
+    );
+    expect(book).toEqual({ char_offset: 500, updated_at: "then", has_text: 1 });
+  });
+
   test("skips if flag already set", async () => {
     // Set flag before calling
     await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('default_book_seeded', '1')");

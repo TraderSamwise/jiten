@@ -62,6 +62,7 @@ vi.mock("@/lib/last-user", () => ({
 
 vi.mock("./sync-helpers", () => ({
   resetLocalUserData: vi.fn().mockResolvedValue(undefined),
+  resetSyncCursors: vi.fn().mockResolvedValue(undefined),
   hasLocalData: vi.fn().mockResolvedValue(false),
 }));
 

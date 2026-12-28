@@ -7,7 +7,7 @@ import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
-import { resetLocalUserData, hasLocalData } from "./sync-helpers";
+import { resetLocalUserData, resetSyncCursors, hasLocalData } from "./sync-helpers";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { getLastUser, setLastUser } from "@/lib/last-user";
 import type { Client } from "@libsql/client/web";
@@ -34,9 +34,6 @@ const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
 export const FORCE_SYNC_EVERY_N = 10; // Every Nth tick, sync unconditionally (10 × 30s = 5 min)
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
-const LAST_PULLED_AT_KEY = "last_pulled_at";
-const LAST_PUSHED_AT_KEY = "last_pushed_at";
-const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
 
 /** Pure decision: should the sync loop fire on this tick? */
 export function shouldSyncOnTick(tick: number, isDirty: boolean, forceEveryN: number): boolean {
@@ -242,12 +239,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         await hydrateUserStores(userDb);
       } else if (choice === "use-local") {
         // Reset sync cursors so canonical state pushes fresh without keeping stale windows
-        await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
-          LAST_PULLED_AT_KEY,
-          LAST_PUSHED_AT_KEY,
-          LAST_SEEN_PUSH_VERSION_KEY,
-          LAST_SYNC_COMPLETED_AT_KEY,
-        ]);
+        await resetSyncCursors(userDb);
       }
       // "merge" — just proceed with normal sync (LWW + append)
       await setLastUser(userId);
@@ -277,12 +269,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         await hydrateUserStores(userDb);
       } else if (choice === "use-local") {
         // Reset sync cursors so everything pushes fresh
-        await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
-          LAST_PULLED_AT_KEY,
-          LAST_PUSHED_AT_KEY,
-          LAST_SEEN_PUSH_VERSION_KEY,
-          LAST_SYNC_COMPLETED_AT_KEY,
-        ]);
+        await resetSyncCursors(userDb);
       }
       // All paths: trigger a visible forced sync
       await doSyncRef.current(true);

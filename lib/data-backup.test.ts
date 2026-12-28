@@ -255,11 +255,41 @@ describe("the backup's column lists", () => {
     const drift: string[] = [];
     for (const table of BACKUP_TABLES) {
       const exported = new Set(selected(table.query));
+      // Read one book at a time instead; "keeps the text of a book" covers it.
+      if (table.name === "books") exported.add("raw_content");
       for (const col of TABLE_COLUMNS[table.name] ?? []) {
         if (!exported.has(col)) drift.push(`${table.name}.${col}`);
       }
     }
     expect(drift).toEqual([]);
+  });
+
+  it("has a decision for every column in the schema", async () => {
+    // A new column fails this until it is added to the backup, or to this list
+    // with the reason a restore can do without it.
+    const leftOut: Record<string, string> = {
+      "books.html_content": "never written",
+      "app_flags.*": "what this install has seeded and repaired",
+      "sync_meta.*": "how far this install has synced",
+      "primitive_note_assoc.*": "an index rebuilt from user_kanji_notes",
+    };
+    const db = createTestDb();
+    const undecided: string[] = [];
+    const tables = await db.getAllAsync<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    );
+    const used = new Set<string>();
+    for (const { name } of tables) {
+      const cols = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${name})`);
+      for (const col of cols) {
+        const excuse = [`${name}.${col.name}`, `${name}.*`].find((key) => leftOut[key]);
+        if (excuse) used.add(excuse);
+        else if (!TABLE_COLUMNS[name]?.includes(col.name)) undecided.push(`${name}.${col.name}`);
+      }
+      if (TABLE_COLUMNS[name] && !IMPORT_ORDER.includes(name)) undecided.push(`${name} order`);
+    }
+    expect(undecided).toEqual([]);
+    expect([...used].sort()).toEqual(Object.keys(leftOut).sort());
   });
 });
 
@@ -294,7 +324,9 @@ describe("restoring one table does not take its neighbours with it", () => {
       db,
       JSON.stringify({
         version: 1,
-        tables: { lists: [{ id: "L", name: "List renamed", created_at: now, updated_at: now }] },
+        tables: {
+          lists: [{ id: "L", name: "List renamed", created_at: now, updated_at: "2026-04-06" }],
+        },
       }),
     );
 
@@ -413,9 +445,14 @@ describe("a row that will not go in does not take the table with it", () => {
     );
 
     expect(result.failed).toEqual([]);
-    // The colliding pair was replaced, and the row behind it still landed.
-    const rows = await db.getAllAsync<{ id: string }>("SELECT id FROM confusion_pairs ORDER BY id");
-    expect(rows.map((r) => r.id)).toEqual(["incoming", "unrelated"]);
+    // The pair keeps the id it has here, because the cloud may know it by that,
+    // and takes the backup's count. The row behind it still landed.
+    expect(
+      await db.getAllAsync("SELECT id, confusion_count AS n FROM confusion_pairs ORDER BY id"),
+    ).toEqual([
+      { id: "local", n: 9 },
+      { id: "unrelated", n: 1 },
+    ]);
   });
 
   it("writes the rows it can when one row is unwritable", async () => {
@@ -493,8 +530,9 @@ describe("a backup that predates a required column", () => {
       "SELECT mnemonic, updated_at FROM user_kanji_notes WHERE literal = '水'",
     );
     expect(row?.mnemonic).toBe("water");
-    // Stamped at the epoch, not now: a restored note must not outrank a live
-    // one in `updated_at > ?` comparisons it never earned.
-    expect(row?.updated_at).toBe("1970-01-01T00:00:00.000Z");
+    // Not now: a restored note must not outrank a live one it never earned. And
+    // not the epoch: a first sync pushes `updated_at > epoch`, so it would never
+    // reach the cloud.
+    expect(row?.updated_at).toBe("1970-01-01T00:00:00.001Z");
   });
 });
