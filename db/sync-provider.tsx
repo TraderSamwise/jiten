@@ -12,7 +12,7 @@ import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { emptyCloud } from "./empty-cloud";
-import { getTursoToken } from "@/lib/turso-token";
+import { forgetTursoToken, getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { withLimit } from "@/lib/with-limit";
 import { sync, isNetworkError, noteClockSetBack, type SyncResult } from "./sync-engine";
@@ -31,6 +31,7 @@ import {
   wipeAccountData,
 } from "./sync-helpers";
 import { writeForSure } from "./sync-local";
+import { pauseSync, requireNoSyncPause, SyncPausedError } from "./sync-pause";
 import {
   hasChangedSince,
   thisMoment,
@@ -67,7 +68,8 @@ interface SyncContextType {
   withoutSync: <T>(task: () => Promise<T>) => Promise<T>;
   /**
    * Remove all that the cloud has of this account, for good. Throws if some of it may be left.
-   * Call it inside `withoutSync()`: the next sync sends this device's data again.
+   * Call it inside `withoutSync()`. After a pause (`endSyncPause()` ends it) the next sync sends
+   * this device's data again, if the account still exists by then.
    */
   clearCloud: () => Promise<void>;
   isSilentSync: boolean;
@@ -171,7 +173,7 @@ export function useSync() {
 interface SyncProviderProps {
   userId: string;
   onSignOut?: () => Promise<void>;
-  getToken: () => Promise<string | null>;
+  getToken: (options?: { skipCache?: boolean }) => Promise<string | null>;
   children: React.ReactNode;
 }
 
@@ -246,7 +248,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     (refused?: string): Promise<string> => {
       // A token that comes too late is stored, and the next sync finds it.
       return withLimit(
-        getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!, refused),
+        getTursoToken(
+          userId,
+          // Clerk's own copy stays good for a minute after the account was deleted.
+          () => getTokenRef.current({ skipCache: true }),
+          env.API_BASE_URL!,
+          refused,
+        ),
         CONNECT_LIMIT_MS,
       );
     },
@@ -465,6 +473,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         throw new Error(
           "Nothing on this device was cleared, as its data is not ready for this account yet.",
         );
+      await requireNoSyncPause(userDb).catch((err) => {
+        throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
+      });
       // Nobody waits for it any more, and it must not speak to the next account.
       const isOver = () => !!signal?.aborted || !mountedRef.current;
       let cleared = false;
@@ -519,18 +530,28 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   );
 
   const clearCloud = useCallback(async () => {
-    if (!isRealUser) return;
+    if (!isRealUser) throw new Error("This app does not sync, so it cannot clear the cloud.");
     if (!userDb || !reconciled)
       throw new Error("The data on this device is not ready for this account yet.");
     await requireCloud();
-    // First, or the device would go on as if the cloud had it all, should the app end now.
-    await writeForSure(userDb, takeNothingAsSent);
     try {
-      await emptyCloud(await connect());
+      await emptyCloud(await connect(), () =>
+        // First, or the device would go on as if the cloud had it all, should the app end now.
+        writeForSure(userDb, async (tx) => {
+          await takeNothingAsSent(tx);
+          await pauseSync(tx);
+          // The cloud lacks everything from now on, whether or not something is changed here.
+          retryRef.current ??= { silent: true };
+        }),
+      );
     } catch (err) {
       throw new Error(reasonOf(err), { cause: err });
     }
-  }, [connect, isRealUser, reconciled, requireCloud, userDb]);
+    // From here on only an account that still exists gets to the cloud.
+    tursoRef.current = null;
+    setTursoClient(null);
+    await forgetTursoToken(userId);
+  }, [connect, isRealUser, reconciled, requireCloud, userDb, userId]);
 
   const syncWithChoice = useCallback(
     async (choice: SyncChoice) => {
@@ -611,7 +632,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
         // A comparison reads the whole library, so only one more try makes it at once.
         // After a refused token (401) too, as nothing says when a new one can be had.
-        if (unreached || /HTTP status 401/.test(error))
+        if (unreached || err instanceof SyncPausedError || /HTTP status 401/.test(error))
           retryRef.current = { silent: true, compareNow: compareNow && !silent };
         const before = failureRef.current?.error === error ? failureRef.current : null;
         // No access is announced only if it lasts: a new account's database takes a moment.
@@ -635,6 +656,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       try {
         // Now, as there may be no connection for as long as the clock is behind.
         await noteClockSetBack(userDb, tursoRef.current);
+        await requireNoSyncPause(userDb);
         // That can wait for a long write, and the next account may be here by now.
         if (!mountedRef.current) {
           connectingRef.current = false;

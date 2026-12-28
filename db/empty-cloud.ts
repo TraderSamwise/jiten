@@ -9,18 +9,25 @@ const DAY_MS = 24 * 60 * 60_000;
  *
  * The server's version stays as it is. A new one would have each device that is still signed in
  * compare, find that the server lacks everything, and send it all again.
+ *
+ * `beforeRemoving` ends before anything is asked to go, and any failure before that changed nothing.
  */
-export async function emptyCloud(turso: Client): Promise<void> {
+export async function emptyCloud(
+  turso: Client,
+  beforeRemoving: () => Promise<void>,
+): Promise<void> {
   const columns = await turso.batch(
     SERVER_TABLES.map((table) => ({ sql: `PRAGMA table_info(${table})`, args: [] })),
     "read",
   );
   // A new account's server has none until its first sync.
   const tables = SERVER_TABLES.filter((_, i) => columns[i].rows.length > 0);
+  const { rows } = await turso.execute("SELECT julianday('now') AS now");
+  await beforeRemoving();
   if (tables.length === 0) return;
 
-  const { rows } = await turso.execute("SELECT julianday('now') AS now");
-  // Once the app has given up, a request still on its way must not empty the cloud after all.
+  // Later than this a request still on its way does nothing. Until then no sync may run, see
+  // sync-pause.ts, or it would compare first and take the cloud to have it all.
   const until = Number(rows[0].now) + REQUEST_LIMIT_MS / DAY_MS;
   await turso.migrate(
     tables.map((table) => ({

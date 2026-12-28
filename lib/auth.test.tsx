@@ -20,6 +20,7 @@ vi.mock("@clerk/clerk-expo/token-cache", () => ({ tokenCache: {} }));
 vi.mock("@clerk/clerk-expo", () => ({
   ClerkProvider: () => null,
   useUser: () => ({ user: null }),
+  useClerk: () => ({}),
   useAuth: () => ({ ...h.clerk, signOut: () => h.signOut(), getToken: async () => null }),
 }));
 
@@ -43,6 +44,13 @@ it("ends the access to the account's data with a sign-out, and nothing else", as
   await result.current.signOut();
   expect(during).toEqual(["turso_token_ben", "settings"]);
   expect([...h.storage.keys()]).toEqual(["turso_token_ben", "settings"]);
+});
+
+it("also ends an access that was set up anew during the sign-out", async () => {
+  const { result } = renderHook(() => useAuth());
+  h.signOut = async () => void h.storage.set(KEY, "late");
+  await result.current.signOut();
+  expect(h.storage.has(KEY)).toBe(false);
 });
 
 it("does not store a token that was asked for before the sign-out", async () => {

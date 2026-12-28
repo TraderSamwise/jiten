@@ -851,7 +851,7 @@ Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
-`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. A session that ends by itself does not, as Clerk also ends one when its server is in trouble. The first sync after signing in again sets it up anew.
+`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
 
 ### Database provisioning (`api/provision-db.ts`)
 
@@ -1178,11 +1178,15 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
-- **Deleting the account** (`deleteWholeAccount()` in `components/DeleteDataModal.tsx`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
-  1. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, and so does the database itself. If this fails, the account stays, and so does the data on the device.
-  2. The device is cleared and the account deleted in one transaction, the account last. If that fails, the transaction is undone, so the device still has everything while the cloud has nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has the next sync send it all again, unless the user tries again first.
+- **Deleting the account** (`deleteWholeAccount()` in `components/DeleteDataModal.tsx`, `lib/delete-account.ts`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
+  1. `check()` asks Clerk's server for a new session token, not its own copy, and whether users may delete themselves. If that fails, as without a connection, nothing has been touched.
+  2. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, and so does the database itself. If this fails, the account stays, and so does the data on the device.
+  3. The device is cleared and the account deleted in one transaction, the account last, with 30 seconds for the request. If that fails, the transaction is undone, so the device still has everything while the cloud has nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has a later sync send it all again, unless the user tries again first.
+  - **Whether the account is gone.** Clerk's `user.delete()` also ends without an error if the request failed on a phone, or in a browser that is offline. So it counts as done only if Clerk no longer has the user, or its server no longer knows the session. If the server refuses, the account is still there, and the user reads why. Anything else is unclear (`UnclearAccountError`): the user is told so, the device keeps its data, and trying again finds out. Clerk can want a recent sign-in, and its client does not say so beforehand. That is a refusal after step 2, and the data is sent again.
+  - **No sync for five minutes** after the cloud was told to remove the rows (`db/sync-pause.ts`), unless Clerk refuses. It is kept in the database, so it also holds after a restart and in another window. A sync before a late request arrives would compare and take the cloud to have it all, and one before a late deletion would send the data of an account that is about to go.
+  - **After that a sync has to connect anew**, with a new session token, which only an account that still exists gets. What remains: if the account is deleted later than those five minutes after an unclear answer, and the device has synced by then, what it sent stays in the cloud.
   - **Other devices** hear nothing of it, as the server's version stays the same: a new one would have them compare and send everything again. A device that is still signed in keeps its data, sends what is changed on it, and sends all of it if it had yet to see something that others sent before. That ends when Clerk ends its session.
-  - **Late requests.** The statements carry a date by the server's clock, after which they do nothing. So a request that arrives when the app has given up on it cannot empty the cloud after all.
+  - **Late requests.** The statements that remove the rows carry a date by the server's clock, two minutes on, after which they do nothing. So one that arrives later than that cannot empty the cloud after all.
 
 The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
@@ -1198,6 +1202,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `last_seen_push_version` | As older builds use it, for a rollback                       |
 | `remote_schema_version`  | Last remote migration confirmed on the server                |
 | `columns_cache`          | Columns both sides have, by table (JSON)                     |
+| `sync_paused_until`      | No sync before that, after an account deletion began         |
 | `refused_rows`           | Versions of rows one side would not take (JSON)              |
 | `losing_pairs`           | Ids to delete with the next push (JSON)                      |
 | `data_owner`             | User id of the account the local data belongs to             |

@@ -8,9 +8,10 @@ import { useSync } from "@/db/sync-provider";
 import { DATA_CATEGORIES, deleteSelectedData, wipeAccountData } from "@/db/sync-helpers";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { confirm, alert } from "@/lib/confirm";
-import { changeDataOwner, getDataOwner } from "@/db/data-owner";
+import { changeDataOwner } from "@/db/data-owner";
+import { endSyncPause } from "@/db/sync-pause";
 import type { WrappedUserDb } from "@/db/user-db";
-import { forgetTursoToken } from "@/lib/turso-token";
+import { UnclearAccountError, type AccountDeletion } from "@/lib/delete-account";
 
 const CATEGORY_KEYS = Object.keys(DATA_CATEGORIES);
 
@@ -20,14 +21,14 @@ interface DeleteDataModalProps {
   visible: boolean;
   onClose: () => void;
   isSignedIn: boolean;
-  deleteAccount?: () => Promise<void>;
+  accountDeletion?: AccountDeletion;
 }
 
 export function DeleteDataModal({
   visible,
   onClose,
   isSignedIn,
-  deleteAccount,
+  accountDeletion,
 }: DeleteDataModalProps) {
   const userDb = useUserDb();
   const { tursoClient, triggerSync, withoutSync, clearCloud } = useSync();
@@ -55,11 +56,12 @@ export function DeleteDataModal({
   }
 
   /** The cloud first: once the account is gone, nobody can clear it any more. */
-  async function deleteWholeAccount(db: WrappedUserDb, deleteIt: () => Promise<void>) {
-    const owner = await getDataOwner(db);
+  async function deleteWholeAccount(db: WrappedUserDb, account: AccountDeletion) {
     try {
+      await account.check();
       await clearCloud();
     } catch (err) {
+      if (err instanceof UnclearAccountError) throw err;
       throw new Error(`Your account was not deleted. ${reasonOf(err)}`);
     }
     let isDeleted = false;
@@ -68,17 +70,19 @@ export function DeleteDataModal({
         await wipeAccountData(tx);
         // In here, so that the device keeps its data if this fails. If it works, the account's
         // database closes, but a transaction under way ends first.
-        await deleteIt();
+        await account.run();
         isDeleted = true;
       });
     } catch (err) {
+      // The next sync is held back then, as the account may go at any moment.
+      if (err instanceof UnclearAccountError) throw err;
+      // Else it need not wait. If this fails, it waits for a few minutes.
+      if (!isDeleted) await endSyncPause(db).catch(() => {});
       throw new Error(
         isDeleted
           ? `Your account and its cloud data were deleted, but the data on this device could not be cleared: ${reasonOf(err)}`
           : `Your account was not deleted: ${reasonOf(err)}\n\nYour data is no longer in the cloud, but it is still on this device. Please try again. Otherwise the next sync uploads it again.`,
       );
-    } finally {
-      if (isDeleted && owner) await forgetTursoToken(owner);
     }
   }
 
@@ -86,7 +90,7 @@ export function DeleteDataModal({
     if (!userDb) return;
     if (selected.size === 0 && !deleteAcc) return;
 
-    const isAccountDelete = deleteAcc && isSignedIn && deleteAccount;
+    const isAccountDelete = deleteAcc && isSignedIn && accountDeletion;
     const label = isAccountDelete
       ? "This will permanently delete your account and all data. This cannot be undone."
       : "This will delete the selected data. This cannot be undone.";
@@ -97,7 +101,7 @@ export function DeleteDataModal({
     setDeleting(true);
     try {
       if (isAccountDelete) {
-        await withoutSync(() => deleteWholeAccount(userDb, deleteAccount));
+        await withoutSync(() => deleteWholeAccount(userDb, accountDeletion));
       } else {
         await deleteSelectedData(userDb, tursoClient, selected);
         // Reload bookmark store after deletions
@@ -159,7 +163,7 @@ export function DeleteDataModal({
             ))}
 
             {/* Delete Account section (signed-in only) */}
-            {isSignedIn && deleteAccount && (
+            {isSignedIn && accountDeletion && (
               <>
                 <Separator className="my-2" />
                 <View className="flex-row items-center justify-between py-2">

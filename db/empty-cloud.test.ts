@@ -83,13 +83,13 @@ it("leaves no row in any table the server has, and no news for other devices", a
   fillAll();
   expect(filled()).toEqual(tablesOf());
   const before = version();
-  await emptyCloud(connect(server));
+  await emptyCloud(connect(server), async () => {});
   expect(filled()).toEqual([]);
   expect(version()).toBe(before);
 });
 
 it("has nothing to do on a server that was never set up", async () => {
-  await emptyCloud(connect(server));
+  await emptyCloud(connect(server), async () => {});
   expect(tablesOf()).toEqual([]);
 });
 
@@ -98,7 +98,7 @@ it("says so if something is left", async () => {
   await prepareServer(db, connect(server));
   fillAll();
   server.exec("CREATE TRIGGER keep BEFORE DELETE ON books BEGIN SELECT RAISE(IGNORE); END");
-  await expect(emptyCloud(connect(server))).rejects.toThrow("still in the cloud");
+  await expect(emptyCloud(connect(server), async () => {})).rejects.toThrow("still in the cloud");
 });
 
 it("does nothing with a request that arrives after the app has given up", async () => {
@@ -114,7 +114,7 @@ it("does nothing with a request that arrives after the app has given up", async 
       throw new Error("Network request timed out");
     },
   } as Client;
-  await expect(emptyCloud(slow)).rejects.toThrow("timed out");
+  await expect(emptyCloud(slow, async () => {})).rejects.toThrow("timed out");
   vi.setSystemTime(Date.now() + REQUEST_LIMIT_MS + 1000);
   await arrive();
   expect(filled()).toEqual(tablesOf());
@@ -128,7 +128,7 @@ describe("another device that is still signed in", () => {
     for (const device of [a, b, a, b]) await device.sync();
     expect(notesThere()).toEqual(expect.arrayContaining(["一", "二"]));
 
-    await emptyCloud(connect(server));
+    await emptyCloud(connect(server), async () => {});
     await b.sync();
     expect(notesThere()).toEqual([]);
     expect((await b.notes()).sort()).toEqual(["一", "二"]);
@@ -143,7 +143,7 @@ describe("another device that is still signed in", () => {
     for (const device of [a, b, a]) await device.sync();
     await a.addNote("一");
     await a.sync();
-    await emptyCloud(connect(server));
+    await emptyCloud(connect(server), async () => {});
     await b.sync();
     expect(notesThere()).toEqual(["二"]);
   });
