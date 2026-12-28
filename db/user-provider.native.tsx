@@ -148,7 +148,7 @@ export function UserDatabaseProvider({
       setState({ userDb: wrapped, isReady: true });
     }
 
-    init().catch((err) => {
+    const opening = init().catch((err) => {
       if (cancelled) return;
       console.error("[UserDB Native] Init error:", err);
       captureException(err, { tags: { type: "database", source: "native_init" } });
@@ -159,11 +159,9 @@ export function UserDatabaseProvider({
       cancelled = true;
       live.current = false;
       setRecoveryDb(null);
-      const opened = db;
-      if (!opened) return;
-      const close = async () => opened.close();
-      // A page of a sync ends first, and then the saves that were waiting for it.
-      lastClosed = (wrapped ? wrapped.alone(close) : close()).catch(() => {});
+      const close = async () => db?.close();
+      // Opening ends first, then a page of a sync, and then the saves that wait for it.
+      lastClosed = opening.then(() => (wrapped ? wrapped.alone(close) : close())).catch(() => {});
     };
   }, [userId]);
 

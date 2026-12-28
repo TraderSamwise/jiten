@@ -2,7 +2,8 @@ import React, { createContext, useContext, useEffect, useRef, useCallback, useSt
 import { AppState, Platform } from "react-native";
 import { useUserDb } from "./user-provider";
 import { UserDbContext } from "./user-db-context";
-import { isClosedUserDbConnectionError } from "./db-errors";
+import { isClosedUserDbConnectionError, isStorageFullError } from "./db-errors";
+import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
@@ -125,6 +126,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const [unsentChanges, setUnsentChanges] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [accountChecks, setAccountChecks] = useState(0);
+  const checkFailedRef = useRef(false);
   const [needsFirstSyncChoice, setNeedsFirstSyncChoice] = useState(false);
   // The database found to hold this account's data. Until then the screens get none:
   // what they showed and wrote could be another account's.
@@ -223,7 +225,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    (async () => {
+    const check = async () => {
       const currentDb = userDb;
       const owner = await getDataOwner(currentDb);
       if (cancelled || userDbRef.current !== currentDb) return;
@@ -248,9 +250,15 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         setUnsentChanges(unsent);
         setNeedsReconciliation(true);
       }
-    })().catch((err) => {
+      if (!checkFailedRef.current) return;
+      checkFailedRef.current = false;
+      setSyncStatus("idle");
+      setLastError(null);
+    };
+    check().catch((err) => {
       if (cancelled || isClosedUserDbConnectionError(err)) return;
-      captureException(err, { tags: { type: "account_switch" } });
+      if (!checkFailedRef.current) captureException(err, { tags: { type: "account_switch" } });
+      checkFailedRef.current = true;
       setSyncStatus("error");
       setLastError(err instanceof Error ? err.message : String(err));
       // The screens get no database before this has worked. There may be room again soon.
@@ -479,6 +487,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           } else {
             setSyncStatus("error");
             setLastError(result.error ?? "Unknown sync error");
+            if (isStorageFullError(result.error)) reportStorageFull(result.error);
           }
         }
         return result;

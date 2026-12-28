@@ -309,10 +309,15 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
       run.pulled++;
     }
   };
-  const anyParent = await hasUnknownList(db, rows);
   const size = pairs ? rows.length : WRITE_SIZE;
-  for (let i = 0; i < rows.length; i += size)
-    await writeForSure(db, (tx) => write(tx, rows.slice(i, i + size)), { anyParent });
+  for (let i = 0; i < rows.length; i += size) {
+    const part = rows.slice(i, i + size);
+    // Looked up in the same turn, as the app can remove a list between two.
+    await db.alone(async (own) => {
+      const anyParent = await hasUnknownList(own, part);
+      await writeForSure(own, (tx) => write(tx, part), { anyParent });
+    });
+  }
 }
 
 /** Ask for rows by key. The server limits the size of an answer, so ask for less if told to. */

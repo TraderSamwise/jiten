@@ -18,7 +18,6 @@ import {
   ensureLockAvailable,
   isDatabaseElsewhere,
   onReleaseRequested,
-  reportRefusedEdit,
   reportRefusedWrite,
   trackTransaction,
   trackWork,
@@ -29,10 +28,6 @@ import {
 // ensureLockAvailable() each time — so every attempt re-asks the holder to
 // release, giving a busy tab (mid heavy work) more chances to hand off.
 const OPEN_RETRY_LIMIT = 6;
-
-/** A transaction with no statement for this long was given up. */
-const TRANSACTION_PAUSE_LIMIT_MS = 2000;
-const CHECK_EVERY_MS = 20;
 
 export { useUserDb } from "./user-db-context";
 
@@ -66,7 +61,6 @@ let lastClosed: Promise<void> = Promise.resolve();
 function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): AccountHandle {
   let leaving = false;
   let left = false;
-  let lastStatementAt = 0;
   const running = new Set<Promise<unknown>>();
 
   // A statement after the hand-over must not reach the worker, which would take
@@ -96,11 +90,10 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
       throw err;
     } finally {
       if (work) running.delete(work);
-      lastStatementAt = Date.now();
     }
   };
 
-  // A transaction is under way until it ends, however long its statements are apart.
+  // For another window that wants the databases, which waits for it to end.
   let endTransaction: (() => void) | null = null;
   const followTransaction = (sql: string) => {
     if (BEGINS.test(sql)) {
@@ -108,27 +101,19 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
     } else if (/^\s*(COMMIT|END|ROLLBACK)\b/i.test(sql)) {
       endTransaction?.();
       endTransaction = null;
-      left = leaving;
     }
   };
 
   const letGo = async () => {
-    // A restore ends first, and then the saves that were waiting for it.
+    // A transaction ends first, and then the saves that were waiting for it.
     await wrapped.noTurn();
     leaving = true;
     // The screens close after this, in the same step, and what they save is among these.
     await Promise.allSettled(running);
-    // An edit already reported as saved may be in a sync's transaction, so that ends first.
-    const isUnderWay = () =>
-      running.size > 0 || Date.now() - lastStatementAt < TRANSACTION_PAUSE_LIMIT_MS;
-    while (endTransaction && isUnderWay())
-      await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
     left = true;
     await Promise.allSettled(running);
-    if (endTransaction && !handedOver()) {
-      await db.execAsync("ROLLBACK").catch(() => {});
-      reportRefusedEdit();
-    }
+    // One that began just then holds nothing of the user's.
+    if (endTransaction && !handedOver()) await db.execAsync("ROLLBACK").catch(() => {});
     followTransaction("ROLLBACK");
   };
 

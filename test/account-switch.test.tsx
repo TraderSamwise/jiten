@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   app: null as any,
   failSignOut: false,
+  token: "token" as string | null,
   /** Set, the screen is the dialog that deletes data and accounts. */
   hydrated: [] as unknown[],
   /** What would bring up the recovery screen. */
@@ -177,7 +178,7 @@ vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => true,
   createTursoClient: (user: string) => h.clouds[user].client,
 }));
-vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
+vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => h.token }));
 
 const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
 vi.mock("@/db/provider", () => ({
@@ -378,6 +379,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     Object.assign(h, { user: null, answer: true, reply: null });
     Object.assign(h, {
       failSignOut: false,
+      token: "token",
       deleteAccount: null,
       hardSync: false,
       hydrated: [],
@@ -859,12 +861,9 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(await restoring).toMatchObject({ totalRows: 1_000, refusedRows: 0 });
     await waiting;
-    // Native has closed the connection before the screens leave.
-    const kept =
-      platform === "web" ? [{ key: "leaving" }, { key: "waiting" }] : [{ key: "waiting" }];
     expect(
       await h.device.getAllAsync("SELECT key FROM app_flags WHERE value = 'ann' ORDER BY key"),
-    ).toEqual(kept);
+    ).toEqual([{ key: "leaving" }, { key: "waiting" }]);
     expect(h.alerts).toEqual([]);
   });
 
@@ -876,10 +875,17 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.app.db).toBeNull();
     expect(h.app.sync.lastError).toMatch(/disk full|Write refused/);
     await accept();
+    // Offline, so that no sync clears the error.
+    h.token = null;
     await pass(60_000);
     expect(await getDataOwner(h.device)).toBe("ann");
     expect(h.app.db).toBeTruthy();
     expect(h.app.sync.lastError).toBeNull();
+    h.token = "token";
+    setUser(null);
+    await pass(3_000);
+    setUser("ann");
+    await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 
@@ -911,8 +917,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     setUser("ben");
     await pass(6_000);
     expect(await rows(h.device)).toEqual(before);
-    if (platform === "web")
-      expect(h.alerts).toEqual([expect.stringContaining("may not have been saved")]);
     h.reply!(true);
     await pass(60_000);
     expect(h.app.sync.lastError).toBeNull();

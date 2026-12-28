@@ -165,6 +165,47 @@ describe.each([
     expect(writtenWhenSaved).toBeLessThan(300);
   });
 
+  describe("with 1,000 cards for one list", () => {
+    const CARD = /INTO srs_cards/;
+    const LIST = `INSERT INTO lists (id, name, is_default, created_at, updated_at)
+      VALUES ('default-x', 'x', 1, '${T}', '${T}')`;
+    beforeEach(() => {
+      server.pragma("foreign_keys = OFF");
+      for (let i = 0; i < 1000; i++)
+        server.exec(`INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty,
+            elapsed_days, scheduled_days, reps, lapses, state, created_at, updated_at)
+          VALUES ('c${i}', 'default-x', ${i}, '', 0, 0, 0, 0, 1, 0, 0, '${T}', '${T}')`);
+    });
+
+    it("takes them all if the list goes and comes back meanwhile", async () => {
+      await db.runAsync(LIST);
+      let remaking: Promise<unknown> | undefined;
+      fault = at(CARD, 50, () => {
+        remaking = (async () => {
+          await db.runAsync("DELETE FROM lists");
+          for (let i = 0; i < 20; i++) await db.getAllAsync("SELECT 1");
+          await db.runAsync(LIST);
+        })();
+      });
+      const result = await syncNow();
+      await remaking;
+      // Those written before the list went keep their place without one, or go with it.
+      expect(result.ok).toBe(true);
+      expect(count("srs_cards")).toBeGreaterThanOrEqual(800);
+    });
+
+    it.each([
+      ["at a row", CARD, 5],
+      ["at the commit", /^COMMIT/, 1],
+    ])("looks for parents again after a failure %s", async (_, match, number) => {
+      fault = at(match, number, diskFull);
+      const result = await syncNow();
+      fault = null;
+      expect(result.ok).toBe(false);
+      expect(raw.pragma("foreign_keys", { simple: true })).toBe(1);
+    });
+  });
+
   it("does not pass over sessions for which there was no room", async () => {
     fault = (sql) => {
       if (SESSION.test(sql)) diskFull();
