@@ -305,6 +305,22 @@ describe("two devices, one account", () => {
     expect(await count(b, "furigana_pins")).toBe(500);
   });
 
+  it("keeps the text of a book though another device's arrives after it", async () => {
+    const [a, b] = devices;
+    const book = `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+      VALUES ('b', 'B', ?, '2027', '2027-01-01T00:00:00.000Z')`;
+    await a.db.runAsync(book, ["from a"]);
+    await b.db.runAsync(book, ["from b"]);
+    const arrive = giveUpFirst(a, /UPDATE books SET raw_content/);
+    expect((await syncOn(a)).ok).toBe(false);
+    await syncOn(b);
+    arrive();
+    const c = await addDevice();
+    await syncOn(c);
+    expect(onServer("SELECT raw_content FROM books")).toEqual([{ raw_content: "from b" }]);
+    expect(await count(c, "books WHERE raw_content = 'from b'")).toBe(1);
+  });
+
   // Mixed edits and syncs, never overlapping. Replay one failure with its seed.
   it.each([
     ["everywhere, whatever the order", ""],

@@ -559,7 +559,8 @@ async function pushLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<
       if (remoteHas.has(id)) continue;
       console.log(`[Sync] pushing blob ${name}.${col}: ${id}`);
       await turso.execute({
-        sql: `UPDATE ${name} SET ${col} = ? WHERE ${pk} = ?`,
+        // Another device may have sent its own by the time this arrives.
+        sql: `UPDATE ${name} SET ${col} = ? WHERE ${pk} = ? AND ${col} IS NULL`,
         args: [row[col], id],
       });
     }
