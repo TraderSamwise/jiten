@@ -47,10 +47,22 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
+  return hasRowsDated(db, pushedAt, "9999");
+}
+
+/**
+ * Whether something the cloud would get was changed here after `since`, or after the last
+ * push. Not by a row dated later than now, which another device with a wrong clock made.
+ */
+export const hasChangedSince = async (db: WrappedUserDb, since?: string) =>
+  hasRowsDated(db, since ?? (await getMeta(db, "last_pushed_at")) ?? "", new Date().toISOString());
+
+async function hasRowsDated(db: WrappedUserDb, after: string, until: string): Promise<boolean> {
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
+    const at = table.timestampCol;
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-    const query = `SELECT 1 FROM ${table.name} WHERE ${table.timestampCol} > ?${filter} LIMIT 1`;
-    if (await db.getFirstAsync(query, [pushedAt])) return true;
+    const query = `SELECT 1 FROM ${table.name} WHERE ${at} > ? AND ${at} <= ?${filter} LIMIT 1`;
+    if (await db.getFirstAsync(query, [after, until])) return true;
   }
   return false;
 }

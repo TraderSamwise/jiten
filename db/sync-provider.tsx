@@ -18,6 +18,7 @@ import {
 } from "./data-owner";
 import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
 import {
+  hasChangedSince,
   hasRefusedChanges,
   hasUnsentChanges,
   noteRemovedBooks,
@@ -433,13 +434,15 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       const isOver = () => !!signal?.aborted || !mountedRef.current;
       let cleared = false;
       try {
-        let changes = changesRef.current;
+        let since = new Date().toISOString();
+        let allSent = false;
         if (mayLose) {
           const sent = await doSyncRef.current({ asked: true, compareNow: true });
-          changes = changesRef.current;
           if (isOver()) return;
-          if (!sent.ok || dirtyRef.current || (await hasRefusedChanges(userDb))) {
+          allSent = sent.ok && !(await hasRefusedChanges(userDb));
+          if (!allSent) {
             await requireCloud();
+            since = new Date().toISOString();
             // Outside withoutSync(), as the answer can take any time.
             if (isOver() || !(await mayLose(sent.error))) return;
           }
@@ -449,11 +452,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           if (isOver()) return;
           await requireCloud();
           if (isOver()) return;
-          if (changesRef.current !== changes)
-            throw new Error(
-              "Nothing on this device was cleared, as something was changed on it meanwhile. Please try again.",
-            );
-          await resetLocalUserData(userDb);
+          await resetLocalUserData(userDb, async (tx) => {
+            // Dirty after a sync that worked: one made during it may bear a date from before.
+            if (await hasChangedSince(tx, allSent && !dirtyRef.current ? undefined : since))
+              throw new Error(
+                "Nothing on this device was cleared, as something was changed on it meanwhile. Please try again.",
+              );
+          });
           cleared = true;
           dirtyRef.current = false;
           setIsDirtyState(false);

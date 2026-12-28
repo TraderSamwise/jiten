@@ -1636,20 +1636,43 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.closed).toBe(1);
   });
 
-  it("asks before a hard sync loses what is changed while it sends the rest", async () => {
+  it("keeps what is changed while a hard sync sends the rest", async () => {
     h.hardSync = true;
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    h.answer = false;
-    for (let wait = 0; wait <= 2_000; wait += 200) {
+    for (let wait = 0; wait <= 2_000; wait += 100) {
       replace["a hard sync"]();
       await pass(wait);
       const name = await edit("ann");
       await pass(8_000);
       expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
     }
-    expect(h.questions.length).toBeGreaterThan(0);
+    expect(h.questions).toEqual([]);
+    expect(new Set(h.alerts)).toEqual(
+      new Set([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]),
+    );
+  });
+
+  it("keeps what a hard sync was too late to send, though it is dated before", async () => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const { client } = h.clouds.ann;
+    const { migrate } = client;
+    client.migrate = async (statements: unknown) => {
+      const at = new Date(Date.now() - 1_000).toISOString();
+      await h.app.db.runAsync(TABLES.lists, ["ann-late", at, at]);
+      h.app.sync.markDirty();
+      return migrate(statements);
+    };
+    await edit("ann");
+    await pass(1_500);
+    replace["a hard sync"]();
+    await pass(10_000);
+    expect(await rows(h.device)).toContain("lists ann-late");
+    expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]);
   });
 
   it("asks before a hard sync loses a row that the server refused", async () => {
