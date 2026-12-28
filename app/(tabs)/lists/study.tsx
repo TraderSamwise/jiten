@@ -71,6 +71,7 @@ import {
 import { applyFlickPendingOverride, evaluateTypingInput } from "@/lib/typing-core";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
+import { startsEdit } from "@/db/web-lock";
 import { getUserDrizzle } from "@/db/drizzle";
 import { getEntries } from "@/db/search";
 import { reviewCard, Rating, getFsrsInstance, previewIntervals } from "@/stores/srs";
@@ -2366,11 +2367,13 @@ function StudyScreen() {
     if (!userDb || !listId) return;
 
     // Find the srs_card for this confused entry
-    const cardRow = await userDb.getFirstAsync<SrsCardRow>(
-      `${SRS_CARD_SELECT}
+    const cardRow = await startsEdit(
+      userDb.getFirstAsync<SrsCardRow>(
+        `${SRS_CARD_SELECT}
        FROM srs_cards WHERE ${scope.clause} AND entry_id = ? AND kanji_literal IS NULL AND deleted_at IS NULL
        ORDER BY due ASC`,
-      [...scope.args, result.entry.id],
+        [...scope.args, result.entry.id],
+      ),
     );
 
     if (cardRow) {

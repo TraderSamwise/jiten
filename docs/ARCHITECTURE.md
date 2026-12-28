@@ -712,6 +712,32 @@ style={Platform.OS === "web" ? { maxWidth: 500, width: "100%", alignSelf: "cente
 | `components/CustomHeaderScreen.tsx` | `useWebBackdrop`, `CustomHeaderScreen`, `HeaderPlaceholder`, `NavigatingOverlay` |
 | `lib/use-container-width.ts`        | `useContainerWidth()` — capped width hook                                        |
 
+## Several Windows On Web
+
+The browser lets one window at a time open the databases: the SQLite worker holds exclusive OPFS
+handles, for the dictionary as well as for `user.db`. `db/web-lock.ts` decides which window that is,
+over a `BroadcastChannel`.
+
+- A window claims the databases when it first opens them, when it comes into view, and when the user
+  taps "Use Jiten here". The latest claim wins, except that a window out of view never takes them
+  from one in view.
+- The window that loses them closes them and shows "Jiten is open in another window"
+  (`DictDownloadGate`). It does not take them back by itself while the other is in view.
+- It does take them back when it comes into view, or, if it is in view, a second after the other
+  window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
+- Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is
+  finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
+  with `DatabaseElsewhereError`, and the user is told, once for a run of them. A refused read is not
+  reported, as screens read for themselves, so wrap the read that an edit starts with in `startsEdit()`.
+- Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
+  they are leaving.
+- Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
+  handles. Without it, one failed open or one late query locks every window out until a reload.
+  `db/sqlite-worker.test.ts` runs the patched worker itself.
+
+`db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
+Only the worker, OPFS and IndexedDB are modelled there.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.

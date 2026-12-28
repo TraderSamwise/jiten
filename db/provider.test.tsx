@@ -46,6 +46,9 @@ const extendedDbMocks = vi.hoisted(() => ({
   openExtendedDb: vi.fn(),
 }));
 
+const platform = vi.hoisted(() => ({ OS: "web" }));
+const app = vi.hoisted(() => ({ changesTo: (_state: string) => {} }));
+
 const webLockMocks = vi.hoisted(() => ({ release: () => {} }));
 
 vi.mock("expo-sqlite", () => ({
@@ -56,15 +59,21 @@ vi.mock("react-native", async () => {
   const actual = await vi.importActual<typeof import("react-native")>("react-native");
   return {
     ...actual,
-    Platform: { ...actual.Platform, OS: "web" },
+    Platform: platform,
+    AppState: {
+      addEventListener: (_event: string, listener: (state: string) => void) => {
+        app.changesTo = listener;
+        return { remove() {} };
+      },
+    },
   };
 });
 
 vi.mock("./dict-download", () => dictDownloadMocks);
 vi.mock("./extended-download", () => extendedDownloadMocks);
 vi.mock("./extended-db", () => extendedDbMocks);
-vi.mock("./web-lock", () => ({
-  ensureLockAvailable: vi.fn(async () => true),
+vi.mock("./web-lock", async (importActual) => ({
+  ...(await importActual<typeof import("./web-lock")>()),
   onReleaseRequested: (callback: () => void) => {
     webLockMocks.release = callback;
     return () => {};
@@ -77,6 +86,7 @@ vi.mock("@/lib/native-guard", () => ({
   isNativeModuleAvailable: vi.fn(() => false),
 }));
 
+import * as SQLite from "expo-sqlite";
 import { DatabaseProvider, useDatabase } from "./provider";
 
 function createWrapper() {
@@ -130,6 +140,27 @@ describe("DatabaseProvider", () => {
     expect(dictDownloadMocks.hasInstalledAudioDb).toHaveBeenCalledOnce();
     expect(dictDownloadMocks.hasInstalledStrokesDb).toHaveBeenCalledOnce();
     expect(extendedDownloadMocks.hasInstalledExtendedDb).toHaveBeenCalledOnce();
+  });
+
+  it("goes on with the first start on native when the app becomes active meanwhile", async () => {
+    platform.OS = "ios";
+    try {
+      const db = { name: "native" } as unknown as SQLite.SQLiteDatabase;
+      vi.mocked(SQLite.openDatabaseAsync).mockResolvedValue(db);
+      const fetches: (() => void)[] = [];
+      dictDownloadMocks.fetchManifest.mockImplementation(
+        () => new Promise((_, reject) => fetches.push(() => reject(new Error("offline")))),
+      );
+      const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+      await waitFor(() => expect(fetches).toHaveLength(1));
+      act(() => app.changesTo("active"));
+      await waitFor(() => expect(fetches).toHaveLength(2));
+
+      fetches[0]();
+      await waitFor(() => expect(result.current.dictDb).toBe(db));
+    } finally {
+      platform.OS = "web";
+    }
   });
 
   it("opens locally installed optional DBs even when manifest fetch succeeds", async () => {

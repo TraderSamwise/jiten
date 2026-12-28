@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { createTestDb } from "@/test/test-db";
+import { DatabaseElsewhereError } from "@/db/web-lock";
 import {
   attemptBackup,
   importBackup,
@@ -524,6 +525,39 @@ describe("a row that will not go in does not take the table with it", () => {
     );
     expect(result.failed).toEqual([]);
     expect(await db.getAllAsync<{ id: string }>("SELECT id FROM lists")).toEqual([{ id: "good" }]);
+  });
+
+  it("fails when another window takes the databases half way", async () => {
+    const db = createTestDb();
+    let left = 1;
+    const cutOff = {
+      ...db,
+      runAsync: async (sql: string, params?: any[]) => {
+        if (left-- <= 0) throw new DatabaseElsewhereError();
+        return db.runAsync(sql, params);
+      },
+    };
+    const lists = ["a", "b", "c"].map((id) => ({
+      id,
+      name: id,
+      created_at: "2026-04-05T00:00:00.000Z",
+      updated_at: "2026-04-05T00:00:00.000Z",
+    }));
+    const backup = JSON.stringify({ version: 1, tables: { lists } });
+    await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
+  });
+
+  it("fails when the databases go before the next sync is told to compare everything", async () => {
+    const db = createTestDb();
+    const cutOff = {
+      ...db,
+      runAsync: async (sql: string, params?: any[]) => {
+        if (sql.includes("sync_meta")) throw new DatabaseElsewhereError();
+        return db.runAsync(sql, params);
+      },
+    };
+    const backup = JSON.stringify({ version: 1, tables: { lists: [] } });
+    await expect(importBackup(cutOff, backup)).rejects.toThrow("open in another window");
   });
 
   it("builds valid SQL for a row that carries only its primary key", async () => {

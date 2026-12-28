@@ -1,5 +1,6 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import { LIST_POSITION_RANK } from "@/db/user-migrations";
+import { DatabaseElsewhereError } from "@/db/web-lock";
 import { UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
@@ -664,6 +665,8 @@ export async function importBackup(
             }
           }
         } catch (rowErr) {
+          // No row after this one can go in either.
+          if (rowErr instanceof DatabaseElsewhereError) throw rowErr;
           // One bad row is not the table. Collect it and keep going, so a
           // truncated or hand-edited file costs that row and not the rest.
           rowErrors.push(String(rowErr));
@@ -697,6 +700,7 @@ export async function importBackup(
       `UPDATE list_entries SET position = ${LIST_POSITION_RANK} WHERE position IS NULL`,
     );
   } catch (err) {
+    if (err instanceof DatabaseElsewhereError) throw err;
     console.error("[Import] Failed to backfill list_entries.position:", err);
   }
 
@@ -709,6 +713,7 @@ export async function importBackup(
       "UPDATE sync_meta SET value = '' WHERE key IN ('last_pulled_at', 'last_pushed_at')",
     );
   } catch (err) {
+    if (err instanceof DatabaseElsewhereError) throw err;
     console.error("[Import] Failed to reset the sync cursors:", err);
   }
 
