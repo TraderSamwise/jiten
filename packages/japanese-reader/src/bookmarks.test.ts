@@ -78,6 +78,14 @@ describe("applyBookmarkHighlightsToHtml", () => {
     expect(highlighted).not.toContain('<span class="bookmarked-word">理髪<rt>');
   });
 
+  it("reads a run through the brackets Aozora's ruby hides", () => {
+    const html = "<ruby>親譲<rp>（</rp><rt>おやゆず</rt><rp>）</rp></ruby>りの";
+    expect(applyBookmarkHighlightsToHtml(html, [{ run: "親譲りの", spans: [[0, 3]] }])).toBe(
+      '<ruby><span class="bookmarked-word">親譲</span><rp>（</rp><rt>おやゆず</rt><rp>）</rp></ruby>' +
+        '<span class="bookmarked-word">り</span>の',
+    );
+  });
+
   it("does not highlight kana forms for bookmarked entries that have kanji forms", async () => {
     const html = "<p>殻が落ちたから、のみ飲んだ。</p>";
     const db = createBookmarkTestDb();

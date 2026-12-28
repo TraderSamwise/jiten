@@ -135,17 +135,14 @@ describe("the run a press reports is also the run it paints", () => {
 
   /**
    * Aozora writes mono-ruby as several `<rb>`s with the fallback parentheses
-   * between them, so the base's own characters are not contiguous in the page's
-   * offsets. Measuring start + length would paint the parenthesis instead of
-   * the second kanji.
+   * between them. Nobody sees those, so the page's offsets do not count them.
    */
   it("spans a ruby base that the fallback parentheses split", () => {
     const pressed = pressInPage(
       "<p>それで<ruby data-press><rb>親</rb><rp>（</rp><rt>おや</rt><rp>）</rp>" +
         "<rb>方</rb><rp>（</rp><rt>かた</rt><rp>）</rp></ruby>は</p>",
     );
-    // 親 ( ) 方 — the page's offsets run 3,4,5,6, so the base spans 3..7.
-    expect(pressed).toMatchObject({ run: "親方", absStart: 3, absEnd: 7 });
+    expect(pressed).toMatchObject({ run: "親方", absStart: 3, absEnd: 5 });
   });
 
   /** An EPUB puts a newline between `<ruby>` and its base. It is not the run. */

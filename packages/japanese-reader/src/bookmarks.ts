@@ -22,6 +22,18 @@ function isJapaneseTextChar(ch: string): boolean {
 }
 
 /**
+ * What a ruby holds besides its text: the reading, and the `<rp>` brackets no
+ * browser shows. The page's `textWalker` skips the same two.
+ */
+function opensRubyNote(html: string, at: number): boolean {
+  return /^<r[tp][ >]/.test(html.slice(at, at + 4));
+}
+
+function closesRubyNote(html: string, at: number): boolean {
+  return /^<\/r[tp]>/.test(html.slice(at, at + 5));
+}
+
+/**
  * One run of visible Japanese characters, and where each of them starts in
  * the HTML. The indices are what lets a placement be rendered back into the
  * markup it came from.
@@ -35,15 +47,15 @@ interface VisibleRun {
  * The visible text, as runs of Japanese characters that a word could span.
  *
  * A run stops at a non-Japanese character and at the end of a block, because
- * no word crosses either. `<rt>` is skipped — furigana is not text on the
- * page — and an entity ends a run, because the character it renders as is not
- * one this scanner can see.
+ * no word crosses either. `<rt>` and `<rp>` are skipped — neither is text on
+ * the page — and an entity ends a run, because the character it renders as is
+ * not one this scanner can see.
  */
 function extractVisibleRuns(html: string): VisibleRun[] {
   const runs: VisibleRun[] = [];
   let run: string[] = [];
   let at: number[] = [];
-  let rtDepth = 0;
+  let noteDepth = 0;
   let i = 0;
 
   const endRun = () => {
@@ -56,22 +68,22 @@ function extractVisibleRuns(html: string): VisibleRun[] {
     const ch = html[i];
     if (ch === "<") {
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) endRun();
-      if (html.startsWith("<rt>", i) || html.startsWith("<rt ", i)) {
+      if (opensRubyNote(html, i)) {
         const close = html.indexOf(">", i);
         i = close >= 0 ? close + 1 : i + 1;
-        rtDepth++;
+        noteDepth++;
         continue;
       }
-      if (html.startsWith("</rt>", i)) {
+      if (closesRubyNote(html, i)) {
         i += 5;
-        rtDepth = Math.max(0, rtDepth - 1);
+        noteDepth = Math.max(0, noteDepth - 1);
         continue;
       }
       const close = html.indexOf(">", i);
       i = close >= 0 ? close + 1 : i + 1;
       continue;
     }
-    if (rtDepth > 0) {
+    if (noteDepth > 0) {
       i++;
       continue;
     }
@@ -953,7 +965,7 @@ function renderHighlightedVisibleSegment(
 } {
   let i = start;
   let consumed = 0;
-  let rtDepth = 0;
+  let noteDepth = 0;
   let out = "";
   let highlightChunk = "";
 
@@ -967,20 +979,20 @@ function renderHighlightedVisibleSegment(
   while (i < html.length && consumed < visibleCount) {
     const ch = html[i];
     if (ch === "<") {
-      if (html.startsWith("<rt>", i) || html.startsWith("<rt ", i)) {
+      if (opensRubyNote(html, i)) {
         flushHighlightChunk();
         const close = html.indexOf(">", i);
         const next = close >= 0 ? close + 1 : i + 1;
         out += html.slice(i, next);
         i = next;
-        rtDepth++;
+        noteDepth++;
         continue;
       }
-      if (html.startsWith("</rt>", i)) {
+      if (closesRubyNote(html, i)) {
         const next = i + 5;
-        out += "</rt>";
+        out += html.slice(i, next);
         i = next;
-        rtDepth = Math.max(0, rtDepth - 1);
+        noteDepth = Math.max(0, noteDepth - 1);
         continue;
       }
       const close = html.indexOf(">", i);
@@ -989,7 +1001,7 @@ function renderHighlightedVisibleSegment(
       i = next;
       continue;
     }
-    if (rtDepth > 0) {
+    if (noteDepth > 0) {
       out += ch;
       i++;
       continue;
@@ -1042,23 +1054,23 @@ export function applyBookmarkHighlightsToHtml(
 
   let out = "";
   let i = 0;
-  let rtDepth = 0;
+  let noteDepth = 0;
 
   while (i < html.length) {
     const ch = html[i];
     if (ch === "<") {
-      if (html.startsWith("<rt>", i) || html.startsWith("<rt ", i)) {
+      if (opensRubyNote(html, i)) {
         const close = html.indexOf(">", i);
         const next = close >= 0 ? close + 1 : i + 1;
         out += html.slice(i, next);
         i = next;
-        rtDepth++;
+        noteDepth++;
         continue;
       }
-      if (html.startsWith("</rt>", i)) {
-        out += "</rt>";
+      if (closesRubyNote(html, i)) {
+        out += html.slice(i, i + 5);
         i += 5;
-        rtDepth = Math.max(0, rtDepth - 1);
+        noteDepth = Math.max(0, noteDepth - 1);
         continue;
       }
       const close = html.indexOf(">", i);
@@ -1067,7 +1079,7 @@ export function applyBookmarkHighlightsToHtml(
       i = next;
       continue;
     }
-    if (rtDepth > 0 || !isJapaneseTextChar(ch)) {
+    if (noteDepth > 0 || !isJapaneseTextChar(ch)) {
       out += ch;
       i++;
       continue;

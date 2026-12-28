@@ -1176,25 +1176,38 @@ function rubyBaseText(inner: string): string {
  * `<ruby><rb>親方</rb><rp>（</rp><rt>おやかた</rt><rp>）</rp></ruby>`, and
  * `<ruby class="...">` appears too. So the base is everything that is not an
  * rt or an rp, rather than "the text before the first tag".
+ *
+ * With `showUnpinned` off, the pinned readings are the only ones left.
  */
-export function applyFuriganaPinsToSourceRuby(html: string, pins: ReaderFuriganaPinMap): string {
-  if (pins.size === 0) return html;
+export function applyFuriganaPinsToSourceRuby(
+  html: string,
+  pins: ReaderFuriganaPinMap,
+  showUnpinned = true,
+): string {
+  if (pins.size === 0) return showUnpinned ? html : stripRubyTags(html);
   // Non-greedy, so a nested ruby would be cut at the inner close. Nothing this
   // repo renders produces one, and the result is escaped either way.
   return html.replace(/<ruby\b[^>]*>([\s\S]*?)<\/ruby>/gi, (whole, inner: string) => {
     const base = rubyBaseText(inner);
     const reading = pins.get(base);
-    if (reading === undefined) return whole;
-    // Only the reading and the fallback parentheses are replaced; whatever
-    // markup the book put around the base — <b>, <a> — is kept as it was.
-    const keptBase = inner
-      .replace(/<rt\b[^>]*>[\s\S]*?<\/rt>/gi, "")
-      .replace(/<rp\b[^>]*>[\s\S]*?<\/rp>/gi, "")
-      .replace(/<\/?rb\b[^>]*>/gi, "")
-      .trim();
+    if (reading === undefined) return showUnpinned ? whole : stripRubyTags(whole);
+    // Only the reading is replaced; whatever markup the book put around the
+    // base — <b>, <a> — is kept as it was.
+    const keptBase = stripRubyTags(inner);
     if (reading.length === 0) return keptBase;
     return `<ruby>${keptBase}<rt>${escapeHtmlText(reading)}</rt></ruby>`;
   });
+}
+
+/** A reading, up to its end tag or, where that is left out, to the next part of a ruby. */
+const RUBY_READING = /<rt\b[^<>]*>[^<]*(?:<(?!\/?(?:rt|rp|rb|ruby)\b)[^<]*)*(?:<\/rt\s*>)?/gi;
+
+/**
+ * The text without its readings. The `<rp>` brackets stay, hidden, where they
+ * were: a place saved in the book counts them, whatever furigana is shown.
+ */
+export function stripRubyTags(html: string): string {
+  return html.replace(RUBY_READING, "").replace(/<\/?(?:ruby|rb)\b[^<>]*>/gi, "");
 }
 
 /**

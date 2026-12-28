@@ -31,6 +31,7 @@ import {
   injectRubySpacers,
   applyFuriganaPinsToSourceRuby,
   resolveFuriganaBatch,
+  stripRubyTags,
   type FuriganaEntry,
   type FuriganaKanjiSet,
 } from "./furigana";
@@ -321,10 +322,6 @@ function getReaderThemePayload(isDark: boolean) {
     highlightBg: isDark ? "#2e2e5f" : "#d5d5eb",
     bookmarkBg: "rgba(180, 170, 98, 0.28)",
   };
-}
-
-function stripRubyTags(html: string): string {
-  return html.replace(/<ruby>([\s\S]*?)<rt>[\s\S]*?<\/rt><\/ruby>/g, "$1");
 }
 
 /**
@@ -862,10 +859,10 @@ export function useJapaneseReader({
       ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>;
     }) => {
       const hasFuri = hasFuriganaActive(sourceDefault, showNames, showCounters, ruleLevels, true);
-      const stripped = hasFuri ? rawContent : stripRubyTags(rawContent);
       // A book that ships its own ruby never reaches applyFuriganaToHtml, so a
-      // pin on one of its words has to be applied to that ruby directly.
-      const content = applyFuriganaPinsToSourceRuby(stripped, furiganaPinsRef.current);
+      // pin on one of its words has to be applied to that ruby directly, and
+      // before the rest is taken away: a pin shows with all furigana off.
+      const content = applyFuriganaPinsToSourceRuby(rawContent, furiganaPinsRef.current, hasFuri);
       return { content, hasFuri: hasFuri || furiganaPinsRef.current.size > 0 };
     },
     [],

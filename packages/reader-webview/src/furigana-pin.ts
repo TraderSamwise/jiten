@@ -110,10 +110,7 @@ export function rubyUnder(element: Element | null): PressedRun | null {
     return { run: base, currentReading: reading.trim(), absStart: -1, absEnd: -1 };
   }
   // From the first base character to the last, rather than start + length: a
-  // mono-ruby base is several nodes with the fallback parentheses between them,
-  // so the base's characters are not contiguous in the page's offsets. Those
-  // parentheses are hidden whenever ruby renders at all, so spanning them shows
-  // nothing extra.
+  // mono-ruby base is several nodes, and there can be whitespace between them.
   // Trimmed at each end, so a node of "  杏子 " contributes only its characters.
   const firstText = firstBaseText!.textContent ?? "";
   const lastText = lastBaseText!.textContent ?? "";

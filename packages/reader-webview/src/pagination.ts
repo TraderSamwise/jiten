@@ -1,5 +1,5 @@
 import { state } from "./state";
-import { textWalker, absoluteToChar, absoluteToNodeOffset, getAbsText } from "./text";
+import { countPlaces, placeToChar, placeToNodeOffset, placeWalker } from "./text";
 
 declare const window: Window & {
   __READER_CONFIG__: {
@@ -55,7 +55,7 @@ export function setupContent(): void {
  * the way it counts positions, so it says how long the book is.
  */
 export function setLoadedEnd(loadedEndChar = 0): void {
-  state.loadedEndChar = loadedEndChar || getAbsText(0, Infinity).length;
+  state.loadedEndChar = loadedEndChar || countPlaces();
   if (loadedEndChar === 0) state.totalChars = state.loadedEndChar;
 }
 
@@ -138,7 +138,7 @@ function findRenderedChar(absOffset: number): number {
   const range = document.createRange();
   // Try forward
   for (let delta = 0; delta <= 50; delta++) {
-    const pos = absoluteToChar(absOffset + delta);
+    const pos = placeToChar(absOffset + delta);
     if (!pos) break;
     range.setStart(pos.node, pos.offset);
     range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
@@ -148,7 +148,7 @@ function findRenderedChar(absOffset: number): number {
   // Try backward
   for (let delta = 1; delta <= 50; delta++) {
     if (absOffset - delta < 0) break;
-    const pos = absoluteToChar(absOffset - delta);
+    const pos = placeToChar(absOffset - delta);
     if (!pos) break;
     range.setStart(pos.node, pos.offset);
     range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
@@ -164,10 +164,10 @@ function findRenderedChar(absOffset: number): number {
 // currentPage is derived from scrollLeft for display only.
 export function alignToTargetChar(targetLocalChar: number): void {
   const alignTarget = findRenderedChar(targetLocalChar);
-  const pos = absoluteToChar(alignTarget);
+  const pos = placeToChar(alignTarget);
   if (!pos) {
-    // The text is shorter than when the place was saved, as pinning a reading can make it.
-    const lastChar = getAbsText(0, Infinity).length - 1;
+    // The text is shorter than when the place was saved.
+    const lastChar = countPlaces() - 1;
     if (lastChar >= 0) alignToTargetChar(lastChar);
     else goToPage(1);
     return;
@@ -212,7 +212,7 @@ export function measureLastVisibleChar(): number {
   // Use pageEl (the actual visible column) not contentEl (which includes padding).
   const viewRect = state.pageEl!.getBoundingClientRect();
 
-  const walker = textWalker(state.pageEl!);
+  const walker = placeWalker();
   let charCount = 0;
   let lastVisible = -1;
 
@@ -279,7 +279,7 @@ export function measureFirstVisibleChar(): number {
   // and would pick up chars from adjacent clipped columns).
   const viewRect = state.pageEl!.getBoundingClientRect();
 
-  const walker = textWalker(state.pageEl!);
+  const walker = placeWalker();
   let charCount = 0;
   let afterEarlierText = 0;
 
@@ -337,7 +337,7 @@ export function measureFirstVisibleChar(): number {
 // Replace content after localCharIndex with new HTML.
 // localCharIndex is 0-based within the current WebView content.
 export function replaceOffscreenContent(localCharIndex: number, newHtml: string): void {
-  const pos = absoluteToNodeOffset(localCharIndex);
+  const pos = placeToNodeOffset(localCharIndex);
   if (!pos) return;
 
   // Delete everything from this position to end of #page

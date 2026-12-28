@@ -1,5 +1,6 @@
 import { state } from "./state";
 import { animateResetShift } from "./pagination";
+import { textWalker } from "./text";
 
 declare const CSS: { highlights?: HighlightRegistry };
 declare class Highlight {
@@ -39,15 +40,6 @@ let suppressedRubyBookmarks: {
   children: Node[];
 }[] = [];
 
-function isInsideRt(node: Node): boolean {
-  let parent = node.parentNode;
-  while (parent && parent !== state.contentEl) {
-    if ((parent as Element).tagName === "RT") return true;
-    parent = parent.parentNode;
-  }
-  return false;
-}
-
 function isInsideRuby(node: Node): Element | null {
   let parent = node.parentNode;
   while (parent && parent !== state.contentEl) {
@@ -55,14 +47,6 @@ function isInsideRuby(node: Node): Element | null {
     parent = parent.parentNode;
   }
   return null;
-}
-
-function makeTextWalker(): TreeWalker {
-  return document.createTreeWalker(state.contentEl!, NodeFilter.SHOW_TEXT, {
-    acceptNode(node: Node) {
-      return isInsideRt(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
-    },
-  });
 }
 
 // ---------- Clear ----------
@@ -176,7 +160,7 @@ function suppressOverlappingRubyBookmarks(absStart: number, absEnd: number): voi
 
   // iOS Safari clips ruby annotations when a selected ruby contains an inline
   // bookmark wrapper. Temporarily remove that wrapper while selection is active.
-  const walker = makeTextWalker();
+  const walker = textWalker(state.contentEl!);
   const spans = new Set<HTMLElement>();
   let pos = 0;
   while (walker.nextNode()) {
@@ -258,7 +242,7 @@ export function highlightAbsRange(absStart: number, absEnd: number): void {
 // ---------- CSS Custom Highlight API path ----------
 
 function highlightAbsRangeAPI(absStart: number, absEnd: number): void {
-  const walker = makeTextWalker();
+  const walker = textWalker(state.contentEl!);
 
   const ranges: Range[] = [];
   let pos = 0;
@@ -286,7 +270,7 @@ function highlightAbsRangeAPI(absStart: number, absEnd: number): void {
 // ---------- Ruby supplement for Safari ----------
 
 function highlightRubyElements(absStart: number, absEnd: number): void {
-  const walker = makeTextWalker();
+  const walker = textWalker(state.contentEl!);
   const rubies = new Set<Element>();
   let pos = 0;
   while (walker.nextNode()) {
@@ -342,7 +326,7 @@ function markContinuationRubies(): void {
 // ---------- Span fallback path ----------
 
 function highlightAbsRangeSpan(absStart: number, absEnd: number): void {
-  const walker = makeTextWalker();
+  const walker = textWalker(state.contentEl!);
 
   const nodes: { node: Text; start: number }[] = [];
   let pos = 0;

@@ -26,6 +26,15 @@ describe("setBookmarkHighlights", () => {
     expect(state.pageEl!.innerHTML).not.toContain('<span class="bookmarked-word">りはつ</span>');
   });
 
+  it("paints a run through the brackets Aozora's ruby hides", () => {
+    setPageHtml("<ruby><rb>親譲</rb><rp>（</rp><rt>おやゆず</rt><rp>）</rp></ruby>りの");
+
+    setBookmarkHighlights({ version: "1", runs: [{ run: "親譲りの", spans: [[0, 3]] }] });
+
+    const painted = state.pageEl!.querySelectorAll(".bookmarked-word");
+    expect(Array.from(painted, (span) => span.textContent)).toEqual(["親譲", "り"]);
+  });
+
   it("removes stale bookmark wrappers when the target set changes", () => {
     setPageHtml("<p>助手席</p>");
 

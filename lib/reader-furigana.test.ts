@@ -1449,7 +1449,17 @@ describe("applyFuriganaPinsToSourceRuby", () => {
   /** Aozora Bunko's XHTML, which is what an imported book actually contains. */
   it("reads the rb and rp shape", () => {
     const html = "<ruby><rb>親方</rb><rp>（</rp><rt>おや</rt><rp>）</rp></ruby>";
-    expect(applyFuriganaPinsToSourceRuby(html, pins)).toBe("<ruby>親方<rt>おやかた</rt></ruby>");
+    expect(applyFuriganaPinsToSourceRuby(html, pins)).toBe(
+      "<ruby>親方<rp>（</rp><rp>）</rp><rt>おやかた</rt></ruby>",
+    );
+  });
+
+  it("shows only the pinned readings when the rest are turned off", () => {
+    const html = "<ruby>杏子<rt>あんず</rt></ruby>は<ruby>親友<rt>しんゆう</rt></ruby>";
+    expect(applyFuriganaPinsToSourceRuby(html, pins, false)).toBe(
+      "<ruby>杏子<rt>きょうこ</rt></ruby>は親友",
+    );
+    expect(applyFuriganaPinsToSourceRuby(html, new Map(), false)).toBe("杏子は親友");
   });
 
   it("reads a ruby that carries attributes", () => {

@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { hasAozoraMarkup } from "@tradersamwise/jiten-reader-core";
+import { stripRubyTags } from "../packages/japanese-reader/src/furigana";
 import type {
   FuriganaMatchLevel,
   ReaderFuriganaRule,
@@ -27,10 +28,6 @@ function hasFuriganaActive(
   if (bookHasSource && sourceDefault) return true;
   if (showNames || showCounters) return true;
   return Object.values(ruleLevels).some((levels) => Object.values(levels).some(Boolean));
-}
-
-function stripRubyTags(html: string): string {
-  return html.replace(/<ruby>([\s\S]*?)<rt>[\s\S]*?<\/rt><\/ruby>/g, "$1");
 }
 
 // ── Helpers ──
