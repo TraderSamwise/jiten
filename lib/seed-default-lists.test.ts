@@ -9,6 +9,7 @@ import {
 } from "./seed-default-lists";
 import { deleteSelectedData } from "@/db/sync-helpers";
 import type { WrappedUserDb } from "@/db/user-db";
+import { isEdit } from "@/db/web-lock";
 import type * as SQLite from "expo-sqlite";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -114,6 +115,13 @@ describe("seedDefaultBookIfNeeded", () => {
     await db.runAsync(`CREATE TRIGGER disk_full BEFORE UPDATE ON books
       BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`);
     await expect(seedDefaultBookIfNeeded(db)).resolves.toBeUndefined();
+  });
+
+  test("is no edit of the user's when it only looks for a missing text", async () => {
+    await seedDefaultBookIfNeeded(db);
+    const run = vi.spyOn(db, "runAsync");
+    await seedDefaultBookIfNeeded(db);
+    expect(run.mock.calls.map(([sql]) => isEdit(sql))).toEqual([false]);
   });
 
   test("leaves a text that is already there", async () => {

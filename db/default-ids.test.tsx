@@ -448,7 +448,11 @@ describe.each([
         INSERT INTO sync_meta (key, value)
         VALUES ('remote_schema_version', '1'), ('removed_book:old', '1')`);
       addBook(file, "old", 5, change);
-      for (const whileOpen of [hardSyncs, hardSyncs, syncs]) {
+      const thenOpensLibrary = async (db: WrappedUserDb) => {
+        await hardSyncs(db);
+        await seedDefaultBookIfNeeded(db);
+      };
+      for (const whileOpen of [hardSyncs, thenOpensLibrary, thenOpensLibrary, syncs]) {
         await launch(file, whileOpen);
         expect(live(file, "books", "id, char_offset, saved")).toEqual(books);
       }

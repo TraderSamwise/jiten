@@ -936,7 +936,7 @@ Built-in lists and the starter book had random ids until March 2026. `giveDefaul
 
 - **Two built-in lists of one name** become one. The one used last keeps its settings, and a word in both stays once. All cards stay: `dropSpareCards()` drops the spare ones before a study session.
 - **Two starter books on a device that has never synced**: one gets the fixed id, if possible one without a reading place. The other is dropped if it has no place and no pinned readings, and is then no longer marked as built in, so that it does not look like one the user deleted. Otherwise it stays under its own id as an ordinary book, which syncs with its text. A place never moves between ids, or two devices that know both would lose one.
-- **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other. If it made one between a hard sync and the next launch, that one goes, as it was never sent.
+- **Once the device has synced**, starter books stay as they are, since the cloud and other devices may know them by their ids. One that is renamed would come back, and one that is dropped may be the only one another device has. The library makes no other, also if the user deleted the one there was. If it made one because a hard sync had not brought the books back yet, that one goes at the next launch, as it was never sent, unless the other one was deleted.
 - **Its changes are dated just after the version seen**, not today. What was read on another device since then wins.
 
 #### Column exclusions

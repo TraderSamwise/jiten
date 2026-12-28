@@ -207,11 +207,13 @@ export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<vo
 
   // The row can be here first, from a backup or the cloud, and neither is sure
   // to carry its text.
+  // One under an old id is the starter book too, also if the user deleted it.
   await userDb.runAsync(
     `INSERT INTO books (id, title, author, source, aozora_id, source_id, raw_content, is_default, created_at, updated_at)
-     VALUES (?, ?, ?, 'aozora', ?, ?, ?, 1, ?, ?)
+     SELECT ?, ?, ?, 'aozora', ?, ?, ?, 1, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM books WHERE is_default = 1 AND id != ?)
      ON CONFLICT(id) DO UPDATE SET raw_content = COALESCE(raw_content, excluded.raw_content)`,
-    [id, "夢十夜", "夏目漱石", 799, "799", STARTER_BOOK_CONTENT, now, UNTOUCHED_DATE],
+    [id, "夢十夜", "夏目漱石", 799, "799", STARTER_BOOK_CONTENT, now, UNTOUCHED_DATE, id],
   );
 
   await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [
