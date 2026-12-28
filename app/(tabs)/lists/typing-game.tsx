@@ -49,7 +49,12 @@ import {
   getKanjiColor,
   type CharStatus,
 } from "@/lib/typing-utils";
-import { applyFlickPendingOverride, evaluateTypingInput, followedReading } from "@/lib/typing-core";
+import {
+  ANSWER_PAUSE_MS,
+  applyFlickPendingOverride,
+  evaluateTypingInput,
+  followedReading,
+} from "@/lib/typing-core";
 import { useAtom } from "jotai";
 import {
   typingFuriganaModeAtom,
@@ -432,6 +437,7 @@ export default function TypingGameScreen() {
   );
   /** The input, while it is a whole reading that could still go on. */
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  const takenByPauseAt = useRef(0);
   /** Typed after a word was done, so it is the next one's. */
   const carriedOver = useRef("");
   const inputRef = useRef<TextInput>(null);
@@ -460,7 +466,7 @@ export default function TypingGameScreen() {
   }, [gameKey]);
 
   useEffect(() => {
-    if (!gameKey) return;
+    if (!gameKey || navigating) return;
 
     if (phase !== "playing") {
       activeTypingGames.delete(gameKey);
@@ -493,6 +499,7 @@ export default function TypingGameScreen() {
     });
   }, [
     gameKey,
+    navigating,
     phase,
     settingsOpen,
     autoFuriganaRevealed,
@@ -820,6 +827,7 @@ export default function TypingGameScreen() {
     if (phase !== "playing" || isAnswered) return false;
     const { waiting, answer } = evaluate(typedRomaji);
     if (!waiting || !answer) return false;
+    if (waited > 0) takenByPauseAt.current = Date.now();
     advanceWord(answer.raw, true, answer.rest, waited);
     return true;
   }
@@ -924,7 +932,6 @@ export default function TypingGameScreen() {
     setCurrentWordIndex(prevIndex);
     setTypedRomaji(prevRomaji);
     setTypedKana(romajiToKana(prevRomaji));
-    setWaitingFor(null);
   }
 
   // ─── Stats ───
@@ -1108,6 +1115,9 @@ export default function TypingGameScreen() {
               blurOnSubmit={false}
               onSubmitEditing={() => {
                 if (takeWaitingAnswer()) return;
+                const isForLastWord =
+                  typedRomaji === "" && Date.now() - takenByPauseAt.current < ANSWER_PAUSE_MS;
+                if (isForLastWord) return;
                 if (autoFuriganaRevealed) {
                   advanceWord(typedRomaji, false);
                 } else {

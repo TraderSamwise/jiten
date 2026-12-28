@@ -134,15 +134,12 @@ export function evaluateTypingInput({
     }
   }
 
-  const isCorrect = whole ? !canGoOn(raw) : answer !== null && !onTheWay;
-  const waiting =
-    answer !== null &&
-    !isCorrect &&
-    (whole || settledKana(converted).length <= confirmRomaji(answer.raw).length);
-
   const readings = [target, ...acceptedReadings];
   const reading = followedReading(converted, readings, isKanaInput);
   const flickPending = isKanaInput && readings.some((r) => hasFlickPending(converted, r));
+
+  const isCorrect = whole ? !canGoOn(raw) : answer !== null && !onTheWay && !flickPending;
+  const waiting = whole && !isCorrect;
   const statuses = applyFlickPendingOverride(
     compareChars(converted, reading),
     converted,

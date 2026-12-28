@@ -155,8 +155,8 @@ describe("a word with several readings", () => {
     expect(at("adaputa-")).toMatchObject({ isCorrect: true, answer: { rest: "" } });
     expect(at("アダプタ", true)).toMatchObject({ isCorrect: false, waiting: true });
     expect(at("アダプター", true).isCorrect).toBe(true);
-    // Something else follows: the next word has begun.
-    expect(at("adaputak")).toMatchObject({ isCorrect: false, waiting: true });
+    // Something else follows: once it is a kana, the next word has begun.
+    expect(at("adaputak")).toMatchObject({ isCorrect: false, waiting: false, overrun: false });
     expect(at("adaputaka")).toMatchObject({
       isCorrect: true,
       answer: { raw: "adaputa", rest: "ka" },
@@ -171,6 +171,47 @@ describe("a word with several readings", () => {
       waiting: false,
       overrun: false,
     });
+  });
+});
+
+describe("a short reading that begins a longer one", () => {
+  const grade = (raw: string, readings: string[], isKanaInput = false) => {
+    const result = evaluateTypingInput({
+      raw,
+      target: readings[0],
+      acceptedReadings: readings,
+      isKanaInput,
+    });
+    return result.isCorrect ? "correct" : result.waiting ? "waiting" : "goes on";
+  };
+
+  test("is not taken while a flick passes through an unmarked kana", () => {
+    const steps = ["う", "うさ", "うさき", "うさぎ"];
+    expect(steps.map((raw) => grade(raw, ["うさぎ", "う"], true))).toEqual([
+      "waiting",
+      "goes on",
+      "goes on",
+      "correct",
+    ]);
+    expect(grade("うさきに", ["うさぎ", "う"], true)).toBe("correct");
+  });
+
+  test("is not taken by a pause within a syllable", () => {
+    const steps = ["u", "us", "usa", "usag", "usagi"];
+    expect(steps.map((raw) => grade(raw, ["うさぎ", "う"]))).toEqual([
+      "waiting",
+      "goes on",
+      "goes on",
+      "goes on",
+      "correct",
+    ]);
+  });
+
+  test("is not taken when a Japanese keyboard shows the letter in full width", () => {
+    expect(grade("なんｚ", ["なんぞ", "なん"], true)).toBe("goes on");
+    expect(grade("なんｚ", ["なんぞ", "なん"])).toBe("goes on");
+    expect(grade("ほｎ", ["ほん"])).toBe("waiting");
+    expect(grade("Ｔシャツ", ["ティーシャツ", "Ｔシャツ"], true)).toBe("correct");
   });
 });
 

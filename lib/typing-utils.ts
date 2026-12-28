@@ -5,11 +5,13 @@ export type CharStatus = "correct" | "wrong" | "pending" | "untyped";
 
 /**
  * As an input method does, which also takes "tch" for っch. Katakana is turned into
- * hiragana first, since wanakana would spell out its long vowels (ター as たあ).
+ * hiragana first, since wanakana would spell out its long vowels (ター as たあ), and the
+ * full-width letters of a syllable that a Japanese keyboard has under way into plain ones.
  */
 export function romajiToKana(raw: string): string {
   const typed = raw
     .replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .replace(/[Ａ-Ｚａ-ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/tch/g, "cch");
   return toHiragana(typed, { IMEMode: true });
 }

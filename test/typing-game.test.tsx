@@ -159,6 +159,34 @@ describe("a reading that could still go on", () => {
     ]);
   });
 
+  it("does not bring back a game that is being left", async () => {
+    await startWithReadings("ほん");
+    await type("hon");
+    await wait(450);
+    fireEvent.click(screen.getByText("X"));
+    await wait(100);
+    await leaveStudy();
+    await openScreen(TypingGameScreen);
+    expect(has("Start")).toBe(true);
+  });
+
+  it("does not take a late Enter for a hint to the next word", async () => {
+    const bench = await startWithReadings("ほん");
+    await type("hon");
+    await wait(510);
+    fireEvent.keyDown(input(), { key: "Enter" });
+    await settle();
+    await type("honn");
+    const assisted = () =>
+      bench.db.getAllAsync("SELECT assisted FROM practice_events ORDER BY rowid");
+    expect(await assisted()).toEqual([{ assisted: 0 }, { assisted: 0 }]);
+    await wait(600);
+    fireEvent.keyDown(input(), { key: "Enter" });
+    await settle();
+    await type("honn");
+    expect((await assisted()).at(-1)).toEqual({ assisted: 1 });
+  });
+
   it("does not finish a word the player went back to", async () => {
     const bench = await startWithReadings("ほん");
     await type("hon");

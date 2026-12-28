@@ -1486,8 +1486,8 @@ implementation.
   back. The screens color and show that one, not always the first.
 - **A whole reading that could still go on** (アダプタ of アダプター) is `waiting`:
   `useAnswerPause()` takes it when nothing follows for `ANSWER_PAUSE_MS`, and Enter takes it at
-  once. If something else follows, the word is right and the typing game gives the rest
-  (`answer.rest`) to the next word.
+  once. If kana follow that lead to no longer reading, the word is right and the typing game gives
+  the rest (`answer.rest`) to the next word. A syllable or flick under way decides nothing yet.
 - **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
   Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
   is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is

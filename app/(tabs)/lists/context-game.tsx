@@ -754,6 +754,7 @@ export default function ContextGameScreen() {
                                       // Cancelled so the same sentence is still here on
                                       // the way back, and flagged so focus restarts it.
                                       clearGrace();
+                                      setWaitingFor(null);
                                       cancelAdvance();
                                       resumeAdvance.current = true;
                                       // The entry shows the reading, so looking it up
