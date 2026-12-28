@@ -10,6 +10,7 @@ import {
   getTodaySummary,
   getCurrentStreak,
   getDayReviewEvents,
+  getDaySessionsWithEvents,
   buildConfusionClusters,
 } from "./practice-stats";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -423,6 +424,27 @@ describe("getTodaySummary", () => {
 });
 
 // ─── getCurrentStreak ───
+
+describe("an answer that took hours", () => {
+  const HOUR = 3_600_000;
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  test("counts as one minute at most, wherever time is shown", async () => {
+    const now = new Date().toISOString();
+    await insertPracticeEvent(1, true, now, { responseMs: 8 * HOUR, sessionId: "s", listId: "l" });
+    await insertPracticeEvent(2, true, now, { responseMs: 5000, sessionId: "s", listId: "l" });
+    await insertPracticeEvent(3, true, now, { sessionId: "s", listId: "l" });
+    await insertSession("s", "l", now, { durationMs: 8 * HOUR, totalItems: 3, correctCount: 3 });
+
+    expect((await getTodaySummary(db)).timeMs).toBe(65_000);
+    expect(await getDailyActivity(db)).toMatchObject([{ timeMs: 65_000 }]);
+    expect(await getRecentSessions(db)).toMatchObject([{ durationMs: 180_000 }]);
+    expect(await getRecentSessions(db, "l")).toMatchObject([{ durationMs: 180_000 }]);
+    const [session] = await getDaySessionsWithEvents(db, today());
+    expect(session.durationMs).toBe(180_000);
+    expect(session.entries.map((entry) => entry.avgResponseMs)).toEqual([60_000, 5000, null]);
+  });
+});
 
 describe("getCurrentStreak", () => {
   afterEach(() => {

@@ -986,7 +986,7 @@ The sync system follows these rules exactly:
 
 - `review_marks` — intentionally local (temp session UI flags)
 - `seed-default-lists.ts` — deterministic seeding, excluded from push by filters (`is_default`, `list_id NOT LIKE 'default-%'`)
-- `app_flags` — local seeding state
+- `app_flags` — local seeding state, and the word a sequential list is at (its count, `lists.study_position`, does sync)
 - `last_confusion_check` — local optimization flag
 
 #### Silent sync
@@ -1374,6 +1374,22 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | `shiftDay(day, delta)`                | `lib/day-boundary.ts`  | The day so many days later or earlier                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
+
+### Sequential lists (`lib/study-place.ts`)
+
+A list studied in order (`add_order`) has no schedule, only the learner's place in it.
+
+- **The place is a word.** `lists.study_position` counts the words up to it. That number syncs and is what the other screens show, but removing an earlier word shifts it. So the device also notes in `app_flags` (`study_place:<list id>`) which list entry the count stands for. Removed entries keep their row, so the place holds even if that word is the one removed
+- **The note holds while the count is the one it was made with.** Another device, a restore or "Clear All" writes another count, and then the count says where the learner is. That is also how a place stored by an earlier version carries over
+- **Remove words through `removeInPlace()`**, which writes the count that is right without them, so that other devices get it with the removal
+- **Failed words** are noted too, until they are passed. The next session asks them first, then goes on after the place. They are only known on the device they were failed on
+- Past the end the list starts over, once no failed word is left
+
+### Practice statistics (`lib/practice-stats.ts`)
+
+- **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none. The answers themselves are stored one by one, so those are never lost. The games store a summary only when they are finished
+- **One answer counts as 60 seconds at most** (`ANSWER_LIMIT_MS`), and a session as 60 seconds for each answer. A card turned over and answered 8 hours later counted as 8 hours of practice. The limit applies as the statistics are read, so it also corrects what is already stored, and `response_ms` and `duration_ms` keep what was measured (the sync needs the latter to tell when a session ended)
+- **Why 60.** Answer times never leave the device, so there is no set of real ones to measure, and the limit follows from what an answer consists of. For flashcards the time runs only from turning the card over to rating it. For typing it runs from the question: of the 22,575 readings in `data/jlpt-words.csv` the median has 4 kana, 99% have at most 9 and the longest has 22, which is 22 seconds at a slow one kana a second. The slowest is writing a kanji: of the 3,165 in `data/rtk-primitives.json` the median has 11 strokes, 99% have at most 21 and the longest has 29, so 21 to 29 seconds at one stroke a second. 60 seconds leaves twice that for recalling it, and an answer left lying costs a minute, not a day
 
 ### Simple SRS (`stores/simple-srs.ts`)
 

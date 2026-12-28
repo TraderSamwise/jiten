@@ -76,15 +76,18 @@ export const useListsStore = create<ListsState>((set, get) => ({
          AND l.id <> '${RTK_REVIEW_LIST_ID}'
        GROUP BY l.id ORDER BY l.created_at DESC`,
     );
-    type SrsProgress = { list_id: string; total: number; learned: number; learning: number };
+    // A card holds the schedules of both SRS modes, so only that of the list's mode is
+    // counted. A lesson with no mode chosen yet is reviewed by the course, in FSRS.
+    type SrsProgress = { list_id: string; learned: number; learning: number };
     const srsRows = await userDb.getAllAsync<SrsProgress>(
-      `SELECT list_id,
-        COUNT(*) as total,
-        SUM(CASE WHEN state = 2 OR simple_stage = 1 THEN 1 ELSE 0 END) as learned,
-        SUM(CASE WHEN state IN (1, 3) OR simple_stage = 0 THEN 1 ELSE 0 END) as learning
-       FROM srs_cards
-       WHERE deleted_at IS NULL
-       GROUP BY list_id`,
+      `SELECT c.list_id,
+        SUM(CASE WHEN l.flashcard_mode = 'simple_srs' THEN c.simple_stage IS 1
+          ELSE c.state = 2 END) as learned,
+        SUM(CASE WHEN l.flashcard_mode = 'simple_srs' THEN c.simple_stage IS 0
+          ELSE c.state IN (1, 3) END) as learning
+       FROM srs_cards c JOIN lists l ON l.id = c.list_id
+       WHERE c.deleted_at IS NULL AND (l.flashcard_mode != 'add_order' OR l.configured = 0)
+       GROUP BY c.list_id`,
     );
     const srsMap = new Map<string, SrsProgress>(srsRows.map((r) => [r.list_id, r]));
     set({
@@ -95,7 +98,7 @@ export const useListsStore = create<ListsState>((set, get) => ({
           parsed.studyProgress = {
             learned: srs.learned,
             learning: srs.learning,
-            unlearned: (parsed.entryCount ?? 0) - srs.learned - srs.learning,
+            unlearned: Math.max(0, (parsed.entryCount ?? 0) - srs.learned - srs.learning),
           };
         } else if (
           parsed.configured &&
@@ -105,7 +108,7 @@ export const useListsStore = create<ListsState>((set, get) => ({
           parsed.studyProgress = {
             learned: parsed.studyPosition,
             learning: 0,
-            unlearned: (parsed.entryCount ?? 0) - parsed.studyPosition,
+            unlearned: Math.max(0, (parsed.entryCount ?? 0) - parsed.studyPosition),
           };
         }
         return parsed;
