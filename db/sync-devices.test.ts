@@ -415,7 +415,7 @@ describe("setting up the server", () => {
 
   it("only ever sends statements that can run twice", () => {
     const repeatable =
-      /^\s*(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|ALTER TABLE \w+ ADD COLUMN|UPDATE|DELETE)\s/i;
+      /^\s*(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE TRIGGER IF NOT EXISTS|ALTER TABLE \w+ ADD COLUMN|UPDATE|DELETE)\s/i;
     expect(USER_DB_MIGRATIONS.filter((sql) => !repeatable.test(sql))).toEqual([]);
   });
 
@@ -788,7 +788,8 @@ describe("setting up the server", () => {
     it("moves no row when the column is simply new in this release", async () => {
       const { a } = await withoutPace();
       const before = await a.db.getAllAsync("SELECT updated_at FROM lists");
-      await recordSetUp(a, LATEST - 1, serverColumns);
+      const added = USER_DB_MIGRATIONS.findIndex((sql) => /ADD COLUMN new_per_session/.test(sql));
+      await recordSetUp(a, added - 1, serverColumns);
       await syncOn(a);
       expect(serverColumns("lists")).toContain("new_per_session");
       expect(await a.db.getAllAsync("SELECT updated_at FROM lists")).toEqual(before);

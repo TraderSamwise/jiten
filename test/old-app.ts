@@ -17,7 +17,7 @@ export async function oldSync(db: WrappedUserDb, turso: Client): Promise<void> {
     db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [key, value]);
   if (!(await get("set_up_by_old_app"))) {
     for (const sql of USER_DB_MIGRATIONS)
-      if (!/^\s*(UPDATE|DELETE|CREATE (UNIQUE )?INDEX)/i.test(sql))
+      if (!/^\s*(UPDATE|DELETE|CREATE (UNIQUE )?INDEX|CREATE TRIGGER)/i.test(sql))
         await turso.execute(sql).catch(() => {});
     await set("set_up_by_old_app", "1");
   }

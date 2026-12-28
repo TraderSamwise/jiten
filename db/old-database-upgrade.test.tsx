@@ -149,6 +149,9 @@ const state = (file: Database.Database) => ({
   indexes: file
     .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name")
     .all(),
+  triggers: file
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
+    .all(),
   // By name, as a column that was made up for comes last.
   columns: file
     .prepare(
@@ -312,13 +315,14 @@ describe("a step that an earlier release skipped on native", () => {
     const [table, column] = part.split(".");
     if (column) file.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
     else if (part.startsWith("idx_")) file.exec(`DROP INDEX ${part}`);
+    else if (part.endsWith("_after_future_date")) file.exec(`DROP TRIGGER ${part}`);
     else file.exec(`DROP TABLE ${part}`);
   };
 
-  it("is made up for, whichever table, column or index it was to add", SLOW, async () => {
+  it("is made up for, whichever table, column, index or trigger it was to add", SLOW, async () => {
     const whole = upgraded();
     await launch("native", whole);
-    const { columns, indexes } = state(whole);
+    const { columns, indexes, triggers } = state(whole);
     let dropped = 0;
     for (const part of parts) {
       const file = upgraded();
@@ -330,9 +334,9 @@ describe("a step that an earlier release skipped on native", () => {
       }
       dropped++;
       expect(await launch("native", file), part).not.toBeNull();
-      expect(state(file), part).toMatchObject({ columns, indexes });
+      expect(state(file), part).toMatchObject({ columns, indexes, triggers });
     }
-    expect(dropped).toBeGreaterThan(60);
+    expect(dropped).toBeGreaterThan(68);
   });
 
   it("takes the values of a column it lacked from the cloud", async () => {

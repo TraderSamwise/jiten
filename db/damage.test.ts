@@ -16,6 +16,7 @@ import { DamagedDatabaseError, repairOnce } from "./damage";
 import { setDataOwner } from "./data-owner";
 import { getUserDrizzle } from "./drizzle";
 import { sync } from "./sync-engine";
+import { MUTABLE_TABLES } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
@@ -252,6 +253,8 @@ describe("a database damaged by an earlier build", () => {
     const asked: string[] = [];
     await onWorker(opfs, async (worker) => {
       expect(await isIntact(worker)).toBe(true);
+      const triggers = "SELECT name FROM sqlite_master WHERE type = 'trigger'";
+      expect(await worker.getAllAsync(triggers)).toHaveLength(MUTABLE_TABLES.length);
       await repairOnce({
         ...worker,
         getAllAsync: (sql: string) => (asked.push(sql), worker.getAllAsync(sql)),

@@ -24,8 +24,8 @@ type TestDb = WrappedUserDb & { close: () => void };
 
 function createRemoteDb(): { db: Database.Database; client: Client } {
   const db = createSyncServer();
-  // Apply all migrations (same as local)
-  for (const sql of USER_DB_MIGRATIONS) {
+  // Apply all migrations (same as local), but for the triggers, which only devices have
+  for (const sql of USER_DB_MIGRATIONS.filter((step) => !step.startsWith("CREATE TRIGGER"))) {
     try {
       db.exec(sql);
     } catch (err: any) {

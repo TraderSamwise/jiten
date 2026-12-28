@@ -116,6 +116,26 @@ it("follows a word removed after it was studied, on a device that did not study 
   expect(await a.next()).toBe(6);
 });
 
+it("skips no word after a removal, in a list last changed by a clock that was ahead", async () => {
+  await syncAll();
+  const time = Date.now();
+  vi.setSystemTime(time + 86_400_000);
+  await a.change("name = 'New'");
+  await a.sync();
+  vi.setSystemTime(time);
+  await b.sync();
+  await b.study(5);
+  await b.remove(1, 2);
+  expect(await b.next()).toBe(6);
+  await b.change("name = 'Newer'");
+  await b.remove(3);
+  expect(await b.next()).toBe(6);
+  await syncAll();
+  expect(await b.next()).toBe(6);
+  for (const device of [a, b])
+    expect(await device.list()).toMatchObject({ name: "Newer", place: 3 });
+});
+
 it("is not taken back by a removal on a device that has yet to sync", async () => {
   await a.study(5);
   await syncAll();

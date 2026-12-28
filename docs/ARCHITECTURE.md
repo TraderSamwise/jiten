@@ -815,10 +815,10 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 `migrateNative()` (`db/migrate-native.ts`) checks that each step of `USER_DB_MIGRATIONS` took effect. Until JTN-81 a refused step was counted as done once a later one succeeded, and 76 of the 103 could be lost like that without a trace. Web needs none of this: a refused statement throws there, so the launch stops and the next one goes on from the same step.
 
-- **A table, column or index** counts as added once it is there. Whatever is missing is added at every launch, also if an earlier release skipped it. A column that comes late gets its values from the cloud at the next sync, if the device syncs. One that cannot be added is reported to Sentry.
+- **A table, column, index or trigger** counts as added once it is there. Whatever is missing is added at every launch, also if an earlier release skipped it. A column that comes late gets its values from the cloud at the next sync, if the device syncs. One that cannot be added is reported to Sentry.
 - **A step that changes rows** reports a refusal itself. The version then stays at that step, and later ones of its kind wait with it, since the one that makes the built-in lists anew deletes what an earlier one was to keep. The app opens all the same. Until all steps have run (`isUpToDate()`), it makes no built-in lists, refuses a hard sync and warns before a change of account, as words can still lack their date and a list of the user's own be marked as built in. A sync that ran meanwhile passed over those, so each step that changes rows makes the next sync compare everything.
 - **Rows that an earlier release left as they were** are repaired once, if that is certain: words and confusion pairs without a date, which never reached the cloud, get theirs, and the next sync compares everything so that they are sent. The rest does no harm, or cannot be told from what is normal. A list in which no word has a place, for one, is also what a hard sync brings back if the list is from before places, and ranking its words would move the place the user has reached.
-- **A new step** has to be repeatable, and either add one table, column or index or only change rows. `partAddedBy()` tells which.
+- **A new step** has to be repeatable, and either add one table, column, index or trigger or only change rows. `partAddedBy()` tells which.
 
 ## Cloud Sync
 
@@ -914,7 +914,7 @@ A date says when a row was edited, not when it reached the server, so no record 
 The first sync, and the first after an update that adds migrations, reads the columns of every remote table and sends one batch with the `CREATE` statements and only the `ALTER TABLE ... ADD COLUMN` statements whose column is missing. It then reads the tables back. Only if every column this device syncs is there does it write `columns_cache` and `remote_schema_version`; anything else fails the sync, and the next one starts over. After that it costs no request.
 
 - **A backfill leaves `updated_at` alone.** Moved on, the rows of a device that comes back after months would win over every edit made on the others since.
-- **Migrations must be repeatable.** A migration that reaches the server is either `CREATE ... IF NOT EXISTS` or a single `ALTER TABLE t ADD COLUMN c`.
+- **Migrations must be repeatable.** A migration that reaches the server is either `CREATE ... IF NOT EXISTS` or a single `ALTER TABLE t ADD COLUMN c`. Triggers do not reach it: they date the edits of a device, and the server keeps the dates it is sent.
 - **Only shared columns sync.** A column a newer app gave the server, or left in the local database before it was rolled back, is ignored by an older one.
 - **Repair.** Builds before JTN-49 recorded set-up as done even when the network failed. A recorded column list that is short of a local column gives that away. The set-up runs again. For columns that had been left out, the device first sends its values where the server has a default for the same version of the row, and then takes the server's. Those rows move on by one millisecond, so that no real edit loses to them. A compare does the rest.
 - **New columns.** A device that updates later than another takes the server's values for a new column before it sends anything. Its rows would otherwise carry defaults under the same date, which no compare can see and its next edit would send over the real values.
@@ -943,6 +943,12 @@ One row must not stop the others, and on web a failed local statement also reloa
 **Mutable tables** (lists, list_entries, srs_cards, books, furigana_pins, user_kanji_notes, confusion_pairs): Last-Write-Wins (LWW) based on `updated_at` timestamp. Both pull and push use `INSERT ... ON CONFLICT DO UPDATE SET`, and only replace an older version — this avoids DELETE+INSERT cycles that break FK cascades and preserves local-only columns (like `raw_content`) that aren't part of the regular sync.
 
 Rows with the same date count as the same version, and each side keeps its own. So what the app changes here without moving the date, as a migration does, stays; two edits made in the same millisecond stay apart until the next edit. The exception is a row that the push leaves out here, such as a card that lost its list: it gives way to the server's. A word of a built-in list does not, since the cloud can still have it under the list's old id.
+
+**A date in the future** comes from a device whose clock was ahead, and until it has passed, an edit with the right time would lose to it. So each of these tables has a trigger, `<table>_after_future_date` (`db/user-migrations.ts`), that dates such an edit just after the row's own date, whichever code makes it. A table that is added to `MUTABLE_TABLES` needs one too (`db/future-dates.test.ts`).
+
+- **When.** Only if the new date is earlier than the old one and the old one lies in the future. A write that leaves the date alone stays as it is, and so does any date that the app sets back on purpose, as long as the row's own is not in the future. If it is, the row keeps a date in the future: a starter book or a built-in list that nobody has touched then counts as touched.
+- **By how much.** 1 ms, and the milliseconds of the edit's own date. With 1 ms alone, two devices that each edit the row before they sync would give it the same date, and would stay apart. Which of the two edits stays is chance, as the date in the future no longer says which came last. If the devices sync in between, the last one stays.
+- **Not covered.** An edit made before this device has heard of the version with the date in the future, which replaces the edit at the next sync, and any edit on a device with an older build. A practice session is never edited, only deleted, so it has no such date. The place in a list studied in order goes by when words were removed, so what [the dates cannot tell](#sequential-lists-libstudy-placets) of it holds for such a list until its date has passed.
 
 **Append-only tables** (review_logs, practice_events, practice_sessions, confusion_events, game_scores): `INSERT OR IGNORE` in both directions. Primary key ensures idempotency — no conflicts possible. Only `practice_sessions` goes to the cloud. Its cursor column is an expression, the time the session **ended**: syncs run during a session, so a row picked by its start time would already be behind the cursor when it is written.
 
@@ -1167,7 +1173,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
-| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run                                 |
+| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run. Empty means not yet            |
 | `last_change_stored`     | The mark of the last `writeForSure()`                        |
 
 ### Background downloads and sync ordering
