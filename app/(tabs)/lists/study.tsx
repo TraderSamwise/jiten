@@ -71,7 +71,8 @@ import {
 import { applyFlickPendingOverride, evaluateTypingInput } from "@/lib/typing-core";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
-import { startsEdit } from "@/db/web-lock";
+import { isElsewhereError, startsEdit } from "@/db/web-lock";
+import { alert } from "@/lib/confirm";
 import { getUserDrizzle } from "@/db/drizzle";
 import { getEntries } from "@/db/search";
 import { reviewCard, Rating, getFsrsInstance, previewIntervals } from "@/stores/srs";
@@ -1099,6 +1100,8 @@ function StudyScreen() {
   // Simple SRS: track correct-in-a-row per card (need 3 to graduate)
   // Simple SRS: track cards that completed this session (graduated or passed review)
   const completedSrsIdsRef = useRef(new Set<string>());
+  /** The answer being stored, during which another tap is not a second answer. */
+  const answeringRef = useRef<Promise<void> | null>(null);
 
   // Dynamic deque: pools of cards to feed into the active deque (both simple SRS and FSRS)
   const duePoolRef = useRef<QueueItem[]>([]);
@@ -1274,24 +1277,24 @@ function StudyScreen() {
         if (!isRevealed) {
           cursorCardRef.current?.toggle();
         } else if (preSelectedRating === "fail") {
-          handleFail();
+          answer(() => handleFail());
         } else {
-          handlePass(false);
+          answer(() => handlePass(false));
         }
         return;
       }
       if (!isBrowsingHistory) {
         if (e.key === "1") {
           e.preventDefault();
-          handleFail();
+          answer(() => handleFail());
         }
         if (e.key === "2") {
           e.preventDefault();
-          handlePass(false);
+          answer(() => handlePass(false));
         }
         if (e.key === "3") {
           e.preventDefault();
-          handlePass(true);
+          answer(() => handlePass(true));
         }
       }
     }
@@ -1807,6 +1810,20 @@ function StudyScreen() {
   const hasPrev = cursor > 0;
   const hasNext = currentCard?.status === "rated" && cursor < cards.length - 1;
 
+  function answer(rate: () => Promise<void>) {
+    if (answeringRef.current) return;
+    answeringRef.current = rate()
+      .catch((err) => {
+        console.error("answer error:", err);
+        // Another window has the database: the user is told of that already.
+        if (isElsewhereError(err)) return;
+        alert("Answer not saved", "Your answer could not be saved. Rate the card again.");
+      })
+      .finally(() => {
+        answeringRef.current = null;
+      });
+  }
+
   async function handleFail(fromReRate = false) {
     flashRating("fail");
     // Cancel voice auto-advance if pending
@@ -1820,7 +1837,8 @@ function StudyScreen() {
     }
     // Read from ref for fresh data (reRateCard may have updated cards before calling us)
     const liveCard = cardsRef.current[cursor];
-    if (!liveCard) return;
+    // Rated since this render, by a tap that landed before the next card was up.
+    if (!liveCard || liveCard.status === "rated") return;
 
     const item = liveCard.item;
     const card = item.srsCard;
@@ -1914,7 +1932,8 @@ function StudyScreen() {
     }
     // Read from ref for fresh data (reRateCard may have updated cards before calling us)
     const liveCard = cardsRef.current[cursor];
-    if (!liveCard) return;
+    // Rated since this render, by a tap that landed before the next card was up.
+    if (!liveCard || liveCard.status === "rated") return;
 
     const item = liveCard.item;
     const card = item.srsCard;
@@ -2031,7 +2050,8 @@ function StudyScreen() {
       return;
     }
     const liveCard = cardsRef.current[cursor];
-    if (!liveCard) return;
+    // Rated since this render, by a tap that landed before the next card was up.
+    if (!liveCard || liveCard.status === "rated") return;
 
     const item = liveCard.item;
     const card = item.srsCard;
@@ -2097,7 +2117,8 @@ function StudyScreen() {
       return;
     }
     const liveCard = cardsRef.current[cursor];
-    if (!liveCard) return;
+    // Rated since this render, by a tap that landed before the next card was up.
+    if (!liveCard || liveCard.status === "rated") return;
 
     const item = liveCard.item;
     const card = item.srsCard;
@@ -2223,14 +2244,14 @@ function StudyScreen() {
 
     // Hard on review cards → auto-mark for review
     if (rating === Rating.Hard && card.state === 2) {
-      await markForReview(drizzleDb!, card.entryId, card.kanjiLiteral, card.listId, dayResetHour);
-      setMarkedSet((prev) => {
-        const next = new Set(prev);
-        // Same key shape as the prefill and the badge — this wrote `k:`/`e:`,
-        // so the flag never lit up from an automatic mark.
-        next.add(`${card.entryId}-${card.kanjiLiteral ?? ""}`);
-        return next;
-      });
+      // The answer is stored: a flag that fails must not have it given again.
+      await markForReview(drizzleDb!, card.entryId, card.kanjiLiteral, card.listId, dayResetHour)
+        .then(() => {
+          // Same key shape as the prefill and the badge — this wrote `k:`/`e:`,
+          // so the flag never lit up from an automatic mark.
+          setMarkedSet((prev) => new Set(prev).add(`${card.entryId}-${card.kanjiLiteral ?? ""}`));
+        })
+        .catch((err) => console.warn("could not flag the card:", err));
     }
 
     return { state: updated.state, due: updated.due };
@@ -2254,9 +2275,6 @@ function StudyScreen() {
     // The correct-in-a-row count rides in `updates` and is persisted — it used
     // to live in a ref that died with the screen, so a card answered twice and
     // left came back to a count of zero and stayed due forever.
-    // An unseen card's first answer is what spends the session's allowance.
-    if (card.simpleStage == null) newAnsweredRef.current.add(card.id);
-
     const decision = nextSimpleReview(card, action);
     const updates = decision.updates;
     const graduated = decision.graduated;
@@ -2276,6 +2294,8 @@ function StudyScreen() {
         card.id,
       ],
     );
+    // An unseen card's first answer is what spends the session's allowance.
+    if (card.simpleStage == null) newAnsweredRef.current.add(card.id);
 
     return {
       graduated,
@@ -2586,7 +2606,7 @@ function StudyScreen() {
     }
     isLongPressRef.current = false;
     setLongPressActive(false);
-    handlePass(wasLongPress);
+    answer(() => handlePass(wasLongPress));
   }
 
   function handleGear() {
@@ -2618,7 +2638,9 @@ function StudyScreen() {
     revealTimeRef.current = Date.now();
     // Update card data: set flipped + revealed
     const next = [...cardsRef.current];
-    next[cursor] = { ...next[cursor], status: "revealed", flipped: true };
+    // A card looked at again keeps its answer, or the next tap would rate it twice.
+    const status = next[cursor].status === "rated" ? "rated" : "revealed";
+    next[cursor] = { ...next[cursor], status, flipped: true };
     cardsRef.current = next;
     setCards(next);
     if (list?.autoPlayAudio && audioDb && displayItem && displayItem.kind === "entry") {
@@ -2642,7 +2664,7 @@ function StudyScreen() {
       setPreSelectedRating("pass");
       handleCardFlip();
       voiceAutoAdvanceRef.current = setTimeout(() => {
-        handlePass(false);
+        answer(() => handlePass(false));
         setVoiceStatus("idle");
       }, 2000);
     } else {
@@ -3058,7 +3080,7 @@ function StudyScreen() {
           >
             <Pressable
               ref={failButtonRef}
-              onPress={() => handleFail()}
+              onPress={() => answer(() => handleFail())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-red-500"
             >
               <Text className="font-medium text-white text-xs">Again</Text>
@@ -3067,7 +3089,7 @@ function StudyScreen() {
               )}
             </Pressable>
             <Pressable
-              onPress={() => handleHard()}
+              onPress={() => answer(() => handleHard())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-amber-500"
             >
               <Text className="font-medium text-white text-xs">Hard</Text>
@@ -3077,7 +3099,7 @@ function StudyScreen() {
             </Pressable>
             <Pressable
               ref={passButtonRef}
-              onPress={() => handlePass(false)}
+              onPress={() => answer(() => handlePass(false))}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-green-500"
             >
               <Text className="font-medium text-white text-xs">Good</Text>
@@ -3086,7 +3108,7 @@ function StudyScreen() {
               )}
             </Pressable>
             <Pressable
-              onPress={() => handleEasy()}
+              onPress={() => answer(() => handleEasy())}
               className="flex-1 items-center justify-center rounded-lg h-14 bg-blue-500"
             >
               <Text className="font-medium text-white text-xs">Easy</Text>
@@ -3103,7 +3125,7 @@ function StudyScreen() {
           >
             <Pressable
               ref={failButtonRef}
-              onPress={() => handleFail()}
+              onPress={() => answer(() => handleFail())}
               className={`flex-1 items-center justify-center rounded-lg h-14 bg-red-500 ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
             >
               <Text className="font-medium text-white">
