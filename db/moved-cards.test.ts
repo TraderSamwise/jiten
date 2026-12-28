@@ -7,12 +7,13 @@ import SQLite from "better-sqlite3";
 import type Database from "better-sqlite3";
 import type { Client } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
-import { createMigratedDb, createTestDb } from "@/test/test-db";
+import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
 import { giveDefaultsFixedIds } from "./default-ids";
 import { moveCardsInCloud } from "./moved-cards";
 import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
 import { CARDS_MOVED_KEY, COMPARED_VERSION_KEY } from "./sync-local";
+import type { WrappedUserDb } from "./user-db";
 
 vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
@@ -187,7 +188,7 @@ it("goes on with what it found though the list only then gets it", async () => {
   expect(live(file, "id", `list_entries WHERE list_id = '${WORDS}'`)).toEqual(["one-1", "one-2"]);
 });
 
-describe("a server that refuses writes", () => {
+describe("a server that refuses writes, or a device that does", () => {
   const MINUTE = 60_000;
   let device: Database.Database;
   let cloud: Client;
@@ -215,10 +216,10 @@ describe("a server that refuses writes", () => {
   afterEach(() => void vi.useRealTimers());
 
   /** The app tries every 30 seconds. */
-  async function tries(n: number, background = true) {
+  async function tries(n: number, { background = true, db = open(device) as WrappedUserDb } = {}) {
     const results: boolean[] = [];
     for (let i = 0; i < n; i++) {
-      results.push((await sync(open(device), cloud, { userId: "me", background })).ok);
+      results.push((await sync(db, cloud, { userId: "me", background })).ok);
       vi.setSystemTime(Date.now() + MINUTE / 2);
     }
     return results;
@@ -258,24 +259,75 @@ describe("a server that refuses writes", () => {
   it("is searched each time the user asks", async () => {
     await gotFixedIds(device);
     await tries(3);
-    await tries(3, false);
+    await tries(3, { background: false });
     expect(seen.searches).toBe(4);
   });
 
-  it("gets the cards of a list moved that has its fixed id only since the search", async () => {
-    addList(device, "two", "JLPT N4 Words", 1);
-    addCard(device, "d", "two");
-    server.pragma("foreign_keys = OFF");
-    addList(server, "two", "JLPT N4 Words", 1);
-    addCard(server, "d", "two");
-    server.pragma("foreign_keys = ON");
+  /** The device has no room for what `isRefused` says. */
+  const full = (isRefused: (key: unknown) => boolean) =>
+    withStatements(open(device), (db) => ({
+      runAsync: async (sql, params) => {
+        if (isRefused(params?.[0])) throw new Error("database or disk is full");
+        return db.runAsync(sql, params);
+      },
+    }));
+
+  it.each([
+    ["cards to move", async () => {}],
+    ["none", async () => void server.exec("DELETE FROM srs_cards WHERE list_id = 'one'")],
+  ])("is searched twice at most for a device without any room, with %s", async (_what, change) => {
     await gotFixedIds(device);
-    await tries(2);
+    await change();
     refuses = false;
-    await getsFixedIds(device);
-    expect(await tries(2)).toEqual([true, true]);
-    expect(cardsThere()).toEqual([...MOVED, "d default-jlpt-n4-words"]);
+    await tries(20, { db: full(() => true) });
+    expect(seen.searches).toBeLessThanOrEqual(2);
+    expect(seen.compares).toBe(1);
   });
+
+  it("gets what a device has that finds no room to note the search", async () => {
+    await gotFixedIds(device);
+    refuses = false;
+    const db = full((key) => key === CARDS_MOVED_KEY);
+    addNote(device, "木");
+    expect(await tries(10, { db })).toEqual(Array(10).fill(true));
+    expect(seen.searches).toBe(1);
+    expect(cardsThere()).toEqual(MOVED);
+    expect(live(server, "literal", "user_kanji_notes WHERE 1")).toEqual(["木", "水", "火"]);
+    // Noted as soon as there is room.
+    await tries(1);
+    vi.setSystemTime(Date.now() + 60 * MINUTE);
+    await tries(1);
+    expect(seen.searches).toBe(1);
+  });
+
+  it.each([
+    ["the server refused", () => tries(2)],
+    ["the device could not note", () => tries(2, { db: full((key) => key === CARDS_MOVED_KEY) })],
+  ])(
+    "gets the cards and sessions moved of a list that has its fixed id only since %s",
+    async (what, wait) => {
+      addList(device, "two", "JLPT N4 Words", 1);
+      addCard(device, "d", "two");
+      server.pragma("foreign_keys = OFF");
+      addList(server, "two", "JLPT N4 Words", 1);
+      addCard(server, "d", "two");
+      insert(server, "practice_sessions", {
+        ...{ id: "s", session_id: "s", list_id: "two", practice_mode: "simple" },
+        ...{ started_at: day(2), duration_ms: 1, total_items: 1, correct_count: 1 },
+      });
+      server.pragma("foreign_keys = ON");
+      await gotFixedIds(device);
+      refuses = what === "the server refused";
+      await wait();
+      refuses = false;
+      await getsFixedIds(device);
+      expect(await tries(2)).toEqual([true, true]);
+      expect(cardsThere()).toEqual([...MOVED, "d default-jlpt-n4-words"]);
+      expect(server.prepare("SELECT list_id FROM practice_sessions").pluck().all()).toEqual([
+        "default-jlpt-n4-words",
+      ]);
+    },
+  );
 
   it("gets a card moved that another device sent under an old id since the search", async () => {
     await gotFixedIds(device);

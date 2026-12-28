@@ -54,7 +54,8 @@ export async function moveCardsInCloud(
   // Before a hard sync, no sync may have done so yet. It asks for nothing once it is done.
   await prepareServer(db, turso);
   const before = background ? lastSearch.recent(turso) : null;
-  const { lists, cards, sessions } = before ?? (await search(turso));
+  const found = before ?? (await search(turso));
+  const { lists, cards, sessions } = found;
   // Past the indexes, of which damage may have left one that cannot be read or has lost a row.
   const movedHere = await db.getAllAsync<{ id: string; list_id: string }>(
     `SELECT id, list_id FROM srs_cards NOT INDEXED
@@ -96,6 +97,17 @@ export async function moveCardsInCloud(
     ]);
   }
   // What the cloud got since an earlier search is unknown, so the next sync searches again.
-  if (!before || moves.length === 0) await setSyncMeta(db, CARDS_MOVED_KEY, "1");
-  lastSearch.forget(turso);
+  if (before && moves.length > 0) return lastSearch.forget(turso);
+  try {
+    await setSyncMeta(db, CARDS_MOVED_KEY, "1");
+    lastSearch.forget(turso);
+  } catch {
+    // A device without room can still send. The next tries have only the others left to move.
+    const isLeft = (row: Row) => !moves.some(([oldId]) => oldId === String(row.list_id));
+    lastSearch.keep(turso, {
+      ...found,
+      cards: cards.filter(isLeft),
+      sessions: sessions.filter(isLeft),
+    });
+  }
 }
