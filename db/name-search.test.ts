@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import type { SQLiteDatabase } from "expo-sqlite";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { searchNames, type NameFilter } from "./name-search";
 
 let raw: Database.Database;
@@ -77,6 +77,10 @@ describe("searchNames", () => {
     expect(await search("jon")).toEqual(["ジョン"]);
   });
 
+  test.each(["すずき", "suzuki"])("%s has room for the name in katakana", async (query) => {
+    expect((await search(query)).slice(0, 3)).toEqual(["鈴木", "鈴樹", "スズキ"]);
+  });
+
   test("finds the beginning of a name in kanji", async () => {
     expect(await search("鈴木")).toEqual(["鈴木", "鈴木田"]);
   });
@@ -93,6 +97,18 @@ describe("searchNames", () => {
   test("keeps to the filter", async () => {
     expect(await search("ジョン", "person")).toEqual(["ジョン"]);
     expect(await search("ジョン", "place")).toEqual([]);
+  });
+
+  test("a filter does not read all the names of its category", async () => {
+    raw.exec(`CREATE INDEX by_kanji ON names(kanji); CREATE INDEX by_kana ON names(kana);
+      CREATE INDEX by_category ON names(category);`);
+    const getAll = vi.spyOn(db, "getAllAsync");
+    await search("すずき", "person");
+    const [sql, params] = getAll.mock.calls.at(-1)!;
+    const plan = raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(params) as { detail: string }[];
+    const details = plan.map((step) => step.detail).join("\n");
+    expect(details).toContain("by_kana");
+    expect(details).not.toMatch(/by_category|SCAN names/);
   });
 });
 

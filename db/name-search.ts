@@ -40,7 +40,8 @@ export async function searchNames(
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  const categoryClause = filter !== "all" ? " AND category = ?" : "";
+  // The + keeps SQLite off the index on category, which is slower than any of the others.
+  const categoryClause = filter !== "all" ? " AND +category = ?" : "";
   const categoryParam = filter !== "all" ? [filter] : [];
 
   try {
@@ -59,8 +60,9 @@ export async function searchNames(
 const LAST_CHARACTER = "\u{10FFFF}";
 
 /**
- * Names that begin with `input` in kanji or in kana: whole names first, in the script
- * they were typed in and then in the other, then by how many people have the name.
+ * Names that begin with `input` in kanji or in kana. Whole names come first: in the script
+ * they were typed in, by how many people have them, and then in the other script. マリア has
+ * no count, so for まりあ it comes before the many spellings that have none either.
  *
  * The counts say little about two spellings that are close (see data/README.md), but in
  * a list that only moves a row, and without them 鈴木 is not among the first thirty すずき.
@@ -72,14 +74,22 @@ async function searchByPrefix(
   categoryClause: string,
   categoryParam: string[],
 ): Promise<NameEntry[]> {
-  const kana = [...new Set([input, toHiragana(input), toKatakana(input)])];
+  const hiragana = toHiragana(input);
+  const katakana = toKatakana(input);
+  const kana = [...new Set([input, hiragana, katakana])];
   const sources = [["kanji", input], ...kana.map((text) => ["kana", text])];
-  const byFrequency = (await hasNameFreqColumn(extDb)) ? "name_freq IS NULL, name_freq DESC," : "";
+  const hasCounts = await hasNameFreqColumn(extDb);
+  const byFrequency = hasCounts ? "name_freq IS NULL, name_freq DESC," : "";
+  const uncounted = hasCounts && input !== katakana ? "name_freq IS NULL" : "0";
   const rows = await extDb.getAllAsync<NameRow>(
     `SELECT id, kanji, kana, name_type, translation FROM names
      WHERE (${sources.map(([column]) => `${column} >= ? AND ${column} < ?`).join(" OR ")})
      ${categoryClause}
-     ORDER BY CASE WHEN kanji = ? OR kana = ? THEN 0 WHEN kana IN (?, ?) THEN 1 ELSE 2 END,
+     ORDER BY CASE
+         WHEN kanji = ? OR kana = ? THEN CASE WHEN ${uncounted} THEN 2 ELSE 0 END
+         WHEN kana IN (?, ?) THEN 1
+         ELSE 3
+       END,
        ${byFrequency} LENGTH(kana), id
      LIMIT ?`,
     [
@@ -87,8 +97,8 @@ async function searchByPrefix(
       ...categoryParam,
       input,
       input,
-      toHiragana(input),
-      toKatakana(input),
+      hiragana,
+      katakana,
       limit,
     ],
   );
