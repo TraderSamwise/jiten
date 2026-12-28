@@ -49,7 +49,10 @@ const extendedDbMocks = vi.hoisted(() => ({
 const platform = vi.hoisted(() => ({ OS: "web" }));
 const app = vi.hoisted(() => ({ changesTo: (_state: string) => {} }));
 
-const webLockMocks = vi.hoisted(() => ({ release: () => {} }));
+const webLockMocks = vi.hoisted(() => ({
+  release: () => {},
+  onOffered: (_take: () => void) => {},
+}));
 
 vi.mock("expo-sqlite", () => ({
   openDatabaseAsync: vi.fn(),
@@ -76,6 +79,10 @@ vi.mock("./web-lock", async (importActual) => ({
   ...(await importActual<typeof import("./web-lock")>()),
   onReleaseRequested: (callback: () => void) => {
     webLockMocks.release = callback;
+    return () => {};
+  },
+  onDatabaseOffered: (take: () => void) => {
+    webLockMocks.onOffered(take);
     return () => {};
   },
 }));
@@ -428,6 +435,49 @@ describe("DatabaseProvider", () => {
       await returnToTab();
       await waitFor(() => expect(finishOpens).toHaveLength(2));
       await act(async () => finishAudio());
+    });
+
+    it("shows no error for optional data that failed because another window took it", async () => {
+      let fail = () => {};
+      dictDownloadMocks.hasInstalledAudioDb.mockImplementationOnce(
+        () => new Promise((_, reject) => (fail = () => reject(new Error("read failed")))),
+      );
+      const { result } = await mountOpening();
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(dictDownloadMocks.hasInstalledAudioDb).toHaveBeenCalledOnce());
+      act(() => webLockMocks.release());
+      dictDownloadMocks.fetchManifest.mockImplementation(() => new Promise(() => {}));
+      await returnToTab();
+      await act(async () => fail());
+      expect(result.current.downloadStatus.state).not.toBe("error");
+    });
+
+    it("goes on with a download that another window cut off", async () => {
+      dictDownloadMocks.isDictFull.mockResolvedValue(false);
+      dictDownloadMocks.fetchManifest.mockResolvedValue({
+        version: 23,
+        url: "https://example.com/dict.db",
+      });
+      let cutOff = () => {};
+      dictDownloadMocks.downloadFullDictionary.mockImplementationOnce(
+        () => new Promise((_, reject) => (cutOff = () => reject(new Error("cut off")))),
+      );
+      let offered = () => {};
+      webLockMocks.onOffered = (take) => (offered = take);
+      const { result } = await mountOpening();
+      await returnToTab();
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledOnce());
+      act(() => webLockMocks.release());
+      await act(async () => cutOff());
+
+      act(() => offered());
+      await waitFor(() => expect(finishOpens).toHaveLength(2));
+      await act(async () => finishOpens[1]());
+      await waitFor(() =>
+        expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledTimes(2),
+      );
+      expect(result.current.dictDb).not.toBeNull();
     });
   });
 
