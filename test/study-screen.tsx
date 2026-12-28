@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   dictDb: {},
   spelling: {} as Record<number, string>,
   similar: {} as Record<string, string>,
+  missing: [] as number[],
 }));
 
 vi.mock("react-native", async () => {
@@ -144,7 +145,8 @@ vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ markDirty: h.markDirty }),
 }));
 vi.mock("@/db/search", () => ({
-  getEntries: async (_db: unknown, ids: number[]) => ids.map(word),
+  getEntries: async (_db: unknown, ids: number[]) =>
+    ids.filter((id) => !h.missing.includes(id)).map(word),
 }));
 vi.mock("@/db/kanji-search", () => ({
   getKanjiBatchAsync: async () => [],
@@ -189,6 +191,11 @@ function word(id: number): DictEntry {
 export function spellLikeWord1(other: number) {
   h.spelling = { 1: "待つ", [other]: "持つ" };
   h.similar = { 待: "持", 持: "待" };
+}
+
+/** Words the installed dictionary does not have. */
+export function lackWords(...ids: number[]) {
+  h.missing = ids;
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -313,6 +320,7 @@ export const openStudy = () => openScreen(StudyScreen);
 export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
+  h.missing = [];
   cleanup();
   await settle();
 }

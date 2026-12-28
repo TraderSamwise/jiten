@@ -4,6 +4,8 @@ import { useAtom } from "jotai";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { useUserDb } from "@/db/user-provider";
+import { getUserDrizzle } from "@/db/drizzle";
+import { changeList } from "@/lib/study-place";
 import { useListsStore } from "@/stores/lists";
 import {
   flashcardFlipAnimationAtom,
@@ -192,24 +194,25 @@ export function FlashcardSettingsModal({
       }
     }
 
-    const now = new Date().toISOString();
-    await userDb.runAsync(
-      "UPDATE lists SET flashcard_mode = ?, front_faces = ?, back_faces = ?, auto_play_audio = ?, confusion_detection = ?, voice_mode = ?, typing_mode = ?, mnemonic_cloze = ?, learning_steps = ?, relearning_steps = ?, new_per_session = ?, configured = 1, updated_at = ? WHERE id = ?",
-      [
-        mode,
-        JSON.stringify(frontFaces),
-        JSON.stringify(backFaces),
-        autoPlayAudio ? 1 : 0,
-        confusionDetection ? 1 : 0,
-        voiceMode ? 1 : 0,
-        typingMode ? 1 : 0,
-        mnemonicCloze ? 1 : 0,
-        learningSteps ? JSON.stringify(learningSteps) : null,
-        relearningSteps ? JSON.stringify(relearningSteps) : null,
-        newPerSession,
-        now,
-        listId,
-      ],
+    const updatedAt = await changeList(getUserDrizzle(userDb), listId, (now) =>
+      userDb.runAsync(
+        "UPDATE lists SET flashcard_mode = ?, front_faces = ?, back_faces = ?, auto_play_audio = ?, confusion_detection = ?, voice_mode = ?, typing_mode = ?, mnemonic_cloze = ?, learning_steps = ?, relearning_steps = ?, new_per_session = ?, configured = 1, updated_at = ? WHERE id = ?",
+        [
+          mode,
+          JSON.stringify(frontFaces),
+          JSON.stringify(backFaces),
+          autoPlayAudio ? 1 : 0,
+          confusionDetection ? 1 : 0,
+          voiceMode ? 1 : 0,
+          typingMode ? 1 : 0,
+          mnemonicCloze ? 1 : 0,
+          learningSteps ? JSON.stringify(learningSteps) : null,
+          relearningSteps ? JSON.stringify(relearningSteps) : null,
+          newPerSession,
+          now,
+          listId,
+        ],
+      ),
     );
     const updates: Partial<WordList> = {
       configured: true,
@@ -224,7 +227,7 @@ export function FlashcardSettingsModal({
       learningSteps,
       relearningSteps,
       newPerSession,
-      updatedAt: now,
+      updatedAt,
     };
     updateList(listId, updates);
     onSaved?.(updates);
