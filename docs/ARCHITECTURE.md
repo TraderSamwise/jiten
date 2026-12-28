@@ -1128,7 +1128,13 @@ Screens using this pattern:
 
 ### Hard Sync (`components/HardSyncModal.tsx`)
 
-Available in Settings > Data when signed in. Wipes the local copy of what the cloud has (`resetLocalUserData()` — clears the synced and history tables, `app_flags`, and `sync_meta` but for the owner and the note that nothing of an earlier build is unsent), reloads in-memory stores, then forces a full sync pull from Turso. Since `app_flags` are cleared, default lists and books are re-seeded on next mount.
+Available in Settings > Data when signed in. `resetLocalUserData()` wipes the local copy of what the cloud has, the in-memory stores are reloaded, and a sync then fetches everything. "Use Cloud Data" after a refresh does the same.
+
+- **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner and the note that nothing of an earlier build is unsent). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
+- **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe.
+- **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a backup leaves them out. The first sign-in's "Use Cloud Data" clears the history too (`wipeLocalData()`), as nobody knows whose it is.
+- **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next mount replaces the words of the default lists and creates what is missing, which mends a damaged one.
+- **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them.
 
 ### Data deletion (`components/DeleteDataModal.tsx`)
 

@@ -48,6 +48,15 @@ export const REPAIR_RATCHETED_INTERVALS = `UPDATE srs_cards SET
      AND deleted_at IS NULL`;
 
 /**
+ * Cards that are still as the repair here left them. The cloud has them as they
+ * were before, under the same date, so a copy from there would undo it for good.
+ * The repair counts `simple_n` from the moment it ran, just before the flag's.
+ */
+export const REPAIRED_HERE = `EXISTS (SELECT 1 FROM app_flags
+   WHERE key = '${REPAIR_FLAG}' AND srs_cards.updated_at < value
+     AND ABS(julianday(value) - julianday('2001-01-01') - simple_n + simple_interval) < 0.01)`;
+
+/**
  * Run the repair if this device has not. Returns how many cards were lifted, or
  * -1 if it had already run.
  *

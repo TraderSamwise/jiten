@@ -15,15 +15,18 @@ interface HardSyncModalProps {
 
 export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
   const userDb = useUserDb();
-  const { triggerSync } = useSync();
+  const { triggerSync, withoutSync } = useSync();
   const [syncing, setSyncing] = useState(false);
 
   async function handleHardSync() {
     if (!userDb) return;
     setSyncing(true);
     try {
-      await resetLocalUserData(userDb);
-      await hydrateUserStores(userDb);
+      // A sync still running would record as pulled what is wiped here.
+      await withoutSync(async () => {
+        await resetLocalUserData(userDb);
+        await hydrateUserStores(userDb);
+      });
       await triggerSync();
       onClose();
     } catch (err) {
@@ -47,9 +50,10 @@ export function HardSyncModal({ visible, onClose }: HardSyncModalProps) {
           >
             <Text className="text-lg font-semibold text-foreground mb-2">Hard Sync</Text>
             <Text className="text-sm text-muted-foreground mb-4">
-              This will delete all local data and re-download everything from the cloud. Default
-              study lists will be re-created. Local-only changes that haven{"'"}t been synced will
-              be lost.
+              This will clear your lists, flashcards, books, notes and progress from this device and
+              download them again from the cloud. Changes that haven{"'"}t been synced will be lost.
+              Review and practice history that is only on this device is kept, and so are the
+              settings of default study lists. Their words are restored when the app next starts.
             </Text>
 
             <View className="flex-row gap-2">

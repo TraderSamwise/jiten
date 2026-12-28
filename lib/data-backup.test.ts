@@ -12,6 +12,23 @@ import {
 } from "./data-backup";
 
 describe("data backup", () => {
+  it("leaves out reviews whose card is gone, which no restore could take", async () => {
+    const db = createTestDb();
+    const add = (id: string) =>
+      db.runAsync("INSERT INTO review_logs VALUES (?, ?, 3, 0, '', 0, 0, 0, 0, '')", [id, id]);
+    await db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, due, stability, difficulty, elapsed_days,
+        scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('here', 1, '', 0, 0, 0, 0, 0, 0, 0, '', '')`,
+    );
+    await db.runAsync("PRAGMA foreign_keys = OFF");
+    await add("here");
+    await add("gone");
+    const { tables } = await attemptBackup(db);
+    expect(tables.review_logs).toEqual([expect.objectContaining({ card_id: "here" })]);
+    db.close();
+  });
+
   it("round-trips local-only history tables through backup and import", async () => {
     const sourceDb = createTestDb();
     const targetDb = createTestDb();

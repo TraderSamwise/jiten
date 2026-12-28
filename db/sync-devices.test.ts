@@ -16,10 +16,19 @@ import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
 import { clearPin, setPin } from "@/lib/furigana-pins";
 import { importListToDb } from "@/lib/list-transfer";
 import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
+import { getEntryPracticeStats } from "@/lib/practice-stats";
+import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { setBookSaved } from "@/lib/saved-books";
 import { getUserDrizzle } from "./drizzle";
 import { awardCrown } from "./rtk-progress";
-import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "./sync-helpers";
+import { repairRatchetedIntervals } from "./simple-repair";
+import {
+  CLOUD_APPEND_TABLES,
+  LOCAL_APPEND_TABLES,
+  MUTABLE_TABLES,
+  resetLocalUserData,
+  softDelete,
+} from "./sync-helpers";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
@@ -1107,3 +1116,166 @@ async function newestEditWins(seed: number): Promise<boolean> {
   }
   return true;
 }
+
+describe("taking everything from the cloud again", () => {
+  /** One row in each table, all with the same id, so that each finds its parent. */
+  async function fill({ db }: Device) {
+    for (const { name } of [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]) {
+      const columns = (
+        await db.getAllAsync<{ name: string; type: string }>(`PRAGMA table_info(${name})`)
+      ).filter((column) => column.name !== "deleted_at" && !column.name.startsWith("is_"));
+      const values = columns.map((column) =>
+        column.type !== "TEXT" ? 1 : /_at$|^due$/.test(column.name) ? now() : "x",
+      );
+      await db.runAsync(
+        `INSERT INTO ${name} (${columns.map((column) => column.name)})
+         VALUES (${values.map(() => "?")})`,
+        values,
+      );
+    }
+  }
+  const SYNCED: string[] = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES].map((table) => table.name);
+  const ONLY_HERE = LOCAL_APPEND_TABLES.map((table) => table.name).filter(
+    (name) => !SYNCED.includes(name),
+  );
+  const empty = async (device: Device, tables: string[]) => {
+    const counts = await Promise.all(tables.map((table) => count(device, table)));
+    return tables.filter((_, i) => counts[i] === 0);
+  };
+
+  it("gets it all back wherever the app is closed on the way", async () => {
+    const [a] = devices;
+    await fill(a);
+    await syncOn(a);
+    const run = a.db.runAsync;
+    const lost: string[] = [];
+    let closed = true;
+    for (let n = 0; closed; n++) {
+      let writes = 0;
+      a.db.runAsync = async (sql, params) => {
+        if (writes++ >= n) throw new Error("closed");
+        return run(sql, params);
+      };
+      closed = await resetLocalUserData(a.db).then(
+        () => false,
+        () => true,
+      );
+      a.db.runAsync = run;
+      await run("ROLLBACK").catch(() => {});
+      expect((await syncOn(a)).ok).toBe(true);
+      const missing = await empty(a, SYNCED);
+      if (missing.length) lost.push(`${n} writes: ${missing}`);
+      // Whatever that did, the next one starts with everything here.
+      await run("DELETE FROM sync_meta WHERE key LIKE 'last_%' OR key LIKE 'compared_%'");
+      await syncOn(a);
+    }
+    expect(lost).toEqual([]);
+  });
+
+  it("keeps the history that only this device has", async () => {
+    const [a] = devices;
+    await fill(a);
+    await syncOn(a);
+    const before = await getEntryPracticeStats(a.db, 1);
+    expect(before.total).toBe(2);
+    await resetLocalUserData(a.db);
+    expect(await empty(a, SYNCED)).toEqual(SYNCED);
+    await syncOn(a);
+    expect(await empty(a, [...SYNCED, ...ONLY_HERE])).toEqual([]);
+    expect(await getEntryPracticeStats(a.db, 1)).toEqual(before);
+    expect(await a.db.getAllAsync("PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("keeps the place and settings in default lists, and restores their words", async () => {
+    const [a] = devices;
+    const dict = {
+      getFirstAsync: async () => ({}),
+      getAllAsync: async (sql: string) =>
+        sql.includes("FROM entries")
+          ? [{ id: 1 }, { id: 2 }]
+          : [{ literal: "日" }, { literal: "月" }],
+    } as unknown as Parameters<typeof seedDefaultListsIfNeeded>[1];
+    const launch = () => seedDefaultListsIfNeeded(a.db, dict);
+    const ids = ["default-jlpt-n5-kanji", "default-jlpt-n5-words", "default-rtk-lesson-1"];
+    const lists = () =>
+      a.db.getAllAsync<Row>(
+        `SELECT id, study_position, flashcard_mode,
+           (SELECT COUNT(*) FROM list_entries WHERE list_id = lists.id) AS words,
+           (SELECT COUNT(*) FROM srs_cards WHERE list_id = lists.id) AS cards
+         FROM lists WHERE id IN (?, ?, ?) ORDER BY id`,
+        ids,
+      );
+    await launch();
+    const all = await count(a, "lists");
+    for (const id of ids) {
+      await a.db.runAsync(
+        "UPDATE lists SET study_position = 1, flashcard_mode = 'srs', updated_at = ? WHERE id = ?",
+        [now(), id],
+      );
+      await a.db.runAsync(
+        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, ?, 1, '', 0, 0, 0, 0, 0, 0, 0, ?, ?)`,
+        [id, id, now(), now()],
+      );
+    }
+    await syncOn(a);
+    const before = await lists();
+    expect(before).toEqual(
+      ids.map((id) => ({ id, study_position: 1, flashcard_mode: "srs", words: 2, cards: 1 })),
+    );
+    // What a user may run it for: a word missing here, a whole list there.
+    await a.db.runAsync("DELETE FROM list_entries WHERE list_id = ? AND position = 0", [ids[0]]);
+    await softDelete(a.db, "lists", "id = ?", ["default-jlpt-n1-words"]);
+
+    await resetLocalUserData(a.db);
+    await syncOn(a);
+    expect((await lists()).map((list) => list.words)).toEqual([1, 2, 2]);
+    await launch();
+    expect(await lists()).toEqual(before);
+    expect(await count(a, "lists WHERE deleted_at IS NULL")).toBe(all);
+    expect(await count(a, "list_entries")).toBe(all * 2);
+  });
+
+  it("leaves repaired intervals as they are, and repairs no card again", async () => {
+    const [a, b] = devices;
+    const review = (id: string, interval: number) =>
+      a.db.runAsync(
+        `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, simple_stage, simple_n, simple_interval,
+           created_at, updated_at)
+         VALUES (?, 'l', 1, '', 0, 0, 0, 0, 15, 3, 0, 1, julianday(?) - 2451910.5 + ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET simple_n = excluded.simple_n,
+           simple_interval = excluded.simple_interval, updated_at = excluded.updated_at`,
+        [id, now(), interval, interval, now(), now()],
+      );
+    const cards = () =>
+      a.db.getAllAsync<Row>("SELECT id, simple_n, simple_interval FROM srs_cards ORDER BY id");
+    // SQLite's own clock is the real one, and the repair reads it.
+    vi.setSystemTime(vi.getRealSystemTime() - 90 * 86_400_000);
+    await createList(a, "l");
+    for (const id of ["climbing", "ratcheted", "reviewed", "reviewed elsewhere"])
+      await review(id, id === "climbing" ? 5 : 1 / 3);
+    await syncOn(a);
+    await syncOn(b);
+    vi.setSystemTime(vi.getRealSystemTime());
+    expect(await repairRatchetedIntervals(a.db)).toBe(3);
+    pass(86_400_000);
+    // Back at the floor honestly, which looks like what the repair is for.
+    await review("reviewed", 1 / 3);
+    await syncOn(a);
+    const before = await cards();
+    await b.db.runAsync(
+      "UPDATE srs_cards SET simple_interval = 9, updated_at = ? WHERE id = 'reviewed elsewhere'",
+      [now()],
+    );
+    await syncOn(b);
+
+    await resetLocalUserData(a.db);
+    await syncOn(a);
+    expect(await repairRatchetedIntervals(a.db)).toBe(-1);
+    const after = await cards();
+    expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+    expect(after[3].simple_interval).toBe(9);
+  });
+});

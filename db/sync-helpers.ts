@@ -1,3 +1,5 @@
+import { REPAIRED_HERE, REPAIR_FLAG } from "./simple-repair";
+import { writeTogether } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
 /** Soft-delete a row: set deleted_at and updated_at */
@@ -130,23 +132,49 @@ export const DATA_OWNER_KEY = "data_owner";
 /** `sync_meta` key: `queueUnsentChanges` has made up for what earlier builds never sent. */
 export const UNSENT_QUEUED_KEY = "unsent_changes_queued";
 
-/**
- * Wipe all user data rows. Schema stays intact — sync pull repopulates from remote.
- * The owner stays too, so a wipe cut short does not make the rest anyone's.
- */
-export async function resetLocalUserData(db: WrappedUserDb) {
-  const tables = [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES].map((t) => t.name);
-  for (const table of tables) {
-    await db.runAsync(`DELETE FROM ${table}`);
-  }
+/** The owner stays noted: data that is left, or comes back, is still theirs. */
+async function clearTables(
+  db: WrappedUserDb,
+  tables: readonly { name: string }[],
+  kept: Record<string, string> = {},
+) {
+  // Without the seeding flags the defaults are created again
+  for (const { name } of [...tables, { name: "app_flags" }])
+    await db.runAsync(`DELETE FROM ${name} WHERE (${kept[name] ?? "0"}) IS NOT TRUE`);
   // Nothing that an earlier build failed to send is left either.
   await db.runAsync("DELETE FROM sync_meta WHERE key NOT IN (?, ?)", [
     DATA_OWNER_KEY,
     UNSENT_QUEUED_KEY,
   ]);
-  // Clear seeding flags so defaults re-create for the new user
-  await db.runAsync("DELETE FROM app_flags");
 }
+
+/**
+ * Rows of synced tables that the cloud has no copy of. Default lists are kept for
+ * their settings and the user's place, which studying one without words resets.
+ * The next launch replaces their words. `lists` is cleared before `list_entries`.
+ */
+const ONLY_HERE = {
+  lists: "id LIKE 'default-%' AND deleted_at IS NULL",
+  list_entries: "list_id IN (SELECT id FROM lists)",
+  srs_cards: REPAIRED_HERE,
+  app_flags: `key = '${REPAIR_FLAG}'`,
+};
+
+/**
+ * Have the next sync fetch everything again. In one transaction, or an app closed
+ * halfway would never fetch what is gone. What the cloud has no copy of stays, and
+ * reviews wait for their cards to come back.
+ */
+export const resetLocalUserData = (db: WrappedUserDb) =>
+  writeTogether(
+    db,
+    () => clearTables(db, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE),
+    true,
+  );
+
+/** Clear data that is not known to be the account's. For `changeDataOwner`. */
+export const wipeLocalData = (db: WrappedUserDb) =>
+  clearTables(db, [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]);
 
 /** Of one account, but never sent: a refresh from the cloud must not lose them. */
 const DEVICE_ONLY_TABLES = ["review_marks", "primitive_note_assoc"];
@@ -157,7 +185,7 @@ const DEVICE_ONLY_TABLES = ["review_marks", "primitive_note_assoc"];
  */
 export async function wipeAccountData(db: WrappedUserDb) {
   for (const table of DEVICE_ONLY_TABLES) await db.runAsync(`DELETE FROM ${table}`);
-  await resetLocalUserData(db);
+  await wipeLocalData(db);
 }
 
 /** Maps user-facing category keys to their underlying tables */

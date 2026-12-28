@@ -42,8 +42,10 @@ export const BACKUP_TABLES: {
   },
   {
     name: "review_logs",
+    // After a hard sync some may be of cards that the cloud never had. They
+    // could not be restored.
     query:
-      "SELECT id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at FROM review_logs",
+      "SELECT id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at FROM review_logs WHERE card_id IN (SELECT id FROM srs_cards)",
   },
   {
     name: "practice_events",

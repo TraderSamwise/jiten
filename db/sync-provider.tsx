@@ -9,7 +9,7 @@ import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import { changeDataOwner, getDataOwner, setDataOwner } from "./data-owner";
-import { resetLocalUserData, wipeAccountData, hasLocalData } from "./sync-helpers";
+import { resetLocalUserData, wipeAccountData, wipeLocalData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
@@ -286,7 +286,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         await changeDataOwner(userDb, userId, async () => {
           if (choice === "use-cloud") {
             // Wipe local, pull from cloud
-            await resetLocalUserData(userDb);
+            await wipeLocalData(userDb);
           } else if (choice === "use-local") {
             // Reset sync cursors so canonical state pushes fresh without keeping stale windows
             await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
@@ -320,15 +320,32 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       .catch(() => {});
   }, [userDb]);
 
+  // Run a task that rewrites the tables with no sync before it is over. A sync
+  // asked for meanwhile is queued, as it is behind another sync.
+  const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
+    while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
+    syncingRef.current = true;
+    try {
+      return await task();
+    } finally {
+      syncingRef.current = false;
+      const pending = pendingSyncRef.current;
+      pendingSyncRef.current = null;
+      if (pending) doSyncRef.current(pending);
+    }
+  }, []);
+
   const syncWithChoice = useCallback(
     async (choice: "merge" | "use-cloud" | "use-local") => {
       if (!userDb) return;
       if (choice === "use-cloud") {
-        await resetLocalUserData(userDb);
-        dirtyRef.current = false;
-        setIsDirtyState(false);
-        await userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]);
-        await hydrateUserStores(userDb);
+        await withoutSync(async () => {
+          await resetLocalUserData(userDb);
+          dirtyRef.current = false;
+          setIsDirtyState(false);
+          await userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]);
+          await hydrateUserStores(userDb);
+        });
       } else if (choice === "use-local") {
         // Reset sync cursors so everything pushes fresh
         await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
@@ -341,7 +358,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       // All paths: trigger a visible forced sync
       await doSyncRef.current(true);
     },
-    [userDb],
+    [userDb, withoutSync],
   );
 
   // Helper to reset the periodic interval timer (called after successful sync)
@@ -471,21 +488,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     },
     [userDb, userId, isRealUser, resetInterval],
   );
-
-  // Run a task that rewrites the tables with no sync before it is over. A sync
-  // asked for meanwhile is queued, as it is behind another sync.
-  const withoutSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
-    while (syncingRef.current) await new Promise((r) => setTimeout(r, 100));
-    syncingRef.current = true;
-    try {
-      return await task();
-    } finally {
-      syncingRef.current = false;
-      const pending = pendingSyncRef.current;
-      pendingSyncRef.current = null;
-      if (pending) doSyncRef.current(pending);
-    }
-  }, []);
 
   // Public triggerSync: always marks dirty before syncing
   const triggerSync = useCallback((): Promise<SyncResult> => {
