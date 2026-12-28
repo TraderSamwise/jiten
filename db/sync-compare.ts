@@ -242,11 +242,26 @@ async function byRow(
   keep("ours", scopes, await here.ask(scopes.map((scope) => read(here, scope))));
   const asked = scopes.filter((scope) => scope.there > 0);
   for (let next = 0; next < asked.length; ) {
-    const request: Scope[] = [];
+    const request: typeof asked = [];
     for (let n = 0; next < asked.length; next++) {
       n += asked[next].there;
       if (request.length > 0 && n > MAX_LISTED) break;
       request.push(asked[next]);
+    }
+    const [first] = request;
+    if (first.there > MAX_LISTED) {
+      // An import or a restore can put any number of rows on one day.
+      const { pk } = first.table;
+      for (let after = "", more = true; more; ) {
+        const where = both(first.where, { sql: `${pk} > ?`, args: [after] });
+        const { sql, args } = read(there, { table: first.table, where });
+        const page = { sql: `${sql} ORDER BY ${pk} LIMIT ${MAX_LISTED}`, args };
+        const [rows] = await there.ask([page]);
+        keep("theirs", request, [rows]);
+        more = rows.length === MAX_LISTED;
+        after = String(rows[rows.length - 1]?.pk);
+      }
+      continue;
     }
     keep("theirs", request, await there.ask(request.map((scope) => read(there, scope))));
   }

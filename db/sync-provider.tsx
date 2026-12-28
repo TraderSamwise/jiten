@@ -13,6 +13,7 @@ import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
+import { withLimit } from "@/lib/with-limit";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
 import {
   changeDataOwner,
@@ -88,24 +89,14 @@ interface QueuedSync {
   settle: (result: Promise<SyncResult>) => void;
 }
 
-/** Fails if `work` takes longer. On Android a request has no limit of its own. */
-const withLimit = <T,>(work: Promise<T>): Promise<T> =>
-  Promise.race([
-    work,
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("Network request timed out")), CONNECT_LIMIT_MS),
-    ),
-  ]);
-
 /** Why a request to the cloud failed, for the user. */
-const reasonOf = (err: unknown) =>
-  isNetworkError(err)
-    ? "There is no connection to the cloud."
-    : isServerFullError(err)
-      ? SERVER_FULL_MESSAGE
-      : err instanceof Error
-        ? err.message
-        : String(err);
+const reasonOf = (err: unknown) => {
+  if (/timed out/i.test(String(err)))
+    return "The cloud did not answer in time. The connection may be too slow.";
+  if (isNetworkError(err)) return "There is no connection to the cloud.";
+  if (isServerFullError(err)) return SERVER_FULL_MESSAGE;
+  return err instanceof Error ? err.message : String(err);
+};
 
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
@@ -235,7 +226,10 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const requestToken = useCallback(
     (refused?: string): Promise<string> => {
       // A token that comes too late is stored, and the next sync finds it.
-      return withLimit(getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!, refused));
+      return withLimit(
+        getTursoToken(userId, getTokenRef.current, env.API_BASE_URL!, refused),
+        CONNECT_LIMIT_MS,
+      );
     },
     [userId],
   );
@@ -252,7 +246,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const requireCloud = useCallback(
     async (work: (turso: Client) => Promise<unknown> = (turso) => turso.execute("SELECT 1")) => {
       try {
-        await withLimit(connect().then(work));
+        await withLimit(connect().then(work), CONNECT_LIMIT_MS);
       } catch (err) {
         // Without that cause, or the server's lack of space would pass for this device's.
         const cause = isServerFullError(err) ? undefined : err;
@@ -451,7 +445,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       let cleared = false;
       try {
         let askedAt = new Date().toISOString();
-        // Before waiting for any sync, as one has no limit if the cloud never answers.
+        // Before waiting for any sync, as one takes minutes to give up if the cloud never answers.
         await requireCloud();
         if (mayLose) {
           const sent = await doSyncRef.current({ asked: true, compareNow: true });

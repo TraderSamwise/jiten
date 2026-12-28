@@ -270,20 +270,21 @@ export async function deleteSelectedData(
     for (const table of cat.append) {
       await db.runAsync(`DELETE FROM ${table}`);
     }
-
-    // Hard-delete append tables remotely (can't sync deletions for append-only). Not sessions:
-    // the next sync does that by date, as another device may have sent some since.
-    if (turso) {
-      for (const table of cat.append) {
-        if (table === "practice_sessions") continue;
-        try {
-          await turso.execute(`DELETE FROM ${table}`);
-        } catch (e) {
-          console.warn(`[DeleteData] Remote delete ${table} failed:`, e);
-        }
-      }
-    }
   }
+
+  // Hard-delete append tables remotely (can't sync deletions for append-only). All at once, as
+  // each waits minutes for a cloud that does not answer. Sessions are left to the next sync: this
+  // may arrive late, and other devices can have sent some since.
+  await Promise.all(
+    [...categories]
+      .flatMap((key) => DATA_CATEGORIES[key]?.append ?? [])
+      .filter((table) => table !== "practice_sessions")
+      .map((table) =>
+        turso
+          ?.execute(`DELETE FROM ${table}`)
+          .catch((e) => console.warn(`[DeleteData] Remote delete ${table} failed:`, e)),
+      ),
+  );
 
   // Clear seeding flags so defaults can re-create if user wants
   if (categories.has("lists")) {

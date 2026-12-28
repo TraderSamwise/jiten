@@ -5,6 +5,7 @@ import { mergeWordsAddedTwice } from "./added-twice";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { isServerFullError, SERVER_FULL_MESSAGE } from "./db-errors";
+import { isRecent, LastFound } from "./last-found";
 import { moveCardsInCloud } from "./moved-cards";
 import { compare, type Difference } from "./sync-compare";
 import {
@@ -22,13 +23,7 @@ import {
   shifted,
   writeForSure,
 } from "./sync-local";
-import {
-  BUMP_IF_CHANGED,
-  BUMP_PUSH_VERSION,
-  MARK_CHANGES,
-  prepareServer,
-  type TableColumns,
-} from "./sync-schema";
+import { BUMP_IF_CHANGED, MARK_CHANGES, prepareServer, type TableColumns } from "./sync-schema";
 import { captureException } from "@/lib/sentry";
 
 export interface SyncResult {
@@ -61,8 +56,6 @@ interface SyncTable {
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
 const LOSING_PAIRS_KEY = "losing_pairs";
 export const REFUSED_KEY = "refused_rows";
-/** A compare reads every row on the server, which is what the hosting bills for. */
-export const COMPARE_INTERVAL_MS = 10 * 60_000;
 /** Past this many newly refused rows the fault is not in the rows, and the user is told. */
 const MAX_REFUSED_ROWS = 20;
 const PUSH_SIZE = 500;
@@ -445,17 +438,18 @@ async function send(
   outgoing: Outgoing[],
   onProgress?: (progress: number) => void,
   onTaken?: (rows: SentRow[]) => void,
-): Promise<{ left: SentRow[]; version: number; pushed: number }> {
+): Promise<{ left: SentRow[]; version: number; raised: number; pushed: number }> {
   const left: SentRow[] = [];
   let version = NaN;
+  let raised = 0;
   let pushed = 0;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
     const chunk = outgoing.slice(i, i + PUSH_SIZE);
-    // With the last rows, so that nobody sees the new version without them.
-    const last = i + PUSH_SIZE >= outgoing.length;
-    // Unless they change nothing: each new version has every other device compare.
-    const before: InStatement[] = last ? [MARK_CHANGES] : [];
-    const after = last ? [pushed > 0 ? BUMP_PUSH_VERSION : BUMP_IF_CHANGED, READ_PUSH_VERSION] : [];
+    // Each batch tells of itself, as the next may never arrive, or this one late. Unless it
+    // changes nothing: each new version has every other device compare.
+    const before = [MARK_CHANGES];
+    const after = [BUMP_IF_CHANGED, READ_PUSH_VERSION];
+    const pushedBefore = pushed;
     for (let sent = false; !sent; ) {
       try {
         const statements = [...before, ...chunk.map((o) => o.statement), ...after];
@@ -468,7 +462,8 @@ async function send(
           if (row && (taken || !row.mutable)) run.known.set(nameOf(row.table, row.key), row.at);
           else if (row) left.push(row);
         });
-        if (last) version = Number(results[results.length - 1].rows[0]?.value ?? 0);
+        if (pushed > pushedBefore) raised++;
+        version = Number(results[results.length - 1].rows[0]?.value ?? 0);
         sent = true;
       } catch (err) {
         // A new row that breaks a rule is skipped, but an update that does fails
@@ -487,7 +482,7 @@ async function send(
     }
     onProgress?.(Math.min(1, (i + PUSH_SIZE) / outgoing.length));
   }
-  return { left, version, pushed };
+  return { left, version, raised, pushed };
 }
 
 /** Rows the server did not take: it has that version, or a newer one, or refused them. */
@@ -529,20 +524,44 @@ const LARGE_COLUMNS = MUTABLE_TABLES.flatMap((table) => {
   return cols.map((col) => ({ name: table.name, pk: table.pk, col, where }));
 });
 
+/** Characters asked for at once: 1.5 MB of Japanese, which is well within a request's limit. */
+const TEXT_PIECE = 500_000;
+
+/**
+ * A text of the server's, or null if it has none, or if an older build replaced it meanwhile.
+ * One with a NUL comes whole, as SQLite counts no further than that.
+ */
+async function fetchText(
+  turso: Client,
+  { name, pk, col }: { name: string; pk: string; col: string },
+  id: string,
+): Promise<string | null> {
+  const hasNul = `instr(${col}, char(0))`;
+  let text = "";
+  let size: number | undefined;
+  for (let from = 1; from <= (size ?? 1); from += TEXT_PIECE) {
+    const { rows } = await turso.execute({
+      sql: `SELECT iif(${hasNul}, ${col}, substr(${col}, ?, ${TEXT_PIECE})) AS piece, iif(${hasNul}, 1, length(${col})) AS size FROM ${name} WHERE ${pk} = ? AND ${col} IS NOT NULL`,
+      args: [from, id],
+    });
+    if (rows.length === 0 || Number(rows[0].size) !== (size ?? Number(rows[0].size))) return null;
+    size = Number(rows[0].size);
+    text += rows[0].piece;
+  }
+  return text;
+}
+
 /** Fetch what is missing here. Returns how many there were. */
 async function pullLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<number> {
   let pulled = 0;
-  for (const { name, pk, col, where } of LARGE_COLUMNS) {
+  for (const column of LARGE_COLUMNS) {
+    const { name, pk, col, where } = column;
     const missingLocal = await localDb.getAllAsync<Record<string, any>>(
       `SELECT ${pk} FROM ${name} WHERE ${col} IS NULL ${where}`,
     );
     for (const row of missingLocal) {
       const id = row[pk];
-      const result = await turso.execute({
-        sql: `SELECT ${col} FROM ${name} WHERE ${pk} = ? AND ${col} IS NOT NULL`,
-        args: [id],
-      });
-      const val = result.rows[0]?.[col] ?? result.rows[0]?.[0];
+      const val = await fetchText(turso, column, id);
       if (!val) continue;
       console.log(`[Sync] pulling blob ${name}.${col}: ${id}`);
       // The app may have stored one of its own since. `db/web-lock.ts` knows this by its text.
@@ -578,7 +597,8 @@ async function pushLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<
       if (remoteHas.has(id)) continue;
       console.log(`[Sync] pushing blob ${name}.${col}: ${id}`);
       await turso.execute({
-        sql: `UPDATE ${name} SET ${col} = ? WHERE ${pk} = ?`,
+        // Another device may have sent its own by the time this arrives.
+        sql: `UPDATE ${name} SET ${col} = ? WHERE ${pk} = ? AND ${col} IS NULL`,
         args: [row[col], id],
       });
     }
@@ -598,11 +618,6 @@ export function isNetworkError(err: unknown): boolean {
   );
 }
 
-const isRecent = (at: string) => {
-  const age = Date.now() - Date.parse(at);
-  return age >= 0 && age < COMPARE_INTERVAL_MS;
-};
-
 /** What a compare found, less what has arrived since. */
 interface Found extends Difference {
   /** When it began, and the server's version then. */
@@ -614,8 +629,7 @@ interface Found extends Difference {
   refused: Set<string>;
 }
 
-/** Kept until a sync gets through, for the account that the client is of. */
-const lastFound = new WeakMap<Client, Found>();
+const lastFound = new LastFound<Found>();
 
 /**
  * What a sync that then failed found shortly before, to go on with instead of a new compare.
@@ -623,9 +637,8 @@ const lastFound = new WeakMap<Client, Found>();
  * sync: both clear COMPARED_AT_KEY.
  */
 async function foundBefore(db: WrappedUserDb, turso: Client): Promise<Found | null> {
-  const last = lastFound.get(turso);
-  if (!last || !isRecent(last.at)) return null;
-  return (await getSyncMeta(db, COMPARED_AT_KEY)) === last.mark ? last : null;
+  const last = lastFound.recent(turso);
+  return last && (await getSyncMeta(db, COMPARED_AT_KEY)) === last.mark ? last : null;
 }
 
 async function findDifference(
@@ -639,7 +652,7 @@ async function findDifference(
   await setSyncMeta(db, COMPARED_AT_KEY, at).catch(() => {});
   const mark = await getSyncMeta(db, COMPARED_AT_KEY);
   const found = { ...difference, at, version, mark: mark ?? "", refused: new Set<string>() };
-  if (mark !== null) lastFound.set(turso, found);
+  if (mark !== null) lastFound.keep(turso, found);
   return found;
 }
 
@@ -673,7 +686,7 @@ export async function sync(
 
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
-    await moveCardsInCloud(localDb, turso);
+    await moveCardsInCloud(localDb, turso, background);
     const { version, clearedUntil, hasAdded, unsent } = await settleClearedHistory(localDb, turso);
     if (unsent && isNetworkError(unsent.reason)) throw unsent.reason;
     // For good, as this sync can still fail.
@@ -760,9 +773,8 @@ export async function sync(
         if (left.length > 0) await takeInstead(run, table, left);
       }
       // Only if nobody else has pushed since we last knew what the server holds.
-      const expected = sent.pushed > 0 ? version + 1 : version;
       pushed = sent.pushed;
-      if (known === version && sent.version === expected) seen = sent.version;
+      if (known === version && sent.version === version + sent.raised) seen = sent.version;
     }
     await saveRefused(run, found !== null);
     const late = lateBy(pushStartedAt);
@@ -774,7 +786,7 @@ export async function sync(
       // For a build from before the compare, should the app be rolled back to one.
       await setSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY, String(seen));
     }
-    lastFound.delete(turso);
+    lastFound.forget(turso);
     // This device holds all that the server had then. A restore goes by it.
     if (known === version) await setSyncMeta(localDb, LAST_PULLED_AT_KEY, startedAt);
     onProgress?.(1);
