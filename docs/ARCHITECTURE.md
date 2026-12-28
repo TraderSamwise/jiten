@@ -710,6 +710,27 @@ style={Platform.OS === "web" ? { maxWidth: 500, width: "100%", alignSelf: "cente
 | `components/CustomHeaderScreen.tsx` | `useWebBackdrop`, `CustomHeaderScreen`, `HeaderPlaceholder`, `NavigatingOverlay` |
 | `lib/use-container-width.ts`        | `useContainerWidth()` — capped width hook                                        |
 
+## Several Windows On Web
+
+The browser lets one window at a time open the databases: the SQLite worker holds exclusive OPFS
+handles, for the dictionary as well as for `user.db`. `db/web-lock.ts` decides which window that is,
+over a `BroadcastChannel`.
+
+- A window claims the databases when it first opens them, when it comes into view, and when the user
+  taps "Use Jiten here". The latest claim wins, except that a window out of view never takes them
+  from one in view.
+- The window that loses them closes them and shows "Jiten is open in another window"
+  (`DictDownloadGate`). It does not take them back by itself while the other is in view.
+- It does take them back when it comes into view, or, if it is in view, a second after the other
+  window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
+- Work under way on `user.db` is finished first, for up to 5 seconds. A write that comes after the
+  databases were closed is refused with `DatabaseElsewhereError`, and the user is told.
+- Open a web database only after `ensureLockAvailable()`, and not if `watchClose()` says that they
+  were closed meanwhile. A statement sent later makes the worker take the handles back.
+
+`db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
+Only the worker, OPFS and IndexedDB are modelled there.
+
 ## Cloud Sync
 
 The app syncs user data (lists, flashcards, books, review history, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.

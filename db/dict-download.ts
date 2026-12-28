@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { installDbFile, type Transfer } from "./install-db-file";
+import { DatabaseElsewhereError, ensureLockAvailable, watchClose } from "./web-lock";
 
 export type DownloadStatus =
   | { state: "checking" }
@@ -429,11 +430,23 @@ async function deserializeWebDb(
   return sqlDb;
 }
 
+/** Every database shares one worker, so even an in-memory one needs the lock. */
+async function openStoredWebDb(
+  keyPrefix: string,
+  label: string,
+): Promise<import("expo-sqlite").SQLiteDatabase | null> {
+  await ensureLockAvailable();
+  const closedMeanwhile = watchClose();
+  const data = await loadDbBytes(keyPrefix);
+  if (!data) return null;
+  // Opening now would take the lock back from the window it was handed to.
+  if (closedMeanwhile()) throw new DatabaseElsewhereError();
+  return deserializeWebDb(data, label);
+}
+
 /** Load raw bytes and return an in-memory SQLiteDatabase, or null. */
 export async function loadWebDictDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  const data = await loadDbBytes();
-  if (!data) return null;
-  return deserializeWebDb(data, "dict");
+  return openStoredWebDb(IDB_KEY, "dict");
 }
 
 async function webDbBytesExist(key?: string): Promise<boolean> {
@@ -583,9 +596,7 @@ const transferAudio: Transfer = async (FileSystem, audioUrl, path, onData) => {
 
 /** Load audio DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
 export async function loadWebAudioDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  const data = await loadDbBytes("dictionary-audio");
-  if (!data) return null;
-  return deserializeWebDb(data, "audio");
+  return openStoredWebDb("dictionary-audio", "audio");
 }
 
 // ─── Extended DB support ───
@@ -647,9 +658,7 @@ export async function setExtendedVersion(version: number): Promise<void> {
 
 /** Load extended DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
 export async function loadWebExtendedDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  const data = await loadDbBytes("dictionary-extended");
-  if (!data) return null;
-  return deserializeWebDb(data, "extended");
+  return openStoredWebDb("dictionary-extended", "extended");
 }
 
 // ─── Strokes DB support ───
@@ -712,8 +721,6 @@ export async function setStrokesVersion(version: number): Promise<void> {
 /** Open the strokes database. */
 export async function openStrokesDb(): Promise<import("expo-sqlite").SQLiteDatabase> {
   if (Platform.OS === "web") {
-    const { ensureLockAvailable } = await import("./web-lock");
-    await ensureLockAvailable();
     const db = await loadWebStrokesDb();
     if (!db) throw new Error("Strokes data missing");
     return db;
@@ -724,7 +731,5 @@ export async function openStrokesDb(): Promise<import("expo-sqlite").SQLiteDatab
 
 /** Load strokes DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
 export async function loadWebStrokesDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  const data = await loadDbBytes("dictionary-strokes");
-  if (!data) return null;
-  return deserializeWebDb(data, "strokes");
+  return openStoredWebDb("dictionary-strokes", "strokes");
 }

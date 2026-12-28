@@ -1,61 +1,175 @@
 /**
- * BroadcastChannel-based inter-tab DB lock coordinator.
+ * Decides which window has the databases, over a BroadcastChannel.
  *
  * expo-sqlite's web VFS (AccessHandlePoolVFS) holds a pool of OPFS
  * FileSystemSyncAccessHandle objects. db.closeAsync() only closes the
- * SQLite connection — the pool keeps the handles, blocking other tabs.
+ * SQLite connection — the pool keeps the handles, blocking other windows.
  *
  * We patch expo-sqlite (see patches/expo-sqlite+*.patch) to add a
  * `closeVFS` worker message that calls AccessHandlePoolVFS.close(),
  * releasing all OPFS handles. The patch exposes this as
  * globalThis.__expoSqliteCloseVFS().
  *
- * Both providers call ensureLockAvailable() before any DB open.
- * They share the same promise so only one "please-release" is sent.
+ * A window that opens, comes into view, or is asked to by the user makes a
+ * claim. The best claim (see `outranks`) keeps the databases and every other
+ * window hands them over, then waits: it takes them back when it comes into
+ * view, when the user says so, or when the window that has them goes away.
  */
+import { alert } from "@/lib/confirm";
 
-type Message = "please-release" | "released";
+interface Claim {
+  visible: boolean;
+  at: number;
+  /** Settles two claims made in the same millisecond. */
+  id: number;
+}
+
+type Message =
+  | { type: "please-release"; claim: Claim }
+  | { type: "released" }
+  /** The window with the databases went out of view or is closing. */
+  | { type: "available"; claim: Claim };
 
 const CHANNEL_NAME = "jiten-db-lock";
 const RELEASE_TIMEOUT_MS = 300;
+/** Leaves a window that just came into view the time to claim first. */
+const TAKE_OFFERED_AFTER_MS = 1000;
+/** Work with no statement for this long is over, or waiting for something else. */
+const WORK_PAUSE_MS = 50;
+/** A window asking for the databases goes on asking for about 9 seconds. */
+const WORK_LIMIT_MS = 5000;
+
+export const EDIT_REFUSED_MESSAGE =
+  "A change you made in this window may not have been saved. Check it before you go on.";
+
+export class DatabaseElsewhereError extends Error {
+  constructor() {
+    super("Jiten is open in another window, which has the database now");
+    this.name = "DatabaseElsewhereError";
+  }
+}
 
 let channel: BroadcastChannel | null = null;
+/** This window's claim. None before its first open, or while another window has the databases. */
+let claim: Claim | null = null;
+let newestAt = 0;
+let elsewhere = false;
+let editRefused = false;
 
 /** Callbacks to null out provider refs/state before VFS close */
 const preReleaseCallbacks = new Set<() => void>();
+const offeredCallbacks = new Set<() => void>();
+const listeners = new Set<() => void>();
+
+function runAll(callbacks: Set<() => void>) {
+  for (const cb of Array.from(callbacks)) {
+    try {
+      cb();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
+const isVisible = () => document.visibilityState === "visible";
+
+/** Every window ranks two claims alike, so two of them never both win or both give up. */
+function outranks(a: Claim, b: Claim): boolean {
+  if (a.visible !== b.visible) return a.visible;
+  return a.at !== b.at ? a.at > b.at : a.id > b.id;
+}
+
+/** Later than any claim seen, so moving the databases here works even if the clock went back. */
+function makeClaim() {
+  newestAt = Math.max(Date.now(), newestAt + 1);
+  claim = { visible: isVisible(), at: newestAt, id: Math.random() };
+}
+
+function post(message: Message) {
+  getChannel().postMessage(message);
+}
 
 function getChannel(): BroadcastChannel {
   if (!channel) {
     channel = new BroadcastChannel(CHANNEL_NAME);
-    channel.onmessage = async (event: MessageEvent<Message>) => {
-      if (event.data === "please-release") {
-        console.log("[web-lock] Received release request, closing VFS...");
-
-        // Null out provider refs/state synchronously
-        for (const cb of Array.from(preReleaseCallbacks)) {
-          try {
-            cb();
-          } catch (e) {
-            console.error(e);
-          }
-        }
-
-        // Close the VFS to release OPFS access handles
-        const closeVFS = (globalThis as any).__expoSqliteCloseVFS;
-        if (closeVFS) {
-          try {
-            await closeVFS();
-          } catch (e) {
-            console.error("[web-lock] closeVFS error:", e);
-          }
-        }
-
-        getChannel().postMessage("released" satisfies Message);
-        console.log("[web-lock] Released, notified requesting tab");
-      }
-    };
+    channel.onmessage = (event: MessageEvent<Message>) => receive(event.data);
+    document.addEventListener("visibilitychange", () => {
+      if (!isVisible()) offer();
+    });
+    window.addEventListener("pagehide", offer);
   }
   return channel;
+}
+
+function receive(message: Message) {
+  if (message.type === "released") {
+    onReleased?.();
+  } else if (message.type === "available") {
+    // Another window may have claimed them before this arrived.
+    if (elsewhere && message.claim.at >= newestAt) scheduleTakeOffered();
+  } else if (message.type === "please-release") {
+    newestAt = Math.max(newestAt, message.claim.at);
+    cancelTakeOffered();
+    if (claim && outranks(claim, message.claim)) post({ type: "please-release", claim });
+    else handOver();
+  }
+}
+
+// ─── Handing over ───
+
+let closing: Promise<void> | null = null;
+let closes = 0;
+
+function handOver() {
+  if (claim) {
+    console.log("[web-lock] Another window takes the databases");
+    claim = null;
+    elsewhere = true;
+    // Null out provider refs/state synchronously
+    runAll(preReleaseCallbacks);
+    runAll(listeners);
+  }
+  if (!elsewhere) return; // nothing was ever opened here
+  // Closed again on every request: a stray query makes the worker take the handles back.
+  closing ??= closeDatabases().finally(() => {
+    closing = null;
+    post({ type: "released" });
+  });
+}
+
+async function closeDatabases() {
+  const started = Date.now();
+  while (isWorking() && Date.now() - started < WORK_LIMIT_MS) {
+    await new Promise((resolve) => setTimeout(resolve, WORK_PAUSE_MS));
+  }
+  closes += 1;
+  try {
+    await (globalThis as any).__expoSqliteCloseVFS?.();
+  } catch (e) {
+    console.error("[web-lock] closeVFS error:", e);
+  }
+}
+
+let working = 0;
+let lastWorkAt = 0;
+
+const isWorking = () => working > 0 || Date.now() - lastWorkAt < WORK_PAUSE_MS;
+
+/** Work on user.db that a hand-over lets finish, with whatever it goes on to do. */
+export async function trackWork<T>(work: Promise<T>): Promise<T> {
+  working += 1;
+  try {
+    return await work;
+  } finally {
+    working -= 1;
+    lastWorkAt = Date.now();
+  }
+}
+
+/** Call when opening a database; the result says whether it has been closed since. */
+export function watchClose(): () => boolean {
+  const seen = closes;
+  return () => closes !== seen;
 }
 
 /**
@@ -71,50 +185,105 @@ export function onReleaseRequested(cb: () => void): () => void {
   };
 }
 
-/**
- * Ask other tabs to release their OPFS handles.
- * Sends "please-release", waits for "released" or timeout.
- */
-function requestRelease(): Promise<boolean> {
-  return new Promise((resolve) => {
-    const ch = getChannel();
-    const prev = ch.onmessage;
+// ─── Taking ───
 
-    const timeout = setTimeout(() => {
-      ch.onmessage = prev;
-      console.log("[web-lock] Release request timed out");
-      resolve(false);
-    }, RELEASE_TIMEOUT_MS);
+let onReleased: (() => void) | null = null;
+let asking: Promise<void> | null = null;
 
-    ch.onmessage = (event: MessageEvent<Message>) => {
-      if (event.data === "released") {
-        clearTimeout(timeout);
-        ch.onmessage = prev;
-        console.log("[web-lock] Other tab released");
-        resolve(true);
-      } else if (event.data === "please-release") {
-        if (prev) (prev as any)(event);
-      }
+async function askForRelease() {
+  await new Promise<void>((resolve) => {
+    const timeout = setTimeout(resolve, RELEASE_TIMEOUT_MS);
+    onReleased = () => {
+      clearTimeout(timeout);
+      resolve();
     };
-
-    ch.postMessage("please-release" satisfies Message);
-    console.log("[web-lock] Sent release request");
+    post({ type: "please-release", claim: claim! });
   });
+  onReleased = null;
+  // Taken back while still handing over: what is opened now must not be closed by that.
+  await closing;
 }
 
 /**
- * Proactively ask other tabs to release before opening any DB.
- * Both providers share the same promise so only one request is sent.
- * The cache clears after resolution so subsequent calls (e.g. on
- * visibilitychange reacquire) send a fresh request.
+ * Ask other windows to release before opening any DB. Both providers share the
+ * same request. Throws if another window has the databases, or takes them meanwhile.
  */
-let pending: Promise<boolean> | null = null;
+export async function ensureLockAvailable(): Promise<void> {
+  if (elsewhere) throw new DatabaseElsewhereError();
+  if (!claim) makeClaim();
+  asking ??= askForRelease().finally(() => {
+    asking = null;
+  });
+  await asking;
+  if (elsewhere) throw new DatabaseElsewhereError();
+}
 
-export function ensureLockAvailable(): Promise<boolean> {
-  if (!pending) {
-    pending = requestRelease().finally(() => {
-      pending = null;
-    });
+/**
+ * Move the databases here, or confirm that they are. The caller then opens them.
+ * True if an edit was refused here since they left.
+ */
+export function takeDatabase(): boolean {
+  if (!claim && !elsewhere) return false; // nothing was ever opened here
+  cancelTakeOffered();
+  makeClaim();
+  post({ type: "please-release", claim: claim! });
+  const refused = editRefused;
+  elsewhere = false;
+  editRefused = false;
+  runAll(listeners);
+  return refused;
+}
+
+let takeOfferedTimer: ReturnType<typeof setTimeout> | null = null;
+
+function offer() {
+  if (!claim) return;
+  claim.visible = false;
+  post({ type: "available", claim });
+}
+
+function cancelTakeOffered() {
+  if (takeOfferedTimer) clearTimeout(takeOfferedTimer);
+  takeOfferedTimer = null;
+}
+
+function scheduleTakeOffered() {
+  cancelTakeOffered();
+  takeOfferedTimer = setTimeout(() => {
+    takeOfferedTimer = null;
+    if (elsewhere && isVisible()) runAll(offeredCallbacks);
+  }, TAKE_OFFERED_AFTER_MS);
+}
+
+/** Called in a visible window when the one with the databases went out of view. */
+export function onDatabaseOffered(cb: () => void): () => void {
+  offeredCallbacks.add(cb);
+  return () => {
+    offeredCallbacks.delete(cb);
+  };
+}
+
+// ─── What the user is told ───
+
+export function subscribeToHandOver(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+export const isDatabaseElsewhere = () => elsewhere;
+export const wasEditRefused = () => editRefused;
+
+/** The sync's notes, a rebuildable index, and a batch that never began: its caller reports that. */
+const NOT_AN_EDIT = /\b(sync_meta|primitive_note_assoc)\b|^\s*(BEGIN|ROLLBACK)\b/i;
+
+export function reportRefusedWrite(sql: string) {
+  if (NOT_AN_EDIT.test(sql)) return;
+  if (!elsewhere) {
+    alert("Change not saved", EDIT_REFUSED_MESSAGE);
+    return;
   }
-  return pending;
+  editRefused = true;
+  runAll(listeners);
 }

@@ -63,8 +63,8 @@ vi.mock("react-native", async () => {
 vi.mock("./dict-download", () => dictDownloadMocks);
 vi.mock("./extended-download", () => extendedDownloadMocks);
 vi.mock("./extended-db", () => extendedDbMocks);
-vi.mock("./web-lock", () => ({
-  ensureLockAvailable: vi.fn(async () => true),
+vi.mock("./web-lock", async (importActual) => ({
+  ...(await importActual<typeof import("./web-lock")>()),
   onReleaseRequested: (callback: () => void) => {
     webLockMocks.release = callback;
     return () => {};

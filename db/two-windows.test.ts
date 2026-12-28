@@ -1,115 +1,360 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Origin, bundleApp, type BrowserWindow } from "@/test/browser-windows";
 
+const ELSEWHERE = "Jiten is open in another window.";
+const NOT_SAVED = "may not have been saved";
+const INSERT = "INSERT INTO app_flags (key, value) VALUES (?, '1')";
+
 let origin: Origin;
+
 beforeEach(async () => {
   await bundleApp();
   vi.useFakeTimers();
   origin = new Origin();
 });
+
 afterEach(() => {
   origin.dispose();
   vi.useRealTimers();
 });
+
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-async function edits(windows: BrowserWindow[], n: number, gap: number) {
-  const out = { saved: 0, error: 0, noDb: 0 };
-  for (let i = 0; i < n; i++) {
-    const db = windows[i % windows.length].userDb;
-    if (!db) out.noDb++;
-    else
-      db.runAsync("INSERT INTO app_flags (key, value) VALUES (?, '1')", [`edit-${i}`]).then(
-        () => out.saved++,
-        () => out.error++,
-      );
-    await wait(gap);
-  }
-  return out;
+async function openWindow(name: string, options?: { visible: boolean }) {
+  const opened = await origin.open(name, options);
+  await wait(2000);
+  return opened;
 }
 
-it("measure: two visible", async () => {
-  const a = await origin.open("A");
-  await wait(3000);
-  console.log("A alone", a.text, !!a.userDb);
-  const b = await origin.open("B");
-  await wait(3000);
-  origin.moves = 0;
-  const out = await edits([a, b], 12, 4990);
-  console.log("two visible 60s: moves", origin.moves, out, a.reloads, b.reloads, a.text, "|", b.text);
-  expect(a).toBeTruthy();
-});
-it("measure: switching", async () => {
-  const a = await origin.open("A");
-  await wait(3000);
-  a.hide();
-  const b = await origin.open("B");
-  await wait(3000);
-  console.log("switch", a.text, !!a.userDb, "|", b.text, !!b.userDb);
-  origin.moves = 0;
-  await wait(60000);
-  console.log("moves idle", origin.moves);
-  b.hide();
-  a.show();
-  await wait(3000);
-  console.log("back", a.text, !!a.userDb, "|", b.text, !!b.userDb, origin.moves);
-});
-it("measure: both at once", async () => {
-  const a = await origin.open("A");
-  const b = await origin.open("B");
-  await wait(5000);
-  origin.moves = 0;
-  await wait(60000);
-  console.log("both at once moves", origin.moves, a.text, "|", b.text);
-});
-it("measure: hidden boot, crash", async () => {
-  const a = await origin.open("A");
-  await wait(3000);
-  const b = await origin.open("B", { visible: false });
-  await wait(5000);
-  origin.moves = 0;
-  await wait(60000);
-  console.log("background tab: moves", origin.moves, a.text, !!a.userDb, "|", b.text);
-  b.show();
-  a.hide();
-  await wait(3000);
-  b.crash();
-  a.show();
-  await wait(3000);
-  console.log("after crash", a.text, !!a.userDb);
-});
-it("measure: dense edits", async () => {
-  const a = await origin.open("A");
-  await wait(3000);
-  const b = await origin.open("B");
-  await wait(3000);
-  origin.moves = 0;
-  const out = await edits([a, b], 1200, 49);
-  await wait(3000);
-  console.log("dense", origin.moves, out, "reloads", a.reloads, b.reloads, a.text.slice(0, 200), "|", b.text.slice(0, 200));
-});
-it("measure: work in progress at a tab switch", async () => {
-  const a = await origin.open("A");
-  await wait(3000);
-  const db = a.userDb!;
-  let done = 0;
-  let failed = "";
-  void (async () => {
-    try {
-      await db.runAsync("BEGIN");
-      for (let i = 0; i < 400; i++) {
-        await db.runAsync("INSERT INTO app_flags (key, value) VALUES (?, '1')", [`row-${i}`]);
-        done++;
-      }
-      await db.runAsync("COMMIT");
-    } catch (e) {
-      failed = String(e);
+function saved(prefix: string): number {
+  const row = origin.userFile
+    .prepare("SELECT count(*) AS n FROM app_flags WHERE key LIKE ?")
+    .get(`${prefix}%`) as { n: number };
+  return row.n;
+}
+
+function expectInUse(page: BrowserWindow) {
+  expect(page.text, page.name).toBe("App");
+  expect(page.userDb, page.name).not.toBeNull();
+  expect(origin.holder?.name).toBe(page.name);
+}
+
+function expectElsewhere(page: BrowserWindow) {
+  expect(page.text, page.name).toContain(ELSEWHERE);
+  expect(page.userDb, page.name).toBeNull();
+}
+
+/** What a sync or an import does: many statements with nothing in between. */
+async function writeBatch(page: BrowserWindow, prefix: string, rows: number) {
+  const db = page.userDb!;
+  await db.runAsync("BEGIN");
+  for (let i = 0; i < rows; i++) await db.runAsync(INSERT, [`${prefix}${i}`]);
+  await db.runAsync("COMMIT");
+}
+
+describe("two windows in view", () => {
+  it("leaves the databases with the one opened last, and the other says so", async () => {
+    const a = await openWindow("A");
+    const b = await openWindow("B");
+    origin.moves = 0;
+
+    for (let i = 0; i < 12; i++) {
+      const edit = b.userDb!.runAsync(INSERT, [`edit-${i}`]);
+      await wait(5000);
+      await edit;
     }
-  })();
-  await wait(100);
-  a.hide();
-  const b = await origin.open("B");
-  await wait(8000);
-  const kept = origin.userFile.prepare("SELECT count(*) n FROM app_flags WHERE key LIKE 'row-%'").get();
-  console.log("batch", { done, failed, kept, reloads: a.reloads }, b.text, !!b.userDb);
+
+    expect(origin.moves).toBe(0);
+    expect(saved("edit-")).toBe(12);
+    expectInUse(b);
+    expectElsewhere(a);
+  });
+
+  it("moves them when the user asks, each way", async () => {
+    const a = await openWindow("A");
+    const b = await openWindow("B");
+    for (const [to, from] of [
+      [a, b],
+      [b, a],
+      [a, b],
+    ]) {
+      origin.moves = 0;
+      to.press("Use Jiten here");
+      await wait(20_000);
+      expectInUse(to);
+      expectElsewhere(from);
+      expect(origin.moves).toBe(1);
+    }
+  });
+
+  it("settles on one when both open at once, however they interleave", async () => {
+    for (let gap = 0; gap <= 700; gap += 35) {
+      const a = await origin.open(`A${gap}`);
+      await wait(gap);
+      const b = await origin.open(`B${gap}`);
+      await wait(6000);
+      origin.moves = 0;
+      await wait(10_000);
+      expect(origin.moves, `${gap} ms apart`).toBe(0);
+      // In the same millisecond either may win.
+      const [winner, other] = gap === 0 && a.userDb ? [a, b] : [b, a];
+      expectInUse(winner);
+      expectElsewhere(other);
+      b.crash();
+      a.crash();
+    }
+  });
+
+  it("gives them to the one left in view when the other is hidden or closed", async () => {
+    const a = await openWindow("A");
+    const b = await openWindow("B");
+    b.hide();
+    await wait(3000);
+    expectInUse(a);
+
+    b.show();
+    await wait(3000);
+    expectInUse(b);
+    expectElsewhere(a);
+
+    b.close();
+    await wait(3000);
+    expectInUse(a);
+  });
+
+  it("can still be moved after the window that had them crashed", async () => {
+    const a = await openWindow("A");
+    const b = await openWindow("B");
+    b.crash();
+    await wait(3000);
+    expectElsewhere(a);
+    a.press("Use Jiten here");
+    await wait(3000);
+    expectInUse(a);
+  });
+
+  it("does not take them from a tab the user just switched to", async () => {
+    const c = await openWindow("C");
+    const b = await openWindow("B", { visible: false });
+    const a = await openWindow("A");
+    a.hide();
+    b.show();
+    await wait(5000);
+    expectInUse(b);
+    expectElsewhere(c);
+  });
+});
+
+describe("one window in view", () => {
+  it("hands over by itself on every switch", async () => {
+    const a = await openWindow("A");
+    a.hide();
+    const b = await openWindow("B");
+    for (let i = 0; i < 4; i++) {
+      const [to, from] = i % 2 ? [b, a] : [a, b];
+      from.hide();
+      to.show();
+      await wait(3000);
+      expectInUse(to);
+      expect(from.userDb).toBeNull();
+    }
+    origin.moves = 0;
+    await wait(60_000);
+    expect(origin.moves).toBe(0);
+  });
+
+  it("ends with the one in view after quick switching", async () => {
+    for (let gap = 0; gap <= 600; gap += 60) {
+      const a = await openWindow("A");
+      a.hide();
+      const b = await openWindow("B");
+      b.hide();
+      a.show();
+      await wait(gap);
+      a.hide();
+      b.show();
+      await wait(gap);
+      b.hide();
+      a.show();
+      await wait(6000);
+      expectInUse(a);
+      a.crash();
+      b.crash();
+    }
+  });
+
+  it("is not disturbed by a tab opened in the background", async () => {
+    const a = await openWindow("A");
+    origin.moves = 0;
+    const b = await openWindow("B", { visible: false });
+    await wait(20_000);
+    expect(origin.moves).toBe(0);
+    expectInUse(a);
+
+    a.hide();
+    b.show();
+    await wait(3000);
+    expectInUse(b);
+  });
+
+  it("says the database is locked while a frozen tab keeps it, and gets it on retry", async () => {
+    const a = await openWindow("A");
+    a.hide();
+    a.freeze();
+    const b = await openWindow("B");
+    await wait(15_000);
+    expect(b.text).toContain("The database is locked by another tab.");
+    b.press("Retry");
+    expect(b.reloads).toBe(1);
+    b.crash();
+
+    a.thaw();
+    const reloaded = await openWindow("B");
+    expectInUse(reloaded);
+    expectElsewhere(a);
+  });
+
+  it("gives them to a frozen tab that comes back into view", async () => {
+    const a = await openWindow("A");
+    a.hide();
+    a.freeze();
+    const b = await openWindow("B");
+    b.hide();
+    a.show();
+    a.thaw();
+    await wait(5000);
+    expectInUse(a);
+    expect(b.userDb).toBeNull();
+  });
+});
+
+describe("work under way at a hand-over", () => {
+  it("is finished first", async () => {
+    const a = await openWindow("A");
+    const batch = writeBatch(a, "row-", 400);
+    await wait(50);
+    const b = await openWindow("B");
+    await batch;
+    expect(saved("row-")).toBe(400);
+    await wait(5000);
+    expectInUse(b);
+    expect(a.text).not.toContain(NOT_SAVED);
+    expect(a.reloads).toBe(0);
+  });
+
+  it("is finished before the same window opens them again", async () => {
+    const a = await openWindow("A");
+    const batch = writeBatch(a, "row-", 400);
+    await wait(50);
+    a.hide();
+    const b = await origin.open("B");
+    await wait(400);
+    b.hide();
+    a.show();
+    await wait(6000);
+    await batch;
+    expect(saved("row-")).toBe(400);
+    expectInUse(a);
+  });
+
+  it("is given up whole when it takes too long, and the user is told", async () => {
+    const a = await openWindow("A");
+    const batch = writeBatch(a, "row-", 5000).catch((err: Error) => err);
+    await wait(50);
+    const b = await openWindow("B");
+    await wait(10_000);
+    const error = await batch;
+    expect(error).toMatchObject({ name: "DatabaseElsewhereError" });
+    expect(saved("row-")).toBe(0);
+    expectInUse(b);
+
+    expect(a.text).toContain(NOT_SAVED);
+    a.reportUnhandled(error);
+    await wait(100);
+    expectElsewhere(a);
+    expect(a.reloads).toBe(0);
+
+    a.press("Use Jiten here");
+    await wait(3000);
+    expectInUse(a);
+    expect(a.alerts).toEqual([]);
+  });
+
+  it("tells of an edit refused out of view when the user comes back", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    a.hide();
+    const b = await openWindow("B");
+    await expect(db.runAsync(INSERT, ["late"])).rejects.toThrow("open in another window");
+    expect(origin.holder?.name).toBe("B");
+
+    b.hide();
+    a.show();
+    await wait(3000);
+    expectInUse(a);
+    expect(a.alerts).toHaveLength(1);
+    expect(a.alerts[0]).toContain(NOT_SAVED);
+
+    // The handle of before the hand-over stays closed, and says so there and then.
+    await expect(db.runAsync(INSERT, ["later"])).rejects.toThrow("open in another window");
+    expect(a.alerts).toHaveLength(2);
+    expectInUse(a);
+  });
+
+  it("does not report the sync's own notes as an edit", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    await openWindow("B");
+    const note = db.runAsync("DELETE FROM sync_meta WHERE key = ?", ["x"]);
+    await expect(note).rejects.toThrow();
+    await expect(db.runAsync("BEGIN")).rejects.toThrow();
+    await wait(100);
+    expect(a.text).not.toContain(NOT_SAVED);
+  });
+});
+
+/** Whatever the windows go through, one in view has the databases or can be given them. */
+it("never leaves every window without the databases", async () => {
+  let seed = 7;
+  const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 25; round++) {
+    const steps: string[] = [];
+    let opened = 0;
+    for (let step = 0; step < 14; step++) {
+      const { windows } = origin;
+      const page = windows[pick(windows.length || 1)];
+      const action = page ? pick(8) : 0;
+      steps.push(`${page?.name ?? "-"}:${action}`);
+      if (action === 0 && windows.length < 4) {
+        await origin.open(`W${opened++}`, { visible: pick(4) > 0 });
+      } else if (action === 1) page.close();
+      else if (action === 2) page.crash();
+      else if (action === 3 || action === 4) page.hide();
+      else if (action === 5 || action === 6) page.show();
+      else if (page.text.includes(ELSEWHERE)) page.press("Use Jiten here");
+      await wait(pick(3) ? pick(700) : pick(5000));
+    }
+    const last = origin.windows[0] ?? (await origin.open("last"));
+    if (!origin.windows.some((page) => page.userDb)) last.show();
+    await wait(15_000);
+
+    const story = `round ${round}: ${steps.join(" ")}`;
+    const inUse = origin.windows.filter((page) => page.userDb);
+    if (inUse.length === 0) {
+      const offers = origin.windows.filter((page) => page.text.includes(ELSEWHERE));
+      expect(offers.length, story).toBeGreaterThan(0);
+      offers[0].press("Use Jiten here");
+      await wait(15_000);
+      expectInUse(offers[0]);
+    } else {
+      expect(inUse, story).toHaveLength(1);
+    }
+    origin.moves = 0;
+    await wait(10_000);
+    expect(origin.moves, story).toBe(0);
+    for (const page of [...origin.windows]) {
+      expect(page.reloads, story).toBe(0);
+      page.crash();
+    }
+  }
 });
