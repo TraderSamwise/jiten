@@ -532,7 +532,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   }, [maybeStartBackgroundDownloads]);
 
   // Each account's SyncProvider asks. These files are no account's, and one more
-  // run would open them all again, so only the first counts.
+  // run would check them all again, so only the first counts.
   const triggerBackgroundDownloads = useCallback(() => {
     if (!bgInitEverRequested.current) retryBackgroundDownloads();
   }, [retryBackgroundDownloads]);

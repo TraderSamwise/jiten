@@ -757,7 +757,7 @@ describe("DatabaseProvider", () => {
         expect(result.current.dictDb).toBe(opened[0]);
       });
 
-      it("opens the audio once if nothing failed in the run that went on", async () => {
+      it("does not run again if nothing failed in the run that went on", async () => {
         dictDownloadMocks.fetchManifest.mockResolvedValue({
           ...manifest,
           audioUrl: "https://example.com/audio.db",
@@ -776,7 +776,7 @@ describe("DatabaseProvider", () => {
         await act(async () => finishOpens[2]());
         await waitFor(() => expect(result.current.audioDb).toBe(mockAudioDb));
         await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-        expect(dictDownloadMocks.loadWebAudioDb).toHaveBeenCalledOnce();
+        expect(dictDownloadMocks.isAudioReady).toHaveBeenCalledOnce();
       });
 
       it("is not opened again when it was opened from the full one", async () => {
