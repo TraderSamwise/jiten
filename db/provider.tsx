@@ -27,12 +27,19 @@ import {
   type DictManifest,
   type BackgroundDownloadItem,
 } from "./dict-download";
-import { DICT_VERSION } from "./dict-version";
+import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
 import { openExtendedDb } from "./extended-db";
-import { openDbFile } from "./install-db-file";
-import { noteNotStored, noteStored, NotStoredError, takeUntold, whyNotStored } from "./not-stored";
+import { NoRoomError, openDbFile } from "./install-db-file";
+import {
+  isNewlyFull,
+  noteNotStored,
+  noteStored,
+  NotStoredError,
+  takeUntold,
+  whyNotStored,
+} from "./not-stored";
 import {
   isExtendedReady,
   hasInstalledExtendedDb,
@@ -138,7 +145,10 @@ async function openDictDb(): Promise<SQLite.SQLiteDatabase> {
         await clearDictFull();
       }
     }
-    return openDbFile("dictionary.db");
+    const mini = await openDbFile("dictionary.db");
+    // What changed while a full one was in use, which has been lost since, passed it by.
+    await runClientDictMigrations(mini, DICT_BASE_VERSION, DICT_VERSION);
+    return mini;
   }
 
   const db = await loadWebDictDb();
@@ -195,6 +205,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     {},
   );
   const runInitRef = useRef(() => {});
+  /** Beside the stored note, which a phone without any room may refuse. */
+  const toldOfNoRoom = useRef(false);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
 
@@ -327,6 +339,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       setBackgroundStatus(plannedItems);
 
+      const withoutRoom: string[] = [];
       const fetchFile = async (
         key: string,
         fetchIt: (onProgress: (progress: number) => void) => Promise<void>,
@@ -343,6 +356,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             const { label } = plannedItems.find((item) => item.key === key)!;
             noteNotStored(key, label, err);
           }
+          if (err instanceof NoRoomError) withoutRoom.push(err.file);
           throw err;
         }
       };
@@ -388,15 +402,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       // Audio download first (smaller, immediately useful)
       try {
-        const audioReady = await isAudioReady();
-        if (!audioReady) {
-          if (m?.audioUrl) {
-            await fetchFile("audio", (onProgress) => downloadAudio(m, onProgress));
-            // Whatever is open predates the file just written.
-            delete optionalOpensRef.current.audio;
-          } else {
-            updateBgItem("audio", { state: "ready", progress: 1 });
-          }
+        if (m?.audioUrl && !(await isAudioReady(m.version))) {
+          await fetchFile("audio", (onProgress) => downloadAudio(m, onProgress));
+          // Whatever is open predates the file just written.
+          delete optionalOpensRef.current.audio;
         }
         if (await ensureOptionalDb("audio")) {
           setOptionalDataSource((prev) => ({ ...prev, audio: "manifest" }));
@@ -463,6 +472,15 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (Platform.OS === "web" && document.visibilityState === "visible") {
         const untold = takeUntold();
         if (untold.length > 0) alert("Download not stored", untold.join("\n"));
+      }
+      const lacksRoom = withoutRoom.length > 0;
+      const wasTold = toldOfNoRoom.current;
+      toldOfNoRoom.current = lacksRoom;
+      if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
+        alert(
+          "Not enough room",
+          `This device has no room for: ${withoutRoom.join(", ")}. Free up some space, and Jiten will download it when you come back.`,
+        );
       }
       return failed;
     },

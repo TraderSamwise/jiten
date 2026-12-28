@@ -1,26 +1,44 @@
 // expo-file-system spoils the file at the path it is given when a download fails:
 // Android truncates it before the bytes arrive, and both platforms save an error page
 // there. So a download goes beside the installed file and replaces it only once whole.
-type FileSystem = typeof import("expo-file-system/legacy");
-type DownloadResult = import("expo-file-system/legacy").FileSystemDownloadResult;
-type OnData = import("expo-file-system/legacy").FileSystemNetworkTaskProgressCallback<
-  import("expo-file-system/legacy").DownloadProgressData
->;
-
-/** Fetches `url` into `path`; resolves with nothing when the download was stopped. */
-export type Transfer = (
-  fileSystem: FileSystem,
-  url: string,
-  path: string,
-  onData: OnData,
-) => Promise<DownloadResult | null | undefined>;
-
-const transferOnce: Transfer = (fileSystem, url, path, onData) =>
-  fileSystem.createDownloadResumable(url, path, {}, onData).downloadAsync();
-
 /** SQLite replays these into whatever database has the name, whoever wrote them. */
 const JOURNAL_SUFFIXES = ["-wal", "-shm", "-journal"];
 const DOWNLOAD_SUFFIX = ".download";
+
+const HEADER_BYTES = 100;
+const MAGIC = "SQLite format 3\0";
+
+/** Throws for an error page, and for a file that was cut off: the header gives the size in pages. */
+export function requireWholeDatabase(header: Uint8Array, size: number): void {
+  if (size >= HEADER_BYTES && String.fromCharCode(...header.subarray(0, 16)) === MAGIC) {
+    const view = new DataView(header.buffer, header.byteOffset, HEADER_BYTES);
+    // A page of 65536 bytes does not fit in the field, and is written as 1.
+    const pageSize = view.getUint16(16) === 1 ? 65536 : view.getUint16(16);
+    if (size >= pageSize * view.getUint32(28)) return;
+  }
+  throw new NotWholeError();
+}
+
+export class NotWholeError extends Error {
+  constructor() {
+    super(
+      "The download did not arrive whole. Check the connection, which may ask you to sign in first, then try again.",
+    );
+    this.name = "NotWholeError";
+  }
+}
+
+/** Thrown before anything is downloaded, so that each new try costs nothing. */
+export class NoRoomError extends Error {
+  readonly file: string;
+
+  constructor(label: string, sizeBytes: number) {
+    const file = `${label} (${Math.ceil(sizeBytes / 1024 / 1024)} MB)`;
+    super(`There is not enough room on this device for: ${file}. Free up some space first.`);
+    this.name = "NoRoomError";
+    this.file = file;
+  }
+}
 
 /**
  * On a connection of its own. By default a second open of a path is handed the first one,
@@ -44,11 +62,11 @@ export async function installDbFile(options: {
   /** Names the tier in the error a failed download throws. */
   label: string;
   url: string;
+  sizeBytes?: number;
   filename: string;
   onProgress?: (progress: number) => void;
-  transfer?: Transfer;
 }): Promise<void> {
-  const { label, url, filename, onProgress, transfer = transferOnce } = options;
+  const { label, url, sizeBytes = 0, filename, onProgress } = options;
   const fileSystem = await import("expo-file-system/legacy");
 
   const dbDir = `${fileSystem.documentDirectory}SQLite/`;
@@ -59,13 +77,35 @@ export async function installDbFile(options: {
 
   // An app killed mid-download leaves its file behind, and the space is needed.
   await remove(downloadPath);
+  if ((await fileSystem.getFreeDiskStorageAsync()) < sizeBytes) {
+    throw new NoRoomError(label, sizeBytes);
+  }
   try {
-    const result = await transfer(fileSystem, url, downloadPath, (data) =>
-      onProgress?.(data.totalBytesWritten / data.totalBytesExpectedToWrite),
-    );
+    // Not stopped when the app leaves the foreground: iOS goes on with it by itself, and
+    // Android for as long as it lets the app run.
+    const result = await fileSystem
+      .createDownloadResumable(url, downloadPath, {}, (data) =>
+        onProgress?.(data.totalBytesWritten / data.totalBytesExpectedToWrite),
+      )
+      .downloadAsync();
     if (result?.status !== 200) {
       throw new Error(`${label} download failed with status ${result?.status}`);
     }
+    const info = await fileSystem.getInfoAsync(downloadPath);
+    const size = info.exists ? info.size : 0;
+    // Android cannot read from an empty file.
+    const header =
+      size > 0
+        ? await fileSystem.readAsStringAsync(downloadPath, {
+            encoding: fileSystem.EncodingType.Base64,
+            position: 0,
+            length: HEADER_BYTES,
+          })
+        : "";
+    requireWholeDatabase(
+      Uint8Array.from(atob(header), (char) => char.charCodeAt(0)),
+      size,
+    );
     // Before the move: killed between the two, the old database can lose its last
     // writes, where the new one would be corrupted by the old one's journal.
     for (const suffix of JOURNAL_SUFFIXES) await remove(`${installedPath}${suffix}`);

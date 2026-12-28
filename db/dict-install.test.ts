@@ -6,15 +6,14 @@ import Database from "better-sqlite3";
 import * as fs from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
-import { AppState, Platform } from "react-native";
+import { Platform } from "react-native";
 import { fileURLToPath, pathToFileURL } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Reply =
   | { kind: "complete"; bytes: Buffer }
   | { kind: "http-error"; status: number }
-  | { kind: "dropped"; bytes: Buffer }
-  | { kind: "until-paused" };
+  | { kind: "dropped"; bytes: Buffer };
 
 const device = vi.hoisted(() => ({
   root: "",
@@ -27,7 +26,6 @@ vi.mock("expo-file-system/legacy", () => {
   const local = (uri: string) => fileURLToPath(uri);
 
   class DownloadResumable {
-    private pause?: () => void;
     constructor(
       private url: string,
       private fileUri: string,
@@ -36,7 +34,6 @@ vi.mock("expo-file-system/legacy", () => {
         totalBytesWritten: number;
         totalBytesExpectedToWrite: number;
       }) => void,
-      private resumeData?: string,
     ) {}
 
     async downloadAsync() {
@@ -44,12 +41,6 @@ vi.mock("expo-file-system/legacy", () => {
       const target = local(this.fileUri);
       const android = Platform.OS === "android";
 
-      if (reply.kind === "until-paused") {
-        if (android) fs.writeFileSync(target, "first bytes");
-        return new Promise<null>((resolve) => {
-          this.pause = () => resolve(null);
-        });
-      }
       if (reply.kind === "dropped") {
         if (android) fs.writeFileSync(target, reply.bytes);
         throw new Error("unexpected end of stream");
@@ -64,31 +55,20 @@ vi.mock("expo-file-system/legacy", () => {
       fs.writeFileSync(target, body);
       return { status: ok ? 200 : reply.status, uri: this.fileUri };
     }
-
-    /** Native takes a string here and rejects anything else before it starts. */
-    async resumeAsync() {
-      if (this.resumeData !== undefined && typeof this.resumeData !== "string") {
-        throw new TypeError("resumeData is not a string");
-      }
-      return this.downloadAsync();
-    }
-
-    async pauseAsync() {
-      this.pause?.();
-      return this.savable();
-    }
-
-    savable() {
-      return {
-        url: this.url,
-        fileUri: this.fileUri,
-        options: this.options,
-        resumeData: this.resumeData,
-      };
-    }
   }
 
   return {
+    EncodingType: { Base64: "base64" },
+    getFreeDiskStorageAsync: async () => Infinity,
+    getInfoAsync: async (uri: string) => {
+      const file = fs.statSync(local(uri), { throwIfNoEntry: false });
+      return file ? { exists: true, size: file.size } : { exists: false };
+    },
+    readAsStringAsync: async (uri: string, { position = 0, length = 0 }) =>
+      fs
+        .readFileSync(local(uri))
+        .subarray(position, position + length)
+        .toString("base64"),
     get documentDirectory() {
       return `${pathToFileURL(device.root).href}/`;
     },
@@ -106,7 +86,6 @@ vi.mock("expo-file-system/legacy", () => {
     createDownloadResumable: (
       ...args: ConstructorParameters<typeof DownloadResumable>
     ): DownloadResumable => new DownloadResumable(...args),
-    DownloadResumable,
   };
 });
 
@@ -204,6 +183,14 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
         "the connection drops part-way",
         () => ({ kind: "dropped", bytes: databaseBytes("new").subarray(0, 5000) }),
       ],
+      [
+        "an error page comes as a success",
+        () => ({ kind: "complete", bytes: Buffer.from("<html>Sign in</html>".repeat(20)) }),
+      ],
+      [
+        "the file was cut off",
+        () => ({ kind: "complete", bytes: databaseBytes("new").subarray(0, 5000) }),
+      ],
     ])("keeps the working database when %s", async (_case, reply) => {
       const before = databaseBytes("old");
       fs.writeFileSync(installed(filename), before);
@@ -214,7 +201,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       expect(fs.readFileSync(installed(filename)).equals(before)).toBe(true);
       expect(fs.readdirSync(sqliteDir())).toEqual([filename]);
       expect(await AsyncStorage.getItem("dict-db-version")).toBeNull();
-      expect(await AsyncStorage.getItem("dict-audio-version")).toBeNull();
+      expect(await AsyncStorage.getItem("audio-db-version")).toBeNull();
     });
 
     it("leaves nothing that passes for an install when a first download fails", async () => {
@@ -265,7 +252,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       await setLocalVersion(version);
       await AsyncStorage.setItem("dict-db-format", String(app));
       await setDictFull();
-      fs.writeFileSync(installed("dictionary-full.db"), "");
+      fs.writeFileSync(installed("dictionary-full.db"), "a database");
       const ready = await isDictReady();
       const full = (await isDictFull()) && fs.existsSync(installed("dictionary-full.db"));
       return { ready, version: await getStoredDictVersion(), full };
@@ -276,6 +263,15 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     expect(await stored(now + 1, now + 1)).toEqual({ ready: true, version: now + 1, full: true });
     expect(await stored(now, now - 1)).toEqual({ ready: true, version: now, full: true });
     expect(await stored(base - 1, base - 1)).toEqual({ ready: false, version: null, full: false });
+  });
+
+  it("does not count a full dictionary as installed before the caller has marked it", async () => {
+    // The mark of one that was lost: an app killed before the migrations would go by it.
+    await setDictFull();
+    setReply({ kind: "complete", bytes: databaseBytes("new") });
+    await downloadFullDictionary(MANIFEST);
+    expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
+    expect(await isDictFull()).toBe(false);
   });
 
   it("does not keep the old full dictionary beside a new mini one", async () => {
@@ -345,28 +341,5 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     open.close();
     expect(readLabels(fresh)).toEqual(["new"]);
     fresh.close();
-  });
-
-  it("keeps the audio database when leaving the app stops its download", async () => {
-    const file = installed("dictionary-audio.db");
-    const before = databaseBytes("old");
-    fs.writeFileSync(file, before);
-    setReply({ kind: "until-paused" });
-    const stopped = downloadAudio(MANIFEST);
-    const outcome = expect(stopped).rejects.toThrow("Audio download failed");
-    const mocked = AppState as unknown as { _simulateChange: (state: string) => void };
-    await vi.waitFor(async () => {
-      mocked._simulateChange("background");
-      expect(await AsyncStorage.getItem("audio-download-resume")).not.toBeNull();
-    });
-    await outcome;
-    expect(fs.readFileSync(file).equals(before)).toBe(true);
-    expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-audio.db"]);
-
-    const after = databaseBytes("new");
-    setReply({ kind: "complete", bytes: after });
-    await downloadAudio(MANIFEST);
-    expect(fs.readFileSync(file).equals(after)).toBe(true);
-    expect(await AsyncStorage.getItem("audio-download-resume")).toBeNull();
   });
 });
