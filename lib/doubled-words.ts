@@ -16,10 +16,13 @@ interface DoubledList {
 export function dropDoubledWords(db: WrappedUserDb): Promise<void> {
   return inTurn(async () => {
     if ((await readDoubled(db)).length === 0) return;
-    await writeForSure(db, async (tx) => {
-      for (const list of await readDoubled(tx)) await dropDoublesOf(tx, list);
-    });
+    await writeForSure(db, dropDoublesIn);
   });
+}
+
+/** For a transaction already under way, while nobody studies. */
+export async function dropDoublesIn(tx: WrappedUserDb): Promise<void> {
+  for (const list of await readDoubled(tx)) await dropDoublesOf(tx, list);
 }
 
 const readDoubled = (db: WrappedUserDb) =>
