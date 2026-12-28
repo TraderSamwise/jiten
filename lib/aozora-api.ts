@@ -144,6 +144,9 @@ export async function fetchBookContent(xhtmlUrl: string): Promise<string> {
   if (!/<\/(?:body|html)\s*>/i.test(html)) {
     throw new Error("The download was cut off. Please try again.");
   }
+  // A whole page with nothing after the text that says where the text ends.
+  const toEnd = html.match(/<div[^>]+class="main_text"[^>]*>([\s\S]*)<\/body\s*>/i);
+  if (toEnd) return withText(toEnd[1]);
   if (CONVERTED_PAGE.test(xhtmlUrl)) throw new Error(NO_BOOK);
 
   // Pages from before the converter, and those on other sites, are laid out by hand.

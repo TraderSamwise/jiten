@@ -45,6 +45,13 @@ describe("fetchBookContent", () => {
     }
   });
 
+  it("takes all of the text when no colophon follows it", async () => {
+    answer(sjis(PAGE.replace(/<div class="bibliographical_information">[\s\S]*?<\/div>/, "")));
+    const content = await api.fetchBookContent(PAGE_URL);
+    expect(content.startsWith(TEXT)).toBe(true);
+    expect(content.slice(TEXT.length)).not.toMatch(/[^\s<>/div]/);
+  });
+
   it("refuses a page that is not the book", async () => {
     answer("<html><body><h1>Sign in to this network</h1></body></html>");
     await expect(api.fetchBookContent(PAGE_URL)).rejects.toThrow("does not have the text");

@@ -50,6 +50,7 @@ export async function addDownloaded(
 ): Promise<LibraryCopy> {
   const { source, sourceId, title, author, rawContent } = book;
   const now = new Date().toISOString();
+  const id = generateId();
   await db.runAsync(
     `UPDATE books SET raw_content = ?
      WHERE source = ? AND ${SOURCE_ID} = ? AND deleted_at IS NULL AND raw_content IS NULL`,
@@ -63,7 +64,7 @@ export async function addDownloaded(
        SELECT 1 FROM books WHERE source = ? AND ${SOURCE_ID} = ? AND deleted_at IS NULL
      )`,
     [
-      generateId(),
+      id,
       title,
       author,
       source === "aozora" ? Number(sourceId) : null,
@@ -83,7 +84,8 @@ export async function addDownloaded(
     await setBookSaved(db, copy.id, 1);
     return { ...copy, saved };
   }
-  if (!saved) await capUnsavedBooks(db);
+  // Only for one more book, or it could drop the older one that is to be opened.
+  if (!saved && copy.id === id) await capUnsavedBooks(db);
   return copy;
 }
 

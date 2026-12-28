@@ -246,6 +246,23 @@ describe("a chapter from the list", () => {
     ]);
   });
 
+  it("fills an old recent one too, without the clean-up dropping it", async () => {
+    const add = (id: string, at: string, content: string | null) =>
+      h.db.runAsync(
+        `INSERT INTO books (id, title, source, source_id, raw_content, saved, created_at, updated_at)
+         VALUES (?, '山', 'syosetu', ?, ?, 0, ?, ?)`,
+        [id, `n1/${id}`, content, at, at],
+      );
+    await add("2", "2026-01-01", null);
+    for (let i = 0; i < 10; i++) await add(`x${i}`, "2026-02-01", "本文");
+    await openNovel();
+    fireEvent.click(card("第2話"));
+    await waitFor(() => expect(h.push).toHaveBeenCalledWith("/reader/2"));
+    expect(await books()).toContainEqual(
+      expect.objectContaining({ id: "2", raw_content: "2番目の話。" }),
+    );
+  });
+
   it("says when it could not be stored, or taken out of the library", async () => {
     await openNovel();
     press("第1話", "Import");
