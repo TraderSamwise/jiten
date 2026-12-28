@@ -6,6 +6,7 @@ import {
   REMOVED_BOOK,
   REMOVED_BOOK_KEY,
 } from "./sync-helpers";
+import { REFUSED_PUSH_KEY } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 
 const DONE_KEY = "unsent_changes_queued";
@@ -27,12 +28,14 @@ const hasSynced = async (db: WrappedUserDb) =>
 
 /**
  * Whether this device may hold changes the cloud does not have, by the same test
- * the push uses. A book's text goes last, so a sync that ended early may lack it.
+ * the push uses, or rows the server refused. A book's text goes last, so a sync
+ * that ended early may lack it.
  */
 export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   const pushedAt = (await getMeta(db, "last_pushed_at")) || UNTOUCHED_DATE;
   const completedAt = (await getMeta(db, "last_sync_completed_at")) ?? UNTOUCHED_DATE;
   if (pushedAt > completedAt) return true;
+  if (((await getMeta(db, REFUSED_PUSH_KEY)) ?? "{}") !== "{}") return true;
   for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
     const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
     const query = `SELECT 1 FROM ${table.name} WHERE ${table.timestampCol} > ?${filter} LIMIT 1`;

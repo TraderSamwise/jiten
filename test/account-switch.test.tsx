@@ -8,7 +8,7 @@
 import React, { useSyncExternalStore } from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import type { WrappedUserDb } from "@/db/user-db";
 import { cloudFor } from "@/test/local-cloud";
@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   answer: true as boolean | null,
   reply: null as ((yes: boolean) => void) | null,
   alerts: [] as string[],
+  storage: new Map<string, string>(),
   app: null as any,
   failClear: false,
 }));
@@ -50,6 +51,13 @@ vi.mock("@/lib/auth", () => {
     },
   };
 });
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: {
+    getItem: async (key: string) => h.storage.get(key) ?? null,
+    setItem: async (key: string, value: string) => void h.storage.set(key, value),
+    removeItem: async (key: string) => void h.storage.delete(key),
+  },
+}));
 vi.mock("@/lib/confirm", () => ({
   alert: (_title: string, message: string) => h.alerts.push(message),
   confirm: async (_title: string, message: string) => {
@@ -251,7 +259,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       vi.spyOn(console, level).mockImplementation(() => {});
     vi.resetModules();
     window.history.replaceState({ id: "1" }, "");
-    (AsyncStorage as any)._clear();
+    h.storage.clear();
     Object.assign(h, { user: null, answer: true, reply: null, failClear: false });
     Object.assign(h, { app: null, questions: [], alerts: [], onUser: new Set(), clouds: {} });
     random = Math.random;
@@ -345,6 +353,34 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
   });
 
+  it("knows whose data an older build left behind", async () => {
+    await add(h.device, "ann");
+    h.storage.set("last_signed_in_user", "ann");
+    h.answer = null;
+    h.user = "ben";
+    await start(platform);
+    await pass(3_000);
+    expect(h.questions).toHaveLength(1);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    expect(h.storage.has("last_signed_in_user")).toBe(false);
+    h.reply!(true);
+    await pass(20_000);
+    expect(await getDataOwner(h.device)).toBe("ben");
+    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+  });
+
+  it("does not sync data the database says is another account's", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await setDataOwner(h.device, "ben");
+    const before = await rows(h.clouds.ann.db);
+    await edit("ann");
+    await pass(60_000);
+    expect(h.app.sync.lastError).toContain("another account");
+    expect(await rows(h.clouds.ann.db)).toEqual(before);
+  });
+
   it.each([1, 2, 3, 4, 5, 6, 7, 8])("mixes nothing in a random sequence (%i)", async (seed) => {
     let state = seed * 7919;
     random = () => (state = (state * 48271) % 2147483647) / 2147483647;
@@ -354,8 +390,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       const step = random();
       if (step < 0.4) setUser(pick([...USERS, null]));
       // Only an account whose data is on the device can edit it.
-      else if (h.user && h.app.db && (await AsyncStorage.getItem("last_signed_in_user")) === h.user)
-        await edit(h.user);
+      else if (h.user && h.app.db && (await getDataOwner(h.device)) === h.user) await edit(h.user);
       await pass(pick([1, 5, 60, 300, 1_000, 2_500, 35_000]));
     }
     if (!h.user) setUser("ann");

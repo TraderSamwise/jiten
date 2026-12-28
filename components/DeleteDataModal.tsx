@@ -8,8 +8,7 @@ import { useSync } from "@/db/sync-provider";
 import { DATA_CATEGORIES, deleteSelectedData } from "@/db/sync-helpers";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { confirm, alert } from "@/lib/confirm";
-import { setLastUser } from "@/lib/last-user";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { clearDataOwner } from "@/db/data-owner";
 
 const CATEGORY_KEYS = Object.keys(DATA_CATEGORIES);
 
@@ -82,7 +81,7 @@ export function DeleteDataModal({
         if (selected.size < CATEGORY_KEYS.length) {
           await deleteSelectedData(userDb, tursoClient, new Set(CATEGORY_KEYS));
         }
-        await AsyncStorage.removeItem("last_signed_in_user");
+        await clearDataOwner(userDb);
         await deleteAccount!();
       }
 

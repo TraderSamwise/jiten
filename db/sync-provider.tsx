@@ -7,12 +7,12 @@ import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { getTursoToken } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { sync, isNetworkError, type SyncResult } from "./sync-engine";
+import { getDataOwner, setDataOwner } from "./data-owner";
 import { resetLocalUserData, hasLocalData } from "./sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "./unsent-changes";
 import { alert } from "@/lib/confirm";
 import { captureException } from "@/lib/sentry";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
-import { getLastUser, setLastUser } from "@/lib/last-user";
 import type { Client } from "@libsql/client/web";
 
 interface SyncContextType {
@@ -221,13 +221,19 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       // On web all accounts share one connection, so the last account's sync, which
       // goes on after signing out, would write its rows after they were cleared.
       await unfinished;
-      const lastUser = await getLastUser();
+      let owner: string | null;
+      try {
+        owner = await getDataOwner(currentDb);
+      } catch (err) {
+        if (cancelled || userDbRef.current !== currentDb) return;
+        throw err;
+      }
       if (cancelled || userDbRef.current !== currentDb) return;
 
-      if (lastUser === userId) {
+      if (owner === userId) {
         // Same user — proceed
         setReconciled(true);
-      } else if (!lastUser) {
+      } else if (!owner) {
         // First sign-in — check for local data
         let localData = false;
         try {
@@ -240,7 +246,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         if (localData) {
           setNeedsFirstSyncChoice(true);
         } else {
-          await setLastUser(userId);
+          await setDataOwner(currentDb, userId);
           setReconciled(true);
         }
       } else {
@@ -271,7 +277,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const db = userDbRef.current;
         if (!db) throw new Error("The database is not open.");
         await resetLocalUserData(db);
-        await setLastUser(userId);
+        await setDataOwner(db, userId);
         await hydrateUserStores(db);
         setDataVersion((n) => n + 1);
         setReconciled(true);
@@ -306,7 +312,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         ]);
       }
       // "merge" — just proceed with normal sync (LWW + append)
-      await setLastUser(userId);
+      await setDataOwner(userDb, userId);
       setNeedsFirstSyncChoice(false);
       setReconciled(true);
     },
@@ -394,6 +400,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       setSyncLabel("");
 
       try {
+        if ((await getDataOwner(userDb)) !== userId)
+          throw new Error("The data on this device belongs to another account.");
         try {
           if (!queuedUnsentRef.current) await queueUnsentChanges(userDb, turso);
           await noteRemovedBooks(userDb, turso);
@@ -471,7 +479,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         }
       }
     },
-    [userDb, isRealUser, resetInterval],
+    [userDb, userId, isRealUser, resetInterval],
   );
 
   // Run a task that rewrites the tables with no sync before it is over. A sync

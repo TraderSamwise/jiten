@@ -957,7 +957,7 @@ No external dependencies (NetInfo, exponential backoff) — offline detection is
 
 #### Account change detection
 
-On mount, compares current `userId` against `lastUser` stored in AsyncStorage:
+On mount, compares current `userId` against the owner of the data on the device:
 
 | Scenario                     | Action                                |
 | ---------------------------- | ------------------------------------- |
@@ -968,9 +968,10 @@ On mount, compares current `userId` against `lastUser` stored in AsyncStorage:
 
 All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
 
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `resetLocalUserData()`, and changes only when the user has agreed: `setDataOwner()` runs after the wipe, or after the first sign-in's choice. Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it.
 - **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database connection, the sync state and every screen below start afresh, and the user's place in the navigation is kept. The screens are mounted once more when the wipe is done, as they had read the old rows.
 - **The last account's sync ends first.** On web the database stays open through a sign-out, and so does a running sync or import. The check waits for `unfinished`, which covers both.
-- **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, and for a sync that ended before the book texts, which go last. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
+- **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, and for a sync that ended before the book texts, which go last. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe that fails says so**, and the question is asked again.
 
 The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
@@ -986,6 +987,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `refused_pull`           | Rows this device could not take, by table (JSON) |
 | `refused_push`           | Rows the server would not take, by table (JSON)  |
 | `losing_pairs`           | Ids to delete with the next push (JSON)          |
+| `data_owner`             | User id of the account the local data belongs to |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync   |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere      |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                   |

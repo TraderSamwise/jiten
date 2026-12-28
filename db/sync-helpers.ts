@@ -122,13 +122,19 @@ export async function hasLocalData(db: WrappedUserDb): Promise<boolean> {
   return !!(row && row.n > 0);
 }
 
-/** Wipe all user data rows. Schema stays intact — sync pull repopulates from remote. */
+/** `sync_meta` key for whose data this is. Read and written by db/data-owner.ts. */
+export const DATA_OWNER_KEY = "data_owner";
+
+/**
+ * Wipe all user data rows. Schema stays intact — sync pull repopulates from remote.
+ * The owner stays too, so a wipe cut short does not make the rest anyone's.
+ */
 export async function resetLocalUserData(db: WrappedUserDb) {
   const tables = [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES].map((t) => t.name);
   for (const table of tables) {
     await db.runAsync(`DELETE FROM ${table}`);
   }
-  await db.runAsync("DELETE FROM sync_meta");
+  await db.runAsync("DELETE FROM sync_meta WHERE key != ?", [DATA_OWNER_KEY]);
   // Clear seeding flags so defaults re-create for the new user
   await db.runAsync("DELETE FROM app_flags");
 }

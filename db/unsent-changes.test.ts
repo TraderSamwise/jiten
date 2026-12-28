@@ -5,7 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getUserDrizzle } from "@/db/drizzle";
-import { sync } from "@/db/sync-engine";
+import { REFUSED_PUSH_KEY, sync } from "@/db/sync-engine";
+import { setSyncMeta } from "@/db/sync-local";
 import { softDelete } from "@/db/sync-helpers";
 import { hasUnsentChanges, noteRemovedBooks, queueUnsentChanges } from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
@@ -519,6 +520,14 @@ describe("hasUnsentChanges", () => {
     turso.execute = execute;
     pass(1);
     expect((await sync(db, turso)).ok).toBe(true);
+    expect(await hasUnsentChanges(db)).toBe(false);
+  });
+
+  it("is true while the server refuses a row", async () => {
+    const db = device();
+    await setSyncMeta(db, REFUSED_PUSH_KEY, JSON.stringify({ lists: ["l"] }));
+    expect(await hasUnsentChanges(db)).toBe(true);
+    await setSyncMeta(db, REFUSED_PUSH_KEY, "{}");
     expect(await hasUnsentChanges(db)).toBe(false);
   });
 });

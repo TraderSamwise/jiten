@@ -27,7 +27,7 @@ const MAX_REFUSED_ROWS = 20;
 const MAX_PAIRS_ASKED = 500;
 
 const REFUSED_PULL_KEY = "refused_pull";
-const REFUSED_PUSH_KEY = "refused_push";
+export const REFUSED_PUSH_KEY = "refused_push";
 const LOSING_PAIRS_KEY = "losing_pairs";
 
 /** Primary keys by table. */
