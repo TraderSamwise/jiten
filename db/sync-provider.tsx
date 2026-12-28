@@ -228,7 +228,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const elapsed = lastSyncRow ? Date.now() - new Date(lastSyncRow.value).getTime() : Infinity;
         if (elapsed < SYNC_INTERVAL_MS) {
           // Deleting data needs the client before the next sync does.
-          connect().catch(() => {});
+          connect().catch(() => (retryRef.current = { silent: true }));
           return;
         }
         doSyncRef.current({ compareNow: true });
@@ -405,8 +405,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     [userDb, withoutSync],
   );
 
-  // Periodic sync loop (30s), started anew after each successful sync. Dirty-gated,
-  // with an unconditional sync every Nth tick.
+  // Periodic sync loop (30s), started anew after a sync that succeeded or whose failure
+  // was announced. Dirty-gated, with an unconditional sync every Nth tick.
   const resetInterval = useCallback(() => {
     if (intervalRef.current) clearInterval(intervalRef.current);
     loopTickRef.current = 0;
@@ -461,22 +461,31 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const offline = isNetworkError(err);
         const reason = err instanceof Error ? err.message : String(err);
         const error = offline ? "There is no connection to the cloud." : reason;
+        const unreached = offline || !tursoRef.current;
+        // What waited for this sync would fail too, and take its message away. It shares it.
+        const waited = unreached ? pendingSyncRef.current : null;
+        if (waited) {
+          pendingSyncRef.current = null;
+          asked ||= waited.request.asked;
+          silent &&= waited.request.silent;
+          compareNow ||= waited.request.compareNow;
+        }
         // A comparison reads the whole library, so only one more try makes it at once.
-        if (offline || !tursoRef.current)
-          retryRef.current = { silent: true, compareNow: compareNow && !silent };
+        if (unreached) retryRef.current = { silent: true, compareNow: compareNow && !silent };
         const before = failureRef.current?.error === error ? failureRef.current : null;
         // No access is announced only if it lasts: a new account's database takes a moment.
         const worthTelling = before ? !before.told || !silent : !!tursoRef.current;
         const tell = asked || (!offline && worthTelling);
-        if (asked || !offline) {
-          failureRef.current = { error, told: tell || !!before?.told };
-          setLastError(error);
-        }
+        if (asked || !offline) failureRef.current = { error, told: tell || !!before?.told };
+        // Being offline is no news by itself, but it replaces an older reason.
+        setLastError((last) => (asked || !offline || last ? error : null));
         setSyncStatus(tell ? "error" : "idle");
         if (isStorageFullError(err)) reportStorageFull(err);
         // The next try takes the banner away, so it must not come at once.
         if (tell && mountedRef.current) resetInterval();
-        return { ok: false, error, pulled: 0, pushed: 0 };
+        const failed: SyncResult = { ok: false, error, pulled: 0, pushed: 0 };
+        waited?.settle(Promise.resolve(failed));
+        return failed;
       };
 
       retryRef.current = null;
@@ -487,9 +496,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       } catch (err) {
         connectingRef.current = false;
         setIsSilentSync(false);
-        const failed = fail(err);
-        if (!syncingRef.current) runQueuedSync();
-        return failed;
+        return fail(err);
       }
       connectingRef.current = false;
       // Work in withoutSync() does not wait for a connection, so it may have begun.

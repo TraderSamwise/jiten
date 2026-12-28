@@ -1274,6 +1274,49 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.app.sync.tursoClient).toBeTruthy();
   });
 
+  it("connects at the next tick if it could not soon after a sync", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    setUser(null);
+    await pass(100);
+    h.storage.clear();
+    h.tokenStatus = 500;
+    setUser("ann");
+    await pass(3_000);
+    expect(h.app.sync.tursoClient).toBeNull();
+    h.tokenStatus = 200;
+    await pass(32_000);
+    expect(h.app.sync.tursoClient).toBeTruthy();
+  });
+
+  it("tells who asked, and no new account, though another sync waited for the failed one", async () => {
+    await start(platform);
+    h.tokenStatus = 500;
+    setUser("ann");
+    while (h.app.sync.syncStatus !== "syncing") await pass(1);
+    const waited = h.app.sync.triggerSync();
+    expect(await announced(25)).toBe(0);
+    expect(await waited).toMatchObject({ ok: false, error: expect.stringContaining("500") });
+    h.offline = true;
+    void h.app.sync.triggerSync(true);
+    await pass(1);
+    void h.app.sync.triggerSync();
+    expect(await announced(14)).toBe(1);
+    expect(h.app.sync.lastError).toContain("connection");
+  });
+
+  it("shows the latest reason in Settings, also once it is only the connection", async () => {
+    await start(platform);
+    h.tokenStatus = 500;
+    setUser("ann");
+    await pass(10_000);
+    expect(h.app.sync.lastError).toContain("500");
+    h.offline = true;
+    expect(await announced(40)).toBe(0);
+    expect(h.app.sync.lastError).toContain("connection");
+  });
+
   it("announces once that a sync fails on the server, though the loop goes on trying", async () => {
     await start(platform);
     setUser("ann");

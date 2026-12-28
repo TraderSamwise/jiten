@@ -1013,30 +1013,30 @@ The sync system follows these rules exactly:
 5. **Foreground handler** — On app return to foreground: if dirty OR elapsed since last sync >= `SYNC_INTERVAL_MS`, visible sync. Otherwise skip.
 6. **Background handler** — On app going to background: if dirty, attempt silent sync (fire-and-forget).
 7. **Any sync clears dirty** — After any successful sync (loop, explicit, foreground), `dirtyRef` and persisted `sync_dirty` are cleared, unless something was marked changed while it ran.
-8. **Any sync resets loop timer** — `resetInterval()` restarts the loop countdown and resets the tick counter.
+8. **A sync resets the loop timer** — After a success, and after a failure that was announced so that its banner stays for its 15 seconds, `resetInterval()` restarts the loop countdown and resets the tick counter.
 9. **App load** — Init effect checks persisted `sync_dirty` flag (→ visible sync) and `last_sync_at` elapsed time (→ visible sync if > `SYNC_INTERVAL_MS`).
-10. **Size-1 queue** — If a sync is in progress, exactly one more can be queued. `asked` is sticky-true, `silent` is sticky-false. Queue drains in `finally`.
+10. **Size-1 queue** — If a sync is in progress, exactly one more can be queued. `asked` is sticky-true, `silent` is sticky-false. Queue drains in `finally`, or shares the failure of a sync that found no connection.
 
 #### What calls what
 
-| Action                            | Function                        | Visible?      |
-| --------------------------------- | ------------------------------- | ------------- |
-| Import/create/delete list or book | `triggerSync()`                 | Yes           |
-| Add/remove word from list         | `markDirty()`                   | No (deferred) |
-| Change ebook page / scroll        | `markDirty()`                   | No (deferred) |
-| Finish a game                     | `markDirty()`                   | No (deferred) |
-| Rate SRS card                     | `markDirty()`                   | No (deferred) |
-| Save kanji note                   | `markDirty()`                   | No (deferred) |
-| Change flashcard settings         | `markDirty()`                   | No (deferred) |
-| Clear SRS statistics              | `markDirty()`                   | No (deferred) |
-| Rename list                       | `markDirty()`                   | No (deferred) |
-| Manual sync (settings)            | `triggerSync(true)`             | Yes           |
-| Delete data modal                 | `triggerSync()`                 | Yes           |
-| Hard sync                         | `triggerSync(true)`             | Yes           |
-| Loop tick (dirty)                 | `triggerSync({ silent: true })` | No            |
-| Loop tick (force, every Nth)      | `triggerSync({ silent: true })` | No            |
-| Return to foreground              | `triggerSync()`                 | Yes           |
-| Go to background (dirty)          | `triggerSync({ silent: true })` | No            |
+| Action                            | Function                       | Visible?      |
+| --------------------------------- | ------------------------------ | ------------- |
+| Import/create/delete list or book | `triggerSync()`                | Yes           |
+| Add/remove word from list         | `markDirty()`                  | No (deferred) |
+| Change ebook page / scroll        | `markDirty()`                  | No (deferred) |
+| Finish a game                     | `markDirty()`                  | No (deferred) |
+| Rate SRS card                     | `markDirty()`                  | No (deferred) |
+| Save kanji note                   | `markDirty()`                  | No (deferred) |
+| Change flashcard settings         | `markDirty()`                  | No (deferred) |
+| Clear SRS statistics              | `markDirty()`                  | No (deferred) |
+| Rename list                       | `markDirty()`                  | No (deferred) |
+| Manual sync (settings)            | `triggerSync(true)`            | Yes           |
+| Delete data modal                 | `triggerSync()`                | Yes           |
+| Hard sync                         | `triggerSync(true)`            | Yes           |
+| Loop tick (dirty, or a retry)     | `doSync({ silent: true })`     | No            |
+| Loop tick (force, every Nth)      | `doSync({ silent: true })`     | No            |
+| Return to foreground              | `doSync({ compareNow: true })` | Yes           |
+| Go to background (dirty)          | `doSync({ silent: true })`     | No            |
 
 #### Writes that don't need sync
 
@@ -1057,7 +1057,7 @@ A length-1 queue handles overlapping sync requests. The loop queues nothing: a t
 - `asked` is sticky-true: if the user asked for either, they are told if there is no connection
 - `silent` is sticky-false: if either request is non-silent, the dequeued sync shows UI
 
-The queue drains in the `finally` block after the current sync completes.
+The queue drains in the `finally` block after the current sync completes. If that sync found no connection, the queued one is not tried: it would fail too, so it gets the same result, and the user is told if they asked for either.
 
 #### Offline resilience
 
@@ -1067,7 +1067,7 @@ A sync that finds no connection, or gets no token for the account's database, is
 - No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
 - Anything else: the error banner, for 15 seconds
 
-A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
+A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
 
 No external dependencies (NetInfo, exponential backoff). Nothing remembers being offline: each tick finds out for itself.
 
