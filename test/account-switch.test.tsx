@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
   failSignOut: false,
   /** Set, the screen is the dialog that deletes data and accounts. */
   hydrated: [] as unknown[],
+  /** What the first sign-in's dialog was given. */
+  choice: null as any,
   /** A statement the browser's database takes long over. */
   slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
@@ -153,7 +155,9 @@ vi.mock("@/components/AssociationBackfill", () => ({
 }));
 vi.mock("@/components/DictDownloadGate", () => ({ DictDownloadGate: passThrough }));
 vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: () => null }));
-vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
+vi.mock("@/components/SyncChoiceModal", () => ({
+  SyncChoiceModal: (props: any) => ((h.choice = props), null),
+}));
 vi.mock("@/components/GlobalErrorHandler", () => ({
   GlobalErrorHandler: passThrough,
   notifyDbError() {},
@@ -430,6 +434,56 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(await getDataOwner(h.device)).toBe("ben");
     expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+  });
+
+  it("opens for its owner though the older build's note cannot be moved", async () => {
+    await add(h.device, "ann");
+    h.storage.set("last_signed_in_user", "ann");
+    h.user = "ann";
+    await refuse("INSERT ON sync_meta");
+    await start(platform);
+    expect(h.app.db).toBeTruthy();
+    expect(h.storage.get("last_signed_in_user")).toBe("ann");
+    await accept();
+    await pass(6 * 60_000);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("says why a first sign-in's choice failed, and lets the user choose again", async () => {
+    await start(platform);
+    const name = await add(h.device, "ann");
+    setUser("ann");
+    await pass(3_000);
+    expect(h.choice.visible).toBe(true);
+    await refuse("INSERT ON sync_meta");
+    h.choice.onChoice("use-local");
+    await pass(3_000);
+    expect(h.choice.visible).toBe(true);
+    expect(h.choice.description).toMatch(/disk full|Write refused/);
+    expect(h.app.db).toBeNull();
+    await accept();
+    h.choice.onChoice("use-local");
+    await pass(60_000);
+    expect(h.choice.visible).toBe(false);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it("does not delete the account if the device cannot be cleared", async () => {
+    h.deleteAccount = async () => setUser(null);
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    await refuse("DELETE ON books");
+    await deleteAccount();
+    expect(h.user).toBe("ann");
+    expect(h.alerts).toEqual([expect.stringMatching(/disk full|Write refused/)]);
+    expect(await getDataOwner(h.device)).toBe("ann");
+    await accept();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
+    await pass(20_000);
+    expect(h.user).toBeNull();
+    expect(await rows(h.device)).toEqual([]);
   });
 
   it("does not sync data the database says is another account's", async () => {

@@ -15,7 +15,11 @@ export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
   const owner = await getSyncMeta(db, DATA_OWNER_KEY);
   if (owner) return owner;
   const old = await AsyncStorage.getItem(OLD_KEY);
-  if (old) await setDataOwner(db, old);
+  // If the database cannot store it, it stays where it is. Its owner still gets in.
+  if (old)
+    await setDataOwner(db, old).catch((err) =>
+      console.warn("[DataOwner] Could not move the old record:", err),
+    );
   return old;
 }
 

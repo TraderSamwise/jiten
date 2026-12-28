@@ -31,7 +31,7 @@ interface SyncContextType {
   needsReconciliation: boolean;
   /** With `needsReconciliation`: the other account may have changes the cloud lacks. */
   hasUnsentChanges: boolean;
-  /** With `needsReconciliation`: why the last answer could not be carried out. */
+  /** Why the last answer to either question could not be carried out. */
   switchError: string | null;
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
@@ -282,23 +282,30 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const resolveFirstSyncChoice = useCallback(
     async (choice: "use-cloud" | "use-local" | "merge") => {
       if (!userDb) return;
-      if (choice === "use-cloud") {
-        // Wipe local, pull from cloud
-        await resetLocalUserData(userDb);
-        await hydrateUserStores(userDb);
-      } else if (choice === "use-local") {
-        // Reset sync cursors so canonical state pushes fresh without keeping stale windows
-        await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
-          LAST_PULLED_AT_KEY,
-          LAST_PUSHED_AT_KEY,
-          LAST_SEEN_PUSH_VERSION_KEY,
-          LAST_SYNC_COMPLETED_AT_KEY,
-        ]);
+      try {
+        if (choice === "use-cloud") {
+          // Wipe local, pull from cloud
+          await resetLocalUserData(userDb);
+          await hydrateUserStores(userDb);
+        } else if (choice === "use-local") {
+          // Reset sync cursors so canonical state pushes fresh without keeping stale windows
+          await userDb.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?, ?)", [
+            LAST_PULLED_AT_KEY,
+            LAST_PUSHED_AT_KEY,
+            LAST_SEEN_PUSH_VERSION_KEY,
+            LAST_SYNC_COMPLETED_AT_KEY,
+          ]);
+        }
+        // "merge" — just proceed with normal sync (LWW + append)
+        await setDataOwner(userDb, userId);
+        setNeedsFirstSyncChoice(false);
+        setSettledDb(userDb);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        captureException(err, { tags: { type: "first_sync_choice" } });
+        const reason = err instanceof Error ? err.message : String(err);
+        setSwitchError(`That did not work: ${reason}`);
       }
-      // "merge" — just proceed with normal sync (LWW + append)
-      await setDataOwner(userDb, userId);
-      setNeedsFirstSyncChoice(false);
-      setSettledDb(userDb);
     },
     [userId, userDb],
   );
