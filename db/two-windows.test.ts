@@ -19,6 +19,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** For a test that goes through dozens of windows, on a slow machine. */
+const SWEEP = { timeout: 30_000 };
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const wait50 = () => new Promise<void>((resolve) => setTimeout(resolve, 50));
 
@@ -89,7 +91,7 @@ describe("two windows in view", () => {
     }
   });
 
-  it("settles on one when both open at once, however they interleave", async () => {
+  it("settles on one when both open at once, however they interleave", SWEEP, async () => {
     for (let gap = 0; gap <= 700; gap += 35) {
       const a = await origin.open(`A${gap}`);
       await wait(gap);
@@ -224,7 +226,7 @@ describe("one window in view", () => {
     expect(origin.moves).toBe(0);
   });
 
-  it("ends with the one in view after quick switching", async () => {
+  it("ends with the one in view after quick switching", SWEEP, async () => {
     for (let gap = 0; gap <= 600; gap += 60) {
       const a = await openWindow("A");
       a.hide();
@@ -594,41 +596,49 @@ describe("work under way at a hand-over", () => {
 });
 
 /** The dictionary tiers open one after another, for a second after the app is usable. */
-it("opens nothing for a window that lost the databases while it was opening them", async () => {
-  for (let after = 0; after <= 2000; after += 50) {
-    const a = await origin.open("A");
-    await wait(after);
-    const b = await origin.open("B");
-    await wait(400);
-    b.hide();
-    a.show();
-    await wait(6000);
-    expectInUse(a);
-    expect(a.openDatabases, `${after} ms`).toBe(4);
-    b.show();
-    a.hide();
-    await wait(6000);
-    expectInUse(b);
-    a.crash();
-    b.crash();
-  }
-});
+it(
+  "opens nothing for a window that lost the databases while it was opening them",
+  SWEEP,
+  async () => {
+    for (let after = 0; after <= 2000; after += 50) {
+      const a = await origin.open("A");
+      await wait(after);
+      const b = await origin.open("B");
+      await wait(400);
+      b.hide();
+      a.show();
+      await wait(6000);
+      expectInUse(a);
+      expect(a.openDatabases, `${after} ms`).toBe(4);
+      b.show();
+      a.hide();
+      await wait(6000);
+      expectInUse(b);
+      a.crash();
+      b.crash();
+    }
+  },
+);
 
-it("keeps one copy of the dictionary when a tab is left and shown while it opens", async () => {
-  for (let after = 0; after <= 1200; after += 50) {
-    const a = await origin.open("A");
-    await wait(after);
-    a.hide();
-    a.show();
-    await wait(6000);
-    expectInUse(a);
-    expect(a.openDatabases, `${after} ms`).toBe(4);
-    a.crash();
-  }
-});
+it(
+  "keeps one copy of the dictionary when a tab is left and shown while it opens",
+  SWEEP,
+  async () => {
+    for (let after = 0; after <= 1200; after += 50) {
+      const a = await origin.open("A");
+      await wait(after);
+      a.hide();
+      a.show();
+      await wait(6000);
+      expectInUse(a);
+      expect(a.openDatabases, `${after} ms`).toBe(4);
+      a.crash();
+    }
+  },
+);
 
 /** Whatever the windows go through, one in view has the databases or can be given them. */
-it("never leaves every window without the databases", async () => {
+it("never leaves every window without the databases", SWEEP, async () => {
   let seed = 7;
   const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   for (let round = 0; round < 25; round++) {

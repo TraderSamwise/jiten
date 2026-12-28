@@ -4,6 +4,7 @@
  * separate; the SQLite worker, OPFS and IndexedDB are modelled below.
  */
 import path from "path";
+import { Script } from "vm";
 import Database from "better-sqlite3";
 import { build, type Plugin } from "esbuild";
 import { JSDOM, VirtualConsole } from "jsdom";
@@ -103,9 +104,10 @@ const stubs: Plugin = {
   },
 };
 
-let bundled: Promise<string> | null = null;
+/** Compiled once: there are hundreds of windows, and each runs all of it. */
+let bundled: Promise<Script> | null = null;
 
-export function bundleApp(): Promise<string> {
+export function bundleApp(): Promise<Script> {
   bundled ??= build({
     stdin: { contents: ENTRY, loader: "tsx", resolveDir: ROOT },
     bundle: true,
@@ -124,7 +126,7 @@ export function bundleApp(): Promise<string> {
     },
     // Whatever stays external is never reached in these tests.
     banner: { js: "var require = () => ({});" },
-  }).then((result) => result.outputFiles[0].text);
+  }).then((result) => new Script(result.outputFiles[0].text));
   return bundled;
 }
 
@@ -308,7 +310,7 @@ export class BrowserWindow {
     else fn();
   }
 
-  boot(script: string) {
+  boot(script: Script) {
     const page = this.dom.window as any;
     const { origin, channels } = this;
     const send = (data: unknown) => {
@@ -356,7 +358,7 @@ export class BrowserWindow {
       alert: (message: string) => this.alerts.push(message),
       console: { log() {}, warn() {}, error() {} },
     });
-    page.eval(script);
+    script.runInContext(this.dom.getInternalVMContext());
   }
 
   get text(): string {
