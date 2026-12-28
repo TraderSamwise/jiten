@@ -1277,6 +1277,7 @@ export function useJapaneseReader({
       const reached = scrollPosRef.current;
       const follow = jumpTo === null && reached >= startChar && reached < endChar;
       scrollPosRef.current = follow ? reached : charOffset;
+      if (jumpTo !== null) pendingReadCompleteRef.current = false;
       postReload(
         newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri }),
         scrollPosRef.current,
@@ -1288,8 +1289,10 @@ export function useJapaneseReader({
   const flushReadingProgress = useCallback(async () => {
     if (!bookId) return;
 
-    const charOffset = scrollPosRef.current;
-    const readComplete = pendingReadCompleteRef.current;
+    // A jump still being rendered is where the reader is going, though the page has yet to move.
+    const jumpTo = reloadRef.current?.jumpTo ?? null;
+    const charOffset = jumpTo ?? scrollPosRef.current;
+    const readComplete = jumpTo === null && pendingReadCompleteRef.current;
     if (
       charOffset === lastPersistedCharOffsetRef.current &&
       readComplete === lastPersistedReadCompleteRef.current
@@ -1313,14 +1316,16 @@ export function useJapaneseReader({
         clearTimeout(progressFlushTimerRef.current);
         progressFlushTimerRef.current = null;
       }
-      if (immediate) {
-        void flushReadingProgress();
-        return;
-      }
-      progressFlushTimerRef.current = setTimeout(() => {
+      const flush = () => {
         progressFlushTimerRef.current = null;
         void flushReadingProgress();
-      }, READ_PROGRESS_FLUSH_MS);
+        // A jump saved before it lands may still fail, so save again after it.
+        if (reloadRef.current?.jumpTo != null) {
+          progressFlushTimerRef.current = setTimeout(flush, READ_PROGRESS_FLUSH_MS);
+        }
+      };
+      if (immediate) flush();
+      else progressFlushTimerRef.current = setTimeout(flush, READ_PROGRESS_FLUSH_MS);
     },
     [flushReadingProgress],
   );
@@ -1358,9 +1363,7 @@ export function useJapaneseReader({
           setBook(nextBook);
           fontSizeRef.current = nextBook.fontSize;
           setFontSize(nextBook.fontSize);
-          lastPersistedCharOffsetRef.current = nextBook.charOffset;
-          lastPersistedReadCompleteRef.current = !!nextBook.readComplete;
-          pendingReadCompleteRef.current = !!nextBook.readComplete;
+          // What was last saved stays as it was: a position synced in since is not this page's.
           return;
         }
 
@@ -1647,7 +1650,9 @@ export function useJapaneseReader({
 
   useEffect(() => {
     return () => {
-      if (bookId && scrollPosRef.current > 0) void flushReadingProgress();
+      if (loadedBookSignatureRef.current?.bookId !== bookId) return;
+      // With no model, a book opens at its start whatever was saved: 0 is not where it was left.
+      if (modelRef.current || scrollPosRef.current > 0) void flushReadingProgress();
     };
   }, [bookId, flushReadingProgress]);
 

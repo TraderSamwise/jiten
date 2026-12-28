@@ -1335,6 +1335,11 @@ runtime version changed since the last native build, because an OTA can only tar
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
 
+The reader page (`packages/reader-webview/bundle.ts`) is generated and gitignored, and
+the app and the page have to match. An OTA bundles this checkout, so both update
+commands rebuild it first. A native build is bundled on the EAS machine, where
+`postinstall` rebuilds it from the uploaded sources.
+
 Dictionary deploys ride on this flow — see the OTA notes in the dictionary section
 below, which additionally gate on `DICT_BASE_VERSION`.
 
