@@ -765,6 +765,7 @@ over a `BroadcastChannel`.
   finished first, for up to 5 seconds. A write that comes after the databases were closed is refused
   with `DatabaseElsewhereError`, and the user is told, once for a run of them. A refused read is not
   reported, as screens read for themselves, so wrap the read that an edit starts with in `startsEdit()`.
+- One open of the dictionary at a time: whoever opens it, a start or a download, holds the claim in `db/provider.tsx` (`dictOpenRef`). A hand-over clears it. After 30 seconds an open that has not ended no longer keeps the next return to the window from trying again, and closes its copy if it ends after all.
 - Open a web database only after `ensureLockAvailable()`, and drop it if `watchHandOver()` says that
   they are leaving.
 - Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
@@ -1205,7 +1206,7 @@ Background downloads are deferred until the first sync attempt completes. This e
 
 The download queue runs sequentially in priority order:
 
-1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB atomically before closing the old one to avoid null-flash. Marks `dict-db-full` in AsyncStorage only after successful open/swap.
+1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so the full dictionary is never opened twice. Marks `dict-db-full` in AsyncStorage only after successful open/swap.
 2. **Audio** — word pronunciation MP3s (~190MB). Has resume support on native via `DownloadResumable` state persisted to AsyncStorage.
 3. **Strokes** — kanji stroke order data (~10MB)
 4. **Extended** — synonyms and names (~110MB)

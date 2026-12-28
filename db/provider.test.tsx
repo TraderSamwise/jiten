@@ -242,15 +242,19 @@ describe("DatabaseProvider", () => {
 
   describe("the dictionary on returning to a web tab", () => {
     const finishOpens: (() => void)[] = [];
+    const opened: { closeAsync: ReturnType<typeof vi.fn> }[] = [];
     const returnToTab = () =>
       act(async () => void document.dispatchEvent(new Event("visibilitychange")));
 
     beforeEach(() => {
       finishOpens.length = 0;
+      opened.length = 0;
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-      dictDownloadMocks.loadWebDictDb.mockImplementation(
-        () => new Promise((resolve) => finishOpens.push(() => resolve({ ...mockOpenDictDb }))),
-      );
+      dictDownloadMocks.loadWebDictDb.mockImplementation(() => {
+        const db = { ...mockOpenDictDb, closeAsync: vi.fn(async () => {}) };
+        opened.push(db);
+        return new Promise((resolve) => finishOpens.push(() => resolve(db)));
+      });
     });
     afterEach(() => void vi.restoreAllMocks());
 
@@ -400,6 +404,7 @@ describe("DatabaseProvider", () => {
 
       await act(async () => migrated[0]());
       expect(result.current.dictDb).toBeNull();
+      expect(opened[0].closeAsync).toHaveBeenCalledOnce();
       await act(async () => finishOpens[1]());
       await waitFor(() => expect(migrated).toHaveLength(2));
       await act(async () => migrated[1]());
@@ -478,6 +483,139 @@ describe("DatabaseProvider", () => {
         expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledTimes(2),
       );
       expect(result.current.dictDb).not.toBeNull();
+    });
+
+    it("is opened again on a return if an open never ended, and once if it ends after all", async () => {
+      const { result } = await mountOpening();
+      const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 20_000);
+      await returnToTab();
+      expect(finishOpens).toHaveLength(1);
+      now.mockReturnValue(Date.now() + 20_000);
+      await returnToTab();
+      await waitFor(() => expect(finishOpens).toHaveLength(2));
+
+      await act(async () => finishOpens[0]());
+      expect(result.current.dictDb).toBeNull();
+      expect(opened[0].closeAsync).toHaveBeenCalledOnce();
+      await act(async () => finishOpens[1]());
+      expect(result.current.dictDb).toBe(opened[1]);
+      expect(opened[1].closeAsync).not.toHaveBeenCalled();
+      expect(result.current.downloadStatus.state).toBe("ready");
+    });
+
+    describe("while a downloaded one is put in its place", () => {
+      const manifest = { version: DICT_VERSION, url: "https://example.com/dict.db" };
+      /** The steps of the download, each of which ends when the test says so. */
+      let arrive = () => {};
+      let store = () => {};
+      let storing = false;
+
+      async function download(
+        _manifest: unknown,
+        _onProgress: unknown,
+        onStatusChange?: (status: string) => void | Promise<void>,
+      ) {
+        await new Promise<void>((resolve) => (arrive = resolve));
+        await onStatusChange?.("saving");
+        storing = true;
+        await new Promise<void>((resolve) => (store = resolve));
+      }
+
+      beforeEach(() => {
+        storing = false;
+        dictDownloadMocks.fetchManifest.mockResolvedValue(manifest);
+        dictDownloadMocks.downloadDictionary.mockImplementation(async (...args) => {
+          await download(...(args as Parameters<typeof download>));
+          dictDownloadMocks.isDictReady.mockResolvedValue(true);
+        });
+        dictDownloadMocks.downloadFullDictionary.mockImplementation(download);
+      });
+
+      async function downloadFirst() {
+        dictDownloadMocks.isDictReady.mockResolvedValue(false);
+        dictDownloadMocks.getStoredDictVersion.mockResolvedValue(null);
+        dictDownloadMocks.determineUpdateAction.mockReturnValue({
+          type: "full-download",
+          manifest,
+        });
+        const hook = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+        await waitFor(() =>
+          expect(hook.result.current.downloadStatus.state).toBe("needs-download"),
+        );
+        act(() => void hook.result.current.startDownload());
+        await act(async () => arrive());
+        await waitFor(() => expect(storing).toBe(true));
+        return hook;
+      }
+
+      it("is opened once when the user comes back during the open of a first download", async () => {
+        const { result } = await downloadFirst();
+        await act(async () => store());
+        await waitFor(() => expect(finishOpens).toHaveLength(1));
+        await returnToTab();
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect(finishOpens).toHaveLength(1);
+        await act(async () => finishOpens[0]());
+        expect(result.current.dictDb).toBe(opened[0]);
+        expect(result.current.downloadStatus.state).toBe("ready");
+      });
+
+      it("is opened once when the user comes back just before that open", async () => {
+        const { result } = await downloadFirst();
+        dictDownloadMocks.isDictReady.mockResolvedValue(true);
+        await returnToTab();
+        await waitFor(() => expect(finishOpens).toHaveLength(1));
+        await act(async () => store());
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect(finishOpens).toHaveLength(1);
+        await act(async () => finishOpens[0]());
+        expect(result.current.dictDb).toBe(opened[0]);
+        expect(result.current.isDownloaded).toBe(true);
+        expect(result.current.downloadStatus.state).toBe("ready");
+      });
+
+      /** A hand-over does not stop the download. */
+      async function loseWhileDownloading() {
+        dictDownloadMocks.isDictFull.mockResolvedValue(false);
+        const hook = await mountOpening();
+        act(() => hook.result.current.triggerBackgroundDownloads());
+        await act(async () => finishOpens[0]());
+        await waitFor(() =>
+          expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledOnce(),
+        );
+        act(() => webLockMocks.release());
+        return hook;
+      }
+
+      it("is open before the full one takes its place", async () => {
+        const { result } = await loseWhileDownloading();
+        await returnToTab();
+        await waitFor(() => expect(finishOpens).toHaveLength(2));
+        await act(async () => arrive());
+        await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+        expect(storing).toBe(false);
+
+        await act(async () => finishOpens[1]());
+        await waitFor(() => expect(storing).toBe(true));
+        await act(async () => store());
+        await waitFor(() => expect(finishOpens).toHaveLength(3));
+        await act(async () => finishOpens[2]());
+        expect(result.current.dictDb).toBe(opened[2]);
+      });
+
+      it("is not opened again when it was opened from the full one", async () => {
+        const { result } = await loseWhileDownloading();
+        await act(async () => arrive());
+        await waitFor(() => expect(storing).toBe(true));
+        await returnToTab();
+        await waitFor(() => expect(finishOpens).toHaveLength(2));
+        await act(async () => store());
+        await waitFor(() => expect(dictDownloadMocks.setDictFull).toHaveBeenCalledOnce());
+        await act(async () => finishOpens[1]());
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect(finishOpens).toHaveLength(2);
+        expect(result.current.dictDb).toBe(opened[1]);
+      });
     });
   });
 

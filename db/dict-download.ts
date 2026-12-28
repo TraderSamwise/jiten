@@ -183,7 +183,7 @@ export function determineUpdateAction(
 export async function downloadDictionary(
   manifest: DictManifest,
   onProgress?: (progress: number) => void,
-  onStatusChange?: (status: string) => void,
+  onStatusChange?: (status: string) => void | Promise<void>,
 ): Promise<void> {
   // Use mini URL for the gated download (smaller, faster)
   const downloadUrl = manifest.miniUrl ?? manifest.url;
@@ -207,7 +207,7 @@ export async function downloadDictionary(
 export async function downloadFullDictionary(
   manifest: DictManifest,
   onProgress?: (progress: number) => void,
-  onStatusChange?: (status: string) => void,
+  onStatusChange?: (status: string) => void | Promise<void>,
 ): Promise<void> {
   if (Platform.OS === "web") {
     // Web: overwrite the same IDB key — DBs are independent in-memory copies
@@ -280,7 +280,7 @@ async function clearStaleWebData(oldFormat: number): Promise<void> {
 async function downloadWeb(
   manifest: DictManifest,
   onProgress?: (progress: number) => void,
-  onStatusChange?: (status: string) => void,
+  onStatusChange?: (status: string) => void | Promise<void>,
 ): Promise<void> {
   // 1. Download with progress tracking
   const res = await fetch(manifest.url);
@@ -310,7 +310,7 @@ async function downloadWeb(
   }
 
   // 3. Store raw SQLite bytes in IndexedDB (chunked to avoid value-size limits)
-  onStatusChange?.("saving");
+  await onStatusChange?.("saving");
   await storeDbBytes(data);
 }
 
