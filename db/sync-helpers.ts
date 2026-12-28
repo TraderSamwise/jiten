@@ -1,6 +1,7 @@
 import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
 import { STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
+import { isUpToDate } from "./user-migrations";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 
 /** Soft-delete a row: set deleted_at and updated_at */
@@ -176,6 +177,8 @@ export const resetLocalUserData = (db: WrappedUserDb) =>
   writeForSure(
     db,
     async (tx) => {
+      if (!(await isUpToDate(tx)))
+        throw new Error("The last update of the app is not finished. Restart the app first.");
       await tx.runAsync(
         `INSERT OR REPLACE INTO sync_meta (key, value)
          SELECT ?, value FROM sync_meta WHERE key = 'last_pushed_at' AND value != ''`,

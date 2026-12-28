@@ -2,6 +2,7 @@
  * User DB migrations — shared between native/web providers and the sync engine.
  * Both user-provider.native.tsx and user-provider.web.tsx import this array.
  */
+import type { WrappedUserDb } from "./user-db";
 
 /** Gives entries with no position the place their list showed them in: by added_at,
  *  then as they were inserted, since an import dates many words alike. Ranked in one
@@ -18,6 +19,9 @@ const unmarkOwnLists = (names: string) =>
   `UPDATE lists SET is_default = 0 WHERE is_default = 1 AND name IN (${names})
      AND created_at NOT IN (SELECT created_at FROM lists WHERE is_default = 1
        GROUP BY created_at HAVING COUNT(*) > 1)`;
+
+/** The built-in lists of before they had fixed ids. Those with one stay, however late this runs. */
+const OLD_BUILT_IN_LISTS = "is_default = 1 AND id NOT LIKE 'default-%'";
 
 const DATE_LIST_ENTRIES = "UPDATE list_entries SET updated_at = added_at WHERE updated_at IS NULL";
 const DATE_CONFUSION_PAIRS =
@@ -150,8 +154,8 @@ export const USER_DB_MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_practice_sessions_list ON practice_sessions(list_id)`,
   `CREATE INDEX IF NOT EXISTS idx_practice_sessions_date ON practice_sessions(started_at)`,
   // Re-seed default lists: delete stale defaults and clear flags so seedDefaultListsIfNeeded re-creates them
-  `DELETE FROM srs_cards WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1)`,
-  `DELETE FROM lists WHERE is_default = 1`,
+  `DELETE FROM srs_cards WHERE list_id IN (SELECT id FROM lists WHERE ${OLD_BUILT_IN_LISTS})`,
+  `DELETE FROM lists WHERE ${OLD_BUILT_IN_LISTS}`,
   `DELETE FROM app_flags WHERE key IN ('default_lists_seeded', 'default_vocab_lists_seeded', 'rtk_lessons_seeded')`,
   `ALTER TABLE practice_events ADD COLUMN assisted INTEGER DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS confusion_events (
@@ -295,6 +299,15 @@ export const USER_DB_MIGRATIONS = [
   // engine clones, mixes in about ten.
   `ALTER TABLE lists ADD COLUMN new_per_session INTEGER DEFAULT 10`,
 ];
+
+/**
+ * Whether every migration has run. On a phone one can wait for the next launch, and until
+ * then words can lack a date and a list of the user's own be marked as built in.
+ */
+export async function isUpToDate(db: Pick<WrappedUserDb, "getFirstAsync">): Promise<boolean> {
+  const row = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
+  return (row?.user_version ?? 0) >= USER_DB_MIGRATIONS.length;
+}
 
 const NOT_BUILT_IN = "list_id NOT IN (SELECT id FROM lists WHERE is_default = 1)";
 

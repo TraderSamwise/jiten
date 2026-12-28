@@ -12,6 +12,9 @@ const REPAIRED_FLAG = "skipped_steps_repaired";
 
 const isDuplicateColumn = (err: unknown) => String(err).includes("duplicate column");
 
+const compareAtNextSync = (db: WrappedUserDb) =>
+  db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+
 /** Every table, index and `table.column` the database has. */
 async function readParts(db: WrappedUserDb): Promise<Set<string>> {
   const rows = await db.getAllAsync<{ part: string }>(
@@ -52,6 +55,9 @@ export function migrateNative(db: WrappedUserDb): Promise<boolean> {
         });
       } else if (step >= version && step < reached) {
         try {
+          // What it changes keeps its old date, so only a sync that compares everything
+          // sends it, and one may have done so while this step waited.
+          if (parts.has("sync_meta")) await compareAtNextSync(own);
           await own.runAsync(sql);
         } catch (err) {
           if (!(err instanceof RefusedWriteError)) throw err;
@@ -86,8 +92,7 @@ async function repairSkippedSteps(db: WrappedUserDb) {
     const done = await db.getFirstAsync("SELECT 1 FROM app_flags WHERE key = ?", [REPAIRED_FLAG]);
     if (done) return;
     if (await db.getFirstAsync(FIND_UNDATED_ROWS)) {
-      // Their dates are old ones, so only a sync that compares everything sends them.
-      await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+      await compareAtNextSync(db);
       for (const sql of DATE_UNDATED_ROWS) await db.runAsync(sql);
     }
     await db.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [

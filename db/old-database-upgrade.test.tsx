@@ -8,11 +8,13 @@ import Database from "better-sqlite3";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { likeOpSqlite } from "@/test/native-user-db";
-import { day, fill, insert, oldUserDb, RELEASES, type Platform } from "@/test/old-user-db";
+import { card, day, fill, insert, oldUserDb, RELEASES, type Platform } from "@/test/old-user-db";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
+import { resetLocalUserData } from "./sync-helpers";
+import { hasUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as migrations from "./migrate-native";
 import { partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
@@ -404,29 +406,57 @@ describe("a step that is refused at every launch, on native", () => {
   };
 
   // Releases before 77 marked a list of the user's as built in if it was named like one.
-  it.each([36, 57, 76])("does not cost the user a list (%i)", async (release) => {
-    const dictionary = {
-      getAllAsync: async () => [{ literal: "日", id: 1 }],
-      getFirstAsync: async () => null,
-    } as unknown as Parameters<typeof seedDefaultListsIfNeeded>[1];
-    const opensLists = async (db: WrappedUserDb) =>
-      void (await seedDefaultListsIfNeeded(db, dictionary));
-    for (const refused of [/UPDATE lists SET configured = 1/, /UPDATE lists SET is_default = 0/]) {
-      const file = oldUserDb(release);
-      fill(file, release);
-      file.exec("CREATE TABLE never (x CHECK (x > 0)); INSERT INTO never VALUES (1)");
-      for (let i = 0; i < 2; i++)
-        expect(await launch("native", refuseAll(file, refused), opensLists)).not.toBeNull();
-      expect(await launch("native", file, opensLists)).not.toBeNull();
-      expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
+  it.each([36, 57, 76])(
+    "costs the user nothing, whatever they do meanwhile (%i)",
+    async (release) => {
+      const dictionary = {
+        getAllAsync: async () => [{ literal: "日", id: 1 }],
+        getFirstAsync: async () => null,
+      } as unknown as Parameters<typeof seedDefaultListsIfNeeded>[1];
 
-      const count = (from: string) => file.prepare(`SELECT COUNT(*) FROM ${from}`).pluck().get();
-      expect(count("lists WHERE id = 'own' AND is_default = 0"), String(refused)).toBe(1);
-      expect(count("list_entries WHERE list_id = 'own'")).toBe(1);
-      expect(count("srs_cards WHERE list_id = 'own'")).toBe(1);
-      expect(count("lists WHERE id = 'default-jlpt-n5-words'")).toBe(1);
-    }
-  });
+      for (const refused of [
+        /UPDATE lists SET configured = 1/,
+        /UPDATE lists SET is_default = 0/,
+        /UPDATE list_entries SET updated_at = added_at/,
+      ]) {
+        const server = createSyncServer();
+        const uses = async (db: WrappedUserDb) => {
+          await seedDefaultListsIfNeeded(db, dictionary);
+          await setDataOwner(db, "me");
+          expect(await sync(db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
+        };
+        const file = oldUserDb(release);
+        fill(file, release);
+        file.exec("CREATE TABLE never (x CHECK (x > 0)); INSERT INTO never VALUES (1)");
+        const opened = await launch("native", refuseAll(file, refused), async (db) => {
+          await uses(db);
+          // A lesson of the course, which makes its built-in list.
+          const at = { created_at: day(20), updated_at: day(20) };
+          const id = "default-rtk-lesson-1";
+          insert(file, "lists", { id, name: "RTK Lesson 1", is_default: 1, ...at });
+          insert(file, "srs_cards", { ...card("lesson", id), ...at });
+          await expect(resetLocalUserData(db)).rejects.toThrow("Restart the app");
+        });
+        expect(opened).not.toBeNull();
+        expect(file.pragma("user_version", { simple: true })).toBeLessThan(
+          USER_DB_MIGRATIONS.length,
+        );
+
+        for (let i = 0; i < 2; i++) expect(await launch("native", file, uses)).not.toBeNull();
+        expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
+        for (const db of [file, server]) {
+          const count = (from: string) => db.prepare(`SELECT COUNT(*) FROM ${from}`).pluck().get();
+          expect(count("lists WHERE id IN ('mine', 'own') AND is_default = 0")).toBe(2);
+          expect(count("list_entries WHERE list_id IN ('mine', 'own')"), String(refused)).toBe(4);
+          expect(count("srs_cards WHERE list_id = 'own'")).toBe(1);
+          expect(count("srs_cards WHERE id = 'lesson' AND deleted_at IS NULL")).toBe(1);
+          expect(count("confusion_pairs")).toBe(release > 36 ? 1 : 0);
+        }
+        const made = "SELECT COUNT(*) FROM lists WHERE id = 'default-jlpt-n5-words'";
+        expect(file.prepare(made).pluck().get()).toBe(1);
+      }
+    },
+  );
 
   it("does not hold up the others, if it is an index", async () => {
     const file = oldUserDb(87);
