@@ -1493,6 +1493,19 @@ target, so it drives the typing game and study screen (target = a `DictEntry` re
 Read in Context (target = a conjugated surface reading inside a sentence) from one
 implementation.
 
+- **Several readings.** Input is wrong only once it is no longer the beginning of any accepted
+  reading, and as long as the one it followed furthest (`reading`), so a slip can still be taken
+  back. The screens color and show that one, not always the first.
+- **A whole reading that could still go on** (アダプタ of アダプター) is `waiting`:
+  `useAnswerPause()` takes it when nothing follows for `ANSWER_PAUSE_MS`, and Enter takes it at
+  once. If kana follow that lead to no longer reading, the word is right and the typing game gives
+  the rest (`answer.rest`) to the next word. A syllable or flick under way decides nothing yet.
+- **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
+  Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
+  is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is
+  ぱあせんと. The games show kana, never romaji, and taking such spellings would let one word pass
+  for another.
+
 ## Dev Server
 
 For web development, run the dev server alongside Expo:
