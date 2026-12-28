@@ -1,3 +1,4 @@
+import { cardsIn, singleList } from "./list-scope";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import { getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
@@ -50,11 +51,12 @@ export async function getLapseBasedLeeches(
   listId: string,
   minLapses: number = 8,
 ) {
+  const inList = cardsIn(singleList(listId));
   return userDb.getAllAsync<{ entryId: number; kanjiLiteral: string | null; lapses: number }>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral, lapses
-     FROM srs_cards WHERE list_id = ? AND lapses >= ? AND deleted_at IS NULL
+     FROM srs_cards WHERE ${inList.clause} AND lapses >= ? AND deleted_at IS NULL
      ORDER BY lapses DESC`,
-    [listId, minLapses],
+    [...inList.args, minLapses],
   );
 }
 
@@ -226,13 +228,14 @@ export async function getCardStateDistribution(
     };
   }
 
+  const inList = cardsIn(singleList(listId));
   if (flashcardMode === "simple_srs") {
     const rows = await userDb.getAllAsync<{ simpleStage: number | null; cnt: number }>(
       `SELECT simple_stage as simpleStage, COUNT(*) as cnt
        FROM srs_cards
-       WHERE list_id = ? AND deleted_at IS NULL AND simple_stage IS NOT NULL
+       WHERE ${inList.clause} AND deleted_at IS NULL AND simple_stage IS NOT NULL
        GROUP BY simple_stage`,
-      [listId],
+      inList.args,
     );
     const stageMap = new Map(rows.map((r) => [r.simpleStage ?? -1, r.cnt]));
     const stagedTotal = rows.reduce((sum, r) => sum + r.cnt, 0);
@@ -247,8 +250,8 @@ export async function getCardStateDistribution(
 
   // FSRS srs_cards.state: 0=new, 1=learning, 2=review, 3=relearning
   const rows = await userDb.getAllAsync<{ state: number; cnt: number }>(
-    `SELECT state, COUNT(*) as cnt FROM srs_cards WHERE list_id = ? AND deleted_at IS NULL GROUP BY state`,
-    [listId],
+    `SELECT state, COUNT(*) as cnt FROM srs_cards WHERE ${inList.clause} AND deleted_at IS NULL GROUP BY state`,
+    inList.args,
   );
   const stateMap = new Map(rows.map((r) => [r.state, r.cnt]));
   const srsTotal = rows.reduce((sum, r) => sum + r.cnt, 0);

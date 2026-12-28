@@ -16,7 +16,7 @@ export interface ListScope {
    * A literal, never built from a list id — ids are always bound as `args`.
    * Typed as a closed union so no caller can interpolate one in later.
    */
-  readonly clause: "list_id = ?" | `list_id IN (${string})`;
+  readonly clause: "1" | "list_id = ?" | `list_id IN (${string})`;
   readonly args: readonly string[];
   /** More than one list, so anything that writes back to "the list" is wrong. */
   readonly multi: boolean;
@@ -39,6 +39,38 @@ export function listSet(ids: readonly string[]): ListScope {
   if (ids.length === 1) return singleList(ids[0]);
   const placeholders = ids.map(() => "?").join(", ");
   return { clause: `list_id IN (${placeholders})`, args: [...ids], multi: true };
+}
+
+const WORD = "entry_id || '/' || COALESCE(kanji_literal, '')";
+
+/**
+ * Whether to show a list, for a query on `lists`. One deleted on one device and studied on
+ * another since comes back, but its words do not. Deleting a list gives all its entries one
+ * date, and removing its words one by one does not. Of a list of one word it cannot be told.
+ */
+export const isListShown = (id: "lists.id" | "l.id") => `(
+  EXISTS (SELECT 1 FROM list_entries WHERE list_id = ${id} AND deleted_at IS NULL)
+  OR (SELECT COUNT(DISTINCT deleted_at) <> 1 OR COUNT(DISTINCT ${WORD}) < 2
+      FROM list_entries WHERE list_id = ${id}))`;
+
+export const EVERY_LIST: ListScope = { clause: "1", args: [], multi: true };
+
+/**
+ * The cards of these lists, for a query on `srs_cards`, without those of words that were
+ * removed. Another device may have reviewed such a word since, and then its card lives on:
+ * it keeps its progress, and is asked again once the word is back in the list. A word that
+ * was never here does not count as removed. Nor does one of a built-in list, which goes only
+ * along with its list, until that is made anew.
+ */
+export function cardsIn({ clause, args }: ListScope): { clause: string; args: string[] } {
+  // One value: SQLite is slow to tell that several, each maybe null, are not in a set.
+  const word = `list_id || '/' || ${WORD}`;
+  return {
+    clause: `${clause} AND ${word} NOT IN (
+      SELECT ${word} FROM list_entries WHERE ${clause} AND list_id NOT LIKE 'default-%'
+      GROUP BY 1 HAVING COUNT(deleted_at) = COUNT(*))`,
+    args: [...args, ...args],
+  };
 }
 
 /** The 56 lists the course graduates its frames into. */

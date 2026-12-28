@@ -182,6 +182,28 @@ async function unopenable() {
   throw new Error("none of them");
 }
 
+const KEY_INDEX = { sqlite_autoindex_list_entries_1: "id" };
+
+/** Makes these indexes, each given with its column, lose some words of lists. */
+async function loseWords(worker: SqliteWorker, ids: string[], indexes: Record<string, string>) {
+  const lost = ids.map((id) => `'${id}'`).join(", ");
+  for (const [index, column] of Object.entries(indexes)) {
+    await worker.execAsync(
+      `CREATE INDEX part ON list_entries(${column}) WHERE id NOT IN (${lost})`,
+    );
+    const roots = await worker.getAllAsync<{ name: string; rootpage: number }>(
+      "SELECT name, rootpage FROM sqlite_master WHERE type = 'index'",
+    );
+    const rootOf = new Map(roots.map((row) => [row.name, row.rootpage]));
+    const swap = (to: string, from: string) =>
+      `UPDATE sqlite_master SET rootpage = ${rootOf.get(from)} WHERE name = '${to}';`;
+    await worker.execAsync(
+      `PRAGMA writable_schema = ON; ${swap(index, "part")} ${swap("part", index)}
+       PRAGMA writable_schema = RESET; DROP INDEX part;`,
+    );
+  }
+}
+
 describe("a database damaged by an earlier build", () => {
   it.each([
     ["many new cards", () => cutOff(ADD_MANY, 30)],
@@ -282,28 +304,6 @@ describe("a database damaged by an earlier build", () => {
 
   it("joins a built-in list that is there twice as if it had never been damaged", async () => {
     const name = "RTK Lesson 1";
-    /** Two of the indexes lose a word of each list. */
-    const loseWords = async (worker: SqliteWorker) => {
-      const roots = () =>
-        worker.getAllAsync<{ name: string; rootpage: number }>(
-          "SELECT name, rootpage FROM sqlite_master WHERE type = 'index'",
-        );
-      for (const [index, column] of [
-        ["sqlite_autoindex_list_entries_1", "id"],
-        ["idx_list_entries_list", "list_id"],
-      ]) {
-        await worker.execAsync(
-          `CREATE INDEX part ON list_entries(${column}) WHERE id NOT IN ('two-3', 'one-7')`,
-        );
-        const rootOf = new Map((await roots()).map((row) => [row.name, row.rootpage]));
-        const swap = (to: string, from: string) =>
-          `UPDATE sqlite_master SET rootpage = ${rootOf.get(from)} WHERE name = '${to}';`;
-        await worker.execAsync(
-          `PRAGMA writable_schema = ON; ${swap(index, "part")} ${swap("part", index)}
-           PRAGMA writable_schema = RESET; DROP INDEX part;`,
-        );
-      }
-    };
     const opened = async (isDamaged: boolean) => {
       const opfs = intact.copy();
       await onWorker(opfs, async (worker) => {
@@ -315,7 +315,11 @@ describe("a database damaged by an earlier build", () => {
             ('one', '${name}', 1, 0, '${T}', '${T}'), ('two', '${name}', 1, 4, '${T}', '${LATER}');
           INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
             VALUES ${words("two", [1, 2, 3, 4, 5, 6])}, ${words("one", [6, 5, 4, 3, 2, 1, 7])};`);
-        if (isDamaged) await loseWords(worker);
+        if (isDamaged)
+          await loseWords(worker, ["two-3", "one-7"], {
+            ...KEY_INDEX,
+            idx_list_entries_list: "list_id",
+          });
         // An edit of a word: if the index has lost it, the table has it twice after this.
         await worker.execAsync(
           `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
@@ -699,5 +703,39 @@ describe("the cloud, after damage here", () => {
     expect(cards.every((card) => card.deleted_at === null)).toBe(true);
     // Each is as it was, or as the write that was cut off had already dated it.
     expect(cards.every((card) => [T, LATER].includes(card.updated_at))).toBe(true);
+  }, 60_000);
+
+  it("gets no deletion for a word that a dismissed one holds twice under one id", async () => {
+    const server = new Database(cloud);
+    const opfs = intact.copy();
+    const before = await openApp(opfs);
+    // The last word was added twice, by two devices, and is to become one.
+    const words = [1, 2, 3, 4, 5].map(
+      (i) => `('w${i}', 'l', ${Math.min(i, 4)}, '${T}', ${i}, '${T}')`,
+    );
+    const add =
+      "INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)";
+    server.exec(`${add} VALUES ${words.join(", ")}`);
+    await before.userDb!.runAsync(`${add} VALUES ${words.join(", ")}`);
+    before.crash();
+    await onWorker(opfs, async (worker) => {
+      await worker.execAsync("PRAGMA application_id = 0");
+      const lost = ["w1", "w2", "w5"];
+      await loseWords(worker, lost, { ...KEY_INDEX, idx_list_entries_updated: "updated_at" });
+      // As a sync stored them again, in other places.
+      for (const id of lost)
+        await worker.execAsync(
+          `${add} VALUES ('${id}', 'l', ${Math.min(Number(id[1]), 4)}, '${T}', 9, '${T}')`,
+        );
+    });
+
+    const page = await openApp(opfs, true);
+    page.press("Dismiss");
+    await vi.waitFor(() => expect(page.userDb).not.toBeNull());
+    expect(await idsIn(page.userDb!, "list_entries")).toHaveLength(8);
+    server.exec("UPDATE sync_meta SET value = value + 1 WHERE key = 'push_version'");
+    for (let i = 0; i < 2; i++) await sync(page.userDb!, connect(server), { userId: USER });
+    const live = "SELECT id FROM list_entries WHERE deleted_at IS NULL ORDER BY id";
+    expect(server.prepare(live).pluck().all()).toEqual(["w1", "w2", "w3", "w5"]);
   }, 60_000);
 });
