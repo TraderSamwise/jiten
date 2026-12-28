@@ -70,7 +70,11 @@ const FULL_KEY = "downloads-no-room";
 /** On a phone. True the first time it has no room, until there was room for everything again. */
 export async function isNewlyFull(isFull: boolean): Promise<boolean> {
   const wasFull = (await AsyncStorage.getItem(FULL_KEY)) !== null;
-  if (isFull && !wasFull) await AsyncStorage.setItem(FULL_KEY, "true");
+  if (isFull && !wasFull) {
+    await AsyncStorage.setItem(FULL_KEY, "true").catch((err) =>
+      console.warn("[DB] No room even to note that there is none:", err),
+    );
+  }
   if (!isFull && wasFull) await AsyncStorage.removeItem(FULL_KEY);
   return isFull && !wasFull;
 }

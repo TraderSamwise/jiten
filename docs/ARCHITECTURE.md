@@ -1241,7 +1241,7 @@ On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 
-On a phone a download goes on in the background, and starts from zero only if the system ended the app or the connection. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
+On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
 
 A file on a phone that is marked as installed but is missing or empty counts as not installed. Without the full dictionary the mini one is opened, after the migrations that it missed meanwhile. Without both, the gate downloads the mini one.
 

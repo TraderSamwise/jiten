@@ -205,6 +205,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     {},
   );
   const runInitRef = useRef(() => {});
+  /** Beside the stored note, which a phone without any room may refuse. */
+  const toldOfNoRoom = useRef(false);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
 
@@ -471,7 +473,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         const untold = takeUntold();
         if (untold.length > 0) alert("Download not stored", untold.join("\n"));
       }
-      if (Platform.OS !== "web" && (await isNewlyFull(withoutRoom.length > 0))) {
+      const lacksRoom = withoutRoom.length > 0;
+      const wasTold = toldOfNoRoom.current;
+      toldOfNoRoom.current = lacksRoom;
+      if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
         alert(
           "Not enough room",
           `This device has no room for: ${withoutRoom.join(", ")}. Free up some space, and Jiten will download it when you come back.`,

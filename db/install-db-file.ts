@@ -81,7 +81,8 @@ export async function installDbFile(options: {
     throw new NoRoomError(label, sizeBytes);
   }
   try {
-    // Goes on while the app is in the background, on iOS in a session of the system's.
+    // Not stopped when the app leaves the foreground: iOS goes on with it by itself, and
+    // Android for as long as it lets the app run.
     const result = await fileSystem
       .createDownloadResumable(url, downloadPath, {}, (data) =>
         onProgress?.(data.totalBytesWritten / data.totalBytesExpectedToWrite),

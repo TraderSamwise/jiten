@@ -395,6 +395,20 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(device.alerts).toHaveLength(1);
     });
 
+    it("says so once though it cannot even store that it did", async () => {
+      const setItem = AsyncStorage.setItem;
+      vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+        if (key === "downloads-no-room") throw new Error("database or disk is full");
+        return setItem(key, value);
+      });
+      start();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(device.alerts).toHaveLength(1));
+      for (let i = 0; i < 2; i++) await comeBack();
+      expect(device.alerts).toHaveLength(1);
+      expect(device.downloads).toEqual([]);
+    });
+
     it("says so again if the phone is full another time", async () => {
       start();
       act(() => shown.current.triggerBackgroundDownloads());

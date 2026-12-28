@@ -265,6 +265,15 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     expect(await stored(base - 1, base - 1)).toEqual({ ready: false, version: null, full: false });
   });
 
+  it("does not count a full dictionary as installed before the caller has marked it", async () => {
+    // The mark of one that was lost: an app killed before the migrations would go by it.
+    await setDictFull();
+    setReply({ kind: "complete", bytes: databaseBytes("new") });
+    await downloadFullDictionary(MANIFEST);
+    expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
+    expect(await isDictFull()).toBe(false);
+  });
+
   it("does not keep the old full dictionary beside a new mini one", async () => {
     await setDictFull();
     fs.writeFileSync(installed("dictionary-full.db"), "old");
