@@ -567,6 +567,20 @@ describe("the text of a book", () => {
     expect(tables.books).toHaveLength(1);
   });
 
+  it("is found in the table if the index cannot be read", async () => {
+    const db = device();
+    await add(db, "book");
+    const { tables, failed } = await attemptBackup({
+      ...db,
+      getFirstAsync: async (sql: string, params: never) => {
+        if (!sql.includes("NOT INDEXED")) throw new Error("database disk image is malformed");
+        return db.getFirstAsync(sql, params);
+      },
+    } as never);
+    expect(failed).toEqual([]);
+    expect(tables.books[0].raw_content).toBe("bookの本文");
+  });
+
   it("says that a table is not whole, also if the index knows of no other row", async () => {
     const { tables, failed } = await attemptBackup({
       getAllAsync: async (sql: string) => {

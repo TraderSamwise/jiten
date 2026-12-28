@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { View, ScrollView, Pressable, Platform, StyleSheet, Text } from "react-native";
 import * as SQLite from "expo-sqlite";
+import { isDamageError } from "@/db/db-errors";
 import { getSyncMeta } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { attemptBackup, BACKUP_TABLES, type BackupResult } from "@/lib/data-backup";
@@ -175,7 +176,8 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
             Backed up {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""}
             {backup.failed.length > 0 &&
               ` (${backup.failed.length} failed: ${backup.failed.join(", ")})`}
-            {error.source === DATABASE_INIT && ". What was already lost is not in it."}
+            {(error.source === DATABASE_INIT || isDamageError(error.message)) &&
+              ". What was already lost is not in it."}
           </Text>
         )}
       </View>

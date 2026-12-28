@@ -366,7 +366,12 @@ describe("a row that was added again because its index had lost it", () => {
 
   it("keeps the newer one, with the text that only the older had", async () => {
     const { opfs, id } = await doubled({ title: "Renamed", updated_at: LATER });
-    await onWorker(opfs, (worker) => repairOnce(worker));
+    const schema = "SELECT name, sql FROM sqlite_master ORDER BY name";
+    await onWorker(opfs, async (worker) => {
+      const before = await worker.getAllAsync(schema);
+      await repairOnce(worker);
+      expect(await worker.getAllAsync(schema)).toEqual(before);
+    });
     expect(await booksIn(opfs, id)).toEqual([
       { title: "Renamed", updated_at: LATER, raw_content: "text ".repeat(20) },
     ]);

@@ -376,23 +376,20 @@ async function rescueRows(db: WrappedUserDb, table: string, query: string) {
 /** Add each live book's text to its row, and say whether all of them were read. */
 async function readBookTexts(db: WrappedUserDb, books: any[]): Promise<boolean> {
   let complete = true;
+  const read = (id: string, from: string) =>
+    db.getFirstAsync<{ raw_content: string }>(
+      `SELECT raw_content FROM ${from} WHERE id = ? AND raw_content IS NOT NULL`,
+      [id],
+    );
   for (const book of books) {
     if (book.deleted_at != null) continue;
     try {
-      const row = await db.getFirstAsync<{ raw_content: string | null }>(
-        "SELECT raw_content FROM books WHERE id = ?",
-        [book.id],
-      );
-      // In a damaged database the index may have lost the book, or name its double.
-      const text =
-        row?.raw_content ??
-        (
-          await db.getFirstAsync<{ raw_content: string }>(
-            "SELECT raw_content FROM books NOT INDEXED WHERE id = ? AND raw_content IS NOT NULL",
-            [book.id],
-          )
-        )?.raw_content;
-      book.raw_content = text ?? null;
+      // In a damaged database the index may be unreadable, have lost the book, or name a
+      // double without the text.
+      const row =
+        (await read(book.id, "books").catch(() => null)) ??
+        (await read(book.id, "books NOT INDEXED"));
+      book.raw_content = row?.raw_content ?? null;
     } catch (err) {
       console.error(`[Recovery] Failed to back up the text of book ${book.id}:`, err);
       complete = false;
