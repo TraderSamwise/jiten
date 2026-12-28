@@ -12,6 +12,47 @@ import {
 } from "./data-backup";
 
 describe("data backup", () => {
+  it("saves reviews whose card is not here, and restores them once it is", async () => {
+    const [db, other] = [createTestDb(), createTestDb()];
+    const addCard = (id: string) =>
+      other.runAsync(
+        `INSERT INTO srs_cards (id, entry_id, due, stability, difficulty, elapsed_days,
+          scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, 1, '', 0, 0, 0, 0, 0, 0, 0, '', '')`,
+        [id],
+      );
+    const refused: string[] = [];
+    const watched = {
+      ...other,
+      runAsync: (sql: string, params?: any[]) =>
+        other.runAsync(sql, params).catch((err) => {
+          // `writeForSure` always ends with one, mostly with nothing to undo.
+          if (sql !== "ROLLBACK") refused.push(sql);
+          throw err;
+        }),
+    };
+    const restored = async (json: string) => {
+      await importBackup(watched, json);
+      const logs = await other.getAllAsync<{ id: string }>("SELECT id FROM review_logs");
+      return logs.map((log) => log.id).sort();
+    };
+    await db.runAsync("PRAGMA foreign_keys = OFF");
+    for (const id of ["here", "later"])
+      await db.runAsync("INSERT INTO review_logs VALUES (?, ?, 3, 0, '', 0, 0, 0, 0, '')", [
+        id,
+        id,
+      ]);
+    const { tables } = await attemptBackup(db);
+    const json = JSON.stringify({ version: 1, tables });
+    await addCard("here");
+    expect(await restored(json)).toEqual(["here"]);
+    await addCard("later");
+    expect(await restored(json)).toEqual(["here", "later"]);
+    expect(refused).toEqual([]);
+    db.close();
+    other.close();
+  });
+
   it("round-trips local-only history tables through backup and import", async () => {
     const sourceDb = createTestDb();
     const targetDb = createTestDb();
