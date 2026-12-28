@@ -55,7 +55,7 @@ budget = (charOffset - startChar) + charsPerPage * 3
 slice = sliceContent(model, startChar, budget)
 ```
 
-The slice may start earlier and end later, at `slice.charOffset` and `slice.endChar`: a cut inside an indent or a ruby group would make the page count other characters than the model. Those two are the positions given to the WebView.
+The slice may start earlier and end later, at `slice.charOffset` and `slice.endChar`: a cut inside an indent or a ruby group would make the page count other characters than the model. A cut inside a paragraph would show it as two, so a paragraph of up to 1,000 characters is taken in whole, and a longer one is cut between its sentences. Those two are the positions given to the WebView.
 
 **Forward prefetch**: When `pageRendered` reports a `lastCharOffset` at the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left.
 
