@@ -1117,7 +1117,7 @@ Screens using this pattern:
 
 ### Hard Sync (`components/HardSyncModal.tsx`)
 
-Available in Settings > Data when signed in. Wipes all local user data (`resetLocalUserData()` — clears all tables, `sync_meta`, and `app_flags`), reloads in-memory stores, then forces a full sync pull from Turso. Since `app_flags` are cleared, default lists and books are re-seeded on next mount.
+Available in Settings > Data when signed in. Wipes the local copy of what the cloud has (`resetLocalUserData()` — clears the synced and history tables, `app_flags`, and `sync_meta` but for the owner and the note that nothing of an earlier build is unsent), reloads in-memory stores, then forces a full sync pull from Turso. Since `app_flags` are cleared, default lists and books are re-seeded on next mount.
 
 ### Data deletion (`components/DeleteDataModal.tsx`)
 
