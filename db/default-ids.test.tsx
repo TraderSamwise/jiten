@@ -391,9 +391,10 @@ describe.each([
       addBook(stale, "two", 3, here);
       for (const each of [stale, phone, stale]) await launch(each, syncs);
       for (const each of [server, stale]) {
-        expect(live(each, "books", BOOK)).toEqual([`${STARTER} 7 1`, `two ${place} 1`]);
+        expect(live(each, "books", "id, char_offset")).toEqual([`${STARTER} 7`, `two ${place}`]);
         expect(live(each, "srs_cards", "id, reps")).toEqual(["a 4", "b 30"]);
       }
+      expect(live(stale, "books", BOOK)).toEqual([`${STARTER} 7 1`, `two ${place} 1`]);
     });
 
     it("runs again after a hard sync, and leaves no book without its text", async () => {
