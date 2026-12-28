@@ -1285,7 +1285,8 @@ export function useJapaneseReader({
   const flushReadingProgress = useCallback(async () => {
     if (!bookId) return;
 
-    const charOffset = scrollPosRef.current;
+    // A jump still being rendered is where the reader is going, though the page has yet to move.
+    const charOffset = reloadRef.current?.jumpTo ?? scrollPosRef.current;
     const readComplete = pendingReadCompleteRef.current;
     if (
       charOffset === lastPersistedCharOffsetRef.current &&
@@ -1310,14 +1311,16 @@ export function useJapaneseReader({
         clearTimeout(progressFlushTimerRef.current);
         progressFlushTimerRef.current = null;
       }
-      if (immediate) {
-        void flushReadingProgress();
-        return;
-      }
-      progressFlushTimerRef.current = setTimeout(() => {
+      const flush = () => {
         progressFlushTimerRef.current = null;
         void flushReadingProgress();
-      }, READ_PROGRESS_FLUSH_MS);
+        // A jump saved before it lands may still fail, so save again after it.
+        if (reloadRef.current?.jumpTo != null) {
+          progressFlushTimerRef.current = setTimeout(flush, READ_PROGRESS_FLUSH_MS);
+        }
+      };
+      if (immediate) flush();
+      else progressFlushTimerRef.current = setTimeout(flush, READ_PROGRESS_FLUSH_MS);
     },
     [flushReadingProgress],
   );
@@ -1647,7 +1650,8 @@ export function useJapaneseReader({
 
   useEffect(() => {
     return () => {
-      if (bookId && scrollPosRef.current > 0) void flushReadingProgress();
+      const jumping = reloadRef.current?.jumpTo != null;
+      if (bookId && (jumping || scrollPosRef.current > 0)) void flushReadingProgress();
     };
   }, [bookId, flushReadingProgress]);
 

@@ -12,7 +12,7 @@
  */
 import Database from "better-sqlite3";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("react-native", () => ({
   Dimensions: { get: () => ({ width: 390, height: 844 }) },
@@ -933,6 +933,79 @@ describe.each([
       await act(() => reader.hook.result.current.jumpToPercent(83).catch(() => {}));
       expect(reader.repaints()).toHaveLength(0);
       expect(await reader.close()).toBe(OPENED_AT + CHARS_PER_PAGE);
+    });
+
+    /** Jumps, and is held there: `book` must have a name to look up where it goes. */
+    async function openMidJump(percent = 83, openedAt = OPENED_AT, book = LONG_BOOK) {
+      const flaky = closable(shipped);
+      const slow = gated(flaky);
+      const reader = await open(slow, book, openedAt);
+      await reader.send({ type: "scroll", charOffset: openedAt });
+      if (openedAt > 0) await reader.send({ type: "scroll", charOffset: TURNED_TO });
+      slow.held = true;
+      let jump!: Promise<void>;
+      act(() => {
+        jump = reader.hook.result.current.jumpToPercent(percent).catch(() => {});
+      });
+      await waitFor(() => expect(slow.waiting).toBeGreaterThan(0));
+      const finish = async ({ failing }: { failing: boolean }) => {
+        flaky.failing = failing;
+        slow.release();
+        await act(() => jump);
+        expect(reader.repaints()).toHaveLength(failing ? 0 : 1);
+      };
+      return { reader, finish };
+    }
+    const TURNED_TO = OPENED_AT + CHARS_PER_PAGE;
+    const JUMPED_TO = Math.round(LONG_BOOK.length * 0.83);
+
+    test("leaving while a jump is still being rendered saves where the jump was going", async () => {
+      const { reader } = await openMidJump();
+      expect(await reader.close()).toBe(JUMPED_TO);
+    });
+
+    test("leaving a book at its start while a jump is still being rendered does too", async () => {
+      const { reader } = await openMidJump(83, 0);
+      expect(await reader.close()).toBe(JUMPED_TO);
+    });
+
+    test("leaving while a jump to the start is still being rendered saves the start", async () => {
+      const book = pad("丸木は笑った。", CHARS_PER_PAGE) + LONG_BOOK.slice(CHARS_PER_PAGE);
+      const { reader } = await openMidJump(0, OPENED_AT, book);
+      expect(await reader.close()).toBe(0);
+    });
+
+    test("a jump that fails once the reader has left does not take the save back", async () => {
+      const { reader, finish } = await openMidJump();
+      expect(await reader.close()).toBe(JUMPED_TO);
+      await finish({ failing: true });
+      await settle();
+      expect(reader.saved.at(-1)?.charOffset).toBe(JUMPED_TO);
+    });
+
+    /** The only save an app that is put in the background, and then killed, has had. */
+    describe("the timed save", () => {
+      beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+      afterEach(() => void vi.useRealTimers());
+      const elapse = () => act(() => vi.advanceTimersByTimeAsync(16_000));
+
+      test("saves where a jump still being rendered is going", async () => {
+        const { reader, finish } = await openMidJump();
+        await elapse();
+        expect(reader.saved.at(-1)?.charOffset).toBe(JUMPED_TO);
+        await finish({ failing: false });
+        await elapse();
+        expect(reader.saved.map((progress) => progress.charOffset)).toEqual([JUMPED_TO]);
+      });
+
+      test("goes back to where the page is if that jump then fails", async () => {
+        const { reader, finish } = await openMidJump();
+        await elapse();
+        expect(reader.saved.at(-1)?.charOffset).toBe(JUMPED_TO);
+        await finish({ failing: true });
+        await elapse();
+        expect(reader.saved.at(-1)?.charOffset).toBe(TURNED_TO);
+      });
     });
 
     test("a repaint that takes over a jump and fails leaves it there too", async () => {
