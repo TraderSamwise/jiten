@@ -61,11 +61,12 @@ const GODAN_RI_STEM = /(?![降下足借])[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900
  */
 const MITAI_STEM = /(?!生)[し\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u;
 /** 友達と + いたい and これくらい + たくさん, not 問う and 食らう. */
-const ITAI_STEM = /^(?!か$)(?!.*(?:[はとに]|[くぐ]ら)$)/u;
-/** A particle or adverb in front of する: 何か + したい, だから + したくない, バスケ + したい. */
-const SURU_STEM = /^(?!(?:[がもはかだりァ-ヶ]|から|もう|かり)$)/u;
+const ITAI_STEM = /^(?![かま]$)(?!.*(?:[はとに]|[くぐ]ら)$)/u;
+/** A particle or adverb in front of する: 何か + したい, だから + したくない. */
+const SURU_STEM = /^(?!(?:[がもはかだり]|から|だけ|かり|あまり|[もそこ]う)$)/u;
 /** The same before ～ません and ～ます, with 人は + いません and どう + いたします. */
-const POLITE_STEM = /^(?!(?:[がもはかだァ-ヶ]|から|もう)し$|[はかと]い$|.*[ぁ-ん]いたし$)/u;
+const POLITE_STEM =
+  /^(?!(?:[がもはかだ]|から|だけ|あまり|[もそこ]う)し$|[はかと]い$|.*[ぁ-ん]いたし$)/u;
 /** 彼で + なきゃ, not 出る. */
 const NAKYA_STEM = /^(?!で$)/u;
 
@@ -665,6 +666,16 @@ const RULES: DeinflectRule[] = [
     reason: "past",
     stem: POLITE_STEM,
   },
+  // Ahead of ～ます, whose ichidan rule would read kana いきましょう as 生きる.
+  {
+    from: "きましょう",
+    to: "く",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "polite volitional",
+    minStem: 1,
+    guess: true,
+  },
   {
     from: "ましょう",
     to: "ます",
@@ -848,7 +859,8 @@ const RULES: DeinflectRule[] = [
   // ── たい (want to) ──
   // Its own endings are undone first and arrive typed ADJ. A row takes only TAI
   // where a bare たく is usually something else: 尋ねた + くらい, より + たくさん.
-  // Ichidan first, because 降りたい ties 降りる with 降る and the first one wins.
+  // Ties go to the first row: 降りたい is 降りる, not 降る, but kana いきたい is 行く.
+  { from: "きたい", to: "く", typeIn: ADJ, typeOut: V5, reason: "tai (want)", minStem: 1 },
   { from: "たい", to: "る", typeIn: TAI, typeOut: V1, reason: "tai (want)" },
   // One step rather than two, which is what lets 見たくない close its own い to a tap.
   { from: "たくない", to: "る", typeIn: V1, typeOut: V1, reason: "tai negative" },
@@ -862,7 +874,6 @@ const RULES: DeinflectRule[] = [
     minStem: 1,
     stem: ITAI_STEM,
   },
-  { from: "きたい", to: "く", typeIn: ADJ, typeOut: V5, reason: "tai (want)", minStem: 1 },
   { from: "ぎたい", to: "ぐ", typeIn: ADJ, typeOut: V5, reason: "tai (want)", minStem: 1 },
   {
     from: "したい",
@@ -986,6 +997,15 @@ const RULES: DeinflectRule[] = [
   // ── ながら (while) ──
   // A guess, because いながら, さりながら and はばかりながら are entries of their own.
   {
+    from: "きながら",
+    to: "く",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "while",
+    minStem: 1,
+    guess: true,
+  },
+  {
     from: "ながら",
     to: "る",
     typeIn: RAW,
@@ -998,15 +1018,6 @@ const RULES: DeinflectRule[] = [
   {
     from: "いながら",
     to: "う",
-    typeIn: RAW,
-    typeOut: V5,
-    reason: "while",
-    minStem: 1,
-    guess: true,
-  },
-  {
-    from: "きながら",
-    to: "く",
     typeIn: RAW,
     typeOut: V5,
     reason: "while",

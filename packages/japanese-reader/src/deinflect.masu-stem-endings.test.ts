@@ -83,6 +83,9 @@ describe("a particle or adverb is not a verb stem", () => {
     ["もしたくない", "もす"],
     ["からしたくない", "からす"],
     ["もうしたくない", "もうす"],
+    ["そうしたかった", "そう"],
+    ["あまりしませんでした", "あまる"],
+    ["まいたい", "まう"],
     ["もしませんでした", "もす"],
     ["だしませんでした", "だす"],
     ["はいませんでした", "はう"],
@@ -104,6 +107,15 @@ describe("a particle or adverb is not a verb stem", () => {
     expect(bases("飼いませんでした")).toContain("飼う");
     expect(bases("致しましょう")).toContain("致す");
   });
+});
+
+it("puts 行く and 置く ahead of 生きる and 起きる in kana", () => {
+  for (const ending of ["たい", "ながら", "ましょう"]) {
+    expect(bases("いき" + ending).indexOf("いく")).toBeGreaterThan(0);
+    expect(bases("いき" + ending).indexOf("いく")).toBeLessThan(
+      bases("いき" + ending).indexOf("いきる"),
+    );
+  }
 });
 
 // 降る is spelled with the same kanji and is as common, so order decides.
