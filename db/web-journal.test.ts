@@ -65,6 +65,23 @@ async function reopened(opfs: Opfs) {
   }
 }
 
+it("starts for the first time without an error, and leaves nothing undone", async () => {
+  const opfs = new Opfs();
+  const { page, db } = await openApp(opfs);
+  expect(page.errors).toEqual([]);
+  const flags = await db.getAllAsync<{ key: string }>("SELECT key FROM app_flags ORDER BY key");
+  expect(flags.map(({ key }) => key)).toEqual([
+    "default_ids_migrated",
+    "mnemonic_markup_migrated_v1",
+  ]);
+  const first = await contents(db);
+  origins.pop()!.dispose();
+
+  const again = await openApp(new Opfs(opfs.files));
+  expect(again.page.errors).toEqual([]);
+  expect(await contents(again.db)).toEqual(first);
+});
+
 describe("a page that dies while it writes", () => {
   /** What is left of a large write cut off at some 60 points, by a crash or a power cut. */
   async function cutOff(prepare: (db: WrappedUserDb) => Promise<unknown>) {

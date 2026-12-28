@@ -326,6 +326,8 @@ function fakeIndexedDb(page: BrowserWindow) {
 
 export class BrowserWindow {
   readonly alerts: string[] = [];
+  /** What the console shows in red. */
+  readonly errors: string[] = [];
   /** The text of each file the user was given to keep. */
   readonly files: string[] = [];
   /** Reloads the page asked for. The page stays as it is: jsdom cannot navigate. */
@@ -412,7 +414,11 @@ export class BrowserWindow {
       cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
       fetch: (url: string) => origin.fetch(url),
       alert: (message: string) => this.alerts.push(message),
-      console: { log() {}, warn() {}, error() {} },
+      console: {
+        log() {},
+        warn() {},
+        error: (...line: unknown[]) => this.errors.push(line.join(" ")),
+      },
     });
     script.runInContext(this.dom.getInternalVMContext());
   }
