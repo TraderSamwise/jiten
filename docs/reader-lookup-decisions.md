@@ -265,8 +265,8 @@ is new or moved in the table. Bocchan and the two stories hold none of the readi
 kanji spelling answers the whole word. So do 1円玉 and 5月病 with the corrected counter table.
 Of the 4,993 dictionary spellings that begin with a number up to 99, 389 stop at a count or
 another shorter word with that table. This is accepted. Another 314 begin with a two-digit
-number and answer only digits, 20歳 as 20, which is a separate fault this section does not
-settle.
+number and answered only digits, 20歳 as 20. That was a separate fault, and the next section
+mends the part of it that people write.
 
 Two attempts failed:
 
@@ -298,6 +298,62 @@ corrected table. In 22 a longer word replaced a count, 20 times 1人で for 1人
 are doubtful: 船頭は1人で says there was one boatman. In the other 58 the answer today is a
 bare number or a piece after it, as in 1番 and 1応. Two of them went from 三 and 股 to 三股, a
 forked stick, in 3股半, three and a half strides. The kanji spelling already answers so.
+
+### A number of two digits is looked up as the dictionary spells it
+
+20歳 answered 20, and 24時間 answered 2, 4 and 時間 (JTN-179). Digits were only looked up one
+by one as kanji, 二〇歳, while the dictionary has 二十歳 and ２０歳. So for a number of exactly
+two digits with something after it, the tap also looks up the full-width spelling, and scores it
+as the spelling on the page. 20歳, 30分, 11時, 24時間, 10人, 20代 and 21世紀 now answer the whole
+word on every character. 27日 answers にじゅうしちにち, no longer 二七日 ふたなぬか.
+
+It is not looked up in four places, where the answers stay as they were:
+
+- With nothing after the digits: ３９ and ６４ are entries, and 39人 must not answer サンキュー.
+- At the end of a longer number: 2010年, 3.10人, 1,020円. A time does count, 10:30分.
+- After 第: 第10代 is the tenth, not the teens.
+- Where the span ends inside a common word: 10人気, 10分野, 25日本語, 12時間. Counters and suffixes are
+  not words here, so 30分間 and 11時半 answer 30分 and 11時.
+
+| taps                                                                    | changed |
+| ----------------------------------------------------------------------- | ------- |
+| Bocchan as printed, 37,411 (it has no such digits)                      | 0       |
+| Bocchan with its numbers from 10 to 99 in digits, 339 around them       | 17      |
+| Bocchan with single numerals and 十 in digits, 1,104                    | 5       |
+| the 2,857 counter forms in kanji and both kinds of digits, 18,070       | 17      |
+| first digit of the 314 dictionary spellings, 49 now answered whole      | 79      |
+| second digit of a number before 1,153 common words such as 分野 or 時間 | 17      |
+
+All 17 and 5 in Bocchan are right: 30分, 10分, 10人 and 10時. Both counter tables give the same
+counts. The furigana of 12,797 surfaces does not change. Tap consistency is 98.1%, was 98.2%,
+on the sentences of Bocchan with such a number, and 97.6%, was 97.4%, on 263 made-up phrases.
+
+**Accepted, by name.** On the digits these answered the number before, 56 its single digits. All
+are answered this way today in full-width digits:
+
+- **A generation or an ordinal in 代** answers the age: 10代目, 20代目, 10代将軍, 10代続く老舗,
+  10代にわたって, 20代当主 and 40代大統領. 代目 is a counter to the dictionary, like the 分間 of 30分間.
+- **30分の1 and 10分の3** answer 30分 and 10分, minutes. 10分の1 is an entry and is whole.
+- **An inflected verb after a bare number**: 10分かれた and 10分かった answer 10分, 10代わった 10代,
+  10進んだ 10進, 10割った 10割, 16強まった 16強. 10人となり answers 10人.
+- **A rare word after a bare number**, as only common ones are asked: 10万丈 answers 10万, and
+  56すい臓 the slang 56す, ころす.
+- **On the character after the number**, the word that starts there gives way to the count in 3 of
+  1,392 taps on common words and their inflected forms: 10代った and 10代って answer 10代, as
+  3代った answers 3代 today, and 16強く answers 16強, where 3強く keeps 強い. 10分かった, 10分かれた,
+  10進んだ, 10割った and 10代わった keep the verb there. Of 8,080 on rare words, 1,017 give way:
+  12月齢 answers 12月, 14日齢 14日 and 10万両 10万. In 699 of them a single digit does not keep the word
+  either with the corrected table, in 528 with the published one.
+
+Not mended, as before: 10人目, 10人前, 12月末, 10万人, 12日付 and 20世紀末 on the digits, because
+人目, 人前, 月末, 万人, 日付 and 世紀末 are common words. 10年 and 10回 are not in the dictionary
+in full-width digits, nor are 18歳, 15分 and 12人 at all. A drag over 20歳 still answers 20 and 歳. The very
+first character of a loaded text is looked up another way, so a tap on the 2 of 20歳 there still
+answers 20.
+
+**Rejected: reading the number as kanji numerals, 20歳 as 二十歳.** It answers all 314 spellings
+whole. It also turns 18番 into おはこ, 20年 into はたとせ and 12分 into じゅうにぶん, "more than
+enough", because the kanji spelling has other words that nobody writes in digits.
 
 ### A tap's entries rank by which one the spelling heads
 

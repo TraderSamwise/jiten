@@ -85,12 +85,17 @@ describe("announced", () => {
     expect(told()).toBe("No results");
   });
 
-  it("is no result of a page that lies under another", async () => {
+  it("is a result of a page that lies under another once that has gone", async () => {
     await openPage(<DictionaryScreen />);
     act(() => useSearchStore.getState().setSearchMode("kanji"));
     setFocused(false);
     act(() => useSearchStore.getState().setQuery("cat"));
     await settle(900);
+    expect(told()).toBe("");
+    act(() => setFocused(true));
+    expect(told()).toBe("1 result");
+    announce("");
+    act(() => setFocused(true));
     expect(told()).toBe("");
   });
 

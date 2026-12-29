@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { Pressable } from "@/components/ui/pressable";
 import { RowActions } from "@/components/ui/row-actions";
@@ -20,6 +20,8 @@ function WebRow({ actions, children }: SwipeableRowProps) {
   const [hovered, setHovered] = useState(false);
   const [hasKeyFocus, setHasKeyFocus] = useState(false);
   const isShown = hovered || hasKeyFocus;
+  // A browser says nothing of a focus that went away with its button.
+  useEffect(() => setHasKeyFocus(false), [actions.length]);
 
   return (
     <View
@@ -44,8 +46,9 @@ function WebRow({ actions, children }: SwipeableRowProps) {
         >
           {actions.map((action, index) => (
             <Pressable
-              // By place, so that the focus stays on "Import" as it becomes "Remove".
-              key={index}
+              // The focus stays on "Import" as it becomes "Remove", but does not go from a
+              // button that is gone to the next one.
+              key={`${actions.length} ${index}`}
               onPress={action.onPress}
               accessibilityLabel={action.label}
               className="h-8 w-8 items-center justify-center rounded-md"

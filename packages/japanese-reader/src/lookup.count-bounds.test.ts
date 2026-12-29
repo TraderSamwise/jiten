@@ -96,6 +96,39 @@ describe.skipIf(!hasBothDbs)("two words written like one count", () => {
   });
 });
 
+describe.skipIf(!hasBothDbs)("a number of two digits", () => {
+  it.each([
+    ["|20歳以上", "20歳", "はたち"],
+    ["2|0歳以上", "20歳", "はたち"],
+    ["20|歳以上", "20歳", "はたち"],
+    ["|24時間営業", "24時間", "にじゅうよじかん"],
+    ["24時|間営業", "24時間", "にじゅうよじかん"],
+    ["|20代後半", "20代", "にじゅうだい"],
+    ["20|代後半", "20代", "にじゅうだい"],
+    ["|11時半", "11時", "じゅういちじ"],
+    ["|30分間", "30分", "さんじゅっぷん"],
+    ["|27日", "27日", "にじゅうしちにち"],
+    ["今|10時に", "10時", "じゅうじ"],
+    ["日本1|0代", "10代", "じゅうだい"],
+    ["10:3|0分に", "30分", "さんじゅっぷん"],
+  ])("takes the word it begins in %s", async (marked, span, reading) => {
+    expect(await tap(marked)).toEqual([span, reading]);
+  });
+
+  it.each([
+    ["|39人", "3", "さん"],
+    ["20|10年", "10", "じゅう"],
+    ["3.1|0人", "10", "じゅう"],
+    ["1,0|20歳", "20", "にじゅう"],
+    ["1|10番", "110番", "ひゃくとおばん"],
+    ["|10分野", "10", "じゅう"],
+    ["|12時間", "12", "じゅうに"],
+    ["第1|0代", "10", "じゅう"],
+  ])("answers %s as before", async (marked, span, reading) => {
+    expect(await tap(marked)).toEqual([span, reading]);
+  });
+});
+
 describe.skipIf(!hasBothDbs)("furigana for one count written three ways", () => {
   it("reads all three", async () => {
     const surfaces = ["四頁", "4頁", "４頁"];
