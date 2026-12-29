@@ -375,10 +375,8 @@ function scoreCounterHint(result: LookupResult, hint: CounterHint | null | undef
   return result.entries.some((entry) => isCounterSurfaceMatch(entry, hint)) ? 420 : 0;
 }
 
-// Everyday kana runs into these: おとうさんがいない, りんごがついた, このひとはこない.
-const NOT_COUNTED_FROM_KANA = new Set(
-  "さんがい ひとはこ にがつ しがつ ごがつ くがつ ごもじ にわり".split(" "),
-);
+// Everyday kana runs into 月, 割, 文字, 三階 and 一箱: おとうさんがつくった, このひとはこない.
+const NOT_COUNTED_FROM_KANA = /(がつ|[^ま]わり|もじ)$|^(さんがい|ひとはこ)$/;
 
 async function buildCounterHintMap(
   surfaces: string[],
@@ -406,7 +404,7 @@ async function buildCounterHintMap(
     const normalized = normalizeDigitsToKanji(surface);
     const hiragana = toHiragana(surface);
     const written = rows.filter((row) => row.combined_kanji === normalized);
-    const heard = NOT_COUNTED_FROM_KANA.has(hiragana)
+    const heard = NOT_COUNTED_FROM_KANA.test(hiragana)
       ? []
       : rows.filter((row) => row.reading === hiragana);
     const spelled = written.length > 0 ? written : heard;
