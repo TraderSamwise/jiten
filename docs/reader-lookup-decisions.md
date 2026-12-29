@@ -1524,22 +1524,27 @@ On running text little moves. Of 37,411 taps in Bocchan 8 change, all in 二時�
 hours: 二時 goes from ふたとき to にじ, wrong before and after. Of 10,197 taps in two
 children's stories none change, and of 9,154 selections in the same texts none either.
 
-**Accepted, by name.** With digits a number of 分 is read as minutes, and it can be a tenth,
-a rate or a division. These were right in half-width digits and are now wrong:
+**Accepted, by name.** With digits a number of 分 is read as minutes. It can
+also be a tenth, a rate, a length, a division or, as 5分, "even", and in those senses the
+right answer is now wrong. The senses are the list; the texts are examples:
 
-| text                                    | was              | now              |
-| --------------------------------------- | ---------------- | ---------------- |
-| 5分 in 3割5分, 年利5分 and 38度5分      | ごぶ             | ごふん           |
-| 5分 in a selection of 5分引き, 5分粥    | ごぶ             | ごふん           |
-| 1分 in 1分の狂いもない, 金利1分         | いちぶ           | いっぷん         |
-| 3分 in 天下3分の計                      | さんぶん         | さんぷん         |
-| 2分, 3分 in a selection of 2分割, 3分割 | にぶん, さんぶん | にふん, さんぷん |
-| 1押し in もう1押し足りない              | ひとおし         | いちおし         |
+| text                                                            | was                | now                          |
+| --------------------------------------------------------------- | ------------------ | ---------------------------- |
+| tenth or rate: 3割5分, 年利5分, 38度5分, 5分の入り              | ごぶ               | ごふん                       |
+| the same: 2割9分, 36度9分                                       | くぶ               | きゅうふん                   |
+| the same: 36度1分, 1分の狂いもない, 金利1分                     | いちぶ             | いっぷん                     |
+| even: 勝負は5分だ, 5分の星, 5分と5分                            | ごぶ               | ごふん                       |
+| length: 1寸5分, 2寸1分, 5寸9分                                  | ごぶ, いちぶ, くぶ | ごふん, いっぷん, きゅうふん |
+| division: 天下3分の計, 2分割 and 3分割 selected as 2分, 3分     | さんぶん, にぶん   | さんぷん, にふん             |
+| part of a word that is selected: 5分引き, 5分粥, 5分袖, 9分通り | ごぶ, くぶ         | ごふん, きゅうふん           |
+| a fraction with a space or comma in it: 4分の 1                 | しぶん             | よんぷん                     |
+| もう1押し足りない                                               | ひとおし           | いちおし                     |
 
 2 in 3割2分5厘 was wrong as にぶん and is wrong as にふん; it is にぶ. Words with an entry of
-their own keep it: 3分の1, 5分咲き, 腹8分. In full-width digits １押し, ３分 and ４分 gave
-these answers already, and there ４分の１ is still よんぷん, as before. A pause of minutes
-before a word that begins with a numeral, 4分の一時停止, is taken for a part and stays しぶん.
+their own keep it: 3分の1, 5分咲き, 腹8分. In full-width digits
+only １分 changes, so １分の狂いもない is lost there too. The others gave these answers
+already, and ４分の１ is still よんぷん, as before. A pause of minutes before a word that
+begins with a numeral, 4分の一時停止, is taken for a part and stays しぶん.
 
 **Rejected: the same in kanji for minutes.** 四分の一 is a quarter and would answer よんぷん,
 four minutes. The rule for の and a number would keep the fractions, but not a
