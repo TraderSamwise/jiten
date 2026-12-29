@@ -201,8 +201,9 @@ export default function ListDetailScreen() {
   }
 
   function openMenu() {
-    pageRef.current?.measureInWindow((x, y, width) => {
-      setMenuPlace({ top: y + 4, right: Dimensions.get("window").width - x - width + 16 });
+    // Not `measureInWindow`, which on Android leaves out the status bar that a `Modal` starts under.
+    pageRef.current?.measure((_x, _y, width, _height, pageX, pageY) => {
+      setMenuPlace({ top: pageY + 4, right: Dimensions.get("window").width - pageX - width + 16 });
       setMenuVisible(true);
     });
   }

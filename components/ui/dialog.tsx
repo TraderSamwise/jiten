@@ -27,8 +27,9 @@ function DialogBackground({ onPress, isOnlyWayOut, className }: DialogBackground
     return (
       <Pressable
         {...props}
-        // A browser may make a button no larger than its text, whatever its edges are.
-        className={cn(props.className, "h-full w-full")}
+        // A browser may make a button no larger than its text, whatever its edges are. Not on a
+        // phone, where these would leave out the padding around the content.
+        className={cn(props.className, "web:h-full web:w-full")}
         role="button"
         aria-label="Close"
         onPress={onPress}
