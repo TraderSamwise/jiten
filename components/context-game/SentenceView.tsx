@@ -3,6 +3,7 @@ import { View } from "react-native";
 
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { PENDING_LETTER } from "@/components/typing-colors";
 import type { ContextSentence } from "@/lib/context-sentences";
 import { getKanjiColor, type CharStatus } from "@/lib/typing-utils";
 
@@ -12,7 +13,7 @@ function statusColor(status: CharStatus | undefined): string {
     : status === "wrong"
       ? "text-red-500"
       : status === "pending"
-        ? "text-green-300"
+        ? PENDING_LETTER
         : "text-muted-foreground";
 }
 
@@ -98,7 +99,7 @@ export function SentenceView({
                   : color === "red"
                     ? "text-red-500"
                     : color === "pending"
-                      ? "text-green-300"
+                      ? PENDING_LETTER
                       : targetColor;
               return (
                 <Text key={i} className={`text-2xl font-bold ${colorClass}`}>

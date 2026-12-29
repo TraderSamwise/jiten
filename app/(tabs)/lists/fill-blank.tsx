@@ -321,12 +321,12 @@ export default function FillBlankScreen() {
             </View>
 
             {!canPlay && (
-              <Text className="text-sm text-red-400 text-center mb-4">
+              <Text className="text-sm text-destructive text-center mb-4">
                 Questions are written fresh each round, so this game needs you signed in and online.
               </Text>
             )}
             {startError && (
-              <Text className="text-sm text-red-400 text-center mb-4">{startError}</Text>
+              <Text className="text-sm text-destructive text-center mb-4">{startError}</Text>
             )}
           </GameSelectScreen>
         </ScrollView>

@@ -110,7 +110,7 @@ function SignUpScreen() {
               onSubmitEditing={handleSignUp}
             />
 
-            {error ? <Text className="text-red-500 text-sm mb-3">{error}</Text> : null}
+            {error ? <Text className="text-destructive text-sm mb-3">{error}</Text> : null}
 
             <Button
               label={loading ? "Creating account..." : "Sign Up"}
@@ -143,7 +143,7 @@ function SignUpScreen() {
               onSubmitEditing={handleVerify}
             />
 
-            {error ? <Text className="text-red-500 text-sm mb-3">{error}</Text> : null}
+            {error ? <Text className="text-destructive text-sm mb-3">{error}</Text> : null}
 
             <Button
               label={loading ? "Verifying..." : "Verify Email"}

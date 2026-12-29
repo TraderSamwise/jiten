@@ -33,6 +33,7 @@ vi.mock("react-native", async () => {
     ),
   };
 });
+vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
 vi.mock("react-native-svg", () => ({ default: () => null, Rect: () => null }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ listId: h.listId }),

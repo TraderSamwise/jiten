@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { FloatingLabel } from "@/components/FloatingLabel";
+import { PENDING_LETTER } from "@/components/typing-colors";
 import { X, Settings } from "@/lib/icons";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
@@ -228,7 +229,7 @@ function WordBlock({
                   : charStatuses[charIdx] === "wrong"
                     ? "text-red-500"
                     : charStatuses[charIdx] === "pending"
-                      ? "text-green-300"
+                      ? PENDING_LETTER
                       : "text-muted-foreground"
               }`}
             >
@@ -301,7 +302,7 @@ function WordBlock({
                   : charStatuses[i] === "wrong"
                     ? "text-red-500"
                     : charStatuses[i] === "pending"
-                      ? "text-green-300"
+                      ? PENDING_LETTER
                       : "text-muted-foreground"
               }`}
             >
@@ -330,7 +331,7 @@ function WordBlock({
                   : color === "red"
                     ? "text-red-500"
                     : color === "pending"
-                      ? "text-green-300"
+                      ? PENDING_LETTER
                       : "text-foreground";
               return (
                 <Text key={i} className={`text-2xl font-bold ${colorClass}`}>

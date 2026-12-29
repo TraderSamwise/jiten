@@ -1,5 +1,6 @@
 import React from "react";
 import { View } from "react-native";
+import { useColorScheme } from "nativewind";
 import Svg, { Rect } from "react-native-svg";
 import { shiftDay } from "@/lib/day-boundary";
 
@@ -12,7 +13,11 @@ interface HeatmapProps {
   selectedDay?: string | null;
 }
 
+/** Width of the ring around the selected day, and of the gap inside it. */
+const RING = 1.5;
+
 export function Heatmap({ today, data, days = 90, onDayPress, selectedDay }: HeatmapProps) {
+  const isDark = useColorScheme().colorScheme === "dark";
   const countMap = new Map(data.map((d) => [d.day, d.count]));
 
   const dates: string[] = [];
@@ -48,19 +53,35 @@ export function Heatmap({ today, data, days = 90, onDayPress, selectedDay }: Hea
           const col = Math.floor((i + startDow) / 7);
           const row = (i + startDow) % 7;
           const isSelected = selectedDay === dayStr;
+          const onPress = onDayPress ? () => onDayPress(dayStr) : undefined;
           return (
-            <Rect
-              key={dayStr}
-              x={col * step}
-              y={row * step}
-              width={cellSize}
-              height={cellSize}
-              rx={2}
-              fill={getColor(count)}
-              onPress={onDayPress ? () => onDayPress(dayStr) : undefined}
-              stroke={isSelected ? "#ffffff" : undefined}
-              strokeWidth={isSelected ? 1.5 : 0}
-            />
+            <React.Fragment key={dayStr}>
+              <Rect
+                x={col * step}
+                y={row * step}
+                width={cellSize}
+                height={cellSize}
+                rx={2}
+                fill={getColor(count)}
+                onPress={onPress}
+                stroke={isSelected ? (isDark ? "#ffffff" : "#09090b") : undefined}
+                strokeWidth={isSelected ? RING : 0}
+              />
+              {/* The page shows between ring and day, as a dark ring is lost on a dark day. */}
+              {isSelected && (
+                <Rect
+                  x={col * step + RING}
+                  y={row * step + RING}
+                  width={cellSize - 2 * RING}
+                  height={cellSize - 2 * RING}
+                  rx={1}
+                  fill="none"
+                  onPress={onPress}
+                  stroke={isDark ? "#09090b" : "#ffffff"}
+                  strokeWidth={RING}
+                />
+              )}
+            </React.Fragment>
           );
         })}
       </Svg>
