@@ -36,6 +36,10 @@ module.exports = {
           foreground: "hsl(var(--card-foreground))",
         },
       },
+      // No one red can be read on the dark page and also carry white text.
+      textColor: {
+        destructive: { DEFAULT: "hsl(var(--destructive-text))" },
+      },
     },
   },
   plugins: [],
