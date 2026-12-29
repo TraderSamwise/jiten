@@ -122,6 +122,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ listId: h.listId }),
   useRouter: () => ({ push: () => {} }),
+  useNavigation: () => ({ isFocused: () => true }),
   useFocusEffect: () => {},
   usePathname: () => "/lists/study",
 }));
