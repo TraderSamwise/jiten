@@ -5,6 +5,7 @@ import { MnemonicEditor } from "@/components/MnemonicEditor";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { firstSentences } from "@/lib/wikitext";
+import { StepPage } from "@/components/rtk/StepPage";
 import { Text } from "@/components/ui/text";
 import type { KanjiPrimitive } from "@/db/types";
 import type { GenerationState } from "@/hooks/useMnemonicGeneration";
@@ -184,7 +185,7 @@ export function MeetFrame({
   };
 
   return (
-    <View className="flex-1 p-4">
+    <StepPage>
       <View className="items-center">
         <Text className="text-xs text-muted-foreground">Frame {frame.index}</Text>
         <Text className="text-7xl text-foreground">{frame.literal}</Text>
@@ -318,6 +319,6 @@ export function MeetFrame({
           </View>
         </View>
       )}
-    </View>
+    </StepPage>
   );
 }
