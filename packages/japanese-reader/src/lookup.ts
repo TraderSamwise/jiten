@@ -91,6 +91,9 @@ interface TapCandidate {
   entryMask?: number;
 }
 
+/** でした, でしたら and でしたり: all that です becomes. */
+const COPULA_PAST_REASONS = new Set(["past", "conditional", "tari"]);
+
 /**
  * Whether the entry can be the part of speech the deinflection needed.
  *
@@ -109,21 +112,41 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   // of that path takes 正直にしていれば from 直に to nothing.
   if (candidate.reasons.includes(SURU_NOUN_REASON)) return true;
   const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
-  // です and でございます are tagged as the copula and as no verb class, yet でした
-  // and でございました are their pasts.
-  if (tags.includes("cop") && /[でま]す$/.test(candidate.word)) return true;
   const entryMask = posTagsToTypeMask(tags);
-  return entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0;
+  if (entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0) return true;
+  // です has no verb class, yet でした is its past. Only its past: the rules read it
+  // as a godan verb, and 英語でしましょう would be its polite volitional.
+  if (candidate.word.endsWith("です")) {
+    return candidate.reasons.every((reason) => COPULA_PAST_REASONS.has(reason));
+  }
+  return tags.includes("cop") && candidate.word.endsWith("ます");
 }
 
-/** The entries a drag may answer for a candidate: only what the tap would accept. */
+/**
+ * An entry that inflects, but whose tags do not say how: 信ずる is `vz` and し得る
+ * `v2a-s`, which the mask does not know, and the phrase 金になる is only `exp,adj-f`.
+ */
+function entryInflectsUnlabelled(entry: ReaderDictEntry): boolean {
+  const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
+  if (tags.includes("vz") || tags.includes("v2a-s")) return true;
+  const rest = tags.filter((tag) => tag !== "adj-f" && tag !== "int");
+  return tags.includes("exp") && posTagsToTypeMask(rest) === ANY_TYPE_MASK;
+}
+
+/**
+ * The entries a drag may answer for a candidate: what the tap accepts, and the
+ * unlabelled ones. A tap refuses those, because it also has to guess the span and
+ * いいか would take どうしていいかさっぱり as いいかさ.
+ */
 async function entriesForSelection(
   dictDb: ReaderSqlDb,
   candidate: TapCandidate,
 ): Promise<ReaderDictEntry[]> {
   const entries = await lookupExactJapanese(dictDb, candidate.word);
-  return entriesAGuessMayLandOn(candidate, entries).filter((entry) =>
-    entryAdmitsTapInflection(candidate, entry),
+  return entriesAGuessMayLandOn(candidate, entries).filter(
+    (entry) =>
+      entryAdmitsTapInflection(candidate, entry) ||
+      (!candidate.word.endsWith("です") && entryInflectsUnlabelled(entry)),
   );
 }
 

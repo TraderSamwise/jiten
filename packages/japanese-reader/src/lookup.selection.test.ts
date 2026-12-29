@@ -102,15 +102,32 @@ describe.skipIf(!hasBothDbs)("a drag asks what an inflection can belong to", () 
     expect((await answers("きゅうかく", "犬の", "をみる"))[0]).toBe("きゅうかく 嗅覚");
   });
 
-  it("knows でした as the past of です, on a drag and on a tap", async () => {
+  // Their tags do not say how they inflect.
+  it.each([
+    ["信ずれば救われる", "信ずれば 信ずる"],
+    ["理解し得た", "し得た し得る"],
+    ["人気のあった店", "人気のあった 人気のある"],
+    ["元気そうでした", "そうでした そうです"],
+  ])("keeps %s", async (text, expected) => {
+    expect(await answers(text)).toContain(expected);
+  });
+
+  it("knows でした as the past of です", async () => {
     expect(await answers("だいぶの山奥でした", "それは", "。案内して")).toContain("でした です");
-    const [tapped] = await smartLookupWithOffset(
-      "だいぶの山奥でした。",
-      6,
-      wrap(dict!),
-      wrap(ext!),
-    );
-    expect(tapped.entries[0].kana[0].text).toBe("です");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a tap on です", () => {
+  it.each([
+    ["だいぶの山奥|でした。", "でした", "です"],
+    ["はい、|そうでした。", "そうでした", "そうです"],
+    ["英語で|しましょう", "しましょう", "する"],
+    ["好い|んでしょう", "んでし", "のです"],
+  ])("in %s", async (marked, span, reading) => {
+    const at = marked.indexOf("|");
+    const text = marked.replace("|", "");
+    const [tapped] = await smartLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
+    expect([tapped.matchedText, tapped.entries[0].kana[0].text]).toEqual([span, reading]);
   });
 });
 

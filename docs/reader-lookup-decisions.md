@@ -158,13 +158,13 @@ in a full run of the first rule.
   is not a count and is not common: ろくじ 六時, はちじ 八時, ごび 語尾,
   きゅうご 救護, ななし 名無し. 六時 and 八時 come back once the table has a row
   for 時, which it lacks.
-- **A drag over several words that opens a paragraph** loses the bonus on its
-  first word, because a drag only looks up counter readings from the first
-  character it is given. きゅうかくをみる answered 嗅覚 and then 球界: 35 of 1,356
-  such selections, and none of 11,034 taken from running text. A drag over
-  exactly one word was never affected, its own spelling comes first; only the
-  order of homophones can differ, ごう 号 before 合. The cause is fixed under
-  "A drag asks for the word class too".
+- **A drag over several words at the very start of the text** can lose the bonus
+  on its first word, because a drag only looks up counter readings from the first
+  character it is sent, ten before the selection. With nothing in front,
+  きゅうかくをみる answered 嗅覚 and then 球界: 35 of 1,356 such selections, and
+  none of 13,677 taken from running text. A drag over exactly one word always
+  gets that word first; only the order of homophones can differ, ごう 号 before
+  合. The cause is fixed under "A drag asks for the word class too".
 
 Rejected on the way: no bonus for kana at all loses ろくにん, さんそく and
 いちばんめ; paying every word marked "usually kana" loses 休暇, 散歩 and 五つ.
@@ -1358,35 +1358,39 @@ of きゅうかく, as if it were the adverb of an adjective, and なった was 
 All four steps of a drag now ask it: the expansion past the edges, the whole
 selection deinflected, `findBoundaryWord` and `findFirstWord`.
 
-Measured on 13,615 selections of 2 to 14 characters, cut from the first 13,000
+Measured on 13,677 selections of 2 to 14 characters, cut from the first 13,000
 characters of `bocchan.txt` and from two children's stories, with the ten
 characters either side that the reader sends:
 
 | selection                | count  | any answer changes | first answer changes |
 | ------------------------ | ------ | ------------------ | -------------------- |
-| exactly one word         | 2,195  | 47                 | 0                    |
-| several words, or a part | 11,420 | 822                | 273                  |
+| exactly one word         | 2,203  | 59                 | 0                    |
+| several words, or a part | 11,474 | 816                | 259                  |
 
-| selected                   | was  | now         |
-| -------------------------- | ---- | ----------- |
-| 手が自由に**なった**       | ナウ | 成る        |
-| 何を**やっても**同じ       | 奴   | 遣る        |
-| 大人しくすれば**よかった** | 宵   | 良い        |
-| 到底人に**好かれる**       | 良く | 好く        |
-| 穴を**ほって**             | 報   | 掘る        |
-| お前**のよう**なもの       | 乗る | の, then 様 |
+| selected                   | was  | now             |
+| -------------------------- | ---- | --------------- |
+| 手が自由に**なった**       | ナウ | 成る            |
+| 何を**やっても**同じ       | 奴   | 遣る            |
+| 大人しくすれば**よかった** | 宵   | 良い            |
+| 到底人に**好かれる**       | 良く | 好く            |
+| 穴を**ほって**             | 報   | 掘る            |
+| お前**のような**もの       | 乗る | の, then ような |
 
 Where a selection starts or ends inside a word, one wrong answer often replaces
 another: 盛る for もなかった becomes 最中.
 
-**The tap changes in one place, でした.** です is tagged as the copula and as no
-verb class, so the question refused it, and 山奥でした answered 出. The copulas in
-です and ます are now let through: 33 taps in the two texts, all でした, all right.
-`check:tap-consistency` stays at 98.2% / 112.
+**What the tags do not say, a drag still takes.** 信ずる is `vz` and し得る `v2a-s`,
+which the mask does not know, and 人気のある, 金になる and some hundred phrases are
+tagged as an expression and an adjective, never as a verb. Asked strictly,
+信ずれば became 信 and ずる. The tap goes on refusing them: it also guesses the
+span, and いいか took どうしていいかさっぱり as いいかさ.
 
-**Accepted:** 金になった answers 金 and になった, where it answered 金になる. That
-entry is tagged as an expression and an adjective, never as a verb, and the tap
-already read it this way. 5 selections.
+**The tap changes for です.** It is tagged as the copula and as no verb class, so
+the question refused it: 山奥でした answered 出, and そうでした 総出. The past of a
+word in です is now let through, and nothing else of it, because the rules read
+です as a godan verb and 英語でしましょう became its volitional. 33 taps change in
+the two texts, all でした, all right. `check:tap-consistency` stays at
+98.2% / 112.
 
 **Rejected: the word as written always beats an inflected one.** It also fixes
 嗅覚, and moves 474 of 11,034 selections, mostly the wrong way: いて becomes 射手,
