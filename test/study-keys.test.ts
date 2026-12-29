@@ -124,7 +124,11 @@ class StudyApp extends WebApp {
     super(dom);
   }
 
-  static async study(mode: string, change = "", spelling: Record<number, string> = {}) {
+  static async study(
+    mode: string,
+    change: string | string[] = [],
+    spelling: Record<number, string> = {},
+  ) {
     const script = await (bundled ??= bundleWeb(ENTRY, REAL_PAGES));
     const db = createTestDb();
     await db.runAsync(
@@ -146,7 +150,7 @@ class StudyApp extends WebApp {
         [`c${id}`, id, ago, mode === "srs" ? 2 : 0, ago, `${ago}${id}`],
       );
     }
-    if (change) await db.runAsync(change);
+    for (const sql of [change].flat()) await db.runAsync(sql);
 
     const virtualConsole = new VirtualConsole();
     virtualConsole.on("jsdomError", (err) => console.error(err));
@@ -212,7 +216,7 @@ class StudyApp extends WebApp {
     return heard(this.document.body).join(" | ");
   }
 
-  /** The buttons that Tab goes to in the card, by name. */
+  /** The buttons with a label of their own that Tab goes to, by name. */
   get tabStops() {
     return this.visible<HTMLButtonElement>("button[aria-label]")
       .filter((each) => each.tabIndex >= 0 && !isInvisible(each))
@@ -234,9 +238,9 @@ class StudyApp extends WebApp {
   }
 
   /** Like a browser's, which moves the focus unless the page forbids it, and jsdom's does not. */
-  async click(name: string) {
+  async click(what: string | HTMLElement) {
     const { MouseEvent, PointerEvent, getComputedStyle } = this.dom.window;
-    let target = this.at(name);
+    let target = typeof what === "string" ? this.at(what) : what;
     while (getComputedStyle(target).pointerEvents === "none") target = target.parentElement!;
     const init = { bubbles: true, cancelable: true, detail: 1 };
     const pointer = { ...init, pointerId: 1, pointerType: "mouse", button: 0 };
@@ -247,6 +251,8 @@ class StudyApp extends WebApp {
       else (this.document.activeElement as HTMLElement).blur();
     }
     target.dispatchEvent(new PointerEvent("pointerup", pointer));
+    // A browser lets the page draw in between.
+    await wait(0);
     target.dispatchEvent(new MouseEvent("mouseup", init));
     target.dispatchEvent(new MouseEvent("click", init));
     await this.settle();
@@ -270,6 +276,12 @@ class StudyApp extends WebApp {
     if (key === SPACE) button?.click();
     await this.settle();
     return isFree;
+  }
+
+  /** Whether a field with that placeholder shows and is where the cursor is. */
+  isInField(placeholder: string) {
+    const field = this.field(placeholder);
+    return !!field && !isInvisible(field) && this.document.activeElement === field;
   }
 
   private write(field: HTMLInputElement, text: string) {
@@ -381,7 +393,11 @@ class StudyApp extends WebApp {
 
 const apps: StudyApp[] = [];
 afterAll(() => apps.forEach((app) => app.close()));
-async function open(mode = "simple_srs", change?: string, spelling?: Record<number, string>) {
+async function open(
+  mode = "simple_srs",
+  change?: string | string[],
+  spelling?: Record<number, string>,
+) {
   const app = await StudyApp.study(mode, change, spelling);
   apps.push(app);
   return app;
@@ -399,12 +415,12 @@ describe.concurrent("a key that is not the study page's", () => {
     expect(await app.answers()).toEqual(["1:0"]);
   });
 
-  it("stores no pass with Space on Fail", async () => {
+  it("stores one fail and no pass with Space on Fail", async () => {
     const app = await open();
     await app.key("Enter");
     app.focus("Fail");
     await app.key(SPACE);
-    expect(await app.answers()).toEqual([]);
+    expect(await app.answers()).toEqual(["1:0"]);
   });
 
   it("presses Easy, not Good", async () => {
@@ -710,13 +726,18 @@ describe.concurrent("the card for a screen reader and Tab", () => {
     expect(app.heard).toContain("ね");
   });
 
-  it("has three buttons with names, and none in the cards beside it", async () => {
+  it("has buttons with names, as has the page around it, and none in the cards beside it", async () => {
     const app = await open();
-    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show answer"]);
+    const page = (turn: string) => [
+      ...["Close", "Study menu"],
+      ...["Flag for review", "Details", turn],
+      ...["Fail", "Pass"],
+    ];
+    expect(app.tabStops).toEqual(page("Show answer"));
     await app.key("Enter");
-    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show question"]);
+    expect(app.tabStops).toEqual(page("Show question"));
     await app.key("Enter");
-    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show answer"]);
+    expect(app.tabStops).toEqual([...page("Show answer"), "Previous card"]);
   });
 
   it("shows only the reading at the first Enter in the field, not the answer", async () => {
@@ -791,7 +812,95 @@ describe.concurrent("the card for a screen reader and Tab", () => {
   });
 });
 
+const TYPING = "UPDATE lists SET typing_mode = 1";
+/** The first card is a kanji, with a story that lacks its keyword. */
+const CLOZE = [
+  "UPDATE lists SET mnemonic_cloze = 1",
+  ...["list_entries", "srs_cards"].map(
+    (table) => `UPDATE ${table} SET entry_id = 0, kanji_literal = '水' WHERE entry_id = 1`,
+  ),
+  `INSERT INTO user_kanji_notes (literal, mnemonic, keyword, updated_at)
+   VALUES ('水', 'Cold water runs.', 'water', '')`,
+];
+const READING = "Type reading";
+const KEYWORD = "the missing keyword";
+
+describe.concurrent("a click on a card with a field", () => {
+  it.each([
+    [READING, TYPING],
+    [KEYWORD, CLOZE],
+  ])("puts the cursor into the field, and does not turn the card (%s)", async (name, change) => {
+    const app = await open("simple_srs", change);
+    app.field(name).blur();
+    await app.click(app.field(name));
+    expect(app.isInField(name)).toBe(true);
+    // Once more, now that the cursor is there.
+    await app.click(app.field(name));
+    expect(app.isInField(name)).toBe(true);
+  });
+
+  it("does the same on the word above the reading", async () => {
+    const app = await open("simple_srs", TYPING);
+    app.field(READING).blur();
+    await app.click("o");
+    expect(app.isInField(READING)).toBe(true);
+  });
+
+  it("turns it beside them", async () => {
+    const app = await open("simple_srs", TYPING);
+    await app.click("Show answer");
+    expect(app.heard).toContain("meaning1");
+  });
+
+  it.each([
+    ["water", "Check", "0:1"],
+    ["fire", "Check", "0:0"],
+    ["", "Give up", "0:0"],
+  ])("answers the story with its buttons (%j, %s)", async (typed, button, answer) => {
+    const app = await open("simple_srs", CLOZE);
+    app.focus(app.field(KEYWORD));
+    for (const letter of typed) await app.key(letter);
+    await app.click(button);
+    expect(app.field(KEYWORD)).toBeUndefined();
+    await app.key("Enter");
+    expect(await app.answers()).toEqual([answer]);
+  });
+
+  it("does nothing on Check while nothing is typed", async () => {
+    const app = await open("simple_srs", CLOZE);
+    await app.click("Check");
+    expect(app.field(KEYWORD)).toBeDefined();
+  });
+});
+
 describe("the dialogs of the study page", () => {
+  it("leave the cursor in the field that Typing in the options brings", async () => {
+    const app = await open();
+    await app.click("Settings");
+    await app.click("Options");
+    await app.click("Typing");
+    await app.click("Save");
+    expect([app.isDialogOpen, app.isInField(READING)]).toEqual([false, true]);
+  });
+
+  it("give the focus back after Cancel, also when the last save loaded the cards anew", async () => {
+    const app = await open("simple_srs", TYPING);
+    await app.click("Settings");
+    await app.click("Options");
+    await app.click("Sequential");
+    const letGo = app.hold("SELECT id, entry_id, kanji_literal");
+    await app.click("Save");
+    expect(app.shows("Loading study session...")).toBe(true);
+    await letGo();
+    expect(app.isInField(READING)).toBe(true);
+    app.focus("Settings");
+    await app.key("Enter");
+    app.focus("Options");
+    await app.key("Enter");
+    await app.key("Escape");
+    expect([app.isDialogOpen, app.focused]).toEqual([false, "Settings"]);
+  });
+
   it.each(["Options", "Statistics"])("give the focus back to the gear (%s)", async (entry) => {
     const app = await open();
     app.focus("Settings");

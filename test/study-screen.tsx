@@ -137,6 +137,9 @@ vi.mock("@/components/CustomHeaderScreen", () => ({
   NavigatingOverlay: () => null,
   useWebBackdrop: () => ({}),
 }));
+vi.mock("@/components/BuiltInLists", () => ({
+  withBuiltInLists: (Page: React.ComponentType) => Page,
+}));
 vi.mock("@/components/PitchAccent", () => ({ PitchAccent: () => null, splitMorae: () => [] }));
 vi.mock("@/components/MnemonicText", () => ({ MnemonicText: () => null }));
 vi.mock("@/components/PrimitiveChips", () => ({ PrimitiveChips: () => null }));

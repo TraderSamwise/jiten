@@ -230,6 +230,31 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(await count("list_entries")).toEqual(await count("lists"));
   });
 
+  test("takes no more statements for more words, and loses none if random ids are the same", async () => {
+    const seed = async (words: number) => {
+      const device = createTestDb();
+      let statements = 0;
+      const counted = (to: WrappedUserDb): WrappedUserDb => ({
+        ...to,
+        runAsync: (sql, params) => (statements++, to.runAsync(sql, params)),
+        alone: (work) => to.alone((own) => work(counted(own))),
+      });
+      const rows = Array.from({ length: words }, (_, i) => ({ id: i + 1, literal: `k${i}` }));
+      const dictDb = { getAllAsync: async () => rows } as unknown as SQLite.SQLiteDatabase;
+      await seedDefaultListsIfNeeded(counted(device), dictDb);
+      const stored = await device.getFirstAsync<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM list_entries",
+      );
+      device.close();
+      return { statements, wordsPerList: stored!.n / 72 };
+    };
+    const few = await seed(1);
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const many = await seed(500).finally(() => vi.restoreAllMocks());
+    expect(few.wordsPerList).toBe(1);
+    expect(many).toEqual({ statements: few.statements, wordsPerList: 500 });
+  });
+
   test("makes each list once when two runs overlap", async () => {
     const dictDb = {
       getAllAsync: async () => [{ id: 1, literal: "日" }],
@@ -336,6 +361,20 @@ describe("seedDefaultListsIfNeeded", () => {
 
     const dictDb = createMockDictDb();
     await seedDefaultListsIfNeeded(db, dictDb);
+
+    // One of a build that gave them random ids
+    await db.runAsync("DELETE FROM app_flags");
+    await db.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES ('random', 'JLPT N4 Words', 1, ?, ?)",
+      [now, now],
+    );
+    await db.runAsync(
+      "INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES ('entry-2', 'random', 7, ?)",
+      [now],
+    );
+    await seedDefaultListsIfNeeded(db, dictDb);
+    expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: oldListId }]);
+    expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([]);
 
     // Old entries should be cleaned up
     const entries = await db.getAllAsync("SELECT id FROM list_entries WHERE list_id = ?", [

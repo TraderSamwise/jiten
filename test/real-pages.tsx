@@ -294,7 +294,7 @@ export async function openPage(page: React.ReactElement, params: Record<string, 
   );
   await settle();
   // Some pages read only once the way to them has been drawn.
-  for (let i = 0; i < 20 && screen.queryByRole("progressbar"); i++) await settle();
+  for (let i = 0; i < 20 && screen.queryAllByRole("progressbar").length > 0; i++) await settle();
   return view;
 }
 

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   View,
-  Pressable,
   ActionSheetIOS,
   Platform,
   Modal,
@@ -15,6 +14,7 @@ import { useContainerWidth } from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { MnemonicClozeInput } from "@/components/MnemonicClozeInput";
 import { shouldAskAsCloze } from "@/lib/rtk-cloze";
 import { cardsIn, rtkReviewScope, singleList, type ListScope } from "@/lib/list-scope";
@@ -49,8 +49,12 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { Pressable as Control } from "@/components/ui/pressable";
+import { Pressable } from "@/components/ui/pressable";
+import { focusField, TapArea } from "@/components/ui/tap-area";
+import { RATING_COLORS } from "@/components/rating-colors";
+import { PENDING_LETTER } from "@/components/typing-colors";
 import { Text } from "@/components/ui/text";
+import { announceAnswer } from "@/lib/announce-answer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBackground } from "@/components/ui/dialog";
 import { Card } from "@/components/ui/card";
@@ -200,10 +204,12 @@ function generateId(): string {
 // --- Self-contained typing input component ---
 function TypingInput({
   entry,
+  inputRef,
   onComplete,
   frontFaceIsKanji,
 }: {
   entry: DictEntry;
+  inputRef: React.RefObject<TextInput | null>;
   onComplete: (wasCorrect: boolean) => void;
   frontFaceIsKanji: boolean;
 }) {
@@ -213,7 +219,6 @@ function TypingInput({
   const [isKanaInput, setIsKanaInput] = useState(false);
   /** The input, while it is a whole reading that could still go on. */
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
-  const inputRef = useRef<TextInput>(null);
 
   const displayText = getDisplayText(entry);
   const evaluate = (raw: string, isKana: boolean) =>
@@ -277,7 +282,7 @@ function TypingInput({
                   : charStatuses[charIdx] === "wrong"
                     ? "text-red-500"
                     : charStatuses[charIdx] === "pending"
-                      ? "text-green-300"
+                      ? PENDING_LETTER
                       : "text-muted-foreground"
               }`}
             >
@@ -330,6 +335,7 @@ function TypingInput({
     setDone(true);
     setWaitingFor(null);
     inputRef.current?.blur();
+    announceAnswer(wasCorrect, targetReading);
     onComplete(wasCorrect);
   }
 
@@ -359,11 +365,15 @@ function TypingInput({
       : status === "wrong"
         ? "text-red-500"
         : status === "pending"
-          ? "text-green-300"
+          ? PENDING_LETTER
           : "text-muted-foreground";
 
   return (
-    <Control pressedBy="pointer" onPress={() => inputRef.current?.focus()} className="items-center">
+    <Pressable
+      pressedBy="pointer"
+      onPress={() => inputRef.current?.focus()}
+      className="items-center"
+    >
       {/* Furigana row (only when front face is kanji and display differs from reading) */}
       {frontFaceIsKanji &&
         displayDiffersFromReading &&
@@ -413,7 +423,7 @@ function TypingInput({
                 : color === "red"
                   ? "text-red-500"
                   : color === "pending"
-                    ? "text-green-300"
+                    ? PENDING_LETTER
                     : "text-foreground";
             return (
               <Text key={i} className={`text-3xl font-bold ${colorClass}`}>
@@ -447,13 +457,18 @@ function TypingInput({
         autoCorrect={false}
         blurOnSubmit={false}
         placeholder="Type reading..."
+        accessibilityLabel="Reading"
         placeholderTextColor="#999"
       />
-    </Control>
+    </Pressable>
   );
 }
 
 const IS_WEB = Platform.OS === "web";
+
+/** Of a rating button, without the sign for the Enter key that may stand beside it. */
+const ratingName = (rating: string, interval?: string | false | null) =>
+  interval ? `${rating}, ${interval}` : rating;
 
 /** Of a side of the card. A browser still reads out what is only transparent, and Tab finds it. */
 function seen(opacity: 0 | 1) {
@@ -522,6 +537,7 @@ interface StudyCardViewProps {
 
 interface StudyCardViewHandle {
   toggle: () => void;
+  putCursorInField: () => void;
 }
 
 const StudyCardView = React.memo(
@@ -610,7 +626,10 @@ const StudyCardView = React.memo(
       if (!wasFlipped) onFlip();
     }
 
-    React.useImperativeHandle(ref, () => ({ toggle }));
+    /** Of the field of the card, if it has one. */
+    const inputRef = useRef<TextInput>(null);
+    const putCursorInField = () => focusField(inputRef.current);
+    React.useImperativeHandle(ref, () => ({ toggle, putCursorInField }));
 
     const frontFaceStyle = useAnimatedStyle(() => {
       const rotateX = interpolate(flipProgress.value, [0, 0.5], [0, 90]);
@@ -748,15 +767,19 @@ const StudyCardView = React.memo(
               keyword={clozeKeyword}
               story={mnemonicData.mnemonic}
               primitives={mnemonicData.primitives}
+              inputRef={inputRef}
               onComplete={handleTypingComplete}
             />
           ) : isTyping && frontIsKanji && item.kind === "entry" ? (
-            <TypingInput
-              key={item.entry.id}
-              entry={item.entry}
-              frontFaceIsKanji
-              onComplete={handleTypingComplete}
-            />
+            <TapArea onTap={putCursorInField}>
+              <TypingInput
+                key={item.entry.id}
+                entry={item.entry}
+                inputRef={inputRef}
+                frontFaceIsKanji
+                onComplete={handleTypingComplete}
+              />
+            </TapArea>
           ) : (
             <>
               {primaryFront &&
@@ -771,12 +794,15 @@ const StudyCardView = React.memo(
                 })}
               {isTyping && item.kind === "entry" && (
                 <View className="mt-6 items-center w-full px-4">
-                  <TypingInput
-                    key={item.entry.id}
-                    entry={item.entry}
-                    frontFaceIsKanji={false}
-                    onComplete={handleTypingComplete}
-                  />
+                  <TapArea onTap={putCursorInField}>
+                    <TypingInput
+                      key={item.entry.id}
+                      entry={item.entry}
+                      inputRef={inputRef}
+                      frontFaceIsKanji={false}
+                      onComplete={handleTypingComplete}
+                    />
+                  </TapArea>
                 </View>
               )}
             </>
@@ -878,7 +904,7 @@ const StudyCardView = React.memo(
             {onMarkForReview && (
               <GestureDetector gesture={pointerTap(onMarkForReview)}>
                 <View style={{ marginVertical: -8, marginLeft: 2, marginRight: -8 }}>
-                  <Control
+                  <Pressable
                     pressedBy="keys"
                     aria-label="Flag for review"
                     selected={!!isMarkedForReview}
@@ -894,13 +920,13 @@ const StudyCardView = React.memo(
                           : "text-muted-foreground"
                       }
                     />
-                  </Control>
+                  </Pressable>
                 </View>
               </GestureDetector>
             )}
             <GestureDetector gesture={pointerTap(onInfoPress)}>
               <View style={{ marginVertical: -8, marginLeft: 2, marginRight: -8 }}>
-                <Control
+                <Pressable
                   pressedBy="keys"
                   aria-label="Details"
                   tabIndex={isCurrent ? 0 : -1}
@@ -908,7 +934,7 @@ const StudyCardView = React.memo(
                   {...pressBesideGesture(onInfoPress)}
                 >
                   <Info size={18} className="text-muted-foreground" />
-                </Control>
+                </Pressable>
               </View>
             </GestureDetector>
           </View>
@@ -918,7 +944,7 @@ const StudyCardView = React.memo(
 
     // Beside the text and the other buttons, never around them: a button holds no other control.
     const turnButton = isCurrent && (
-      <Control
+      <Pressable
         pressedBy="keys"
         aria-label={flipped ? "Show question" : "Show answer"}
         style={{
@@ -1113,7 +1139,7 @@ function getCardStats(srsCard: SrsCardRow | undefined, mode: FlashcardMode): str
 }
 
 // Lightweight shell -- defers mounting the heavy study UI until after nav animation
-export default function StudyScreenShell() {
+function StudyScreenShell() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -1207,6 +1233,12 @@ function StudyScreen() {
   const [menuVisible, setMenuVisible] = useState(false);
   const [menuKey, setMenuKey] = useState(0);
   const isMenuDialogOpen = settingsVisible || statsVisible;
+  /** The dialog keeps the focus from the field that a new option brings, until it is gone. */
+  const areOptionsSavedRef = useRef(false);
+  useEffect(() => {
+    // A save that loads the cards anew takes the dialog away before it is dismissed.
+    if (settingsVisible) areOptionsSavedRef.current = false;
+  }, [settingsVisible]);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLongPressRef = useRef(false);
   const [longPressActive, setLongPressActive] = useState(false);
@@ -1214,7 +1246,9 @@ function StudyScreen() {
   const [floatingRatings, setFloatingRatings] = useState<FloatingRating[]>([]);
   const floatingKeyRef = useRef(0);
   const failButtonRef = useRef<View>(null);
+  const hardButtonRef = useRef<View>(null);
   const passButtonRef = useRef<View>(null);
+  const easyButtonRef = useRef<View>(null);
   const revealTimeRef = useRef(0);
   const sessionRef = useRef(newSession());
   const cursorCardRef = useRef<StudyCardViewHandle>(null);
@@ -1954,8 +1988,14 @@ function StudyScreen() {
           : which === "easy"
             ? "#3b82f6"
             : "#22c55e";
-    const ref = which === "fail" ? failButtonRef : passButtonRef;
-    measureInViewport(ref.current, (x, y, width) => {
+    const button =
+      which === "fail"
+        ? failButtonRef.current
+        : which === "hard"
+          ? hardButtonRef.current
+          : // With two buttons, Pass held down is the one for Easy.
+            (which === "easy" && easyButtonRef.current) || passButtonRef.current;
+    measureInViewport(button, (x, y, width) => {
       const key = ++floatingKeyRef.current;
       setFloatingRatings((prev) => [...prev, { key, label, color, x: x + width / 2, y: y }]);
     });
@@ -2037,7 +2077,7 @@ function StudyScreen() {
   }
 
   async function handleFail(fromReRate = false) {
-    flashRating("fail");
+    if (!fromReRate) flashRating("fail");
     // Cancel voice auto-advance if pending
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
@@ -2123,7 +2163,7 @@ function StudyScreen() {
   }
 
   async function handlePass(isLongPress: boolean, fromReRate = false) {
-    flashRating(isLongPress ? "easy" : "pass");
+    if (!fromReRate) flashRating(isLongPress ? "easy" : "pass");
     // Cancel voice auto-advance if pending
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
@@ -2214,7 +2254,7 @@ function StudyScreen() {
   }
 
   async function handleHard(fromReRate = false) {
-    flashRating("hard");
+    if (!fromReRate) flashRating("hard");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
@@ -2269,7 +2309,7 @@ function StudyScreen() {
   }
 
   async function handleEasy(fromReRate = false) {
-    flashRating("easy");
+    if (!fromReRate) flashRating("easy");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
@@ -3091,7 +3131,7 @@ function StudyScreen() {
     return (
       <CustomHeaderScreen>
         <View className="flex-row items-center px-4 py-2">
-          <Pressable onPress={navigateBack} className="p-2">
+          <Pressable onPress={navigateBack} className="p-2" accessibilityLabel="Close">
             <X size={24} className="text-foreground" />
           </Pressable>
         </View>
@@ -3219,6 +3259,7 @@ function StudyScreen() {
             setTimeout(() => navigateBack(), 100);
           }}
           className="p-2"
+          accessibilityLabel="Close"
         >
           <X size={24} className="text-foreground" />
         </Pressable>
@@ -3241,7 +3282,7 @@ function StudyScreen() {
             <View style={{ width: 20 }} />
           </View>
         ) : (
-          <Pressable onPress={handleGear} className="p-2">
+          <Pressable onPress={handleGear} className="p-2" accessibilityLabel="Study menu">
             <Settings size={20} className="text-foreground" />
           </Pressable>
         )}
@@ -3374,39 +3415,41 @@ function StudyScreen() {
             <Pressable
               ref={failButtonRef}
               onPress={() => rate(() => handleFail())}
-              className="flex-1 items-center justify-center rounded-lg h-14 bg-red-500"
+              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.fail}`}
             >
               <Text className="font-medium text-white text-xs">Again</Text>
               {intervalLabels && (
-                <Text className="text-white/70 text-[10px]">{intervalLabels.again}</Text>
+                <Text className="text-white text-[10px]">{intervalLabels.again}</Text>
               )}
             </Pressable>
             <Pressable
+              ref={hardButtonRef}
               onPress={() => rate(() => handleHard())}
-              className="flex-1 items-center justify-center rounded-lg h-14 bg-amber-500"
+              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.hard}`}
             >
               <Text className="font-medium text-white text-xs">Hard</Text>
               {intervalLabels && (
-                <Text className="text-white/70 text-[10px]">{intervalLabels.hard}</Text>
+                <Text className="text-white text-[10px]">{intervalLabels.hard}</Text>
               )}
             </Pressable>
             <Pressable
               ref={passButtonRef}
               onPress={() => rate(() => handlePass(false))}
-              className="flex-1 items-center justify-center rounded-lg h-14 bg-green-500"
+              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.pass}`}
             >
               <Text className="font-medium text-white text-xs">Good</Text>
               {intervalLabels && (
-                <Text className="text-white/70 text-[10px]">{intervalLabels.good}</Text>
+                <Text className="text-white text-[10px]">{intervalLabels.good}</Text>
               )}
             </Pressable>
             <Pressable
+              ref={easyButtonRef}
               onPress={() => rate(() => handleEasy())}
-              className="flex-1 items-center justify-center rounded-lg h-14 bg-blue-500"
+              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.easy}`}
             >
               <Text className="font-medium text-white text-xs">Easy</Text>
               {intervalLabels && (
-                <Text className="text-white/70 text-[10px]">{intervalLabels.easy}</Text>
+                <Text className="text-white text-[10px]">{intervalLabels.easy}</Text>
               )}
             </Pressable>
           </View>
@@ -3419,13 +3462,14 @@ function StudyScreen() {
             <Pressable
               ref={failButtonRef}
               onPress={() => rate(() => handleFail())}
-              className={`flex-1 items-center justify-center rounded-lg h-14 bg-red-500 ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
+              accessibilityLabel={ratingName("Fail", isFsrsMode && intervalLabels?.again)}
+              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.fail} ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
             >
               <Text className="font-medium text-white">
                 {preSelectedRating === "fail" ? "Fail \u21B5" : "Fail"}
               </Text>
               {isFsrsMode && intervalLabels && (
-                <Text className="text-white/70 text-[10px]">{intervalLabels.again}</Text>
+                <Text className="text-white text-[10px]">{intervalLabels.again}</Text>
               )}
             </Pressable>
             <Pressable
@@ -3433,13 +3477,18 @@ function StudyScreen() {
               onPressIn={handlePassPressIn}
               onPressOut={handlePassPressOut}
               onPress={handlePassPress}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${longPressActive ? "bg-green-400" : "bg-green-500"} ${preSelectedRating === "pass" ? "border-2 border-green-300" : ""}`}
+              accessibilityLabel={
+                longPressActive
+                  ? ratingName("Easy", isFsrsMode && intervalLabels?.easy)
+                  : ratingName("Pass", isFsrsMode && intervalLabels?.good)
+              }
+              className={`flex-1 items-center justify-center rounded-lg h-14 ${longPressActive ? RATING_COLORS.held : RATING_COLORS.pass} ${preSelectedRating === "pass" ? "border-2 border-green-300" : ""}`}
             >
               <Text className="font-medium text-white">
                 {longPressActive ? "Easy!" : preSelectedRating === "pass" ? "Pass \u21B5" : "Pass"}
               </Text>
               {isFsrsMode && intervalLabels && (
-                <Text className="text-white/70 text-[10px]">
+                <Text className="text-white text-[10px]">
                   {longPressActive ? intervalLabels.easy : intervalLabels.good}
                 </Text>
               )}
@@ -3456,6 +3505,7 @@ function StudyScreen() {
             disabled={!hasPrev}
             style={{ opacity: hasPrev ? 1 : 0.3 }}
             className="p-2"
+            accessibilityLabel="Previous card"
           >
             <ChevronLeft size={24} className="text-foreground" />
           </Pressable>
@@ -3464,6 +3514,7 @@ function StudyScreen() {
             disabled={!hasNext}
             style={{ opacity: hasNext ? 1 : 0.3 }}
             className="p-2"
+            accessibilityLabel="Next card"
           >
             <ChevronRight size={24} className="text-foreground" />
           </Pressable>
@@ -3615,9 +3666,15 @@ function StudyScreen() {
           setSettingsVisible(false);
           if (requiresReload) reloadQueue();
         }}
+        onDismiss={() => {
+          if (areOptionsSavedRef.current) cursorCardRef.current?.putCursorInField();
+        }}
         listId={listId!}
         list={list}
-        onSaved={(updates) => setLocalList((l) => l && { ...l, ...updates })}
+        onSaved={(updates) => {
+          areOptionsSavedRef.current = true;
+          setLocalList((l) => l && { ...l, ...updates });
+        }}
       />
 
       <StudyStatisticsModal
@@ -3649,3 +3706,5 @@ function StudyScreen() {
     </CustomHeaderScreen>
   );
 }
+
+export default withBuiltInLists(StudyScreenShell, { param: "listId", hasHeader: false });

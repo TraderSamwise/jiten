@@ -1,4 +1,5 @@
 import type * as SQLite from "expo-sqlite";
+import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { isUpToDate } from "@/db/user-migrations";
 import { dropDoubledWords } from "@/lib/doubled-words";
@@ -57,26 +58,67 @@ export function makeDefaultListId(name: string): string {
   return "default-" + name.toLowerCase().replace(/\s+/g, "-");
 }
 
+/** Built-in lists of these names, and whether the id is the one `makeDefaultListId()` gives. */
+const NAMED = "is_default = 1 AND name IN (SELECT value FROM json_each(?))";
+const HAS_FIXED_ID = "id = 'default-' || replace(lower(name), ' ', '-')";
+
 /**
  * Take the words out of these lists. The list itself stays, with its settings, its
  * cards and the user's place, unless its id is from before they were fixed. One the
  * user deleted is made anew, without the place, and dated so that a backup's wins.
  */
-async function clearDefaultLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<void> {
-  const lists = await userDb.getAllAsync<{ id: string; name: string }>(
-    `SELECT id, name FROM lists WHERE name IN (${defs.map(() => "?").join(",")}) AND is_default = 1`,
-    defs.map((def) => def.name),
+async function clearDefaultLists(userDb: WrappedUserDb, names: string): Promise<void> {
+  await userDb.runAsync(
+    `DELETE FROM list_entries WHERE list_id IN (SELECT id FROM lists WHERE ${NAMED})`,
+    [names],
   );
-  for (const { id, name } of lists) {
-    await userDb.runAsync("DELETE FROM list_entries WHERE list_id = ?", [id]);
-    await userDb.runAsync(
-      id === makeDefaultListId(name)
-        ? `UPDATE lists SET deleted_at = NULL, study_position = 0, updated_at = created_at
-           WHERE id = ? AND deleted_at IS NOT NULL`
-        : "DELETE FROM lists WHERE id = ?",
-      [id],
+  await userDb.runAsync(
+    `UPDATE lists SET deleted_at = NULL, study_position = 0, updated_at = created_at
+     WHERE ${NAMED} AND ${HAS_FIXED_ID} AND deleted_at IS NOT NULL`,
+    [names],
+  );
+  await userDb.runAsync(`DELETE FROM lists WHERE ${NAMED} AND NOT ${HAS_FIXED_ID}`, [names]);
+}
+
+interface ListContents {
+  name: string;
+  rows: { id?: number; literal?: string }[];
+}
+
+/**
+ * Whole or not at all, or a list cut short would pass for complete. In few statements: each
+ * goes to and from a worker on web, and the page is busy with the first downloads meanwhile.
+ */
+async function replaceLists(
+  userDb: WrappedUserDb,
+  flagKey: string,
+  cleared: string[],
+  lists: ListContents[],
+): Promise<void> {
+  const now = new Date().toISOString();
+  const made = lists.filter(({ rows }) => rows.length > 0);
+  const heads = made.map(({ name }) => [makeDefaultListId(name), name]);
+  const entries = made
+    .flatMap(({ name, rows }) =>
+      rows.map((row, i) => [makeDefaultListId(name), row.id ?? 0, row.literal ?? null, i]),
+    )
+    // Numbered, as a thousand are made in a millisecond, and one with a taken id is left out.
+    .map((entry, n) => [generateId() + n.toString(36), ...entry]);
+  await writeForSure(userDb, async (tx) => {
+    await clearDefaultLists(tx, JSON.stringify(cleared));
+    await tx.runAsync(
+      `INSERT OR IGNORE INTO lists (id, name, is_default, created_at, updated_at)
+       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), 1, ?, ? FROM json_each(?)`,
+      [now, now, JSON.stringify(heads)],
     );
-  }
+    await tx.runAsync(
+      `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
+       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'),
+         json_extract(value, '$[3]'), json_extract(value, '$[4]'), ? FROM json_each(?)`,
+      [now, JSON.stringify(entries)],
+    );
+    await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [flagKey]);
+  });
 }
 
 /**
@@ -97,8 +139,9 @@ let lastSeeding: Promise<unknown> = Promise.resolve();
 export function seedDefaultListsIfNeeded(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
+  onMaking?: () => void,
 ): Promise<boolean> {
-  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb));
+  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb, onMaking));
   lastSeeding = seeding.catch(() => {});
   return seeding;
 }
@@ -106,6 +149,7 @@ export function seedDefaultListsIfNeeded(
 async function seedDefaultLists(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
+  onMaking?: () => void,
 ): Promise<boolean> {
   // It would delete a list of the user's own that is still marked as built in.
   if (!(await isUpToDate(userDb))) return false;
@@ -121,15 +165,10 @@ async function seedDefaultLists(
     [FLAG_KEY],
   );
   if (!kanjiFlag || !(await haveLists(userDb, KANJI_LIST_DEFS))) {
-    // Cut short with the flag set, the lists made so far would pass for all of them.
-    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [FLAG_KEY]);
-    // JLPT levels changed in v18
-    await clearDefaultLists(userDb, KANJI_LIST_DEFS);
-    await seedKanjiLists(userDb, dictDb);
-    await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [
-      FLAG_KEY,
-      "1",
-    ]);
+    onMaking?.();
+    // Also those without kanji: JLPT levels changed in v18
+    const names = KANJI_LIST_DEFS.map((def) => def.name);
+    await replaceLists(userDb, FLAG_KEY, names, await readKanjiLists(dictDb));
     // With no such kanji in the dictionary there is nothing to remake.
     seeded = !kanjiFlag || (await haveLists(userDb, KANJI_LIST_DEFS));
   }
@@ -140,57 +179,52 @@ async function seedDefaultLists(
     [VOCAB_FLAG_KEY],
   );
   if (!vocabFlag || !(await haveLists(userDb, VOCAB_LIST_DEFS))) {
-    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [VOCAB_FLAG_KEY]);
-    // JLPT levels changed in v19
-    await clearDefaultLists(userDb, VOCAB_LIST_DEFS);
-    await seedVocabLists(userDb, dictDb);
-    await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [
-      VOCAB_FLAG_KEY,
-      "1",
-    ]);
+    onMaking?.();
+    // Also those without words: JLPT levels changed in v19
+    const names = VOCAB_LIST_DEFS.map((def) => def.name);
+    await replaceLists(userDb, VOCAB_FLAG_KEY, names, await readVocabLists(dictDb));
     seeded ||= !vocabFlag || (await haveLists(userDb, VOCAB_LIST_DEFS));
   }
 
   // Seed RTK lesson lists (separate flag)
-  const rtkSeeded = await seedRtkLessonsIfNeeded(userDb, dictDb);
+  const rtkSeeded = await seedRtkLessonsIfNeeded(userDb, dictDb, onMaking);
   if (rtkSeeded) seeded = true;
 
   return seeded;
 }
 
-async function seedKanjiLists(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDatabase): Promise<void> {
-  const now = new Date().toISOString();
+const readKanjiLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
+  Promise.all(
+    KANJI_LIST_DEFS.map(async ({ name, column, value }) => ({
+      name,
+      rows: await dictDb.getAllAsync<{ literal: string }>(
+        `SELECT literal FROM kanji_characters WHERE ${column} = ? ORDER BY frequency_rank IS NULL, frequency_rank`,
+        [value],
+      ),
+    })),
+  );
 
-  for (const def of KANJI_LIST_DEFS) {
-    const literals = await dictDb.getAllAsync<{ literal: string }>(
-      `SELECT literal FROM kanji_characters WHERE ${def.column} = ? ORDER BY frequency_rank IS NULL, frequency_rank`,
-      [def.value],
-    );
+const readVocabLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
+  Promise.all(
+    VOCAB_LIST_DEFS.map(async ({ name, jlptLevel }) => ({
+      name,
+      rows: await dictDb.getAllAsync<{ id: number }>(
+        `SELECT id FROM entries WHERE jlpt_level = ? ORDER BY priority DESC`,
+        [jlptLevel],
+      ),
+    })),
+  );
 
-    if (literals.length === 0) continue;
-
-    const listId = makeDefaultListId(def.name);
-
-    await userDb.runAsync(
-      "INSERT OR IGNORE INTO lists (id, name, description, is_default, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
-      [listId, def.name, null, now, now],
-    );
-
-    const BATCH_SIZE = 200;
-    for (let i = 0; i < literals.length; i += BATCH_SIZE) {
-      const batch = literals.slice(i, i + BATCH_SIZE);
-      const placeholders = batch.map(() => "(?, ?, 0, ?, ?, ?)").join(", ");
-      const params: (string | number)[] = [];
-      batch.forEach((row, j) => {
-        params.push(generateId(), listId, now, row.literal, i + j);
-      });
-      await userDb.runAsync(
-        `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, kanji_literal, position) VALUES ${placeholders}`,
-        params,
-      );
-    }
-  }
-}
+const readRtkLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
+  Promise.all(
+    Array.from({ length: RTK_LESSON_COUNT }, async (_, i) => ({
+      name: `RTK Lesson ${i + 1}`,
+      rows: await dictDb.getAllAsync<{ literal: string }>(
+        "SELECT literal FROM kanji_characters WHERE heisig_lesson = ? ORDER BY heisig_index",
+        [i + 1],
+      ),
+    })),
+  );
 
 /** For each time the library is shown: a sync can bring a starter book at any time. */
 export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<void> {
@@ -235,98 +269,17 @@ const RTK_FLAG_KEY = "rtk_lessons_seeded";
 export async function seedRtkLessonsIfNeeded(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
+  onMaking?: () => void,
 ): Promise<boolean> {
   const flag = await userDb.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
     [RTK_FLAG_KEY],
   );
   if (flag) return false;
+  onMaking?.();
 
-  // Check if heisig_lesson column exists before seeding
-  try {
-    await dictDb.getFirstAsync("SELECT heisig_lesson FROM kanji_characters LIMIT 1");
-  } catch {
-    // Column doesn't exist in this dict version — skip silently
-    return false;
-  }
-
-  const now = new Date().toISOString();
-
-  for (let lesson = 1; lesson <= RTK_LESSON_COUNT; lesson++) {
-    const literals = await dictDb.getAllAsync<{ literal: string }>(
-      "SELECT literal FROM kanji_characters WHERE heisig_lesson = ? ORDER BY heisig_index",
-      [lesson],
-    );
-
-    if (literals.length === 0) continue;
-
-    const listName = `RTK Lesson ${lesson}`;
-    const listId = makeDefaultListId(listName);
-
-    await clearDefaultLists(userDb, [{ name: listName }]);
-    await userDb.runAsync(
-      "INSERT OR IGNORE INTO lists (id, name, description, is_default, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
-      [listId, listName, null, now, now],
-    );
-
-    const BATCH_SIZE = 200;
-    for (let i = 0; i < literals.length; i += BATCH_SIZE) {
-      const batch = literals.slice(i, i + BATCH_SIZE);
-      const placeholders = batch.map(() => "(?, ?, 0, ?, ?, ?)").join(", ");
-      const params: (string | number)[] = [];
-      batch.forEach((row, j) => {
-        params.push(generateId(), listId, now, row.literal, i + j);
-      });
-      await userDb.runAsync(
-        `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, kanji_literal, position) VALUES ${placeholders}`,
-        params,
-      );
-    }
-  }
-
-  await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", [
-    RTK_FLAG_KEY,
-    "1",
-  ]);
+  const lists = (await readRtkLists(dictDb)).filter(({ rows }) => rows.length > 0);
+  const names = lists.map(({ name }) => name);
+  await replaceLists(userDb, RTK_FLAG_KEY, names, lists);
   return true;
-}
-
-async function seedVocabLists(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDatabase): Promise<void> {
-  const now = new Date().toISOString();
-
-  for (const def of VOCAB_LIST_DEFS) {
-    let entries: { id: number }[];
-    try {
-      entries = await dictDb.getAllAsync<{ id: number }>(
-        `SELECT id FROM entries WHERE jlpt_level = ? ORDER BY priority DESC`,
-        [def.jlptLevel],
-      );
-    } catch {
-      // jlpt_level column may not exist in older dict DBs — skip
-      return;
-    }
-
-    if (entries.length === 0) continue;
-
-    const listId = makeDefaultListId(def.name);
-
-    await userDb.runAsync(
-      "INSERT OR IGNORE INTO lists (id, name, description, is_default, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
-      [listId, def.name, null, now, now],
-    );
-
-    const BATCH_SIZE = 200;
-    for (let i = 0; i < entries.length; i += BATCH_SIZE) {
-      const batch = entries.slice(i, i + BATCH_SIZE);
-      const placeholders = batch.map(() => "(?, ?, ?, ?, ?)").join(", ");
-      const params: (string | number)[] = [];
-      batch.forEach((row, j) => {
-        params.push(generateId(), listId, row.id, now, i + j);
-      });
-      await userDb.runAsync(
-        `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, added_at, position) VALUES ${placeholders}`,
-        params,
-      );
-    }
-  }
 }
