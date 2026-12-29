@@ -41,13 +41,53 @@ async function createList(id: string, name: string) {
   );
 }
 
-async function addListEntry(listId: string, entryId: number) {
+async function addListEntry(listId: string, entryId: number, kanjiLiteral: string | null = null) {
   const now = new Date().toISOString();
   await db.runAsync(
-    "INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-    [generateId(), listId, entryId, now, now],
+    "INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, added_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    [generateId(), listId, entryId, kanjiLiteral, now, now],
   );
 }
+
+async function addCard(
+  listId: string,
+  entryId: number,
+  opts: { state?: number; kanjiLiteral?: string } = {},
+) {
+  const id = generateId();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO srs_cards (id, list_id, entry_id, kanji_literal, state, due, stability, difficulty,
+       elapsed_days, scheduled_days, reps, lapses, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, ?)`,
+    [id, listId, entryId, opts.kanjiLiteral ?? null, opts.state ?? 2, now, now, now],
+  );
+  return id;
+}
+
+async function insertReviewLog(cardId: string, rating: number, reviewedAt: string) {
+  await db.runAsync(
+    `INSERT INTO review_logs (id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at)
+     VALUES (?, ?, ?, 2, ?, 0, 0, 0, 0, ?)`,
+    [generateId(), cardId, rating, reviewedAt, reviewedAt],
+  );
+}
+
+/** As the study screen stores an FSRS answer: its review first, and its event a moment later. */
+async function answerFsrs(
+  cardId: string,
+  listId: string,
+  entryId: number,
+  correct: boolean,
+  at: string,
+) {
+  await insertReviewLog(cardId, correct ? 3 : 1, at);
+  await insertPracticeEvent(entryId, correct, new Date(Date.parse(at) + 40).toISOString(), {
+    listId,
+  });
+}
+
+const onDay = (day: number) => new Date(Date.UTC(2026, 4, day, 12)).toISOString();
 
 async function insertPracticeEvent(
   entryId: number,
@@ -130,6 +170,32 @@ describe("getEntryPracticeStats", () => {
     expect(stats.total).toBe(1);
     expect(stats.correct).toBe(1);
   });
+
+  test("counts an FSRS answer once, though its review is stored too", async () => {
+    await createList("list-1", "List");
+    const card = await addCard("list-1", 1001);
+    await answerFsrs(card, "list-1", 1001, true, onDay(1));
+    await answerFsrs(card, "list-1", 1001, false, onDay(2));
+    expect(await getEntryPracticeStats(db, 1001)).toMatchObject({ total: 2, correct: 1 });
+  });
+
+  test("counts an answer of which only the review is left, and an imported copy of it not again", async () => {
+    await createList("list-1", "List");
+    await createList("copy", "List (imported)");
+    const card = await addCard("list-1", 1001);
+    const copy = await addCard("copy", 1001);
+    await insertReviewLog(card, 1, onDay(1));
+    await insertReviewLog(copy, 1, onDay(1));
+    await answerFsrs(card, "list-1", 1001, true, onDay(2));
+    await insertReviewLog(copy, 3, onDay(2));
+    expect(await getEntryPracticeStats(db, 1001)).toMatchObject({ total: 2, correct: 1 });
+  });
+
+  test("tells kanji apart, which all have the entry id 0", async () => {
+    await insertPracticeEvent(0, true, onDay(1), { kanjiLiteral: "海" });
+    await insertPracticeEvent(0, false, onDay(1), { kanjiLiteral: "山" });
+    expect(await getEntryPracticeStats(db, 0, "海")).toMatchObject({ total: 1, correct: 1 });
+  });
 });
 
 // ─── getLeechCards ───
@@ -142,6 +208,8 @@ describe("getLeechCards", () => {
 
   test("identifies entries with low accuracy and enough attempts", async () => {
     const now = new Date().toISOString();
+    await createList("list-1", "List");
+    await addListEntry("list-1", 1001);
     // 12 attempts, 3 correct = 25% accuracy
     for (let i = 0; i < 12; i++) {
       await insertPracticeEvent(1001, i < 3, now, { listId: "list-1" });
@@ -155,6 +223,8 @@ describe("getLeechCards", () => {
 
   test("excludes entries below min attempts threshold", async () => {
     const now = new Date().toISOString();
+    await createList("list-1", "List");
+    await addListEntry("list-1", 1001);
     // Only 5 attempts (below default minAttempts=10)
     for (let i = 0; i < 5; i++) {
       await insertPracticeEvent(1001, false, now, { listId: "list-1" });
@@ -162,6 +232,92 @@ describe("getLeechCards", () => {
 
     const leeches = await getLeechCards(db, "list-1");
     expect(leeches).toEqual([]);
+  });
+
+  test("counts each FSRS answer once", async () => {
+    await createList("list-1", "List");
+    await addListEntry("list-1", 1001);
+    const card = await addCard("list-1", 1001);
+    for (let day = 1; day <= 4; day++) await answerFsrs(card, "list-1", 1001, day > 2, onDay(day));
+    expect(await getLeechCards(db, "list-1", 5, 0.6)).toEqual([]);
+    expect(await getLeechCards(db, "list-1", 4, 0.6)).toMatchObject([
+      { entryId: 1001, totalAttempts: 4, correctCount: 2 },
+    ]);
+  });
+
+  test("keeps answers of which only the review is stored", async () => {
+    await createList("list-1", "List");
+    await addListEntry("list-1", 1001);
+    await addListEntry("list-1", 0, "海");
+    const word = await addCard("list-1", 1001);
+    const kanji = await addCard("list-1", 0, { kanjiLiteral: "海" });
+    // From before there were events, or for a kanji before those had any.
+    for (let day = 1; day <= 3; day++) {
+      await insertReviewLog(word, 1, onDay(day));
+      await insertReviewLog(kanji, 1, onDay(day));
+    }
+    await answerFsrs(word, "list-1", 1001, false, onDay(4));
+    // The event of another word a moment later says nothing about this one.
+    await insertPracticeEvent(0, true, onDay(1), { listId: "list-1", kanjiLiteral: "山" });
+    expect(
+      (await getLeechCards(db, "list-1", 3, 0.6)).map((l) => [l.kanjiLiteral, l.totalAttempts]),
+    ).toEqual(
+      expect.arrayContaining([
+        [null, 4],
+        ["海", 3],
+      ]),
+    );
+  });
+
+  test("counts for an imported list the reviews that came with it", async () => {
+    await createList("list-1", "List");
+    await createList("copy", "List (imported)");
+    await addListEntry("copy", 1001);
+    const card = await addCard("list-1", 1001);
+    const copy = await addCard("copy", 1001);
+    for (let day = 1; day <= 4; day++) {
+      await answerFsrs(card, "list-1", 1001, false, onDay(day));
+      await insertReviewLog(copy, 1, onDay(day));
+    }
+    expect(await getLeechCards(db, "copy", 4, 0.6)).toMatchObject([{ totalAttempts: 4 }]);
+  });
+
+  test("leaves out a word that is no longer in the list", async () => {
+    await createList("list-1", "List");
+    await addListEntry("list-1", 1001);
+    await addListEntry("list-1", 0, "海");
+    for (let day = 1; day <= 8; day++) {
+      await insertPracticeEvent(1001, false, onDay(day), { listId: "list-1" });
+      await insertPracticeEvent(0, false, onDay(day), { listId: "list-1", kanjiLiteral: "海" });
+      await insertPracticeEvent(0, false, onDay(day), { listId: "list-1", kanjiLiteral: "山" });
+    }
+    await db.runAsync("UPDATE list_entries SET deleted_at = ? WHERE entry_id = 1001", [onDay(9)]);
+    expect((await getLeechCards(db, "list-1", 8, 0.6)).map((l) => l.kanjiLiteral)).toEqual(["海"]);
+  });
+});
+
+// ─── getTopConfusionPairs ───
+
+describe("getTopConfusionPairs", () => {
+  const confuse = (a: [number, string | null], b: [number, string | null]) =>
+    db.runAsync(
+      `INSERT INTO confusion_pairs (id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b,
+         confusion_type, confusion_count, last_confused_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'visual_kanji', 1, ?, ?, ?)`,
+      [generateId(), ...a, ...b, onDay(1), onDay(1), onDay(1)],
+    );
+
+  test("gives a list only the pairs with one of its own words or kanji", async () => {
+    await createList("list-1", "List");
+    await addListEntry("list-1", 0, "木");
+    await addListEntry("list-1", 1001);
+    await confuse([0, "土"], [0, "士"]);
+    await confuse([0, "本"], [0, "木"]);
+    await confuse([1001, null], [1002, null]);
+    await confuse([1003, null], [1004, null]);
+    const pairs = await getTopConfusionPairs(db, "list-1");
+    expect(pairs.map((p) => p.kanjiLiteralB ?? p.entryIdB).sort()).toEqual([1002, "木"]);
+    expect(await getTopConfusionPairs(db)).toHaveLength(4);
   });
 });
 
@@ -283,6 +439,19 @@ describe("getTopConfusionPairs", () => {
 // ─── getCardStateDistribution ───
 
 describe("getCardStateDistribution", () => {
+  test("counts a word whose card was never answered as new", async () => {
+    await createList("list-1", "Test List");
+    for (let id = 1; id <= 20; id++) {
+      await addListEntry("list-1", id);
+      await addCard("list-1", id, { state: id <= 5 ? 2 : 0 });
+    }
+    expect(await getCardStateDistribution(db, "list-1")).toMatchObject({
+      newCount: 15,
+      review: 5,
+      total: 20,
+    });
+  });
+
   test("returns all zeros for empty list", async () => {
     await createList("list-1", "Test List");
 
@@ -530,6 +699,38 @@ describe("getDayReviewEvents", () => {
 });
 
 // ─── buildConfusionClusters (pure function) ───
+
+describe("a session over the reset hour", () => {
+  const local = (day: number, hour: number, minute: number) =>
+    new Date(2026, 4, day, hour, minute).toISOString();
+
+  test("divides its time among the days by their answers", async () => {
+    await insertSession("s", "list-1", local(10, 2, 50), { durationMs: 80_000, totalItems: 4 });
+    await insertPracticeEvent(1, true, local(10, 2, 58), { listId: "list-1", sessionId: "s" });
+    for (const minute of [1, 2, 3])
+      await insertPracticeEvent(1, true, local(10, 3, minute), {
+        listId: "list-1",
+        sessionId: "s",
+      });
+    for (const listId of ["list-1", null]) {
+      expect(await getDaySessionsWithEvents(db, "2026-05-09", listId, 3)).toMatchObject([
+        { startedAt: local(10, 2, 50), durationMs: 20_000, totalItems: 1 },
+      ]);
+      // On this day it began with the first answer.
+      expect(await getDaySessionsWithEvents(db, "2026-05-10", listId, 3)).toMatchObject([
+        { startedAt: local(10, 3, 1), durationMs: 60_000, totalItems: 3 },
+      ]);
+    }
+  });
+
+  test("changes nothing for one within a day, also if some answers were not logged", async () => {
+    await insertSession("s", "list-1", local(10, 12, 0), { durationMs: 80_000, totalItems: 4 });
+    await insertPracticeEvent(1, true, local(10, 12, 1), { listId: "list-1", sessionId: "s" });
+    expect(await getDaySessionsWithEvents(db, "2026-05-10", "list-1", 3)).toMatchObject([
+      { startedAt: local(10, 12, 0), durationMs: 80_000 },
+    ]);
+  });
+});
 
 describe("buildConfusionClusters", () => {
   test("returns empty for no pairs", () => {

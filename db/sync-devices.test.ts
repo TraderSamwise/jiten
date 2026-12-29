@@ -1939,14 +1939,17 @@ describe("taking everything from the cloud again", () => {
   it("keeps the history that only this device has", async () => {
     const [a] = devices;
     await fill(a);
+    // Not the answer that is stored as an event, which would count both as one.
+    await a.db.runAsync("UPDATE review_logs SET reviewed_at = '2026-01-01T00:00:00.000Z'");
     await syncOn(a);
-    const before = await getEntryPracticeStats(a.db, 1);
+    const stats = () => getEntryPracticeStats(a.db, 1, "x");
+    const before = await stats();
     expect(before.total).toBe(2);
     await resetLocalUserData(a.db);
     expect(await empty(a, SYNCED)).toEqual(SYNCED);
     await syncOn(a);
     expect(await empty(a, [...SYNCED, ...ONLY_HERE])).toEqual([]);
-    expect(await getEntryPracticeStats(a.db, 1)).toEqual(before);
+    expect(await stats()).toEqual(before);
     expect(await a.db.getAllAsync("PRAGMA foreign_key_check")).toEqual([]);
   });
 

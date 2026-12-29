@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   /** Until one fails. */
   lookups: Infinity,
   missing: [] as number[],
+  kanji: [] as string[],
 }));
 
 vi.mock("react-native", async () => {
@@ -161,7 +162,10 @@ vi.mock("@/db/search", () => ({
   },
 }));
 vi.mock("@/db/kanji-search", () => ({
-  getKanjiBatchAsync: async () => [],
+  getKanjiBatchAsync: async (_db: unknown, literals: string[]) =>
+    literals
+      .filter((literal) => h.kanji.includes(literal))
+      .map((literal) => ({ literal, meanings: [], readingsOn: [], readingsKun: [], nanori: [] })),
   getSimilarKanjiAsync: async (_db: unknown, literal: string) =>
     h.similar[literal] ? [{ literal: h.similar[literal], score: 0.9, rank: 1 }] : [],
   getPrimitivesForKanjiAsync: async () => [],
@@ -273,6 +277,8 @@ export function useStudyClock(at: string) {
 export async function openBench(options: {
   mode: FlashcardMode;
   words: number;
+  /** In place of the first words. */
+  kanji?: string[];
   listId?: string;
   list?: Record<string, unknown>;
 }): Promise<StudyBench> {
@@ -324,6 +330,13 @@ export async function openBench(options: {
     sync: () => {},
   };
   h.userDb = app;
+  h.kanji = options.kanji ?? [];
+  for (const [i, literal] of h.kanji.entries())
+    for (const table of ["list_entries", "srs_cards"])
+      await db.runAsync(`UPDATE ${table} SET entry_id = 0, kanji_literal = ? WHERE entry_id = ?`, [
+        literal,
+        i + 1,
+      ]);
   await useListsStore.getState().load(db);
 
   const cards = () =>
@@ -368,6 +381,7 @@ export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
   h.missing = [];
+  h.kanji = [];
   h.dictDb = {};
   h.noteClock = h.markDirty = () => {};
   cleanup();

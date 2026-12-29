@@ -494,15 +494,16 @@ describe.each([
       expect(await list(here)).toMatchObject({ study_position: 3 });
     });
 
-    // An older build made no note of the word. It logged answers as the app does now: words
-    // with their id, and nothing for a kanji.
+    // An older build made no note of the word. It logged the answers to words, but none to a
+    // kanji, so the few that a kanji list has since do not say how far it was studied.
     const WORDS = makeDefaultListId("JLPT N5 Words");
     test.each([
       ["before it was doubled", WORDS, "flashcard", 3, 3],
       ["after it was doubled", WORDS, "flashcard", 2, 2],
       ["and only a game was played", WORDS, "typing_game", 1, 3],
       ["and nothing was logged", WORDS, "flashcard", 0, 3],
-      ["in a kanji list, whose answers are not logged", N5, "flashcard", 0, 3],
+      ["in a kanji list without answers", N5, "flashcard", 0, 3],
+      ["in a kanji list with an answer from later", N5, "flashcard", 1, 3],
     ])("find the place counted %s", async (_when, id, mode, answered, place) => {
       const [here, other, empty] = [await device(), await device(), create()];
       open.push(empty);
@@ -510,9 +511,11 @@ describe.each([
       await study(here, 3, T1, id);
       for (let word = 1; word <= answered; word++)
         await here.runAsync(
-          `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, reviewed_at)
-           VALUES (?, ?, ?, ?, 1, ?)`,
-          [`answer ${word}`, word, id, mode, T1],
+          `INSERT INTO practice_events
+             (id, entry_id, kanji_literal, list_id, practice_mode, correct, reviewed_at)
+           SELECT ?, entry_id, kanji_literal, list_id, ?, 1, ? FROM list_entries
+           WHERE list_id = ? GROUP BY position ORDER BY position LIMIT 1 OFFSET ?`,
+          [`answer ${word}`, mode, T1, id, word - 1],
         );
       const file = await backup(here);
       await openLists(here);

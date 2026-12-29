@@ -41,7 +41,10 @@ export function listSet(ids: readonly string[]): ListScope {
   return { clause: `list_id IN (${placeholders})`, args: [...ids], multi: true };
 }
 
-const WORD = "entry_id || '/' || COALESCE(kanji_literal, '')";
+/** SQL that tells words apart: every kanji has the entry id 0. */
+const wordKey = (entryId: string, literal: string) =>
+  `${entryId} || '/' || COALESCE(${literal}, '')`;
+const WORD = wordKey("entry_id", "kanji_literal");
 
 /**
  * Whether to show a list, for a query on `lists`. One deleted on one device and studied on
@@ -52,6 +55,11 @@ export const isListShown = (id: "lists.id" | "l.id") => `(
   EXISTS (SELECT 1 FROM list_entries WHERE list_id = ${id} AND deleted_at IS NULL)
   OR (SELECT COUNT(DISTINCT deleted_at) <> 1 OR COUNT(DISTINCT ${WORD}) < 2
       FROM list_entries WHERE list_id = ${id}))`;
+
+/** Whether a word is in a list now, by the columns it is given in. Binds the list's id. */
+export const isWordIn = (entryId = "entry_id", literal = "kanji_literal") =>
+  `${wordKey(entryId, literal)} IN (
+     SELECT ${WORD} FROM list_entries WHERE list_id = ? AND deleted_at IS NULL)`;
 
 export const EVERY_LIST: ListScope = { clause: "1", args: [], multi: true };
 

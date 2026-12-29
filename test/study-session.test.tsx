@@ -31,6 +31,14 @@ import { singleList } from "@/lib/list-scope";
 
 import { getUserDrizzle } from "@/db/drizzle";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
+import { getLogicalToday } from "@/lib/day-boundary";
+import {
+  getCurrentStreak,
+  getDaySessionsWithEvents,
+  getEntryPracticeStats,
+  getLeechCards,
+  getTodaySummary,
+} from "@/lib/practice-stats";
 
 const MINUTE = 60_000;
 const alerts = vi.fn();
@@ -85,7 +93,7 @@ async function changeSettings(...labels: string[]) {
 async function clearStatistics() {
   await press("Settings");
   await press("Statistics");
-  await press("Clear All");
+  await press("Reset Progress");
 }
 
 describe("two quick taps on a rating", () => {
@@ -557,6 +565,81 @@ describe("the session's summary", () => {
     expect(await events(bench)).toHaveLength(12);
     const ids = await bench.db.getAllAsync("SELECT DISTINCT session_id FROM practice_events");
     expect(ids).toHaveLength(1);
+  });
+});
+
+describe("an answer to a kanji", () => {
+  const stored = ({ db }: StudyBench) =>
+    db.getAllAsync(
+      `SELECT entry_id, kanji_literal, list_id, practice_mode, correct FROM practice_events
+       ORDER BY rowid`,
+    );
+  const answer = (kanji_literal: string, correct: number) => ({
+    ...{ entry_id: 0, kanji_literal, list_id: LIST, practice_mode: "flashcard", correct },
+  });
+
+  it.each(["srs", "simple_srs", "add_order"] as const)(
+    "counts in the statistics, until it is taken back (%s)",
+    async (mode) => {
+      const bench = await openBench({ mode, words: 3, kanji: ["海", "山", "川"] });
+      await openStudy();
+      await press(/^Pass/);
+      await press(/^Fail/);
+      expect(await stored(bench)).toEqual([answer("海", 1), answer("山", 0)]);
+
+      await back(2);
+      await press(/^Fail/);
+      expect(await stored(bench)).toEqual([answer("海", 0)]);
+      expect(await getTodaySummary(bench.db, LIST)).toMatchObject({ reviews: 1, correct: 0 });
+      expect(await getCurrentStreak(bench.db, LIST)).toEqual({ current: 1, longest: 1 });
+      const [session] = await getDaySessionsWithEvents(bench.db, getLogicalToday(0), LIST);
+      expect(session.entries).toMatchObject([{ kanjiLiteral: "海", attempts: 1 }]);
+    },
+  );
+});
+
+describe("an FSRS answer", () => {
+  it("counts once, though it is stored twice", async () => {
+    const bench = await openBench({ mode: "srs", words: 1 });
+    await openStudy();
+    await press(/^Fail/);
+    expect(await logs(bench)).toHaveLength(1);
+    expect(await events(bench)).toHaveLength(1);
+    expect(await getEntryPracticeStats(bench.db, 1)).toMatchObject({ total: 1, correct: 0 });
+    expect(await getLeechCards(bench.db, LIST, 2)).toEqual([]);
+  });
+});
+
+describe("clearing the statistics", () => {
+  it.each([
+    ["srs", /goes back to new/],
+    ["simple_srs", /goes back to new/],
+    ["add_order", /starts again from its first word/],
+  ] as const)("says what it resets and what stays, and keeps that (%s)", async (mode, resets) => {
+    const bench = await openBench({ mode, words: 3 });
+    await openStudy();
+    await press(/^Pass/);
+    const asked = vi.mocked(window.confirm);
+    await clearStatistics();
+    const text = asked.mock.lastCall![0]!;
+    expect(text).toMatch(resets);
+    expect(text).toMatch(/practice history stays/);
+    expect(text).toMatch(/streak/);
+    expect(await events(bench)).toEqual(["1:1"]);
+    expect(await position(bench)).toBe(0);
+    expect(await bench.card(1)).toMatchObject({ state: 0, simpleStage: null });
+  });
+
+  it("keeps an answer from before it was stored as an event too", async () => {
+    const bench = await openBench({ mode: "srs", words: 3 });
+    await openStudy();
+    await press(/^Fail/);
+    await bench.db.runAsync("DELETE FROM practice_events");
+    await clearStatistics();
+    expect(await bench.card(1)).toMatchObject({ state: 0, reps: 0 });
+    expect(await getLeechCards(bench.db, LIST, 1)).toMatchObject([
+      { entryId: 1, totalAttempts: 1, correctCount: 0 },
+    ]);
   });
 });
 

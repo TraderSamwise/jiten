@@ -2,6 +2,7 @@ import { cardsIn, singleList } from "@/lib/list-scope";
 import React, { useEffect, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { Text } from "@/components/ui/text";
+import { LoadFailed } from "@/components/LoadFailed";
 import { ChevronRight } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
@@ -15,6 +16,7 @@ import {
 } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
+import { getDayLabel, getLogicalToday, getWeekday, shiftDay } from "@/lib/day-boundary";
 import type { FlashcardMode } from "@/db/types";
 
 interface DueCardsSectionProps {
@@ -29,34 +31,23 @@ interface DayBucket {
   count: number;
 }
 
-function getDayLabels(): string[] {
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const labels = ["Today", "Tomorrow"];
-  const now = new Date();
-  for (let i = 2; i <= 6; i++) {
-    const d = new Date(now);
-    d.setDate(d.getDate() + i);
-    labels.push(days[d.getDay()]);
-  }
-  const d7 = new Date(now);
-  d7.setDate(d7.getDate() + 7);
-  labels.push(days[d7.getDay()] + "+");
-  return labels;
+/** The study day it is now and the seven after it. */
+function getComingDays(resetHour: number): string[] {
+  const today = getLogicalToday(resetHour);
+  return Array.from({ length: 8 }, (_, i) => shiftDay(today, i));
 }
 
-function dateToBucketIndex(date: Date, resetHour: number): number {
-  // Use logical day boundary: today ends at resetHour tomorrow
-  const now = new Date();
-  const logicalDayStart = new Date(now);
-  if (now.getHours() < resetHour) {
-    logicalDayStart.setDate(logicalDayStart.getDate() - 1);
-  }
-  logicalDayStart.setHours(resetHour, 0, 0, 0);
-  const diff = Math.floor((date.getTime() - logicalDayStart.getTime()) / (24 * 3600 * 1000));
-  if (diff <= 0) return 0; // due today (before next reset)
-  if (diff === 1) return 1;
-  if (diff <= 6) return diff;
-  return 7;
+/** The last one stands for all days from there on. */
+function nameDay(day: string, i: number): string {
+  if (i < 2) return ["Today", "Tomorrow"][i];
+  return i < 7 ? getWeekday(day) : `${getWeekday(day)}+`;
+}
+
+/** Which of these days a card falls on. What is overdue is due today. */
+function findDay(days: string[], due: Date, resetHour: number): number {
+  const day = getDayLabel(due, resetHour);
+  if (day <= days[0]) return 0;
+  return day < days[7] ? days.indexOf(day) : 7;
 }
 
 function StatRow({ label, count }: { label: string; count: number }) {
@@ -88,21 +79,33 @@ export function DueCardsSection({
     remaining: number;
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<string | null>(null);
+  /** Raised to load again after a failure. */
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (userDb) loadStats();
-  }, [userDb, listId, flashcardMode, lastSyncAt, dayResetHour]);
+    let isCurrent = true;
+    setFailure(null);
+    loadStats(() => isCurrent).catch((err) => {
+      if (!isCurrent) return;
+      console.error("could not count the due cards:", err);
+      const reason = err instanceof Error ? err.message : String(err);
+      setFailure(`The cards could not be counted: ${reason}`);
+      setLoading(false);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [userDb, listId, flashcardMode, lastSyncAt, dayResetHour, attempt]);
 
-  async function loadStats() {
+  /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
+  async function loadStats(isCurrent: () => boolean) {
     if (!userDb) return;
     setLoading(true);
 
-    if (showDeckBreakdown) {
-      const distribution = await getCardStateDistribution(userDb, listId, flashcardMode);
-      setCardDistribution(distribution);
-    } else {
-      setCardDistribution(null);
-    }
+    const distribution = showDeckBreakdown
+      ? await getCardStateDistribution(userDb, listId, flashcardMode)
+      : null;
 
     if (flashcardMode === "add_order") {
       const totalRow = await userDb.getFirstAsync<{ c: number }>(
@@ -112,6 +115,8 @@ export function DueCardsSection({
       const list = useListsStore.getState().lists.find((l) => l.id === listId);
       const position = list?.studyPosition ?? 0;
       const total = totalRow?.c ?? 0;
+      if (!isCurrent()) return;
+      setCardDistribution(distribution);
       setAddOrderStats({
         total,
         studied: Math.min(position, total),
@@ -123,7 +128,7 @@ export function DueCardsSection({
     }
 
     const inList = cardsIn(singleList(listId));
-    const labels = getDayLabels();
+    const days = getComingDays(dayResetHour);
     const counts = new Array(8).fill(0);
 
     if (flashcardMode === "simple_srs") {
@@ -134,7 +139,7 @@ export function DueCardsSection({
       );
       for (const row of rows) {
         const dueDate = srsEpochDaysToDate(row.dueDays);
-        const idx = dateToBucketIndex(dueDate, dayResetHour);
+        const idx = findDay(days, dueDate, dayResetHour);
         counts[idx]++;
       }
       // What the session will actually serve, not what the deck holds: cards in
@@ -176,7 +181,7 @@ export function DueCardsSection({
         if (dueDate <= now) {
           counts[0]++;
         } else {
-          const idx = dateToBucketIndex(dueDate, dayResetHour);
+          const idx = findDay(days, dueDate, dayResetHour);
           counts[idx]++;
         }
       }
@@ -188,17 +193,20 @@ export function DueCardsSection({
       );
       for (const row of reviewRows) {
         const dueDate = new Date(row.due);
-        const idx = dateToBucketIndex(dueDate, dayResetHour);
+        const idx = findDay(days, dueDate, dayResetHour);
         counts[idx]++;
       }
     }
 
-    setBuckets(labels.map((label, i) => ({ label, count: counts[i] })));
+    if (!isCurrent()) return;
+    setCardDistribution(distribution);
+    setBuckets(days.map((day, i) => ({ label: nameDay(day, i), count: counts[i] })));
     setAddOrderStats(null);
     setLoading(false);
   }
 
   if (loading) return <ActivityIndicator className="py-4" />;
+  if (failure) return <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />;
 
   const deckBreakdown =
     showDeckBreakdown && cardDistribution
