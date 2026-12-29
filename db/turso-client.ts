@@ -41,8 +41,9 @@ export function createTursoClient(
   }
   const dbName = hashUserId(userId);
   let token = authToken;
-  let renewFrom = 0;
-  /** Why there is no new token, until `renewFrom`. */
+  /** When the last try to replace a refused token was in vain. */
+  let failedAt = -Infinity;
+  /** Why there was no new token then. Without one, it was refused too. */
   let reason: unknown;
   const send = (request: Request, length: number) => {
     request.headers.set("Authorization", `Bearer ${token}`);
@@ -67,12 +68,14 @@ export function createTursoClient(
         // server that refuses a second one too would refuse any number of them.
         if (tries === 2) {
           reason = undefined;
-          renewFrom = Date.now() + RENEW_AGAIN_MS;
+          failedAt = Date.now();
           return response;
         }
         // Another request has brought a new one meanwhile.
         if (token !== sent) continue;
-        if (Date.now() < renewFrom) {
+        const elapsed = Date.now() - failedAt;
+        // Less than no time has passed if the clock was set back.
+        if (elapsed >= 0 && elapsed < RENEW_AGAIN_MS) {
           if (reason) throw reason;
           return response;
         }
@@ -83,7 +86,7 @@ export function createTursoClient(
           // As after any request without a connection, the next sync tries again at once.
           if (!isNetworkError(err)) {
             reason = err;
-            renewFrom = Date.now() + RENEW_AGAIN_MS;
+            failedAt = Date.now();
           }
           throw err;
         }

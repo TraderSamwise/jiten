@@ -96,6 +96,24 @@ it("says that there is no access, and asks again a minute later, if there is no 
   expect(server.asked).toBe(2);
 });
 
+it("does not wait for the clock if it was set back", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  Object.assign(server, { accepts: "new", makes: [null, "new"] });
+  const client = await open();
+  await expect(read(client)).rejects.toThrow("500");
+  vi.setSystemTime(Date.now() - 86_400_000);
+  expect(await read(client)).toBe(1);
+});
+
+it("takes a lost connection for what it is, also half way through the answer", async () => {
+  Object.assign(server, { accepts: "new", makes: ["new"] });
+  vi.spyOn(Response.prototype, "json").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const client = await open();
+  await expect(read(client)).rejects.toThrow("Failed to fetch");
+  server.makes = ["new"];
+  expect(await read(client)).toBe(1);
+});
+
 it("uses a new token that the device has no room to store", async () => {
   Object.assign(server, { accepts: "new", makes: ["new"], isDeviceFull: true });
   const client = await open();

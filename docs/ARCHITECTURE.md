@@ -966,7 +966,7 @@ The same `hashUserId()` function is duplicated in `db/turso-client.ts` (client-s
 
 `createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token lasts 7 days (`server/routes/tursoToken.ts`) and is kept on the device. Nothing looks at its date: if the server answers 401, because the token has expired, was revoked or is another account's, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
 
-The app asks with `?renews=1`. Builds from before 28 December 2026 go on with the first token they get, so without it a token lasts 180 days. `test/account-switch.test.tsx` has the token expire at every point of a sync, on both platforms.
+The app asks with `?renews=1`. Builds from before 28 December 2026 go on with the first token they get, and theirs lasts 180 days. `test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
 
 **Client-side env vars**:
 
@@ -1545,13 +1545,13 @@ shared budget.
 - **The proxy** is only used by the website. What Vercel answers from its own copy never gets
   to the function, so it is not counted. No address is stored, only a keyed hash that changes
   each day. Rows of windows that are over are removed when a server process starts.
-- **What cannot be counted is let through.** If the database is unset, out of reach or slow, a
-  sync or a book must not wait for it for more than a second or two.
-- **Every refusal is a 429** with `Retry-After` and a sentence that says when to try again. The
-  app shows the one of an AI route or the token as it is. `download()` makes its own from
-  `Retry-After` (`lib/try-again.ts`), as a site can refuse as well.
-- **Why not Vercel's firewall.** It would refuse before the function runs, but its rate limits
-  cannot be set in `vercel.json`, which only knows
+- **Syncs and books do not depend on the counters**, nor wait for them for more than a second
+  or two.
+- **Every refusal is a 429** with `Retry-After`, and the app says when to try again. The day's AI
+  limits are put into words by `lib/api-error.ts`, the one for a minute by the server. `download()`
+  goes by `Retry-After` (`lib/try-again.ts`), as a site can refuse as well. A sync names no exact
+  time (`lib/turso-token.ts`): it is tried again by itself, and a new time would be a new banner.
+- **Why not Vercel's firewall.** Its rate limits cannot be set in `vercel.json`, which only knows
   [`deny` and `challenge`](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules#configuration-in-verceljson),
   and are [billed by use](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting#pricing).
 

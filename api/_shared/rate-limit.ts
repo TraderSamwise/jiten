@@ -148,6 +148,8 @@ function getClient(): Client {
   client ??= createClient({
     url: process.env.TURSO_QUOTA_DB_URL!,
     authToken: process.env.TURSO_QUOTA_DB_TOKEN!,
+    // The client sends 20 requests at once, so one that is not answered must not keep its place.
+    fetch: (request: Request) => fetch(request, { signal: AbortSignal.timeout(TIMEOUT_MS) }),
   });
   return client;
 }

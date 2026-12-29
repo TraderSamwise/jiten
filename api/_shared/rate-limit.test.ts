@@ -214,6 +214,25 @@ describe("consumeGlobalDailyQuota", () => {
 });
 
 describe("shared counter database", () => {
+  test("gives up a request that is not answered", async () => {
+    mockCounter(1);
+    await consumeGlobalDailyQuota(1);
+    const { fetch: send } = libsqlMocks.createClient.mock.lastCall![0];
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    vi.stubGlobal(
+      "fetch",
+      (_: Request, { signal }: RequestInit) =>
+        new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason))),
+    );
+    const outcome = expect(send(new Request("https://counters"))).rejects.toThrow("Too long");
+    expect(timeout).toHaveBeenCalledWith(5_000);
+    limit.abort(new Error("Too long"));
+    await outcome;
+    vi.unstubAllGlobals();
+    timeout.mockRestore();
+  });
+
   test("creates the tables once per process, not per request", async () => {
     mockCounter(1);
     await consumeDailyUserQuota("user_1", "kanji_mnemonic");

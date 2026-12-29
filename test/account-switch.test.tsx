@@ -106,7 +106,8 @@ vi.stubGlobal("fetch", async (to: string | Request, init?: RequestInit) => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   reach();
   h.tokensAsked += 1;
-  const answer = h.tokenStatus === 200 ? { jwt: h.token } : { error: "Try again in 5 minutes." };
+  const answer =
+    h.tokenStatus === 200 ? { jwt: h.token } : { error: `Try again in ${Date.now()} ms.` };
   return new Response(JSON.stringify(answer), { status: h.tokenStatus });
 });
 vi.stubGlobal("__expoSqliteCloseVFS", async () => {
@@ -2965,11 +2966,16 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     }
 
-    it("gets another at the first sync after the app was closed for long", async () => {
-      h.storage.set("turso_token_ann", "of last month");
+    it.each([
+      ["after the app was closed for long", null],
+      ["while it sets up the server", /CREATE TABLE/],
+    ])("gets another at the first sync (%s)", async (_, request) => {
+      h.storage.set("turso_token_ann", request ? h.token : "of last month");
+      expiresAt = request;
       await setDataOwner(h.device, "ann");
       const name = await add(h.device, "ann");
       await open();
+      expect(expiresAt).toBeNull();
       await expectAllSynced([name], 1);
     });
 
@@ -3051,7 +3057,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await expectAllSynced([name], 2);
     });
 
-    it("says when to try again if there were too many requests, and goes on by itself", async () => {
+    it("says once that there were too many requests, and goes on by itself", async () => {
       await open();
       expire();
       h.tokenStatus = 429;
@@ -3059,7 +3065,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await announced(120)).toBe(1);
       expect(h.app.sync).toMatchObject({
         isDirty: true,
-        lastError: "The server gave no access to your data (429). Try again in 5 minutes.",
+        lastError: "There were too many requests. Please try again in a few minutes.",
       });
       h.tokenStatus = 200;
       const { tokensAsked } = h;

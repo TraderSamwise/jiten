@@ -42,11 +42,11 @@ export async function getTursoToken(
       Authorization: `Bearer ${clerkToken}`,
     },
   });
-  const { jwt, error } = await response.json().catch(() => ({}));
-  if (!response.ok || !jwt) {
-    const reason = response.status === 429 && error ? ` ${error}` : "";
-    throw new Error(`The server gave no access to your data (${response.status}).${reason}`);
-  }
+  // Without the exact time, or each try of the sync would have something new to say.
+  if (response.status === 429)
+    throw new Error("There were too many requests. Please try again in a few minutes.");
+  const jwt = response.ok ? (await response.json()).jwt : null;
+  if (!jwt) throw new Error(`The server gave no access to your data (${response.status}).`);
 
   if (signOuts !== signOutsBefore) return jwt;
   // Without room for it on the device it still serves until the app is closed.
