@@ -1846,17 +1846,18 @@ study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-
 
 - An FSRS list begins at most `lists.new_per_session` new words a study day, 10 by default. It is the
   same column that simple SRS takes for each session, with its own label in the settings. A list
-  switched between the two modes keeps its number
+  switched between the two modes keeps its number, and what was learned in one is new to the other
 - **Counted are the words of the list that had their first answer in this study day**, on any screen,
   and on any device whose cards a sync has brought. A word whose first answer is taken back, or
   whose progress is reset, is new again. One removed from the list since still counts
 - **Reviews do not sync, so a card itself has to tell** that it was begun today elsewhere: its last
   review was today, no day lay between its last two answers (`elapsed_days` 0) and it was never
-  forgotten (`lapses` 0). A review stored here goes before that: a first one of today says yes, one
-  of an earlier day no
+  forgotten (`lapses` 0, which says nothing of a card once studied in simple SRS). A review stored
+  here goes before that: a first one of today says yes, one of an earlier day no
 - **What that gets wrong:** a word begun on another device on an earlier day, left in its learning
-  step overnight and answered there twice today counts as begun today, so there is one new word
-  less. So do the words of an imported file whose history was made on the same day
+  step overnight and answered twice today counts as begun today, so there is one new word less. So
+  do one that was once studied in simple SRS and is forgotten and learned again on another device
+  today, and the words of an imported file whose history was made on the same day
 - Due cards come first, then the new words in the order of the list. When these are used up and
   nothing is due or awaited, the end of the session offers as many again. That adds to today's limit
   on this device only, noted in `app_flags` (`extra_new_words`)

@@ -94,7 +94,9 @@ describe("the new words of an FSRS list", () => {
          elapsed_days = 3, last_review = '2026-05-08T10:00:00.000Z' WHERE entry_id > 5`,
     );
     await openStudy();
-    expect(await studyAll()).toEqual([6, 7, 8, 1, 2]);
+    for (let i = 0; i < 3; i++) await press("Easy");
+    expect((await today(b)).left).toBe(2); // those were not new
+    expect(await studyAll()).toEqual([1, 2]);
   });
 
   it("are given back when the answer is taken back", async () => {
@@ -225,6 +227,7 @@ describe("a word begun today", () => {
   it.each([
     ["in its first step", { state: 1, reps: 1 }, 2],
     ["learned", {}, 2],
+    ["learned, and failed in simple SRS before", { lapses: 2, simple_stage: 1 }, 2],
     ["reviewed, begun some day before", { reps: 5, elapsed_days: 6 }, 3],
     ["forgotten", { state: 3, reps: 5, lapses: 1, elapsed_days: 6 }, 3],
     ["forgotten and learned again", { reps: 6, lapses: 1 }, 3],

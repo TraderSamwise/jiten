@@ -29,7 +29,8 @@ async function readExtra(userDb: WrappedUserDb, day: string): Promise<Extra> {
  * Words of a list that had their first answer in this study day, on any device. Reviews stay on
  * their device, so of a word begun on another one only the card tells: no day has passed between
  * its last two answers and it was never forgotten. That is also so of a card left overnight in
- * its step and answered twice today, unless a review here says that it is older.
+ * its step and answered twice today, unless a review here says that it is older. What was failed
+ * in simple SRS counts as forgotten too, so of a card with a stage there it says nothing.
  */
 async function countBegun(userDb: WrappedUserDb, listId: string, since: string): Promise<number> {
   const row = await userDb.getFirstAsync<{ count: number }>(
@@ -38,7 +39,7 @@ async function countBegun(userDb: WrappedUserDb, listId: string, since: string):
      WHERE list_id = ? AND state != 0 AND last_review >= ? AND (
        EXISTS (SELECT 1 FROM review_logs
                WHERE card_id = card.id AND state = 0 AND reviewed_at >= ?)
-       OR (elapsed_days = 0 AND lapses = 0 AND NOT EXISTS (
+       OR (elapsed_days = 0 AND (lapses = 0 OR simple_stage IS NOT NULL) AND NOT EXISTS (
              SELECT 1 FROM review_logs WHERE card_id = card.id AND reviewed_at < ?)))`,
     [listId, since, since, since],
   );
