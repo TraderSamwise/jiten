@@ -602,6 +602,15 @@ describe("DatabaseProvider", () => {
         dictDownloadMocks.downloadFullDictionary.mockImplementation(download);
       });
 
+      type Request = { resolve: (m: object) => void; reject: (err: Error) => void };
+      function holdRequests() {
+        const requests: Request[] = [];
+        dictDownloadMocks.fetchManifest.mockImplementation(
+          () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
+        );
+        return requests;
+      }
+
       async function downloadFirst() {
         dictDownloadMocks.isDictReady.mockResolvedValue(false);
         dictDownloadMocks.getStoredDictVersion.mockResolvedValue(null);
@@ -826,10 +835,7 @@ describe("DatabaseProvider", () => {
       it("stays on offer when a request fails after an earlier one was answered", async () => {
         dictDownloadMocks.isDictReady.mockResolvedValue(false);
         dictDownloadMocks.determineUpdateAction.mockReturnValue({ type: "full-download" });
-        const requests: { resolve: (m: object) => void; reject: (err: Error) => void }[] = [];
-        dictDownloadMocks.fetchManifest.mockImplementation(
-          () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
-        );
+        const requests = holdRequests();
         const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
         await waitFor(() => expect(requests).toHaveLength(1));
         await returnToTab();
@@ -839,25 +845,43 @@ describe("DatabaseProvider", () => {
         expect(result.current.downloadStatus.state).toBe("needs-download");
       });
 
-      it("is not offered anew while it opens after a first download", async () => {
+      it.each([
+        ["brings the list", (requests: Request[]) => requests[0].resolve(manifest)],
+        ["fails", (requests: Request[]) => requests[0].reject(new Error("offline"))],
+      ])("goes on when a request of the user's return %s late", async (_, end) => {
         dictDownloadMocks.isDictReady.mockResolvedValue(false);
         dictDownloadMocks.determineUpdateAction.mockReturnValue({ type: "full-download" });
         const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
         await waitFor(() => expect(result.current.downloadStatus.state).toBe("needs-download"));
         act(() => void result.current.startDownload());
-        let answer = () => {};
-        dictDownloadMocks.fetchManifest.mockImplementationOnce(
-          () => new Promise((resolve) => (answer = () => resolve(manifest))),
-        );
+        const during = holdRequests();
+        await returnToTab();
+        await act(async () => end(during));
+        expect(result.current.downloadStatus.state).toBe("downloading");
+
+        const after = holdRequests();
         await returnToTab();
         await act(async () => arrive());
         await waitFor(() => expect(storing).toBe(true));
         await act(async () => store());
         await waitFor(() => expect(finishOpens).toHaveLength(1));
-        await act(async () => answer());
+        await act(async () => end(after));
         expect(result.current.downloadStatus.state).toBe("preparing");
         await act(async () => finishOpens[0]());
         expect(result.current.downloadStatus.state).toBe("ready");
+      });
+
+      it("can be downloaded anew if it does not open, though another open is under way", async () => {
+        const { result } = await mountOpening();
+        await act(async () => finishOpens[0]());
+        act(() => webLockMocks.release());
+        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(new Error("no memory"));
+        await returnToTab();
+        await waitFor(() => expect(result.current.downloadStatus.state).toBe("error"));
+        await returnToTab();
+        await waitFor(() => expect(finishOpens).toHaveLength(2));
+        await act(() => result.current.retryManifest());
+        expect(result.current.downloadStatus.state).toBe("needs-download");
       });
 
       it("can be downloaded anew if it does not open after a hand-over", async () => {

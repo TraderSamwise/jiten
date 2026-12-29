@@ -385,8 +385,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // Mark as full before opening so openDictDb() picks the right file
           await setDictFull();
           // It is the published one, so there is no other update to offer.
-          if (await checkForUpdate(m)) await setLocalVersion(m.version);
-          if (dictDbRef.current) setDownloadStatus({ state: "ready" });
+          if (await checkForUpdate(m)) {
+            await setLocalVersion(m.version);
+            if (dictDbRef.current) setDownloadStatus({ state: "ready" });
+          }
 
           // Open the full DB as a new handle (dictionary-full.db on native,
           // fresh in-memory copy on web). The old mini handle is never closed
@@ -397,6 +399,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             const newDb = await openClaimedDict(openedMini);
             dictDbRef.current = newDb;
             setDictDb(newDb);
+            // No longer one that opens at the next start.
+            setDownloadStatus((status) => (status.state === "ready" ? { state: "ready" } : status));
           } else if (!dictOpenRef.current && !isDatabaseElsewhere()) {
             // Its open was given up, which only a start makes good in full.
             runInitRef.current();
@@ -609,15 +613,17 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   /** For the start-up screen, without a dictionary that this version can open. */
   const offerFirstDownload = useCallback(async () => {
-    const isDictUnderWay = () =>
-      !!dictDbRef.current || !!isReplacingDict.current || isDictOpening();
+    // Not in the place of a downloaded one that is being opened. Retry leaves "preparing", so
+    // it always gets its answer.
+    const show = (next: DownloadStatus) =>
+      setDownloadStatus((status) => (status.state === "preparing" ? status : next));
     const request = ++firstOffers.current;
     try {
       const m = await fetchManifest();
       firstOffers.current++;
-      if (isDictUnderWay()) return;
+      if (dictDbRef.current || isReplacingDict.current) return;
       setManifest(m);
-      setDownloadStatus({
+      show({
         state: "needs-download",
         manifest: m,
         isOutdated: isOutdated.current,
@@ -625,16 +631,16 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       // A newer request has yet to answer, or one that came through already did.
       if (request !== firstOffers.current) return;
-      if (isDictUnderWay()) return;
+      if (dictDbRef.current || isReplacingDict.current) return;
       console.error("[DB] Manifest fetch error:", err);
       const detail = err instanceof Error ? err.message : String(err);
-      setDownloadStatus({
+      show({
         state: "error",
         message: `Could not reach dictionary server: ${detail}`,
       });
     }
     setIsReady(true);
-  }, [isDictOpening]);
+  }, []);
 
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
@@ -840,13 +846,17 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   const retryManifest = useCallback(async () => {
+    if (isReplacingDict.current === "full") {
+      // It is on its way, so only the installed one can be opened meanwhile. If that is being
+      // tried already, the error stays, as an open that never ends would tell of nothing.
+      if (!isDictOpening()) setDownloadStatus({ state: "checking" });
+      return runInit();
+    }
     setDownloadStatus({ state: "checking" });
-    // The full one is on its way, so there is nothing to download but the installed to open.
-    if (isReplacingDict.current === "full") return runInit();
     // One that does not open may have to be downloaded anew.
     setIsDownloaded(false);
     await offerFirstDownload();
-  }, [offerFirstDownload, runInit]);
+  }, [isDictOpening, offerFirstDownload, runInit]);
 
   const startDownload = useCallback(async () => {
     const m = manifest;
