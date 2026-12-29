@@ -41,6 +41,8 @@ const CORRECTED: CounterRow[] = [
   { combined_kanji: "三割", reading: "さんわり" },
   { combined_kanji: "五割", reading: "ごわり" },
   { combined_kanji: "一文字", reading: "ひともじ" },
+  { combined_kanji: "二種", reading: "にしゅ" },
+  { combined_kanji: "三種", reading: "さんしゅ" },
   { combined_kanji: "九時", reading: "くじ" },
 ];
 
@@ -150,6 +152,8 @@ describe.skipIf(!hasBothDbs)("a count that everyday kana runs into", () => {
     ["おばあ|さんわりとげんき", "おばあさん"],
     ["たまご|わりとたかい", "わりと"],
     ["あの|ひともじぶんでつくる", "あのひと"],
+    ["うちに|しゅじんがいる", "しゅじん"],
+    ["たなかさん|しゅっぱつです", "しゅっぱつ"],
   ])("does not win in %s", async (marked, span) => {
     expect((await tap(marked)).span).toBe(span);
   });
@@ -165,6 +169,7 @@ describe.skipIf(!hasBothDbs)("a count that everyday kana runs into", () => {
     ["|一箱ください", "一箱"],
     ["5|月に行く", "5月"],
     ["3|割です", "3割"],
+    ["2|種です", "2種"],
   ])("is found where it is meant, in %s", async (marked, span) => {
     expect((await tap(marked)).span).toBe(span);
   });

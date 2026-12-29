@@ -375,8 +375,8 @@ function scoreCounterHint(result: LookupResult, hint: CounterHint | null | undef
   return result.entries.some((entry) => isCounterSurfaceMatch(entry, hint)) ? 420 : 0;
 }
 
-// Everyday kana runs into 月, 割, 文字, 三階 and 一箱: おとうさんがつくった, このひとはこない.
-const NOT_COUNTED_FROM_KANA = /(がつ|[^ま]わり|もじ)$|^(さんがい|ひとはこ)$/;
+// Everyday kana runs into these counts: おとうさんがつくった, このひとはこない, うちにしゅじんがいる.
+const NOT_COUNTED_FROM_KANA = /(がつ|[^ま]わり|もじ)$|^(さんがい|ひとはこ|にしゅ|さんしゅ)$/;
 
 async function buildCounterHintMap(
   surfaces: string[],
