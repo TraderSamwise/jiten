@@ -30,6 +30,11 @@ const CORRECTED: CounterRow[] = [
   { combined_kanji: "三柱", reading: "みはしら" },
   { combined_kanji: "一杯", reading: "ひとはた" },
   { combined_kanji: "何舗", reading: "なんぽ" },
+  { combined_kanji: "三回", reading: "さんかい" },
+  { combined_kanji: "三階", reading: "さんがい" },
+  { combined_kanji: "五月", reading: "ごがつ" },
+  { combined_kanji: "九月", reading: "くがつ" },
+  { combined_kanji: "九時", reading: "くじ" },
 ];
 
 const wrap = (db: Database.Database) => ({
@@ -90,6 +95,38 @@ describe.skipIf(!hasBothDbs)("a counted form written in kana", () => {
   it("is not cut out of the front of a word that reads as a longer count", async () => {
     expect((await tap("|いっぽうで")).head).toBe("一方");
     expect((await tap("|ごかいをまねく")).head).toBe("誤解");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a count that is only the seam of other words", () => {
+  it.each([
+    ["おとう|さんがいない", "おとうさん"],
+    ["おとうさんが|いない", "いない"],
+    ["りん|ごがついた", "りんご"],
+    ["りんごが|ついた", "ついた"],
+    ["ぼ|くがつくった", "ぼく"],
+    ["ぼくが|つくった", "つくった"],
+    ["おかあ|さんかいもの", "おかあさん"],
+    ["おかあさん|かいもの", "かいもの"],
+    ["お客|さんがいない", "お客さん"],
+    ["|くじらがいる", "くじら"],
+    ["も|くじをみる", "もくじ"],
+  ])("loses in %s", async (marked, span) => {
+    expect((await tap(marked)).span).toBe(span);
+  });
+
+  it.each([
+    ["もう|いっかいみた", "もういっかい"],
+    ["もう|いっぽんください", "いっぽん"],
+    ["きょう|いっかいみた", "いっかい"],
+    ["わたしは|いっかいみた", "いっかい"],
+    ["ここに|さんにんいる", "さんにん"],
+    ["まだ|さんにんいる", "さんにん"],
+    ["やく|いちじかん", "いちじかん"],
+    // 一寸 is no row of the table, so this is a word and not a count.
+    ["生徒の一人がち|ょっとこの問題を", "ちょっと"],
+  ])("wins behind a finished word in %s", async (marked, span) => {
+    expect((await tap(marked)).span).toBe(span);
   });
 });
 

@@ -370,7 +370,8 @@ function isCutFromLongerCount(
 }
 
 function scoreCounterHint(result: LookupResult, hint: CounterHint | null | undefined): number {
-  if (!hint) return 0;
+  // Two kana are too little to tell a count by: くじ, nine o'clock, is in くじら.
+  if (!hint || /^[ぁ-ヿ]{1,2}$/.test(result.matchedText)) return 0;
   return result.entries.some((entry) => isCounterSurfaceMatch(entry, hint)) ? 420 : 0;
 }
 
@@ -1488,6 +1489,36 @@ export async function smartLookupWithOffset(
     if (!record) return none;
     return kanaSpellings(substr, [...record.readingsOn, ...record.readingsKun]);
   };
+  /**
+   * Whether a common word runs into `at`, as りんご does into ごがつ. An easy word that ends
+   * there, with or without a particle, yields only to an N5 word: もう|いっかい is no 猛威.
+   */
+  const startsInsideWord = async (at: number): Promise<boolean> => {
+    const starts = [6, 5, 4, 3, 2, 1].map((back) => at - back).filter((from) => from >= 0);
+    const wordsFrom = (from: number) =>
+      [7, 6, 5, 4, 3, 2].map((size) => text.slice(from, from + size));
+    await prefetch(starts.flatMap(wordsFrom));
+    const levelOf = async (word: string) => {
+      const found = (await lookupOnce(word)).filter((e) => entryMatchesSearchSurface(e, word));
+      if (hasKanji(word) && found.length > 0) return 5;
+      return Math.max(0, ...found.map((entry) => (entry.common ? (entry.jlptLevel ?? 1) : 0)));
+    };
+    for (const from of starts) {
+      const before = text.slice(from, at);
+      const stem = before.replace(/[はがをにでともへのや]$/, "");
+      if (!stem && from > 0) return false;
+      const ended = Math.max(
+        before.length > 1 ? await levelOf(before) : 0,
+        stem.length > 1 ? await levelOf(stem) : 0,
+      );
+      for (const word of wordsFrom(from)) {
+        if (word.length > before.length && (await levelOf(word)) >= (ended >= 4 ? 5 : 1))
+          return true;
+      }
+      if (ended > 0) return false;
+    }
+    return false;
+  };
   const tapSurfaces = new Set<string>();
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     const minStart = Math.max(0, tapOffset - len + 1);
@@ -1592,6 +1623,10 @@ export async function smartLookupWithOffset(
         // stripping する is a perfectly good answer.
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
+        const heard = { matchedText: substr, entries, deinflectReasons: [] };
+        const isKanaCount =
+          /^[ぁ-ヿ]+$/.test(substr) && scoreCounterHint(heard, counterHints.get(substr)) > 0;
+        if (isKanaCount && (await startsInsideWord(start))) continue;
         if (entries.length > 0) {
           let sortedEntries = sortEntriesForMatchedSurface(
             entries,
