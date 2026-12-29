@@ -1759,7 +1759,7 @@ A list studied in order (`add_order`) has no schedule, only the learner's place 
 
 ### Going back in a session
 
-Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gives that card and all rated after it the schedule they had before, and then stores the new rating. So it is refused, with a message, if one of them was answered elsewhere since: on another screen, or on another device whose answer a sync brought. The screen notes how it left each card it wrote (`leftAsRef`), and `findAnsweredElsewhere()` compares that with the database. A list studied in order has no cards. There `undoInPlace()` lets the place stand if it was moved elsewhere.
+Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gives that card and all rated after it the schedule they had before, and then stores the new rating. So it is refused, with a message, if one of them has changed elsewhere since: on another screen, or on another device whose answer a sync brought. The screen notes what each answer made of its card (`answeredToRef`). `findChangedElsewhere()` goes back from how the card is in the database, and each answer has to lead to how the one before it left the card. So a change is also found if the card was answered here once more after it. A list studied in order has no cards. There `undoInPlace()` lets the place stand if it was moved elsewhere.
 
 ### Practice statistics (`lib/practice-stats.ts`)
 

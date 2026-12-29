@@ -2078,8 +2078,9 @@ function StudyScreen() {
     return id;
   }
 
-  /** How this screen left each card it wrote, by id. Another way now, and it was answered elsewhere. */
-  const leftAsRef = useRef(new Map<string, string>());
+  /** What each answer here made of its card, by the card and how it was before. */
+  const answeredToRef = useRef(new Map<string, string>());
+  const answerKey = (cardId: string, before: string) => `${cardId} ${before}`;
 
   /** For a tap or a key, whose second one may land when the next card, or this one again, is up. */
   function rate(handler: () => Promise<void>) {
@@ -2457,8 +2458,8 @@ function StudyScreen() {
         card.id,
       ],
     );
-    leftAsRef.current.set(
-      card.id,
+    answeredToRef.current.set(
+      answerKey(card.id, scheduleOf(card)),
       scheduleOf({
         ...card,
         due: updated.due.toISOString(),
@@ -2564,7 +2565,7 @@ function StudyScreen() {
       lapses: card.lapses + (pass ? 0 : 1),
       updatedAt: now,
     };
-    leftAsRef.current.set(card.id, scheduleOf(rated));
+    answeredToRef.current.set(answerKey(card.id, scheduleOf(card)), scheduleOf(rated));
     // An unseen card's first answer is what spends the session's allowance.
     if (card.simpleStage == null) newAnsweredAtRef.current.set(card.id, Date.now());
 
@@ -2786,7 +2787,6 @@ function StudyScreen() {
           card.id,
         ],
       );
-      leftAsRef.current.set(card.id, JSON.stringify(snap));
       // Delete review log
       if (reviewLogId) {
         await userDb.runAsync("DELETE FROM review_logs WHERE id = ?", [reviewLogId]);
@@ -2812,7 +2812,6 @@ function StudyScreen() {
           card.id,
         ],
       );
-      leftAsRef.current.set(card.id, JSON.stringify(snap));
       // The restored snapshot carries the correct-in-a-row count with it now.
       completedSrsIdsRef.current.delete(card.id);
       // An undone answer is not an answer: refund the allowance it spent and
@@ -2885,27 +2884,43 @@ function StudyScreen() {
     setCards(next);
   }
 
-  /** Whether a card was answered on another screen since, of those going back here would restore. */
-  async function findAnsweredElsewhere(): Promise<"this" | "later" | null> {
+  /**
+   * Whether going back here would undo a change made elsewhere: on another screen, or on a device
+   * whose answers a sync brought. From how a card is now, each answer here has to lead back to how
+   * the one before it left the card.
+   */
+  async function findChangedElsewhere(): Promise<"this" | "later" | null> {
     if (!userDb || !isSrsMode) return null;
-    const restored = cardsRef.current
+    // In the order they are undone.
+    const answers = cardsRef.current
       .slice(cursor)
-      .flatMap(({ status, item, added = [] }) => [
-        ...(status === "rated" && item.srsCard ? [item.srsCard.id] : []),
-        ...added.filter((failure) => failure.after >= cursor).map((failure) => failure.card.id),
+      .reverse()
+      .flatMap(({ status, item: { srsCard }, snapshot, added = [] }) => [
+        ...(status === "rated" && srsCard && snapshot
+          ? [{ id: srsCard.id, before: JSON.stringify(snapshot) }]
+          : []),
+        ...added
+          .filter((failure) => failure.after >= cursor)
+          .reverse()
+          .map(({ card }) => ({ id: card.id, before: scheduleOf(card) })),
       ]);
     const rows = await startsEdit(
       userDb.getAllAsync<SrsCardRow>(
         `${srsSelectClause} FROM srs_cards WHERE id IN (SELECT value FROM json_each(?))`,
-        [JSON.stringify(restored)],
+        [JSON.stringify(answers.map(({ id }) => id))],
       ),
     );
-    const changed = rows.filter((row) => {
-      const leftAs = leftAsRef.current.get(row.id);
-      return leftAs !== undefined && leftAs !== scheduleOf(row);
-    });
-    if (changed.length === 0) return null;
-    return changed.some((row) => row.id === restored[0]) ? "this" : "later";
+    const states = new Map(rows.map((row) => [row.id, scheduleOf(row)]));
+    const changed = new Set<string>();
+    for (const { id, before } of answers) {
+      const state = states.get(id);
+      // It is undone already if a write after that was refused, and this is another try.
+      const isOurs = state === before || state === answeredToRef.current.get(answerKey(id, before));
+      if (state !== undefined && !isOurs) changed.add(id);
+      states.set(id, before);
+    }
+    if (changed.size === 0) return null;
+    return changed.has(cardsRef.current[cursor].item.srsCard?.id ?? "") ? "this" : "later";
   }
 
   // --- reRateCard: replaces reRateFromHistory ---
@@ -2914,14 +2929,13 @@ function StudyScreen() {
     // Not the card this render showed: a tap that landed before the next render.
     if (card !== cards[cursor] || card?.status !== "rated") return;
 
-    // Going back restores the cards from before their answers here, and would undo that one too.
-    const answeredElsewhere = await findAnsweredElsewhere();
-    if (answeredElsewhere) {
+    const changedElsewhere = await findChangedElsewhere();
+    if (changedElsewhere) {
       alert(
         "Rating not changed",
-        answeredElsewhere === "this"
-          ? "This card was answered on another screen since."
-          : "A card after this one was answered on another screen since, and going back would undo that.",
+        changedElsewhere === "this"
+          ? "This card has changed on another screen or device since."
+          : "A card after this one has changed on another screen or device since, and going back would undo that.",
       );
       return;
     }

@@ -664,6 +664,29 @@ describe("going back", () => {
     expect(await logs(bench)).toEqual(["card1:1", "card2:3", "card1:3", "card3:3", "card4:3"]);
   });
 
+  it("leaves what another screen did to a card in its step, that was answered here again", async () => {
+    const bench = await openBench({ mode: "srs", words: 4 });
+    await openStudy();
+    await press(/^Fail/);
+    await bench.db.runAsync(
+      "UPDATE srs_cards SET reps = 2, lapses = 7, stability = 3.3, due = ? WHERE id = 'card1'",
+      [new Date(Date.now() + 2 * MINUTE).toISOString()],
+    );
+    await wait(3 * MINUTE);
+    let answers = 1;
+    for (let again = false; !again; answers++) {
+      again = shown() === 1;
+      await press(/^Pass/);
+    }
+    const before = await bench.card(1);
+    expect(before).toMatchObject({ reps: 3, lapses: 7 });
+    await back(answers);
+    expect(shown()).toBe(1);
+    await press(/^Fail/);
+    expect(alerts).toHaveBeenCalledOnce();
+    expect(await bench.card(1)).toEqual(before);
+  });
+
   it("voids a second showing that the undone answer led to", async () => {
     const bench = await openBench({ mode: "srs", words: 2 });
     await openStudy();
@@ -713,7 +736,9 @@ describe.each(["srs", "simple_srs"] as const)(
       const before = [await bench.cards(), await logs(bench), await events(bench)];
       await back(1);
       await press(/^Fail/);
-      expect(said()).toEqual([expect.stringMatching(/answered on another screen since/)]);
+      expect(said()).toEqual([
+        expect.stringMatching(/This card has changed on another screen or device/),
+      ]);
       expect([await bench.cards(), await logs(bench), await events(bench)]).toEqual(before);
       // And the session goes on from there.
       expect(shown()).toBe(1);
@@ -732,7 +757,7 @@ describe.each(["srs", "simple_srs"] as const)(
       const before = [await bench.cards(), await logs(bench), await events(bench)];
       await back(2);
       await press(/^Fail/);
-      expect(said()).toEqual([expect.stringMatching(/A card after this one was answered/)]);
+      expect(said()).toEqual([expect.stringMatching(/A card after this one has changed/)]);
       expect([await bench.cards(), await logs(bench), await events(bench)]).toEqual(before);
     });
 
@@ -764,6 +789,44 @@ describe.each(["srs", "simple_srs"] as const)(
       await press(/^Fail/);
       expect(await events(bench)).toEqual(["1:0"]);
       expect(alerts).not.toHaveBeenCalled();
+    });
+
+    it("leaves it also if the card was answered here once more after that", async () => {
+      const bench = await openBench({ mode, words: 3 });
+      spellLikeWord1(2);
+      await bench.db.runAsync("UPDATE srs_cards SET reps = 5, lapses = 4 WHERE id = 'card1'");
+      await bench.db.runAsync("UPDATE srs_cards SET created_at = '2020' WHERE id = 'card2'");
+      await openStudy();
+      await press(mode === "srs" ? /^Pass/ : /^Fail/);
+      await answeredThere(bench, 2);
+      await press(/^Fail/); // word 1, which has word 2 offered
+      await press("Add to review"); // and so failed, on top of the answer given elsewhere
+      const before = await bench.cards();
+      expect(before[1]).toMatchObject({ reps: 3 });
+      await back(2);
+      await press(/^Pass/);
+      expect(said()).toEqual([expect.stringMatching(/This card has changed/)]);
+      expect(await bench.cards()).toEqual(before);
+      // Back to before the word was added, that answer stands.
+      await press("ChevronRight");
+      await press(/^Pass/);
+      expect(alerts).toHaveBeenCalledOnce();
+      expect((await bench.cards())[1]).toMatchObject({ reps: 2, stability: 20, simpleN: 9500 });
+    });
+
+    it("is tried again after a write was refused in the middle of it", async () => {
+      const bench = await openBench({ mode, words: 3 });
+      await openStudy();
+      await press(/^Pass/);
+      await back(1);
+      bench.refuse((sql) => /delete from .?practice_events/i.test(sql));
+      await press(/^Fail/);
+      expect(said()).toEqual([expect.stringMatching(/could not be saved/)]);
+      bench.refuse(null);
+      await press(/^Fail/);
+      expect(alerts).toHaveBeenCalledOnce();
+      expect(await events(bench)).toEqual(["1:0"]);
+      expect(await bench.card(1)).toMatchObject({ reps: 1, lapses: mode === "srs" ? 0 : 1 });
     });
 
     it("is possible again and again without one", async () => {
