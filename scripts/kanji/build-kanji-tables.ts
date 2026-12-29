@@ -270,7 +270,8 @@ export async function buildKanjiTables(db: Database.Database): Promise<Map<strin
         kd?.nanori?.length ? JSON.stringify(kd.nanori) : null,
         kd?.radicalClassical ?? null,
         kd?.radicalNelson ?? null,
-        kd?.heisigIndex ?? null,
+        // Empty since the course has its own file (scripts/lib/build-course.ts).
+        null,
         kd?.unicodeCodepoint ?? literal.codePointAt(0)!.toString(16),
         null, // stroke_paths — deferred to dictionary-strokes.db
       );
@@ -323,7 +324,6 @@ export async function buildKanjiTables(db: Database.Database): Promise<Map<strin
     CREATE INDEX idx_kc_frequency ON kanji_characters(frequency_rank);
     CREATE INDEX idx_kc_stroke_count ON kanji_characters(stroke_count);
     CREATE INDEX idx_kc_radical ON kanji_characters(radical_classical);
-    CREATE INDEX idx_kc_heisig ON kanji_characters(heisig_index);
     CREATE INDEX idx_kr_radical ON kanji_radicals(radical);
     CREATE INDEX idx_ks_literal_rank ON kanji_similarity(literal, rank);
 

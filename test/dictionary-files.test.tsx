@@ -100,7 +100,14 @@ import { AppState, Platform } from "react-native";
 import { DICT_BASE_VERSION, DICT_VERSION } from "@/db/dict-version";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { getStoredDictVersion } from "@/db/dict-download";
+import {
+  downloadCourseDb,
+  hasInstalledCourseDb,
+  removeCourseDb,
+  setCourseVersion,
+} from "@/db/dict-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
+import { useFlagsStore } from "@/stores/flags";
 import { device, fileSystem, sqlite } from "./native-files";
 
 const app = AppState as unknown as { _simulateChange: (state: string) => void };
@@ -114,7 +121,9 @@ function databaseBytes(label: string): Buffer {
     CREATE TABLE word (label TEXT); INSERT INTO word VALUES ('${label}');
     CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER, stroke_count INTEGER, jlpt_level INTEGER);
-    CREATE TABLE entries (id INTEGER PRIMARY KEY, jlpt_level INTEGER)`);
+    CREATE TABLE entries (id INTEGER PRIMARY KEY, jlpt_level INTEGER);
+    CREATE TABLE frames (literal TEXT, number INTEGER, keyword TEXT, lesson INTEGER);
+    INSERT INTO frames VALUES ('一', 1, '${label}', 1)`);
   db.close();
   const bytes = fs.readFileSync(file);
   fs.rmSync(file);
@@ -127,8 +136,9 @@ const FILES = {
   audio: "dictionary-audio.db",
   strokes: "dictionary-strokes.db",
   extended: "dictionary-extended.db",
+  course: "dictionary-course.db",
 };
-const manifest = { version: DICT_VERSION, audio: 1, strokes: 1, extended: 1 };
+const manifest = { version: DICT_VERSION, audio: 1, strokes: 1, extended: 1, course: 1 };
 const setStored = (entries: Record<string, string | number>) =>
   Promise.all(Object.entries(entries).map(([key, v]) => AsyncStorage.setItem(key, String(v))));
 const shown = { current: null as unknown as ReturnType<typeof useDatabase> };
@@ -171,7 +181,8 @@ beforeEach(async () => {
   device.served = Object.fromEntries(
     Object.entries(FILES).map(([key, file]) => [file, databaseBytes(`new ${key}`)]),
   );
-  Object.assign(manifest, { version: DICT_VERSION, audio: 1, strokes: 1, extended: 1 });
+  Object.assign(manifest, { version: DICT_VERSION, audio: 1, strokes: 1, extended: 1, course: 1 });
+  useFlagsStore.setState({ account: [] });
   storage._clear();
   vi.stubGlobal("fetch", async (url: string) => {
     const file = path.basename(url);
@@ -187,13 +198,14 @@ beforeEach(async () => {
       });
       return new Response(body);
     }
-    const { version, audio, strokes, extended } = manifest;
+    const { version, audio, strokes, extended, course } = manifest;
     return Response.json({
       version,
       sizeBytes: 1,
       audioSizeBytes: audio,
       strokes: { version: strokes, sizeBytes: 1 },
       extended: { version: extended, sizeBytes: 1 },
+      course: course ? { version: course, sizeBytes: 1 } : undefined,
     });
   });
 });
@@ -218,6 +230,179 @@ const INSTALLED = {
 const SILENT = () => new Promise<never>(() => {});
 const ENDLESS = async () => ({ ok: true, json: SILENT }) as unknown as Response;
 const THE_APP = <b>the app</b>;
+
+/**
+ * The course follows its flag. The other files are installed. `comeBack` leaves the app and
+ * returns to it, `hold` keeps the downloads of a file until they are released, and `stored`
+ * says whether anything of its file is on the device.
+ */
+function followsTheFlag(device_: {
+  comeBack: () => Promise<void>;
+  hold: (file: string) => () => void;
+  stored: () => boolean;
+}) {
+  const { comeBack, hold, stored } = device_;
+  const setFlag = (isOn: boolean) =>
+    act(async () => useFlagsStore.setState({ account: isOn ? ["rtk"] : [] }));
+  /** The keyword that the shown course has, or null without one. */
+  const course = () => shown.current.course?.frames.get("一")?.keyword ?? null;
+  const downloads = () => device.downloads.filter((file) => file === FILES.course).length;
+  const begin = async () => {
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await settle();
+  };
+  const isHere = () => waitFor(() => expect(course()).toBe("new course"));
+
+  it("comes with the flag, without a restart, and goes with it", async () => {
+    await begin();
+    expect([course(), downloads(), stored(), jobs().course]).toEqual([null, 0, false, undefined]);
+    await setFlag(true);
+    await isHere();
+    expect(await hasInstalledCourseDb()).toBe(true);
+    for (let i = 0; i < 3; i++) await comeBack();
+    expect(downloads()).toBe(1);
+
+    act(() => useFlagsStore.setState({ account: [] }));
+    expect(course()).toBeNull();
+    await waitFor(() => expect(stored()).toBe(false));
+    expect(await hasInstalledCourseDb()).toBe(false);
+    expect(jobs().course).toBeUndefined();
+    await setFlag(true);
+    await isHere();
+    expect(downloads()).toBe(2);
+  });
+
+  it("does not take a download that broke off for the course", async () => {
+    const whole = device.served[FILES.course];
+    device.served[FILES.course] = whole.subarray(0, whole.length - 1);
+    await setFlag(true);
+    await begin();
+    await waitFor(() => expect(jobs().course).toBe("error"));
+    expect([course(), stored(), downloads()]).toEqual([null, false, 1]);
+    // Once for each return, and not in between.
+    await comeBack();
+    await settle();
+    expect([course(), downloads()]).toEqual([null, 2]);
+    device.served[FILES.course] = whole;
+    await comeBack();
+    await isHere();
+    expect(device.alerts).toEqual([]);
+  });
+
+  it("does not keep it if the flag goes during the download", async () => {
+    await setFlag(true);
+    const release = hold(FILES.course);
+    await begin();
+    await waitFor(() => expect(downloads()).toBe(1));
+    await setFlag(false);
+    expect(course()).toBeNull();
+    await act(async () => release());
+    await settle();
+    await waitFor(() => expect(stored()).toBe(false));
+    expect([course(), await hasInstalledCourseDb()]).toEqual([null, false]);
+    await comeBack();
+    expect(downloads()).toBe(1);
+  });
+
+  it("goes by the account that is there when the download ends", async () => {
+    await setFlag(true);
+    const release = hold(FILES.course);
+    await begin();
+    await waitFor(() => expect(downloads()).toBe(1));
+    // Signed out, and then another account that has the course.
+    await setFlag(false);
+    await setFlag(true);
+    await act(async () => release());
+    await isHere();
+    expect([downloads(), await hasInstalledCourseDb()]).toEqual([1, true]);
+  });
+
+  it("goes on with the installed one until a newer one is there", async () => {
+    await downloadCourseDb(FILES.course, 1);
+    await setCourseVersion(1);
+    manifest.course = 2;
+    device.served[FILES.course] = databaseBytes("newer course");
+    await setFlag(true);
+    const release = hold(FILES.course);
+    start();
+    await waitFor(() => expect(course()).toBe("new course"));
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(downloads()).toBe(2));
+    expect(course()).toBe("new course");
+    await act(async () => release());
+    await waitFor(() => expect(course()).toBe("newer course"));
+    await comeBack();
+    expect(downloads()).toBe(2);
+  });
+
+  it("opens the installed one without a connection, and says if there is none", async () => {
+    const real = fetch;
+    vi.stubGlobal("fetch", async () => Response.error());
+    await setFlag(true);
+    start();
+    await waitFor(() => expect(jobs().course).toBe("error"));
+    act(() => shown.current.triggerBackgroundDownloads());
+    vi.stubGlobal("fetch", real);
+    act(() => shown.current.retryBackgroundDownloads());
+    await isHere();
+    cleanup();
+
+    vi.stubGlobal("fetch", async () => Response.error());
+    start();
+    await isHere();
+    await waitFor(() => expect(jobs().course).toBe("ready"));
+  });
+
+  it("says so if none is published yet, and takes it once it is", async () => {
+    manifest.course = 0;
+    await setFlag(true);
+    await begin();
+    await waitFor(() => expect(jobs().course).toBe("error"));
+    cleanup();
+    manifest.course = 1;
+    await begin();
+    await isHere();
+  });
+
+  it("comes before those still to come if the flag arrives during a download", async () => {
+    await AsyncStorage.multiRemove(["audio-db-version", "ext-db-version"]);
+    const release = hold(FILES.audio);
+    start();
+    await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(device.downloads).toEqual([FILES.audio]));
+    await setFlag(true);
+    await act(async () => release());
+    await isHere();
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    expect(device.downloads).toEqual([FILES.audio, FILES.course, FILES.extended]);
+  });
+
+  it("deletes one that was left behind by a start that broke off", async () => {
+    await downloadCourseDb(FILES.course, 1);
+    expect(stored()).toBe(true);
+    start();
+    await waitFor(() => expect(stored()).toBe(false));
+  });
+
+  it("gets it back if another window has taken it away, and does not fight over it", async () => {
+    await setFlag(true);
+    await begin();
+    await isHere();
+    // There the flag was off until it, too, was asked again.
+    await removeCourseDb();
+    expect(course()).toBe("new course");
+    await comeBack();
+    await waitFor(() => expect(stored()).toBe(true));
+    // Both may also store it, in any order.
+    await Promise.all([downloadCourseDb(FILES.course, 1), comeBack()]);
+    await setCourseVersion(1);
+    for (let i = 0; i < 3; i++) await comeBack();
+    expect([course(), downloads()]).toEqual(["new course", 3]);
+  });
+}
 
 /** The dictionary is installed, as `label`, and full. `comeBack` leaves the app and returns to it. */
 function opensWithoutTheNetwork(
@@ -434,7 +619,8 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     Platform.OS = platform;
     fs.mkdirSync(sqliteDir());
     const old = { ...FILES, mini: "dictionary.db", full: "dictionary-full.db" };
-    for (const [key, file] of Object.entries(old))
+    // Only a test with its flag has the course.
+    for (const [key, file] of Object.entries(old).filter(([key]) => key !== "course"))
       fs.writeFileSync(path.join(sqliteDir(), file), databaseBytes(`old ${key}`));
     await setStored(INSTALLED);
   });
@@ -495,6 +681,35 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     act(() => app._simulateChange("active"));
     await settle();
   };
+
+  describe("the course", () => {
+    followsTheFlag({
+      comeBack,
+      hold: (file) => {
+        let release = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        device.whileDownloading = () =>
+          device.downloads.at(-1) === file ? held : Promise.resolve();
+        return release;
+      },
+      stored: () => fs.existsSync(path.join(device.root, "SQLite", FILES.course)),
+    });
+
+    it("waits for Wi-Fi", async () => {
+      device.onWifi = false;
+      act(() => useFlagsStore.setState({ account: ["rtk"] }));
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs().course).toBe("deferred"));
+      await comeBack();
+      expect([device.downloads, shown.current.course]).toEqual([[], null]);
+      device.onWifi = true;
+      await comeBack();
+      await waitFor(() => expect(shown.current.course).not.toBeNull());
+      expect(device.downloads).toEqual([FILES.course]);
+    });
+  });
 
   describe("before the network", () =>
     opensWithoutTheNetwork("old full", comeBack, () =>
@@ -761,6 +976,7 @@ class ModelIndexedDb {
     };
     setTimeout(() => {
       if (aborted) return tx.onabort?.();
+      if (!writes) return tx.oncomplete?.();
       const failure = writes ? this.failures.shift() : undefined;
       if (!failure && this.size(next) <= this.room) {
         this.values.clear();
@@ -812,6 +1028,26 @@ describe("in a browser", () => {
     opensWithoutTheNetwork("old dictionary", returnToTab, () =>
       vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(new Error("no memory")),
     );
+  });
+
+  describe("the course", () => {
+    beforeEach(() => setStored({ "audio-db-version": DICT_VERSION }));
+    beforeEach(() => idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio"))));
+    followsTheFlag({
+      comeBack: returnToTab,
+      hold: (file) => {
+        let release = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        const real = fetch;
+        vi.stubGlobal("fetch", async (url: string) => {
+          const response = await real(url);
+          if (url.endsWith(file)) await held;
+          return response;
+        });
+        return release;
+      },
+      stored: () => [...idb.values.keys()].some((key) => key.startsWith("dictionary-course")),
+    });
   });
 
   const nineBytes = (stream: ReadableStreamDefaultController) => stream.enqueue(new Uint8Array(9));

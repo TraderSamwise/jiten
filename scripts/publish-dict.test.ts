@@ -18,6 +18,7 @@ const DB_FILES = [
   "dictionary-audio.db",
   "dictionary-strokes.db",
   "dictionary-extended.db",
+  "dictionary-course.db",
 ];
 
 /**
@@ -61,7 +62,7 @@ describe("publish-dict.sh", () => {
 
   it("uploads when every tier has a version", () => {
     const { status, uploaded } = publish(
-      '{"version": 23, "strokes": {"version": 3}, "extended": {"version": 4}}',
+      '{"version": 23, "strokes": {"version": 3}, "extended": {"version": 4}, "course": {"version": 1}}',
     );
     expect({ status, uploaded }).toEqual({ status: 0, uploaded: true });
     expect(readFileSync(uploads, "utf8")).toContain("release upload v1");
@@ -71,25 +72,38 @@ describe("publish-dict.sh", () => {
     [
       "the manifest yarn build:db writes",
       '{"version": 23, "strokes": {"version": 3}}',
-      "no version for: extended\n",
+      "no version for: extended, course\n",
+    ],
+    [
+      "a manifest without the course",
+      '{"version": 23, "strokes": {"version": 3}, "extended": {"version": 4}}',
+      "no version for: course\n",
     ],
     [
       "a manifest without strokes",
-      '{"version": 23, "extended": {"version": 4}}',
+      '{"version": 23, "extended": {"version": 4}, "course": {"version": 1}}',
       "no version for: strokes\n",
     ],
     [
       "a manifest without a base version",
-      '{"strokes": {"version": 3}, "extended": {"version": 4}}',
+      '{"strokes": {"version": 3}, "extended": {"version": 4}, "course": {"version": 1}}',
       "no version for: base\n",
     ],
-    ["a manifest with only the base", '{"version": 23}', "no version for: extended, strokes\n"],
+    [
+      "a manifest with only the base",
+      '{"version": 23}',
+      "no version for: extended, strokes, course\n",
+    ],
     [
       "a section without a version",
-      '{"version": 23, "strokes": {"version": 3}, "extended": {"sizeBytes": 1}}',
+      '{"version": 23, "strokes": {"version": 3}, "extended": {"sizeBytes": 1}, "course": {"version": 1}}',
       "no version for: extended\n",
     ],
-    ["a truncated manifest", '{"version": 23,', "no version for: base, extended, strokes\n"],
+    [
+      "a truncated manifest",
+      '{"version": 23,',
+      "no version for: base, extended, strokes, course\n",
+    ],
   ])("refuses %s before anything is uploaded", (_name, manifest, message) => {
     const { status, stdout, uploaded } = publish(manifest);
     expect({ status, uploaded }).toEqual({ status: 1, uploaded: false });

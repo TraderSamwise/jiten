@@ -1,12 +1,4 @@
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  useCallback,
-  useRef,
-} from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import type * as SQLite from "expo-sqlite";
 import { AppState, Platform } from "react-native";
 import {
@@ -31,15 +23,21 @@ import {
   downloadStrokesDb,
   setStrokesVersion,
   openStrokesDb,
+  isCourseReady,
+  hasInstalledCourseDb,
+  downloadCourseDb,
+  setCourseVersion,
+  openCourseDb,
+  removeCourseDb,
   type DownloadStatus,
   type DictManifest,
   type BackgroundDownloadItem,
+  type PartManifest,
 } from "./dict-download";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
-import { loadFrames, type Course, type Frames } from "./course";
-import { openExtendedDb } from "./extended-db";
+import { loadFrames, type Course } from "./course";
 import { NoRoomError, openDbFile } from "./install-db-file";
 import {
   isNewlyFull,
@@ -54,6 +52,7 @@ import {
   hasInstalledExtendedDb,
   downloadExtendedDb,
   setExtendedVersion,
+  openExtendedDb,
 } from "./extended-download";
 import {
   DatabaseElsewhereError,
@@ -66,7 +65,7 @@ import {
 import { announce } from "@/lib/announce";
 import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
-import { useFeature } from "@/stores/flags";
+import { isFeatureOn, useFeature } from "@/stores/flags";
 
 function isOpfsLockError(err: unknown): boolean {
   const msg = String(err);
@@ -83,7 +82,7 @@ interface DatabaseContextType {
   audioDb: SQLite.SQLiteDatabase | null;
   strokesDb: SQLite.SQLiteDatabase | null;
   extendedDb: SQLite.SQLiteDatabase | null;
-  /** Null without the flag for it. */
+  /** Null without the flag for it, and until its file is there. */
   course: Course | null;
   optionalDataSource: {
     audio: "manifest" | "local" | null;
@@ -188,12 +187,53 @@ async function openAudioDb(): Promise<SQLite.SQLiteDatabase> {
   return db;
 }
 
-type OptionalFile = keyof DatabaseContextType["optionalDataSource"];
-const OPTIONAL_FILES = {
+type OptionalFile = keyof DatabaseContextType["optionalDataSource"] | "course";
+const OPTIONAL_FILES: Record<
+  OptionalFile,
+  {
+    label: string;
+    isInstalled: () => Promise<boolean>;
+    open: () => Promise<SQLite.SQLiteDatabase>;
+    /** Who does not want it neither downloads nor keeps it. */
+    isWanted?: () => boolean;
+  }
+> = {
+  course: {
+    label: "Course",
+    isInstalled: hasInstalledCourseDb,
+    open: openCourseDb,
+    isWanted: () => isFeatureOn("rtk"),
+  },
   audio: { label: "Audio", isInstalled: hasInstalledAudioDb, open: openAudioDb },
   strokes: { label: "Stroke data", isInstalled: hasInstalledStrokesDb, open: openStrokesDb },
   extended: { label: "Extended data", isInstalled: hasInstalledExtendedDb, open: openExtendedDb },
 };
+
+/** The files with a version of their own in the manifest. */
+const PARTS = {
+  course: { isReady: isCourseReady, download: downloadCourseDb, setVersion: setCourseVersion },
+  strokes: { isReady: isStrokesReady, download: downloadStrokesDb, setVersion: setStrokesVersion },
+  extended: {
+    isReady: isExtendedReady,
+    download: downloadExtendedDb,
+    setVersion: setExtendedVersion,
+  },
+};
+
+const PENDING_COURSE: BackgroundDownloadItem = {
+  key: "course",
+  label: "Course",
+  state: "pending",
+  progress: 0,
+};
+
+/** One at a time: a course on its way is whole or gone before it is taken away. */
+let lastCourseTurn: Promise<unknown> = Promise.resolve();
+function inCourseTurn(work: () => Promise<void>): Promise<void> {
+  const turn = lastCourseTurn.then(work);
+  lastCourseTurn = turn.catch(() => {});
+  return turn;
+}
 
 export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [dictDb, setDictDb] = useState<SQLite.SQLiteDatabase | null>(null);
@@ -201,11 +241,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [strokesDb, setStrokesDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [extendedDb, setExtendedDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const hasRtk = useFeature("rtk");
-  const [frames, setFrames] = useState<Frames | null>(null);
-  const course = useMemo(
-    () => (hasRtk && frames ? { frames, db: strokesDb } : null),
-    [hasRtk, frames, strokesDb],
-  );
+  const [openCourse, setOpenCourse] = useState<Course | null>(null);
+  // At once, whatever still becomes of the file.
+  const course = hasRtk ? openCourse : null;
   const [optionalDataSource, setOptionalDataSource] = useState<
     DatabaseContextType["optionalDataSource"]
   >({
@@ -301,8 +339,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     const opening = (optionalOpensRef.current[file] ??= OPTIONAL_FILES[file].open());
     try {
       const db = await opening;
+      const frames = file === "course" ? await loadFrames(db) : null;
       if (optionalOpensRef.current[file] !== opening) return false;
-      if (file === "audio") setAudioDb(db);
+      if (frames) setOpenCourse({ frames, db });
+      else if (file === "audio") setAudioDb(db);
       else if (file === "strokes") setStrokesDb(db);
       else setExtendedDb(db);
       return true;
@@ -317,9 +357,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     async (m?: DictManifest) => {
       let failed = false;
       const plannedItems: BackgroundDownloadItem[] = [];
-      const strokesManifest = m?.strokes;
-      const extManifest = m?.extended;
-
       // Full dict upgrade (highest priority — unlocks all entries)
       const isFull = await isDictFull();
       if (!isFull && m?.url) {
@@ -334,16 +371,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (m?.audioUrl) {
         plannedItems.push({ key: "audio", label: "Audio", state: "pending", progress: 0 });
       }
-      if (strokesManifest) {
-        plannedItems.push({ key: "strokes", label: "Stroke data", state: "pending", progress: 0 });
-      }
-      if (extManifest) {
-        plannedItems.push({
-          key: "extended",
-          label: "Extended data",
-          state: "pending",
-          progress: 0,
-        });
+      if (isFeatureOn("rtk")) plannedItems.push(PENDING_COURSE);
+      for (const file of ["strokes", "extended"] as const) {
+        const { label } = OPTIONAL_FILES[file];
+        if (m?.[file]) plannedItems.push({ key: file, label, state: "pending", progress: 0 });
       }
       if (plannedItems.length === 0) {
         setBackgroundStatus([]);
@@ -383,7 +414,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           if (Platform.OS === "web") noteStored(key);
         } catch (err) {
           if (err instanceof NotStoredError) {
-            const { label } = plannedItems.find((item) => item.key === key)!;
+            const { label } =
+              key === "full-dict" ? plannedItems[0] : OPTIONAL_FILES[key as OptionalFile];
             noteNotStored(key, label, err);
           }
           if (err instanceof NoRoomError) withoutRoom.push(err.file);
@@ -438,6 +470,48 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      /** False if it could not be had. */
+      const takePart = async (file: keyof typeof PARTS, part: PartManifest | undefined) => {
+        if (!part?.url) return true;
+        const { url, sizeBytes, version } = part;
+        const { isReady, download, setVersion } = PARTS[file];
+        const { label, isWanted = () => true } = OPTIONAL_FILES[file];
+        try {
+          if (!(await isReady(version))) {
+            await fetchFile(file, (onProgress) => download(url, sizeBytes, onProgress));
+            // What has no version does not count, and whoever stopped wanting it takes it away.
+            if (!isWanted()) return true;
+            await setVersion(version);
+            // Whatever is open predates the file just written.
+            delete optionalOpensRef.current[file];
+          }
+          if (await ensureOptionalDb(file)) {
+            if (file !== "course")
+              setOptionalDataSource((prev) => ({ ...prev, [file]: "manifest" }));
+            updateBgItem(file, { state: "ready", progress: 1 });
+            console.log(`[DB] ${label} ready`);
+          }
+        } catch (err) {
+          console.warn(`[DB] ${label} init failed (non-blocking):`, err);
+          updateBgItem(file, { state: "error", progress: 0 });
+          failed = true;
+          return false;
+        }
+        return true;
+      };
+
+      /** Looked at between the others, as it is small and may be wanted only since a moment. */
+      const isCourseWanted = OPTIONAL_FILES.course.isWanted!;
+      let couldTakeCourse = true;
+      const takeCourse = () =>
+        inCourseTurn(async () => {
+          if (!couldTakeCourse || !isCourseWanted()) return;
+          couldTakeCourse = !!m?.course && (await takePart("course", m.course));
+          if (!couldTakeCourse) updateBgItem("course", { state: "error", progress: 0 });
+        });
+
+      await takeCourse();
+
       // Audio download first (smaller, immediately useful)
       try {
         // The audio has the dictionary's version, and comes with it if there is an update.
@@ -458,55 +532,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         failed = true;
       }
 
-      // Strokes DB download — kanji stroke order paths
-      if (strokesManifest?.url) {
-        try {
-          const strokeReady = await isStrokesReady(strokesManifest.version);
-          if (!strokeReady) {
-            const { url, sizeBytes } = strokesManifest;
-            await fetchFile("strokes", (onProgress) =>
-              downloadStrokesDb(url, sizeBytes, onProgress),
-            );
-            await setStrokesVersion(strokesManifest.version);
-            delete optionalOpensRef.current.strokes;
-          }
-
-          if (await ensureOptionalDb("strokes")) {
-            setOptionalDataSource((prev) => ({ ...prev, strokes: "manifest" }));
-            updateBgItem("strokes", { state: "ready", progress: 1 });
-            console.log("[DB] Strokes DB ready");
-          }
-        } catch (err) {
-          console.warn("[DB] Strokes DB init failed (non-blocking):", err);
-          updateBgItem("strokes", { state: "error", progress: 0 });
-          failed = true;
-        }
-      }
-
-      // Extended DB download — pre-built .db file, just download and open
-      if (extManifest?.url) {
-        try {
-          const extReady = await isExtendedReady(extManifest.version);
-          if (!extReady) {
-            const { url, sizeBytes } = extManifest;
-            await fetchFile("extended", (onProgress) =>
-              downloadExtendedDb(url, sizeBytes, onProgress),
-            );
-            await setExtendedVersion(extManifest.version);
-            delete optionalOpensRef.current.extended;
-          }
-
-          if (await ensureOptionalDb("extended")) {
-            setOptionalDataSource((prev) => ({ ...prev, extended: "manifest" }));
-            updateBgItem("extended", { state: "ready", progress: 1 });
-            console.log("[DB] Extended DB ready");
-          }
-        } catch (err) {
-          console.warn("[DB] Extended DB init failed (non-blocking):", err);
-          updateBgItem("extended", { state: "error", progress: 0 });
-          failed = true;
-        }
-      }
+      await takeCourse();
+      await takePart("strokes", m?.strokes);
+      await takeCourse();
+      await takePart("extended", m?.extended);
+      await takeCourse();
       // An alert holds the page, and with it the databases that another window may ask for.
       // A page out of view tells of it in the run that the return to it starts.
       if (Platform.OS === "web" && document.visibilityState === "visible") {
@@ -523,7 +553,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         );
       }
       // An update meanwhile put a small one in the place of the full one.
-      return failed || (!!m?.url && !(await isDictFull()));
+      const lacksCourse =
+        couldTakeCourse &&
+        isCourseWanted() &&
+        !!m?.course &&
+        !(await isCourseReady(m.course.version));
+      return failed || lacksCourse || (!!m?.url && !(await isDictFull()));
     },
     [ensureOptionalDb, openClaimedDict, openedOldDict, updateBgItem],
   );
@@ -533,10 +568,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     const items: BackgroundDownloadItem[] = [];
 
     for (const file of Object.keys(OPTIONAL_FILES) as OptionalFile[]) {
-      const { label, isInstalled } = OPTIONAL_FILES[file];
+      const { label, isInstalled, isWanted = () => true } = OPTIONAL_FILES[file];
       try {
-        if (!(await isInstalled())) continue;
-        if (await ensureOptionalDb(file)) {
+        if (!isWanted() || !(await isInstalled())) continue;
+        if ((await ensureOptionalDb(file)) && file !== "course") {
           setOptionalDataSource((prev) => ({ ...prev, [file]: prev[file] ?? "local" }));
         }
         items.push({ key: file, label, state: "ready", progress: 1 });
@@ -614,6 +649,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           "[DB] Manifest fetch failed — using cached DBs, skipping background data upgrades. " +
             "On web dev this usually means `yarn serve:dev` (localhost:3001) isn't running.",
           e,
+        );
+        // Else it would be on its way for ever.
+        setBackgroundStatus((prev) =>
+          prev.map((item) => (item === PENDING_COURSE ? { ...item, state: "error" } : item)),
         );
         return undefined;
       }),
@@ -810,6 +849,23 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     retryBackgroundDownloads();
   }, [askAgainForManifest, retryBackgroundDownloads]);
 
+  // The course comes and goes with its flag, which can change with the account and at any time.
+  useEffect(() => {
+    if (hasRtk) {
+      setBackgroundStatus((prev) =>
+        prev.some(({ key }) => key === "course") ? prev : [...prev, PENDING_COURSE],
+      );
+      if (bgInitEverRequested.current) retryDownloadsNow();
+      return;
+    }
+    delete optionalOpensRef.current.course;
+    setOpenCourse(null);
+    setBackgroundStatus((prev) => prev.filter(({ key }) => key !== "course"));
+    inCourseTurn(async () => {
+      if (!isFeatureOn("rtk")) await removeCourseDb();
+    }).catch((err) => console.warn("[DB] Could not delete the course:", err));
+  }, [hasRtk, retryDownloadsNow]);
+
   useEffect(() => {
     runInitRef.current = runInit;
     runInit();
@@ -842,6 +898,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       setAudioDb(null);
       setStrokesDb(null);
       setExtendedDb(null);
+      setOpenCourse(null);
       cancelOpenRetry();
     });
     const stopTaking = onDatabaseOffered(takeDatabaseHere);
@@ -978,19 +1035,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     openedOldDict,
     releaseDictOpen,
   ]);
-
-  useEffect(() => {
-    setFrames(null);
-    if (!dictDb || !hasRtk) return;
-    let isCurrent = true;
-    loadFrames(dictDb).then(
-      (loaded) => isCurrent && setFrames(loaded),
-      (err) => console.warn("[DB] Could not read the course:", err),
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [dictDb, hasRtk]);
 
   return (
     <DatabaseContext.Provider

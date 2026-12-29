@@ -182,19 +182,20 @@ Notes:
 - **Source data is proprietary** (RTK app / Heisig keywords). The raw DB is not
   committed; only this derived artifact is.
 
-## Strokes-tier augmentation (`kanji_primitives`, `primitives`, `keyword_synonyms`)
+## The course file (`dictionary-course.db`)
 
-`yarn build:strokes-primitives` folds the RTK decomposition (`kanji_primitives`,
-`primitives`) into `assets/dictionary-strokes.db`, and `yarn build:keyword-synonyms`
-adds a `keyword_synonyms(keyword, synonym)` map — WordNet synonyms for every RTK
-keyword (e.g. `house → home, dwelling`). This lets the semantic auto-linker match a
-user's story words against a kanji's primitive keywords **offline**, without the
-117MB extended tier. Both run automatically inside `yarn build:db`. Synonyms are
-intentionally broad (no gloss-vocab filter) since they are matched against arbitrary
-user wording.
+The number, keyword and lesson of each kanji (`frames`), the RTK decomposition
+(`kanji_primitives`, `primitives`) and a `keyword_synonyms(keyword, synonym)` map: WordNet
+synonyms for every RTK keyword (e.g. `house → home, dwelling`). With the map the semantic
+auto-linker matches a user's story words against a kanji's primitive keywords **offline**,
+without the 117MB extended tier. Synonyms are intentionally broad (no gloss-vocab filter)
+since they are matched against arbitrary user wording.
 
-After running either, the rebuilt strokes DB **and** `dict-manifest.json`
-(`strokes.version` + `sizeBytes`) must be published together.
+`yarn build:course` made the file out of the dictionary and the strokes database, which had
+these before. From then on patch it: `yarn build:course-primitives` puts
+`rtk-primitives.json` into it anew, and `yarn build:keyword-synonyms` the synonyms. After
+either, the file **and** `dict-manifest.json` (`course.version` + `sizeBytes`) must be
+published together.
 
 ---
 

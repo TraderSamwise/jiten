@@ -12,6 +12,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
 import { useRecount } from "@/hooks/useRecount";
+import { CourseNotReady } from "@/components/CourseNotReady";
 import { useRtkPath } from "@/hooks/useRtkPath";
 import {
   ensureRtkReviewList,
@@ -95,7 +96,7 @@ function ReviewPane({
   unavailable,
 }: {
   onGoToLearn: () => void;
-  /** No dictionary, so Learn cannot help them either. */
+  /** No course yet, so Learn cannot help them either. */
   unavailable: boolean;
 }) {
   const userDb = useUserDb();
@@ -169,7 +170,7 @@ function ReviewPane({
           <Text className="text-base font-semibold text-foreground">Nothing to review yet</Text>
           <Text className="mt-1 text-sm text-muted-foreground">
             {unavailable
-              ? "The course needs the dictionary to be downloaded."
+              ? "The course is not here yet. Learn says how far it is."
               : "A node becomes flashcards when you crown it. Earn a crown in Learn and its five frames arrive here."}
           </Text>
           {unavailable ? null : (
@@ -241,16 +242,8 @@ function LearnHeader({
   opening: string | null;
   openNode: (unit: number, node: number) => void;
 }) {
-  // A missing dictionary is not a slow one: say so rather than spin forever.
-  if (unavailable) {
-    return (
-      <View className="items-center py-10">
-        <Text className="text-base text-muted-foreground">
-          The course needs the dictionary to be downloaded.
-        </Text>
-      </View>
-    );
-  }
+  // A missing course is not a slow one: say so rather than spin forever.
+  if (unavailable) return <CourseNotReady />;
 
   if (!summary) {
     return (
@@ -437,7 +430,7 @@ export default function RtkScreen() {
   );
 
   // The lesson cards are the list's own data, so they recycle; Review has none.
-  const units = mode === "learn" && summary ? summary.rows : [];
+  const units = mode === "learn" && summary && !unavailable ? summary.rows : [];
 
   return (
     <FlashList

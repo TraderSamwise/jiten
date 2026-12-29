@@ -20,6 +20,7 @@ FILES=(
   "$ASSETS_DIR/dictionary-audio.db"
   "$ASSETS_DIR/dictionary-strokes.db"
   "$ASSETS_DIR/dictionary-extended.db"
+  "$ASSETS_DIR/dictionary-course.db"
 )
 
 # Verify all files exist

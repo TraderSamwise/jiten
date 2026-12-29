@@ -14,7 +14,7 @@ import {
  * primitive targets each word likely refers to, ranked by confidence. Combines
  * three signals, none of which needs the 117MB extended tier:
  *   1. keyword    — the word stems to a primitive's own keyword (strongest)
- *   2. synonym    — the word is a WordNet synonym of a primitive keyword (strokes tier)
+ *   2. synonym    — the word is a WordNet synonym of a primitive keyword (course file)
  *   3. personal   — the user has historically used the word for this primitive
  *                   across their own mnemonic archive (learned vocabulary)
  *
@@ -47,16 +47,16 @@ interface Component {
 }
 
 export async function resolveKanjiWordCandidates(
-  strokesDb: SQLite.SQLiteDatabase | null,
+  courseDb: SQLite.SQLiteDatabase | null,
   userDb: WrappedUserDb | null,
   literal: string,
   words: string[],
   opts?: { threshold?: number; excludeCurrentNote?: boolean },
 ): Promise<Map<string, ResolvedCandidate[]>> {
   const result = new Map<string, ResolvedCandidate[]>();
-  if (!strokesDb || words.length === 0) return result;
+  if (!courseDb || words.length === 0) return result;
 
-  const primitives = await getPrimitivesForKanjiAsync(strokesDb, literal);
+  const primitives = await getPrimitivesForKanjiAsync(courseDb, literal);
   const comps = (
     await Promise.all(
       primitives.map(async (p): Promise<Component | null> => {
@@ -64,7 +64,7 @@ export async function resolveKanjiWordCandidates(
         if (!target) return null;
         const synonymStems = new Set<string>();
         if (p.keyword) {
-          for (const syn of await getSynonymsForKeywordAsync(strokesDb, p.keyword)) {
+          for (const syn of await getSynonymsForKeywordAsync(courseDb, p.keyword)) {
             synonymStems.add(canonicalStem(syn));
           }
         }

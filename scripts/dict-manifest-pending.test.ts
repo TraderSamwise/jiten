@@ -6,9 +6,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const SCRIPT = path.resolve(__dirname, "dict-manifest-pending.mjs");
 
-const manifest = (base: number, extended: number, strokes: number) =>
+const manifest = (base: number, extended: number, strokes: number, course = 1) =>
   JSON.stringify(
-    { version: base, strokes: { version: strokes }, extended: { version: extended } },
+    {
+      version: base,
+      strokes: { version: strokes },
+      extended: { version: extended },
+      course: { version: course },
+    },
     null,
     2,
   );
@@ -38,6 +43,7 @@ describe("dict-manifest-pending", () => {
     ["base", manifest(22, 4, 3), "base (CDN shows v22, waiting for v23)"],
     ["extended", manifest(23, 3, 3), "extended (CDN shows v3, waiting for v4)"],
     ["strokes", manifest(23, 4, 2), "strokes (CDN shows v2, waiting for v3)"],
+    ["course", manifest(23, 4, 3, 0), "course (CDN shows v0, waiting for v1)"],
   ])("waits when only the %s tier changed, and names it", (_tier, published, pending) => {
     expect(compare(manifest(23, 4, 3), published)).toEqual({ live: false, pending });
   });

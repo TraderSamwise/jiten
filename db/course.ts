@@ -17,14 +17,13 @@ export type Frames = ReadonlyMap<string, Frame>;
  */
 export interface Course {
   frames: Frames;
-  /** With the primitives and the synonyms of the keywords. Null until it is there. */
-  db: SQLite.SQLiteDatabase | null;
+  /** The file of the course, also with the primitives and the synonyms of the keywords. */
+  db: SQLite.SQLiteDatabase;
 }
 
-export async function loadFrames(dictDb: SQLite.SQLiteDatabase): Promise<Frames> {
-  const rows = await dictDb.getAllAsync<Frame & { literal: string }>(
-    `SELECT literal, heisig_index AS "index", heisig_keyword AS keyword, heisig_lesson AS lesson
-     FROM kanji_characters WHERE heisig_index IS NOT NULL ORDER BY heisig_index`,
+export async function loadFrames(courseDb: SQLite.SQLiteDatabase): Promise<Frames> {
+  const rows = await courseDb.getAllAsync<Frame & { literal: string }>(
+    `SELECT literal, number AS "index", keyword, lesson FROM frames ORDER BY number`,
   );
   return new Map(rows.map(({ literal, ...frame }) => [literal, frame]));
 }

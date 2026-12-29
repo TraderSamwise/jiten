@@ -7,6 +7,7 @@ const TIERS = {
   base: (manifest) => manifest?.version,
   extended: (manifest) => manifest?.extended?.version,
   strokes: (manifest) => manifest?.strokes?.version,
+  course: (manifest) => manifest?.course?.version,
 };
 
 function parse(text) {

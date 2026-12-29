@@ -110,7 +110,7 @@ export interface SimilarKanji {
   rank: number;
 }
 
-// RTK primitive-element decomposition (lives in the strokes DB tier).
+// RTK primitive-element decomposition (in the course file).
 export interface KanjiPrimitive {
   position: number;
   glyph: string | null; // real Unicode glyph, or null for invented primitives
