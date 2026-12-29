@@ -7,6 +7,8 @@ import {
   GlobalQuotaExceededError,
   QuotaExceededError,
   rateLimitHeaders,
+  secondsUntil,
+  TooManyRequestsError,
 } from "../../api/_shared/rate-limit";
 
 // Central error → response mapping for app.onError. QuotaExceededError extends
@@ -15,6 +17,7 @@ export function apiErrorResponse(err: unknown, c: Context) {
   // Distinct code from the per-user quota: the caller has done nothing wrong and
   // has no allowance left to spend, so clients must not present it as their fault.
   if (err instanceof GlobalQuotaExceededError) {
+    c.header("Retry-After", String(secondsUntil(err.resetAt)));
     return c.json(
       { error: err.message, code: "global_quota_exceeded", limit: err.limit, resetAt: err.resetAt },
       err.status as ContentfulStatusCode,
@@ -22,8 +25,16 @@ export function apiErrorResponse(err: unknown, c: Context) {
   }
   if (err instanceof QuotaExceededError) {
     for (const [k, v] of Object.entries(rateLimitHeaders(err.quota))) c.header(k, v);
+    c.header("Retry-After", String(secondsUntil(err.quota.resetAt)));
     return c.json(
       { error: err.message, code: "quota_exceeded", quota: err.quota },
+      err.status as ContentfulStatusCode,
+    );
+  }
+  if (err instanceof TooManyRequestsError) {
+    c.header("Retry-After", String(secondsUntil(err.resetAt)));
+    return c.json(
+      { error: err.message, code: "too_many_requests", resetAt: err.resetAt },
       err.status as ContentfulStatusCode,
     );
   }

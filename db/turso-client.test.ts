@@ -84,11 +84,12 @@ it("replaces a stored token that the server refuses, and sends the request again
   expect(server.asked).toBe(1);
 });
 
-it("says that the server refused, and asks again a minute later, if there is no new token yet", async () => {
+it("says that there is no access, and asks again a minute later, if there is no new token yet", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   Object.assign(server, { accepts: "new", makes: [null, "new"] });
   const client = await open();
-  for (let i = 0; i < 3; i++) await expect(read(client)).rejects.toThrow("HTTP status 401");
+  for (let i = 0; i < 3; i++)
+    await expect(read(client)).rejects.toThrow("gave no access to your data (500)");
   expect(server.asked).toBe(1);
   vi.setSystemTime(Date.now() + 60_000);
   expect(await read(client)).toBe(1);
@@ -102,9 +103,33 @@ it("uses a new token that the device has no room to store", async () => {
   expect(server.asked).toBe(1);
 });
 
-it("does not go on asking for tokens that the server refuses", async () => {
-  Object.assign(server, { accepts: "none", makes: ["a", "b", "c"] });
+it("asks for no more than two tokens a minute if the server refuses them", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  Object.assign(server, { accepts: "none", makes: ["a", "b", "c", "d"] });
   const client = await open();
   for (let i = 0; i < 3; i++) await expect(read(client)).rejects.toThrow("HTTP status 401");
-  expect(server.asked).toBe(1);
+  expect(server.asked).toBe(2);
+  vi.setSystemTime(Date.now() + 60_000);
+  server.accepts = "c";
+  expect(await read(client)).toBe(1);
+});
+
+it("gets a new token if the one on the device has expired too", async () => {
+  Object.assign(server, { accepts: "a", makes: ["a", "b"], isDeviceFull: true });
+  const client = await open();
+  expect(await read(client)).toBe(1);
+  server.accepts = "b";
+  expect(await read(client)).toBe(1);
+  expect(server.asked).toBe(2);
+});
+
+it("asks again at once if there was no connection to ask for a token", async () => {
+  Object.assign(server, { accepts: "new", makes: ["new"] });
+  const session = vi.fn(async (): Promise<string | null> => null);
+  const client = createTursoClient("ann", "stored", (old) =>
+    getTursoToken("ann", session, "", old),
+  );
+  await expect(read(client)).rejects.toThrow("Network request failed");
+  session.mockResolvedValue("session");
+  expect(await read(client)).toBe(1);
 });

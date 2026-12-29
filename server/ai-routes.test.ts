@@ -5,14 +5,12 @@ const h = vi.hoisted(() => ({ verifyToken: vi.fn() }));
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
 vi.mock("@clerk/backend", () => ({ verifyToken: h.verifyToken }));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
-vi.mock("./middleware/rateLimit", () => ({
-  rateLimit: () => (_: unknown, next: () => unknown) => next(),
-}));
 vi.mock("./lib/kanji-lore", () => ({
   glyphOriginFor: async () => null,
   crowdStoryFor: async () => null,
 }));
 
+import { allowUncountedAi } from "../api/_shared/rate-limit";
 import { app } from "./app";
 
 const ROUTES: [string, unknown, unknown][] = [
@@ -41,6 +39,8 @@ const ask = async (path: string, body: unknown) => {
 };
 
 beforeEach(() => {
+  vi.stubEnv("TURSO_QUOTA_DB_URL", "");
+  allowUncountedAi();
   h.verifyToken.mockReset().mockResolvedValue({ sub: "user" });
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("CLERK_SECRET_KEY", "key");

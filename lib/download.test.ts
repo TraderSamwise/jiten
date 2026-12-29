@@ -104,6 +104,20 @@ describe.each<[string, () => Promise<unknown>]>([
   });
 });
 
+it.each([
+  ["45", "in 45 seconds"],
+  ["60", "in 1 minute"],
+  ["301", "in 6 minutes"],
+  ["Wed, 21 Oct 2026 07:28:00 GMT", "in a few minutes"],
+  [null, "in a few minutes"],
+])("says when to try again after too many requests (%s)", async (after, inWords) => {
+  const headers = after ? { "Retry-After": after } : undefined;
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 429, headers }));
+  await expect(syosetu.searchNovels("山")).rejects.toThrow(
+    `Syosetu API error: too many requests. Try again ${inWords}.`,
+  );
+});
+
 it("a download is not given up for the time the app was asleep", async () => {
   const site = openSite();
   const outcome = follow(syosetu.fetchChapterText("n1", 1));

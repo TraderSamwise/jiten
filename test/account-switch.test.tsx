@@ -72,6 +72,9 @@ const h = vi.hoisted(() => ({
   getToken: async (_options?: { skipCache?: boolean }): Promise<string | null> => "t",
   /** What the server answers a request for a token with. */
   tokenStatus: 200,
+  /** The token it answers with, and how often it was asked. */
+  token: "token",
+  tokensAsked: 0,
   /** A statement the browser's database takes long over. */
   slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
@@ -102,7 +105,9 @@ vi.stubGlobal("fetch", async (to: string | Request, init?: RequestInit) => {
   if (typeof to !== "string") return h.toCloud!(to, init);
   await new Promise((resolve) => setTimeout(resolve, 20));
   reach();
-  return new Response(JSON.stringify({ jwt: "token" }), { status: h.tokenStatus });
+  h.tokensAsked += 1;
+  const answer = h.tokenStatus === 200 ? { jwt: h.token } : { error: "Try again in 5 minutes." };
+  return new Response(JSON.stringify(answer), { status: h.tokenStatus });
 });
 vi.stubGlobal("__expoSqliteCloseVFS", async () => {
   h.handOvers += 1;
@@ -211,7 +216,8 @@ vi.mock("@/db/user-provider", () => ({
 vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => !h.syncOff,
   REQUEST_LIMIT_MS: 120_000,
-  createTursoClient: (user: string) => h.clouds[user].client,
+  createTursoClient: (user: string, ...access: unknown[]) =>
+    h.clouds[user].connect?.(user, ...access) ?? h.clouds[user].client,
 }));
 
 const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
@@ -451,6 +457,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       refused: false,
       getToken: async () => "t",
       tokenStatus: 200,
+      token: "token",
+      tokensAsked: 0,
     });
     Object.assign(h, {
       app: null,
@@ -2912,6 +2920,151 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(130_000);
       expect(h.user).toBeNull();
       expect(await rows(h.device)).toEqual([]);
+    });
+  });
+
+  describe("with a token that has expired", () => {
+    /** The token expires as the next request like this one arrives. */
+    let expiresAt: RegExp | null;
+    let failures: number;
+    const expire = () => (h.token += "+");
+    beforeEach(async () => {
+      expiresAt = null;
+      failures = 0;
+      vi.stubEnv("EXPO_PUBLIC_TURSO_ORG", "org");
+      const { ann } = h.clouds;
+      ann.connect = (
+        await vi.importActual<typeof import("@/db/turso-client")>("@/db/turso-client")
+      ).createTursoClient;
+      h.toCloud = async (request) => {
+        const body = await request.text();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (expiresAt?.test(body)) {
+          expiresAt = null;
+          expire();
+        }
+        if (request.headers.get("authorization") === `Bearer ${h.token}`)
+          return answerOverHttp(ann.raw, body);
+        return new Response('{"error":"Unauthorized: `The JWT has expired`"}', { status: 401 });
+      };
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    async function open() {
+      await start(platform);
+      setUser("ann");
+      failures += await announced(20);
+    }
+    /** Nobody was told of anything, and both sides have all there is. */
+    async function expectAllSynced(names: string[], tokensAsked: number) {
+      expect([failures, h.alerts, h.questions]).toEqual([0, [], []]);
+      expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null, isDirty: false });
+      expect(h.tokensAsked).toBe(tokensAsked);
+      expect(h.storage.get("turso_token_ann")).toBe(h.token);
+      expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll(names)));
+      expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+    }
+
+    it("gets another at the first sync after the app was closed for long", async () => {
+      h.storage.set("turso_token_ann", "of last month");
+      await setDataOwner(h.device, "ann");
+      const name = await add(h.device, "ann");
+      await open();
+      await expectAllSynced([name], 1);
+    });
+
+    it("gets another each week while the app stays open", async () => {
+      await open();
+      const names: string[] = [];
+      for (let week = 0; week < 3; week++) {
+        expire();
+        names.push(await add(h.clouds.ann.db, "ann"));
+        await h.clouds.ann.db.runAsync(
+          "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', ?)",
+          [String(100 * (week + 1))],
+        );
+        names.push(await edit("ann"));
+        failures += await announced(700);
+      }
+      await expectAllSynced(names, 4);
+    });
+
+    it.each([
+      ["at the first read", /push_version'"/],
+      ["while comparing", /FROM lists[^"]*GROUP BY/],
+      ["while downloading", /SELECT id, [^"]* FROM lists WHERE/],
+      ["while sending", /INSERT OR IGNORE INTO lists/],
+      ["while sending a text", /UPDATE books SET raw_content/],
+    ])("goes on with a sync if that happens %s", async (_, request) => {
+      await open();
+      const theirs = await add(h.clouds.ann.db, "ann");
+      await h.clouds.ann.db.runAsync(
+        "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', '9')",
+      );
+      const ours = await edit("ann");
+      expiresAt = request;
+      void h.app.sync.triggerSync(true);
+      failures += await announced(20);
+      expect(expiresAt).toBeNull();
+      await expectAllSynced([theirs, ours], 2);
+      const text = "SELECT raw_content FROM books WHERE id = ?";
+      expect(await h.clouds.ann.db.getFirstAsync(text, [ours])).toEqual({ raw_content: "text" });
+      expect(await h.device.getFirstAsync(text, [theirs])).toEqual({ raw_content: "text" });
+    });
+
+    it("gets another for a hard sync", async () => {
+      h.hardSync = true;
+      await open();
+      const name = await edit("ann");
+      expire();
+      replace["a hard sync"]();
+      failures += await announced(20);
+      expect(h.closed).toBe(1);
+      await expectAllSynced([name], 2);
+    });
+
+    it.each([
+      ["before", null],
+      ["while the cloud is emptied", /DELETE FROM lists/],
+      ["just after that", /SELECT 1 FROM lists LIMIT 1/],
+    ])("gets another to delete the account (%s)", async (_, request) => {
+      h.deleteAccount = async () => setUser(null);
+      await open();
+      if (request) expiresAt = request;
+      else expire();
+      await deleteAccount();
+      expect([h.user, expiresAt, h.alerts]).toEqual([null, null, []]);
+      expect(await rows(h.device)).toEqual([]);
+      expect(await rows(h.clouds.ann.db)).toEqual([]);
+      expect(h.tokensAsked).toBe(2);
+    });
+
+    it("says nothing while there is no way to get another, and goes on at once then", async () => {
+      await open();
+      expire();
+      h.offline = true;
+      const name = await edit("ann");
+      failures += await announced(300);
+      expect(h.app.sync.isDirty).toBe(true);
+      h.offline = false;
+      failures += await announced(35);
+      await expectAllSynced([name], 2);
+    });
+
+    it("says when to try again if there were too many requests, and goes on by itself", async () => {
+      await open();
+      expire();
+      h.tokenStatus = 429;
+      const name = await edit("ann");
+      expect(await announced(120)).toBe(1);
+      expect(h.app.sync).toMatchObject({
+        isDirty: true,
+        lastError: "The server gave no access to your data (429). Try again in 5 minutes.",
+      });
+      h.tokenStatus = 200;
+      const { tokensAsked } = h;
+      await pass(100_000);
+      await expectAllSynced([name], tokensAsked + 1);
     });
   });
 

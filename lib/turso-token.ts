@@ -36,14 +36,17 @@ export async function getTursoToken(
   // This is how Clerk says that there is no connection.
   if (!clerkToken) throw new Error("Network request failed");
 
-  const response = await fetch(`${apiBaseUrl}/api/turso-token`, {
+  const response = await fetch(`${apiBaseUrl}/api/turso-token?renews=1`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${clerkToken}`,
     },
   });
-  const jwt = response.ok ? (await response.json()).jwt : null;
-  if (!jwt) throw new Error(`The server gave no access to your data (${response.status}).`);
+  const { jwt, error } = await response.json().catch(() => ({}));
+  if (!response.ok || !jwt) {
+    const reason = response.status === 429 && error ? ` ${error}` : "";
+    throw new Error(`The server gave no access to your data (${response.status}).${reason}`);
+  }
 
   if (signOuts !== signOutsBefore) return jwt;
   // Without room for it on the device it still serves until the app is closed.
