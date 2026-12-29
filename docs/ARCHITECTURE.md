@@ -786,7 +786,7 @@ Use `Pressable` from `components/ui/pressable.tsx`, not the one of react-native.
 
 - `selected` marks an option or a toggle as chosen. The web is told with `aria-pressed` and the phones with `accessibilityState.selected`, as react-native-web ignores `accessibilityState`. Of the other states, `aria-expanded` and `aria-busy` work on both, and `disabled` is enough by itself.
 - **A button holds no other control.** A browser would press the outer one at a space typed into a field inside, and VoiceOver does not see what is inside. An area with controls in it is `pressedBy="pointer"`: it takes taps and nothing else. A part of it without controls, mostly its title, is `pressedBy="keys"` and does the same for the keyboard and screen readers. See the cards in `app/(tabs)/lists/index.tsx`.
-- **A backdrop is `pressedBy="pointer"` too.** A `<button>` that is `position: absolute` shrinks to its content, whatever `left` and `right` say.
+- **A backdrop is `pressedBy="pointer"` too**, if something else closes what lies on it. A `<button>` that is `position: absolute` shrinks to its content, whatever `left` and `right` say, so one that is a button needs a width and a height.
 
 `test/real-pages.tsx` draws the real pages with react-native-web in jsdom, and `pressKey` does what a browser does with Enter and Space.
 

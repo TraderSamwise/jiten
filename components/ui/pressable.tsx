@@ -1,5 +1,9 @@
 import * as React from "react";
-import { Pressable as BarePressable, type PressableProps as BareProps } from "react-native";
+import {
+  Platform,
+  Pressable as BarePressable,
+  type PressableProps as BareProps,
+} from "react-native";
 
 export interface PressableProps extends BareProps {
   /** For an option or a toggle: whether it is the chosen one. */
@@ -12,7 +16,9 @@ export interface PressableProps extends BareProps {
 }
 
 const POINTER = { accessible: false, tabIndex: -1 } as const;
-const PASS_THROUGH = { pointerEvents: "none" } as const;
+// The area shows that it is pressed, so on the web the mouse goes through to it. Not on a phone,
+// where TalkBack would not find under a finger what lets touches through.
+const PASS_THROUGH = Platform.OS === "web" ? ({ pointerEvents: "none" } as const) : undefined;
 
 /** What react-native has, and it says that it is a button. On the web it is one, so Space acts. */
 const Pressable = React.forwardRef<React.ComponentRef<typeof BarePressable>, PressableProps>(
@@ -26,7 +32,7 @@ const Pressable = React.forwardRef<React.ComponentRef<typeof BarePressable>, Pre
         "aria-pressed": selected,
       })}
       {...props}
-      {...(pressedBy === "keys" && { style: PASS_THROUGH })}
+      {...(pressedBy === "keys" && PASS_THROUGH && { style: PASS_THROUGH })}
     />
   ),
 );

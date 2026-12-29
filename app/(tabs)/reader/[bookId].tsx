@@ -377,9 +377,7 @@ function JumpSlider({
   const textColor = isDark ? "#fff" : "#000";
 
   return (
-    <Pressable
-      pressedBy="pointer"
-      onPress={onDismiss}
+    <View
       style={{
         position: "absolute",
         top: 0,
@@ -391,8 +389,11 @@ function JumpSlider({
       }}
     >
       <Pressable
-        pressedBy="pointer"
-        onPress={(e) => e.stopPropagation()}
+        style={{ position: "absolute", width: "100%", height: "100%", top: 0 }}
+        accessibilityLabel="Close"
+        onPress={onDismiss}
+      />
+      <View
         style={{
           backgroundColor: bg,
           paddingHorizontal: 20,
@@ -469,8 +470,8 @@ function JumpSlider({
             }}
           />
         </View>
-      </Pressable>
-    </Pressable>
+      </View>
+    </View>
   );
 }
 

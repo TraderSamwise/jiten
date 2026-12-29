@@ -203,13 +203,14 @@ export default function ListDetailScreen() {
             onPress={() => setMenuVisible((v) => !v)}
             className="mr-2 p-2"
             accessibilityLabel="List menu"
+            aria-expanded={menuVisible}
           >
             <EllipsisVertical size={20} className="text-foreground" />
           </Pressable>
         ),
       });
     }
-  }, [list?.name]);
+  }, [list?.name, menuVisible]);
 
   // Initial load (with spinner)
   useEffect(() => {
