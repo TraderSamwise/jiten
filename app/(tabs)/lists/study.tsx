@@ -1589,7 +1589,7 @@ function StudyScreen() {
     // Find next pending card after current position
     const nextPending = refilled.findIndex((c, i) => i > cursorPos && c.status === "pending");
     if (nextPending >= 0) {
-      moveOn(nextPending);
+      moveCursor(nextPending);
     } else if (sessionMode === "srs" && isCardReturning()) {
       // FSRS: learning cards still on timers — show waiting screen
       setSessionPhase("waiting");
@@ -1918,13 +1918,6 @@ function StudyScreen() {
     }
   }
 
-  /** To the next card to answer, once an answer is stored. */
-  function moveOn(newCursor: number) {
-    // Or the button that Tab went to would rate that card before it was turned.
-    if (Platform.OS === "web") dropFocus();
-    moveCursor(newCursor);
-  }
-
   const hasPrev = cursor > 0;
   const hasNext = currentCard?.status === "rated" && cursor < cards.length - 1;
 
@@ -1957,9 +1950,13 @@ function StudyScreen() {
 
   function answer(rate: () => Promise<void>, retry = "Rate the card again.") {
     if (answeringRef.current) return;
+    // Or the button that Tab went to would rate the next card before it was turned.
+    const button = Platform.OS === "web" && navigation.isFocused() ? dropFocus() : null;
     answeringRef.current = rate()
       .catch((err) => {
         console.error("answer error:", err);
+        // The same card is still up, and Enter must not do what another button says.
+        button?.focus();
         // Another window has the database: the user is told of that already.
         if (isElsewhereError(err)) return;
         alert("Answer not saved", `Your answer could not be saved. ${retry}`);
@@ -2063,7 +2060,7 @@ function StudyScreen() {
     } else if (cursor + 1 >= updatedCards.length) {
       reloadQueue(); // add_order: load next batch
     } else {
-      moveOn(cursor + 1);
+      moveCursor(cursor + 1);
     }
   }
 
@@ -2154,7 +2151,7 @@ function StudyScreen() {
     } else if (cursor + 1 >= updatedCards.length) {
       reloadQueue(); // add_order: load next batch
     } else {
-      moveOn(cursor + 1);
+      moveCursor(cursor + 1);
     }
   }
 

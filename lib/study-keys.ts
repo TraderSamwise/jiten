@@ -26,9 +26,12 @@ export function isStudyKey(
   return !(isOnControl && (e.key === "Enter" || e.key === " "));
 }
 
-/** Lets go of what has the focus, so that the keys are the study page's. */
-export function dropFocus() {
-  if (!isDialogOpen()) (document.activeElement as HTMLElement | null)?.blur();
+/** Lets go of what has the focus, so that the keys are the study page's. Returns what had it. */
+export function dropFocus(): HTMLElement | null {
+  if (isDialogOpen()) return null;
+  const focused = document.activeElement as HTMLElement | null;
+  focused?.blur();
+  return focused;
 }
 
 /** Has a click, unlike Tab, not leave the focus on a button, which would then keep Enter. */

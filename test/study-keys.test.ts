@@ -78,7 +78,7 @@ const REAL_PAGES: Record<string, string> = {
   "@/db/search": `
     const word = (id) => ({
       id, common: true, jlptLevel: null, pitchAccents: [],
-      kanji: [{ text: "word" + id, common: true, tags: [] }],
+      kanji: [{ text: window.spelling[id] ?? "word" + id, common: true, tags: [] }],
       kana: [{ text: "ね", romaji: null, common: true, tags: [] }],
       senses: [{ partOfSpeech: [], glosses: [{ lang: "eng", text: "meaning" + id }] }],
     });
@@ -89,7 +89,11 @@ const REAL_PAGES: Record<string, string> = {
     const kanji = {
       literal: "水", meanings: [], readingsOn: [], readingsKun: [], nanori: [],
     };
-    ${withAny("{ getKanjiAsync: async () => kanji }", NOTHING)}`,
+    const getSimilarKanjiAsync = async (_, literal) =>
+      literal === "待" ? [{ literal: "持", score: 0.9, rank: 1 }] : [];
+    const getKanjiBatchAsync = async (_, literals) =>
+      literals.map((literal) => ({ ...kanji, literal }));
+    ${withAny("{ getKanjiAsync: async () => kanji, getSimilarKanjiAsync, getKanjiBatchAsync }", NOTHING)}`,
   // Shown as their names, for the test to find.
   "@/lib/icons": withAny("{}", "(own[name] = () => <i>{name}</i>)"),
   "react-native-reanimated": `
@@ -129,7 +133,7 @@ class StudyApp extends WebApp {
     super(dom);
   }
 
-  static async study(mode: string, change = "") {
+  static async study(mode: string, change = "", spelling: Record<number, string> = {}) {
     const script = await (bundled ??= bundleWeb(ENTRY, REAL_PAGES));
     const db = createTestDb();
     await db.runAsync(
@@ -161,7 +165,12 @@ class StudyApp extends WebApp {
       pretendToBeVisual: true,
       virtualConsole,
     });
-    Object.assign(dom.window, { userDb: db, setImmediate: (run: () => void) => setTimeout(run) });
+    Object.assign(dom.window, {
+      alert() {},
+      userDb: db,
+      spelling,
+      setImmediate: (run: () => void) => setTimeout(run),
+    });
     script.runInContext(dom.getInternalVMContext());
     const app = new StudyApp(dom, db);
     await app.settle();
@@ -244,18 +253,36 @@ class StudyApp extends WebApp {
     field.dispatchEvent(new this.dom.window.Event("input", { bubbles: true }));
   }
 
-  /** Keeps the next cards of a sequential list waiting, until the result is called. */
-  holdCards() {
-    const { getAllAsync } = this.db;
+  /** Keeps the statements with that text waiting, until the result is called. */
+  hold(text: string) {
+    const { db } = this;
+    const { getAllAsync, runAsync } = db;
     let letGo = () => {};
     const held = new Promise<void>((resolve) => (letGo = resolve));
-    this.db.getAllAsync = async (sql: string, params?: any[]) => {
-      if (/SELECT id, entry_id, kanji_literal/.test(sql)) await held;
+    const waits = async (sql: string) => {
+      if (sql.includes(text)) await held;
+    };
+    db.getAllAsync = async (sql: string, params?: any[]) => {
+      await waits(sql);
       return getAllAsync(sql, params) as any;
+    };
+    db.runAsync = async (sql: string, params?: any[]) => {
+      await waits(sql);
+      return runAsync(sql, params);
     };
     return async () => {
       letGo();
       await this.settle();
+    };
+  }
+
+  /** Has the database refuse the next write of an answer. */
+  refuseOnce() {
+    const { runAsync } = this.db;
+    this.db.runAsync = async (sql: string, params?: any[]) => {
+      if (!sql.startsWith("UPDATE srs_cards")) return runAsync(sql, params);
+      this.db.runAsync = runAsync;
+      throw new Error("Write refused");
     };
   }
 
@@ -274,8 +301,8 @@ class StudyApp extends WebApp {
 
 const apps: StudyApp[] = [];
 afterAll(() => apps.forEach((app) => app.close()));
-async function open(mode = "simple_srs", change?: string) {
-  const app = await StudyApp.study(mode, change);
+async function open(mode = "simple_srs", change?: string, spelling?: Record<number, string>) {
+  const app = await StudyApp.study(mode, change, spelling);
   apps.push(app);
   return app;
 }
@@ -430,6 +457,7 @@ describe.concurrent("a key of the study page", () => {
 
   it.each([
     ["simple_srs", "Fail", "1:0"],
+    ["add_order", "Fail", "1:0"],
     ["add_order", "Pass", "1:1"],
   ])("turns the next card after Tab and Enter (%s, %s)", async (mode, button, answer) => {
     const app = await open(mode);
@@ -440,6 +468,56 @@ describe.concurrent("a key of the study page", () => {
     expect(await app.answers()).toEqual([answer]);
     await app.key("Enter");
     expect(await app.answers()).toEqual([answer, "2:1"]);
+  });
+
+  it("turns the next card after a dialog that opened while Fail was stored", async () => {
+    // Words that look alike, one of which was often failed.
+    const spelling = { 1: "待つ", 2: "持つ" };
+    const app = await open("simple_srs", "UPDATE srs_cards SET reps = 9, lapses = 8", spelling);
+    const showDialog = app.hold("SELECT entry_id FROM list_entries");
+    await app.key("1");
+    await app.key("Enter");
+    const store = app.hold("UPDATE srs_cards SET simple_stage");
+    app.focus("Fail");
+    await app.key("Enter");
+    await showDialog();
+    expect(app.isDialogOpen).toBe(true);
+    await store();
+    await app.click("Dismiss");
+    await app.key("Enter");
+    expect([app.isDialogOpen, await app.answers()]).toEqual([false, ["1:0", "2:0"]]);
+  });
+
+  it("stores a fail with Enter once more, after the first was refused", async () => {
+    const app = await open();
+    await app.key("Enter");
+    app.focus("Fail");
+    app.refuseOnce();
+    await app.key("Enter");
+    expect(await app.answers()).toEqual([]);
+    await app.key("Enter");
+    expect(await app.answers()).toEqual(["1:0"]);
+  });
+
+  it("leaves the search of another tab the focus when an answer is stored late", async () => {
+    const app = await open();
+    await app.key("Enter");
+    const store = app.hold("UPDATE srs_cards SET simple_stage");
+    await app.key("1");
+    await app.click("Dictionary");
+    const search = app.field("Search");
+    app.focus(search);
+    await store();
+    await app.key("2");
+    expect([search.value, await app.answers()]).toEqual(["2", ["1:0"]]);
+  });
+
+  it("does nothing more while it is held", async () => {
+    const app = await open();
+    await app.key("Enter", { repeat: true });
+    await app.key("Enter");
+    for (const key of ["Enter", SPACE, "1", "2", "3"]) await app.key(key, { repeat: true });
+    expect(await app.answers()).toEqual([]);
   });
 
   it("rates after a click on the flag", async () => {
@@ -482,7 +560,7 @@ describe.concurrent("a key of the study page", () => {
     await app.click("Settings");
     await app.click("Options");
     await app.click("Sequential");
-    const letGo = app.holdCards();
+    const letGo = app.hold("SELECT id, entry_id, kanji_literal");
     await app.click("Save");
     expect([app.isDialogOpen, app.shows("Loading study session...")]).toEqual([false, true]);
     await app.key("Enter");
