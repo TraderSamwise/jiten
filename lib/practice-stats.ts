@@ -1,7 +1,7 @@
 import { cardsIn, isWordIn, singleList } from "./list-scope";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
-import { getDayLabel, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
+import { getDayLabel, getDayStartISO, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
 
 /**
  * One answer counts as this much practice at most: nobody was studying while a
@@ -15,23 +15,53 @@ const SESSION_MS = `MIN(duration_ms, total_items * ${ANSWER_LIMIT_MS})`;
 /** An answer's event is stored right after its review, and no card returns sooner than in a minute. */
 const EVENT_FOLLOWS_WITHIN = "+30 seconds";
 
+/** A condition on the time of an answer, given the column that has it. */
+interface Period {
+  sql: (column: string) => string;
+  args: unknown[];
+}
+
+const onDay = (day: string, resetHour: number): Period => ({
+  // The range spares SQLite the time zone of all others. No zone is two days off.
+  sql: (column) =>
+    `${column} BETWEEN date(?, '-2 days') AND date(?, '+3 days') AND ${sqlDayExpr(column, resetHour)} = ?`,
+  args: [day, day, day],
+});
+
+type AnswerColumns = Partial<Record<"list_id" | "entry_id" | "kanji_literal", unknown>>;
+
+/** What to look for, as every answer of all lists counts if there is none. */
+const ofList = (listId?: string | null): AnswerColumns => (listId ? { list_id: listId } : {});
+
 /**
  * SQL for every answer, once each, that has these values. An FSRS answer is stored as a review
  * and as an event, but some have only the review: those from before March 2026, those to kanji
  * from before 29 December 2026, and those that came with an imported list.
+ * With `removedToo` those to cards that were deleted since are among them.
  */
-function answersWith(match: Partial<Record<"list_id" | "entry_id" | "kanji_literal", unknown>>) {
+function answersWith(
+  match: AnswerColumns,
+  { period, removedToo = false }: { period?: Period; removedToo?: boolean } = {},
+) {
   const where = Object.keys(match).map((column) => `${column} IS ?`);
+  const ofEvent = [...where, ...(period ? [period.sql("reviewed_at")] : [])];
+  const ofReview = [
+    ...where.map((is) => `card.${is}`),
+    ...(period ? [period.sql("review.reviewed_at")] : []),
+    ...(removedToo ? [] : ["card.deleted_at IS NULL"]),
+  ];
   // In another list the same answer may have its event, and so may a copy of the review.
   const sameList = "list_id" in match ? "AND +event.list_id IS card.list_id" : "";
   // The "+" keeps SQLite off the other indexes: by the time there are only a few to look at.
   const sql = `
-    SELECT entry_id, kanji_literal, correct, reviewed_at FROM practice_events
-    WHERE ${where.join(" AND ")}
+    SELECT entry_id, kanji_literal, correct, reviewed_at, practice_mode, session_id, response_ms,
+      typed_answer, assisted
+    FROM practice_events WHERE ${ofEvent.join(" AND ") || "TRUE"}
     UNION ALL
-    SELECT card.entry_id, card.kanji_literal, MAX(review.rating > 1), review.reviewed_at
+    SELECT card.entry_id, card.kanji_literal, MAX(review.rating > 1), review.reviewed_at,
+      'flashcard', NULL, NULL, NULL, 0
     FROM srs_cards card JOIN review_logs review ON review.card_id = card.id
-    WHERE card.deleted_at IS NULL AND ${where.map((is) => `card.${is}`).join(" AND ")}
+    WHERE ${[...ofReview, "TRUE"].join(" AND ")}
       AND NOT EXISTS (
         SELECT 1 FROM practice_events event
         WHERE +event.entry_id = card.entry_id AND +event.kanji_literal IS card.kanji_literal
@@ -39,8 +69,8 @@ function answersWith(match: Partial<Record<"list_id" | "entry_id" | "kanji_liter
           AND event.reviewed_at BETWEEN review.reviewed_at
             AND strftime('%Y-%m-%dT%H:%M:%fZ', review.reviewed_at, '${EVENT_FOLLOWS_WITHIN}'))
     GROUP BY card.entry_id, card.kanji_literal, review.reviewed_at`;
-  const values = Object.values(match);
-  return { sql, args: [...values, ...values] };
+  const args = [...Object.values(match), ...(period?.args ?? [])];
+  return { sql, args: [...args, ...args] };
 }
 
 export interface LeechCard {
@@ -124,20 +154,17 @@ export async function getDailyActivity(
   days: number = 90,
   resetHour: number = 0,
 ): Promise<DailyActivity[]> {
-  const dayExpr = sqlDayExpr("reviewed_at", resetHour);
-  const params: any[] = [days];
-  let where = "";
-  if (listId) {
-    where = "AND list_id = ?";
-    params.push(listId);
-  }
+  const first = shiftDay(getLogicalToday(resetHour), -days);
+  const answers = answersWith(ofList(listId), {
+    period: { sql: (column) => `${column} >= ?`, args: [getDayStartISO(first, resetHour)] },
+    removedToo: true,
+  });
   return userDb.getAllAsync<DailyActivity>(
-    `SELECT ${dayExpr} as day, COUNT(*) as reviews, SUM(correct) as correct,
-            COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
-     FROM practice_events
-     WHERE reviewed_at >= date('now', '-${resetHour} hours', '-' || ? || ' days') ${where}
+    `SELECT ${sqlDayExpr("reviewed_at", resetHour)} as day, COUNT(*) as reviews,
+            SUM(correct) as correct, COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
+     FROM (${answers.sql})
      GROUP BY day ORDER BY day`,
-    params,
+    answers.args,
   );
 }
 
@@ -307,16 +334,18 @@ export async function getTodaySummary(
 ): Promise<TodaySummary> {
   const listFilter = listId ? "AND list_id = ?" : "";
   const today = getLogicalToday(resetHour);
-  const dayExpr = sqlDayExpr("reviewed_at", resetHour);
+  const answers = answersWith(ofList(listId), {
+    period: onDay(today, resetHour),
+    removedToo: true,
+  });
   const dayExprStarted = sqlDayExpr("started_at", resetHour);
   const params = listId ? [today, listId] : [today];
 
   const events = await userDb.getFirstAsync<{ reviews: number; correct: number; timeMs: number }>(
     `SELECT COUNT(*) as reviews, COALESCE(SUM(correct), 0) as correct,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
-     FROM practice_events
-     WHERE ${dayExpr} = ? ${listFilter}`,
-    params,
+     FROM (${answers.sql})`,
+    answers.args,
   );
 
   const sess = await userDb.getFirstAsync<{ sessions: number }>(
@@ -348,13 +377,15 @@ export async function getCurrentStreak(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<StreakInfo> {
-  const dayExpr = sqlDayExpr("reviewed_at", resetHour);
-  const listFilter = listId ? "WHERE list_id = ?" : "";
-  const params = listId ? [listId] : [];
-
+  const day = sqlDayExpr("reviewed_at", resetHour);
+  // Many answers have both, which is of no matter here. Those with only a review are in
+  // `answersWith`.
   const days = await userDb.getAllAsync<{ day: string }>(
-    `SELECT DISTINCT ${dayExpr} as day FROM practice_events ${listFilter} ORDER BY day DESC`,
-    params,
+    `SELECT ${day} as day FROM practice_events ${listId ? "WHERE list_id = ?" : ""}
+     UNION SELECT ${day} FROM review_logs
+       WHERE card_id IN (SELECT id FROM srs_cards ${listId ? "WHERE list_id = ?" : ""})
+     ORDER BY day DESC`,
+    listId ? [listId, listId] : [],
   );
 
   if (days.length === 0) return { current: 0, longest: 0 };
@@ -406,19 +437,19 @@ export async function getDayReviewEvents(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<DayReviewEvent[]> {
-  const dayExpr = sqlDayExpr("reviewed_at", resetHour);
-  const listFilter = listId ? "AND list_id = ?" : "";
-  const params: any[] = [day, ...(listId ? [listId] : [])];
+  const answers = answersWith(ofList(listId), {
+    period: onDay(day, resetHour),
+    removedToo: true,
+  });
   return userDb.getAllAsync<DayReviewEvent>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             session_id as sessionId, practice_mode as practiceMode,
             correct, COALESCE(assisted, 0) as assisted,
             ${ANSWER_MS} as responseMs, typed_answer as typedAnswer,
             reviewed_at as reviewedAt
-     FROM practice_events
-     WHERE ${dayExpr} = ? ${listFilter}
+     FROM (${answers.sql})
      ORDER BY reviewed_at ASC`,
-    params,
+    answers.args,
   );
 }
 

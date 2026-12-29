@@ -667,9 +667,10 @@ The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a
 
 ### Cross-database search workaround
 
-The dict DB and user DB are separate SQLite databases, so we can't do a cross-DB join. Instead, `searchListEntries()` in `db/search.ts` runs a normal dictionary search with a high limit (500 results), then intersects the results with the set of entry IDs in the list.
+The dictionary and the user's data are separate databases, which cannot be joined. So `searchListEntries()` in `db/search.ts` gives the ids of the list to a normal dictionary search and keeps what is in the list.
 
-**Limitation:** If a list has thousands of entries and the search term matches many words in the dictionary but only a few are in the list, results may be incomplete if those few fall outside the top 500 dict results. If this becomes a problem, the fix would be to add an `entryIdFilter` parameter to each internal search function (`searchJapanese`, `searchRomaji`, `searchEnglish`) with `AND entry_id IN (...)` constraints pushed into the SQL queries.
+- **Spelling, in kana, kanji or romaji:** finds every word of the list that begins with the query. One kana begins thousands of words, more than the search looks at, so in that case `matchPrefixes()` asks a second time for those of the list alone.
+- **Meaning:** looks at the 1,000 to 2,000 best matches of the whole dictionary, so a word like "to" or "of", which more entries have, can leave some of the list out.
 
 Kanji entries in lists are searched separately via simple literal/meaning matching since kanji lists are small.
 
@@ -1641,6 +1642,7 @@ A list studied in order (`add_order`) has no schedule, only the learner's place 
 
 - **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none, and neither does one whose database refuses the write as the screen is left. The answers themselves are stored one by one, so those are never lost. The games store a summary only when they are finished
 - **A session that crosses the reset hour** is in the review of both days. Each shows the answers given on it and that part of the duration which matches its share of the answers. The daily totals go by answer, and only the number of sessions by the day they began
+- **The streak, the calendar, today's numbers and the review of a day count every answer,** with or without an event, by the user's day. One known only from its review has no time and belongs to no session. Answers to cards that were deleted since count too, as their events do, but not among the leeches. A list imported with someone else's progress brings days of theirs
 - **Every answer is an event** (`practice_events`), of a kanji too since 29 December 2026. Kanji all have the `entry_id` 0, so tell words apart by `entry_id` and `kanji_literal` together (`isWordIn()` in `lib/list-scope.ts`)
 - **An FSRS answer is stored twice,** as a review (`review_logs`) and as an event. `answersWith()` counts it once: all events, and those reviews that no event of the same word follows within 30 seconds. The app stores the event right after the review, and no learning step is shorter than a minute. Reviews without an event are the answers from before March 2026, those to kanji from before 29 December 2026, those that came with an imported list, and the "Again" that adding a mixed-up word to the reviews writes, which nothing tells from an answer
 - **Leeches** are words that are in the list now. The history of a removed word stays, but does not make it a leech
