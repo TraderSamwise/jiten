@@ -32,12 +32,11 @@ import {
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   commonerFirst,
-  compareUsage,
   entryInflects,
   kanaFit,
   scoreKanaSpelling,
   sortByScoreAndUse,
-  usageOf,
+  usageOfForm,
   type Usage,
 } from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
@@ -803,16 +802,13 @@ async function inOrderOfUse(
   const usage = new Map<TapCandidate, Usage>();
   for (const candidate of candidates) {
     if (candidate.reasons.length === 0) continue;
-    const entries = (await lookupOnce(candidate.word)).filter((entry) =>
-      entryAdmitsTapInflection(candidate, entry),
+    const { word } = candidate;
+    const verbs = (await lookupOnce(word)).filter(
+      (entry) => usageOfForm(entry, word) && entryAdmitsTapInflection(candidate, entry),
     );
-    const best = entries
-      .flatMap((entry) => {
-        const used = usageOf(entry, candidate.word);
-        return used ? [used] : [];
-      })
-      .sort(compareUsage);
-    if (best.length > 0) usage.set(candidate, best.at(-1)!);
+    const [likeliest] = sortByScoreAndUse(verbs, word, () => 0);
+    const used = likeliest && usageOfForm(likeliest, word);
+    if (used) usage.set(candidate, used);
   }
   return commonerFirst(candidates, (candidate) => usage.get(candidate) ?? null);
 }

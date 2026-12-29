@@ -10,7 +10,14 @@ import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { hasNameFreqColumn } from "./ext-columns";
-import { commonerFirst, compareUsage, nounReadingUsage, usageOf, type Usage } from "./usage";
+import {
+  commonerFirst,
+  compareUsage,
+  nounReadingUsage,
+  usageOf,
+  usageOfForm,
+  type Usage,
+} from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 import {
   classifyReaderReadingPattern,
@@ -152,6 +159,8 @@ export interface DictMatch {
   irregularReading: boolean;
   /** Null for a noun, see `usageOf`. */
   usage: Usage | null;
+  /** The same against another dictionary form, see `usageOfForm`. */
+  formUsage: Usage | null;
   /** What the entry inflects as, to tell 解る from 解く at 解った. */
   typeMask: number;
   /**
@@ -448,6 +457,7 @@ async function batchLookup(
         jlptLevel: entryJlpt.get(id) ?? null,
         irregularReading: entryIrregular.get(id) ?? false,
         usage,
+        formUsage: usageOfForm(spelledAs(id), word),
         typeMask: posTagsToTypeMask(
           (entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech),
         ),
@@ -817,7 +827,7 @@ export async function resolveFuriganaBatch(
   for (const surface of surfaces) {
     const deinflected = commonerFirst(surfaceToDeinflected.get(surface)!, ({ word, entryMask }) => {
       const match = lookupMap.get(word);
-      return match && (match.typeMask & entryMask) !== 0 ? match.usage : null;
+      return match && (match.typeMask & entryMask) !== 0 ? match.formUsage : null;
     });
     let bestWordMatch: {
       match: DictMatch;
