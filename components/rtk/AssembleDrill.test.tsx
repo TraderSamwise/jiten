@@ -19,6 +19,7 @@ vi.mock("react-native", () => ({
     <button onClick={onPress}>{children}</button>
   ),
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }));
 
 vi.mock("@/components/ui/text", () => ({
