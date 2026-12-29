@@ -56,19 +56,21 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
   const navigation = useNavigation();
   const inputRef = useRef<TextInput>(null);
   const isIndex = route.name === "index";
+  // A kanji's page opens the search by component above itself.
+  const { routes } = navigation.getState() ?? { routes: [] };
+  const below = routes[routes.findIndex(({ key }) => key === route.key) - 1];
+  const canGoBack = !isIndex || (!!below && below.name !== "index");
 
   const popToRoot = useCallback(() => {
     const state = navigation.getState();
-    if (!state || state.index === 0) return;
+    if (!state) return;
     if (Platform.OS === "web") {
       router.replace("/dictionary" as any);
     } else {
+      // A link may have opened the stack without its first page.
+      const first = state.routes[0].name === "index" ? state.routes[0] : { name: "index" };
       navigation.dispatch(
-        CommonActions.reset({
-          ...state,
-          index: 0,
-          routes: [state.routes[0]],
-        }),
+        CommonActions.reset({ ...state, index: 0, routes: [first] } as typeof state),
       );
     }
   }, [navigation, router]);
@@ -108,7 +110,7 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
       className={`border-b border-border ${headerBgClass}`}
     >
       <View className="flex-row items-center gap-2 px-4 pb-2 pt-2">
-        {back && !isIndex && (
+        {canGoBack && (
           <Pressable onPress={goBack} hitSlop={8} className="py-1">
             <ChevronLeft size={24} className="text-primary" />
           </Pressable>

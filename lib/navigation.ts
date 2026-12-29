@@ -2,7 +2,12 @@ import React, { useCallback } from "react";
 import { Platform } from "react-native";
 import { useRouter, useNavigation, usePathname } from "expo-router";
 import { HeaderBackButton } from "@react-navigation/elements";
-import { StackActions } from "@react-navigation/native";
+import {
+  CommonActions,
+  StackActions,
+  type NavigationState,
+  type PartialState,
+} from "@react-navigation/native";
 
 /** Transparent header background on web so the navbar backdrop shows through */
 export const webHeaderStyle =
@@ -21,88 +26,31 @@ export const WEB_BACKDROP_COLORS = {
 } as const;
 
 /**
- * Build a URL path from a route's name and params.
- * Used on web to compute the previous route's path for router.replace().
- */
-function buildRoutePath(
-  route: { name: string; params?: Record<string, any> },
-  fallback: string,
-): string {
-  if (route.name === "index") return fallback;
-  const params = { ...route.params };
-
-  // Substitute [param] segments with actual values
-  const path = route.name.replace(/\[(\w+)\]/g, (_, key) => {
-    const val = params[key];
-    delete params[key];
-    return encodeURIComponent(String(val ?? ""));
-  });
-
-  // Remove React Navigation internal params
-  delete params.screen;
-  delete params.initial;
-  delete params.params;
-
-  // Remaining params become query string
-  const entries = Object.entries(params).filter(([, v]) => v != null);
-  const query = entries.length
-    ? "?" + entries.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&")
-    : "";
-
-  return `${fallback}/${path}${query}`;
-}
-
-/**
- * Returns a goBack function that checks the current stack's state.
- * On native, pops the stack or replaces with fallback.
- * On web, uses router.replace() to avoid cross-tab browser history issues.
+ * Goes back within the current stack, or to `fallback` from its first page, such as one that
+ * was opened by a link. Not `router.back()` on web: that is the browser's, and leaves the tab.
  */
 export function useSafeGoBack(fallback: string) {
   const router = useRouter();
   const navigation = useNavigation();
 
   return useCallback(() => {
-    const state = navigation.getState();
+    const index = navigation.getState()?.index ?? 0;
 
     if (Platform.OS !== "web") {
-      // Native: unchanged
-      if (state && state.index > 0) {
-        router.back();
-      } else {
-        router.replace(fallback as any);
-      }
+      if (index > 0) router.back();
+      else router.replace(fallback as any);
       return;
     }
 
-    // Web: avoid router.back() which uses browser history and can cross tabs.
-    // Instead, dispatch a POP to the stack navigator — this updates the
-    // navigation state directly and Expo Router syncs the URL forward.
-    if (state && state.index > 0) {
-      navigation.dispatch(StackActions.pop());
-    } else {
-      router.replace(fallback as any);
-    }
+    // The pages that stay keep what is on them, and expo-router moves the browser to match.
+    if (index > 0) navigation.dispatch(StackActions.pop());
+    else router.replace(fallback as any);
   }, [router, navigation, fallback]);
 }
 
-/**
- * Back button component for use in tab stack layouts.
- * Uses the native HeaderBackButton styling, with useSafeGoBack fallback
- * so it works even after a web page refresh (no stack history).
- * On web, hides when phantom duplicates make back a no-op.
- */
+/** The arrow in the header of a tab's stack. */
 export function SafeBackButton({ fallback, tintColor }: { fallback: string; tintColor?: string }) {
   const goBack = useSafeGoBack(fallback);
-  const navigation = useNavigation();
-  const state = navigation.getState();
-
-  // On web, hide only when phantom duplicates make back a no-op
-  if (Platform.OS === "web" && state && state.index > 0) {
-    const prev = state.routes[state.index - 1];
-    const curr = state.routes[state.index];
-    if (buildRoutePath(prev, fallback) === buildRoutePath(curr, fallback)) return null;
-  }
-
   return React.createElement(HeaderBackButton, { onPress: goBack, tintColor });
 }
 

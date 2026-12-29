@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   entriesRead: 0,
   missing: [] as number[],
   kanji: [] as string[],
+  /** The words whose pages were opened in the tab of the session. */
+  opened: [] as number[],
 }));
 
 vi.mock("react-native", async () => {
@@ -125,7 +127,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("@/lib/navigation", () => ({
   useSafeGoBack: () => h.goBack,
-  useTabRouter: () => ({ pushKanji: () => {} }),
+  useTabRouter: () => ({ pushKanji: () => {}, pushWord: (id: number) => h.opened.push(id) }),
 }));
 vi.mock("@/components/CustomHeaderScreen", () => ({
   CustomHeaderScreen: ({ children }: { children: React.ReactNode }) => children,
@@ -419,6 +421,9 @@ export function tap(label: string | RegExp) {
   fireEvent.mouseUp(target);
   fireEvent.click(target);
 }
+
+/** The words that were looked up since the last call. */
+export const wordsOpened = () => h.opened.splice(0);
 
 /** Long enough that a tap on the card in view is not taken for the last one's double. */
 export async function look() {

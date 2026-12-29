@@ -300,6 +300,7 @@ vi.mock("expo-router", () => ({
   useRouter: () => ({ replace() {} }),
   useSegments: () => [],
 }));
+vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: () => null }));
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
 vi.mock("@react-navigation/native", () => ({
   ThemeProvider: passThrough,

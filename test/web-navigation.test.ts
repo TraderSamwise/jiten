@@ -1,0 +1,204 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { WebApp } from "./web-app";
+
+let app: WebApp;
+afterEach(() => app.close());
+const withoutSearch = (address: string) => address.replace(/\?q=.*/, "");
+const STUDY = "/lists/study?listId=L1";
+
+describe("the web app's own back button", () => {
+  it.each([
+    ["back", STUDY],
+    ["Leave", STUDY],
+    ["back", "/lists/context-game?listId=L1"],
+  ])("goes back to the page as it was left (%s, %s)", async (button, address) => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push(address));
+    await app.press("Tap");
+    await app.follow((router) => router.pushWord(1));
+    expect(app.page).toBe("/lists/word/1 0");
+    await app.press(button);
+    expect([app.address, app.page]).toEqual([address, `${address.split("?")[0]} 1`]);
+    await app.press("Leave");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+
+  it.each(["水", "%", "a b", "a/b"])("does so on the page of %s", async (literal) => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.pushKanji(literal));
+    await app.press("Tap");
+    await app.follow((router) => router.pushWord(1));
+    await app.press("back");
+    expect(app.page).toMatch(/^\/lists\/kanji\/.* 1$/);
+  });
+
+  it("stays in its tab", async () => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push("/lists/L1"));
+    await app.press("Dictionary");
+    await app.press("Lists");
+    expect(app.page).toBe("/lists/L1 0");
+    await app.press("back");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+
+  it.each([
+    ["one step", 1],
+    ["two steps", 2],
+  ])("is there after the browser's own went %s, and leads up", async (_, steps) => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push("/lists/L1"));
+    await app.press("Tap");
+    await app.follow((router) => router.pushWord(1));
+    if (steps === 2) await app.follow((router) => router.pushKanji("水"));
+    await app.browserGoes(-steps);
+    expect([app.address, app.page]).toEqual(["/lists/L1", "/lists/L1 1"]);
+    await app.press("back");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+
+  it("goes back to the page as it was left after the browser's went back and forward", async () => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push("/lists/L1"));
+    await app.follow((router) => router.push(STUDY));
+    await app.press("Tap");
+    await app.follow((router) => router.pushWord(1));
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual([STUDY, "/lists/study 1"]);
+    await app.browserGoes(1);
+    expect([app.address, app.page]).toEqual(["/lists/word/1", "/lists/word/1 0"]);
+    await app.press("back");
+    expect([app.address, app.page]).toEqual([STUDY, "/lists/study 1"]);
+    await app.press("Leave");
+    expect([app.address, app.page]).toEqual(["/lists/L1", "/lists/L1 0"]);
+  });
+
+  it("does not leave the app after the browser's own came to its first page", async () => {
+    app = await WebApp.open("/lists/word/1", "/elsewhere");
+    await app.follow((router) => router.pushKanji("水"));
+    await app.browserGoes(-1);
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual(["/lists/word/1", "/lists/word/1 0"]);
+    await app.press("back");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+    await app.follow((router) => router.push("/lists/L1"));
+    await app.press("back");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+
+  it("does not leave the app by the tab either", async () => {
+    app = await WebApp.open("/lists", "/elsewhere");
+    await app.follow((router) => router.push("/lists/L1"));
+    await app.follow((router) => router.pushWord(1));
+    await app.follow((router) => router.pushKanji("水"));
+    await app.browserGoes(-1);
+    await app.browserGoes(-1);
+    await app.press("Lists");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+});
+
+it("leads from the search by component back to the kanji", async () => {
+  app = await WebApp.open("/dictionary");
+  await app.follow((router) => router.pushKanji("水"));
+  await app.press("Tap");
+  // As a component on the page does.
+  await app.follow((router) => router.push("/dictionary"));
+  expect(app.page).toBe("/dictionary 0");
+  await app.press("back");
+  expect(app.page).toBe("/dictionary/kanji/水 1");
+  await app.press("back");
+  expect(app.page).toBe("/dictionary 0");
+  expect(app.shows("back")).toBe(false);
+});
+
+it.each(["/lists", "/sign-in"])("leads from sign-up, opened on %s, to sign-in", async (from) => {
+  app = await WebApp.open("/lists");
+  if (from !== "/lists") await app.follow((router) => router.push(from));
+  await app.follow((router) => router.push("/sign-up"));
+  await app.press("Already have an account? Sign In");
+  expect([app.address, app.page]).toEqual(["/sign-in", "/sign-in 0"]);
+});
+
+describe("the browser's back and forward buttons", () => {
+  it("go through the pages, across tabs", async () => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push("/lists/L1"));
+    await app.press("Dictionary");
+    await app.follow((router) => router.pushWord(1));
+    for (const [steps, page] of [
+      [-1, "/dictionary"],
+      [-1, "/lists/L1"],
+      [-1, "/lists"],
+      [1, "/lists/L1"],
+      [1, "/dictionary"],
+    ] as const) {
+      await app.browserGoes(steps);
+      expect([withoutSearch(app.address), app.page.split(" ")[0]]).toEqual([page, page]);
+    }
+  });
+
+  it("return to a search as it was left, and from one by component to the kanji", async () => {
+    app = await WebApp.open("/dictionary");
+    await app.search("cat");
+    await app.press("Tap");
+    await app.follow((router) => router.pushKanji("水"));
+    await app.follow((router) => router.push("/dictionary"));
+    await app.press("Tap");
+    await app.follow((router) => router.pushWord(1));
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual(["/dictionary?q=cat", "/dictionary 1"]);
+    await app.press("back");
+    expect([app.address, app.page]).toEqual(["/dictionary/kanji/水", "/dictionary/kanji/水 0"]);
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual(["/dictionary?q=cat", "/dictionary 1"]);
+  });
+
+  it.each([
+    ["", false],
+    [", also once the component was mounted again", true],
+  ])("bring back what is below, and mount nothing anew%s", async (_, again) => {
+    app = await WebApp.open("/dictionary");
+    await app.search("食べる");
+    await app.press("Tap");
+    await app.follow((router) => router.pushWord(1));
+    await app.press("Tap");
+    await app.follow((router) => router.pushKanji("食"));
+    const { entries } = app;
+    if (again) await app.mountHistoryAgain();
+    const pages = [];
+    for (const step of [-1, 1, "back", "back"] as const) {
+      await (step === "back" ? app.press("back") : app.browserGoes(step));
+      pages.push(app.page);
+    }
+    expect(pages).toEqual([
+      "/dictionary/word/1 1",
+      "/dictionary/kanji/食 0",
+      "/dictionary/word/1 1",
+      "/dictionary 1",
+    ]);
+    expect(app.entries).toBe(entries);
+  });
+
+  it("do not leave the app at the first step too many", async () => {
+    app = await WebApp.open("/lists/L1", "/elsewhere");
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual(["/lists/L1", "/lists/L1 0"]);
+  });
+});
+
+it.each([
+  ["word/1", "the back arrow", () => app.press("back")],
+  ["word/1", "a search", () => app.search("cat")],
+  ["word/1", "the tab", () => app.press("Dictionary")],
+  ["kanji/水", "the back arrow", () => app.press("back")],
+  ["counter/1", "a search", () => app.search("cat")],
+  ["primitive/7", "the tab", () => app.press("Dictionary")],
+])("the dictionary's %s, opened by a link, leads to the start page by %s", async (...test) => {
+  const [page, , leave] = test;
+  app = await WebApp.open(`/dictionary/${encodeURI(page)}`);
+  expect(app.address).toBe(`/dictionary/${page}`);
+  await leave();
+  expect([withoutSearch(app.address), app.page]).toEqual(["/dictionary", "/dictionary 0"]);
+  expect(app.shows("back")).toBe(false);
+});
