@@ -2,8 +2,9 @@ import { useCallback, useState } from "react";
 import { InteractionManager } from "react-native";
 import { useFocusEffect } from "expo-router";
 import type * as SQLite from "expo-sqlite";
-import { isClosedUserDbConnectionError } from "@/db/db-errors";
+import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-errors";
 import { useDatabase } from "@/db/provider";
+import { reportStorageFull } from "@/db/storage-full";
 import type { WrappedUserDb } from "@/db/user-db";
 import { isUpToDate } from "@/db/user-migrations";
 import { useUserDb } from "@/db/user-provider";
@@ -68,6 +69,8 @@ export function useBuiltInLists(isNeeded = true): BuiltInLists {
           // On its way to another account or window, which starts anew.
           if (!isCurrent || isClosedUserDbConnectionError(err)) return;
           console.error("could not prepare the built-in lists:", err);
+          // A page with its words opens all the same, and a transaction does not tell by itself.
+          if (isStorageFullError(err)) reportStorageFull(err);
           setFailure(`The built-in lists could not be prepared: ${reasonOf(err)}`);
         }
       };
