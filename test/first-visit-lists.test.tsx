@@ -2,12 +2,14 @@
 
 /** The pages of the built-in lists in a new profile, where these are yet to be made. */
 import React from "react";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
 import { useDatabase } from "@/db/provider";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
+import { forgetBuiltInLists } from "@/stores/built-in-lists";
+import { deleteSelectedData } from "@/db/sync-helpers";
 import ConnectGameScreen from "@/app/(tabs)/lists/connect-game";
 import ContextGameScreen from "@/app/(tabs)/lists/context-game";
 import FillBlankScreen from "@/app/(tabs)/lists/fill-blank";
@@ -37,6 +39,7 @@ beforeEach(async () => {
     await words;
     return params![0] === 5 ? [1, 2, 3, 4].map((id) => ({ id })) : [];
   };
+  forgetBuiltInLists();
   useListsStore.setState({ lists: [], listsLoaded: false, scrollCache: {} });
   useBookmarkStore.setState({ bookmarkedIds: new Set() });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -205,4 +208,97 @@ it("does not wait for the built-in lists with a list of the user's own", async (
   await settle(100);
   expect(text()).toContain("This list is empty");
   expect(await userDb.getAllAsync("SELECT id FROM lists")).toEqual([{ id: "l" }]);
+});
+
+it("makes them anew after Delete Data, on a page that stayed open and on one of a list", async () => {
+  await openPage(<ListsScreen />);
+  await settle(100);
+  const release = holdWords();
+  await act(() => deleteSelectedData(userDb, null, new Set(["lists"])));
+  await settle(100);
+  expect(text()).toContain("Preparing");
+  expect(text()).not.toContain("No lists yet");
+  await release();
+  expect(text()).toContain("Default Lists (1)");
+  closePage();
+  await deleteSelectedData(userDb, null, new Set(["lists"]));
+  await openPage(<ListScreen />, { id: BUILT_IN });
+  await settle(200);
+  expect(text()).toMatch(/Study \(4/);
+});
+
+it("looks again if they are cleared while they are being made", async () => {
+  const release = holdWords();
+  await openPage(<ListScreen />, { id: BUILT_IN });
+  const clearing = userDb.runAsync("DELETE FROM app_flags");
+  forgetBuiltInLists();
+  await clearing;
+  await release();
+  await settle(200);
+  expect(text()).toMatch(/Study \(4/);
+  expect(await countWords()).toBe(4);
+});
+
+it("still opens a list that is there if they could not be made anew", async () => {
+  await openPage(<ListsScreen />);
+  await settle(100);
+  closePage();
+  await userDb.runAsync("DELETE FROM app_flags");
+  forgetBuiltInLists();
+  const { runAsync } = userDb;
+  userDb.runAsync = async () => {
+    throw new Error("database or disk is full");
+  };
+  await openPage(<ListScreen />, { id: BUILT_IN });
+  await settle(200);
+  expect(text()).toMatch(/Study \(4/);
+  closePage();
+  await openPage(<ListsScreen />);
+  await settle(100);
+  expect(text()).toContain("could not be prepared: database or disk is full");
+  expect(text()).toContain("Default Lists (1)");
+  userDb.runAsync = runAsync;
+});
+
+it("takes the failure back once another page has made them", async () => {
+  words = Promise.reject(new Error("disk I/O error"));
+  words.catch(() => {});
+  const { rerender } = await openPage(<ListsScreen />, { id: BUILT_IN });
+  await settle(100);
+  expect(text()).toContain("could not be prepared");
+  words = undefined;
+  await act(async () =>
+    rerender(
+      <>
+        <ListsScreen />
+        <ListScreen />
+      </>,
+    ),
+  );
+  await settle(200);
+  expect(text()).toContain("Default Lists (1)");
+  expect(text()).not.toContain("could not be prepared");
+});
+
+it("says that they are being prepared while only some are there", async () => {
+  await userDb.runAsync(
+    "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, ?, 1, '', '')",
+    [BUILT_IN, "JLPT N5 Words"],
+  );
+  await useListsStore.getState().load(userDb);
+  const release = holdWords();
+  await openPage(<ListsScreen />);
+  expect(text()).toContain("Preparing");
+  await release();
+  expect(text()).not.toContain("Preparing");
+});
+
+it("says that they wait for an unfinished update of the database", async () => {
+  const { getFirstAsync } = userDb;
+  userDb.getFirstAsync = async (sql: string, params?: any[]) =>
+    sql === "PRAGMA user_version" ? ({ user_version: 1 } as any) : getFirstAsync(sql, params);
+  await openPage(<ListsScreen />);
+  await settle(100);
+  expect(text()).toContain("The last update of the app is not finished");
+  expect(text()).not.toContain("No lists yet");
 });

@@ -97,8 +97,9 @@ let lastSeeding: Promise<unknown> = Promise.resolve();
 export function seedDefaultListsIfNeeded(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
+  onMaking?: () => void,
 ): Promise<boolean> {
-  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb));
+  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb, onMaking));
   lastSeeding = seeding.catch(() => {});
   return seeding;
 }
@@ -106,6 +107,7 @@ export function seedDefaultListsIfNeeded(
 async function seedDefaultLists(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
+  onMaking?: () => void,
 ): Promise<boolean> {
   // It would delete a list of the user's own that is still marked as built in.
   if (!(await isUpToDate(userDb))) return false;
@@ -121,6 +123,7 @@ async function seedDefaultLists(
     [FLAG_KEY],
   );
   if (!kanjiFlag || !(await haveLists(userDb, KANJI_LIST_DEFS))) {
+    onMaking?.();
     // Cut short with the flag set, the lists made so far would pass for all of them.
     await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [FLAG_KEY]);
     // JLPT levels changed in v18
@@ -140,6 +143,7 @@ async function seedDefaultLists(
     [VOCAB_FLAG_KEY],
   );
   if (!vocabFlag || !(await haveLists(userDb, VOCAB_LIST_DEFS))) {
+    onMaking?.();
     await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [VOCAB_FLAG_KEY]);
     // JLPT levels changed in v19
     await clearDefaultLists(userDb, VOCAB_LIST_DEFS);
@@ -152,7 +156,7 @@ async function seedDefaultLists(
   }
 
   // Seed RTK lesson lists (separate flag)
-  const rtkSeeded = await seedRtkLessonsIfNeeded(userDb, dictDb);
+  const rtkSeeded = await seedRtkLessonsIfNeeded(userDb, dictDb, onMaking);
   if (rtkSeeded) seeded = true;
 
   return seeded;
@@ -235,12 +239,14 @@ const RTK_FLAG_KEY = "rtk_lessons_seeded";
 export async function seedRtkLessonsIfNeeded(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
+  onMaking?: () => void,
 ): Promise<boolean> {
   const flag = await userDb.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
     [RTK_FLAG_KEY],
   );
   if (flag) return false;
+  onMaking?.();
 
   const now = new Date().toISOString();
 

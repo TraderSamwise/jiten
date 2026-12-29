@@ -51,7 +51,6 @@ vi.mock("react-native-gesture-handler", async () => {
     Gesture: gesture,
     GestureDetector: Children,
     GestureHandlerRootView: Children,
-    PointerType: { KEY: 3 },
     ScrollView,
     PointerType: { KEY: 3 },
   };

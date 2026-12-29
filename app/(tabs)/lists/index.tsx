@@ -1,5 +1,12 @@
-import React, { useState, useRef, useCallback } from "react";
-import { View, ScrollView, TextInput, Platform, RefreshControl } from "react-native";
+import React, { useEffect, useState, useRef, useCallback } from "react";
+import {
+  View,
+  ScrollView,
+  TextInput,
+  Platform,
+  InteractionManager,
+  RefreshControl,
+} from "react-native";
 import Animated, { useSharedValue, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useRouter } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
@@ -111,6 +118,13 @@ export default function ListsIndexScreen() {
   const chevronStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${chevronRotation.value}deg` }],
   }));
+
+  useEffect(() => {
+    // Otherwise they are loaded once the built-in ones are made.
+    if (!builtIn.isReady) return;
+    const task = InteractionManager.runAfterInteractions(loadLists);
+    return () => task.cancel();
+  }, [userDb]);
 
   async function loadLists() {
     if (userDb) await useListsStore.getState().load(userDb);
@@ -383,7 +397,7 @@ export default function ListsIndexScreen() {
         {customLists.map(renderListCard)}
 
         {!builtIn.isReady &&
-          (defaultLists.length === 0 || builtIn.failure !== null || builtIn.isRetry) && (
+          (defaultLists.length === 0 || builtIn.isMaking || builtIn.failure !== null) && (
             <PreparingLists {...builtIn} />
           )}
 

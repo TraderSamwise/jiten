@@ -1,77 +1,87 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { InteractionManager } from "react-native";
+import { useFocusEffect } from "expo-router";
 import type * as SQLite from "expo-sqlite";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { useDatabase } from "@/db/provider";
 import type { WrappedUserDb } from "@/db/user-db";
+import { isUpToDate } from "@/db/user-migrations";
 import { useUserDb } from "@/db/user-provider";
 import { reasonOf } from "@/lib/reason-of";
-import { isRtkReviewList } from "@/lib/rtk-review";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
+import { useBuiltInListsStore } from "@/stores/built-in-lists";
 import { useListsStore } from "@/stores/lists";
 
-/** Those whose built-in lists were found or made since the app was started. */
-const complete = new WeakSet<WrappedUserDb>();
-
-/** Whether the seeding makes it, which the course does with the list of its reviews. */
-export const isBuiltInList = (id: string | undefined) =>
-  !!id?.startsWith("default-") && !isRtkReviewList(id);
-
-/** Whether a page of this built-in list can open without a look at the database. */
-export const isListAtHand = (userDb: WrappedUserDb | null, id: string) =>
-  !!userDb && complete.has(userDb) && useListsStore.getState().lists.some((l) => l.id === id);
-
-async function prepare(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDatabase | null) {
+async function prepare(
+  userDb: WrappedUserDb,
+  dictDb: SQLite.SQLiteDatabase | null,
+  onMaking: () => void,
+) {
+  const { clears } = useBuiltInListsStore.getState();
   try {
-    const seeded = dictDb && (await seedDefaultListsIfNeeded(userDb, dictDb));
+    const seeded = dictDb && (await seedDefaultListsIfNeeded(userDb, dictDb, onMaking));
     if (seeded) await useBookmarkStore.getState().load(userDb);
   } finally {
     await useListsStore.getState().load(userDb);
   }
-  if (dictDb) complete.add(userDb);
+  if (!dictDb) return;
+  // The seeding makes nothing then, and says nothing of it.
+  if (!useListsStore.getState().lists.some((l) => l.isDefault) && !(await isUpToDate(userDb)))
+    throw new Error("The last update of the app is not finished. Restart the app first.");
+  // Cleared again meanwhile, as by a refresh from the cloud.
+  if (useBuiltInListsStore.getState().clears !== clears) return prepare(userDb, dictDb, onMaking);
+  useBuiltInListsStore.setState({ madeIn: userDb });
 }
 
 export interface BuiltInLists {
   /** The built-in lists are made, and the store has every list. */
   isReady: boolean;
+  /** Some were found missing. Until that is known it is false. */
+  isMaking: boolean;
   failure: string | null;
-  isRetry: boolean;
   retry: () => void;
 }
 
-/** Makes the built-in lists if they are not there yet. Pages that ask at once wait for the same. */
+/**
+ * Makes the built-in lists if they are not there, while the page is the open one.
+ * Pages that ask at once take turns, and the later ones find them made.
+ */
 export function useBuiltInLists(): BuiltInLists {
   const userDb = useUserDb();
   const { dictDb } = useDatabase();
-  const [isReady, setIsReady] = useState(false);
+  const isReady = useBuiltInListsStore((s) => s.madeIn !== null && s.madeIn === userDb);
+  const [isMaking, setIsMaking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    if (!userDb) return;
-    let isCurrent = true;
-    const run = async () => {
-      try {
-        await prepare(userDb, dictDb);
-        if (isCurrent && dictDb) setIsReady(true);
-      } catch (err) {
-        // On its way to another account or window, which starts anew.
-        if (!isCurrent || isClosedUserDbConnectionError(err)) return;
-        console.error("could not prepare the built-in lists:", err);
-        setFailure(`The built-in lists could not be prepared: ${reasonOf(err)}`);
-      }
-    };
-    const task = InteractionManager.runAfterInteractions(run);
-    return () => {
-      isCurrent = false;
-      task.cancel();
-    };
-  }, [userDb, dictDb, attempt]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!userDb || isReady) return;
+      let isCurrent = true;
+      const run = async () => {
+        try {
+          await prepare(userDb, dictDb, () => isCurrent && setIsMaking(true));
+          if (isCurrent) setFailure(null);
+        } catch (err) {
+          // On its way to another account or window, which starts anew.
+          if (!isCurrent || isClosedUserDbConnectionError(err)) return;
+          console.error("could not prepare the built-in lists:", err);
+          setFailure(`The built-in lists could not be prepared: ${reasonOf(err)}`);
+        }
+      };
+      const task = InteractionManager.runAfterInteractions(run);
+      return () => {
+        isCurrent = false;
+        task.cancel();
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt` runs it again
+    }, [userDb, dictDb, isReady, attempt]),
+  );
 
   const retry = useCallback(() => {
     setFailure(null);
     setAttempt((n) => n + 1);
   }, []);
-  return { isReady, failure, isRetry: attempt > 0, retry };
+  return { isReady, isMaking, failure, retry };
 }

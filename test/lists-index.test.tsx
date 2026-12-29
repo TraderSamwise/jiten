@@ -52,7 +52,10 @@ vi.mock("react-native-reanimated", () => ({
   useAnimatedStyle: () => ({}),
   withTiming: (value: unknown) => value,
 }));
-vi.mock("expo-router", () => ({ useRouter: () => ({ push: (path: string) => h.push(path) }) }));
+vi.mock("expo-router", () => ({
+  useRouter: () => ({ push: (path: string) => h.push(path) }),
+  useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
+}));
 vi.mock("expo-document-picker", () => ({
   getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "file" }] }),
 }));

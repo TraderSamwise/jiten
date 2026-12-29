@@ -3,6 +3,7 @@ import { COMPARED_AT_KEY, STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isUpToDate } from "./user-migrations";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
+import { forgetBuiltInLists } from "@/stores/built-in-lists";
 
 /** Soft-delete a row: set deleted_at and updated_at */
 export async function softDelete(db: WrappedUserDb, table: string, where: string, params: any[]) {
@@ -147,6 +148,7 @@ async function clearTables(
   kept: Record<string, string> = {},
 ) {
   // Without the seeding flags the defaults are created again
+  forgetBuiltInLists();
   for (const { name } of [...tables, { name: "app_flags" }])
     await db.runAsync(
       `DELETE FROM ${name}${kept[name] ? ` WHERE (${kept[name]}) IS NOT TRUE` : ""}`,
@@ -302,6 +304,7 @@ export async function deleteSelectedData(
 
     // Clear seeding flags so defaults can re-create if user wants
     if (categories.has("lists")) {
+      forgetBuiltInLists();
       await tx.runAsync(
         `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'rtk_lessons_seeded')`,
       );

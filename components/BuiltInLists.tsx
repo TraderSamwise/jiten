@@ -1,19 +1,15 @@
-import React, { useState } from "react";
+import React from "react";
 import { ActivityIndicator, View } from "react-native";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { LoadFailed } from "@/components/LoadFailed";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { useUserDb } from "@/db/user-provider";
-import {
-  isBuiltInList,
-  isListAtHand,
-  useBuiltInLists,
-  type BuiltInLists,
-} from "@/hooks/useBuiltInLists";
+import { useBuiltInLists, type BuiltInLists } from "@/hooks/useBuiltInLists";
 import { useTextParams } from "@/hooks/useTextParams";
 import { ChevronLeft } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
+import { isRtkReviewList } from "@/lib/rtk-review";
+import { useListsStore } from "@/stores/lists";
 
 /** In the place of the built-in lists until they are made. */
 export function PreparingLists({ failure, retry }: Pick<BuiltInLists, "failure" | "retry">) {
@@ -40,14 +36,18 @@ function BackHeader() {
 }
 
 function AfterPreparing({
+  id,
   hasHeader,
   children,
 }: {
+  id: string;
   hasHeader: boolean;
   children: React.ReactNode;
 }) {
   const lists = useBuiltInLists();
-  if (lists.isReady) return children;
+  const hasWords = useListsStore((s) => s.lists.some((l) => l.id === id && !!l.entryCount));
+  // What failed may be another list, or a repair. The Lists page tells of it.
+  if (lists.isReady || (lists.failure && hasWords)) return children;
   const preparing = (
     <View className="flex-1 items-center justify-center bg-background">
       <PreparingLists {...lists} />
@@ -62,6 +62,9 @@ function AfterPreparing({
   );
 }
 
+/** The course makes the list of its reviews by itself. */
+const isBuiltInList = (id: string) => id.startsWith("default-") && !isRtkReviewList(id);
+
 /**
  * A page of one list, whose id it has from `param` of its address. If that is a built-in list,
  * the page opens once these are made: a link can lead here before the Lists page was ever open.
@@ -70,18 +73,13 @@ export function withBuiltInLists(
   Page: React.ComponentType,
   { param, hasHeader }: { param: "id" | "listId"; hasHeader: boolean },
 ) {
-  function PageOfList({ id }: { id: string }) {
-    const userDb = useUserDb();
-    const [isAtHand] = useState(() => isListAtHand(userDb, id));
-    if (isAtHand) return <Page />;
+  return function ListPage() {
+    const id = useTextParams<Record<string, string | undefined>>()[param];
+    if (!id || !isBuiltInList(id)) return <Page />;
     return (
-      <AfterPreparing hasHeader={hasHeader}>
+      <AfterPreparing key={id} id={id} hasHeader={hasHeader}>
         <Page />
       </AfterPreparing>
     );
-  }
-  return function ListPage() {
-    const id = useTextParams<Record<string, string | undefined>>()[param];
-    return id && isBuiltInList(id) ? <PageOfList key={id} id={id} /> : <Page />;
   };
 }

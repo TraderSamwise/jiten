@@ -691,10 +691,10 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 The JLPT, school grade and RTK lists are made on the device from its dictionary, by `seedDefaultListsIfNeeded()`. That is 72 lists with 28,000 words in 267 writes: about 1.1 s in the SQLite worker on a Mac with its files in memory, and in a browser the disk comes on top. So it is not part of the start, but waits until a page needs them:
 
-- **The Lists page** calls `useBuiltInLists()` each time it is mounted. It says that there are no lists only once that hook is ready.
-- **A page of one list** is wrapped in `withBuiltInLists()`. If the id in its address is of a built-in list, the page is not drawn before the lists are complete, since a link can be the first thing opened, and since a list of which the making was cut off has a part of its words. This costs about 25 ms if they are, once per start. Wrap a new page that takes a list id as well.
+- **The Lists page** calls `useBuiltInLists()`. It says that there are no lists only once that hook is ready.
+- **A page of one list** is wrapped in `withBuiltInLists()`. If the id in its address is of a built-in list, the page is not drawn before the lists are complete, since a link can be the first thing opened, and since a list of which the making was cut off has a part of its words. If the making fails, a list that has words opens all the same. Wrap a new page that takes a list id as well.
 
-Pages that ask at the same time take turns, and the later ones find the lists made. A failure is shown with a way to try again. A list with `deleted_at` stays deleted.
+Pages that ask at the same time take turns, and the later ones find the lists made. That is looked up once per start, in about 25 ms, and kept in `stores/built-in-lists.ts`. Whatever clears the seeding flags calls `forgetBuiltInLists()`, and the page that is open, or the next one, makes them anew. A failure is shown with a way to try again. A single list with `deleted_at` stays deleted.
 
 ## List files
 
