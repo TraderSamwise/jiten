@@ -2983,14 +2983,19 @@ to be the usual spelling of a common entry. Four things stay:
 - **Everything, where the whole is a usual spelling of a common entry**: 実に, 先に, 我が.
 - **An entry read as the two are**: なんの for 何の, where どの goes.
 - **An entry read as the word is without the particle**: にわか for 俄か, beside 俄.
-- **An entry read as the reader reads the word**, with the particle: いつか for 何時か. 何時 is a rare
-  spelling of いつ and the usual one of なんじ, but いつ is what stands over it. So do 何方も, 何方へ and
-  如何か stay.
+- **An entry read as the first common entry that the word heads**, with the particle: いつか for 何時か.
+  何時 is a rare spelling of いつ and the usual one of なんじ, but いつ is the entry it heads first, and
+  what the furigana puts over it. So do 何方も, 何方へ and 如何か stay.
 
 The same あの is in 彼の人, which the dictionary lists under あの人, and it took 彼の人生 apart as あのひと
-and なま. Where nothing is left of 彼の, a longer entry goes too if its first spelling writes that part
-in kana: 彼の人, 彼の方, 彼の子, 彼の娘, 彼の世, 彼の国, 彼の様 and 彼の世千日此の世一日. 彼の地 かのち and
-誰がために たがために are listed under themselves and stay.
+and なま. Where nothing is left of 彼の, a longer entry goes too in two cases:
+
+- **Its first spelling writes that part in kana**: 彼の人, 彼の方, 彼の子, 彼の娘, 彼の世, 彼の国, 彼の様 and
+  彼の世千日此の世一日.
+- **It is read with the word and without the particle.** That is 誰がし alone, listed under 誰それ
+  だれそれ, which stood over 誰がしていますか.
+
+The others stay: 彼の地 かのち, 彼の岸, 彼のさん あのさん, 誰がために たがために, 天の川 あまのがわ, 陰に籠る and so on.
 
 Of the spellings that are a word and a particle 31 lose an entry, 29 of them all:
 
@@ -3014,9 +3019,10 @@ and of 154,028 such lists:
 | 陸に, 天の, 私か, 長の, 随意に, 正面に | 19                   | 0           |
 | 何の, which keeps なんの               | 9                    | 183         |
 | 己が, 真に                             | 2                    | 4, all 真に |
+| 何時か, which stays                    | 3                    | 0           |
 
-The other 17 are not in it, and 真に keeps しんに. The longer 彼の人 and its like stand in 90 of its
-sentences, and in none as one word.
+The other 17 are not in it, and 真に keeps しんに. The longer 彼の人 and its like stand in 82 such
+lists, and in none as one word.
 
 Old prose has the rare words, and even there they are few. In 259 Aozora works, 5.3 million
 characters, 彼の stands 1,151 times without a reading of the book's own, and 20 times with one:
@@ -3027,8 +3033,8 @@ characters, 彼の stands 1,151 times without a reading of the book's own, and 2
 - **外に is そと + に, also where ほかに is meant.** All four in Bocchan mean ほかに, 外に大きな箱を
   四つばかり. In a sample of the Aozora works 17 of 23 mean そとに, and in Tatoeba every one is
   外 + に. The spelling cannot tell the two apart.
-- **細目に is さいもくに where it was ほそめに, and was right**: all 13 in the works above mean a door
-  opened a crack.
+- **細目に is さいもくに where it was ほそめに, and was right**: all 13 in the works above mean a door,
+  or in one an eye, opened a crack.
 - **長の is たけの where it was ながの.** Three of the 4 there are ながの, 長の年月, and were right. In
   信長の it is wrong before and after.
 - **将に まさに, 因に ちなみに, 並に ならびに, 具に つぶさに, 宛も あたかも, 諸に もろに, 円か まどか, 直と ひたと and
@@ -3036,9 +3042,16 @@ characters, 彼の stands 1,151 times without a reading of the book's own, and 2
   reading: 将に 5, all of them 将 + に, 因に and 並に 1 each, 己が 29.
 - **彼の人 is かれのひと where old prose means あのひと**, 彼の人はあんな癖を. Four of 9 there, against
   人生, 人柄 and 人間 in the rest. Tatoeba has it only as 彼 + の.
-- 一に is ひとに where it was いつに, wrong before and after in 十分の一に.
-- Over 長, 将, 因 and 諸 alone the furigana and the tap read differently, たけ and おさ. They did before, and
-  長の and the others now show it.
+- 一に is no longer いつに, which a tap on に in 十分の一に answered.
+- **何時か is いつか also where なんじか is meant**, 今何時か分かりますか, as it was before. Tatoeba's three
+  are all なんじか, and in the Aozora works 5 mean いつか and 4 なんじか.
+- Over a lone kanji the furigana and the tap can read differently, たけ and おさ over 長. They did
+  before, and 長の, 将に, 因に, 諸に, 天の, 具に, 宛も and 直と now show it.
+
+**Not mended:** 彼の地 still cuts 彼の地位 and 彼の地図, 彼のさん cuts 彼のさんざんな, and 何の様 and 何の道, which are
+どのよう and どのみち, cut 何の様子 and 何の道具. And 1に with a digit is still いつに on a
+tap. In 誰がして the furigana and the tap on 誰 are right, but a tap on が answers がして as one word, as
+it does in 母がして.
 
 **Rejected: only for a pronoun**, 彼の, 誰が, 何の and 私か. It keeps 外に and the adverbs in に, and
 leaves しも over 下 in 下に, which is した or もと in 441 places of the same works.

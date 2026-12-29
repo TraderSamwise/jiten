@@ -735,13 +735,6 @@ async function lookupNegativeScopeParticleAtTap(
   return null;
 }
 
-/**
- * Scores a candidate span on its own merits and the text around it, never on
- * where inside it the reader happened to touch. Candidate generation already
- * tries every window containing the tap, so if the score also read the tap the
- * same span could win from one character and lose from the next — which is the
- * disagreement `yarn check:tap-consistency` measures.
- */
 /** The entries for `word`, see `withoutWordAndParticle`. */
 async function lookupWord(dictDb: ReaderSqlDb, word: string): Promise<ReaderDictEntry[]> {
   const entries = await lookupExactJapanese(dictDb, word);
@@ -750,6 +743,13 @@ async function lookupWord(dictDb: ReaderSqlDb, word: string): Promise<ReaderDict
   return withoutWordAndParticle(word, entries, (inFront) => found.get(inFront) ?? []);
 }
 
+/**
+ * Scores a candidate span on its own merits and the text around it, never on
+ * where inside it the reader happened to touch. Candidate generation already
+ * tries every window containing the tap, so if the score also read the tap the
+ * same span could win from one character and lose from the next — which is the
+ * disagreement `yarn check:tap-consistency` measures.
+ */
 /**
  * One tap, one lookup per word. The walk asks for the same word from many
  * overlapping substrings, and the kana spellings multiply that again.
@@ -1117,11 +1117,21 @@ export async function selectionLookup(
   onResult: (result: LookupResult) => void,
   options?: SelectionOptions,
 ): Promise<void> {
-  await lookupWordsOfSelection(text, dictDb, onResult, options);
+  const shown = new Set<number>();
+  await lookupWordsOfSelection(
+    text,
+    dictDb,
+    (result) => {
+      for (const entry of result.entries) shown.add(entry.id);
+      onResult(result);
+    },
+    options,
+  );
   const trimmed = text.trim();
   if (wordsInFront(trimmed).length === 0) return;
-  const kept = new Set((await lookupWord(dictDb, trimmed)).map((entry) => entry.id));
-  const lookalikes = (await lookupExactJapanese(dictDb, trimmed)).filter(({ id }) => !kept.has(id));
+  const lookalikes = (await lookupExactJapanese(dictDb, trimmed)).filter(
+    ({ id }) => !shown.has(id),
+  );
   if (lookalikes.length === 0) return;
   onResult(
     asWordLookupResult({

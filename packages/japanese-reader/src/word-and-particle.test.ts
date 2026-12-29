@@ -85,6 +85,29 @@ describe("a word and a particle that together look like another word", () => {
     expect(withoutWordAndParticle("彼の地", [kanochi], entriesOf)).toEqual([kanochi]);
     expect(withoutWordAndParticle("彼の人", [anohito], among({ 彼: [KARE] }))).toEqual([anohito]);
   });
+
+  it("drops だれそれ for 誰がし, which has no が in it, and keeps 天の川", () => {
+    const only = (kanji: string, ...kana: string[]) => word(false, [[kanji, false]], ...kana);
+    const usual = (kanji: string, kana: string) => word(true, [[kanji, true]], kana);
+    const entriesOf = among({
+      誰: [usual("誰", "だれ")],
+      誰が: [only("誰が", "たが")],
+      天: [usual("天", "てん")],
+      天の: [only("天の", "あめの")],
+    });
+    const daresore = word(
+      true,
+      [
+        ["誰それ", true],
+        ["誰がし", false],
+      ],
+      "だれそれ",
+      "たれがし",
+    );
+    const amanogawa = only("天の川", "あまのがわ");
+    expect(withoutWordAndParticle("誰がし", [daresore], entriesOf)).toEqual([]);
+    expect(withoutWordAndParticle("天の川", [amanogawa], entriesOf)).toEqual([amanogawa]);
+  });
 });
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
@@ -119,7 +142,7 @@ describe.skipIf(!hasBothDbs)("彼の and its like in the dictionary", () => {
     expect(furigana[before]?.reading).toBe(reading);
   });
 
-  it.each(["彼の人", "彼の方", "彼の世", "彼の国", "彼の子", "彼の娘"])(
+  it.each(["彼の人", "彼の方", "彼の世", "彼の国", "彼の子", "彼の娘", "誰がし"])(
     "%s is no word of its own",
     async (surface) => {
       const words = { includeNames: false, includeCounters: false };
@@ -154,6 +177,13 @@ describe.skipIf(!hasBothDbs)("彼の and its like in the dictionary", () => {
     }
   });
 
+  it("a tap on 誰 in 誰がしたの answers だれ", async () => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
+      const found = await lookup("誰がしたの", 0, wrap(dict!), wrap(ext!));
+      expect(answer(found)).toEqual(["誰", "だれ"]);
+    }
+  });
+
   it("a tap on 何時か answers いつか in both modes", async () => {
     for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
       const [top] = await lookup("何時か行きたい", 0, wrap(dict!), wrap(ext!));
@@ -162,7 +192,7 @@ describe.skipIf(!hasBothDbs)("彼の and its like in the dictionary", () => {
   });
 
   it.each([
-    ["彼の車", ["彼", "の", "車"], "くるま"],
+    ["彼の人生", ["彼", "の", "人生"], "じんせい"],
     ["彼の", ["彼", "の", "彼の"], "あの"],
     ["因に", ["因", "に", "因に"], "ちなみに"],
   ])("a drag over %s answers the words first and the rare one last", async (text, words, last) => {
@@ -174,5 +204,7 @@ describe.skipIf(!hasBothDbs)("彼の and its like in the dictionary", () => {
     });
     expect(found.map((result) => result.matchedText)).toEqual(words);
     expect(answer(found.slice(-1))[1]).toBe(last);
+    const ids = found.flatMap((result) => result.entries.map((entry) => entry.id));
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
