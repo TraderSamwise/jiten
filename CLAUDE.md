@@ -55,10 +55,11 @@ Both pipelines are deterministic given the built dictionaries, so changes there
 are measured exhaustively rather than argued:
 
 - **Taps** — resolve `smartLookupWithOffset` at every character of
-  `test/corpus/bocchan.txt` with a 24-character window either side, before and
-  after, and diff the matched span and the top entry (~11,250 taps). The
-  committed gate over the same corpus is `yarn check:tap-consistency`, currently
-  98.0%.
+  `test/corpus/bocchan.txt` with what the reader sends, 15 characters before the
+  tap and 20 from it, before and after, and diff the matched span and the top
+  entry (37,411 taps). `yarn sweep:tatoeba` judges the same on modern sentences
+  with a known right answer. The committed gate over Bocchan is
+  `yarn check:tap-consistency`, currently 98.2%.
 - **Furigana** — resolve `resolveFuriganaBatch` over every kanji-initial
   substring of the corpus up to 8 characters (~54,900 surfaces).
 - **Furigana rendering** — a change to `applyFuriganaToHtml` is invisible to

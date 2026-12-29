@@ -243,11 +243,23 @@ function isClockCount(entry: ReaderDictEntry, { matchedText, after }: EntrySortC
 }
 
 /**
+ * How well a surface in kana fits an entry: は is the particle, which has no kanji, before
+ * it is 歯. Below 20, the least any other evidence is worth, so it only orders equal entries.
+ */
+function scoreKanaSpelling(entry: ReaderDictEntry): number {
+  if (entry.kanji.length === 0) return 10;
+  const usuallyKana = entry.senses.findIndex((sense) => /\buk\b/.test(sense.misc ?? ""));
+  if (usuallyKana === 0) return 10;
+  return usuallyKana > 0 ? 5 : 0;
+}
+
+/**
  * No JLPT term. A level says how hard a word is to learn, not which word the
  * sentence means, and paying 80 - level * 10 made the rarer reading win: 自ら
  * opened おのずから (N1) over みずから (N5), 止まらず gave とどまる (N2) over
  * とまる (N5). What is left is evidence about the text — commonness, whether
- * the spelling is the entry's headword, whether it matches exactly, counters.
+ * the spelling is the entry's headword, whether it matches exactly, counters,
+ * and for a surface in kana whether the word is written so.
  */
 function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortContext): number {
   let score = 0;
@@ -259,6 +271,9 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // spelling of 自ずから/おのずから.
   if (isHeadwordEntrySurface(entry, context.matchedText)) score += 60;
   if (isClockCount(entry, context)) score += 200;
+  if (hasKana(context.matchedText) && !hasKanji(context.matchedText)) {
+    score += scoreKanaSpelling(entry);
+  }
 
   if (isCounterEntry(entry)) {
     score -= 240;

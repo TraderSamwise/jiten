@@ -33,7 +33,7 @@ const ROOT = resolve(__dirname, "..");
 const DICT = resolve(ROOT, "assets/dictionary.db");
 const EXT = resolve(ROOT, "assets/dictionary-extended.db");
 
-/** How much text either side of the tap the reader hands to the lookup. */
+/** Text either side of the tap. The reader sends less: 15 characters before it and 20 from it. */
 const WINDOW = 24;
 const SKIP = /[\s、。「」『』（）　]/;
 

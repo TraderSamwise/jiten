@@ -10,17 +10,23 @@ built dictionaries, so any change to them can be measured exhaustively instead
 of argued about.
 
 - **Taps.** Resolve `smartLookupWithOffset` at every character of
-  `test/corpus/bocchan.txt` (a 24-character window either side, matching the
-  reader) before and after, and diff the matched span and top entry. **37,411
-  taps** — the whole file. The "~11,250" this line used to say is the first
-  12,000 characters, and a sweep stopped there was reported as the corpus for
+  `test/corpus/bocchan.txt` before and after, and diff the matched span and top
+  entry. The reader sends 15 characters before the tap and 20 from it
+  (`reader-webview/src/index.ts`). The gate below takes 24 either side, as did
+  sweeps recorded here before JTN-186. **37,411 taps** — the whole file. The
+  "~11,250" this line used to say is the first 12,000 characters, and a sweep stopped there was reported as the corpus for
   the whole of the 2026-10-09 lookup work; widening it to the file found a
   blocker on the first run. Resolve `autoLookupWithOffset` too when the change
   can touch names: auto mode is a different walk and the committed gate is
   word-mode only. `scripts/tap-consistency.ts` is the committed gate over the same corpus
   (`yarn check:tap-consistency`); it reports the share of taps that agree with
-  every other tap landing inside their own span, currently **98.0%** (11,161
-  agreeing, 125 disagreeing pairs).
+  every other tap landing inside their own span, currently **98.2%** (11,163
+  agreeing, 111 disagreeing pairs).
+- **Taps on modern sentences.** `yarn sweep:tatoeba` taps 2,000 sentences of
+  Tatoeba, whose index names the word behind each piece, and counts how often the
+  first entry is that word. Bocchan can only show what changed; this also shows
+  which answer was right. The sentences are not in the repo; the script says where
+  to get them.
 - **Furigana.** Resolve `resolveFuriganaBatch` over every kanji-initial
   substring of the corpus, up to 8 characters. ~54,900 surfaces.
 - **Counters.** The `counter_readings` table is finite: resolve all 2728
@@ -381,13 +387,68 @@ particle (96 taps), ある 或る → 有る (34), もっとも 尤も → 最�
 等々 → 到頭, 向う 向かう → 向こう, 居た おる → いる, ここ 個々 → 此処, なし 梨 →
 無し, とまる 泊まる → 止まる, 解けた 溶ける → 解ける, そうじ 相似 → 掃除. Costs:
 うち 内 → 家 (10 taps), 出来 でき → しゅったい (4), くらい 位 → 暗い (3), たくて
-(3). The remainder is lateral churn on の and は, where no entry is right either
-way. Commit `d7b84f0`.
+(3). The remainder is on の and は, where the particle is right and neither the old
+answer nor the new one was it; "A word in kana is first the one written so" mends は.
+もっとも 最も was no win in Bocchan, which means 尤も nearly every time. Commit `d7b84f0`.
 
 **Rejected alternative: inverting the term** so the easier word wins. It fixes
 more — 1500 taps, 159 distinct, including everything above plus 時, なんて, かも
 — but regresses the particle と to 戸 on **118 taps**, plus 時 とき → じ and 二十
 → はたち. Dropping the term outright keeps the wins without that.
+
+### A word in kana is first the one written so
+
+A tap on the particle は answered 歯 "tooth", に 荷 "load", こと 琴 "koto", で 出 and
+いました 射る "to shoot" (JTN-186). All of these are common, spelled so and the first
+reading of their entry, so they scored the same, and the lowest entry number won.
+
+Where the surface is only kana, `scoreEntryForMatchedSurface` now adds 10 for an entry
+that has no kanji form, or whose first sense the dictionary marks as usually written in
+kana (`uk`), and 5 where only a later sense is marked. Any other evidence is worth at
+least 20, so this orders equal entries and nothing else. No span moves, in word mode or
+auto mode, and a drag gets the same order. The search of the dictionary screen has a
+ranking of its own and does not change.
+
+| population                                                         | taps    | first entry changes | right before | right now |
+| ------------------------------------------------------------------ | ------- | ------------------- | ------------ | --------- |
+| 2,000 sentences of Tatoeba                                         | 33,484  | 2,555               | 25,063       | 27,300    |
+| `test/corpus/bocchan.txt`, word mode, what the reader sends        | 37,411  | 2,276               |              |           |
+| the same, auto mode                                                | 37,411  | 2,208               |              |           |
+| the same, word mode, 24 characters either side                     | 37,411  | 2,276               |              |           |
+| the kana pieces of all 152,571 indexed sentences, each by its form | 638,767 |                     | 391,256      | 601,485   |
+
+Of the Tatoeba taps, 2,250 became right, 13 became wrong and 292 were wrong and stay so,
+mostly inside a span that is wrong itself. Of the 232,209 kana spellings in the
+dictionary 526 get another first entry. `check:tap-consistency` is the same before and
+after, 98.2% and 111 pairs, as it must be: it looks at spans.
+
+In Bocchan は (437 taps), に (339), で (183), も (174) and な (136) lead, and all of those
+are the particle now. と was the particle already, and stays before 戸.
+
+**Accepted, by name:**
+
+- **もっとも** answers 尤も "but then", also where it is 最も "most": 8 of the 13 taps, and
+  71 of the 247 pieces lost in the last row. In Bocchan it is 尤も nearly every time, 44 taps.
+- **いや** answers 否 "no" and no longer 嫌: 1 of the 13, and all 8 taps in Bocchan, on いやだ and いやに.
+  Over all sentences it is even, 46 won and 50 lost.
+- **なされる** answers 為す and not 成す, the last 4 of the 13.
+- **もの** answers the particle "indicates reason or excuse" where it was 者 "person". Almost
+  always 物 "thing" is meant, so both are wrong; 52 pieces that mean 者 are lost.
+- **Rarely**, over all sentences: つく 点く for 就く (10), かむ 擤む for 噛む (7), たとえ 仮令 for
+  例え (6, against 145 won), なす 茄子 for 成す (5), ひく 轢く "run over" for 引く (3; in Bocchan
+  the 4 taps of ひかない) and なくなる 無くなる for 亡くなる (1, against 31).
+- **いる** alone goes from 射る to 要る "to be needed", and 居る is second: both are marked, and
+  要る has the lower number. Inflected forms that only 居る has, such as いて and います, are
+  right. 30 of the 33,484 taps.
+
+**Rejected:**
+
+- **Entries without a kanji form before the marked ones.** It loses ない and なかった from 無い
+  to the auxiliary, and あの from "that" to the "say" of あの、すみません: 96 taps against 13.
+- **Counting every mark the same, on whichever sense.** で goes back to 出 and もの to 物: it
+  mends 2,160 taps and loses 8.
+- **No mark on a later sense.** It mends 45 fewer, among them 見る, 来る and 行く, which
+  answered 看る, 繰る and 幾 in みたら, くる and いく; in Bocchan 116 fewer.
 
 ### ～ず / ～ずに deinflection
 
