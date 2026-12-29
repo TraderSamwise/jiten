@@ -251,7 +251,7 @@ describe("searchDictionary on conjugated words", () => {
       },
       { kanji: "蛾", kana: "が", romaji: "ga", pos: ["n"], glosses: ["tabeta moth"] },
     ];
-    words.forEach((word, i) => addWord(raw, 2000001 + i, word));
+    words.forEach((word, i) => addWord(raw, 2000001 + i, { level: 5, ...word }));
   });
 
   const japanese = async (query: string, limit?: number) =>
@@ -287,13 +287,56 @@ describe("searchDictionary on conjugated words", () => {
     expect(await japanese("たかかった")).toEqual(["高い"]);
   });
 
-  test("puts the dictionary form below exact and prefix matches", async () => {
-    expect(await japanese("飲んだ")).toEqual(["飲んだくれ", "飲む"]);
+  test("puts the dictionary form below whole matches and above beginnings", async () => {
+    for (const query of ["飲んだ", "のんだ", "nonda"]) {
+      expect(await japanese(query)).toEqual(["飲む", "飲んだくれ"]);
+      expect(await japanese(query, 1)).toEqual(["飲む"]);
+    }
     expect(await japanese("飲める")).toEqual(["飲める", "飲む"]);
+    expect(await japanese("飲める", 1)).toEqual(["飲める"]);
   });
 
-  test("never pushes a match out of a full page", async () => {
-    expect(await japanese("飲んだ", 1)).toEqual(["飲んだくれ"]);
+  const verb = (kanji: string, kana: string, level: number, pos: string, meanings = 1): Word => ({
+    ...{ kanji, kana, level, romaji: "" },
+    ...{ pos: [pos], glosses: Array.from({ length: meanings }, (_, i) => `sense ${i}`) },
+  });
+  const add = (...words: Word[]) => words.forEach((word, i) => addWord(raw, 2100000 + i, word));
+
+  test("leaves a rare dictionary form among the beginnings", async () => {
+    add(
+      verb("嗄れる", "かれる", 5, "v1"),
+      verb("枯れる", "かれる", 3, "v1"),
+      verb("彼等", "かれら", 4, "pn"),
+    );
+    raw.exec("UPDATE entries SET common = 0, priority = 0, jlpt_level = NULL WHERE id = 2100000");
+    expect(await japanese("かれ")).toEqual(["枯れる", "彼等", "嗄れる"]);
+  });
+
+  test("one rule less counts for more than any level", async () => {
+    add(verb("続く", "つづく", 5, "v5k", 9), verb("続ける", "つづける", 1, "v1"));
+    expect(await japanese("続けた")).toEqual(["続ける", "続く"]);
+  });
+
+  test("the て inside ～ている does not count as a rule", async () => {
+    add(verb("科する", "かする", 3, "vs-s"), verb("貸す", "かす", 5, "v5s"));
+    expect(await japanese("かしている")).toEqual(["貸す", "科する"]);
+    raw.exec("UPDATE entries SET jlpt_level = 5 WHERE id = 2100000");
+    expect(await japanese("かしている")).toEqual(["科する", "貸す"]);
+  });
+
+  test("between equals in kanji the verb with more meanings comes first", async () => {
+    add(verb("入る", "いる", 5, "v5r"), verb("入る", "はいる", 5, "v5r", 3));
+    for (const query of ["入った", "入る"]) {
+      const { japanese: found } = await searchDictionary(db, query);
+      expect(found.map((entry) => entry.kana[0].text)).toEqual(["はいる", "いる"]);
+    }
+  });
+
+  test("a noun that する follows is no verb", async () => {
+    const abuse = { ...verb("悪口", "わるぐち", 3, "n"), pos: ["n", "vs", "vt"] };
+    add(abuse, { ...abuse, kana: "あっこう", glosses: ["abuse", "slander"] });
+    const { japanese: found } = await searchDictionary(db, "悪口");
+    expect(found.map((entry) => entry.kana[0].text)).toEqual(["わるぐち", "あっこう"]);
   });
 
   test("reads romaji the same way, with a gloss to show", async () => {
@@ -315,6 +358,14 @@ describe("searchDictionary on conjugated words", () => {
   test("finds the word inside a list too", async () => {
     expect(await searchListEntries(db, "食べました", new Set([2000001, 2000002]))).toEqual([
       2000001,
+    ]);
+  });
+
+  test("finds it in a list although more words begin with the text than are looked at", async () => {
+    const drunk = Array.from({ length: 600 }, (_, i) => verb(`飲んだ${i}`, `のんだ${i}`, 5, "n"));
+    raw.transaction(() => add(...drunk))();
+    expect(await searchListEntries(db, "飲んだ", new Set([2000002, 2100599]))).toEqual([
+      2000002, 2100599,
     ]);
   });
 });
@@ -742,8 +793,27 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     expect((await search(query)).japanese.map(getDisplayText)).toContain(expected);
   });
 
-  test("keeps 飲んだくれ ahead of 飲む", async () => {
-    const found = (await search("飲んだ")).japanese.map(getDisplayText);
-    expect(found).toEqual(["飲んだくれ", "飲んだくれる", "飲む"]);
+  test.each([
+    ["言った", "言う"],
+    ["死んだ", "死ぬ"],
+    ["飲んだ", "飲む"],
+    ["続けた", "続ける"],
+    ["聞こえた", "聞こえる"],
+    ["入った", "入る"],
+    ["いたします", "致す"],
+    ["かしている", "貸す"],
+    ["shinda", "死ぬ"],
+  ])("%s gives %s first", async (query, expected) => {
+    expect((await search(query)).japanese.map(getDisplayText)[0]).toBe(expected);
+  });
+
+  test.each([
+    ["した", "する"],
+    ["して", "する"],
+    ["きた", "くる"],
+  ])("%s lists %s, below the words that are just that", async (query, expected) => {
+    const found = (await search(query)).japanese.map((entry) => entry.kana[0].text);
+    expect(found[0]).toBe(query);
+    expect(found.slice(0, 5)).toContain(expected);
   });
 });
