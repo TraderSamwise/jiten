@@ -18,7 +18,7 @@ export interface PressableProps extends BareProps {
 const POINTER = { accessible: false, tabIndex: -1 } as const;
 // The area shows that it is pressed, so on the web the mouse goes through to it. Not on a phone,
 // where TalkBack would not find under a finger what lets touches through.
-const KEYS = Platform.OS === "web" ? ({ pointerEvents: "none" } as const) : {};
+const PASS_THROUGH = { pointerEvents: "none" } as const;
 
 /** What react-native has, and it says that it is a button. On the web it is one, so Space acts. */
 const Pressable = React.forwardRef<React.ComponentRef<typeof BarePressable>, PressableProps>(
@@ -32,7 +32,7 @@ const Pressable = React.forwardRef<React.ComponentRef<typeof BarePressable>, Pre
         "aria-pressed": selected,
       })}
       {...props}
-      {...(pressedBy === "keys" && KEYS)}
+      {...(pressedBy === "keys" && Platform.OS === "web" && PASS_THROUGH)}
     />
   ),
 );
