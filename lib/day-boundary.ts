@@ -23,6 +23,12 @@ export function shiftDay(day: string, delta: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** How many logical days begin after one time and up to another, whatever the clocks do between. */
+export function countDays(from: Date, to: Date, resetHour: number): number {
+  const [first, last] = [from, to].map((date) => Date.parse(getDayLabel(date, resetHour)));
+  return (last - first) / 86_400_000;
+}
+
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** The name of a day's weekday. */

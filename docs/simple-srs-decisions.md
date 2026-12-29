@@ -258,3 +258,32 @@ Accepted trades, written down because they are real:
 - A restore no longer resurrects a soft-deleted row. `INSERT OR REPLACE` cleared
   `deleted_at` because it deleted and re-inserted; an upsert does not name the column unless
   the backup carried it. Deliberate, and the better behaviour.
+
+## FSRS counts study days (2026-12-29)
+
+This one is about the other scheduler. FSRS goes by whole days between two reviews, and `ts-fsrs`
+takes them from the dates in Greenwich. In Tokyo, 10:00 and 08:30 the next morning have the same
+date there, so a review a day later counted as a second look on the same day: a card with a
+stability of 1 got 2 days instead of 4. `stores/srs.ts` now counts the study days itself, by the
+device's clock and the reset hour that is set, and all answers and button labels go through it.
+
+- **How.** `ts-fsrs` gets a last review that lies that many times 24 hours before now. Now itself
+  is not moved, so the due time, the stored last review and the steps in minutes are real times,
+  and a night in which the clocks change makes no day too many or too few.
+- **A last review in the future**, from a clock that was ahead, counts as today. Below zero days
+  `ts-fsrs` can make the stability `NaN`, and the answer could not be stored.
+- **No repair of stored cards.** They hold the real time of the last review, so the next answer
+  counts right. The stability from an earlier wrong count stays, and later answers go on from it.
+
+`yarn simulate:fsrs`, 300 cards over a year, 90% right, studied within 90 minutes of an hour:
+
+| studied at        | wrong count of days, before | taken for the same day | answers | after: wrong | answers |
+| ----------------- | --------------------------- | ---------------------- | ------- | ------------ | ------- |
+| Tokyo 9:00        | 1397 of 2581 reviews (54%)  | 57                     | 3488    | 0            | 3424    |
+| Los Angeles 17:00 | 935 of 2571 (36%)           | 27                     | 3478    | 0            | 3424    |
+| New York 20:00    | 935 of 2571 (36%)           | 27                     | 3478    | 0            | 3424    |
+| Tokyo 21:00       | 0                           | 0                      | 3424    | 0            | 3424    |
+| Berlin 20:00      | 0                           | 0                      | 3424    | 0            | 3424    |
+
+Most wrong counts are off by one day on a long interval, which changes little. The ones that
+matter are the short intervals after a lapse.
