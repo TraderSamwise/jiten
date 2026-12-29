@@ -212,7 +212,7 @@ class StudyApp extends WebApp {
     return heard(this.document.body).join(" | ");
   }
 
-  /** The buttons that Tab goes to in the card, by name. */
+  /** The buttons with a label of their own that Tab goes to, by name. */
   get tabStops() {
     return this.visible<HTMLButtonElement>("button[aria-label]")
       .filter((each) => each.tabIndex >= 0 && !isInvisible(each))
@@ -399,12 +399,12 @@ describe.concurrent("a key that is not the study page's", () => {
     expect(await app.answers()).toEqual(["1:0"]);
   });
 
-  it("stores no pass with Space on Fail", async () => {
+  it("stores one fail and no pass with Space on Fail", async () => {
     const app = await open();
     await app.key("Enter");
     app.focus("Fail");
     await app.key(SPACE);
-    expect(await app.answers()).toEqual([]);
+    expect(await app.answers()).toEqual(["1:0"]);
   });
 
   it("presses Easy, not Good", async () => {
@@ -710,13 +710,18 @@ describe.concurrent("the card for a screen reader and Tab", () => {
     expect(app.heard).toContain("ね");
   });
 
-  it("has three buttons with names, and none in the cards beside it", async () => {
+  it("has buttons with names, as has the page around it, and none in the cards beside it", async () => {
     const app = await open();
-    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show answer"]);
+    const page = (turn: string) => [
+      ...["Close", "Study menu"],
+      ...["Flag for review", "Details", turn],
+      ...["Fail", "Pass"],
+    ];
+    expect(app.tabStops).toEqual(page("Show answer"));
     await app.key("Enter");
-    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show question"]);
+    expect(app.tabStops).toEqual(page("Show question"));
     await app.key("Enter");
-    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show answer"]);
+    expect(app.tabStops).toEqual([...page("Show answer"), "Previous card"]);
   });
 
   it("shows only the reading at the first Enter in the field, not the answer", async () => {
