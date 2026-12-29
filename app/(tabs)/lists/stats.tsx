@@ -43,6 +43,7 @@ import { dayResetHourAtom } from "@/stores/settings";
 import { getLogicalToday } from "@/lib/day-boundary";
 import type { DictEntry } from "@/db/types";
 import type { WrappedUserDb } from "@/db/user-db";
+import { reasonOf } from "@/lib/reason-of";
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.round(ms / 1000);
@@ -69,8 +70,6 @@ function formatRelativeTime(iso: string): string {
   if (diffDays < 7) return `${diffDays}d ago`;
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
-
-const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export default function StatsScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();

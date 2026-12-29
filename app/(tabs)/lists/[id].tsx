@@ -9,11 +9,13 @@ import {
   ScrollView,
 } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { useLocalSearchParams, useNavigation, useRouter, useFocusEffect } from "expo-router";
+import { useNavigation, useRouter, useFocusEffect } from "expo-router";
 import { useTabRouter } from "@/lib/navigation";
 import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
+import { LoadFailed } from "@/components/LoadFailed";
+import { useTextParams } from "@/hooks/useTextParams";
 import { Badge } from "@/components/ui/badge";
 import { PressableCard } from "@/components/ui/card";
 import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
@@ -23,7 +25,9 @@ import { GamesModal } from "@/components/GamesModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { Trash2, EllipsisVertical, Check } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
+import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { getUserDrizzle } from "@/db/drizzle";
+import { reasonOf } from "@/lib/reason-of";
 import { useDatabase } from "@/db/provider";
 import { getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
@@ -88,7 +92,7 @@ function sameRows(a: ListEntryRow[], b: ListEntryRow[]): boolean {
 }
 
 export default function ListDetailScreen() {
-  const { id, q } = useLocalSearchParams<{ id: string; q?: string }>();
+  const { id, q } = useTextParams<{ id: string; q?: string }>();
   const navigation = useNavigation();
   const router = useRouter();
   const tabRouter = useTabRouter();
@@ -102,6 +106,8 @@ export default function ListDetailScreen() {
   const allRowsRef = useRef<ListEntryRow[]>([]);
   const loadedCountRef = useRef(0);
   const [loading, setLoading] = useState(true);
+  const [isMissing, setIsMissing] = useState(false);
+  const [searchFailure, setSearchFailure] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -124,6 +130,10 @@ export default function ListDetailScreen() {
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { lastSyncAt, markDirty } = useSync();
   const list = useListsStore((s) => s.lists.find((l) => l.id === id));
+  /** Of the list itself, which only counts while the store does not have it. */
+  const [listFailure, setListFailure] = useState<string | null>(null);
+  const [wordsFailure, setWordsFailure] = useState<string | null>(null);
+  const failure = wordsFailure ?? (list ? null : listFailure);
   const restoredOffsetRef = useRef<number | null>(null);
   const [sortMode, setSortMode] = useListSortMode(id);
   const [hasKanji, setHasKanji] = useState(false);
@@ -147,16 +157,35 @@ export default function ListDetailScreen() {
 
   async function loadListFromDb() {
     if (!userDb || !id) return;
-    const row = await userDb.getFirstAsync<any>(
-      `SELECT l.*, COUNT(le.id) as entryCount
-       FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
-       WHERE l.id = ? AND l.deleted_at IS NULL GROUP BY l.id`,
-      [id],
-    );
-    if (row) {
-      const parsed = parseListRow(row);
-      useListsStore.getState().addList(parsed);
+    try {
+      const row = await userDb.getFirstAsync<any>(
+        `SELECT l.*, COUNT(le.id) as entryCount
+         FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
+         WHERE l.id = ? AND l.deleted_at IS NULL GROUP BY l.id`,
+        [id],
+      );
+      setIsMissing(!row);
+      if (row) {
+        const parsed = parseListRow(row);
+        useListsStore.getState().addList(parsed);
+      }
+    } catch (err) {
+      setListFailure(describeFailure(err) ?? null);
     }
+  }
+
+  /** Undefined if the database is on its way to another account or window, which loads anew. */
+  function describeFailure(err: unknown) {
+    if (isClosedUserDbConnectionError(err)) return undefined;
+    console.error("[ListDetail] could not load the list", err);
+    return `The list could not be loaded: ${reasonOf(err)}`;
+  }
+
+  function retry() {
+    setListFailure(null);
+    setWordsFailure(null);
+    if (!list) loadListFromDb();
+    loadEntries();
   }
 
   useEffect(() => {
@@ -279,11 +308,27 @@ export default function ListDetailScreen() {
     await loadEntriesFresh();
   }
 
+  async function loadEntriesFresh(silent = false) {
+    const reading = readEntries(silent);
+    const gen = loadGenRef.current;
+    try {
+      await reading;
+      if (gen === loadGenRef.current) setWordsFailure(null);
+    } catch (err) {
+      // What is on the screen stays there if it could only not be refreshed.
+      if (gen !== loadGenRef.current || (silent && isShownRef.current)) return;
+      const reason = describeFailure(err);
+      if (!reason) return;
+      setWordsFailure(reason);
+      setLoading(false);
+    }
+  }
+
   /**
    * `silent` keeps the spinner away and as many rows on screen as there were. It
    * reads every row, as a sync can change one without giving it a newer date.
    */
-  async function loadEntriesFresh(silent = false) {
+  async function readEntries(silent: boolean) {
     const dictDb = dictDbRef.current;
     if (!userDb || !dictDb || !id) return;
     const gen = ++loadGenRef.current;
@@ -366,9 +411,13 @@ export default function ListDetailScreen() {
     loadingMoreRef.current = true;
     setLoadingMore(true);
     const nextPage = rows.slice(loaded, loaded + PAGE_SIZE);
-    const resolved = await resolvePageItems(dictDb, nextPage);
-    setLoadingMore(false);
-    loadingMoreRef.current = false;
+    const resolved = await resolvePageItems(dictDb, nextPage)
+      .catch((err) => console.error("[ListDetail] could not load more of the list", err))
+      .finally(() => {
+        setLoadingMore(false);
+        loadingMoreRef.current = false;
+      });
+    if (!resolved) return;
     // The rows changed meanwhile, so the next page is another one.
     if (allRowsRef.current !== rows) return loadMore();
     loadedCountRef.current += nextPage.length;
@@ -376,7 +425,7 @@ export default function ListDetailScreen() {
   }, []);
 
   // Search within list — debounced, queries dict DB then intersects with list entries
-  const runSearch = useCallback(
+  const findInList = useCallback(
     async (query: string) => {
       const gen = ++searchGenRef.current;
       const dictDb = dictDbRef.current;
@@ -389,6 +438,7 @@ export default function ListDetailScreen() {
       }
 
       setSearching(true);
+      setSearchFailure(null);
 
       // Build set of word entry IDs in this list
       const allRows = allRowsRef.current;
@@ -436,10 +486,28 @@ export default function ListDetailScreen() {
     [dictDb, userDb, id],
   );
 
+  const runSearch = useCallback(
+    async (query: string) => {
+      const finding = findInList(query);
+      const gen = searchGenRef.current;
+      try {
+        await finding;
+      } catch (err) {
+        if (gen !== searchGenRef.current) return;
+        console.error("[ListDetail] could not search the list", err);
+        setSearchFailure(`The search failed: ${reasonOf(err)}`);
+        setSearchResults([]);
+        setSearching(false);
+      }
+    },
+    [findInList],
+  );
+
   // Trigger search on query change
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     ++searchGenRef.current;
+    setSearchFailure(null);
     const trimmed = search.trim();
     if (!trimmed) {
       setSearchResults(null);
@@ -595,6 +663,20 @@ export default function ListDetailScreen() {
     }
   }
 
+  if (failure || (isMissing && !list)) {
+    return (
+      <View className="flex-1 items-center justify-center bg-background">
+        {failure ? (
+          <LoadFailed message={failure} onRetry={retry} />
+        ) : (
+          <Text className="px-8 text-center text-muted-foreground">
+            This list does not exist. It may have been deleted.
+          </Text>
+        )}
+      </View>
+    );
+  }
+
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center bg-background">
@@ -656,7 +738,9 @@ export default function ListDetailScreen() {
           ) : null
         }
         ListEmptyComponent={
-          !searching ? (
+          searchFailure ? (
+            <LoadFailed message={searchFailure} onRetry={() => runSearch(search)} />
+          ) : !searching ? (
             <View className="items-center pt-10">
               <Text className="text-muted-foreground text-center">
                 {search.trim()

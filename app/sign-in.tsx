@@ -4,11 +4,13 @@ import { useSignIn } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
-import { clerkErrorMessage } from "@/lib/clerk-errors";
+import { clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
+import { useSafeGoBack } from "@/lib/navigation";
 
 export default function SignInScreen() {
   const { signIn, setActive, isLoaded } = useSignIn();
   const router = useRouter();
+  const goBack = useSafeGoBack("/dictionary");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -18,7 +20,7 @@ export default function SignInScreen() {
   const passwordRef = useRef<TextInput>(null);
 
   async function handleSignIn() {
-    if (!isLoaded) return;
+    if (!isLoaded) return setError(NOT_LOADED);
     setError("");
     setLoading(true);
     try {
@@ -175,6 +177,8 @@ export default function SignInScreen() {
             />
           </>
         )}
+
+        <Button className="mt-3" variant="ghost" label="Back to Jiten" onPress={goBack} />
       </View>
     </KeyboardAvoidingView>
   );

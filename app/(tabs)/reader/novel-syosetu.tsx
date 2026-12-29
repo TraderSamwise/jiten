@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { View, SectionList, ActivityIndicator } from "react-native";
-import { useLocalSearchParams } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { LoadFailed } from "@/components/LoadFailed";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
 import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Download, RefreshCw, Trash2 } from "@/lib/icons";
+import { useTextParams } from "@/hooks/useTextParams";
 import { useDownloadedBooks, type RemoteBook } from "@/hooks/useDownloadedBooks";
 import {
   fetchTableOfContents,
@@ -15,7 +15,7 @@ import {
 } from "@/lib/syosetu-api";
 
 export default function NovelSyosetuScreen() {
-  const { ncode, title, writer } = useLocalSearchParams<{
+  const { ncode, title, writer } = useTextParams<{
     ncode: string;
     title: string;
     writer: string;
@@ -140,6 +140,14 @@ export default function NovelSyosetuScreen() {
       </View>
     );
   }, []);
+
+  if (!ncode) {
+    return (
+      <View className="flex-1 bg-background items-center justify-center p-6">
+        <Text className="text-muted-foreground">This link does not name a novel.</Text>
+      </View>
+    );
+  }
 
   if (loading) {
     return (

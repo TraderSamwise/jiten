@@ -29,6 +29,13 @@ describe("saving progress in a book", () => {
     expect(await source().loadBook("b1")).toMatchObject({ charOffset: 0, readComplete: false });
   });
 
+  it("does not open a deleted book, but one that is not in the library", async () => {
+    await db.runAsync("UPDATE books SET saved = 0");
+    expect(await source().loadBook("b1")).toMatchObject({ rawContent: "本文", saved: 0 });
+    await db.runAsync("UPDATE books SET deleted_at = '2026-01-02'");
+    expect(await source().loadBook("b1")).toBeNull();
+  });
+
   it("opens a book last read before March 2026 where it was left", async () => {
     const text = "一二三四五\n六七八九十";
     await db.runAsync(

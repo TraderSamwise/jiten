@@ -2998,7 +2998,7 @@ function StudyScreen() {
     };
   }, [isFsrsMode, currentSrsCard?.id, currentSrsCard?.state]);
 
-  if (listMissing) {
+  if (listMissing || !listId) {
     return (
       <CustomHeaderScreen>
         <View className="flex-row items-center px-4 py-2">

@@ -2,9 +2,12 @@ import React, { useEffect, useState } from "react";
 import { View, ScrollView, Pressable, ActivityIndicator } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
+import { DataNotReady } from "@/components/DataNotReady";
+import { LoadFailed } from "@/components/LoadFailed";
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
 import { useDatabase } from "@/db/provider";
 import { useTabRouter } from "@/lib/navigation";
+import { reasonOf } from "@/lib/reason-of";
 import { strokeCountLabel } from "@/lib/stroke-count";
 import {
   getPrimitiveAsync,
@@ -17,7 +20,7 @@ interface PrimitiveDetailProps {
   primitiveId: number;
 }
 
-type Status = "loading" | "no-tier" | "not-found" | "ready";
+type Status = "loading" | "no-tier" | "not-found" | "failed" | "ready";
 
 /** Sort kanji by Heisig index (nulls last), then frequency rank (nulls last). */
 function byHeisigThenFrequency(a: KanjiCharacter, b: KanjiCharacter): number {
@@ -35,6 +38,8 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
   const [primitive, setPrimitive] = useState<Primitive | null>(null);
   const [kanji, setKanji] = useState<KanjiCharacter[]>([]);
   const [status, setStatus] = useState<Status>("loading");
+  const [reason, setReason] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!isReady) return;
@@ -65,13 +70,16 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
         }
         if (!cancelled) setStatus("ready");
       })
-      .catch(() => {
-        if (!cancelled) setStatus("not-found");
+      .catch((err) => {
+        console.warn("[PrimitiveDetail] could not load the primitive", err);
+        if (cancelled) return;
+        setReason(reasonOf(err));
+        setStatus("failed");
       });
     return () => {
       cancelled = true;
     };
-  }, [strokesDb, dictDb, isReady, primitiveId]);
+  }, [strokesDb, dictDb, isReady, primitiveId, attempt]);
 
   if (status === "loading") {
     return (
@@ -83,10 +91,19 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
 
   if (status === "no-tier") {
     return (
-      <View className="flex-1 items-center justify-center bg-background px-8">
-        <Text className="text-center text-base text-muted-foreground">
-          Primitive data is still downloading. Check back once the kanji data finishes syncing.
-        </Text>
+      <View className="flex-1 items-center justify-center bg-background">
+        <DataNotReady what="This page" file="strokes" />
+      </View>
+    );
+  }
+
+  if (status === "failed") {
+    return (
+      <View className="flex-1 items-center justify-center bg-background">
+        <LoadFailed
+          message={`The primitive could not be loaded: ${reason}`}
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
       </View>
     );
   }

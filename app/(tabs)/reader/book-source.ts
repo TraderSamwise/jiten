@@ -32,7 +32,10 @@ export function createJitenReaderBookSource(
 ): ReaderBookSource {
   return {
     async loadBook(bookId) {
-      const row = await userDb.getFirstAsync<any>("SELECT * FROM books WHERE id = ?", [bookId]);
+      const row = await userDb.getFirstAsync<any>(
+        "SELECT * FROM books WHERE id = ? AND deleted_at IS NULL",
+        [bookId],
+      );
       return row ? parseReaderBookRow(row) : null;
     },
     async saveProgress({ bookId, charOffset, totalChars, readComplete }) {

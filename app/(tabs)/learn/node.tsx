@@ -7,6 +7,7 @@ import { ChoiceDrill } from "@/components/rtk/ChoiceDrill";
 import { ClozeDrill } from "@/components/rtk/ClozeDrill";
 import { WriteDrill } from "@/components/rtk/WriteDrill";
 import { MeetFrame } from "@/components/rtk/MeetFrame";
+import { LoadFailed } from "@/components/LoadFailed";
 import { Text } from "@/components/ui/text";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { useDatabase } from "@/db/provider";
@@ -28,6 +29,7 @@ import { useKanjiMnemonic } from "@/hooks/useKanjiMnemonic";
 import { useMnemonicGeneration, type GenerationState } from "@/hooks/useMnemonicGeneration";
 import { X } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
+import { reasonOf } from "@/lib/reason-of";
 import { logPracticeEvent, recordConfusion } from "@/lib/practice-logger";
 import {
   CROWN_MAX,
@@ -361,6 +363,8 @@ export default function LearnNodeScreen() {
   }, [ref]);
   const [frames, setFrames] = useState<CourseFrame[] | null>(null);
   const [session, setSession] = useState<SessionState | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [primitives, setPrimitives] = useState<Map<string, KanjiPrimitive[]>>(new Map());
   const [similar, setSimilar] = useState<Map<string, CourseFrame[]>>(new Map());
   const [unitFrames, setUnitFrames] = useState<CourseFrame[]>([]);
@@ -390,6 +394,7 @@ export default function LearnNodeScreen() {
     // Clear first, so a param change cannot drill one node against another's frames.
     setFrames(null);
     setSession(null);
+    setFailure(null);
     setPoolReady(false);
 
     setPrimitives(new Map());
@@ -405,13 +410,13 @@ export default function LearnNodeScreen() {
         setSession(startSession(loaded, progress?.crown ?? 0));
       })
       .catch((err) => {
-        if (current) setFrames([]);
+        if (current) setFailure(`The lesson could not be loaded: ${reasonOf(err)}`);
         console.warn("[learn] could not open the node", err);
       });
     return () => {
       current = false;
     };
-  }, [dictDb, userDb, ref]);
+  }, [dictDb, userDb, ref, attempt]);
 
   // All five decompositions up front: a story for the frame after this one
   // cannot be written without them.
@@ -695,6 +700,17 @@ export default function LearnNodeScreen() {
         {header}
         <Centred>
           <Text className="text-base text-muted-foreground">That is not a node of the course.</Text>
+        </Centred>
+      </CustomHeaderScreen>
+    );
+  }
+
+  if (failure) {
+    return (
+      <CustomHeaderScreen>
+        {header}
+        <Centred>
+          <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />
         </Centred>
       </CustomHeaderScreen>
     );
