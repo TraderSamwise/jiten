@@ -105,10 +105,11 @@ it("says that there is no access, and asks again a minute later, if there is no 
 });
 
 describe("with a server that does not say 401 of an expired token", () => {
-  /** As the database host makes them. */
+  /** With both characters that base64url has in place of others. */
   const lasting = (seconds: number) => {
-    const claims = { a: "rw", exp: Math.floor(Date.now() / 1000) + seconds, id: "猫?>" };
+    const claims = { id: "~~~???", exp: Math.floor(Date.now() / 1000) + seconds };
     const base64 = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    expect(base64).toMatch(/-.*_|_.*-/);
     return `e30.${base64}.c2ln`;
   };
   const DAY = 86_400;
