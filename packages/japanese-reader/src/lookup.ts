@@ -30,7 +30,7 @@ import {
   lookupExactName,
 } from "./lookup-db";
 import type { LookupResult, ReaderDictEntry } from "./types";
-import { withoutWordAndParticle, wordBeforeParticle } from "./word-and-particle";
+import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 
@@ -745,9 +745,9 @@ async function lookupNegativeScopeParticleAtTap(
 /** The entries for `word`, see `withoutWordAndParticle`. */
 async function lookupWord(dictDb: ReaderSqlDb, word: string): Promise<ReaderDictEntry[]> {
   const entries = await lookupExactJapanese(dictDb, word);
-  const before = wordBeforeParticle(word);
-  if (before === null || entries.length === 0) return entries;
-  return withoutWordAndParticle(word, entries, await lookupExactJapanese(dictDb, before));
+  if (entries.length === 0) return entries;
+  const found = await lookupExactJapaneseMany(dictDb, wordsInFront(word));
+  return withoutWordAndParticle(word, entries, (inFront) => found.get(inFront) ?? []);
 }
 
 /**
@@ -767,11 +767,13 @@ function makeEntryCache(dictDb: ReaderSqlDb) {
   const prefetch = async (words: string[]): Promise<void> => {
     const missing = [...new Set(words)].filter((word) => !entryCache.has(word));
     if (missing.length === 0) return;
-    const before = missing.flatMap((word) => wordBeforeParticle(word) ?? []);
-    const found = await lookupExactJapaneseMany(dictDb, [...missing, ...before]);
+    const found = await lookupExactJapaneseMany(dictDb, [
+      ...missing,
+      ...missing.flatMap(wordsInFront),
+    ]);
+    const entriesOf = (word: string) => found.get(word) ?? [];
     for (const word of missing) {
-      const entriesBefore = found.get(wordBeforeParticle(word) ?? "") ?? [];
-      entryCache.set(word, withoutWordAndParticle(word, found.get(word) ?? [], entriesBefore));
+      entryCache.set(word, withoutWordAndParticle(word, entriesOf(word), entriesOf));
     }
   };
   return { lookupOnce, prefetch };
@@ -1105,12 +1107,42 @@ export function chooseAutoLookupResults(
  * When prefix/suffix are provided, first tries expanding the selection
  * boundaries to find longer dictionary matches that span beyond the
  * user's selection (e.g., selecting 色い when 茶色い is the real word).
+ *
+ * Last come the words that only look like a word and a particle: a drag is the one way
+ * left to ask for ちなみに at 因に.
  */
 export async function selectionLookup(
   text: string,
   dictDb: ReaderSqlDb,
   onResult: (result: LookupResult) => void,
-  options?: { prefix?: string; suffix?: string; extendedDb?: ReaderSqlDb | null },
+  options?: SelectionOptions,
+): Promise<void> {
+  await lookupWordsOfSelection(text, dictDb, onResult, options);
+  const trimmed = text.trim();
+  if (wordsInFront(trimmed).length === 0) return;
+  const kept = new Set((await lookupWord(dictDb, trimmed)).map((entry) => entry.id));
+  const lookalikes = (await lookupExactJapanese(dictDb, trimmed)).filter(({ id }) => !kept.has(id));
+  if (lookalikes.length === 0) return;
+  onResult(
+    asWordLookupResult({
+      matchedText: trimmed,
+      entries: sortEntriesForMatchedSurface(lookalikes, trimmed, options?.suffix ?? ""),
+      deinflectReasons: [],
+    }),
+  );
+}
+
+interface SelectionOptions {
+  prefix?: string;
+  suffix?: string;
+  extendedDb?: ReaderSqlDb | null;
+}
+
+async function lookupWordsOfSelection(
+  text: string,
+  dictDb: ReaderSqlDb,
+  onResult: (result: LookupResult) => void,
+  options?: SelectionOptions,
 ): Promise<void> {
   const trimmed = text.trim();
   if (!trimmed) return;

@@ -5,7 +5,7 @@ import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-
 import { resolveFuriganaBatch } from "./furigana";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
-import { withoutWordAndParticle, wordBeforeParticle } from "./word-and-particle";
+import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 
 const word = (common: boolean, kanji: [string, boolean][], ...kana: string[]) => ({
   common,
@@ -16,42 +16,74 @@ const KARE = word(true, [["彼", true]], "かれ");
 const ANO = word(true, [["彼の", false]], "あの", "あん");
 const KANO = word(false, [["彼の", false]], "かの");
 const NANI = word(true, [["何", true]], "なに", "なん");
+const among =
+  (dictionary: Record<string, ReturnType<typeof word>[]>) =>
+  (text: string): ReturnType<typeof word>[] =>
+    dictionary[text] ?? [];
 
 describe("a word and a particle that together look like another word", () => {
-  it("finds the word in front of a particle", () => {
-    expect(wordBeforeParticle("彼の")).toBe("彼");
-    expect(wordBeforeParticle("何方へ")).toBe("何方");
-    for (const text of ["の", "彼", "これの", "静かな", "早さ", "彼のに", "話し"]) {
-      expect(wordBeforeParticle(text)).toBeNull();
+  it("finds the words in front of a particle", () => {
+    expect(wordsInFront("彼の")).toEqual(["彼"]);
+    expect(wordsInFront("何方へ")).toEqual(["何方"]);
+    expect(wordsInFront("彼の人")).toEqual(["彼の", "彼"]);
+    for (const text of ["の", "彼", "これの", "早さ", "話し"]) {
+      expect(wordsInFront(text)).toEqual([]);
     }
   });
 
   it("drops every entry that is only spelled like 彼 and の", () => {
-    expect(withoutWordAndParticle("彼の", [ANO, KANO], [KARE])).toEqual([]);
+    expect(withoutWordAndParticle("彼の", [ANO, KANO], among({ 彼: [KARE] }))).toEqual([]);
   });
 
   it("keeps the entry that is read as the two are", () => {
     const dono = word(true, [["何の", false]], "どの");
     const nanno = word(false, [["何の", false]], "なんの");
-    expect(withoutWordAndParticle("何の", [dono, nanno], [NANI])).toEqual([nanno]);
+    expect(withoutWordAndParticle("何の", [dono, nanno], among({ 何: [NANI] }))).toEqual([nanno]);
   });
 
   it("keeps the entry that is read as the word is, without the particle", () => {
     const niwaka = word(true, [["俄か", false]], "にわか");
-    expect(
-      withoutWordAndParticle("俄か", [niwaka], [word(true, [["俄", true]], "にわか")]),
-    ).toEqual([niwaka]);
+    const before = word(true, [["俄", true]], "にわか");
+    expect(withoutWordAndParticle("俄か", [niwaka], among({ 俄: [before] }))).toEqual([niwaka]);
+  });
+
+  it("counts the first reading of the word in front, though it is a rare spelling of it", () => {
+    const itsuka = word(false, [["何時か", false]], "いつか");
+    const itsu = word(true, [["何時", false]], "いつ");
+    const nanji = word(true, [["何時", true]], "なんじ");
+    const refused = (...before: ReturnType<typeof word>[]) =>
+      withoutWordAndParticle("何時か", [itsuka], among({ 何時: before })).length === 0;
+    expect(refused(itsu, nanji)).toBe(false);
+    expect(refused(nanji, itsu)).toBe(true);
   });
 
   it("changes nothing where the spelling is a usual one, or the word before it is not", () => {
     const makotoni = word(true, [["実に", false]], "まことに");
     const jitsuni = word(true, [["実に", true]], "じつに");
     const mi = word(true, [["実", true]], "み");
-    expect(withoutWordAndParticle("実に", [makotoni, jitsuni], [mi])).toEqual([makotoni, jitsuni]);
-    expect(withoutWordAndParticle("彼の", [ANO], [])).toEqual([ANO]);
-    expect(withoutWordAndParticle("彼の", [ANO], [word(true, [["彼", false]], "かれ")])).toEqual([
-      ANO,
+    expect(withoutWordAndParticle("実に", [makotoni, jitsuni], among({ 実: [mi] }))).toEqual([
+      makotoni,
+      jitsuni,
     ]);
+    const rarely = word(true, [["彼", false]], "かれ");
+    expect(withoutWordAndParticle("彼の", [ANO], among({}))).toEqual([ANO]);
+    expect(withoutWordAndParticle("彼の", [ANO], among({ 彼: [rarely] }))).toEqual([ANO]);
+  });
+
+  it("drops あの人 for 彼の人, and keeps a word that is itself spelled so", () => {
+    const anohito = word(
+      true,
+      [
+        ["あの人", true],
+        ["彼の人", false],
+      ],
+      "あのひと",
+    );
+    const kanochi = word(false, [["彼の地", false]], "かのち");
+    const entriesOf = among({ 彼: [KARE], 彼の: [ANO, KANO] });
+    expect(withoutWordAndParticle("彼の人", [anohito], entriesOf)).toEqual([]);
+    expect(withoutWordAndParticle("彼の地", [kanochi], entriesOf)).toEqual([kanochi]);
+    expect(withoutWordAndParticle("彼の人", [anohito], among({ 彼: [KARE] }))).toEqual([anohito]);
   });
 });
 
@@ -87,8 +119,20 @@ describe.skipIf(!hasBothDbs)("彼の and its like in the dictionary", () => {
     expect(furigana[before]?.reading).toBe(reading);
   });
 
+  it.each(["彼の人", "彼の方", "彼の世", "彼の国", "彼の子", "彼の娘"])(
+    "%s is no word of its own",
+    async (surface) => {
+      const words = { includeNames: false, includeCounters: false };
+      const furigana = await resolveFuriganaBatch([surface], wrap(dict!), wrap(ext!), words);
+      expect(furigana[surface]).toBeUndefined();
+    },
+  );
+
   it("何の is なんの, and a word that is usually spelled so stays", async () => {
-    const furigana = await resolveFuriganaBatch(["何の", "実に", "我が"], wrap(dict!), wrap(ext!));
+    const surfaces = ["何の", "実に", "我が", "彼の地", "誰がために"];
+    const furigana = await resolveFuriganaBatch(surfaces, wrap(dict!), wrap(ext!));
+    expect(furigana["彼の地"]?.fullKanaForm).toBe("かのち");
+    expect(furigana["誰がために"]?.fullKanaForm).toBe("たがために");
     expect(furigana["何の"]?.reading).toBe("なん");
     expect(furigana["実に"]?.reading).toBe("じつ");
     expect(furigana["我が"]?.reading).toBe("わ");
@@ -102,13 +146,33 @@ describe.skipIf(!hasBothDbs)("彼の and its like in the dictionary", () => {
     }
   });
 
-  it("a drag over 彼の車 answers 彼 first", async () => {
+  it("a tap in 彼の人生 answers 彼 and 人生", async () => {
+    const text = "これは彼の人生です。";
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
+      expect(answer(await lookup(text, 3, wrap(dict!), wrap(ext!)))).toEqual(["彼", "かれ"]);
+      expect(answer(await lookup(text, 5, wrap(dict!), wrap(ext!)))).toEqual(["人生", "じんせい"]);
+    }
+  });
+
+  it("a tap on 何時か answers いつか in both modes", async () => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
+      const [top] = await lookup("何時か行きたい", 0, wrap(dict!), wrap(ext!));
+      expect([top.lookupKind, ...answer([top])]).toEqual(["word", "何時か", "いつか"]);
+    }
+  });
+
+  it.each([
+    ["彼の車", ["彼", "の", "車"], "くるま"],
+    ["彼の", ["彼", "の", "彼の"], "あの"],
+    ["因に", ["因", "に", "因に"], "ちなみに"],
+  ])("a drag over %s answers the words first and the rare one last", async (text, words, last) => {
     const found: LookupResult[] = [];
-    await selectionLookup("彼の車", wrap(dict!), (result) => found.push(result), {
-      prefix: "これは",
-      suffix: "です。",
+    await selectionLookup(text, wrap(dict!), (result) => found.push(result), {
+      prefix: "",
+      suffix: "。",
       extendedDb: wrap(ext!),
     });
-    expect(found.map((result) => result.matchedText)).toEqual(["彼", "の", "車"]);
+    expect(found.map((result) => result.matchedText)).toEqual(words);
+    expect(answer(found.slice(-1))[1]).toBe(last);
   });
 });

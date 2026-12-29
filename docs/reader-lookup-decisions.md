@@ -2978,16 +2978,30 @@ two ordinary words lost to one that nobody writes this way.
 
 A kanji word and the particle after it (の, が, を, に, は, へ, と, も, や, か) are now those two
 words, and an entry that only looks like them is no answer (`word-and-particle.ts`). The word has
-to be the usual spelling of a common entry. Three things stay:
+to be the usual spelling of a common entry. Four things stay:
 
 - **Everything, where the whole is a usual spelling of a common entry**: 実に, 先に, 我が.
 - **An entry read as the two are**: なんの for 何の, where どの goes.
 - **An entry read as the word is without the particle**: にわか for 俄か, beside 俄.
+- **An entry read as the reader reads the word**, with the particle: いつか for 何時か. 何時 is a rare
+  spelling of いつ and the usual one of なんじ, but いつ is what stands over it. So do 何方も, 何方へ and
+  如何か stay.
 
-Of the spellings in the dictionary 35 lose an entry and 33 of them all: 彼の, 誰が (たが), 下に
-(しもに), 外に (ほかに), 陸に (ろくに), 陰に, 天の, 長の, 真に (まことに, しんに stays), 随意に (まにまに),
-正面に (まともに), 私か (ひそか), 己が, 何の and so on. The furigana, the tap and the drag all ask
-this. The list of saved words to paint does not, so a saved あの still marks 彼の.
+The same あの is in 彼の人, which the dictionary lists under あの人, and it took 彼の人生 apart as あのひと
+and なま. Where nothing is left of 彼の, a longer entry goes too if its first spelling writes that part
+in kana: 彼の人, 彼の方, 彼の子, 彼の娘, 彼の世, 彼の国, 彼の様 and 彼の世千日此の世一日. 彼の地 かのち and
+誰がために たがために are listed under themselves and stay.
+
+Of the spellings that are a word and a particle 31 lose an entry, 29 of them all:
+
+- 彼の, 誰が (たが), 己が, 私か (ひそか), 天の, 長の, 下に (しもに), 外に (ほかに), 陸に (ろくに), 陰に, 陰か,
+  随意に (まにまに), 正面に (まともに), 細目に, 将に, 因に, 並に, 具に, 宛も, 諸に (もろに), 一に (いつに), 円か
+  (まどか), 幾何か (いくばくか), 直と (ひたと), 少と (ちっと), 側か (ほのか), 所か (どころか), 姉や (ねえや), 蜂か.
+- 何の keeps なんの and loses どの, 真に keeps しんに and loses まことに.
+
+The furigana, the tap and the drag all ask this. A drag over exactly such a spelling answers the
+words first and then, last, what it could be as one: 因, に, 因に ちなみに. It is the one way left to
+those entries. The list of saved words to paint does not ask, so a saved あの still marks 彼の.
 
 An outside answer decided it. Tatoeba's sentences come with a list of their words made by hand,
 and of 154,028 such lists:
@@ -2999,22 +3013,32 @@ and of 154,028 such lists:
 | 下に, 外に, 陰に                       | 183                  | 0           |
 | 陸に, 天の, 私か, 長の, 随意に, 正面に | 19                   | 0           |
 | 何の, which keeps なんの               | 9                    | 183         |
-| 何時か, 己が, 真に                     | 5                    | 4, all 真に |
+| 己が, 真に                             | 2                    | 4, all 真に |
 
-The other 20 are not in it, and 真に keeps しんに. Old prose has the rare words, and even there they
-are few. In 259 Aozora works, 5.3 million characters, 彼の stands 1,151 times without a reading of
-the book's own, and 20 times with one: か 14, あ 4, かれ 2. A reading in the book is shown as it is
-and is not touched by this.
+The other 17 are not in it, and 真に keeps しんに. The longer 彼の人 and its like stand in 90 of its
+sentences, and in none as one word.
+
+Old prose has the rare words, and even there they are few. In 259 Aozora works, 5.3 million
+characters, 彼の stands 1,151 times without a reading of the book's own, and 20 times with one:
+か 14, あ 4, かれ 2. A reading in the book is shown as it is and is not touched by this.
 
 **Accepted, by name:**
 
 - **外に is そと + に, also where ほかに is meant.** All four in Bocchan mean ほかに, 外に大きな箱を
   四つばかり. In a sample of the Aozora works 17 of 23 mean そとに, and in Tatoeba every one is
   外 + に. The spelling cannot tell the two apart.
-- **将に まさに, 因に ちなみに, 並に ならびに, 具に つぶさに, 宛も あたかも and 細目に ほそめに** are lost as
-  words, and 己が is おのれが where it was おのが. In the works above, without a reading: 5, 1, 1, 0,
-  0, 13 and 29 times. All five 将に are 将 + に.
-- 一に is ひとに where it was いつに, 長の たけの where it was ながの. Wrong before and after in 信長の.
+- **細目に is さいもくに where it was ほそめに, and was right**: all 13 in the works above mean a door
+  opened a crack.
+- **長の is たけの where it was ながの.** Three of the 4 there are ながの, 長の年月, and were right. In
+  信長の it is wrong before and after.
+- **将に まさに, 因に ちなみに, 並に ならびに, 具に つぶさに, 宛も あたかも, 諸に もろに, 円か まどか, 直と ひたと and
+  幾何か いくばくか** are lost as words, and 己が is おのれが where it was おのが. In those works, without a
+  reading: 将に 5, all of them 将 + に, 因に and 並に 1 each, 己が 29.
+- **彼の人 is かれのひと where old prose means あのひと**, 彼の人はあんな癖を. Four of 9 there, against
+  人生, 人柄 and 人間 in the rest. Tatoeba has it only as 彼 + の.
+- 一に is ひとに where it was いつに, wrong before and after in 十分の一に.
+- Over 長, 将, 因 and 諸 alone the furigana and the tap read differently, たけ and おさ. They did before, and
+  長の and the others now show it.
 
 **Rejected: only for a pronoun**, 彼の, 誰が, 何の and 私か. It keeps 外に and the adverbs in に, and
 leaves しも over 下 in 下に, which is した or もと in 441 places of the same works.
@@ -3026,15 +3050,16 @@ it inflects, so 来た and 来ない had く, and 持って来た もってく.
 
 `readingOfKuru` reads the form out of the deinflection rules. They hold the kana forms too, so it
 tries the ending behind き, こ and く and takes the one that comes back to くる as that verb: きた
-does, こた does not. There is no second table. Of the endings that the rules know, up to two
-in a row, none fits two of them. Two are handled besides: ～ちゃう and ～とく, by the て form they
+does, こた does not. There is no second table. Of 330 endings that the rules know, up to two in a
+row, none fits two of them. Two are handled besides: ～ちゃう and ～とく, by the て form they
 stand for, and 来れない, as 来られない without its ら.
 
 来る in the reading pickers, taps and saved words is as it was. 出来る is でき throughout and is not
 this verb.
 
-**Not mended:** what the rules do not know as a form of 来る. 来まして, 来やがった and 来ん are read as a
-lone kanji, らい, 来そう as きたそう, and the classical 来り as く.
+**Not mended:** what the rules do not know as a form of 来る. A lone らい stands over 来まして, 来やがった,
+来ん, 来まい, 来ねえ, 来ねば, 来ざる, 来とる, 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた. 来そう and 来すぎた
+are きた, and 来りゃ and the classical 来り are く.
 
 ### Both together, measured
 
@@ -3044,19 +3069,23 @@ lone kanji, らい, 来そう as きたそう, and the classical 来り as く.
 | of it 彼の                                        | 0 of 62        | 62     |
 | of it forms of 来る                               | 12 of 32       | 32     |
 | the same, 33,484 taps, right entry first          | 25,143         | 25,239 |
+| the 98 sentences with 彼の人 and its like, 何時か | 198 of 381     | 342    |
+| the same, 1,542 taps                              | 964            | 1,100  |
 
 | population                                         | size   | changed |
 | -------------------------------------------------- | ------ | ------- |
 | surfaces of `test/corpus/bocchan.txt`              | 67,299 | 28      |
 | furigana on its pages                              | 7,783  | 99      |
 | its taps, word mode, auto mode                     | 37,411 | 42      |
-| furigana on 400,000 characters of the Aozora works | 78,155 | 683     |
+| furigana on 400,000 characters of the Aozora works | 78,155 | 686     |
 
 Every distinct change was read. In the Tatoeba sentences 88 words are right that were not and none
-is lost, and 103 taps change, none from right to wrong. On Bocchan's pages 81 changes are forms of
-来る, all right now, and 18 are a word and a particle: 誰が, 何の, 下に and 随意に right, and 外に the four
-above. A tap with none of the 35 spellings in its window cannot change, so the 1,409 that have one
-were compared, and 4,700 in a row as a check on that. `yarn check:tap-consistency`: 98.2% of
+is lost, and 103 taps change, none from right to wrong. None is lost in the 98 sentences either.
+They have rows of their own because the sample has none of them.
+
+On Bocchan's pages 81 changes are forms of 来る, all right now, and 18 are a word and a particle:
+誰が, 何の, 下に and 随意に right, and 外に the four above. A tap with no refused spelling in its window
+cannot change, so the 1,409 that have one were compared, and 4,700 in a row as a check on that. `yarn check:tap-consistency`: 98.2% of
 11,366, 111 pairs, unchanged. `yarn sweep:render`: 64 of 100 chunks changed, by the readings above.
 
 ### ～たい, ～ませんでした, ～ましょう, ～ながら: the endings the table lacked

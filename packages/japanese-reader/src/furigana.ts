@@ -10,7 +10,7 @@ import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { hasNameFreqColumn } from "./ext-columns";
-import { withoutWordAndParticle, wordBeforeParticle } from "./word-and-particle";
+import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 import {
   classifyReaderReadingPattern,
   decodeHtmlEntities,
@@ -244,8 +244,7 @@ async function batchLookup(
 
   // Phase A: Find which search words exist in the kanji table
   const wordToEntryIds = new Map<string, number[]>();
-  const wordsBefore = searchWords.flatMap((word) => wordBeforeParticle(word) ?? []);
-  const allWords = [...new Set([...searchWords, ...wordsBefore])];
+  const allWords = [...new Set([...searchWords, ...searchWords.flatMap(wordsInFront)])];
 
   for (let i = 0; i < allWords.length; i += BATCH_SIZE) {
     const batch = allWords.slice(i, i + BATCH_SIZE);
@@ -385,14 +384,10 @@ async function batchLookup(
     })),
     kana: (entryKana.get(id) ?? []).map((text) => ({ text })),
   });
+  const entriesOf = (word: string) => (wordToEntryIds.get(word) ?? []).map(spelledAs);
 
   for (const word of searchWords) {
-    const before = wordBeforeParticle(word);
-    let ids = wordToEntryIds.get(word) ?? [];
-    if (before !== null && ids.length > 0) {
-      const entriesBefore = (wordToEntryIds.get(before) ?? []).map(spelledAs);
-      ids = withoutWordAndParticle(word, ids.map(spelledAs), entriesBefore).map(({ id }) => id);
-    }
+    const ids = withoutWordAndParticle(word, entriesOf(word), entriesOf).map(({ id }) => id);
     const kunReadings = kunReadingsByLiteral.get(word);
     let bestMatch: DictMatch | null = null;
     let bestRank = -1;
