@@ -761,14 +761,15 @@ it did, and then answers only the side that was tapped: を, or した from す�
 changes but those that got a particle and する in one.
 
 - **A particle** is の, が, を, に, は, へ, と, も, や, か or で, or a common entry that is a particle and at most a
-  conjunction or phrase besides: から, まで, だけ, ばかり, のに, とは, でも. ほど is a noun as well and is not one, and
+  conjunction, phrase, interjection or prefix besides: から, まで, だけ, ばかり, のに, とは, でも. ほど is a noun as well and is not one, and
   やら and ばかし are not common, so ゲームばかししてる stays as it was.
 - **Any other single kana**, 酢 in すする or さ in さしている, takes no する either. Another reading of the span is the
   answer there, 啜る and さす, and where it has none the two are split.
 - **Entries of their own stay** where they are common or a conjunction: として, とする, もしくは, 音がする, 恋をする,
   しかしながら. にして, をして, にせよ and からして are entries too, but rare ones, and the tap splits them as it must in 仕事をして.
 - A drag and the first word of a paragraph ask the same, and there a common word goes first that has
-  the span as a form of its own, 押す for おした. A drag gives both words, and neither again if it was shown.
+  the span as a form of its own, 押す for おした. A drag gives both words if it reaches
+  into する, and neither again if it was shown.
 - **A drag that begins after the particle** gives する, unless a longer word begins there: 親しい in 彼の[したしい友], 鋭い,
   出来事, 支度. すると "thereupon" is no such word, in 運動を[すると目が…] it is する and と. A drag that begins inside する,
   し[た。], gives する and not 下, and one that begins inside から, か[らできている], gives から and できる.
