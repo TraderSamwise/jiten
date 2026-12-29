@@ -111,8 +111,9 @@ export function BackgroundDownloadBanner() {
     }
 
     // If target jumped ahead of display, let the interval catch up naturally
-    // But if target jumped WAY ahead (>30%), snap closer to avoid slow crawl
-    if (targetPercent - displayRef.current > 30) {
+    // But if target jumped WAY ahead (>30%), snap closer to avoid slow crawl. At the end
+    // always, as the banner goes half a second later and is to be full by then.
+    if (targetPercent - displayRef.current > (targetPercent === 100 ? 10 : 30)) {
       displayRef.current = targetPercent - 10;
       setDisplayPercent(displayRef.current);
     }

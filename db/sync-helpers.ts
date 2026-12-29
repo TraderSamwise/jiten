@@ -299,6 +299,13 @@ export async function deleteSelectedData(
         await tx.runAsync(`DELETE FROM ${table}`);
       }
     }
+
+    // Clear seeding flags so defaults can re-create if user wants
+    if (categories.has("lists")) {
+      await tx.runAsync(
+        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'rtk_lessons_seeded')`,
+      );
+    }
   };
   // None of these tables is a parent. With foreign keys on, SQLite would still look at each row.
   await writeForSure(db, deleteHere, { anyParent: true });
@@ -316,11 +323,4 @@ export async function deleteSelectedData(
           .catch((e) => console.warn(`[DeleteData] Remote delete ${table} failed:`, e)),
       ),
   );
-
-  // Clear seeding flags so defaults can re-create if user wants
-  if (categories.has("lists")) {
-    await db.runAsync(
-      `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'rtk_lessons_seeded')`,
-    );
-  }
 }

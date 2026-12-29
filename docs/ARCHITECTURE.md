@@ -667,9 +667,10 @@ The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a
 
 ### Cross-database search workaround
 
-The dict DB and user DB are separate SQLite databases, so we can't do a cross-DB join. Instead, `searchListEntries()` in `db/search.ts` runs a normal dictionary search with a high limit (500 results), then intersects the results with the set of entry IDs in the list.
+The dictionary and the user's data are separate databases, which cannot be joined. So `searchListEntries()` in `db/search.ts` gives the ids of the list to a normal dictionary search and keeps what is in the list.
 
-**Limitation:** If a list has thousands of entries and the search term matches many words in the dictionary but only a few are in the list, results may be incomplete if those few fall outside the top 500 dict results. If this becomes a problem, the fix would be to add an `entryIdFilter` parameter to each internal search function (`searchJapanese`, `searchRomaji`, `searchEnglish`) with `AND entry_id IN (...)` constraints pushed into the SQL queries.
+- **Spelling, in kana, kanji or romaji:** finds every word of the list that begins with the query. One kana begins thousands of words, more than the search looks at, so in that case `matchPrefixes()` asks a second time for those of the list alone.
+- **Meaning:** looks at the 1,000 to 2,000 best matches of the whole dictionary, so a word like "to" or "of", which more entries have, can leave some of the list out.
 
 Kanji entries in lists are searched separately via simple literal/meaning matching since kanji lists are small.
 
