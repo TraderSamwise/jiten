@@ -77,7 +77,7 @@ const h = vi.hoisted(() => ({
   deleteAccount: null as (() => Promise<void>) | null,
   /** What Clerk says before that. */
   checkAccount: async (): Promise<void> => {},
-  DeleteDataModal: null as any,
+  DeleteAccountModal: null as any,
   /** Set, the screen is the dialog of the hard sync. */
   hardSync: false,
   HardSyncModal: null as any,
@@ -230,9 +230,8 @@ vi.mock("@/components/AssociationBackfill", () => ({
     if (h.hardSync) return <h.HardSyncModal visible onClose={() => (h.closed += 1)} />;
     if (!h.deleteAccount) return null;
     return (
-      <h.DeleteDataModal
+      <h.DeleteAccountModal
         visible
-        isSignedIn
         onClose={() => {}}
         accountDeletion={{ check: () => h.checkAccount(), run: () => h.deleteAccount!() }}
       />
@@ -411,7 +410,7 @@ async function start(platform: "web" | "native") {
   h.syncProvider = await import("@/db/sync-provider");
   h.lock = await import("@/db/web-lock");
   h.SyncChoiceModal = (await vi.importActual<any>("@/components/SyncChoiceModal")).SyncChoiceModal;
-  h.DeleteDataModal = (await import("@/components/DeleteDataModal")).DeleteDataModal;
+  h.DeleteAccountModal = (await import("@/components/DeleteAccountModal")).DeleteAccountModal;
   h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
@@ -419,12 +418,8 @@ async function start(platform: "web" | "native") {
   for (let i = 0; i < 100 && !isUp(); i++) await pass(10);
   expect(isUp()).toBeTruthy();
 }
-/** Delete the account in the app's dialog, with the first kind of data left unticked. */
+/** Delete the account in the app's dialog. */
 async function deleteAccount() {
-  const boxes = screen.getAllByRole("checkbox");
-  fireEvent.click(boxes[1]);
-  fireEvent.click(boxes[boxes.length - 1]);
-  await pass(10);
   fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
   await pass(20_000);
 }
@@ -1470,7 +1465,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await marks()).toEqual([]);
     setUser("ben");
     await pass(60_000);
-    expect(h.questions).toHaveLength(1);
+    expect(h.questions).toEqual([]);
     expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ben.db));
   });
@@ -1496,7 +1491,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(60_000);
     }
 
-    it("leaves none of its rows in the cloud, whatever is ticked", async () => {
+    it("leaves none of its rows in the cloud", async () => {
       await signIn();
       expect(await inCloud()).toEqual(expect.arrayContaining(Object.keys(TABLES)));
       await deleteAccount();
@@ -1782,9 +1777,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       h.deleteAccount = () => unclear("may or may not have been deleted");
       h.app.sync.markDirty();
       await pass(35_000);
-      const boxes = screen.getAllByRole("checkbox");
-      fireEvent.click(boxes[boxes.length - 1]);
-      await pass(10);
       fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
       await pass(5_000);
       expect(h.alerts).toHaveLength(1);
@@ -1814,9 +1806,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(1_000);
       h.getToken = async () => "t";
       h.deleteAccount = () => unclear("may or may not have been deleted");
-      const boxes = screen.getAllByRole("checkbox");
-      fireEvent.click(boxes[boxes.length - 1]);
-      await pass(10);
       fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
       await pass(5_000);
       expect(h.alerts).toHaveLength(1);
@@ -1848,9 +1837,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         arrive = () => migrate(statements);
         throw new TypeError("Network request failed");
       };
-      const boxes = screen.getAllByRole("checkbox");
-      fireEvent.click(boxes[boxes.length - 1]);
-      await pass(10);
       fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
       await pass(4_000);
       expect(seen()).toContain("Your account was not deleted");

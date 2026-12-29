@@ -28,6 +28,7 @@ import { useDatabase } from "@/db/provider";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { AiSettingsCard } from "@/components/AiConsent";
 import { CreditsCard } from "@/components/CreditsCard";
+import { DeleteAccountModal } from "@/components/DeleteAccountModal";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { PageLinks } from "@/components/PageLinks";
 import { HardSyncModal } from "@/components/HardSyncModal";
@@ -51,7 +52,13 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 
 const HAS_AUTH = !!env.CLERK_PUBLISHABLE_KEY;
 
-function AccountCard({ isImporting }: { isImporting: boolean }) {
+interface AccountCardProps {
+  isImporting: boolean;
+  /** Undefined while nothing can be deleted. */
+  onDelete?: () => void;
+}
+
+function AccountCard({ isImporting, onDelete }: AccountCardProps) {
   const { isSignedIn, signOut } = useAuth();
   const { user } = useUser();
   const router = useRouter();
@@ -97,6 +104,16 @@ function AccountCard({ isImporting }: { isImporting: boolean }) {
         disabled={isImporting}
         onPress={() => signOut()}
       />
+      {onDelete && (
+        <Button
+          variant="destructive"
+          size="sm"
+          label="Delete Account"
+          disabled={isImporting}
+          onPress={onDelete}
+          className="mt-2"
+        />
+      )}
     </Card>
   );
 }
@@ -108,6 +125,7 @@ export default function SettingsScreen() {
   const [showPitchAccentType, setShowPitchAccentType] = useAtom(showPitchAccentTypeAtom);
   const [dayResetHour, setDayResetHour] = useAtom(dayResetHourAtom);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showHardSyncModal, setShowHardSyncModal] = useState(false);
   const { isSignedIn } = useAuth();
@@ -259,7 +277,12 @@ export default function SettingsScreen() {
         <PageLinks className="mt-3" />
       </Card>
 
-      {HAS_AUTH && <AccountCard isImporting={importStatus === "importing"} />}
+      {HAS_AUTH && (
+        <AccountCard
+          isImporting={importStatus === "importing"}
+          onDelete={accountDeletion && (() => setShowDeleteAccountModal(true))}
+        />
+      )}
 
       <Card className="mb-4">
         <CardTitle className="text-base">Theme</CardTitle>
@@ -565,12 +588,15 @@ export default function SettingsScreen() {
 
       <HardSyncModal visible={showHardSyncModal} onClose={() => setShowHardSyncModal(false)} />
 
-      <DeleteDataModal
-        visible={showDeleteModal}
-        onClose={() => setShowDeleteModal(false)}
-        isSignedIn={!!isSignedIn}
-        accountDeletion={accountDeletion}
-      />
+      <DeleteDataModal visible={showDeleteModal} onClose={() => setShowDeleteModal(false)} />
+
+      {accountDeletion && (
+        <DeleteAccountModal
+          visible={showDeleteAccountModal}
+          onClose={() => setShowDeleteAccountModal(false)}
+          accountDeletion={accountDeletion}
+        />
+      )}
 
       <View className="items-center pt-4 pb-8 border-t border-border mt-auto">
         <View className="mb-3 w-full items-center">
