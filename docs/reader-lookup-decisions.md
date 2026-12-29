@@ -164,8 +164,8 @@ in a full run of the first rule.
   きゅうかくをみる answered 嗅覚 and then 球界: 35 of 1,356 such selections, and
   none of 13,677 taken from running text. A drag over exactly one word of
   two characters or more always gets that word first; only the order of
-  homophones can differ, ごう 号 before 合. The cause is fixed under "A drag asks
-  for the word class too".
+  homophones can differ, ごう 号 before 合. The cause is fixed under "A drag
+  does not inflect what never inflects".
 
 Rejected on the way: no bonus for kana at all loses ろくにん, さんそく and
 いちばんめ; paying every word marked "usually kana" loses 休暇, 散歩 and 五つ.
@@ -1350,14 +1350,16 @@ says something the tap walk could not.
 negative rules above would have spoken over an entry on a drag. It has one now,
 as do `findFirstWord` and `findBoundaryWord`.
 
-### A drag asks for the word class too
+### A drag does not inflect what never inflects
 
 The tap asks whether an entry can be the part of speech its deinflection needs
 (`entryAdmitsTapInflection`). The drag never did, so the noun 球界 was a reading
 of きゅうかく, as if it were the adverb of an adjective, and なった was ナウ.
 
-All four steps of a drag now ask it: the expansion past the edges, the whole
-selection deinflected, `findBoundaryWord` and `findFirstWord`.
+All four steps of a drag now refuse an inflection of an entry that never inflects,
+one with no class but noun, adverb, pronoun, number or suffix: the expansion past the
+edges, the whole selection deinflected, `findBoundaryWord` and `findFirstWord`. A
+suru noun keeps the inflections it has.
 
 Measured on 13,677 selections of 2 to 14 characters, cut from the first 13,000
 characters of `bocchan.txt` and from two children's stories, with the ten
@@ -1365,32 +1367,23 @@ characters either side that the reader sends:
 
 | selection                | count  | any answer changes | first answer changes |
 | ------------------------ | ------ | ------------------ | -------------------- |
-| exactly one word         | 2,203  | 58                 | 0                    |
-| several words, or a part | 11,474 | 814                | 258                  |
+| exactly one word         | 2,203  | 46                 | 0                    |
+| several words, or a part | 11,474 | 547                | 177                  |
 
-| selected                   | was  | now             |
-| -------------------------- | ---- | --------------- |
-| 手が自由に**なった**       | ナウ | 成る            |
-| 何を**やっても**同じ       | 奴   | 遣る            |
-| 大人しくすれば**よかった** | 宵   | 良い            |
-| 到底人に**好かれる**       | 良く | 好く            |
-| 穴を**ほって**             | 報   | 掘る            |
-| お前**のような**もの       | 乗る | の, then ような |
+| selected                   | was  | now  |
+| -------------------------- | ---- | ---- |
+| 手が自由に**なった**       | ナウ | 成る |
+| 何を**やっても**同じ       | 奴   | 遣る |
+| 大人しくすれば**よかった** | 宵   | 良い |
+| 到底人に**好かれる**       | 良く | 好く |
+| 穴を**ほって**             | 報   | 掘る |
 
-Where a selection starts or ends inside a word, one wrong answer often replaces
-another: 盛る for もなかった becomes 最中. One right word is lost there: のだったそう,
-cut out of もの**だったそう**だ, had そうだ and now has 足す.
-
-**A drag refuses only what the tags rule out**: a noun, an adverb, a conjunction, or
-a verb of another class. 信ずる is `vz`, し得る `v2a-s`, 酷すぎる `adj-pn` and 金になる
-an expression and an adjective; none of those says that it inflects, and all do.
-Listing the tags to let through missed one kind of word after another, so the rule
-names the tags to refuse. The tap goes on refusing the unclear ones, as it always did.
-
-Entries of one or two letters are the exception, and need a class that fits. Without
-that, 74 more selections change and most get worse: もい becomes ん. Tried on 2,374
-inflected forms that the drag used to find, of every entry whose tags are unclear,
-234 are lost, all of such short entries or of ones tagged as a suffix or a particle.
+No selection is left without an answer. Where one starts or ends inside a word, one
+wrong answer often replaces another: はもう was 鱧 and is 食む. A right word next to
+the cut is lost now and then: ばいいのにと, cut out of 廃せばいいのにと, had のに and now
+has 維那 and 二兎. Tried on 2,374 inflected forms that the drag used to find, of
+every entry whose tags are unclear, 25 are lost, all of entries tagged as a suffix
+and none a real form: 号室 as ごうしった, 伝い as 伝かった.
 
 **The tap changes for です and でございます.** です is tagged as the copula and as no verb
 class, so the question refused it: 山奥でした answered 出, and そうでした 総出. The four
@@ -1403,7 +1396,15 @@ volitional. 33 taps change in the two texts, all でした, all right. The cost:
 
 **A tap goes on refusing ございます**, which is tagged as an auxiliary. Letting every
 form of it through would stop a tap on ございません before the ん, as the imperative
-ございませ. A drag over でございましょう answers で御座る, the older form of the word.
+ございませ.
+
+**Left out: asking a drag the tap's whole question**, which also refuses a verb of
+another class. With exceptions for unclear tags it changed 814 of the 11,474
+selections instead of 547, and mended more: a drag over しましょう answered する, where it now has 知る and had 汁, and どうすればいいか
+さんざん悩んだ found 散々 instead of いいかさ. But many words inflect although their tags do
+not say so. 信ずる is `vz`, し得る `v2a-s`, 酷すぎる `adj-pn`, って言う `conj` and そうです
+`int` and `exp`. Each list of exceptions missed another everyday form: でして, ひどすぎた,
+って言った, そうでしょう. It needs a check that knows every tag, not a longer list.
 
 **Rejected: the word as written always beats an inflected one.** It also fixes
 嗅覚, and moves 474 of 11,034 selections, mostly the wrong way: いて becomes 射手,

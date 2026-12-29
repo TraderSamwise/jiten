@@ -121,37 +121,29 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   return copula && candidate.reasons.every((reason) => COPULA_REASONS.has(reason));
 }
 
-/** Classes that do not inflect. A drag refuses these and takes whatever is unclear. */
-const UNINFLECTED_TAG =
-  /^(n|n-.*|adv|adv-to|adj-na|adj-no|adj-t|adj-nari|pn|num|ctr|conj|prt|int|pref|suf|unc)$/;
+/** Classes that do not inflect, `vs` aside, which the word class check knows. */
+const UNINFLECTED_TAGS = new Set(
+  "n n-pref n-suf suf pn num ctr adj-na adj-no adv adv-to vs vt vi".split(" "),
+);
 
-/**
- * An entry whose tags do not rule an inflection out, though they name none the rules
- * know: 信ずる is `vz`, し得る `v2a-s`, 金になる `exp,adj-f` and 酷すぎる `adj-pn`. Not
- * for one or two letters, which turn up by chance: もい would be ん, and った 得.
- */
-function entryMayInflect(entry: ReaderDictEntry, word: string): boolean {
-  const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
-  return (
-    word.length > 2 &&
-    posTagsToTypeMask(tags) === 0 &&
-    !tags.some((tag) => UNINFLECTED_TAG.test(tag))
+/** A noun, adverb, pronoun or suffix and nothing else: one unclear tag is enough to pass. */
+function neverInflects(entry: ReaderDictEntry): boolean {
+  return entry.senses.every((sense) =>
+    sense.partOfSpeech?.every((tag) => UNINFLECTED_TAGS.has(tag)),
   );
 }
 
 /**
- * The entries a drag may answer for a candidate: what the tap accepts, and those
- * that may inflect, which a drag always took.
+ * The entries a drag may answer for a candidate. It refuses one thing, an inflection of
+ * what never inflects: 球界 is no reading of きゅうかく. The tap's stricter question loses
+ * words here whose tags do not say that they inflect, 酷すぎる and って言う.
  */
-async function entriesForSelection(
-  dictDb: ReaderSqlDb,
+function entriesADragMayAnswer(
   candidate: TapCandidate,
-): Promise<ReaderDictEntry[]> {
-  const entries = await lookupExactJapanese(dictDb, candidate.word);
-  return entriesAGuessMayLandOn(candidate, entries).filter(
-    (entry) =>
-      entryAdmitsTapInflection(candidate, entry) ||
-      (!candidate.word.endsWith("です") && entryMayInflect(entry, candidate.word)),
+  entries: ReaderDictEntry[],
+): ReaderDictEntry[] {
+  return entries.filter(
+    (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
   );
 }
 
@@ -1098,7 +1090,10 @@ export async function selectionLookup(
         for (const candidate of candidates) {
           const guessed = candidateIsGuess(candidate);
           if (guessed && literalMatched) continue;
-          const entries = await entriesForSelection(dictDb, candidate);
+          const entries = entriesADragMayAnswer(
+            candidate,
+            entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
+          );
           if (entries.length > 0) {
             if (!guessed) literalMatched = true;
             const sortedEntries = sortEntriesForMatchedSurface(
@@ -1137,7 +1132,10 @@ export async function selectionLookup(
   const fullCandidates = deinflect(trimmed);
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
-    const entries = await entriesForSelection(dictDb, candidate);
+    const entries = entriesADragMayAnswer(
+      candidate,
+      await lookupExactJapanese(dictDb, candidate.word),
+    );
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
         entries,
@@ -1220,7 +1218,10 @@ async function findFirstWord(
     for (const candidate of candidates) {
       const guessed = candidateIsGuess(candidate);
       if (guessed && literalMatched) continue;
-      const allEntries = await entriesForSelection(dictDb, candidate);
+      const allEntries = entriesADragMayAnswer(
+        candidate,
+        entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
+      );
       // Raised by the literal itself, not by what is left after the entries
       // already shown are removed: a literal whose entries were all shown is
       // still a reading that needed no guess.
@@ -1298,7 +1299,10 @@ async function findBoundaryWord(
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
-        const allEntries = await entriesForSelection(dictDb, candidate);
+        const allEntries = entriesADragMayAnswer(
+          candidate,
+          entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
+        );
         if (!guessed && allEntries.length > 0) literalMatched = true;
         const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
 

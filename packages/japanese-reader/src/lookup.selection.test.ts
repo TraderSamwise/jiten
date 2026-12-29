@@ -113,7 +113,8 @@ describe.skipIf(!hasBothDbs)("a drag asks what an inflection can belong to", () 
     ["そうざあましたわね", "ざあました ざます"],
     ["元気そうでした", "そうでした そうです"],
     ["まだ学生でしてね", "でして です"],
-    ["どうすればいいかさんざん悩んだ", "さんざん 散々"],
+    ["行くって言ったのに", "って言った って言う"],
+    ["でございましょう", "でございましょう で御座います"],
   ])("keeps %s", async (text, expected) => {
     expect(await answers(text)).toContain(expected);
   });
