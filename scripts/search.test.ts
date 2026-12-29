@@ -4,7 +4,12 @@
 
 import Database from "better-sqlite3";
 import type { SQLiteDatabase } from "expo-sqlite";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { runClientDictMigrations } from "../db/dict-client-migrations";
+import { DICT_BASE_VERSION, DICT_VERSION } from "../db/dict-version";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../test/dictionary-db";
 
 // Every suite here queries the built dictionaries, which a fresh checkout and CI
@@ -75,8 +80,8 @@ let db: SQLiteDatabase;
 let extDb: SQLiteDatabase;
 
 /** Opens a dictionary; without `fts5` it fails like the SQLite of the web app. */
-function open(path: string, fts5: boolean): SQLiteDatabase {
-  const file = new Database(path, { readonly: true });
+function open(dbPath: string, fts5: boolean): SQLiteDatabase {
+  const file = new Database(dbPath, { readonly: true });
   return {
     getAllAsync: async (sql: string, params: unknown[] = []) => {
       if (!fts5 && sql.includes("MATCH")) throw new Error("no such module: fts5");
@@ -86,18 +91,37 @@ function open(path: string, fts5: boolean): SQLiteDatabase {
   } as unknown as SQLiteDatabase;
 }
 
+/** A copy brought up to date as on a phone: the file in assets/ can be of an earlier version. */
+async function migratedCopy(dir: string): Promise<string> {
+  const copy = path.join(dir, "dictionary.db");
+  fs.copyFileSync(DICT_DB_PATH, copy, fs.constants.COPYFILE_FICLONE);
+  const file = new Database(copy);
+  const phone = {
+    execAsync: async (sql: string) => void file.exec(sql),
+    getFirstAsync: async (sql: string) => file.prepare(sql).get() ?? null,
+  } as unknown as SQLiteDatabase;
+  const reached = await runClientDictMigrations(phone, DICT_BASE_VERSION, DICT_VERSION);
+  file.close();
+  expect(reached).toBeGreaterThanOrEqual(DICT_VERSION);
+  return copy;
+}
+
 describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
+  let dir: string;
+
   beforeAll(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "search-"));
     // The search remembers whether the database has full-text search.
     vi.resetModules();
     search = (await import("@/db/search")).searchDictionary;
-    db = open(DICT_DB_PATH, mode === "FTS5");
+    db = open(await migratedCopy(dir), mode === "FTS5");
     extDb = open(EXT_DB_PATH, mode === "FTS5");
   });
 
   afterAll(async () => {
-    await db.closeAsync();
-    await extDb.closeAsync();
+    await db?.closeAsync();
+    await extDb?.closeAsync();
+    fs.rmSync(dir, { recursive: true });
   });
 
   // ════════════════════════════════════════════════════════════
@@ -142,14 +166,13 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       ["彼", "かれ"],
       ["力", "ちから"],
       ["頭", "あたま"],
+      ["石", "いし"],
+      ["心", "こころ"],
+      ["米", "こめ"],
+      ["分", "ふん"],
+      ["忠実", "ちゅうじつ"],
     ])("'%s' → %s first", async (query, reading) => {
       expect((await searchDictionary(db, query))[0].kanaTexts[0]).toBe(reading);
-    });
-
-    // The dictionary has the unit こく at level 5 and いし at 4.
-    test("'石' → いし only second", async () => {
-      const words = await searchDictionary(db, "石");
-      expect(words.slice(0, 2).map((word) => word.kanaTexts[0])).toEqual(["こく", "いし"]);
     });
   });
 

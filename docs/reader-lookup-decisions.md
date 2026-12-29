@@ -396,6 +396,37 @@ more — 1500 taps, 159 distinct, including everything above plus 時, なんて
 — but regresses the particle と to 戸 on **118 taps**, plus 時 とき → じ and 二十
 → はたち. Dropping the term outright keeps the wins without that.
 
+### New JLPT levels move no tap and no reading, only what is shown
+
+Dictionary version 27 changes the level of 303 words and 39 kanji. The level is in no score, so
+the words, their order and the readings stay. It decides the badge on the tapped word and, for a
+reader who shows furigana only from a level on, which words have it.
+
+Measured with the old and the new levels in the same dictionary. Only text with a changed word
+can differ, so the taps were picked near one, and 3,500 unfiltered taps showed that this misses
+none.
+
+| Measured                                      |      n | Other word, order or reading | Other level |
+| --------------------------------------------- | -----: | ---------------------------: | ----------: |
+| Taps in Bocchan, near a changed word          |  3,500 |                            0 |          89 |
+| Taps in 6,000 sentences of Tatoeba, likewise  |  2,500 |                            0 |          76 |
+| Furigana surfaces, the whole of Bocchan       | 19,887 |                            0 |         681 |
+| Furigana surfaces, 1,000 sentences of Tatoeba |  9,244 |                            0 |         272 |
+
+Of the 3,568 readings that Bocchan shows for words of N3 and harder, 21 go and 26 come. For words
+of N4 and harder it is 7 and 10 of 4,959, for N2 and harder 20 and 24 of 2,303, for kanji of N3 and
+harder 22 and 15 of 1,445. Most follow the level: 癖に is N4 now, 分 (ふん) N5.
+
+**Accepted:** some wrong readings are shown to more readers, as the rare word they come from is no
+longer N5 or N4. They were chosen before too: it is an error of the resolver, and the wrong level
+hid it.
+
+- 入る い for はい, the one that matters. いる is N1 and was N5. 部屋に入った has い over 入 now
+  also for a reader who shows words of N4 or N3 and harder: 7 of the 1,000 sentences of Tatoeba.
+  In Bocchan most are right, as it writes 要る so.
+- 出来 しゅったい for でき (5 in Bocchan) and でか in 出来そうもない (1), 下手 したて for へた (2 in Bocchan,
+  1 in Tatoeba), 埋める うずめる for うめる (2), 縁 ふち for えん (1).
+
 ### A word in kana is first the one written so
 
 A tap on the particle は answered 歯 "tooth", に 荷 "load", こと 琴 "koto", で 出 and
