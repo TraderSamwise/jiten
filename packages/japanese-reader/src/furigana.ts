@@ -156,7 +156,7 @@ export interface DictMatch {
   typeMask: number;
   /**
    * The likelier of equal nouns, where the page has the word and nothing on it. With する or
-   * a digit it can be the other: 心中 is しんちゅう, but 心中する しんじゅうする and 1行 いちぎょう.
+   * a digit it can be the other: 心中 is しんちゅう, but 心中する しんじゅうする and 1行 mostly a line.
    */
   asWritten?: DictMatch;
 }
@@ -833,7 +833,9 @@ export async function resolveFuriganaBatch(
       for (const { word, guessed } of deinflected) {
         if (guessed !== pass) continue;
         const found = lookupMap.get(word);
-        const match = (word === surface && found?.asWritten) || found;
+        // 空でき is mostly 空で and きらきら, not the stem of 空できる.
+        const isAsWritten = surface === word || surface === `${word}でき`;
+        const match = (isAsWritten && found?.asWritten) || found;
         if (!match || !match.kanaForm) continue;
         const score = scoreFuriganaWordMatch(surface, match, word);
         if (!bestWordMatch || score > bestWordMatch.score) {

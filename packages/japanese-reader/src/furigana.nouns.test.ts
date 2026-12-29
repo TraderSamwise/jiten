@@ -53,6 +53,8 @@ describe("the furigana of a noun with two readings", () => {
     ["is a word before an affix", "通り", "とお"],
     ["is the usual word also where the other takes する", "心中", "しんちゅう"],
     ["stays the first with する", "心中する", "しんじゅう"],
+    ["is the usual word before で and a word in き, 下手できらい", "下手でき", "へた"],
+    ["stays the first with できる", "心中できない", "しんじゅう"],
     ["is the usual word for a number in kanji", "一行", "いっこう"],
     ["stays the first for a number in digits", "1行", "いちぎょう"],
     ["passes over a verb between two nouns", "向う", "むこ"],

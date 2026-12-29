@@ -749,7 +749,9 @@ The resolver's rank comes first as before, so a lone kanji is still kun. A noun 
 trade places, and neither do two words that are not common.
 
 **Only a word as it is written.** With する or with a number in digits the old choice stays, since it can be
-the other word: 心中 is しんちゅう and 心中する しんじゅうする, 出来 でき and 出来する しゅったいする, 一行 いっこう and 1行 いちぎょう.
+the other word: 心中 is しんちゅう and 心中する しんじゅうする, 出来 でき and 出来する しゅったいする, 一行 いっこう and 1行 いちぎょう
+(いっこう with counters shown, from their table, as before). Only a stem in でき counts as written: 空できらきら is 空で and
+きらきら, and nearly never 空できる.
 Longer words that take their level from the word in front keep it too, 主な and 下手すると.
 
 **Only the furigana.** The order of a tap's entries is as it was. See "Rejected".
@@ -771,7 +773,7 @@ sentence with a word that the change or one of its steps can touch, 2,134 of 152
 | population                                           |   size | changed |
 | ---------------------------------------------------- | -----: | ------: |
 | spellings of two or more entries                     |  3,607 |      48 |
-| longer words that hold one of the 48, and する forms | 10,527 |       0 |
+| longer words that hold one of the 48, and する forms | 10,479 |       0 |
 | surfaces of `test/corpus/bocchan.txt`                | 67,299 |      24 |
 | furigana on its pages                                |  7,783 |      32 |
 | furigana on 400,000 characters of the Aozora works   | 78,157 |     425 |
@@ -800,8 +802,8 @@ change loses and wins:
   more often: all 7 places in Bocchan, and about half of 23 in the Aozora sample.
 - **一行 is いっこう, also for a line of text**: none lost and 44 won, but one lost in Bocchan and one in the Aozora
   sample. It is wrong in 一行目, 最後の一行 and 一行空ける, which Tatoeba does not have. The counter table was not made
-  the first choice because of 一行目 (see "2時 is two o'clock before it is a four-hour watch"). Here the party of people is
-  the more frequent by far. The table says いっこう too, so with counters shown 一行 is a counter now, and has its
+  the first choice because of 一行目 (see "2時 is two o'clock before it is a four-hour watch"). In Tatoeba
+  the party of people is the more frequent by far. The table says いっこう too, so with counters shown 一行 is a counter now, and has its
   furigana at every level.
 - **共 is とも, and ども behind a noun is wrong now**: 小僧共 in Bocchan, and けれ共 and あっし共 in 8 of 9 places in the
   Aozora sample. Without step 1 it would be right, and 通り wrong.
