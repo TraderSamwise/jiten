@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+
+/** The way from a forgotten password to being signed in, with the real clerk-js. */
+import React from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ signIn: undefined as any, setActive: async (_: unknown) => {} }));
+vi.mock("react-native", () => {
+  const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  return {
+    View: Box,
+    KeyboardAvoidingView: Box,
+    TextInput: ({ accessibilityLabel, value, onChangeText }: any) => (
+      <input
+        aria-label={accessibilityLabel}
+        value={value}
+        onChange={(e) => onChangeText(e.target.value)}
+      />
+    ),
+    Platform: { OS: "ios" },
+  };
+});
+vi.mock("@/components/ui/text", () => ({
+  Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+}));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress, disabled }: any) => (
+    <button onClick={onPress} disabled={disabled}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("@/lib/announce", () => ({ announce() {} }));
+vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
+vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
+vi.mock("@/lib/auth", () => ({ withClerk: (Page: React.ComponentType) => Page }));
+vi.mock("@clerk/clerk-expo", () => ({
+  useSignIn: () => ({ isLoaded: true, signIn: h.signIn(), setActive: h.setActive }),
+}));
+
+import SignInScreen from "@/app/sign-in";
+import { startClerk, type Refusal } from "./clerk-server";
+
+const RESET = { strategy: "reset_password_email_code", email_address_id: "ann" };
+const PASSWORD = { strategy: "password" };
+const APPLE = { strategy: "oauth_apple" };
+
+/** What the server says to each step, by the end of its path. */
+type Script = Record<string, () => Record<string, unknown>>;
+const script: Script = {};
+let clerk: Awaited<ReturnType<typeof startClerk>>;
+const refuse = (status: number, code: string, long_message?: string) => () => {
+  throw { status, code, long_message } satisfies Refusal;
+};
+
+beforeEach(async () => {
+  Object.assign(script, {
+    sign_ins: () => ({
+      status: "needs_first_factor",
+      supported_first_factors: [PASSWORD, RESET],
+      first_factor_verification: null,
+    }),
+    prepare_first_factor: () => ({
+      first_factor_verification: { status: "unverified", strategy: RESET.strategy },
+    }),
+    attempt_first_factor: () => ({ status: "needs_new_password" }),
+    reset_password: () => ({ status: "complete", created_session_id: "session" }),
+    prepare_second_factor: () => ({}),
+    attempt_second_factor: () => ({ status: "complete", created_session_id: "session" }),
+  });
+  clerk = await startClerk(({ path }) => script[path.split("/").at(-1)!]());
+  h.signIn = () => clerk.clerk.client!.signIn;
+  h.setActive = vi.fn(async () => {});
+  render(<SignInScreen />);
+  click("Forgot password?");
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const click = (label: string) => fireEvent.click(screen.getByText(label));
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const sees = (text: string | RegExp) => screen.findByText(text);
+const requests = () => clerk.server.requests;
+
+async function askForCode(email = "ann@example.test") {
+  type("Email", email);
+  click("Send code");
+  await sees(
+    `If there is an account with a password for ${email}, we sent a code to that address.`,
+  );
+}
+async function enterCode(code = "123456") {
+  type("Verification code", code);
+  click("Continue");
+}
+
+it("signs in with a new password", async () => {
+  await askForCode();
+  await enterCode();
+  await sees(/Choose a new password/);
+  type("New password", "correct horse");
+  click("Save and Sign In");
+  await waitFor(() => expect(h.setActive).toHaveBeenCalledWith({ session: "session" }));
+  expect(requests()).toMatchObject([
+    ["POST /client/sign_ins", { identifier: "ann@example.test" }],
+    [
+      "POST /client/sign_ins/sign_ins_1/prepare_first_factor",
+      { strategy: RESET.strategy, email_address_id: "ann" },
+    ],
+    [
+      "POST /client/sign_ins/sign_ins_1/attempt_first_factor",
+      { strategy: RESET.strategy, code: "123456" },
+    ],
+    [
+      "POST /client/sign_ins/sign_ins_1/reset_password",
+      { password: "correct horse", sign_out_of_other_sessions: "true" },
+    ],
+  ]);
+});
+
+it.each(["needs_second_factor", "needs_client_trust"])(
+  "goes on to the second code if Clerk says %s",
+  async (status) => {
+    script.reset_password = () => ({ status });
+    await askForCode();
+    await enterCode();
+    await sees(/Choose a new password/);
+    type("New password", "correct horse");
+    click("Save and Sign In");
+    await sees(/We sent a verification code to/);
+    type("Verification code", "654321");
+    click("Verify");
+    await waitFor(() => expect(h.setActive).toHaveBeenCalledWith({ session: "session" }));
+  },
+);
+
+it.each([
+  ["with no account", () => (script.sign_ins = refuse(422, "form_identifier_not_found"))],
+  [
+    "of an account without a password",
+    () =>
+      (script.sign_ins = () => ({
+        status: "needs_first_factor",
+        supported_first_factors: [APPLE],
+      })),
+  ],
+  [
+    "of an account that Clerk refuses a code for",
+    () => (script.prepare_first_factor = refuse(400, "no_password_set")),
+  ],
+])("does not tell of an address %s", async (_, given) => {
+  given();
+  await askForCode();
+  await enterCode();
+  await sees(/That code is not right/);
+  click("Resend code");
+  await waitFor(() => expect(screen.queryByText(/That code is not right/)).toBeNull());
+  await screen.findByText("Continue");
+  await enterCode();
+  await sees(/That code is not right/);
+  expect(requests().filter(([path]) => path.endsWith("attempt_first_factor"))).toEqual([]);
+});
+
+it.each([
+  ["form_code_incorrect", 422, /That code is not right/],
+  ["verification_expired", 400, /That code has expired/],
+  ["verification_failed", 400, /too many wrong codes/],
+  ["too_many_requests", 429, /too many tries/],
+])("says what is wrong with a code: %s", async (code, status, sentence) => {
+  script.attempt_first_factor = refuse(status, code, "Clerk's words");
+  await askForCode();
+  await enterCode();
+  await sees(sentence);
+  // A new one is another sign-in at Clerk.
+  script.attempt_first_factor = () => ({ status: "needs_new_password" });
+  click("Resend code");
+  await waitFor(() => expect(screen.queryByText(sentence)).toBeNull());
+  await screen.findByText("Continue");
+  await enterCode("222222");
+  await sees(/Choose a new password/);
+  expect(requests().at(-1)![0]).toContain("sign_ins_2");
+});
+
+it("passes on why Clerk refuses the new password, and takes another", async () => {
+  const reset = script.reset_password;
+  script.reset_password = refuse(422, "form_password_pwned", "Found in an online data breach.");
+  await askForCode();
+  await enterCode();
+  await sees(/Choose a new password/);
+  type("New password", "password");
+  click("Save and Sign In");
+  await sees("Found in an online data breach.");
+  script.reset_password = reset;
+  type("New password", "correct horse");
+  click("Save and Sign In");
+  await waitFor(() => expect(h.setActive).toHaveBeenCalled());
+});
+
+it("asks for an address before it asks Clerk", async () => {
+  type("Email", " ");
+  click("Send code");
+  await sees("Please enter your email address.");
+  expect(requests()).toEqual([]);
+});
+
+// Clerk fails then if it takes the device to be online, and else ends without an error.
+it.each([true, false])("says that there is no connection, at every step (%s)", async (isKnown) => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(!isKnown);
+  const loses = async (button: string) => {
+    clerk.server.isOnline = false;
+    click(button);
+    await sees(/could not be reached/);
+    clerk.server.isOnline = true;
+  };
+  type("Email", "ann@example.test");
+  await loses("Send code");
+  await askForCode();
+  await loses("Resend code");
+  type("Verification code", "123456");
+  await loses("Continue");
+  await enterCode();
+  await sees(/Choose a new password/);
+  type("New password", "correct horse");
+  await loses("Save and Sign In");
+  expect(h.setActive).not.toHaveBeenCalled();
+  click("Save and Sign In");
+  await waitFor(() => expect(h.setActive).toHaveBeenCalled());
+});
+
+it("says so for a sign-in with a password too", async () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  click("Back to Sign In");
+  clerk.server.isOnline = false;
+  click("Sign In");
+  await sees(/could not be reached/);
+});

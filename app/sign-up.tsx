@@ -1,8 +1,8 @@
 import React, { useRef, useState } from "react";
-import { View, TextInput, KeyboardAvoidingView, Platform } from "react-native";
+import { View, type TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { useSignUp } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
-import { AnnouncedText } from "@/components/ui/announced-text";
+import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
@@ -82,38 +82,23 @@ function SignUpScreen() {
 
         {!pendingVerification ? (
           <>
-            <TextInput
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3"
-              placeholder="Email"
-              accessibilityLabel="Email"
-              placeholderTextColor="#9ca3af"
+            <EmailField
               value={email}
               onChangeText={setEmail}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              textContentType="emailAddress"
               returnKeyType="next"
               onSubmitEditing={() => passwordRef.current?.focus()}
               blurOnSubmit={false}
             />
 
-            <TextInput
+            <PasswordField
               ref={passwordRef}
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3"
-              placeholder="Password"
-              accessibilityLabel="Password"
-              placeholderTextColor="#9ca3af"
               value={password}
               onChangeText={setPassword}
-              secureTextEntry
               textContentType="newPassword"
-              returnKeyType="go"
               onSubmitEditing={handleSignUp}
             />
 
-            {error ? (
-              <AnnouncedText className="text-destructive text-sm mb-3">{error}</AnnouncedText>
-            ) : null}
+            <FormError error={error} />
 
             <Button
               label={loading ? "Creating account..." : "Sign Up"}
@@ -134,21 +119,9 @@ function SignUpScreen() {
               We sent a verification code to {email}
             </Text>
 
-            <TextInput
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3 text-center text-lg tracking-widest"
-              placeholder="Verification code"
-              accessibilityLabel="Verification code"
-              placeholderTextColor="#9ca3af"
-              value={code}
-              onChangeText={setCode}
-              keyboardType="number-pad"
-              returnKeyType="go"
-              onSubmitEditing={handleVerify}
-            />
+            <CodeField value={code} onChangeText={setCode} onSubmitEditing={handleVerify} />
 
-            {error ? (
-              <AnnouncedText className="text-destructive text-sm mb-3">{error}</AnnouncedText>
-            ) : null}
+            <FormError error={error} />
 
             <Button
               label={loading ? "Verifying..." : "Verify Email"}
