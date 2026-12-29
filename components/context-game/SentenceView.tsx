@@ -1,7 +1,7 @@
 import React from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
-import { HiddenReading } from "@/components/HiddenReading";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { ContextSentence } from "@/lib/context-sentences";
 import { getKanjiColor, type CharStatus } from "@/lib/typing-utils";
@@ -66,7 +66,10 @@ export function SentenceView({
           className="items-center"
           onPress={onPressTarget}
           disabled={!onPressTarget}
-          accessibilityLabel={showReading ? undefined : targetSurface}
+          pressedBy={onPressTarget ? undefined : "pointer"}
+          accessibilityLabel={
+            onPressTarget && (showReading ? `${targetSurface}, ${reading}` : targetSurface)
+          }
         >
           {/* Reading sits above the target, matching the furigana slot in the typing game */}
           {showReading ? (
@@ -78,9 +81,10 @@ export function SentenceView({
               ))}
             </View>
           ) : (
-            <HiddenReading>
-              <Text className="text-base">{reading}</Text>
-            </HiddenReading>
+            // On a View, as the Text of react-native does not know `aria-hidden`.
+            <View aria-hidden>
+              <Text className="text-base text-transparent">{reading}</Text>
+            </View>
           )}
 
           <View className="flex-row">

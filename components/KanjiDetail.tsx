@@ -2,7 +2,6 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import {
   View,
   ScrollView,
-  Pressable,
   Linking,
   TextInput,
   Platform,
@@ -13,6 +12,7 @@ import {
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { useTabRouter } from "@/lib/navigation";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -352,6 +352,8 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             ref={bookmarkRef}
             onPress={() => measureAndRun(handlePress)}
             onLongPress={() => measureAndRun(handleLongPress)}
+            accessibilityLabel="Bookmark"
+            selected={isBookmarked}
             className="p-1"
           >
             <Bookmark
@@ -381,6 +383,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                 onChangeText={setKeywordDraft}
                 editable={!savingKeyword}
                 placeholder={kanji.heisigKeyword ?? "keyword"}
+                accessibilityLabel="Keyword"
                 placeholderTextColor="#999"
                 autoFocus
                 onSubmitEditing={commitKeyword}
@@ -389,7 +392,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
               {keywordError && <Text className="text-sm text-destructive">{keywordError}</Text>}
             </>
           ) : (
-            <Pressable onPress={startEditKeyword} className="mt-1 flex-row items-center gap-1.5">
+            <Pressable
+              onPress={startEditKeyword}
+              className="mt-1 flex-row items-center gap-1.5"
+              accessibilityLabel={`Edit keyword: ${keyword ?? kanji.heisigKeyword ?? "none"}`}
+            >
               <Text
                 className={
                   keyword
@@ -456,7 +463,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         <View className="flex-row items-center justify-between mb-2">
           <Text className="text-sm font-medium text-muted-foreground">Mnemonic</Text>
           {mnemonic && !editingMnemonic && (
-            <Pressable onPress={startEditStory}>
+            <Pressable onPress={startEditStory} accessibilityLabel="Edit story">
               <Text className="text-xs font-medium text-blue-500">Edit</Text>
             </Pressable>
           )}
@@ -592,6 +599,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                     key={p.position}
                     onPress={onPress}
                     disabled={!onPress}
+                    pressedBy={onPress ? undefined : "pointer"}
                     className="items-center rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
                   >
                     <PrimitiveGlyph

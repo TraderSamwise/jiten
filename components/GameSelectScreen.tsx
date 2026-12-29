@@ -59,6 +59,7 @@ export function GameSelectScreen({
           { value: "learn" as WordFilterMode, label: `Learn (${wordFilter.learnCount})` },
           { value: "all" as WordFilterMode, label: `All (${wordFilter.allCount})` },
         ]}
+        label="Words"
         value={selectedFilter}
         onChange={onFilterChange}
         fullWidth

@@ -1,5 +1,5 @@
 import React, { useEffect, useCallback } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -7,6 +7,7 @@ import Animated, {
   runOnJS,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 
 interface BannerProps {

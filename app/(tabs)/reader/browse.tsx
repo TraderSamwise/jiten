@@ -130,6 +130,7 @@ export default function BrowseAozoraScreen() {
       <View className="px-4 py-3">
         <Input
           placeholder="Search title or author..."
+          accessibilityLabel="Search title or author"
           value={query}
           onChangeText={setQuery}
           returnKeyType="search"

@@ -763,6 +763,7 @@ export default function ListDetailScreen() {
               <TextInput
                 className="h-10 rounded-lg border border-border bg-background px-3 text-foreground"
                 placeholder={`Search ${totalCount} entries...`}
+                accessibilityLabel="Search this list"
                 placeholderTextColor="#999"
                 value={search}
                 onChangeText={setSearch}
@@ -812,6 +813,7 @@ export default function ListDetailScreen() {
                 : totalCount === 0)
             }
             style={studyLoading ? { opacity: 1 } : undefined}
+            aria-busy={studyLoading}
           >
             <Text className="font-medium text-base text-primary-foreground">{studyLabel}</Text>
             {studyLoading && (

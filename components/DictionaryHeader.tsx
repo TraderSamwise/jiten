@@ -1,5 +1,5 @@
 import React, { useCallback, useRef } from "react";
-import { View, Pressable, Platform, TextInput } from "react-native";
+import { View, Platform, TextInput } from "react-native";
 import { useRouter, useNavigation, useFocusEffect } from "expo-router";
 import { CommonActions } from "@react-navigation/native";
 import { useSafeGoBack, headerBgClass } from "@/lib/navigation";
@@ -7,6 +7,7 @@ import { hasNavigatedThisSession, markSessionNavigated } from "@/lib/session-nav
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackHeaderProps } from "@react-navigation/native-stack";
 import { Input } from "@/components/ui/input";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useSearchStore, type SearchMode } from "@/stores/search";
 import { useDatabase } from "@/db/provider";
@@ -18,6 +19,14 @@ const MODE_LABELS: Record<SearchMode, string> = {
   radical: "部",
   names: "名",
   counter: "数",
+};
+
+const MODE_NAMES: Record<SearchMode, string> = {
+  normal: "words",
+  kanji: "kanji",
+  radical: "radicals",
+  names: "names",
+  counter: "counters",
 };
 
 const MODE_CYCLE: Record<SearchMode, SearchMode> = {
@@ -111,7 +120,7 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
     >
       <View className="flex-row items-center gap-2 px-4 pb-2 pt-2">
         {canGoBack && (
-          <Pressable onPress={goBack} hitSlop={8} className="py-1">
+          <Pressable onPress={goBack} hitSlop={8} className="py-1" accessibilityLabel="Back">
             <ChevronLeft size={24} className="text-primary" />
           </Pressable>
         )}
@@ -121,6 +130,7 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
             ref={inputRef}
             className="flex-1"
             placeholder={MODE_PLACEHOLDERS[searchMode]}
+            accessibilityLabel="Search"
             value={query}
             onChangeText={setQuery}
             onSubmitEditing={handleSubmit}
@@ -140,6 +150,7 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
 
         <Pressable
           onPress={cycleMode}
+          accessibilityLabel={`Search mode: ${MODE_NAMES[searchMode]}`}
           hitSlop={8}
           className="h-10 w-10 items-center justify-center rounded-lg bg-secondary active:opacity-70"
         >

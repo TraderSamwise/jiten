@@ -1,8 +1,9 @@
 import React from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { PressableCard } from "@/components/ui/card";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { ChevronRight, GraduationCap } from "@/lib/icons";
 import { useRtkPath } from "@/hooks/useRtkPath";

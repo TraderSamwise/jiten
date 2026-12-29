@@ -58,14 +58,14 @@ vi.mock("react-native", async () => ({
     children,
     onPress,
     accessibilityLabel,
-    accessibilityState,
+    "aria-busy": isBusy,
   }: {
     children?: React.ReactNode;
     onPress?: () => void;
     accessibilityLabel?: string;
-    accessibilityState?: { busy?: boolean; disabled?: boolean };
+    "aria-busy"?: boolean;
   }) => (
-    <button onClick={onPress} aria-label={accessibilityLabel} aria-busy={accessibilityState?.busy}>
+    <button onClick={onPress} aria-label={accessibilityLabel} aria-busy={isBusy}>
       {children}
     </button>
   ),

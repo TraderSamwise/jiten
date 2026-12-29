@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { TextInput, View } from "react-native";
 
 import { MnemonicText } from "@/components/MnemonicText";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { getSynonymsForKeywordAsync } from "@/db/kanji-search";
@@ -83,6 +84,7 @@ export function MnemonicClozeInput({ keyword, story, primitives, onComplete }: P
           value={typed}
           onChangeText={setTyped}
           placeholder="the missing keyword"
+          accessibilityLabel="The missing keyword"
           placeholderTextColor="#999"
           autoCapitalize="none"
           autoCorrect={false}

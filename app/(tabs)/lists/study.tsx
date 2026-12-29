@@ -49,7 +49,6 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { HiddenReading } from "@/components/HiddenReading";
 import { Pressable as Control } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -393,13 +392,14 @@ function TypingInput({
             </View>
           )
         ) : (
-          <HiddenReading>
+          // Keeps the room of the reading, and lets no screen reader have it.
+          <View aria-hidden pointerEvents="none" style={{ opacity: 0 }}>
             {pitch ? (
               <PitchAccent accent={pitch} />
             ) : (
               <Text className="text-sm">{targetReading}</Text>
             )}
-          </HiddenReading>
+          </View>
         ))}
 
       {/* Display text with color coding */}
