@@ -30,7 +30,7 @@ const entry = ({ jlpt, kanji = [], tags = ["v5r"], uk, senses = 1 }: Shape) => (
   })),
 });
 const commoner = (a: Shape, b: Shape, word: string) =>
-  compareUsage(usageOf(entry(a), word), usageOf(entry(b), word)) > 0;
+  compareUsage(usageOf(entry(a), word)!, usageOf(entry(b), word)!) > 0;
 
 describe("which of two words a page more likely means", () => {
   it("tells how much a word belongs in kana", () => {
@@ -71,6 +71,12 @@ describe("which of two words a page more likely means", () => {
     expect(commoner({ jlpt: 5, tags: ["n"], senses: 9 }, { jlpt: 1, tags: ["n"] }, "はな")).toBe(
       false,
     );
+  });
+
+  it("keeps a noun in kanji where it is, and takes 居る for a usual spelling", () => {
+    expect(usageOf(entry({ jlpt: 5, tags: ["n"], kanji: ["向う"] }), "向う")).toBeNull();
+    const iru = { jlpt: 5, kanji: ["居る"], uk: 0 };
+    expect(commoner(iru, { jlpt: 3, kanji: ["居る*"], uk: 0 }, "居る")).toBe(true);
   });
 
   it("lets only candidates of one ending trade places", () => {
@@ -127,6 +133,8 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["人が来そうだ。", "来そう", "来る"],
     ["誰も来ぬ。", "来ぬ", "来る"],
     ["出来そうだ。", "出来そう", "出来る"],
+    ["兄が居た。", "居た", "居る"],
+    ["その向うは", "向う", "向こう"],
   ])("a tap in %s on %s answers %s", async (text, span, expected) => {
     for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
       const [top] = await lookup(text, text.indexOf(span), wrap(dict!), wrap(ext!));
@@ -154,6 +162,30 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     }
   });
 
+  it("the first word of a paragraph answers as it does inside one", async () => {
+    for (const [text, expected] of [
+      ["いない。", "居る"],
+      ["きたのは", "来る"],
+      ["しまった。", "仕舞った"],
+      ["以内に", "以内"],
+    ]) {
+      expect(head((await smartLookup(text, wrap(dict!), wrap(ext!)))[0])).toBe(expected);
+    }
+  });
+
+  it("a drag over いない or いて answers 居る and then the noun", async () => {
+    for (const [text, noun] of [
+      ["いない", "以内"],
+      ["いて", "射手"],
+    ]) {
+      const found: LookupResult[] = [];
+      await selectionLookup(text, wrap(dict!), (result) => found.push(result), {
+        extendedDb: wrap(ext!),
+      });
+      expect(found.map(head)).toEqual(["居る", noun]);
+    }
+  });
+
   it.each([
     ["行った", "い"],
     ["行って", "い"],
@@ -165,6 +197,10 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["来そう", "き"],
     ["来まい", "こ"],
     ["出来そう", "でき"],
+    ["居た", "い"],
+    ["居る", "い"],
+    ["向う", "むこ"],
+    ["如く", "ごと"],
   ])("the furigana of %s is %s", async (surface, reading) => {
     const furigana = await resolveFuriganaBatch([surface], wrap(dict!), wrap(ext!));
     expect(furigana[surface]?.reading).toBe(reading);

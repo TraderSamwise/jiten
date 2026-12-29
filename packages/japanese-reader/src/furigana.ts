@@ -150,7 +150,8 @@ export interface DictMatch {
   commonForm: boolean;
   jlptLevel: number | null;
   irregularReading: boolean;
-  usage: Usage;
+  /** Null for a noun in kanji, see `usageOf`. */
+  usage: Usage | null;
 }
 
 interface CounterMatch {
@@ -277,7 +278,7 @@ async function batchLookup(
   const entryCommon = new Map<number, boolean>();
   const entryJlpt = new Map<number, number | null>();
   const entryIrregular = new Map<number, boolean>();
-  const entrySenses = new Map<number, { partOfSpeech: string[] }[]>();
+  const entrySenses = new Map<number, { partOfSpeech: string[]; misc: string | null }[]>();
 
   const IRREGULAR_TAGS = new Set(["ateji", "gikun", "iK", "ik"]);
 
@@ -319,8 +320,8 @@ async function batchLookup(
     }
 
     const [senseRows, kanjiRows, kanaRows, entryRows] = await Promise.all([
-      dictDb.getAllAsync<{ entry_id: number; part_of_speech: string | null }>(
-        `SELECT entry_id, part_of_speech FROM senses WHERE entry_id IN (${ph})`,
+      dictDb.getAllAsync<{ entry_id: number; part_of_speech: string | null; misc: string | null }>(
+        `SELECT entry_id, part_of_speech, misc FROM senses WHERE entry_id IN (${ph}) ORDER BY rowid`,
         batch,
       ),
       dictDb.getAllAsync<{ entry_id: number; text: string; tags: string | null; common: number }>(
@@ -336,7 +337,10 @@ async function batchLookup(
 
     for (const r of senseRows) {
       const partOfSpeech: string[] = JSON.parse(r.part_of_speech ?? "[]");
-      entrySenses.set(r.entry_id, [...(entrySenses.get(r.entry_id) ?? []), { partOfSpeech }]);
+      entrySenses.set(r.entry_id, [
+        ...(entrySenses.get(r.entry_id) ?? []),
+        { partOfSpeech, misc: r.misc },
+      ]);
     }
     for (const r of entryRows) {
       entryCommon.set(r.id, !!r.common);
@@ -425,7 +429,12 @@ async function batchLookup(
       const rank = (common ? 4 : 0) + (readsKun ? 2 : 0) + (headsEntry ? 1 : 0);
 
       const usage = usageOf(spelledAs(id), word);
-      if (rank > bestRank || (rank === bestRank && compareUsage(usage, bestMatch!.usage) > 0)) {
+      const isLikelier =
+        rank === bestRank &&
+        !!usage &&
+        !!bestMatch?.usage &&
+        compareUsage(usage, bestMatch.usage) > 0;
+      if (rank > bestRank || isLikelier) {
         bestMatch = {
           kanjiForm,
           kanaForm: kana,

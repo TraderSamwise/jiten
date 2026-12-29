@@ -30,7 +30,16 @@ import {
   lookupExactName,
 } from "./lookup-db";
 import type { LookupResult, ReaderDictEntry } from "./types";
-import { commonerFirst, compareUsage, entryInflects, kanaFit, usageOf, type Usage } from "./usage";
+import {
+  commonerFirst,
+  compareUsage,
+  entryInflects,
+  kanaFit,
+  scoreKanaSpelling,
+  sortByScoreAndUse,
+  usageOf,
+  type Usage,
+} from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
@@ -245,19 +254,6 @@ function isClockCount(entry: ReaderDictEntry, { matchedText, after }: EntrySortC
 }
 
 /**
- * How well a surface in kana fits an entry: は is the particle, which has no kanji, before
- * it is 歯. Below 20, the least any other evidence is worth, so it only orders equal entries.
- * Only for common words: rare ones are marked too, and リッパ is 立派, not a seam ripper.
- */
-function scoreKanaSpelling(entry: ReaderDictEntry): number {
-  if (!entry.common) return 0;
-  if (entry.kanji.length === 0) return 10;
-  const usuallyKana = entry.senses.findIndex((sense) => /\buk\b/.test(sense.misc ?? ""));
-  if (usuallyKana === 0) return 10;
-  return usuallyKana > 0 ? 5 : 0;
-}
-
-/**
  * No JLPT term. A level says how hard a word is to learn, not which word the
  * sentence means, and paying 80 - level * 10 made the rarer reading win: 自ら
  * opened おのずから (N1) over みずから (N5), 止まらず gave とどまる (N2) over
@@ -301,11 +297,7 @@ function sortEntriesForMatchedSurface(
 ): ReaderDictEntry[] {
   if (entries.length <= 1) return entries;
   const context: EntrySortContext = { matchedText, after, counterHint };
-  return [...entries].sort(
-    (a, b) =>
-      scoreEntryForMatchedSurface(b, context) - scoreEntryForMatchedSurface(a, context) ||
-      compareUsage(usageOf(b, word), usageOf(a, word)),
-  );
+  return sortByScoreAndUse(entries, word, (entry) => scoreEntryForMatchedSurface(entry, context));
 }
 
 function scoreSingleKanjiEntryForTap(
@@ -814,7 +806,12 @@ async function inOrderOfUse(
     const entries = (await lookupOnce(candidate.word)).filter((entry) =>
       entryAdmitsTapInflection(candidate, entry),
     );
-    const best = entries.map((entry) => usageOf(entry, candidate.word)).sort(compareUsage);
+    const best = entries
+      .flatMap((entry) => {
+        const used = usageOf(entry, candidate.word);
+        return used ? [used] : [];
+      })
+      .sort(compareUsage);
     usage.set(candidate, best.at(-1) ?? []);
   }
   return commonerFirst(candidates, (candidate) => usage.get(candidate) ?? []);
@@ -852,6 +849,24 @@ function isInflectedRather(
   if (candidate.reasons.some((reason) => NO_PLAIN_INFLECTION.has(reason))) return false;
   if (kanaFit(written) < kanaFit(inflected)) return true;
   return isInterjection(written) && /[\p{L}\p{N}ー]$/u.test(before);
+}
+
+async function findInflectedRather(
+  written: ReaderDictEntry,
+  candidates: TapCandidate[],
+  before: string,
+  lookupOnce: LookupWord,
+): Promise<TapCandidate | null> {
+  for (const candidate of candidates) {
+    const entries = await lookupOnce(candidate.word);
+    const inflected = entries.some(
+      (entry) =>
+        entryAdmitsTapInflection(candidate, entry) &&
+        isInflectedRather(written, entry, candidate, before),
+    );
+    if (inflected) return candidate;
+  }
+  return null;
 }
 
 /**
@@ -1242,18 +1257,36 @@ async function lookupWordsOfSelection(
   // answer 意 ahead of 注意, which is what the expansion is for.
   const exactSelection = [...trimmed].length >= 2 ? await lookupOnce(trimmed) : [];
   if (exactSelection.length > 0) {
-    onResult(
+    const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
       asWordLookupResult({
         matchedText: trimmed,
         entries: sortEntriesForMatchedSurface(
-          exactSelection,
+          entries,
           trimmed,
           suffix,
           counterHints.get(trimmed),
+          word,
         ),
-        deinflectReasons: [],
-      }),
-    );
+        deinflectReasons,
+      });
+    const written = answer(exactSelection, trimmed, []);
+    const rather = hasKanji(trimmed)
+      ? null
+      : await findInflectedRather(
+          written.entries[0],
+          await inOrderOfUse(deinflect(trimmed), lookupOnce),
+          prefix,
+          lookupOnce,
+        );
+    if (rather) {
+      const inflected = (await lookupOnce(rather.word)).filter(
+        (entry) =>
+          entryAdmitsTapInflection(rather, entry) &&
+          !written.entries.some(({ id }) => id === entry.id),
+      );
+      onResult(answer(inflected, rather.word, rather.reasons));
+    }
+    onResult(written);
   }
 
   // Expansion step: try substrings of expanded text that fully contain the selection
@@ -1554,7 +1587,19 @@ export async function smartLookup(
   const seenEntryIds = new Set<number>();
 
   for (const substr of substrings) {
-    const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
+    const inOrder = await inOrderOfUse(deinflect(substr), lookupOnce);
+    const [written] = sortEntriesForMatchedSurface(
+      await lookupOnce(substr),
+      substr,
+      text.slice(substr.length),
+      counterHints.get(substr),
+    );
+    // Only the first character of a paragraph comes here, so nothing stands before it.
+    const rather =
+      written && !hasKanji(substr)
+        ? await findInflectedRather(written, inOrder, "", lookupOnce)
+        : null;
+    const candidates = rather ? [rather, ...inOrder.filter((other) => other !== rather)] : inOrder;
     let literalMatched = false;
 
     for (const candidate of candidates) {
@@ -1610,22 +1655,6 @@ export async function smartLookupWithOffset(
 
   const kanjiCache = new Map<string, KanjiReadingRecord>();
   const { lookupOnce, prefetch } = makeEntryCache(dictDb);
-  const findInflectedRather = async (
-    written: ReaderDictEntry,
-    candidates: TapCandidate[],
-    before: string,
-  ): Promise<TapCandidate | null> => {
-    for (const candidate of candidates) {
-      const entries = await lookupOnce(candidate.word);
-      const inflected = entries.some(
-        (entry) =>
-          entryAdmitsTapInflection(candidate, entry) &&
-          isInflectedRather(written, entry, candidate, before),
-      );
-      if (inflected) return candidate;
-    }
-    return null;
-  };
   // 10人 cuts 人気 in 10人気. A counter or suffix is not cut: 30分|間, 11時|半.
   const lookupCuttable = async (words: string[]) => {
     const found = await lookupExactJapaneseMany(dictDb, words);
@@ -1816,7 +1845,12 @@ export async function smartLookupWithOffset(
               : scoreCounterHint(result, counterHints.get(substr)));
           if (asWritten && !hasKanji(substr)) {
             const before = text.slice(0, start);
-            const rather = await findInflectedRather(sortedEntries[0], candidates, before);
+            const rather = await findInflectedRather(
+              sortedEntries[0],
+              candidates,
+              before,
+              lookupOnce,
+            );
             if (rather) {
               meant = { candidate: rather, score };
               continue;

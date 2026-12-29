@@ -1,5 +1,7 @@
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
+/** The same with the classes of old verbs, 得る うる. No rule undoes those. */
+const VERB_OR_ADJECTIVE = /^(v[1-5]|vk|vn|vr|vs-|vz|adj-i)/;
 
 interface UsedWord {
   common: boolean;
@@ -13,12 +15,33 @@ export function entryInflects({ senses }: Pick<UsedWord, "senses">): boolean {
   return senses.some((sense) => sense.partOfSpeech?.some((pos) => INFLECTS.test(pos)));
 }
 
-/** How much a word belongs in kana: 2 for 居る and です, 1 for 要る and 来る, 0 for 会う and 以内. */
-export function kanaFit({ kanji, senses }: UsedWord): 0 | 1 | 2 {
-  if (kanji.length === 0) return 2;
-  const marked = senses.findIndex(({ misc }) => /\buk\b/.test(misc ?? ""));
-  if (marked < 0) return 0;
-  return marked === 0 && !kanji.some(({ common }) => common) ? 2 : 1;
+/**
+ * How well a surface in kana fits an entry: は is the particle, which has no kanji, before
+ * it is 歯. Below 20, the least any other evidence is worth, so it only orders equal entries.
+ * Only for common words: rare ones are marked too, and リッパ is 立派, not a seam ripper.
+ */
+export function scoreKanaSpelling(entry: UsedWord): number {
+  if (!entry.common) return 0;
+  if (entry.kanji.length === 0) return 10;
+  const usuallyKana = entry.senses.findIndex((sense) => /\buk\b/.test(sense.misc ?? ""));
+  if (usuallyKana === 0) return 10;
+  return usuallyKana > 0 ? 5 : 0;
+}
+
+/**
+ * How much a word belongs in kana: 2 for 居る and です, 1 for 要る and 来る, 0 for 会う and 以内.
+ * 要る is marked as firmly as 居る, but 要る is a common spelling and 居る is not.
+ */
+export function kanaFit(entry: UsedWord): 0 | 1 | 2 {
+  const marked = scoreKanaSpelling(entry);
+  if (marked === 0) return 0;
+  return marked === 10 && !entry.kanji.some(({ common }) => common) ? 2 : 1;
+}
+
+/** 居る is marked as a rare spelling of いる only because いる is mostly in kana. */
+function isUsualSpelling(entry: UsedWord, word: string): boolean {
+  if (entry.kanji.some(({ text, common }) => common && text === word)) return true;
+  return entry.kanji[0]?.text === word && scoreKanaSpelling(entry) === 10;
 }
 
 /** Evidence of how likely a page means a word, the strongest first. */
@@ -27,14 +50,19 @@ export type Usage = readonly number[];
 /**
  * How likely a page means `entry` by `word`, its dictionary form as the page would spell it.
  * The number of senses stands for frequency: 居る has more than 要る, both N5 and both common.
+ * Nouns are not told apart. In kana they come after a verb, 良い before 宵, and in kanji they
+ * keep their place, or 向う むこう would be 向かう: null.
  */
-export function usageOf(entry: UsedWord, word: string): Usage {
-  if (!entryInflects(entry)) return [Number(entry.common)];
-  const spelledSo = entry.kanji.some((kanji) => kanji.common && kanji.text === word);
+export function usageOf(entry: UsedWord, word: string): Usage | null {
+  const inKanji = KANJI.test(word);
+  const inflects = entry.senses.some(({ partOfSpeech: tags }) =>
+    tags?.some((tag) => VERB_OR_ADJECTIVE.test(tag)),
+  );
+  if (!inflects) return inKanji ? null : [Number(entry.common)];
   return [
     Number(entry.common),
     1,
-    KANJI.test(word) ? Number(spelledSo) : kanaFit(entry),
+    inKanji ? Number(isUsualSpelling(entry, word)) : kanaFit(entry),
     entry.jlptLevel ?? 0,
     entry.senses.length,
   ];
@@ -49,6 +77,40 @@ export function compareUsage(a: Usage, b: Usage): number {
 }
 
 /**
+ * `items` with the likelier first within each group, on the places that the group has. One
+ * without a group or a usage stays where it is.
+ */
+function tradePlaces<T>(
+  items: readonly T[],
+  groupOf: (item: T) => string | number | null,
+  usage: (item: T) => Usage | null,
+): T[] {
+  const groups = new Map<string | number, { place: number; item: T; usage: Usage }[]>();
+  items.forEach((item, place) => {
+    const group = groupOf(item);
+    const used = group === null ? null : usage(item);
+    if (group === null || used === null) return;
+    groups.set(group, [...(groups.get(group) ?? []), { place, item, usage: used }]);
+  });
+  const ordered = [...items];
+  for (const members of groups.values()) {
+    const ranked = [...members].sort((a, b) => compareUsage(b.usage, a.usage));
+    members.forEach(({ place }, rank) => (ordered[place] = ranked[rank].item));
+  }
+  return ordered;
+}
+
+/** `entries` by `score`, and by use where that is equal: 居る before 要る. */
+export function sortByScoreAndUse<T extends UsedWord>(
+  entries: readonly T[],
+  word: string,
+  score: (entry: T) => number,
+): T[] {
+  const sorted = [...entries].sort((a, b) => score(b) - score(a));
+  return tradePlaces(sorted, score, (entry) => usageOf(entry, word));
+}
+
+/**
  * The candidates, with the commoner word first where one ending comes from several: 行った is
  * the past of 行う, 行る and 行く. Only those trade places. される is an entry's form in fewer
  * steps than する's, and stays ahead of it.
@@ -57,19 +119,5 @@ export function commonerFirst<T extends { reasons: readonly string[] }>(
   candidates: readonly T[],
   usage: (candidate: T) => Usage,
 ): T[] {
-  const sameEnding = new Map<string, number[]>();
-  candidates.forEach(({ reasons }, place) => {
-    if (reasons.length === 0) return;
-    const ending = reasons.join();
-    sameEnding.set(ending, [...(sameEnding.get(ending) ?? []), place]);
-  });
-  const ordered = [...candidates];
-  for (const places of sameEnding.values()) {
-    if (places.length < 2) continue;
-    const ranked = places
-      .map((place) => ({ candidate: candidates[place], usage: usage(candidates[place]) }))
-      .sort((a, b) => compareUsage(b.usage, a.usage));
-    places.forEach((place, rank) => (ordered[place] = ranked[rank].candidate));
-  }
-  return ordered;
+  return tradePlaces(candidates, ({ reasons }) => reasons.join() || null, usage);
 }
