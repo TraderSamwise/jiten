@@ -252,6 +252,30 @@ describe("the browser's back and forward buttons", () => {
     }
   });
 
+  it("do not leave the app at the first step too many after a jump to before a reload", async () => {
+    // The first is the guard of that time.
+    app = await WebApp.open("/lists/L1", "/elsewhere", ["/lists", "/lists", "/lists/L1"]);
+    for (const id of [1, 2, 3]) await app.follow((router) => router.pushWord(id));
+    await app.browserGoes(-5);
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+
+  it("go forward to the sign-up and leave the sign-in below it", async () => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push("/sign-in"));
+    await app.press("Tap");
+    await app.follow((router) => router.push("/sign-up"));
+    await app.browserGoes(-1);
+    await app.browserGoes(1);
+    expect(app.address).toBe("/sign-up");
+    await app.press("Back");
+    expect([app.address, app.page]).toEqual(["/sign-in", "/sign-in 1"]);
+    await app.press("Leave");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+
   it.each(["/lists/L1", "/sign-in"])(
     "lead from sign-up, begun on %s, to the sign-in as it was left",
     async (from) => {

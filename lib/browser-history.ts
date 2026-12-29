@@ -106,8 +106,9 @@ function listenToBrowser() {
     const open = pagesAbove(target, answers.state());
     if (open?.above === 0) {
       // A switch between tabs can leave two entries of one page next to each other. One step
-      // goes on past the second, but not onto the guard.
-      if (Math.abs(steps) === 1 && to > 1) browser.go(steps);
+      // goes on past the second, but not onto the guard. Where that is, is not known among
+      // the entries from before a reload.
+      if (e.state.load === load && Math.abs(steps) === 1 && to > 1) browser.go(steps);
       return;
     }
     answering = setTimeout(isAnswer, 1000);
@@ -168,12 +169,12 @@ function pagesAbove(address: string, root: NavigationState) {
   if (tab && !tab.state && isSameAddress(address, `/${tab.name}`)) return { stack: "", above: 0 };
   const stack = tab ? tab.state : around;
   if (!stack || stack.stale !== false) return undefined;
-  if (tab && address.split(/[/?]/)[1] !== tab.name) return undefined;
-  const { index, key, routes } = stack as NavigationState;
+  const { index, key, routeNames, routes } = stack as NavigationState;
+  const name = address.split(/[/?]/)[1];
+  if (tab ? name !== tab.name : !routeNames.includes(name)) return undefined;
   const pages = routes.slice(0, index + 1).reverse();
   const above = pages.findIndex((page) =>
     isSameAddress(pageAddress(page, tab ? `/${tab.name}` : ""), address),
   );
-  if (above === -1) return tab && { stack: key, above: undefined };
-  return { stack: key, above };
+  return { stack: key, above: above === -1 ? undefined : above };
 }

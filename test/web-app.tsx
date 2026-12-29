@@ -172,8 +172,11 @@ function callInChromesOrder(window: Window) {
 export class WebApp {
   private constructor(private readonly dom: JSDOM) {}
 
-  /** After `before`, another page that was open in the same browser tab. */
-  static async open(address: string, before?: string): Promise<WebApp> {
+  /**
+   * After `before`, another page that was open in the same browser tab. With `reloaded`, the
+   * app's entries up to `address` when it was reloaded there.
+   */
+  static async open(address: string, before?: string, reloaded?: string[]): Promise<WebApp> {
     const script = await bundle();
     const virtualConsole = new VirtualConsole();
     virtualConsole.on("jsdomError", (err) => console.error(err));
@@ -185,8 +188,10 @@ export class WebApp {
       virtualConsole,
     });
     if (before) {
-      dom.window.history.replaceState(null, "", before);
-      dom.window.history.pushState(null, "", address);
+      const { history } = dom.window;
+      history.replaceState(null, "", before);
+      if (!reloaded) history.pushState(null, "", address);
+      reloaded?.forEach((each, at) => history.pushState({ id: `${at}`, load: 0, at }, "", each));
     }
     callInChromesOrder(dom.window as unknown as Window);
     script.runInContext(dom.getInternalVMContext());
