@@ -1513,6 +1513,15 @@ of both widths and in kanji, 14 change:
 | 1押し                            | ひとおし            | いちおし                             |
 | 4分 in 4分の3カップ and one more | しぶん              | よんぷん                             |
 
+1時 changes in half-width digits only. The dictionary spells いちじ 一時 and １時, and
+ひととき ひと時 and 一時. The lookup compares the characters as they are written, so 1時 was
+a spelling of neither, the two scored the same and ひととき happened to stand first. 一時
+and １時 answered いちじ before and still do.
+
+On running text little moves. Of 37,411 taps in Bocchan 8 change, all 二時 from ふたとき to
+にじ, and of 10,197 in two children's stories none. Of 9,149 selections in the same texts
+none change either.
+
 **Accepted, by name:** 5 in 38度5分 answers ごふん, where it answered ごぶ. 4 in 4分の3
 answers よんぷん, where it answered しぶん; both are wrong, it is よんぶん. 2 in 3割2分5厘
 answers にふん, where it answered にぶん; both are wrong, it is にぶ.
