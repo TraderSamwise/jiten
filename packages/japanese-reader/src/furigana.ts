@@ -10,7 +10,7 @@ import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { hasNameFreqColumn } from "./ext-columns";
-import { commonerFirst, compareUsage, usageOf, type Usage } from "./usage";
+import { commonerFirst, compareUsage, nounReadingUsage, usageOf, type Usage } from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 import {
   classifyReaderReadingPattern,
@@ -408,6 +408,9 @@ async function batchLookup(
     const kunReadings = kunReadingsByLiteral.get(word);
     let bestMatch: DictMatch | null = null;
     let bestRank = -1;
+    let bestNounUsage: Usage | null = null;
+    const isLikelier = (usage: Usage | null, best: Usage | null | undefined) =>
+      !!usage && !!best && compareUsage(usage, best) > 0;
 
     for (const id of ids) {
       const kana = entryKana.get(id)?.[0];
@@ -429,12 +432,11 @@ async function batchLookup(
       const rank = (common ? 4 : 0) + (readsKun ? 2 : 0) + (headsEntry ? 1 : 0);
 
       const usage = usageOf(spelledAs(id), word);
-      const isLikelier =
+      const nounUsage = nounReadingUsage(spelledAs(id), word);
+      const winsTie =
         rank === bestRank &&
-        !!usage &&
-        !!bestMatch?.usage &&
-        compareUsage(usage, bestMatch.usage) > 0;
-      if (rank > bestRank || isLikelier) {
+        (isLikelier(usage, bestMatch?.usage) || isLikelier(nounUsage, bestNounUsage));
+      if (rank > bestRank || winsTie) {
         bestMatch = {
           kanjiForm,
           kanaForm: kana,
@@ -445,6 +447,7 @@ async function batchLookup(
           usage,
         };
         bestRank = rank;
+        bestNounUsage = nounUsage;
       }
     }
 

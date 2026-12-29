@@ -2,6 +2,7 @@ const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
 /** The same with the classes of old verbs, 得る うる. No rule undoes those. */
 const VERB_OR_ADJECTIVE = /^(v[1-5]|vk|vn|vr|vs-|vz|adj-i)/;
+const AFFIX = /^(n-)?(suf|pref)$|^ctr$/;
 
 interface UsedWord {
   common: boolean;
@@ -44,6 +45,10 @@ function isUsualSpelling(entry: UsedWord, word: string): boolean {
   return entry.kanji[0]?.text === word && scoreKanaSpelling(entry) === 10;
 }
 
+function isVerbOrAdjective({ senses }: UsedWord): boolean {
+  return senses.some((sense) => sense.partOfSpeech?.some((tag) => VERB_OR_ADJECTIVE.test(tag)));
+}
+
 /** Evidence of how likely a page means a word, the strongest first. */
 export type Usage = readonly number[];
 
@@ -55,16 +60,33 @@ export type Usage = readonly number[];
  */
 export function usageOf(entry: UsedWord, word: string): Usage | null {
   const inKanji = KANJI.test(word);
-  const inflects = entry.senses.some(({ partOfSpeech: tags }) =>
-    tags?.some((tag) => VERB_OR_ADJECTIVE.test(tag)),
-  );
-  if (!inflects) return inKanji ? null : [Number(entry.common)];
+  if (!isVerbOrAdjective(entry)) return inKanji ? null : [Number(entry.common)];
   return [
     Number(entry.common),
     1,
     inKanji ? Number(isUsualSpelling(entry, word)) : kanaFit(entry),
     entry.jlptLevel ?? 0,
     entry.senses.length,
+  ];
+}
+
+/**
+ * How likely the furigana over `word`, a common noun in kanji, is the reading of `entry`: へた and
+ * not したて for 下手. Only for readings: a tap shows both words, and keeps their order. Null for
+ * what inflects. The level counts step by step here: 出来 でき is N3 and しゅったい N2.
+ */
+export function nounReadingUsage(entry: UsedWord, word: string): Usage | null {
+  if (!entry.common || !KANJI.test(word) || isVerbOrAdjective(entry)) return null;
+  const onlyAffix = entry.senses.every(
+    ({ partOfSpeech: tags }) => !!tags?.length && tags.every((tag) => AFFIX.test(tag)),
+  );
+  // No evidence for a lone kanji: 側 is mostly read そば, though そば is mostly in kana.
+  const usuallyInKana = [...word].length > 1 && scoreKanaSpelling(entry) === 10;
+  return [
+    Number(!onlyAffix),
+    Number(entry.kanji.some(({ text, common }) => common && text === word)),
+    Number(!usuallyInKana),
+    entry.jlptLevel ?? 0,
   ];
 }
 
