@@ -158,6 +158,16 @@ describe("SyncProvider", () => {
     expect(mockSync).not.toHaveBeenCalled();
   });
 
+  it("syncs on mount when the last sync lies in the future", async () => {
+    await db.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, ?)", [
+      "last_sync_completed_at",
+      new Date(Date.now() + 3 * 86_400_000).toISOString(),
+    ]);
+    renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(mockSync).toHaveBeenCalledTimes(1);
+  });
+
   it("triggers sync on mount when dirty flag is persisted", async () => {
     // Set both recent sync AND dirty flag — dirty should win
     await db.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, ?)", [
@@ -434,6 +444,18 @@ describe("SyncProvider", () => {
     });
     await settle();
     expect(mockSync).not.toHaveBeenCalled();
+  });
+
+  it("returning to foreground fires sync when the clock was set back meanwhile", async () => {
+    renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(600);
+    mockSync.mockClear();
+    act(() => (AppState as any)._simulateChange("background"));
+    vi.setSystemTime(Date.now() - 2 * 3_600_000);
+    act(() => (AppState as any)._simulateChange("active"));
+    await settle();
+    expect(mockSync).toHaveBeenCalledTimes(1);
   });
 
   // -------------------------------------------------------------------------

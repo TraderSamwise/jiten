@@ -325,7 +325,7 @@ describe("saying when the next card arrives", () => {
   // 14:00 with a 03:00 reset: the day is out at 03:00 tomorrow.
   const now = new Date("2026-06-15T14:00:00");
   const dueThrough = new Date("2026-06-16T03:00:00").toISOString();
-  const line = (dueAt: string | null) => nextCardLine(dueAt, dueThrough, now);
+  const line = (dueAt: string | null) => nextCardLine(dueAt, dueThrough, RESET_HOUR, now);
 
   it("says nothing when no card is waiting", () => {
     expect(line(null)).toBe("Every crowned frame is scheduled.");
@@ -333,6 +333,24 @@ describe("saying when the next card arrives", () => {
 
   it("counts the hours for a card still coming today", () => {
     expect(line(new Date("2026-06-15T16:00:00").toISOString())).toBe("Next card in 2h.");
+  });
+
+  it.each([
+    // Until 03:00 on the 25th of October, and on the 29th of March.
+    ["25 hours", "2026-10-23T20:00:00", "2026-10-25T02:30:00+01:00", "2026-10-25T03:30:00"],
+    ["23 hours", "2026-03-27T20:00:00", "2026-03-29T01:30:00", "2026-03-29T03:30:00"],
+  ])("counts study days when the next one has %s", (_, from, last, after) => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    try {
+      const at = new Date(from);
+      const through = endOfLogicalDayISO(RESET_HOUR, at);
+      const due = (time: string) =>
+        nextCardLine(new Date(time).toISOString(), through, RESET_HOUR, at);
+      expect(due(last)).toBe("Next card tomorrow.");
+      expect(due(after)).toBe("Next card in 2 days.");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("says tomorrow for a card just past the cutoff", () => {

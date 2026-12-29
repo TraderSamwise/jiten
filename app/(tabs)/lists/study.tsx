@@ -93,7 +93,7 @@ import {
 } from "@/stores/settings";
 import { markForReview, removeMark, unmarkForReview } from "@/lib/review-marks";
 import { isEphemeralListId } from "@/lib/smart-review";
-import { getLogicalToday, sqlDayExpr } from "@/lib/day-boundary";
+import { getDayStartISO, getLogicalToday, sqlDayExpr } from "@/lib/day-boundary";
 import {
   shouldCheckConfusion,
   findConfusedWords,
@@ -980,7 +980,7 @@ interface AddedFailure {
   reviewLogId: string | null;
   returnDue: Date | null;
   completed: boolean;
-  reviewed: boolean;
+  reviewedAt: number | undefined;
 }
 
 function captureSnapshot(card: SrsCardRow): SrsSnapshot {
@@ -1102,7 +1102,8 @@ function StudyScreen() {
   const dayResetHour = useAtomValue(dayResetHourAtom);
   // Draws the screen again: on a new study day an answer may do something else than its button says.
   useRecount(dayResetHour);
-  const [markedSet, setMarkedSet] = useState<Set<string>>(new Set());
+  /** The words that show a flag, and since when: one flagged before the reset hour keeps it. */
+  const [flagged, setFlagged] = useState<Map<string, string>>(new Map());
 
   // --- Single array + cursor (replaces queue/currentIndex/history/historyIndex/revealed) ---
   const [cards, setCards] = useState<StudyCard[]>([]);
@@ -1123,8 +1124,7 @@ function StudyScreen() {
   type SessionPhase = "studying" | "done" | "waiting";
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
   /** Simple SRS cards this session is finished with, which a reload must not ask again. */
-  const reviewedSrsIdsRef = useRef<Set<string>>(new Set());
-  const queueDayRef = useRef("");
+  const reviewedAtRef = useRef<Map<string, number>>(new Map());
   /**
    * Cards whose entry or kanji the installed dictionary does not have. They
    * cannot be shown, so a reload skips them rather than letting them fill the
@@ -1137,7 +1137,7 @@ function StudyScreen() {
    * a count: re-rating a card re-applies the same answer, and the deque keeps
    * the pre-answer row, so a counter spent a slot every walk-back.
    */
-  const newAnsweredRef = useRef<Set<string>>(new Set());
+  const newAnsweredAtRef = useRef<Map<string, number>>(new Map());
   const [reviewedCount, setReviewedCount] = useState(0);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [statsVisible, setStatsVisible] = useState(false);
@@ -1414,20 +1414,20 @@ function StudyScreen() {
       .catch(() => setListMissing(true));
   }, [userDb, listId, storeList]);
 
-  // Pre-populate markedSet with today's marks for this list
+  // Start with today's marks for this list
   useEffect(() => {
     if (!userDb || !listId) return;
     const today = getLogicalToday(dayResetHour);
     const dayExpr = sqlDayExpr("marked_at", dayResetHour);
     userDb
-      .getAllAsync<{ entry_id: number; kanji_literal: string | null }>(
-        `SELECT entry_id, kanji_literal FROM review_marks WHERE ${dayExpr} = ? AND ${scope.clause}`,
+      .getAllAsync<{ entry_id: number; kanji_literal: string | null; marked_at: string }>(
+        `SELECT entry_id, kanji_literal, marked_at FROM review_marks WHERE ${dayExpr} = ? AND ${scope.clause}`,
         [today, ...scope.args],
       )
       .then((rows) => {
-        const set = new Set<string>();
-        for (const r of rows) set.add(`${r.entry_id}-${r.kanji_literal ?? ""}`);
-        setMarkedSet(set);
+        setFlagged(
+          new Map(rows.map((r) => [`${r.entry_id}-${r.kanji_literal ?? ""}`, r.marked_at])),
+        );
       })
       .catch(() => {});
   }, [userDb, listId, dayResetHour, scope]);
@@ -1437,8 +1437,8 @@ function StudyScreen() {
     // A different list or scope is a new session; "Continue Studying" is not,
     // and must keep both so it neither re-serves answered cards nor hands out
     // another full allowance of new ones.
-    newAnsweredRef.current.clear();
-    reviewedSrsIdsRef.current.clear();
+    newAnsweredAtRef.current.clear();
+    reviewedAtRef.current.clear();
     unresolvableIdsRef.current.clear();
     setUnresolvableCount(0);
     startSession();
@@ -1716,12 +1716,9 @@ function StudyScreen() {
     clearAllTimers();
     revealTimeRef.current = 0;
     // A screen left open overnight: what was answered yesterday may be due.
-    const day = endOfLogicalDayISO(dayResetHour);
-    if (queueDayRef.current !== day) {
-      queueDayRef.current = day;
-      newAnsweredRef.current.clear();
-      reviewedSrsIdsRef.current.clear();
-    }
+    const today = Date.parse(getDayStartISO(getLogicalToday(dayResetHour), dayResetHour));
+    for (const answeredAt of [newAnsweredAtRef.current, reviewedAtRef.current])
+      for (const [id, at] of answeredAt) if (at < today) answeredAt.delete(id);
     translateX.value = 0;
 
     try {
@@ -1783,14 +1780,14 @@ function StudyScreen() {
           // cards still sitting unanswered in the pool, and counting those
           // again left a session unable to offer new cards it still owed.
           const newAllowance =
-            newCap === UNLIMITED ? UNLIMITED : Math.max(0, newCap - newAnsweredRef.current.size);
+            newCap === UNLIMITED ? UNLIMITED : Math.max(0, newCap - newAnsweredAtRef.current.size);
           const { dueRows, newRows } = await loadSimpleQueuePools({
             query: (sql, args) => userDb.getAllAsync<SrsCardRow>(sql, args),
             scope: inScope,
             dueCutoffDays,
             newCap,
             newAllowance,
-            excludeIds: new Set([...reviewedSrsIdsRef.current, ...unresolvableIdsRef.current]),
+            excludeIds: new Set([...reviewedAtRef.current.keys(), ...unresolvableIdsRef.current]),
           });
 
           const dueItems = await resolveCards(dueRows);
@@ -2341,7 +2338,10 @@ function StudyScreen() {
         .then((id) => {
           // Same key shape as the prefill and the badge — this wrote `k:`/`e:`,
           // so the flag never lit up from an automatic mark.
-          setMarkedSet((prev) => new Set(prev).add(`${card.entryId}-${card.kanjiLiteral ?? ""}`));
+          const key = `${card.entryId}-${card.kanjiLiteral ?? ""}`;
+          setFlagged((prev) =>
+            prev.has(key) ? prev : new Map(prev).set(key, new Date().toISOString()),
+          );
           return id;
         })
         .catch((err) => {
@@ -2391,9 +2391,9 @@ function StudyScreen() {
       ],
     );
     // An unseen card's first answer is what spends the session's allowance.
-    if (card.simpleStage == null) newAnsweredRef.current.add(card.id);
-    if (graduated) reviewedSrsIdsRef.current.add(card.id);
-    else reviewedSrsIdsRef.current.delete(card.id);
+    if (card.simpleStage == null) newAnsweredAtRef.current.set(card.id, Date.now());
+    if (graduated) reviewedAtRef.current.set(card.id, Date.now());
+    else reviewedAtRef.current.delete(card.id);
 
     return {
       graduated,
@@ -2537,7 +2537,7 @@ function StudyScreen() {
           ? new Date(cardRow.due)
           : null,
       completed: completedSrsIdsRef.current.has(cardId),
-      reviewed: reviewedSrsIdsRef.current.has(cardId),
+      reviewedAt: reviewedAtRef.current.get(cardId),
     };
 
     // Fail it so it comes up soon
@@ -2653,8 +2653,8 @@ function StudyScreen() {
       // An undone answer is not an answer: refund the allowance it spent and
       // let the card be loaded again, or walking back five cards left the
       // session with no new cards while the database still called them unseen.
-      if (snap.simpleStage == null) newAnsweredRef.current.delete(card.id);
-      reviewedSrsIdsRef.current.delete(card.id);
+      if (snap.simpleStage == null) newAnsweredAtRef.current.delete(card.id);
+      reviewedAtRef.current.delete(card.id);
     }
   }
 
@@ -2662,7 +2662,7 @@ function StudyScreen() {
     const { card } = failure;
     await restoreCard(card, captureSnapshot(card), failure.reviewLogId);
     if (failure.completed) completedSrsIdsRef.current.add(card.id);
-    if (failure.reviewed) reviewedSrsIdsRef.current.add(card.id);
+    if (failure.reviewedAt) reviewedAtRef.current.set(card.id, failure.reviewedAt);
     if (failure.returnDue) scheduleCardReturn(card.id, failure.returnDue);
   }
 
@@ -2680,10 +2680,15 @@ function StudyScreen() {
           card.id,
         ]);
       }
-      if (studyCard.markId && drizzleDb && (await removeMark(drizzleDb, studyCard.markId))) {
-        setMarkedSet((prev) => {
-          const next = new Set(prev);
-          next.delete(`${card.entryId}-${card.kanjiLiteral ?? ""}`);
+      if (studyCard.markId && drizzleDb) {
+        const markedAt = await removeMark(drizzleDb, studyCard.markId);
+        const key = `${card.entryId}-${card.kanjiLiteral ?? ""}`;
+        setFlagged((prev) => {
+          const since = prev.get(key);
+          // One it had before that answer stays.
+          if (!markedAt || !since || since < markedAt) return prev;
+          const next = new Map(prev);
+          next.delete(key);
           return next;
         });
       }
@@ -3215,7 +3220,7 @@ function StudyScreen() {
                       {...(isEphemeralListId(listId)
                         ? {}
                         : {
-                            isMarkedForReview: markedSet.has(
+                            isMarkedForReview: flagged.has(
                               studyCard.item.kind === "entry"
                                 ? `${studyCard.item.entry.id}-`
                                 : `0-${studyCard.item.kanji.literal}`,
@@ -3226,16 +3231,25 @@ function StudyScreen() {
                               const kanjiLiteral =
                                 item.kind === "kanji" ? item.kanji.literal : null;
                               const key = `${entryId}-${kanjiLiteral ?? ""}`;
-                              if (markedSet.has(key)) {
-                                setMarkedSet((prev) => {
-                                  const next = new Set(prev);
+                              const since = flagged.get(key);
+                              if (since) {
+                                setFlagged((prev) => {
+                                  const next = new Map(prev);
                                   next.delete(key);
                                   return next;
                                 });
                                 if (drizzleDb)
-                                  unmarkForReview(drizzleDb, entryId, kanjiLiteral, dayResetHour);
+                                  unmarkForReview(
+                                    drizzleDb,
+                                    entryId,
+                                    kanjiLiteral,
+                                    dayResetHour,
+                                    new Date(since),
+                                  );
                               } else {
-                                setMarkedSet((prev) => new Set(prev).add(key));
+                                setFlagged((prev) =>
+                                  new Map(prev).set(key, new Date().toISOString()),
+                                );
                                 if (drizzleDb)
                                   markForReview(
                                     drizzleDb,
@@ -3564,8 +3578,8 @@ function StudyScreen() {
         listId={listId!}
         flashcardMode={sessionMode}
         onClearStatistics={() => {
-          newAnsweredRef.current.clear();
-          reviewedSrsIdsRef.current.clear();
+          newAnsweredAtRef.current.clear();
+          reviewedAtRef.current.clear();
           reloadQueue();
         }}
       />

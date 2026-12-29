@@ -595,6 +595,23 @@ describe("getTodaySummary", () => {
 
 // ─── getCurrentStreak ───
 
+describe("times below zero, stored while the clock was set back", () => {
+  test("count as nothing, wherever time is shown", async () => {
+    const now = new Date().toISOString();
+    const of = { sessionId: "s", listId: "l" };
+    await insertPracticeEvent(1, true, now, { ...of, responseMs: -7_197_000 });
+    await insertPracticeEvent(2, true, now, { ...of, responseMs: 5000 });
+    await insertSession("s", "l", now, { durationMs: -7_184_000, totalItems: 2 });
+
+    expect((await getTodaySummary(db)).timeMs).toBe(5000);
+    expect(await getDailyActivity(db)).toMatchObject([{ timeMs: 5000 }]);
+    expect(await getRecentSessions(db)).toMatchObject([{ durationMs: 0 }]);
+    const [session] = await getDaySessionsWithEvents(db, getLogicalToday(0));
+    expect(session.durationMs).toBe(0);
+    expect(session.entries.map((entry) => entry.avgResponseMs)).toEqual([null, 5000]);
+  });
+});
+
 describe("an answer that took hours", () => {
   const HOUR = 3_600_000;
 

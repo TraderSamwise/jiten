@@ -269,6 +269,30 @@ describe("the statistics screen", () => {
     expect(text()).not.toContain("111");
   });
 
+  it.each([
+    ["2026-05-13T23:20:00", 300_000, "Today 11:20 PM"],
+    ["2026-05-13T02:20:00", 300_000, "Yesterday 2:20 AM"],
+    ["2026-05-11T12:00:00", 300_000, "2d ago"],
+    // From a clock that was ahead, and one that was set back during the session.
+    ["2026-05-17T12:00:00", 300_000, "May 17"],
+    ["2026-05-13T12:00:00", -7_184_000, "Today 12:00 PM"],
+  ])("tells when a session was, at 00:40 (%s)", async (start, duration, label) => {
+    at("Europe/Berlin", "2026-05-14T00:40:00"); // the study day is still the 13th
+    await answered(1, 0);
+    await db.runAsync(
+      `INSERT INTO practice_sessions
+         (id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count)
+       VALUES ('s', 's', 'l', 'flashcard', ?, ?, 10, 10)`,
+      [new Date(start).toISOString(), duration],
+    );
+    render(<StatsScreen />);
+    await settle();
+    // The time may be written with a narrow space before AM or PM.
+    const shown = text().replace(/\s/g, " ");
+    expect(shown.slice(shown.indexOf("Recent Sessions"))).toContain(label);
+    expect(shown).not.toMatch(/-\d+(s|m|d ago)/);
+  });
+
   it("says that they could not be loaded, and loads them on another try", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     at("Asia/Tokyo", "2026-05-14T12:00:00");

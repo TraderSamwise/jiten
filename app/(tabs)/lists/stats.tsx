@@ -40,7 +40,7 @@ import {
 } from "@/lib/practice-stats";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
-import { getLogicalToday } from "@/lib/day-boundary";
+import { countDays, getLogicalToday } from "@/lib/day-boundary";
 import { useRecount } from "@/hooks/useRecount";
 import type { DictEntry } from "@/db/types";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -58,17 +58,16 @@ function formatDuration(ms: number): string {
   return `${minutes}m`;
 }
 
-function formatRelativeTime(iso: string): string {
+/** By study days, as the numbers above it. */
+function formatRelativeTime(iso: string, resetHour: number): string {
   const date = new Date(iso);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const dateDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const diffDays = Math.round((today.getTime() - dateDay.getTime()) / (1000 * 60 * 60 * 24));
+  const diffDays = countDays(date, new Date(), resetHour);
 
   const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (diffDays === 0) return `Today ${time}`;
   if (diffDays === 1) return `Yesterday ${time}`;
-  if (diffDays < 7) return `${diffDays}d ago`;
+  // One in the future is from a clock that was ahead.
+  if (diffDays > 0 && diffDays < 7) return `${diffDays}d ago`;
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
@@ -441,7 +440,7 @@ export default function StatsScreen() {
                     <View key={`${s.sessionId}-${i}`} className="flex-row items-center gap-3">
                       <View className="w-20">
                         <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-                          {formatRelativeTime(s.startedAt)}
+                          {formatRelativeTime(s.startedAt, dayResetHour)}
                         </Text>
                       </View>
                       <View className="bg-muted px-2 py-0.5 rounded">

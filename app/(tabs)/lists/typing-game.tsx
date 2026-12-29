@@ -936,7 +936,7 @@ export default function TypingGameScreen() {
 
   // ─── Stats ───
 
-  const elapsedSeconds = endTime > 0 ? (endTime - startTime) / 1000 : 0;
+  const elapsedSeconds = endTime > 0 ? Math.max(0, endTime - startTime) / 1000 : 0;
   const wordsPerMinute =
     elapsedSeconds > 0 ? Math.round((completedTotal / elapsedSeconds) * 60) : 0;
 

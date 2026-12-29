@@ -2,7 +2,7 @@ import { eq, and, sql } from "drizzle-orm";
 import { reviewMarks } from "@/db/schema";
 import type { UserDrizzle } from "@/db/drizzle";
 import { startsEdit } from "@/db/web-lock";
-import { getLogicalToday, getWeekday, shiftDay, sqlDayExpr } from "./day-boundary";
+import { getDayLabel, getLogicalToday, getWeekday, shiftDay, sqlDayExpr } from "./day-boundary";
 
 // ─── Types ───
 
@@ -82,22 +82,28 @@ export async function markForReview(
   return id;
 }
 
-/** Removes one mark. Returns false if it was gone already. */
-export async function removeMark(db: UserDrizzle, id: string): Promise<boolean> {
-  const mark = db.select({ id: reviewMarks.id }).from(reviewMarks).where(eq(reviewMarks.id, id));
-  if ((await startsEdit(mark)).length === 0) return false;
+/** Removes one mark. Returns when it was made, or null if it was gone already. */
+export async function removeMark(db: UserDrizzle, id: string): Promise<string | null> {
+  const [mark] = await startsEdit(
+    db.select({ markedAt: reviewMarks.markedAt }).from(reviewMarks).where(eq(reviewMarks.id, id)),
+  );
+  if (!mark) return null;
   await db.delete(reviewMarks).where(eq(reviewMarks.id, id));
-  return true;
+  return mark.markedAt;
 }
 
-/** Remove today's mark for an entry. Returns true if a row was deleted. */
+/**
+ * Remove an entry's marks from the study day of `since` on, which is today if not given.
+ * Returns true if a row was deleted.
+ */
 export async function unmarkForReview(
   db: UserDrizzle,
   entryId: number,
   kanjiLiteral: string | null,
   resetHour: number,
+  since: Date = new Date(),
 ): Promise<boolean> {
-  const today = getLogicalToday(resetHour);
+  const firstDay = getDayLabel(since, resetHour);
   const dayExpr = sqlDayExpr("marked_at", resetHour);
 
   const kanjiFilter =
@@ -113,7 +119,7 @@ export async function unmarkForReview(
         and(
           eq(reviewMarks.entryId, entryId),
           sql`${kanjiFilter}`,
-          sql`${sql.raw(dayExpr)} = ${today}`,
+          sql`${sql.raw(dayExpr)} >= ${firstDay}`,
         ),
       ),
   );
