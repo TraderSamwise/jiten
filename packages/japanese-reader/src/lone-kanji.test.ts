@@ -20,6 +20,8 @@ const WORDS: [string, string, string, number | null][] = [
   ["心*", "こころ", "n", 4],
   ["金*", "きん", "n", 3],
   ["金*", "かね", "n", 3],
+  ["共*", "ども", "suf", 4],
+  ["共*", "とも", "n", 2],
   ["目* 眼*", "め", "n", 5],
   ["眼*", "まなこ", "n", 2],
   ["街*", "がい", "n-suf", 2],
@@ -43,6 +45,7 @@ const KUN: Record<string, string[]> = {
   字: ["あざ", "あざな"],
   心: ["こころ", "-ごころ"],
   金: ["かね", "かな-"],
+  共: ["とも", "ども"],
   眼: ["まなこ", "め"],
   街: ["まち"],
   毎: ["ごと", "-ごと.に"],
@@ -102,7 +105,6 @@ describe("a kanji with no other kanji beside it", () => {
     ["is a common word before a rare one read kun", "僕", "ぼく"],
     ["is read on where that word is the easier", "字", "じ"],
     ["is read kun where that word is the easier", "心", "こころ"],
-    ["is read kun where the two are equal", "金", "かね"],
     ["is the usual of two words read kun", "眼", "め"],
     ["is a prefix where no word read kun is spelled so", "各", "かく"],
   ])("%s: %s %s", async (_, kanji, reading) => {
@@ -124,6 +126,17 @@ describe("a kanji with no other kanji beside it", () => {
       expect(await furigana(kanji)).toBe(reading);
       expect((await tap("その", kanji, "。"))?.[0]).toBe(reading);
     }
+  });
+
+  it("is read kun where the two are equal, and before a stop a tap keeps their order", async () => {
+    expect(await furigana("金")).toBe("かね");
+    expect((await tap("その", "金", "が"))?.[0]).toBe("かね");
+    expect((await tap("その", "金", "。"))?.[0]).toBe("きん");
+  });
+
+  it("stays a suffix on a tap where its noun is in front of it", async () => {
+    expect((await tap("バカ", "共", "が"))?.[0]).toBe("ども");
+    expect((await tap("それと", "共", "に"))?.[0]).toBe("とも");
   });
 
   it("keeps the other words of a tap in their order", async () => {

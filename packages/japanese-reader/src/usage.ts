@@ -132,25 +132,27 @@ export function isCommonWordFor(entry: UsedWord, word: string): boolean {
   return entry.common && isCommonSpelling(entry, word);
 }
 
+/** Whether a kanji alone is the usual spelling of a word, and its headword: 本 of ほん, not of もと. */
+export function ownsKanji(entry: UsedWord, kanji: string): boolean {
+  return isCommonWordFor(entry, kanji) && !isSuffix(entry) && entry.kanji[0]?.text === kanji;
+}
+
 interface ReadWord extends UsedWord {
   id: number;
   kana: readonly { text: string }[];
 }
 
 /**
- * Which entries of a kanji are preferred where no other kanji is beside it. Those read kun, かど
- * for 角, unless the kanji is by itself the usual spelling of a word read on: 本 is the headword of
- * ほん, and もと is mostly 元. Where it is that of a kun word too, the on word has to be the easier:
- * 字 is じ and not あざ, but 心 is こころ. An affix is no such rival, and a suffix never one: 街 is まち.
+ * Which entries of a kanji are preferred where no other kanji is beside it: those read kun, unless
+ * a word read on owns it, 本 ほん. If a kun word does too, the on word has to be the easier, 字 じ but
+ * 心 こころ, and no affix: 毎 is ごと.
  */
 function preferredForLoneKanji<T extends ReadWord>(
   entries: readonly T[],
   kanji: string,
   readsKun: (entry: T) => boolean,
 ): (entry: T) => boolean {
-  const own = entries.filter(
-    (entry) => isCommonWordFor(entry, kanji) && !isSuffix(entry) && entry.kanji[0]?.text === kanji,
-  );
+  const own = entries.filter((entry) => ownsKanji(entry, kanji));
   const kunLevels = own.filter(readsKun).map(({ jlptLevel }) => jlptLevel ?? 0);
   const rivals = own.filter(
     (entry) =>

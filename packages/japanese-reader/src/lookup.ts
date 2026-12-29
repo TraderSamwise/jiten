@@ -37,6 +37,7 @@ import {
   isCommonWordFor,
   isSuffix,
   kanaFit,
+  ownsKanji,
   scoreKanaSpelling,
   sortByScoreAndUse,
   usageOfForm,
@@ -409,8 +410,15 @@ async function usualWordOfLoneKanjiFirst(params: {
   kanjiCache?.set(matchedText, record);
   const usual = wordOfLoneKanji(entries, matchedText, bareKunReadings(record.readingsKun));
   if (!usual?.common || !standsAfter(usual, before)) return entries;
+  const [top] = entries;
+  // ども for 共 in バカ共は.
+  if (isSuffix(top) && isCommonWordFor(top, matchedText) && standsAfter(top, before))
+    return entries;
   // A rare word stays before a common one that is mostly spelled otherwise: 骸 is むくろ, not から.
-  if (!entries[0].common && !isCommonWordFor(usual, matchedText)) return entries;
+  if (!top.common && !isCommonWordFor(usual, matchedText)) return entries;
+  // Nothing tells two words apart that both own the kanji on one level: 綿 めん and わた.
+  const isTie = [top, usual].every((entry) => ownsKanji(entry, matchedText));
+  if (isTie && top.jlptLevel === usual.jlptLevel) return entries;
   return [usual, ...entries.filter((entry) => entry !== usual)];
 }
 

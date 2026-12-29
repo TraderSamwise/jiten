@@ -889,12 +889,15 @@ Among what is left the order is that of "The furigana of a noun is first the usu
 空 is そら and 床 ゆか. It is one function, `wordOfLoneKanji` in `usage.ts`, for the furigana and the tap.
 
 **A tap puts that word first and leaves the rest in the old order**, also at the end of a sentence, before a digit
-or a letter, for the first word of a paragraph and for a drag. A tap knows what the furigana does not, so it
-has three exceptions:
+or a letter, for the first word of a paragraph and for a drag. A tap knows what the furigana does not, and it
+shows both words, so it has five exceptions:
 
 - **A suffix needs a noun in front**, mostly in kanji or katakana: 氏 is し in ブラウン氏は. 的 is まと in この的を.
+- **A suffix that has one stays first**: 共 is ども in バカ共が, 人 じん in ウクライナ人。 and 街 がい in 5番街。
 - **A counter needs a number in front**: 歳 is さい in ７歳, and とし in いい歳.
 - **A rare word stays before a common one that is mostly spelled otherwise**: 骸 is むくろ and not から, 蛤 はまぐり and not かえる.
+- **Two words that both own the kanji on one level keep their order**: 綿 is めん in 綿100%, 額 がく in その額、 and 札 さつ before a
+  stop. Before kana they are わた, ひたい and ふだ, as before.
 
 Before another kanji a tap is as it was.
 
@@ -902,7 +905,7 @@ Before another kanji a tap is as it was.
 
 What can change was found first. All 12,604 kanji of the dictionary were resolved and tapped before and after, in every setting that
 the code tells apart: before kana, before a stop and before a kanji, behind a stop, katakana and a digit. 29 have a new
-reading and 174 a new first entry. No span moved, so a tap on any other character is as it was. A sample of 126 whole
+reading and 168 a new first entry. No span moved, so a tap on any other character is as it was. A sample of 126 whole
 sentences, tapped at every character, agrees.
 
 | population, by the index of Tatoeba                                |   size | before |  after |   won | lost |
@@ -912,18 +915,18 @@ sentences, tapped at every character, agrees.
 | taps in the first, right entry first                               | 33,484 | 27,861 | 27,950 |    89 |    0 |
 | in the second                                                      | 33,466 | 27,651 | 27,722 |    73 |    2 |
 | furigana over the 29 kanji, all indexed sentences                  |  3,432 |    211 |  3,196 | 3,006 |   21 |
-| taps on the 174, at most 600 places a kanji, all indexed sentences |  9,567 |  2,980 |  7,396 | 4,456 |   40 |
+| taps on the 168, at most 600 places a kanji, all indexed sentences |  9,380 |  2,902 |  7,318 | 4,455 |   39 |
 
 | population                                         |   size | changed |
 | -------------------------------------------------- | -----: | ------: |
 | surfaces of `test/corpus/bocchan.txt`              | 67,299 |      20 |
 | furigana on its pages                              |  7,783 |      52 |
-| its taps                                           | 37,411 |     146 |
+| its taps                                           | 37,411 |     145 |
 | furigana on 400,000 characters of the Aozora works | 78,157 |     652 |
 
 No surface gains or loses a reading. `yarn check:tap-consistency`: 98.2%, 111 pairs, as before. `yarn sweep:render`:
 26 of 100 chunks changed. Of the 722 kanji that are spelled for two words or more, one of them common, a tap before kana and
-the furigana differed on 138 and differ on 31, and before a stop on 107 and 16.
+the furigana differed on 138 and differ on 31, and before a stop on 107 and 22.
 
 #### Accepted, by name
 
@@ -949,12 +952,21 @@ Taps alone, where the furigana had the new reading before:
 
 - **空 is そら, also for から**: 6 lost, 168 won. **床 is ゆか, also for とこ**: 5 lost, 91 won, and all 7 places in Bocchan. The furigana has accepted
   both. The tap kept から and とこ until now.
-- **陽 is よう and no longer ひ**, 陽が沈む: 4 lost, none won. The index files them under 日, so they are not in the 40.
-- **画 is かく and no longer え**: 3 lost. Neither is right, the index means が. **術 is じゅつ, also for すべ**: 2 lost, 1 won.
+- **陽 is よう and no longer ひ**, 陽が沈む: 4 lost, none won. The index files them under 日, so they are not in the 39. An
+  ordinary word, and a pure loss.
+- **里 is り and no longer さと**, 熊が里に下りる. The two indexed places are 100里 and 99里, so the counts show only wins, but alone
+  it is さと.
+- **術 is じゅつ, also for すべ**, 生きる術: 2 lost, 1 won, and the sentences without an index lose more.
+  These three have the shape of 敵 かたき, 席 むしろ and 気 ぎ, which are won: the kun word is not marked common.
+- **画 is かく and no longer え**: 3 lost. In Tatoeba the index means が, and in Bocchan it is え, ターナーの画, 3 places.
 - **銭 is せん, also for ぜに**, おれの銭で: 3 of 6 in Bocchan. **斑 is むら and no longer まだら**, and **群 is ぐん and no longer むら** where
   mostly むれ is meant.
-- **度 is たび, 札 ふだ and 節 ふし before a stop**, where they were ど, さつ and せつ. They were たび, ふだ and ふし before kana already.
-- One lost each: 件 くだん (150 won), 性 さが (10), 逆 さか (12), 兵 つわもの (4), 類 たぐい (24), 面 おもて (46) and 街 がい in 5番街. 元 lost 2 and is もと in both.
+- **主 is ぬし and no longer あるじ**, この屋敷の主, and **理 is り and no longer ことわり**, 世の理.
+- **着 is ちゃく behind a noun, also for ぎ**: トレーニング着 is wrong now, シカゴ着 and 七時着 are won.
+- **Before a stop only**: 度 is たび, 節 ふし, 仏 ほとけ (日、英、仏、独), 元 もと (50元。), and 山 やま and 船 ふね also in エベレスト山。 and スペイン船。, where they
+  were ど, せつ, ふつ, げん, さん and せん. Before kana they had the new reading already.
+- One lost each: 件 くだん (150 won), 性 さが (10), 逆 さか (12), 兵 つわもの (4), 類 たぐい (24) and 面 おもて (46). 元 also lost 2 for another
+  entry that is read もと.
 
 **Not mended.** 方 stays かた: ほう is meant in 414 places and かた in 192, but both are N5 and own the kanji.
 No more tells 札 さつ, 度 ど, 値 ね and 側 がわ from ふだ, たび, あたい and そば. After a number 時, 年, 人 and 日 are じ, ねん, にん and にち, which counters shown mend and a
@@ -3521,7 +3533,7 @@ answer and nothing newly gains one.
 ### A kanji standing on its own is read kun
 
 (Since JTN-190 only where no word read on is the usual one: see "A lone kanji is the word it is the usual
-spelling of". 案, 円, 京 and 一 below are あん, えん, きょう and いち now.)
+spelling of". 案, 円, 京, 一, 財 and 願 below are あん, えん, きょう, いち, ざい and がん now.)
 
 The ruby over 娘 said じょう where tapping it said むすめ. JMdict holds two
 common entries spelled 娘 — 1355930 じょう, the "-ess" suffix, and 1531190
