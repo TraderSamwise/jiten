@@ -964,7 +964,7 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 
 #### Without the course (`rtk`)
 
-`useDatabase().course` (`db/course.ts`) has all that the course says of a kanji: number, keyword, lesson and primitives. It is null without the flag, and nothing else gives these, so a page that reads them from there shows none. Besides that:
+`useDatabase().course` (`db/course.ts`) has all that the course says of a kanji: number, keyword, lesson and primitives, from [a file of its own](#the-course-file). It is null without the flag, and nothing else gives these, so a page that reads them from there shows none. Besides that:
 
 - The Learn tab is gone, as the course is all it holds, and its pages open the dictionary. A primitive's page opens the start of its tab, and a page of a course list the Lists page.
 - The lessons are left out of the lists and not made. What was stored of them stays, and syncs.
@@ -1352,9 +1352,10 @@ They also need the manifest, which nothing else waits for: an installed dictiona
 The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
-2. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Installed audio is not replaced while an update of the dictionary is on offer, since the two belong together.
-3. **Strokes** — kanji stroke order data (~10MB)
-4. **Extended** — synonyms and names (~110MB)
+2. **Course** — only with its flag (~5MB), and looked at again after each of the next; see [the course file](#the-course-file)
+3. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Installed audio is not replaced while an update of the dictionary is on offer, since the two belong together.
+4. **Strokes** — kanji stroke order data (~10MB)
+5. **Extended** — synonyms and names (~110MB)
 
 On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
 
@@ -1934,7 +1935,7 @@ yarn migrate:dict  # Apply incremental dictionary migrations (the normal workflo
 yarn publish:dict  # Upload dictionary assets to GitHub release
 ```
 
-The dictionary lives in `assets/` as five database files plus a manifest:
+The dictionary lives in `assets/` as six database files plus a manifest:
 
 - `dictionary.db` — full dictionary (~120MB): all entries, kanji, kana, senses, pitch accents, FTS index
 - `dictionary-mini.db` — mini dictionary (~32MB, ~13MB compressed): common entries (~22.5k) + all kanji tables. This is what users download at the gate — the full DB downloads in the background afterward.
@@ -1945,7 +1946,23 @@ The dictionary lives in `assets/` as five database files plus a manifest:
   [data/README.md](../data/README.md) for its sources, limits and how to
   regenerate it, and [reader-lookup-decisions.md](reader-lookup-decisions.md)
   for how the reader uses it. Extended DB version **4**.
+- `dictionary-strokes.db` — stroke order (~10MB)
+- `dictionary-course.db` — the kanji course (~5MB), for accounts with [its flag](#without-the-course-rtk)
 - `dict-manifest.json` — version, file sizes (full + mini + compressed), and download URLs
+
+#### The course file
+
+`dictionary-course.db` has the number, keyword and lesson of each kanji (`frames`), its primitives and the synonyms of the keywords. `yarn build:course` moved them there, once, out of the dictionary and the strokes database, and checked every row. The columns `heisig_*` and the tables `kanji_primitives`, `primitives` and `keyword_synonyms` stay where they were, empty: apps from before ask for them, and without them their kanji search, their sorting and the making of their lists fail. The app reads the course from its own file only, also beside an older dictionary that still has it.
+
+It downloads in the background like the strokes and the extended data (`PARTS` in `db/dict-download.ts`, `takePart()` in `db/provider.tsx`), by the same rules for Wi-Fi, versions and what breaks off, and with these of its own:
+
+- **With the flag** it is looked at after the full dictionary and again between the other files, so it does not wait for all of them if the flag comes meanwhile. The installed one stays open until a newer one is there.
+- **Without it** the course is null at once, and the file goes, also one that was left behind. A download under way ends first, and is then deleted. The version is written last and removed first, so whatever breaks off counts as missing, on web also where two windows did both.
+- **Until it is there** `CourseNotReady` stands in its place: it is being downloaded, waits for Wi-Fi, or could not be downloaded, with a button to try again.
+
+So it has to be published before an app that reads it goes out.
+
+Kanji are found by meaning and reading if they have a grade, a JLPT level or a frequency rank, or are in `db/also-listed-kanji.ts`. Those 253, such as 鰻, were found by their number in the course before.
 
 #### Mini DB architecture
 
@@ -2005,8 +2022,10 @@ There are two types of dictionary updates:
 
 1. Create a build-time migration and run `yarn migrate:dict` (rebuilds mini DB + manifest)
 2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`, to a number above every `DICT_VERSION` that has shipped: a phone that client migrations brought to 27 is never offered a dictionary published as 27, so the next one is 28 or higher. If no migration has that number, add an empty one, as `023-version-bump.ts` is
-3. Run `yarn publish:dict` to upload to GitHub (publishes both `dictionary.db` and `dictionary-mini.db`)
+3. Run `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
+
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Version 28, which empties the columns of the course, is one of these. Run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2054,9 +2073,9 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 yarn publish:dict
 ```
 
-The script refuses to upload when `assets/dict-manifest.json` lacks a base, extended or strokes version, and names the missing tier. `yarn build:db` writes the manifest without its `extended` section.
+The script refuses to upload when `assets/dict-manifest.json` lacks a base, extended, strokes or course version, and names the missing tier. `yarn build:db` writes the manifest without its `extended` and `course` sections.
 
-The app downloads the mini DB first (blocking gate), then the full dictionary, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
+The app downloads the mini DB first (blocking gate), then the full dictionary, the course for who has it, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
 
 #### Building extended data
 

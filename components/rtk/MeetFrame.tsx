@@ -24,7 +24,7 @@ interface Props {
   story: string | null;
   generation: GenerationState;
   /**
-   * False only while the strokes tier is still arriving: the story is better
+   * False only until the primitives are read: the story is better
    * with the primitives, so it is worth a moment's wait. Generation itself does
    * not need them.
    */
