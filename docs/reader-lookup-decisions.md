@@ -259,6 +259,35 @@ is new or moved in the table. Bocchan and the two stories hold none of the readi
 - In digits the count wins over a longer word: 1円玉, 1円札, 5月病 and 5月雨 answer 1円 and
   5月 once the table has 円 and 月.
 
+### Rejected: a longer word over a count in digits
+
+1日中, 3年生 and 2人組 written with digits answer 1日, 3年 and 2人 on the number, where the
+kanji spelling answers the whole word. So do 1円玉 and 5月病 with the corrected counter table.
+Of the 4,993 dictionary spellings that begin with a number up to 99, 703 do not answer the
+whole word with that table and 678 with the published one. This is accepted. Two attempts failed.
+
+- **Letting the longer word win** broke 12月3日月曜日, 平成3年生まれ, もう1年生活した,
+  1日中国にいた, 3本足りない and 1回生まれ変わる.
+- **The same, unless a common word starts at its last kanji and runs past it.** That keeps
+  all six. It fails where the last kanji is the whole next word: 1人|前に出た, 2人|前に座る,
+  3日|熱が出た, 1日|目を閉じていた and 2日|間が空いた are right today and answered 1人前, 2人前,
+  3日熱, 1日目 and 2日間.
+
+Taps on the number, right answers, with the corrected table and with the published one in
+brackets:
+
+| sentences                          | today   | second attempt | any word, not only a common one | only common longer words |
+| ---------------------------------- | ------- | -------------- | ------------------------------- | ------------------------ |
+| 50 with the longer word meant      | 2 (6)   | 45 (45)        | 44 (44)                         | 21 (25)                  |
+| 60 with a next word that runs on   | 55 (49) | 54 (48)        | 55 (49)                         | 56 (50)                  |
+| 20 with one kanji as the next word | 19 (19) | 1 (1)          | 9 (9)                           | 16 (16)                  |
+
+Spelling cannot settle it: 3日熱が出た is a fever for three days or a three-day fever, and
+what follows is the same. The kanji spelling has the same
+fault, 一人前に出た answers 一人前. In running prose the case is rare. With Bocchan's numbers
+rewritten as digits, 80 of 1,104 taps changed and none lost a right answer, so the trade can be
+looked at again if a wrong 1人前 is ever judged cheaper than a missed 1日中.
+
 ### A tap's entries rank by which one the spelling heads
 
 JMdict lists an entry's spellings most-prevalent first, so a surface that is an
