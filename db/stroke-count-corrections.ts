@@ -1,11 +1,11 @@
 /**
- * The jouyou and jinmeiyou kanji whose first count in KANJIDIC is not the one of the form
- * that Japanese fonts and the stroke order diagram show. 謎, for one, is counted with a
- * single dot on 辶.
+ * The kanji whose first count in KANJIDIC is not the one of the form that Japanese fonts and
+ * the stroke order diagram show. 謎, for one, is counted with a single dot on 辶.
  *
  * Each count here is both the total (総画数) of that form in the MJ character table
  * (MJ文字情報一覧表 00602) and the number of strokes in the KanjiVG diagram. The diagrams
- * alone will not do: some draw a rarer form, such as 飴 with 14 strokes in place of 13.
+ * alone will not do: 24 others differ where MJ agrees with KANJIDIC, mostly as they draw
+ * another form, such as 飴 with 14 strokes in place of 13.
  */
 export const STROKE_COUNT_CORRECTIONS: ReadonlyMap<string, number> = new Map([
   ["僅", 13],
@@ -53,6 +53,45 @@ export const STROKE_COUNT_CORRECTIONS: ReadonlyMap<string, number> = new Map([
   ["逢", 11],
   ["遁", 13],
   ["搜", 12],
+  ["欝", 25],
+  ["菟", 12],
+  ["僊", 14],
+  ["呀", 7],
+  ["呰", 8],
+  ["嚔", 18],
+  ["圍", 12],
+  ["嫂", 12],
+  ["嶐", 15],
+  ["幃", 12],
+  ["廐", 14],
+  ["惓", 11],
+  ["旡", 4],
+  ["沛", 7],
+  ["潛", 15],
+  ["祓", 10],
+  ["窿", 17],
+  ["筬", 12],
+  ["絳", 12],
+  ["縋", 16],
+  ["繦", 18],
+  ["纛", 24],
+  ["蕚", 15],
+  ["蕣", 15],
+  ["諛", 15],
+  ["譖", 19],
+  ["赱", 6],
+  ["遏", 13],
+  ["邁", 16],
+  ["邉", 17],
+  ["鄰", 15],
+  ["鑁", 21],
+  ["陟", 10],
+  ["隧", 16],
+  ["霈", 15],
+  ["麭", 16],
+  ["龜", 16],
+  ["噓", 15],
+  ["艹", 3],
 ]);
 
 const literals = [...STROKE_COUNT_CORRECTIONS.keys()].map((literal) => `'${literal}'`).join(", ");

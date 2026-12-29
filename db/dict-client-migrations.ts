@@ -80,7 +80,7 @@ export const CLIENT_DICT_MIGRATIONS: ClientDictMigration[] = [
   {
     // Web keeps the wrong counts until the next published dict.
     version: 26,
-    description: "Correct the stroke count of 45 kanji",
+    description: "Correct the stroke count of 84 kanji",
     sql: [CORRECT_STROKE_COUNTS_SQL],
     inMemorySafe: false,
   },

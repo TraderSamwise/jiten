@@ -11,12 +11,12 @@ import { DICT_VERSION } from "./dict-version";
 import { STROKE_COUNT_CORRECTIONS } from "./stroke-count-corrections";
 
 /** 飴 is right as it is, though its diagram has 14. */
-const BEFORE = { 謎: 16, 牙: 5, 厩: 12, 飴: 13 };
-const AFTER = { 謎: 17, 牙: 4, 厩: 14, 飴: 13 };
+const BEFORE = { 謎: 16, 牙: 5, 厩: 12, 祓: 9, 飴: 13 };
+const AFTER = { 謎: 17, 牙: 4, 厩: 14, 祓: 10, 飴: 13 };
 
 describe("the corrected stroke counts", () => {
-  it("cover the 45 kanji", () => {
-    expect(STROKE_COUNT_CORRECTIONS.size).toBe(45);
+  it("cover the 84 kanji", () => {
+    expect(STROKE_COUNT_CORRECTIONS.size).toBe(84);
   });
 
   it("reach a dictionary built from KANJIDIC", () => {
