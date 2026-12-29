@@ -171,10 +171,17 @@ interface Word {
   pos: string[];
   /** One sense each; the number of senses is part of the ranking. */
   glosses: string[];
+  /** 5 the most common. Without one the word is as common as any other here. */
+  level?: number;
+  misc?: string;
 }
 
 function addWord(d: Database.Database, id: number, word: Word) {
-  d.prepare("INSERT INTO entries (id, common, priority) VALUES (?, 1, 65)").run(id);
+  const level = word.level ?? null;
+  d.prepare("INSERT INTO entries (id, common, priority, jlpt_level) VALUES (?, 1, 65, ?)").run(
+    id,
+    level,
+  );
   for (const text of [word.kanji, word.altKanji]) {
     if (!text) continue;
     d.prepare("INSERT INTO kanji (entry_id, text, common) VALUES (?, ?, 1)").run(id, text);
@@ -185,11 +192,9 @@ function addWord(d: Database.Database, id: number, word: Word) {
     word.romaji,
   );
   for (const text of word.glosses) {
-    d.prepare("INSERT INTO senses (entry_id, part_of_speech, glosses) VALUES (?, ?, ?)").run(
-      id,
-      JSON.stringify(word.pos),
-      JSON.stringify([{ lang: "eng", text }]),
-    );
+    d.prepare(
+      "INSERT INTO senses (entry_id, part_of_speech, glosses, misc) VALUES (?, ?, ?, ?)",
+    ).run(id, JSON.stringify(word.pos), JSON.stringify([{ lang: "eng", text }]), word.misc ?? null);
   }
   d.prepare("INSERT INTO glosses_fts (glosses, entry_id) VALUES (?, ?)").run(
     word.glosses.join(" "),
@@ -381,6 +386,111 @@ describe("searchDictionary on text that begins many words", () => {
   });
 });
 
+describe("searchDictionary on words that match equally well", () => {
+  const noun = (kanji: string, kana: string, romaji: string, level: number): Word => ({
+    ...{ kanji, kana, romaji, level },
+    ...{ pos: ["n"], glosses: ["thing"] },
+  });
+  const add = (...words: Word[]) => {
+    const insert = raw.transaction(() => words.forEach((w, i) => addWord(raw, 6000000 + i, w)));
+    insert();
+  };
+  const japanese = async (query: string) =>
+    (await searchDictionary(db, query)).japanese.map(
+      (entry) => `${getDisplayText(entry)} ${entry.kana[0].text}`,
+    );
+
+  test.each(["かみ", "kami", "か", "ka", "カ"])("%s lists the common word first", async (query) => {
+    add(
+      noun("加味", "かみ", "kami", 1),
+      noun("髪", "かみ", "kami", 3),
+      noun("紙", "かみ", "kami", 5),
+    );
+    expect(await japanese(query)).toEqual(["紙 かみ", "髪 かみ", "加味 かみ"]);
+  });
+
+  test("a common word is not cut off by a thousand that are shorter", async () => {
+    const rare = Array.from({ length: 1100 }, (_, i) => noun(`稀${i}`, `た${i}`, `ta${i}`, 1));
+    add(...rare, noun("食べ物", "たべもの", "tabemono", 5));
+    raw.exec("UPDATE entries SET priority = 80 WHERE jlpt_level = 1");
+    raw.exec("UPDATE entries SET priority = 58 WHERE jlpt_level = 5");
+    expect((await japanese("た"))[0]).toBe("食べ物 たべもの");
+    expect((await japanese("ta"))[0]).toBe("食べ物 たべもの");
+    const { english } = await searchDictionary(db, "thing");
+    expect(getDisplayText(english[0])).toBe("食べ物");
+  });
+
+  test("a particle comes before every noun, whatever its level", async () => {
+    const particle: Word = { ...noun("", "と", "to", 1), kanji: undefined, pos: ["prt", "conj"] };
+    add(noun("戸", "と", "to", 5), particle);
+    expect(await japanese("と")).toEqual(["と と", "戸 と"]);
+    expect(await japanese("to")).toEqual(["と と", "戸 と"]);
+  });
+
+  test("a word usually written in kana is likelier in kana and less so in kanji", async () => {
+    const usuallyKana = { ...noun("彼", "あれ", "are", 3), misc: "uk" };
+    add(noun("荒れ", "あれ", "are", 3), usuallyKana, noun("彼", "かれ", "kare", 3));
+    expect(await japanese("あれ")).toEqual(["彼 あれ", "荒れ あれ"]);
+    expect(await japanese("彼")).toEqual(["彼 かれ", "彼 あれ"]);
+  });
+
+  test("a level says nothing about a side spelling", async () => {
+    add({ ...noun("机", "つくえ", "tsukue", 5), altKanji: "案" }, noun("案", "あん", "an", 1));
+    expect(await japanese("案")).toEqual(["案 あん", "机 つくえ"]);
+  });
+
+  test("a suffix comes after the word of the same kanji, but only in kanji", async () => {
+    const suffix = { ...noun("力", "りょく", "ryoku", 5), pos: ["suf"] };
+    add(suffix, noun("力", "ちから", "chikara", 4), noun("緑", "りょく", "ryoku", 4));
+    expect(await japanese("力")).toEqual(["力 ちから", "力 りょく"]);
+    expect(await japanese("りょく")).toEqual(["力 りょく", "緑 りょく"]);
+  });
+
+  test("between equals the word with more meanings comes first", async () => {
+    const need = { ...noun("要る", "いる", "iru", 5), glosses: ["to be needed"] };
+    add(need, { ...noun("居る", "いる", "iru", 5), glosses: ["to be", "to stay"] });
+    expect(await japanese("いる")).toEqual(["居る いる", "要る いる"]);
+    expect(await japanese("iru")).toEqual(["居る いる", "要る いる"]);
+  });
+
+  test("a list is in the same order", async () => {
+    add(noun("加味", "かみ", "kami", 1), noun("紙", "かみ", "kami", 5));
+    const list = new Set([6000000, 6000001]);
+    expect(await searchListEntries(db, "かみ", list)).toEqual([6000001, 6000000]);
+    expect(await searchListEntries(db, "thing", list)).toEqual([6000001, 6000000]);
+  });
+
+  test.each([true, false])("a list has all words of a meaning, FTS5 %s", async (fts5) => {
+    const common = Array.from({ length: 2100 }, (_, i) => noun(`常${i}`, `た${i}`, `ta${i}`, 5));
+    const words = [...common, noun("稀", "まれ", "mare", 1)];
+    add(...words.map((word) => ({ ...word, glosses: ["thing of value"] })));
+    const searched = {
+      getAllAsync: async (sql: string, params: unknown[]) => {
+        if (!fts5 && sql.includes("MATCH")) throw new Error("no such module: fts5");
+        return raw.prepare(sql).all(...params);
+      },
+    } as unknown as SQLiteDatabase;
+    vi.resetModules();
+    const { searchListEntries: searchList } = await import("./search");
+    const rare = 6000000 + common.length;
+    expect(await searchList(searched, "thing", new Set([rare, 6000000]))).toEqual([6000000, rare]);
+    // "of" is only looked for as it stands, two words as both of them, and then as either.
+    for (const query of ["of", "thi", "value thing", "thing zebra"]) {
+      expect(await searchList(searched, query, new Set([rare]))).toEqual([rare]);
+    }
+  });
+
+  test("an old dictionary without levels is still searched", async () => {
+    add(noun("神", "かみ", "kami", 1), noun("髪型", "かみがた", "kamigata", 5));
+    raw.exec("ALTER TABLE entries DROP COLUMN jlpt_level");
+    for (const query of ["かみ", "kami"]) {
+      expect(await japanese(query)).toEqual(["神 かみ", "髪型 かみがた"]);
+    }
+    expect((await searchDictionary(db, "thing")).english).toHaveLength(2);
+    expect(await searchListEntries(db, "かみ", new Set([6000001]))).toEqual([6000001]);
+  });
+});
+
 describe("searchDictionary on other ways to write a word", () => {
   beforeEach(() => {
     const noun = (kana: string, romaji: string, gloss: string, kanji?: string): Word =>
@@ -554,6 +664,17 @@ describe("searchDictionary without full-text search, as on web", () => {
     ["what?", ["何"]],
   ])("%s finds whole words first", async (query, words) => {
     expect((await search(query)).slice(0, words.length)).toEqual(words);
+  });
+
+  test("common words come first, as with full-text search", async () => {
+    raw.exec("UPDATE entries SET jlpt_level = 5 WHERE id = 5000001");
+    raw.exec("UPDATE entries SET jlpt_level = 1 WHERE id = 5000000");
+    raw.exec(
+      `UPDATE senses SET glosses = '[{"lang":"eng","text":"dog"}]' WHERE entry_id = 5000000`,
+    );
+    expect((await search("dog")).slice(0, 2)).toEqual(["ワン子", "犬"]);
+    const { english } = await searchDictionary(db, "dog");
+    expect(english.slice(0, 2).map(getDisplayText)).toEqual(["ワン子", "犬"]);
   });
 
   test("a second search that starts before the first has ended finds its words too", async () => {
