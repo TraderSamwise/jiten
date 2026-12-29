@@ -1880,7 +1880,7 @@ Guidelines for client migrations:
 
 #### Stroke counts
 
-They are KANJIDIC's first count, except for the 45 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. To compare the two counts of all kanji, set `kanji_characters` against the length of `stroke_paths` in the strokes DB: in some others the diagram is the one that is off, so do not take the count from it.
+They are KANJIDIC's first count, except for the 45 jouyou and jinmeiyou kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 63 rarer kanji the count (`kanji_characters.stroke_count`) still differs from the diagram (the length of `stroke_paths` in the strokes DB). By the MJ character table the diagram is right in 39 of them, such as 祓, and the count in 24, such as 飴. So do not take the count from the diagrams alone.
 
 #### jiten-data public repo
 

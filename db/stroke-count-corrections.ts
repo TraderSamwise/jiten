@@ -1,6 +1,7 @@
 /**
- * Kanji whose first count in KANJIDIC is not the one of the form that Japanese fonts and
- * the stroke order diagram show. 謎, for one, is counted with a single dot on 辶.
+ * The jouyou and jinmeiyou kanji whose first count in KANJIDIC is not the one of the form
+ * that Japanese fonts and the stroke order diagram show. 謎, for one, is counted with a
+ * single dot on 辶.
  *
  * Each count here is both the total (総画数) of that form in the MJ character table
  * (MJ文字情報一覧表 00602) and the number of strokes in the KanjiVG diagram. The diagrams
