@@ -679,7 +679,7 @@ describe.concurrent("the card for a screen reader and Tab", () => {
     expect(app.heard).toContain("ね");
   });
 
-  it("has three buttons with names, and none in the cards beside it", async () => {
+  it("has buttons with names, as has the page around it, and none in the cards beside it", async () => {
     const app = await open();
     const page = (turn: string) => [
       ...["Close", "Study menu"],

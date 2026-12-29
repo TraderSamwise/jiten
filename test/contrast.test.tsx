@@ -36,7 +36,7 @@ beforeAll(async () => {
   // Tailwind leaves the dark values out unless it reads "dark" somewhere.
   const used = [
     "dark",
-    "bg-background bg-secondary bg-destructive text-destructive text-destructive-foreground",
+    "bg-background bg-secondary bg-neutral-900 bg-destructive text-destructive text-destructive-foreground",
     PENDING_LETTER,
     "text-white",
     ...Object.values(RATING_COLORS),
@@ -121,9 +121,9 @@ describe.each<Mode>(["light", "dark"])("in %s", (mode) => {
   });
 
   it("shows the letter being typed", () => {
-    expect(contrast(color(pending(), mode), color("bg-background", mode))).toBeGreaterThanOrEqual(
-      4.5,
-    );
+    // The page in the games, and the card of the study page.
+    for (const below of ["bg-background", mode === "dark" ? "bg-neutral-900" : "bg-secondary"])
+      expect(contrast(color(pending(), mode), color(below, mode))).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(Object.values(RATING_COLORS))("shows a rating in white on %s", (background) => {
