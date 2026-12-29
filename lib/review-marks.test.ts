@@ -88,6 +88,29 @@ describe("markForReview", () => {
   });
 });
 
+describe("changes made at once", () => {
+  const stored = async () => (await rawDb.getAllAsync("SELECT id FROM review_marks")).length;
+
+  test("end as the last one says", async () => {
+    void markForReview(db, 1001, null, "list-1", 3);
+    await unmarkForReview(db, 1001, null, 3);
+    expect(await stored()).toBe(0);
+    void markForReview(db, 1001, null, "list-1", 3);
+    void unmarkForReview(db, 1001, null, 3);
+    await markForReview(db, 1001, null, "list-1", 3);
+    expect(await stored()).toBe(1);
+  });
+
+  test("go on after one that failed, which its caller hears of", async () => {
+    await rawDb.runAsync("ALTER TABLE review_marks RENAME TO away");
+    const failed = markForReview(db, 1001, null, "list-1", 3);
+    await expect(failed).rejects.toThrow();
+    await rawDb.runAsync("ALTER TABLE away RENAME TO review_marks");
+    await markForReview(db, 1001, null, "list-1", 3);
+    expect(await stored()).toBe(1);
+  });
+});
+
 // ─── unmarkForReview ───
 
 describe("removeMark", () => {

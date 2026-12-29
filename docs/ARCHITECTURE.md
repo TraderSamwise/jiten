@@ -550,8 +550,9 @@ Expo Router syncs React Navigation state to browser history via `useLinking.js`.
 
 **The browser's buttons** (`lib/browser-history.ts`): a `popstate` listener comes before expo-router's and stops the event, so no stored state is restored (problem 3). It is added as the module loads, with the root layout, since expo-router adds its own in an effect. The order is what counts: Chrome calls the listeners of `window` in the order they were added and ignores `capture` there, while jsdom calls those with `capture` first. `components/BrowserHistory.tsx` only hands it the router. The listener opens the address that the browser has moved to:
 
-- Back to a page that is still in the open tab's stack (`pagesAbove()`) pops the pages above it, so it is as it was left.
-- Forward within the open tab pushes the page, so that the one below stays.
+- Back to a page that is still in the open tab's stack (`pagesAbove()`) pops the pages above it, so it is as it was left. So does back from the sign-up to the sign-in, which are in the stack around the tabs.
+- A step to the page that is open goes on by one more. On a switch between tabs expo-router may write the address over the entry of the tab that was left, instead of adding one, and then two entries next to each other are of the same page. Such a step never goes onto the exit guard, nor on among the entries from before a reload, whose numbers are not known.
+- Forward within the open tab, or from the sign-in to the sign-up, pushes the page, so that the one below stays.
 - Anything else, such as a page in another tab or one that is gone, is opened with `router.replace()`.
 
 expo-router answers each of these by moving the browser, which has moved already. So the module stands between the two: it numbers the history entries, and `history.go()` and `pushState()` leave the browser where it is when they are the answer to a step of the user's.
@@ -878,7 +879,7 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 Uses Clerk (`@clerk/clerk-expo`) for email + password auth with optional email verification / MFA. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
-Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state.
+Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 

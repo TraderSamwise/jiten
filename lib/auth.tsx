@@ -23,6 +23,13 @@ export interface AuthState {
 /** true when no Clerk key is configured — app runs fully local */
 const LOCAL_MODE = !env.CLERK_PUBLISHABLE_KEY;
 
+/**
+ * For a page that uses Clerk's own hooks, which throw in local mode. It is empty there, until
+ * the root layout has sent the user on.
+ */
+export const withClerk = (Page: React.ComponentType): React.ComponentType =>
+  LOCAL_MODE ? () => null : Page;
+
 const noop = async () => {};
 const noopToken = async () => null;
 
