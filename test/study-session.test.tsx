@@ -585,6 +585,23 @@ describe("a learning card whose step ends later in the study day", () => {
       expect(await logs(bench)).toEqual(["card2:3"]);
     });
 
+    it.each([
+      ["srs", "state = 2, due = '2026-05-22T07:00:00.000Z', stability = 8"],
+      ["simple_srs", "simple_stage = 1, simple_n = 9500, simple_interval = 9.5"],
+    ] as const)("is gone here if its answer was changed there (%s)", async (mode, change) => {
+      const bench = await openBench({ mode, words: 2 });
+      await bench.db.runAsync(
+        `UPDATE srs_cards SET state = 1, reps = 1, stability = 1, difficulty = 5, due = ?,
+           simple_stage = 0, simple_n = 0, simple_interval = 0.3333 WHERE id = 'card1'`,
+        [new Date(Date.now() - MINUTE).toISOString()],
+      );
+      await openStudy();
+      expect(shown()).toBe(1);
+      await bench.db.runAsync(`UPDATE srs_cards SET ${change} WHERE id = 'card1'`);
+      await comeBack();
+      expect(shown()).toBe(2);
+    });
+
     it("leaves the session as it is if nothing was answered there", async () => {
       await openBench({ mode: "srs", words: 3 });
       await openStudy();

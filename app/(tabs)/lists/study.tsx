@@ -1574,19 +1574,19 @@ function StudyScreen() {
   async function reloadIfAnsweredElsewhere() {
     while (answeringRef.current) await answeringRef.current;
     const waiting = cardsRef.current.filter((card) => card.status !== "rated");
+    const schedule = (card: SrsCardRow) => JSON.stringify(captureSnapshot(card));
     const held = new Map(
       [...waiting.map((card) => card.item), ...duePoolRef.current, ...newPoolRef.current].flatMap(
-        ({ srsCard }) => (srsCard ? [[srsCard.id, srsCard.reps]] : []),
+        ({ srsCard }) => (srsCard ? [[srsCard.id, schedule(srsCard)]] : []),
       ),
     );
     if (!userDb || held.size === 0) return;
     try {
-      const rows = await userDb.getAllAsync<{ id: string; reps: number }>(
-        "SELECT id, reps FROM srs_cards WHERE id IN (SELECT value FROM json_each(?))",
+      const rows = await userDb.getAllAsync<SrsCardRow>(
+        `${srsSelectClause} FROM srs_cards WHERE id IN (SELECT value FROM json_each(?))`,
         [JSON.stringify([...held.keys()])],
       );
-      // An answer adds one, and taking it back takes that away.
-      if (rows.some(({ id, reps }) => held.get(id) !== reps)) reloadQueue();
+      if (rows.some((row) => held.get(row.id) !== schedule(row))) reloadQueue();
     } catch (err) {
       console.warn("could not look for answers given elsewhere:", err);
     }
