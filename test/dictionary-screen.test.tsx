@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   databases: { dictDb: null as unknown, extendedDb: null as unknown, isReady: true } as object,
   params: {} as object,
   push: null as unknown as (path: string) => void,
+  useSearchInAddress: vi.fn(),
   /** What every query waits for before it answers. */
   answer: Promise.resolve(),
 }));
@@ -43,9 +44,10 @@ vi.mock("@shopify/flash-list", () => ({
   ),
 }));
 vi.mock("expo-router", () => {
-  const router = { push: (path: string) => h.push(path), setParams() {} };
+  const router = { push: (path: string) => h.push(path) };
   return { useRouter: () => router, useLocalSearchParams: () => h.params };
 });
+vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: h.useSearchInAddress }));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
@@ -204,6 +206,16 @@ describe.each([
     expect(text()).not.toContain(result);
     expect(text()).not.toContain("busy");
   });
+});
+
+it.each([
+  ["normal", "neko"],
+  ["names", "cat"],
+] as const)("in %s mode has %s in its address after a search for both", async (mode, kept) => {
+  h.params = { q: "cat" };
+  await open(mode);
+  await type("neko");
+  expect(h.useSearchInAddress).toHaveBeenLastCalledWith(kept);
 });
 
 it.each([

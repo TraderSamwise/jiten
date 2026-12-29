@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Box = { children?: React.ReactNode };
 const h = vi.hoisted(() => {
   (globalThis as any).__DEV__ = false;
-  return { searchBooks: vi.fn(), searchNovels: vi.fn() };
+  return { searchBooks: vi.fn(), searchNovels: vi.fn(), useSearchInAddress: vi.fn() };
 });
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -49,9 +49,10 @@ vi.mock("@/hooks/useDownloadedBooks", () => {
   return { useDownloadedBooks: () => books };
 });
 vi.mock("expo-router", () => {
-  const router = { setParams: () => {}, push: () => {} };
+  const router = { push: () => {} };
   return { useRouter: () => router, useLocalSearchParams: () => ({}) };
 });
+vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: h.useSearchInAddress }));
 vi.mock("@/lib/aozora-api", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   searchBooks: h.searchBooks,
@@ -84,6 +85,7 @@ describe.each([
     expect(screen.getByText(hint)).toBeTruthy();
     search("空");
     await waitFor(() => expect(screen.getByText('Nothing was found for "空".')).toBeTruthy());
+    expect(h.useSearchInAddress).toHaveBeenLastCalledWith("空");
     expect(screen.queryByText(hint)).toBeNull();
 
     search("");

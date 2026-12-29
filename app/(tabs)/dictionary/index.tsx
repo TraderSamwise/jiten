@@ -11,6 +11,7 @@ import { NameCard } from "@/components/NameCard";
 import { CounterCard } from "@/components/CounterCard";
 import { DataNotReady } from "@/components/DataNotReady";
 import { LoadFailed } from "@/components/LoadFailed";
+import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
 import { reasonOf } from "@/lib/reason-of";
 import { useSearchStore } from "@/stores/search";
@@ -221,6 +222,9 @@ export default function SearchScreen() {
     initializedRef.current = true;
   }, []);
 
+  // The other modes leave the address of the last search as it is.
+  useSearchInAddress(searchMode === "normal" ? query : (params.q ?? ""));
+
   // Normal mode search
   useEffect(() => {
     if (searchMode !== "normal") return;
@@ -230,7 +234,6 @@ export default function SearchScreen() {
     if (!query.trim()) {
       setResults({ japanese: [], english: [] });
       setIsSearching(false);
-      router.setParams({ q: "" });
       return;
     }
 
@@ -247,7 +250,6 @@ export default function SearchScreen() {
         setResults({ japanese: [], english: [] });
       }
       setIsSearching(false);
-      router.setParams(query.trim() ? { q: query.trim() } : { q: "" });
     }, 200);
 
     return dropSearch;

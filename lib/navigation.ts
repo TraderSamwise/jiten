@@ -34,7 +34,7 @@ export function useSafeGoBack(fallback: string) {
   const navigation = useNavigation();
 
   return useCallback(() => {
-    const index = navigation.getState()?.index ?? 0;
+    const { index, routes } = navigation.getState() ?? { index: 0, routes: [] };
 
     if (Platform.OS !== "web") {
       if (index > 0) router.back();
@@ -42,8 +42,12 @@ export function useSafeGoBack(fallback: string) {
       return;
     }
 
+    // Below a page such as the sign-in, opened by its address, are tabs that nobody has opened.
+    // expo-router would not know which of them is open, and give the address of another.
+    const below = routes[index - 1];
+    if (below?.name === "(tabs)" && !below.state) router.dismissTo(fallback as any);
     // The pages that stay keep what is on them, and expo-router moves the browser to match.
-    if (index > 0) navigation.dispatch(StackActions.pop());
+    else if (index > 0) navigation.dispatch(StackActions.pop());
     else router.replace(fallback as any);
   }, [router, navigation, fallback]);
 }

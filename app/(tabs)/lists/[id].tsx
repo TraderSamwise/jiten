@@ -15,6 +15,7 @@ import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookma
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { LoadFailed } from "@/components/LoadFailed";
+import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
 import { Badge } from "@/components/ui/badge";
 import { PressableCard } from "@/components/ui/card";
@@ -122,6 +123,7 @@ export default function ListDetailScreen() {
   const [newCount, setNewCount] = useState(0);
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
+  useSearchInAddress(search);
   const searchRef = useRef(search);
   searchRef.current = search;
   /** Bumped by whatever makes the results of a search under way outdated. */
@@ -737,10 +739,7 @@ export default function ListDetailScreen() {
                 placeholder={`Search ${totalCount} entries...`}
                 placeholderTextColor="#999"
                 value={search}
-                onChangeText={(text) => {
-                  setSearch(text);
-                  router.setParams(text.trim() ? { q: text.trim() } : { q: "" });
-                }}
+                onChangeText={setSearch}
                 clearButtonMode="while-editing"
                 autoCorrect={false}
                 autoCapitalize="none"
@@ -766,7 +765,9 @@ export default function ListDetailScreen() {
             <View className="py-4 items-center">
               <ActivityIndicator size="small" />
             </View>
-          ) : moreFailure && !searchResults ? (
+          ) : moreFailure &&
+            !searchResults &&
+            loadedCountRef.current < allRowsRef.current.length ? (
             <LoadFailed message={moreFailure} onRetry={loadMore} />
           ) : null
         }

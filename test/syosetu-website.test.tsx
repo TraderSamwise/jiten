@@ -30,9 +30,11 @@ vi.mock("@/hooks/useDownloadedBooks", () => {
   return { useDownloadedBooks: () => books };
 });
 vi.mock("expo-router", () => {
-  const router = { setParams: () => {}, push: () => {} };
+  const router = { push: () => {} };
   return { useRouter: () => router, useLocalSearchParams: () => h.params };
 });
+
+vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: () => {} }));
 
 import BrowseSyosetuScreen from "@/app/(tabs)/reader/browse-syosetu";
 import NovelSyosetuScreen from "@/app/(tabs)/reader/novel-syosetu";
