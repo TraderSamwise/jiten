@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Dimensions, Platform, ScrollView, View } from "react-native";
+import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -12,6 +12,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { EntrySummary } from "@/components/EntrySummary";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
@@ -294,9 +295,7 @@ export function DictionaryPopup({
     entryIdx: 0,
   });
   const [highlightedWordIdx, setHighlightedWordIdx] = useState(0);
-  const [bookmarkAnchor, setBookmarkAnchor] = useState<
-    { top: number; right: number } | undefined
-  >();
+  const [menuButton, setMenuButton] = useState<MenuButton>();
   const bookmarkRef = useRef<View>(null);
   const tabScrollRef = useRef<ScrollView>(null);
   const [mounted, setMounted] = useState(false);
@@ -921,17 +920,11 @@ export function DictionaryPopup({
               <Pressable
                 ref={bookmarkRef}
                 onPress={() => {
-                  bookmarkRef.current?.measureInWindow((x, y, width, height) => {
-                    const screenWidth = Dimensions.get("window").width;
-                    setBookmarkAnchor({ top: y + height + 4, right: screenWidth - x - width });
-                  });
+                  measureMenuButton(bookmarkRef.current, setMenuButton);
                   quickBookmarkPress();
                 }}
                 onLongPress={() => {
-                  bookmarkRef.current?.measureInWindow((x, y, width, height) => {
-                    const screenWidth = Dimensions.get("window").width;
-                    setBookmarkAnchor({ top: y + height + 4, right: screenWidth - x - width });
-                  });
+                  measureMenuButton(bookmarkRef.current, setMenuButton);
                   handleLongPress();
                 }}
                 accessibilityLabel="Bookmark"
@@ -1143,10 +1136,10 @@ export function DictionaryPopup({
           visible
           onClose={() => {
             dismissPopover();
-            setBookmarkAnchor(undefined);
+            setMenuButton(undefined);
           }}
           entryId={currentEntry.id}
-          anchorPosition={bookmarkAnchor}
+          button={menuButton}
           onListToggled={onListToggled}
         />
       )}

@@ -15,7 +15,7 @@ import {
   addKanjiToList,
   removeKanjiFromList,
 } from "@/lib/quick-bookmark";
-import { placeMenu } from "@/lib/menu-place";
+import { placeMenu, type MenuButton } from "@/lib/menu-place";
 import { isListShown } from "@/lib/list-scope";
 import { isEphemeralListId } from "@/lib/smart-review";
 import { useSync } from "@/db/sync-provider";
@@ -28,7 +28,8 @@ interface BookmarkPopoverProps {
   onClose: () => void;
   entryId?: number;
   kanjiLiteral?: string;
-  anchorPosition?: { top: number; right: number };
+  /** The button it belongs to. */
+  button?: MenuButton;
   onListToggled?: (listId: string, added: boolean) => void;
 }
 
@@ -37,14 +38,14 @@ export function BookmarkPopover({
   onClose,
   entryId,
   kanjiLiteral,
-  anchorPosition,
+  button,
   onListToggled,
 }: BookmarkPopoverProps) {
   const insets = useSafeAreaInsets();
-  // Remember last valid anchor so the popover doesn't snap during fade-out
-  const lastAnchorRef = useRef(anchorPosition);
-  if (anchorPosition) lastAnchorRef.current = anchorPosition;
-  const pos = anchorPosition ?? lastAnchorRef.current ?? { top: insets.top + 44, right: 8 };
+  // Remember the last button so the popover doesn't snap during fade-out
+  const lastButtonRef = useRef(button);
+  if (button) lastButtonRef.current = button;
+  const inHeader = { top: insets.top, bottom: insets.top + 40, right: 8 };
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty } = useSync();
@@ -54,6 +55,8 @@ export function BookmarkPopover({
   const [showNewList, setShowNewList] = useState(false);
   const [newListName, setNewListName] = useState("");
   const { create, creating } = useCreateList();
+  // Then that of the dialog itself: older Androids leave the navigation bar out of the first.
+  const [windowHeight, setWindowHeight] = useState(() => Dimensions.get("window").height);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [listsHeight, setListsHeight] = useState(0);
 
@@ -141,9 +144,9 @@ export function BookmarkPopover({
   }
 
   const place = placeMenu({
-    top: pos.top,
+    button: button ?? lastButtonRef.current ?? inHeader,
     height: headerHeight + listsHeight + 2 * BORDER,
-    windowHeight: Dimensions.get("window").height,
+    windowHeight,
     insets,
   });
 
@@ -155,10 +158,10 @@ export function BookmarkPopover({
       onRequestClose={onClose}
       aria-label="Add to list"
     >
-      <View className="flex-1">
+      <View className="flex-1" onLayout={(e) => setWindowHeight(e.nativeEvent.layout.height)}>
         {/* Popover content */}
         <View
-          style={{ right: pos.right, ...place }}
+          style={place}
           className="absolute z-10 w-64 rounded-xl border border-border bg-background shadow-lg"
         >
           {/* Not in what scrolls, which could take the first focus in Chrome. */}
