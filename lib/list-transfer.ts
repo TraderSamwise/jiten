@@ -183,13 +183,19 @@ export async function buildListExport(
         inList.args,
       );
 
+      const logRows = await userDb.getAllAsync<any>(
+        `SELECT card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days,
+           reviewed_at
+         FROM review_logs
+         WHERE card_id IN (SELECT id FROM srs_cards WHERE ${inList.clause} AND deleted_at IS NULL)
+         ORDER BY card_id, reviewed_at, rowid`,
+        inList.args,
+      );
+      const logsOf = new Map<string, any[]>(srsRows.map((card) => [card.id, []]));
+      for (const log of logRows) logsOf.get(log.card_id)?.push(log);
+
       const srsCards = [];
       for (const card of srsRows) {
-        const logRows = await userDb.getAllAsync<any>(
-          "SELECT * FROM review_logs WHERE card_id = ? ORDER BY reviewed_at ASC",
-          [card.id],
-        );
-
         const srsCard: any = {
           entryId: card.entry_id,
           due: card.due,
@@ -206,7 +212,7 @@ export async function buildListExport(
           backMode: card.back_mode,
           createdAt: card.created_at,
           updatedAt: card.updated_at,
-          reviewLogs: logRows.map((log: any) => ({
+          reviewLogs: logsOf.get(card.id)!.map((log: any) => ({
             rating: log.rating,
             state: log.state,
             due: log.due,

@@ -1,17 +1,49 @@
+import { File, Paths } from "expo-file-system";
+import { shareAsync } from "expo-sharing";
+import { Platform, Share } from "react-native";
+
 export async function saveAndShareFile(
   filename: string,
-  content: string,
+  pieces: Iterable<string>,
   mimeType: string,
 ): Promise<void> {
-  const FileSystem = require("expo-file-system/legacy");
-  const Sharing = require("expo-sharing");
+  const file = new File(Paths.cache, filename);
+  if (file.exists) file.delete();
+  writeWhole(file, pieces);
 
-  const fileUri = FileSystem.cacheDirectory + filename;
-  await FileSystem.writeAsStringAsync(fileUri, content, {
-    encoding: FileSystem.EncodingType.UTF8,
-  });
-  await Sharing.shareAsync(fileUri, {
-    mimeType,
-    UTI: "public.json",
-  });
+  // Only the first says whether the user closed the share sheet without a choice.
+  if (Platform.OS === "ios") {
+    const { action } = await Share.share({ url: file.uri }).catch((err) => {
+      throw new Error(err?.message ?? String(err)); // It is no `Error`.
+    });
+    if (action === Share.dismissedAction)
+      throw new Error("The export was cancelled, so no file was saved.");
+  } else {
+    await shareAsync(file.uri, { mimeType });
+  }
+}
+
+/** The file has its name only once it is complete, as the app can be closed at any time. */
+function writeWhole(file: File, pieces: Iterable<string>) {
+  const unfinished = new File(Paths.cache, "unfinished-export");
+  unfinished.create({ overwrite: true });
+  try {
+    const encoder = new TextEncoder();
+    const handle = unfinished.open();
+    let length = 0;
+    try {
+      for (const piece of pieces) {
+        const bytes = encoder.encode(piece);
+        handle.writeBytes(bytes);
+        length += bytes.length;
+      }
+    } finally {
+      handle.close();
+    }
+    if (unfinished.size !== length) throw new Error("The file could not be written whole.");
+    unfinished.move(file);
+  } catch (err) {
+    if (unfinished.exists) unfinished.delete();
+    throw err;
+  }
 }

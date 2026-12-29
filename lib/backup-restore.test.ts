@@ -9,7 +9,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cloudFor } from "@/test/local-cloud";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
@@ -700,5 +700,70 @@ describe("something in a file that is no row", () => {
     expect(result.refusedRows).toBe(2 * NO_ROWS.length);
     expect(result.failed.map(({ table }) => table).sort()).toEqual(["books", "srs_cards"]);
     expect(await visible(here)).toEqual({ ...all("a"), srs_cards: [], books: [] });
+  });
+});
+
+describe("a restore writes many rows with one statement", () => {
+  const word = (id: string, more: object = {}) => ({
+    ...{ id, list_id: "list", entry_id: 1, kanji_literal: null, added_at: T0, position: 0 },
+    ...{ updated_at: T0, deleted_at: null, ...more },
+  });
+  const list = { id: "list", name: "list", is_default: 0, created_at: T0, updated_at: T0 };
+  const fileOf = (words: object[]) =>
+    JSON.stringify({ version: 1, tables: { lists: [list], list_entries: words } });
+  const ids = async (db: TestDb) =>
+    (await db.getAllAsync<{ id: string }>("SELECT id FROM list_entries ORDER BY id")).map(
+      (row) => row.id,
+    );
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, i) => word(`w${String(i).padStart(4, "0")}`));
+
+  it("needs far fewer statements than there are rows", async () => {
+    const db = device();
+    const run = vi.fn(db.runAsync);
+    const watched = withStatements(db, (own) => ({
+      runAsync: (sql, params) => (run(sql), own.runAsync(sql, params)),
+    }));
+    const result = await importBackup(watched, fileOf(many(1000)));
+    expect(result).toMatchObject({ totalRows: 1001, refusedRows: 0, failed: [] });
+    expect(await ids(db)).toHaveLength(1000);
+    expect(run.mock.calls.length).toBeLessThan(50);
+  });
+
+  it("loses only the bad row of those", async () => {
+    const db = device();
+    const words = many(300);
+    words[7] = word("w0007", { added_at: null });
+    words[150] = word("w0150", { list_id: "missing" });
+    words[299] = word("w0299", { entry_id: { not: "a value" } });
+    const result = await importBackup(db, fileOf(words));
+    expect(result).toMatchObject({ totalRows: 298, refusedRows: 3, failed: [] });
+    expect(await ids(db)).toEqual(
+      words.map((row) => row.id).filter((id) => !["w0007", "w0150", "w0299"].includes(id)),
+    );
+  });
+
+  it("takes a good copy of a built-in word that comes after a bad one", async () => {
+    const db = device();
+    const builtIn = { ...list, id: "default-a", is_default: 1, updated_at: T1 };
+    const inIt = { list_id: "default-a" };
+    const words = [word("a", { ...inIt, added_at: null }), word("b", inIt), word("c", inIt)];
+    const file = { version: 1, tables: { lists: [builtIn], list_entries: words } };
+    const result = await importBackup(db, JSON.stringify(file));
+    expect(result).toMatchObject({ refusedRows: 1, keptRows: 1 });
+    expect(await ids(db)).toHaveLength(1);
+  });
+
+  it("fills in what a row leaves out as if it came alone", async () => {
+    const db = device();
+    const { position: _, ...unplaced } = word("b");
+    await importBackup(db, fileOf([word("a", { position: 5 }), unplaced, word("c")]));
+    const rows = "SELECT id, position FROM list_entries ORDER BY id";
+    // The one without a place gets the one that its date and id give it in the list.
+    expect(await db.getAllAsync(rows)).toEqual([
+      { id: "a", position: 5 },
+      { id: "b", position: 1 },
+      { id: "c", position: 0 },
+    ]);
   });
 });

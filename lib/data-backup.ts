@@ -117,6 +117,9 @@ export const BACKUP_TABLES: {
  */
 const UNKNOWN_DATE = new Date(1).toISOString();
 
+/** How many rows one statement writes. More of them gain little. */
+const ROWS_AT_ONCE = 100;
+
 /** Unique indexes besides the primary key: two ids can name the same thing. */
 const UNIQUE_KEYS: Record<string, string[]> = {
   confusion_pairs: [
@@ -711,6 +714,16 @@ function newestOfEach(rows: any[], pk: string): any[] {
   return [...newest.values()];
 }
 
+/** A row of a file that is to go in along with others. */
+interface Waiting {
+  row: any;
+  /** The same under the id it gets here, and which word it is, if it is in a built-in list. */
+  own: any;
+  word?: string;
+  columns: string[];
+  values: any[];
+}
+
 async function restoreTables(
   db: WrappedUserDb,
   tables: Record<string, any[]>,
@@ -768,13 +781,14 @@ async function restoreTables(
     // leaving the list with no words and its cards orphaned. An upsert touches
     // only the row named.
     const pk = PRIMARY_KEYS[tableName] ?? "id";
-    const upsert = (columns: string[]) => {
+    const upsert = (columns: string[], count = 1) => {
       const assignments = columns
         .filter((col) => col !== pk)
         .map((col) => `${col} = excluded.${col}`)
         .join(", ");
+      const values = `(${columns.map(() => "?").join(", ")})`;
       return `INSERT INTO ${tableName} (${columns.join(", ")})
-        VALUES (${columns.map(() => "?").join(", ")})
+        VALUES ${Array(count).fill(values).join(", ")}
         ON CONFLICT(${pk}) ${assignments ? `DO UPDATE SET ${assignments}` : "DO NOTHING"}`;
     };
 
@@ -792,31 +806,34 @@ async function restoreTables(
         for (const local of localRows) locals.set(local.pk, local);
       }
 
-      const write = async (row: any) => {
+      const asWritten = (row: any) => {
         // A named NULL is written as NULL; an upsert does NOT fall back to the
         // column default. So a column the backup never had is left out of the
         // statement entirely, and takes its default.
         const dated = row.updated_at == null ? { ...row, updated_at: UNKNOWN_DATE } : row;
         // So is a text the backup has none of, or it would blank the one here.
-        const named = cols.filter((col) =>
+        const columns = cols.filter((col) =>
           col === "raw_content" ? dated[col] != null : dated[col] !== undefined,
         );
-        await db.runAsync(
-          upsert(named),
-          named.map((col) => dated[col]),
-        );
+        return { columns, values: columns.map((col) => dated[col]) };
+      };
+      const write = async (row: any) => {
+        const { columns, values } = asWritten(row);
+        await db.runAsync(upsert(columns), values);
         written++;
       };
 
-      const restore = async (row: any) => {
+      const resolve = (row: any) => {
         const local = locals.get(row[pk]);
         // Built-in lists are only deleted along with all others, and made anew on the next
         // visit. That does not happen for a deletion from a file, so it is not taken over.
-        if (tableName === "lists" && row.is_default && row.deleted_at != null && local) {
-          kept++;
-          return;
-        }
-        const wanted = version ? resolveRow(row, local, synced.justNow ? now : null) : row;
+        if (tableName === "lists" && row.is_default && row.deleted_at != null && local)
+          return "keep";
+        return version ? resolveRow(row, local, synced.justNow ? now : null) : row;
+      };
+
+      const restore = async (row: any) => {
+        const wanted = resolve(row);
         if (wanted !== "keep" && wanted !== "revive") return write(wanted);
 
         if (wanted === "revive") {
@@ -824,7 +841,7 @@ async function restoreTables(
           // Dated after the deletion, or the cloud's copy of that would win; and
           // now, for the devices that have pulled it. If none can have, one of
           // them may have changed the row since, and that should win.
-          const deleted = local?.updated_at ?? "";
+          const deleted = locals.get(row[pk])?.updated_at ?? "";
           const shared = synced.justNow || deleted <= synced.pushedAt;
           await db.runAsync(
             `UPDATE ${tableName} SET deleted_at = NULL, updated_at = ? WHERE ${pk} = ?`,
@@ -846,17 +863,20 @@ async function restoreTables(
       // Each device gives the words of a built-in list ids of its own, so they are told by
       // what they are. None is ever removed by the user: a deleted one went with its list.
       const builtIn = tableName === "list_entries" ? await readBuiltInWords(db) : null;
+      const underOwnId = (row: any, words: Map<string, { id: string; live: boolean }>) => {
+        const here = words.get(wordInList(row));
+        if (row.deleted_at != null || here?.live) return "keep";
+        // Not the file's id: a sync can have brought that word already, under the list's old id.
+        return { ...row, id: here?.id ?? generateId() };
+      };
       const restoreBuiltInWord = async (row: any, words: Map<string, any>) => {
-        const word = wordInList(row);
-        const here = words.get(word);
-        if (row.deleted_at != null || here?.live) {
+        const own = underOwnId(row, words);
+        if (own === "keep") {
           kept++;
           return;
         }
-        // Not the file's id: a sync can have brought that word already, under the list's old id.
-        const id = here?.id ?? generateId();
-        await restore({ ...row, id });
-        words.set(word, { id, live: true });
+        await restore(own);
+        words.set(wordInList(row), { id: own.id, live: true });
       };
 
       // Until a hard sync's cards are back, a backup can hold reviews without one.
@@ -866,6 +886,85 @@ async function restoreTables(
         new Set(
           (await db.getAllAsync<{ id: string }>("SELECT id FROM srs_cards")).map((c) => c.id),
         );
+
+      const restoreAlone = async (row: any) => {
+        try {
+          if (builtIn?.lists.has(row.list_id)) await restoreBuiltInWord(row, builtIn.words);
+          else await restore(row);
+        } catch (rowErr) {
+          // This device has the same thing under another id, which the pk's
+          // ON CONFLICT cannot absorb. Two ids for it, one here and one in the
+          // cloud, fail every later pull, so keep the one the cloud has: this
+          // device's if it has ever synced, and the backup's if it has not.
+          const key = UNIQUE_KEYS[tableName];
+          // The native error does not name the constraint; finding a twin does.
+          if (!key || !/constraint/i.test(String(rowErr))) throw rowErr;
+          const twin = await db.getFirstAsync<{ pk: unknown }>(
+            `SELECT ${pk} AS pk FROM ${tableName} WHERE ${key.map((col) => `${col} IS ?`).join(" AND ")}`,
+            key.map((col) => row[col] ?? null),
+          );
+          if (!twin) throw rowErr;
+          await restore({ ...row, [pk]: twin.pk });
+          if (!synced.ever) {
+            await db.runAsync(`UPDATE ${tableName} SET ${pk} = ? WHERE ${pk} = ?`, [
+              row[pk],
+              twin.pk,
+            ]);
+          }
+        }
+      };
+
+      // One bad row is not the table. Collect it and keep going, so a
+      // truncated or hand-edited file costs that row and not the rest.
+      const attempt = async (work: () => Promise<void>) => {
+        try {
+          await work();
+        } catch (rowErr) {
+          if (endsRestore(rowErr)) throw rowErr;
+          rowErrors.push(String(rowErr));
+        }
+      };
+
+      // Rows that only have to be written wait for each other, to go in with one statement.
+      let waiting: Waiting[] = [];
+      const writeWaiting = async () => {
+        const together = waiting;
+        waiting = [];
+        if (together.length === 0) return;
+        if (together.length === 1) return attempt(() => restoreAlone(together[0].row));
+        try {
+          const values = together.flatMap((each) => each.values);
+          await db.runAsync(upsert(together[0].columns, together.length), values);
+          written += together.length;
+          for (const { word, own } of together)
+            if (word) builtIn?.words.set(word, { id: own.id, live: true });
+        } catch (err) {
+          if (endsRestore(err)) throw err;
+          // A refused statement leaves none of them behind.
+          for (const { row } of together) await attempt(() => restoreAlone(row));
+        }
+      };
+
+      const add = async (row: any) => {
+        let own = row;
+        let word: string | undefined;
+        if (builtIn?.lists.has(row.list_id)) {
+          word = wordInList(row);
+          // What becomes of this one depends on whether the other one goes in.
+          if (waiting.some((other) => other.word === word)) await writeWaiting();
+          own = underOwnId(row, builtIn.words);
+        }
+        const wanted = own === "keep" ? own : resolve(own);
+        // The texts of books can be too long for one statement.
+        if (wanted === "keep" || wanted === "revive" || tableName === "books") {
+          await writeWaiting();
+          return restoreAlone(row);
+        }
+        const { columns, values } = asWritten(wanted);
+        const isSame = waiting[0]?.columns.join() === columns.join();
+        if (!isSame || waiting.length === ROWS_AT_ONCE) await writeWaiting();
+        waiting.push({ row, own, word, columns, values });
+      };
 
       if (!Array.isArray(rows)) throw new Error("This is not a list of rows");
       const wantedRows = newestOfEach(rows, pk);
@@ -884,38 +983,9 @@ async function restoreTables(
           rowErrors.push(`No card for review ${row.id}`);
           continue;
         }
-        try {
-          try {
-            if (builtIn?.lists.has(row.list_id)) await restoreBuiltInWord(row, builtIn.words);
-            else await restore(row);
-          } catch (rowErr) {
-            // This device has the same thing under another id, which the pk's
-            // ON CONFLICT cannot absorb. Two ids for it, one here and one in the
-            // cloud, fail every later pull, so keep the one the cloud has: this
-            // device's if it has ever synced, and the backup's if it has not.
-            const key = UNIQUE_KEYS[tableName];
-            // The native error does not name the constraint; finding a twin does.
-            if (!key || !/constraint/i.test(String(rowErr))) throw rowErr;
-            const twin = await db.getFirstAsync<{ pk: unknown }>(
-              `SELECT ${pk} AS pk FROM ${tableName} WHERE ${key.map((col) => `${col} IS ?`).join(" AND ")}`,
-              key.map((col) => row[col] ?? null),
-            );
-            if (!twin) throw rowErr;
-            await restore({ ...row, [pk]: twin.pk });
-            if (!synced.ever) {
-              await db.runAsync(`UPDATE ${tableName} SET ${pk} = ? WHERE ${pk} = ?`, [
-                row[pk],
-                twin.pk,
-              ]);
-            }
-          }
-        } catch (rowErr) {
-          if (endsRestore(rowErr)) throw rowErr;
-          // One bad row is not the table. Collect it and keep going, so a
-          // truncated or hand-edited file costs that row and not the rest.
-          rowErrors.push(String(rowErr));
-        }
+        await attempt(() => add(row));
       }
+      await writeWaiting();
 
       result.refusedRows += rowErrors.length;
       // Every row failed, so the table did: report it as before, with the

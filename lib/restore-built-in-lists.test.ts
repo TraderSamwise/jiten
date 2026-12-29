@@ -189,7 +189,8 @@ describe.each([
       let left = 1;
       const cutOff = withStatements(here, (own) => ({
         runAsync: async (sql, params) => {
-          if (/INTO list_entries/.test(sql) && left-- <= 0) throw new Error("Null connection");
+          if (/(INTO|UPDATE) list_entries/.test(sql) && left-- <= 0)
+            throw new Error("Null connection");
           return own.runAsync(sql, params);
         },
       }));

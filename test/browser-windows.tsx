@@ -89,7 +89,7 @@ const STUBS: Record<string, string> = {
     import { atom } from "jotai";
     export const dismissedDictUpdateAtom = atom(null);`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
-  "@/lib/file-transfer": `export const saveAndShareFile = async (name, text) => void window.host.files.push(text);`,
+  "@/lib/file-transfer": `export const saveAndShareFile = async (name, pieces) => void window.host.files.push([...pieces].join(""));`,
 };
 
 const stubs: Plugin = {

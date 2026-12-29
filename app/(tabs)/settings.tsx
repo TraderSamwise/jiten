@@ -33,7 +33,7 @@ import {
   importBackup,
   type ImportResult,
 } from "@/lib/data-backup";
-import { saveAndShareFile } from "@/lib/file-transfer";
+import { saveBackupFile } from "@/lib/backup-file";
 import { ProgressBar } from "@/components/ProgressBar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatDownloadedDataDebugLines } from "@/lib/settings-debug";
@@ -422,27 +422,15 @@ export default function SettingsScreen() {
                 setExportStatus("exporting");
                 try {
                   const backup = await attemptBackup(userDb);
-                  const json = JSON.stringify(
-                    {
-                      version: 1,
-                      exportedAt: new Date().toISOString(),
-                      tables: backup.tables,
-                      succeeded: backup.succeeded,
-                      failed: backup.failed,
-                    },
-                    null,
-                    2,
-                  );
-                  const date = new Date().toISOString().slice(0, 10);
-                  await saveAndShareFile(`jiten-backup-${date}.json`, json, "application/json");
+                  await saveBackupFile(backup);
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
                   if (backup.failed.length > 0) {
                     alert("Partial export", `Could not read: ${backup.failed.join(", ")}`);
                   }
-                } catch {
+                } catch (err) {
                   setExportStatus("error");
-                  alert("Export failed", "Could not export data. Please try again.");
+                  alert("Export failed", err instanceof Error ? err.message : String(err));
                   setTimeout(() => setExportStatus("idle"), 2000);
                 }
               }}
