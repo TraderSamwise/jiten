@@ -111,15 +111,28 @@ it("does not wait on Android, which never tells that it has gone", async () => {
   expect(isMenuThere).toBe(true);
 });
 
-it("is at the edge of a page in the middle of the window, and ends inside it", async () => {
-  // 960 wide, as the app is at most.
-  const page = { left: 203, top: 300, width: 960, height: 350 } as DOMRect;
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(page);
-  vi.spyOn(Dimensions, "get").mockReturnValue({ width: 1366, height: 650, scale: 1, fontScale: 1 });
-  await openMenu();
-  const scroller = [...dialog()!.querySelectorAll("*")].find(scrolls) as HTMLElement;
-  const place = scroller.parentElement!.style;
-  expect([place.top, place.right]).toEqual(["304px", "219px"]);
-  const top = parseFloat(place.top);
-  expect(top + parseFloat(scroller.style.maxHeight)).toBeLessThanOrEqual(650 - 8);
-});
+it.each(["web", "android"])(
+  "is at the edge of its page, and ends inside the window (%s)",
+  async (os) => {
+    // 960 wide, as the app is at most. `measureInWindow` goes by the first and `measure` by the
+    // others. Android's first one leaves out the status bar.
+    const seen = { left: 203, top: os === "android" ? 300 - 24 : 300, width: 960, height: 350 };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(seen as DOMRect);
+    const edges = { offsetLeft: 203, offsetTop: 300, offsetWidth: 960, offsetHeight: 350 };
+    for (const [edge, at] of Object.entries(edges))
+      vi.spyOn(HTMLElement.prototype, edge as keyof typeof edges, "get").mockReturnValue(at);
+    vi.spyOn(Dimensions, "get").mockReturnValue({
+      width: 1366,
+      height: 650,
+      scale: 1,
+      fontScale: 1,
+    });
+    Object.assign(Platform, { OS: os });
+    await openMenu();
+    const scroller = [...dialog()!.querySelectorAll("*")].find(scrolls) as HTMLElement;
+    const place = scroller.parentElement!.style;
+    expect([place.top, place.right]).toEqual(["304px", "219px"]);
+    const top = parseFloat(place.top);
+    expect(top + parseFloat(scroller.style.maxHeight)).toBeLessThanOrEqual(650 - 8);
+  },
+);
