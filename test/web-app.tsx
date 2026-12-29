@@ -26,7 +26,8 @@ const ENTRY = `
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ExpoRoot } from "expo-router/build/ExpoRoot";
-import { Stack, usePathname } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
+import { useSearchStore } from "@/stores/search";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import * as SignUp from "@/app/sign-up";
@@ -35,6 +36,13 @@ import * as Dictionary from "@/app/(tabs)/dictionary/_layout";
 import * as Lists from "@/app/(tabs)/lists/_layout";
 import * as Learn from "@/app/(tabs)/learn/_layout";
 
+/** Keeps what is searched for in the address, as the dictionary's start page does. */
+function Search() {
+  const query = useSearchStore((s) => s.query);
+  const { setParams } = useRouter();
+  useEffect(() => setParams({ q: query }), [query]);
+  return <Page />;
+}
 function Page() {
   // As it was at first: a page below the one on the screen would otherwise show that one's.
   const [path] = useState(usePathname());
@@ -66,6 +74,7 @@ const modules = {
   "./(tabs)/learn/_layout.tsx": Learn,
 };
 for (const name of ${JSON.stringify(PAGES)}) modules["./(tabs)/" + name + ".tsx"] = { default: Page };
+modules["./(tabs)/dictionary/index.tsx"] = { default: Search };
 const context = Object.assign((id) => modules[id], {
   keys: () => Object.keys(modules),
   resolve: (id) => id,
@@ -149,7 +158,8 @@ const bundle = () =>
 export class WebApp {
   private constructor(private readonly dom: JSDOM) {}
 
-  static async open(address: string): Promise<WebApp> {
+  /** After `before`, another page that was open in the same browser tab. */
+  static async open(address: string, before?: string): Promise<WebApp> {
     const script = await bundle();
     const virtualConsole = new VirtualConsole();
     virtualConsole.on("jsdomError", (err) => console.error(err));
@@ -160,6 +170,10 @@ export class WebApp {
       pretendToBeVisual: true,
       virtualConsole,
     });
+    if (before) {
+      dom.window.history.replaceState(null, "", before);
+      dom.window.history.pushState(null, "", address);
+    }
     script.runInContext(dom.getInternalVMContext());
     const app = new WebApp(dom);
     for (let i = 0; i < 8 && app.visible("main").length === 0; i++) await app.settle();

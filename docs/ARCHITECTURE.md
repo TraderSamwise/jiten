@@ -548,12 +548,17 @@ Expo Router syncs React Navigation state to browser history via `useLinking.js`.
 
 #### How it's solved
 
-**The browser's buttons** (`components/BrowserHistory.tsx`): a capture-phase `popstate` listener comes before expo-router's and stops the event, so no stored state is restored (problem 3). Then:
+**The browser's buttons** (`components/BrowserHistory.tsx`): a capture-phase `popstate` listener comes before expo-router's and stops the event, so no stored state is restored (problem 3). Instead it opens the address that the browser has moved to:
 
-- An entry without expo-router state is the guard before the first page. It is pushed again, so that the browser does not leave the app (problem 2).
-- An event of the app's own back step is left alone. `useSafeGoBack` pops a page, and expo-router calls `history.go()` to move the browser after it. The listener knows it by that call, not by the address: the browser can land on an entry with another one, which expo-router corrects right after. Opening the page again here would lose what is on it, such as a study session.
-- For a page that is still in the open tab's stack, `returnTo()` brings it back as it was left. The stack keeps its length, with first pages (`index`) below in the place of those that were above it, because expo-router would move the browser once more for a shorter stack.
-- Anything else, such as a page in another tab or one that was popped, is opened with `router.replace()`.
+- Back to a page that is still in the open tab's stack (`pagesAbove()`) pops the pages above it, so it is as it was left.
+- Forward within the open tab pushes the page, so that the one below stays.
+- Anything else, such as a page in another tab or one that is gone, is opened with `router.replace()`.
+
+expo-router answers each of these by moving the browser, which has moved already. So the component stands between the two: it numbers the history entries, and `history.go()` and `pushState()` leave the browser where it is when they are the answer to a step of the user's.
+
+An event of the app's own step is left alone. `useSafeGoBack` pops a page, and expo-router then calls `history.go()`. The browser can land on an entry with another address, which expo-router corrects right after. Opening that address would lose what is on the page, such as a study session. Such a step never goes further back than the first entry of the app.
+
+**The exit guard** (problem 2) is a copy of the first entry, below it. The first step back too many lands there and changes nothing. The next one leaves the app.
 
 **In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`.
 
@@ -574,7 +579,7 @@ Expo Router syncs React Navigation state to browser history via `useLinking.js`.
 
 | File                              | Purpose                                                                    |
 | --------------------------------- | -------------------------------------------------------------------------- |
-| `lib/navigation.ts`               | `useSafeGoBack()`, `SafeBackButton`, `useTabRouter()`, `returnTo()`        |
+| `lib/navigation.ts`               | `useSafeGoBack()`, `SafeBackButton`, `useTabRouter()`, `pagesAbove()`      |
 | `components/BrowserHistory.tsx`   | The browser's back and forward buttons, and the exit guard                 |
 | `app/(tabs)/_layout.tsx`          | Tabs config: `backBehavior="history"`, `freezeOnBlur`, tap on the open tab |
 | `app/(tabs)/lists/_layout.tsx`    | Lists stack with automatic `SafeBackButton`                                |

@@ -27,7 +27,6 @@ export const WEB_BACKDROP_COLORS = {
 
 /** The address of a page in the stack of `tab`, such as "/lists". */
 function pageAddress(route: { name: string; params?: object }, tab: string): string {
-  if (route.name === "index") return tab;
   const params: Record<string, unknown> = { ...route.params };
   const path = route.name.replace(/\[(\w+)\]/g, (_, key) => {
     const value = params[key];
@@ -38,7 +37,7 @@ function pageAddress(route: { name: string; params?: object }, tab: string): str
     .filter(([key, value]) => value != null && !["screen", "initial", "params"].includes(key))
     .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
     .join("&");
-  return `${tab}/${path}${query && `?${query}`}`;
+  return `${path === "index" ? tab : `${tab}/${path}`}${query && `?${query}`}`;
 }
 
 /** Whether they lead to the same page: expo-router does not encode all the addresses it gives. */
@@ -60,27 +59,21 @@ function safeDecodeURIComponent(text: string): string {
 }
 
 /**
- * Brings a page back that is still in the open tab's stack, as it was left. The stack keeps its
- * length, with first pages in the place of what was above, because expo-router would move the
- * browser for a shorter one, which has moved already. Undefined if the page is not there.
+ * Looks for the page of `address` in the stack of the open tab, from the top: how many pages are
+ * above it, if it is there. Undefined for an address in another tab, or without tabs.
  */
-export function returnTo(address: string, root: NavigationState) {
+export function pagesAbove(address: string, root: NavigationState) {
   let tabs: NavigationState | PartialState<NavigationState> | undefined = root;
   while (tabs && tabs.type !== "tab") tabs = tabs.routes[tabs.index ?? 0].state;
   const tab = tabs?.routes[tabs.index ?? 0];
   const stack = tab?.state;
-  if (!stack || stack.stale !== false || stack.type !== "stack") return undefined;
-  const { index, routes } = stack as NavigationState;
-  for (let i = index; i >= 0; i--) {
-    if (!isSameAddress(pageAddress(routes[i], `/${tab.name}`), address)) continue;
-    const first = Array.from({ length: index - i }, () => ({ name: "index" }));
-    const action = CommonActions.reset({
-      ...stack,
-      routes: [...first, ...routes.slice(0, i + 1)],
-    } as NavigationState);
-    return { ...action, target: stack.key };
-  }
-  return undefined;
+  if (!stack || stack.stale !== false || address.split(/[/?]/)[1] !== tab.name) return undefined;
+  const { index, key, routes } = stack as NavigationState;
+  const pages = routes.slice(0, index + 1).reverse();
+  const above = pages.findIndex((page) =>
+    isSameAddress(pageAddress(page, `/${tab.name}`), address),
+  );
+  return { stack: key, above: above === -1 ? undefined : above };
 }
 
 /**
