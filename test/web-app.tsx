@@ -8,6 +8,7 @@ import { Script } from "vm";
 import { build, type Plugin } from "esbuild";
 import { JSDOM, VirtualConsole } from "jsdom";
 import type { Flag } from "@/lib/flags";
+import appConfig from "@/app.config";
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -105,6 +106,8 @@ export const STUBS: Record<string, string> = {
   "@/lib/sentry": `export const captureException = () => {};`,
   "@/components/SyncButton": `export const SyncButton = () => null;`,
   "@/components/ErrorBoundary": `export const ErrorBoundary = ({ error }) => String(error);`,
+  "expo-constants": `
+    export default { expoConfig: { extra: ${JSON.stringify(appConfig.expo.extra)} } };`,
   "@clerk/clerk-expo": `export const useSignUp = () => ({ isLoaded: true });`,
   "@/components/ui/button": `
     export const Button = ({ label, onPress }) => <button onClick={onPress}>{label}</button>;`,

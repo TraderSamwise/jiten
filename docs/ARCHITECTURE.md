@@ -950,9 +950,9 @@ A part of the app can be off until it is turned on for one account or for everyb
 - **For an account** in the public metadata of its Clerk user, in Clerk's dashboard: `{ "flags": { "syosetu": true } }`. The app can read that but not write it. Only `true` counts.
 - **For everybody**, signed in or not, in `EVERYONE` in `lib/flags.ts`, with an OTA update and a deploy of the website.
 
-Ask `useFeature("…")` in a component and `isFeatureOn("…")` elsewhere, and nothing else. `useAccountFlags()` in the root layout keeps them: nothing is drawn before they are known, another account brings its own, a sign-out drops them, and the account is asked again whenever the app comes back into view. Clerk keeps no user on the device, so `account-flags` in AsyncStorage holds the last answer, for a start without a connection. It counts only until Clerk has loaded.
+Ask `useFeature("…")` in a component and `isFeatureOn("…")` elsewhere, and nothing else. `useAccountFlags()` in the root layout keeps them: nothing is drawn before they are known, another account brings its own, a sign-out drops them, and the account is asked again whenever the app comes back into view. Clerk keeps no user on the device, so `account-flags` in AsyncStorage holds the last answer, for a start without a connection. It counts until Clerk's server has said who is signed in, which `useIsAccountConfirmed()` tells: `isLoaded` also becomes true when Clerk has given up on reaching it.
 
-A page that needs a flag has to be guarded as well as the button to it, since a link can lead there: name it in `guardPages()` (`components/FeatureGuard.tsx`) in the layout of its stack, which opens another page in its place.
+A page that needs a flag has to be guarded as well as the button to it, since a link can lead there: name it in `guardPages()` (`components/FeatureGuard.tsx`) in the layout of its stack, which opens another page in its place. The page `/_sitemap`, on which expo-router would list them all, is turned off in `app.config.js`.
 
 ### Database provisioning (`api/provision-db.ts`)
 

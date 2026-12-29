@@ -35,3 +35,8 @@ it("leaves the page when the flag goes, and opens it once it is back", async () 
   await app.follow((router) => router.push(PAGES[0]));
   expect(app.page).toBe("/reader/browse-syosetu 0");
 });
+
+it("has no page that lists every page", async () => {
+  app = await WebApp.open("/_sitemap");
+  expect(app.shows("(tabs)/_layout.tsx")).toBe(false);
+});

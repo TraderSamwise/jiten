@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
-  clerk: { isLoaded: false, userId: null as string | null },
+  clerk: { isConfirmed: false, userId: null as string | null },
   user: null as null | { publicMetadata: unknown; reload: () => Promise<unknown> },
   onChange: new Set<(state: string) => void>(),
 }));
@@ -23,7 +23,11 @@ vi.mock("react-native", () => ({
     },
   },
 }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => h.clerk, useUser: () => ({ user: h.user }) }));
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => h.clerk,
+  useUser: () => ({ user: h.user }),
+  useIsAccountConfirmed: () => h.clerk.isConfirmed,
+}));
 
 import { EVERYONE } from "@/lib/flags";
 import { isFeatureOn, useFeature, useFlagsStore } from "@/stores/flags";
@@ -33,7 +37,7 @@ const KEY = "account-flags";
 const RTK = { flags: { rtk: true } };
 const userWith = (publicMetadata: unknown, fresh: unknown = publicMetadata) => ({
   publicMetadata,
-  reload: async () => ({ publicMetadata: fresh }),
+  reload: async () => ({ publicMetadata: fresh, createdAt: new Date() }),
 });
 /** What a page sees each time it is drawn, once the flags are known. */
 let frames: boolean[];
@@ -49,7 +53,7 @@ const comeBack = () => act(async () => h.onChange.forEach((tell) => tell("active
 
 beforeEach(() => {
   h.storage.clear();
-  h.clerk = { isLoaded: false, userId: null };
+  h.clerk = { isConfirmed: false, userId: null };
   h.user = null;
   useFlagsStore.setState({ account: [] });
   frames = [];
@@ -60,7 +64,7 @@ afterEach(() => {
 });
 
 it("has the account's flags in the first frame, and keeps them for the next start", () => {
-  h.clerk = { isLoaded: true, userId: "ann" };
+  h.clerk = { isConfirmed: true, userId: "ann" };
   h.user = userWith({ flags: { rtk: true, syosetu: "true", other: true } });
   start();
   expect(new Set(frames)).toEqual(new Set([true]));
@@ -83,7 +87,7 @@ it.each([
   h.storage.set(KEY, JSON.stringify(RTK));
   const { rerender } = start();
   await settle();
-  h.clerk = { isLoaded: true, userId };
+  h.clerk = { isConfirmed: true, userId };
   h.user = user;
   rerender();
   await settle();
@@ -91,10 +95,21 @@ it.each([
   expect(h.storage.has(KEY)).toBe(false);
 });
 
+it("keeps them beside a user that Clerk has made up without its server", async () => {
+  h.storage.set(KEY, JSON.stringify(RTK));
+  h.clerk = { isConfirmed: false, userId: "ann" };
+  h.user = { publicMetadata: {}, reload: async () => ({ publicMetadata: {}, createdAt: null }) };
+  start();
+  await settle();
+  await comeBack();
+  expect(new Set(frames)).toEqual(new Set([true]));
+  expect(h.storage.has(KEY)).toBe(true);
+});
+
 it("does not take what was stored over what Clerk has said meanwhile", async () => {
   h.storage.set(KEY, JSON.stringify(RTK));
   const { rerender } = start();
-  h.clerk = { isLoaded: true, userId: null };
+  h.clerk = { isConfirmed: true, userId: null };
   rerender();
   await settle();
   expect(frames).not.toContain(true);
@@ -102,7 +117,7 @@ it("does not take what was stored over what Clerk has said meanwhile", async () 
 });
 
 it("follows a change when the app comes back, but not of an account that has left", async () => {
-  h.clerk = { isLoaded: true, userId: "ann" };
+  h.clerk = { isConfirmed: true, userId: "ann" };
   h.user = userWith({}, RTK);
   const { rerender } = start();
   expect(isFeatureOn("rtk")).toBe(false);
@@ -113,10 +128,10 @@ it("follows a change when the app comes back, but not of an account that has lef
   h.user = { publicMetadata: RTK, reload: () => new Promise((resolve) => (answer = resolve)) };
   rerender();
   await comeBack();
-  h.clerk = { isLoaded: true, userId: null };
+  h.clerk = { isConfirmed: true, userId: null };
   h.user = null;
   rerender();
-  answer({ publicMetadata: RTK });
+  answer({ publicMetadata: RTK, createdAt: new Date() });
   await settle();
   expect(isFeatureOn("rtk")).toBe(false);
   expect(h.storage.has(KEY)).toBe(false);
@@ -124,13 +139,13 @@ it("follows a change when the app comes back, but not of an account that has lef
 
 it("keeps them if the account cannot be asked, or the storage cannot be read", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  h.clerk = { isLoaded: true, userId: "ann" };
+  h.clerk = { isConfirmed: true, userId: "ann" };
   h.user = { publicMetadata: RTK, reload: () => Promise.reject(new Error("offline")) };
   start();
   await comeBack();
   expect(isFeatureOn("rtk")).toBe(true);
   cleanup();
-  h.clerk = { isLoaded: false, userId: null };
+  h.clerk = { isConfirmed: false, userId: null };
   h.storage.set(KEY, "{");
   const { result } = start();
   await settle();
@@ -139,7 +154,7 @@ it("keeps them if the account cannot be asked, or the storage cannot be read", a
 
 it("is on for everybody, signed in or not", () => {
   EVERYONE.rtk = true;
-  h.clerk = { isLoaded: true, userId: null };
+  h.clerk = { isConfirmed: true, userId: null };
   start();
   expect(isFeatureOn("rtk")).toBe(true);
   expect(isFeatureOn("syosetu")).toBe(false);

@@ -103,6 +103,25 @@ export function useUser() {
   return { user: user ?? null };
 }
 
+/**
+ * Whether Clerk's server has said who is signed in, or that nobody is. `isLoaded` does not say
+ * so: without a connection Clerk gives up after about 40 seconds, and is then loaded with nobody,
+ * or on the web with a user made up from the cookie. Neither has what only the server knows.
+ */
+export function useIsAccountConfirmed(): boolean {
+  if (LOCAL_MODE) return true;
+  const { isLoaded } = useClerkAuth();
+  const clerk = useClerk();
+  const { user } = useClerkUser();
+  if (!isLoaded) return false;
+  if (user) return !!user.createdAt;
+  // Nobody need have a client either, but the settings of the app come with it. Not in the types.
+  const { __unstable__environment: settings } = clerk as {
+    __unstable__environment?: { displayConfig?: { id?: string } } | null;
+  };
+  return !!(clerk.client?.id || settings?.displayConfig?.id);
+}
+
 /** Undefined when Clerk is absent or user is not signed in. */
 export function useAccountDeletion(): AccountDeletion | undefined {
   if (LOCAL_MODE) return undefined;
