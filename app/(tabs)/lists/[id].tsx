@@ -3,6 +3,8 @@ import {
   View,
   InteractionManager,
   ActivityIndicator,
+  Dimensions,
+  Modal,
   Platform,
   TextInput,
   ScrollView,
@@ -14,6 +16,7 @@ import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookma
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
+import { DialogBackground, DialogTitle } from "@/components/ui/dialog";
 import { LoadFailed } from "@/components/LoadFailed";
 import { useRecount } from "@/hooks/useRecount";
 import { useResultsAnnouncement } from "@/hooks/useResultsAnnouncement";
@@ -119,6 +122,9 @@ export default function ListDetailScreen() {
   const [gamesModalVisible, setGamesModalVisible] = useState(false);
   const [smartReviewVisible, setSmartReviewVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
+  const [menuPlace, setMenuPlace] = useState({ top: 0, right: 0 });
+  const pageRef = useRef<View>(null);
+  const afterMenu = useRef<(() => void) | null>(null);
   const [setupMode, setSetupMode] = useState(false);
   const [reviewCount, setReviewCount] = useState(0);
   const dayResetHour = useAtomValue(dayResetHourAtom);
@@ -195,13 +201,29 @@ export default function ListDetailScreen() {
     loadEntries();
   }
 
+  function openMenu() {
+    // Not `measureInWindow`, which on Android leaves out the status bar that a `Modal` starts under.
+    pageRef.current?.measure((_x, _y, width, _height, pageX, pageY) => {
+      setMenuPlace({ top: pageY + 4, right: Dimensions.get("window").width - pageX - width + 16 });
+      setMenuVisible(true);
+    });
+  }
+
+  /** What an entry does once the menu has gone: iOS opens no dialog while another one closes. */
+  function leaveMenu(then: () => void) {
+    setMenuVisible(false);
+    // Android can, and never calls `onDismiss`.
+    if (Platform.OS === "android") then();
+    else afterMenu.current = then;
+  }
+
   useEffect(() => {
     if (list) {
       navigation.setOptions({
         title: list.name,
         headerRight: () => (
           <Pressable
-            onPress={() => setMenuVisible((v) => !v)}
+            onPress={openMenu}
             className="mr-2 p-2"
             accessibilityLabel="List menu"
             aria-expanded={menuVisible}
@@ -743,7 +765,7 @@ export default function ListDetailScreen() {
       : `Study (${totalCount} cards)`;
 
   return (
-    <View className="flex-1 bg-background">
+    <View ref={pageRef} className="flex-1 bg-background">
       {searching && (
         <View className="absolute inset-0 z-10 items-center justify-center" pointerEvents="none">
           <ActivityIndicator size="large" />
@@ -837,15 +859,29 @@ export default function ListDetailScreen() {
       </View>
 
       {/* Dropdown menu */}
-      {menuVisible && (
-        <>
-          <Pressable
-            style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-            pressedBy="pointer"
-            onPress={() => setMenuVisible(false)}
-          />
-          <View className="absolute top-0 right-4 z-10 mt-1 rounded-lg border border-border bg-background shadow-lg min-w-[200px]">
-            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+      <Modal
+        visible={menuVisible}
+        transparent
+        animationType="none"
+        onRequestClose={() => setMenuVisible(false)}
+        onDismiss={() => {
+          afterMenu.current?.();
+          afterMenu.current = null;
+        }}
+        aria-label="List menu"
+      >
+        <View className="flex-1">
+          <View
+            className="absolute z-10 rounded-lg border border-border bg-background shadow-lg min-w-[200px]"
+            style={menuPlace}
+          >
+            <DialogTitle className="sr-only">List menu</DialogTitle>
+            <ScrollView
+              style={{
+                maxHeight: Math.min(460, Dimensions.get("window").height - menuPlace.top - 8),
+              }}
+              showsVerticalScrollIndicator={false}
+            >
               <View className="px-4 py-2 border-b border-border">
                 <Text className="text-xs font-semibold uppercase text-muted-foreground">
                   Sort by
@@ -855,10 +891,7 @@ export default function ListDetailScreen() {
                 <Pressable
                   key={m}
                   className="flex-row items-center justify-between px-4 py-3 border-b border-border"
-                  onPress={() => {
-                    setMenuVisible(false);
-                    setSortMode(m);
-                  }}
+                  onPress={() => leaveMenu(() => setSortMode(m))}
                   selected={sortMode === m}
                 >
                   <Text className="text-sm text-foreground">{SORT_LABELS[m]}</Text>
@@ -867,55 +900,43 @@ export default function ListDetailScreen() {
               ))}
               <Pressable
                 className="px-4 py-3 border-b border-border"
-                onPress={() => {
-                  setMenuVisible(false);
-                  setSettingsVisible(true);
-                }}
+                onPress={() => leaveMenu(() => setSettingsVisible(true))}
               >
                 <Text className="text-sm text-foreground">Flashcard Settings</Text>
               </Pressable>
               <Pressable
                 className="px-4 py-3 border-b border-border"
-                onPress={() => {
-                  setMenuVisible(false);
-                  router.push(`/lists/stats?listId=${id}`);
-                }}
+                onPress={() => leaveMenu(() => router.push(`/lists/stats?listId=${id}`))}
               >
                 <Text className="text-sm text-foreground">Review Statistics</Text>
               </Pressable>
               <Pressable
                 className="px-4 py-3 border-b border-border"
-                onPress={() => {
-                  setMenuVisible(false);
-                  router.push(`/lists/marked-for-review?listId=${id}`);
-                }}
+                onPress={() =>
+                  leaveMenu(() => router.push(`/lists/marked-for-review?listId=${id}`))
+                }
               >
                 <Text className="text-sm text-foreground">Marked for Review</Text>
               </Pressable>
               {!list?.isDefault && (
                 <Pressable
                   className="px-4 py-3 border-b border-border"
-                  onPress={() => {
-                    setMenuVisible(false);
-                    setSmartReviewVisible(true);
-                  }}
+                  onPress={() => leaveMenu(() => setSmartReviewVisible(true))}
                 >
                   <Text className="text-sm text-foreground">Smart Review</Text>
                 </Pressable>
               )}
               <Pressable
                 className="px-4 py-3"
-                onPress={() => {
-                  setMenuVisible(false);
-                  setExportModalVisible(true);
-                }}
+                onPress={() => leaveMenu(() => setExportModalVisible(true))}
               >
                 <Text className="text-sm text-foreground">Export List</Text>
               </Pressable>
             </ScrollView>
           </View>
-        </>
-      )}
+          <DialogBackground onPress={() => setMenuVisible(false)} isOnlyWayOut />
+        </View>
+      </Modal>
 
       <FlashcardSettingsModal
         visible={settingsVisible}

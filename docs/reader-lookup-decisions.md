@@ -216,6 +216,89 @@ table, and in 4,086 with one that has rows for 円, 月 and 時.
   いっかい from 食べていっかい. It misses りんご, which is N2, and ぼく, N4, and with N4
   words 3,764 and 3,639 were left.
 
+### Some counts are never matched from kana
+
+The corrected counter table (jiten-data#3) reads 三階 さんがい and 一箱 ひとはこ, and has
+rows for 月, 割, 文字 and 種. Everyday kana runs into those readings, because a particle
+ends one word and the next one begins: さんがい in おとうさんがいない, さんがつ in
+おとうさんがつくった, ろくがつ in きろくがつづく, ひともじ in このひともじぶんで, ひとはこ in
+このひとはこない, さんわり in おばあさんわりと, and にしゅ in うちにしゅじんがいる. So the table
+is not matched from kana for 月, 割, 文字, 三階, 一箱, 二種 and 三種. Written 三階, 一箱, 5月
+or 3割 they use it as before, and so do furigana and the counter pages.
+
+月, 割 and 文字 are left out as whole counters, since a list made from one set of sentences
+missed さんがつ, ろくがつ and じゅうがつ. 種 is not, since only
+these two of its readings failed.
+
+Most of them are dictionary words and are found as that: ごがつにいく answers 五月 and
+ひとはこください 一箱. The published table has none of these readings except にしゅ and さんしゅ,
+as 二首, 二株, 三首 and 三株, which are no dictionary entries, so nothing changes for it. With the
+corrected table, compared with today:
+
+| taps                                                                  | rows alone | with this rule   |
+| --------------------------------------------------------------------- | ---------- | ---------------- |
+| 379 on everyday kana sentences, answers changed                       | 36         | 0                |
+| 1,534 on made-up kana sentences without a count                       | 10         | 0                |
+| 1,452 on two everyday words that join into a new reading              | 213        | 5                |
+| 1,073 on a word after a particle or さん that a new reading runs into | 92         | 22               |
+| 4,180 on counts behind other words, count found                       | 4,086      | 4,021, was 4,013 |
+| 108 on these counts alone, behind きょうは and behind 駅から          | 89 found   | 72, as today     |
+
+The 1,452 were made from N5 and N4 words and the 1,073 also from N3, for every reading that
+is new or moved in the table. Bocchan and the two stories hold none of the readings left out.
+
+**Accepted, by name:**
+
+- Counts the rows alone would have found stay as they are today: きょうは|いちがつです answers
+  狂悖, |いちわりです 一羽 and たんじょうびは|くがつです 美白.
+- Hours and 二週間 are often written in kana, so they stay matched and take a few words:
+  はちじ in わたしは|ちじです, しちじ in たかいし|ちじょう, ろくじ in き|ろくじかん, and にしゅうかん
+  in ともだちに|しゅうかんをきく.
+- さんきょく (三曲) takes たなかさん|きょくど, and この|ひとふくろ answers 一袋.
+- さんがいにいる answers 三界 with 三階 second, with or without the rows.
+- In digits the count wins over a longer word: 1円玉, 1円札, 5月病 and 5月雨 answer 1円 and
+  5月 once the table has 円 and 月.
+
+### Rejected: a longer word over a count in digits
+
+1日中, 3年生 and 2人組 written with digits answer 1日, 3年 and 2人 on the number, where the
+kanji spelling answers the whole word. So do 1円玉 and 5月病 with the corrected counter table.
+Of the 4,993 dictionary spellings that begin with a number up to 99, 389 stop at a count or
+another shorter word with that table. This is accepted. Another 314 begin with a two-digit
+number and answer only digits, 20歳 as 20, which is a separate fault this section does not
+settle.
+
+Two attempts failed:
+
+- **Letting the longer word win** broke 12月3日月曜日, 平成3年生まれ, もう1年生活した,
+  1日中国にいた, 3本足りない and 1回生まれ変わる.
+- **The same, unless a common word starts at its last kanji and runs past it.** That keeps
+  all six. It fails where the last kanji is the whole next word: 1人|前に出た, 2人|前に座る,
+  3日|熱が出た, 1日|目を閉じていた and 2日|間が空いた are right today and answered 1人前, 2人前,
+  3日熱, 1日目 and 2日間. It also fails where the next word is not marked common, as in
+  3人|称えた and 1歩|先立つ.
+
+Taps on the number, right answers, with the corrected table and with the published one in
+brackets:
+
+| sentences                          | today   | second attempt | any word, not only a common one | only common longer words |
+| ---------------------------------- | ------- | -------------- | ------------------------------- | ------------------------ |
+| 49 with the longer word meant      | 5 (9)   | 49 (49)        | 47 (47)                         | 25 (29)                  |
+| 59 with a next word that runs on   | 55 (49) | 53 (47)        | 55 (49)                         | 55 (49)                  |
+| 20 with one kanji as the next word | 20 (20) | 2 (2)          | 10 (10)                         | 17 (17)                  |
+
+Spelling cannot settle it: 3日熱が出た is a fever for three days or a three-day fever, and
+what follows is the same. Asking also that no particle except の follows does not help
+either: it keeps 19 of the 20 but finds only 27 of the 49 longer words, and loses
+木が1本|道の脇に立っている and 3日|熱のため休んだ. The kanji
+spelling has the same fault, 一人前に出た answers 一人前.
+
+With the numbers of the Bocchan excerpt rewritten as digits, 80 of 1,104 taps changed with the
+corrected table. In 22 a longer word replaced a count, 20 times 1人で for 1人, and two of those
+are doubtful: 船頭は1人で says there was one boatman. In the other 58 the answer today is a
+bare number or a piece after it, as in 1番 and 1応. Two of them went from 三 and 股 to 三股, a
+forked stick, in 3股半, three and a half strides. The kanji spelling already answers so.
+
 ### A tap's entries rank by which one the spelling heads
 
 JMdict lists an entry's spellings most-prevalent first, so a surface that is an

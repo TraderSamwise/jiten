@@ -667,13 +667,13 @@ export default function ContextGameScreen() {
             </View>
 
             {!canPlay && (
-              <Text className="text-sm text-red-400 text-center mb-4">
+              <Text className="text-sm text-destructive text-center mb-4">
                 Sentences are generated fresh each round, so this game needs you signed in and
                 online.
               </Text>
             )}
             {startError && (
-              <AnnouncedText className="text-sm text-red-400 text-center mb-4">
+              <AnnouncedText className="text-sm text-destructive text-center mb-4">
                 {startError}
               </AnnouncedText>
             )}

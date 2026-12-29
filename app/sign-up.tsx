@@ -112,7 +112,7 @@ function SignUpScreen() {
             />
 
             {error ? (
-              <AnnouncedText className="text-red-500 text-sm mb-3">{error}</AnnouncedText>
+              <AnnouncedText className="text-destructive text-sm mb-3">{error}</AnnouncedText>
             ) : null}
 
             <Button
@@ -147,7 +147,7 @@ function SignUpScreen() {
             />
 
             {error ? (
-              <AnnouncedText className="text-red-500 text-sm mb-3">{error}</AnnouncedText>
+              <AnnouncedText className="text-destructive text-sm mb-3">{error}</AnnouncedText>
             ) : null}
 
             <Button

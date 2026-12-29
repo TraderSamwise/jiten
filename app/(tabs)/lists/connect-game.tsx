@@ -455,7 +455,9 @@ export default function ConnectGameScreen() {
               </View>
 
               {notice && (
-                <AnnouncedText className="text-sm text-red-400 text-center">{notice}</AnnouncedText>
+                <AnnouncedText className="text-sm text-destructive text-center">
+                  {notice}
+                </AnnouncedText>
               )}
 
               {/* High score */}

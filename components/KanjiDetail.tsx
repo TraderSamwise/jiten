@@ -376,24 +376,19 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             {kanji.literal}
           </Text>
           {editingKeyword ? (
-            <>
-              <TextInput
-                ref={keywordInputRef}
-                className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-blue-500"
-                value={keywordDraft}
-                onChangeText={setKeywordDraft}
-                editable={!savingKeyword}
-                placeholder={kanji.heisigKeyword ?? "keyword"}
-                accessibilityLabel="Keyword"
-                placeholderTextColor="#999"
-                autoFocus
-                onSubmitEditing={commitKeyword}
-                onBlur={commitKeyword}
-              />
-              {keywordError && (
-                <AnnouncedText className="text-sm text-destructive">{keywordError}</AnnouncedText>
-              )}
-            </>
+            <TextInput
+              ref={keywordInputRef}
+              className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-blue-500"
+              value={keywordDraft}
+              onChangeText={setKeywordDraft}
+              editable={!savingKeyword}
+              placeholder={kanji.heisigKeyword ?? "keyword"}
+              accessibilityLabel="Keyword"
+              placeholderTextColor="#999"
+              autoFocus
+              onSubmitEditing={commitKeyword}
+              onBlur={commitKeyword}
+            />
           ) : (
             <Pressable
               onPress={startEditKeyword}
@@ -415,6 +410,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             </Pressable>
           )}
         </View>
+        {/* Not in the box above: this red is too faint on the tint of a bookmark. */}
+        {editingKeyword && keywordError && (
+          <AnnouncedText className="text-sm text-destructive">{keywordError}</AnnouncedText>
+        )}
         <View className="flex-row flex-wrap justify-center gap-2 mt-3">
           {kanji.grade != null && <Badge variant="secondary" label={`Grade ${kanji.grade}`} />}
           {/* 0 for a character that the kanji list has no count for. */}

@@ -88,10 +88,18 @@ afterEach(() => {
 
 const CONTROLS = "button, a, input, textarea, [role=button], [tabindex='0']";
 const isUnseen = (each: Element) => getComputedStyle(each).visibility === "hidden";
+/** What react-native-web puts right before and after an open dialog, to keep the focus in it. */
+const isFocusGuard = (each: Element) =>
+  each.matches(":is([role=presentation], [role=none]):empty") &&
+  [each.previousElementSibling, each.nextElementSibling].some((beside) =>
+    beside?.querySelector("[aria-modal]"),
+  );
 
 /** The controls on the screen that do not say what they are, or what they do. */
 function nameless() {
-  const controls = [...document.querySelectorAll(CONTROLS)].filter((each) => !isUnseen(each));
+  const controls = [...document.querySelectorAll(CONTROLS)].filter(
+    (each) => !isUnseen(each) && !isFocusGuard(each),
+  );
   expect(controls.length).toBeGreaterThan(0);
   return controls
     .filter((each) => {
@@ -151,6 +159,17 @@ describe("every control has a name", () => {
       await settle(60);
       expect(nameless()).toEqual([]);
     }
+  });
+
+  it("and one without is found in an open menu, also if it is empty like a focus guard", async () => {
+    await openPage(<ListScreen />, { id: "l" });
+    fireEvent.click(button("List menu"));
+    await settle(60);
+    const added = ["<button></button>", '<div role="presentation" tabindex="0"></div>'];
+    const entry = button("Export List");
+    entry.insertAdjacentHTML("afterend", added.join(""));
+    expect(nameless()).toEqual(added);
+    entry.parentElement!.querySelectorAll(":empty").forEach((each) => each.remove());
   });
 
   it.each([
