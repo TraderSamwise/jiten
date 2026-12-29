@@ -30,9 +30,7 @@ const CORRECTED: CounterRow[] = [
   { combined_kanji: "三柱", reading: "みはしら" },
   { combined_kanji: "一杯", reading: "ひとはた" },
   { combined_kanji: "何舗", reading: "なんぽ" },
-  { combined_kanji: "三回", reading: "さんかい" },
-  { combined_kanji: "三階", reading: "さんがい" },
-  { combined_kanji: "五月", reading: "ごがつ" },
+  { combined_kanji: "一時間", reading: "いちじかん" },
   { combined_kanji: "九月", reading: "くがつ" },
   { combined_kanji: "九時", reading: "くじ" },
 ];
@@ -98,34 +96,34 @@ describe.skipIf(!hasBothDbs)("a counted form written in kana", () => {
   });
 });
 
-describe.skipIf(!hasBothDbs)("a count that is only the seam of other words", () => {
+describe.skipIf(!hasBothDbs)("a count of one or two kana", () => {
   it.each([
-    ["おとう|さんがいない", "おとうさん"],
-    ["おとうさんが|いない", "いない"],
-    ["りん|ごがついた", "りんご"],
-    ["りんごが|ついた", "ついた"],
-    ["ぼ|くがつくった", "ぼく"],
-    ["ぼくが|つくった", "つくった"],
-    ["おかあ|さんかいもの", "おかあさん"],
-    ["おかあさん|かいもの", "かいもの"],
-    ["お客|さんがいない", "お客さん"],
     ["|くじらがいる", "くじら"],
     ["も|くじをみる", "もくじ"],
-  ])("loses in %s", async (marked, span) => {
+    ["ふたりに|かった", "かった"],
+    ["寝る時|にどんどん", "時に"],
+  ])("does not win across the words in %s", async (marked, span) => {
     expect((await tap(marked)).span).toBe(span);
   });
 
   it.each([
-    ["もう|いっかいみた", "もういっかい"],
-    ["もう|いっぽんください", "いっぽん"],
-    ["きょう|いっかいみた", "いっかい"],
+    ["|にどだけ", "にど"],
+    ["|くじ", "くじ"],
+  ])("is still found in %s", async (marked, span) => {
+    expect((await tap(marked)).span).toBe(span);
+  });
+});
+
+// Looking for a word that runs into the count lost these: からい, 弟 (てい), 美白.
+describe.skipIf(!hasBothDbs)("a longer count behind another word", () => {
+  it.each([
+    ["駅から|いちじかんかかる", "いちじかん"],
+    ["さむいから|いちまいきる", "いちまい"],
+    ["食べて|いっかいやすむ", "いっかい"],
+    ["駅だけ|さんにんです", "さんにん"],
+    ["たんじょうびは|くがつです", "くがつ"],
     ["わたしは|いっかいみた", "いっかい"],
-    ["ここに|さんにんいる", "さんにん"],
-    ["まだ|さんにんいる", "さんにん"],
-    ["やく|いちじかん", "いちじかん"],
-    // 一寸 is no row of the table, so this is a word and not a count.
-    ["生徒の一人がち|ょっとこの問題を", "ちょっと"],
-  ])("wins behind a finished word in %s", async (marked, span) => {
+  ])("is found in %s", async (marked, span) => {
     expect((await tap(marked)).span).toBe(span);
   });
 });
