@@ -575,16 +575,18 @@ knew the words:
   the first deinflection rule won. This was so in the tap, the drag and the furigana.
 - **Between entries of one form**, いる and はいる for 入る: equal again, and the lower entry number won.
 
-Both are now settled by the same evidence (`usage.ts`), asked in this order and only where
-everything before it is equal:
+Both are now settled by evidence of how likely a page means a word (`usage.ts`), asked in this
+order and only where everything before it is equal. The two questions share most of it, but not all:
 
 1. **Common** in the dictionary.
 2. **Spelled so.** In kanji, whether this is a usual spelling of the word: 着く is つく, and はく only as a
    rare one. In kana, whether the word is written in kana: ある before 会う.
-3. **The headword.** In kanji, whether the spelling is the first of its entry: 反る is そる, and かえる under 返る.
-   The furigana asks this too, so the two agree on 空いた and 反った.
-4. **The JLPT level, by twos**: N5 with N4, N3 with N2. 分かる is N5 and 分かつ N2. One level is no evidence:
-   それる is N2 from a list made by hand and はぐれる N3 by an estimate, and それる is the more frequent 逸れる.
+3. **The headword, between entries of one form only.** 反る is そる, and かえる under 返る. The furigana asks this
+   too, so the two agree on 空いた and 反った. Between two forms it says nothing: 下りる is listed second,
+   under 降りる, and is still likelier than 下る in 下りました.
+4. **The JLPT level.** 分かる is N5 and 分かつ N2, 覆う N3 and 覆る N2. Between entries of one form it counts by twos,
+   N5 with N4 and N3 with N2, since words of one spelling are ranked by the spelling: それる is N2 and
+   はぐれる N3, and それる is the more frequent 逸れる.
 5. **The number of senses**, which is more for the commoner word: 居る before 要る, はいる before いる, 泣く
    before 鳴く.
 
@@ -623,23 +625,25 @@ the same with the old ones.
 The rule was chosen on every form in all 152,571 indexed sentences, 825,898 pieces, worked out from
 the candidates of each form without the text around it. Both samples are part of these, so neither
 is an independent test. The books below are nearly one: reading them found 居る おる, 向う 向かう and
-むこう 剥く, which Tatoeba hardly shows, and the rule was mended for those three. みず, はる and 済まなかった were
-found by tapping every word that is also a form of another.
+むこう 剥く, which Tatoeba hardly shows, and the rule was mended for those three. みず, はる, 済まなかった, 覆った and
+下りました were found by tapping every form that two words share.
 
-Of the pieces 772,805 are right before and 795,159 after, 22,988 won and 634 lost. した (7,428), して (3,603), いる
+Of the pieces 772,805 are right before and 795,160 after, 22,980 won and 625 lost. した (7,428), して (3,603), いる
 (1,336), 行った and its forms (1,324), よい (1,053), きた (973), 入る (742) and あった (717) are most of it.
 
-Of 16,367 forms in kanji of a spelling that belongs to a common verb or adjective, 130 change, of 46 pairs of
-words. The tap contradicted the furigana above it in 186 of them and does in 142, none of them new.
+Of 14,345 forms that two entries share, one of them common, all tapped, those that go to another word
+were read. The tap contradicts the furigana above it in 37 of 5,527 in kanji, and did in 338. Four of
+them are new, as the tap has changed and the furigana takes an entry spelled just so: 降って ふる under くだって,
+難くない にくい under かたくない, 弾ける ひく under はじける and 捲れる めくる under まくれる.
 
 | population                                         | size   | changed |
 | -------------------------------------------------- | ------ | ------- |
-| taps in Bocchan, word mode, in 252 places          | 37,411 | 763     |
-| the same in auto mode                              | 37,411 | 763     |
+| taps in Bocchan, word mode, in 251 places          | 37,411 | 758     |
+| the same in auto mode                              | 37,411 | 758     |
 | taps in six stories mostly in kana, in 208 places  | 23,663 | 775     |
 | surfaces of `test/corpus/bocchan.txt`              | 67,299 | 31      |
 | furigana on its pages                              | 7,783  | 49      |
-| furigana on 400,000 characters of the Aozora works | 78,158 | 412     |
+| furigana on 400,000 characters of the Aozora works | 78,158 | 408     |
 
 Of the 49 on Bocchan's pages 43 are right now, 25 of them 行っ, and 6 were right and are wrong: 入らない and
 入らぬ in the sense of 要る (5) and 念の入った.
@@ -665,29 +669,37 @@ The counts below are pieces in all the sentences, lost and won by the same choic
   for 拭く (13, 3), うる 売る for 得る (13, 0), おさえる 抑える for 押さえる (8, 0), すます 澄ます for 済ます (7, 0), わずらう
   煩う for 患う (7, 0), なおる 直る for 治る (5, 0), たたえる 湛える for 称える (4, 0), はれる 晴れる for 腫れる (3, 2), くむ
   組む for 汲む (3, 0), さく 咲く for 裂く (3, 0), ふりだす 振り出す for 降り出す (3, 0), つとめる 勤める for 努める (3, 7),
-  あつい 熱い for 厚い (2, 0), うつ 打つ for 撃つ (2, 6), さわる 触る for 障る (2, 6) and のぞく 覗く for 除く (2, 5).
+  あつい 熱い for 厚い (2, 0), さわる 触る for 障る (2, 6) and のぞく 覗く for 除く (2, 5).
 - **In kana, a form for another verb's**: 置く for 起きる in おきます (6, 35), 吐く for 点く in ついた (6, 13), 張る for 這う
   in はった (4, 6), 読む for 呼ぶ in よんだ (4, 1), とく for 退く in どいて (3, 0), 依る for 酔う in よって (3, 1), 居る おる for
-  降りる in おります (2, 105), でかい for 出かける in でかければ (2, 0).
-- **In kanji**: 覆る くつがえる for 覆う in 覆った (8, 0), 留める とどめる for とめる (6, 1), 吐く はく for つく (4, 12), 得る える
+  降りる in おります (2, 105), でかい for 出かける in でかければ (2, 0), 売る for
+  撃つ and 打つ in うった and うって (2, 0).
+- **In kanji**: 留める とどめる for とめる (6, 1), 吐く はく for つく (4, 12), 得る える
   for うる (4, 83), 断る for 断つ in 断った (3, 71), 入る はいる for いる (2, 742), 脅かす おびやかす for おどかす (2, 9), 難い
   にくい for かたい (2, 11).
 - **A verb for a noun or an adverb**: きまって 決まる for 決まって (6, 1), した する for 下 (5, 7,428), まるまる 丸まる for
   丸々 (4, 0), あく 開く for 悪 (2, 4). がんばって is 頑張る and no longer the cry inside a sentence: 21 lost, against
   1,225 of しまった and やった. These two are not in the counts above, which see no text. ああやった！ and
   あっしまった！ are the verb too, as something stands before them.
-- The other 14 have one each: 扱う, 建てる, 設ける, 巡る, 移す, 侵す, 卸す, 埋める うずめる, 打ち壊す, 遣う, 集う, 取っ手, 升 and 期待.
+- The other 13 have one each: 扱う, 建てる, 設ける, 巡る, 移す, 侵す, 卸す, 埋める うずめる, 打ち壊す, 遣う, 取っ手, 升 and 期待.
 
-**No piece in Tatoeba, found by tapping every such word**: ひこう 非行 and 飛行 are 轢く, and がろう 画廊 がる. In kana きている
-is 来る for 着る, あきました 開く for 飽きる, かっている 買う for 飼う and ぬっている 塗る for 縫う. In kanji 点した is さした for ともした,
-集った たかった for つどった, 脹れた ふくれた for はれた, 惚けた とぼけた for ぼけた, and 極めた きわめた where Bocchan has きめた.
+**Not in Tatoeba, or not by enough to count**, found by tapping those forms and every kana spelling that is also
+a form of another word:
+
+- **擦る is する**, right for マッチを擦った and wrong for 目を擦った, which was こする. する is the easier word.
+- In kanji 点した is さした for ともした, 集らない たからない for あつまらない, 脹れた ふくれた for はれた, 惚けた とぼけた for ぼけた, and 極めた
+  きわめた where Bocchan has きめた.
+- In kana きている is 来る for 着る, あきました 開く for 飽きる, かっている 買う for 飼う, ぬっている 塗る for 縫う, もえる 萌える for
+  燃える, はなす 話す for 放す, からなければ 駆る for 刈る, うえる 植える for 飢える, よむ 読む for 詠む, and others of the kind, always
+  the easier or the one of more senses.
+- ひこう 非行 and 飛行 are 轢く, and がろう 画廊 がる.
 
 **The books**: the stories in kana lose 12 places of 208: まきわく 枠 to 沸く (5), お腹がなおれば 治る to 直る (2), and one each of
 燃える to 萌える, 移す to 写す, 呼ぶ to 読む, 押さえる to 抑える and 飼う to 買う. In Bocchan 極めて きめて is きわめて (2 places),
-言付けた いいつけた is ことづけた, 顔が腫れて is 晴れて, 口留め とどめ, and 入らない as in its furigana. Of the 412 readings that
-change in the Aozora sample about 36 are lost: 入る is いる in 念の入った, 察し入る, 夜に入る and 入らせ給へ (about 12 of
+言付けた いいつけた is ことづけた, 顔が腫れて is 晴れて, 口留め とどめ, and 入らない as in its furigana. Of the 408 readings that
+change in the Aozora sample about 35 are lost: 入る is いる in 念の入った, 察し入る, 夜に入る and 入らせ給へ (about 12 of
 79), 抱く is いだく for a feeling (7 of 12), 了った is しまった (5), 通う (3), 断つ in 麺類を断って and 出口を断って (2 of 5),
-点す ともす (2), and one each of 埋める うずめる, 弾く はじく on an abacus, 解せぬ げせぬ, 集った つどった and 戦争を行って.
+点す ともす (2), and one each of 埋める うずめる, 弾く はじく on an abacus, 解せぬ げせぬ and 戦争を行って.
 
 What is first in an unresolved toss is not what is meant: とった is 摂る where it was 問う, and mostly 取る is
 meant. いった is 行く, 266 pieces, and as 言う, 192, it is wrong before and after.
@@ -715,9 +727,12 @@ its own.
 
 #### Rejected
 
-Won and lost are pieces in all the sentences, against 22,988 and 634:
+Won and lost are pieces in all the sentences, against 22,980 and 625:
 
-- **The exact level** and not by twos: 23,094 and 835. 開く becomes あく, なく 鳴く, すむ 住む and 逸れる はぐれる.
+- **One order for both questions**: 22,988 and 634. 覆った is くつがえった and 下りました くだりました, both ordinary words that
+  were right.
+- **The exact level between entries of one form too**: 23,094 and 835, before the two questions were told apart.
+  開く becomes あく, なく 鳴く, すむ 住む and 逸れる はぐれる. The next four were tried at the same time:
 - **The level before the spelling**: 22,736 and 761. **No level**: 22,553 and 779. **No senses**: 20,366 and 332,
   and いる stays 要る.
 - **No headword**: 23,005 and 639, and 空いた and 反った are one word in the tap and another in the furigana.
@@ -726,7 +741,7 @@ Won and lost are pieces in all the sentences, against 22,988 and 634:
   shorter word.
 - **The best candidate whatever its ending**: される loses to する, about 1,400 pieces.
 - **The frequency rank from `data/jlpt-words.csv`** in place of the level and the senses: 23,131 and 651, the
-  best of all, by 126 pieces. It is not in the dictionary, and a column for it is a download of the
+  best of all, by 125 pieces. It is not in the dictionary, and a column for it is a download of the
   whole file for every reader.
 - **Nouns by the same evidence**, tried with the exact level: 24,959 and 4,172. ない goes from 無い to the auxiliary, 2,544 pieces.
 - **Stems and orders against nouns too**: 23,858 and 1,806. とき 時 becomes とく, 1,127 pieces.

@@ -10,7 +10,14 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import type { LookupResult } from "./types";
-import { commonerFirst, compareUsage, kanaFit, sortByScoreAndUse, usageOf } from "./usage";
+import {
+  commonerFirst,
+  compareUsage,
+  kanaFit,
+  sortByScoreAndUse,
+  usageOf,
+  usageOfForm,
+} from "./usage";
 
 interface Shape {
   jlpt?: number;
@@ -71,6 +78,15 @@ describe("which of two words a page more likely means", () => {
     expect(commoner(soreru, hagureru, "逸れる")).toBe(false);
     const kaeru = { jlpt: 2, kanji: ["返る*", "反る*"], senses: 3 };
     expect(commoner({ jlpt: 2, kanji: ["反る*"], senses: 2 }, kaeru, "反る")).toBe(true);
+  });
+
+  it("counts the whole level, and no headword, between two dictionary forms", () => {
+    const against = (a: Shape, aWord: string, b: Shape, bWord: string) =>
+      compareUsage(usageOfForm(entry(a), aWord)!, usageOfForm(entry(b), bWord)!) > 0;
+    const oou = { jlpt: 3, kanji: ["覆う*"] };
+    expect(against(oou, "覆う", { jlpt: 2, kanji: ["覆る*"], senses: 2 }, "覆る")).toBe(true);
+    const oriru = { jlpt: 5, kanji: ["降りる*", "下りる*"], senses: 6 };
+    expect(against(oriru, "下りる", { jlpt: 2, kanji: ["下る*"], senses: 8 }, "下る")).toBe(true);
   });
 
   it("puts a verb before nouns in kana only where all of them are harder", () => {
@@ -167,6 +183,9 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["話が逸れた。", "逸れた", "逸れる"],
     ["席が空いた。", "空いた", "空く"],
     ["板が反った。", "反った", "反る"],
+    ["布で覆った。", "覆った", "覆う"],
+    ["御簾が下りました。", "下りました", "降りる"],
+    ["静かに開いて", "開いて", "開く"],
     ["何も変わらなかった。", "変わらなかった", "変わる"],
     ["むこうへ行く。", "むこう", "向こう"],
   ])("a tap in %s on %s answers %s", async (text, span, expected) => {
@@ -239,6 +258,11 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["逸れて", "そ"],
     ["空いた", "す"],
     ["反った", "そ"],
+    ["覆った", "おお"],
+    ["覆っている", "おお"],
+    ["下りました", "お"],
+    ["下りたい", "お"],
+    ["開いて", "ひら"],
     ["解った", "わか"],
     ["解いた", "と"],
     ["向う", "むこ"],

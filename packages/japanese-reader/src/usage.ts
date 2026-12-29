@@ -48,25 +48,39 @@ function isUsualSpelling(entry: UsedWord, word: string): boolean {
   return entry.kanji[0]?.text === word && scoreKanaSpelling(entry) === 10;
 }
 
+/** How usual it is to write `entry` as `word`. */
+function fitOf(entry: UsedWord, word: string): number {
+  return KANJI.test(word) ? Number(isUsualSpelling(entry, word)) : kanaFit(entry);
+}
+
 /** Evidence of how likely a page means a word, the strongest first. */
 export type Usage = readonly number[];
 
 /**
- * How likely a page means `entry` by `word`, its dictionary form as the page would spell it.
- * Levels count by twos, N5 with N4: それる is N2 and はぐれる N3, and それる the commoner 逸れる.
- * The number of senses stands for frequency: 居る has more than 要る, both N5 and both common.
+ * How likely a page means `entry` by `word`, its dictionary form as the page would spell it, and
+ * not another entry of that form: そる for 反る, かえる under 返る. Levels count by twos, N5 with N4,
+ * since words of one spelling are ranked by the spelling: はぐれる is N3 and それる, the commoner
+ * 逸れる, N2. The number of senses stands for frequency: 居る has more than 要る.
  * Null for what does not inflect: nouns keep their place, or 向う むこう would be 向かう.
  */
 export function usageOf(entry: UsedWord, word: string): Usage | null {
   if (!isVerbOrAdjective(entry)) return null;
-  const inKanji = KANJI.test(word);
   return [
     Number(entry.common),
-    inKanji ? Number(isUsualSpelling(entry, word)) : kanaFit(entry),
-    Number(inKanji && entry.kanji[0]?.text === word),
+    fitOf(entry, word),
+    Number(KANJI.test(word) && entry.kanji[0]?.text === word),
     Math.floor((entry.jlptLevel ?? 0) / 2),
     entry.senses.length,
   ];
+}
+
+/**
+ * The same between two dictionary forms, 覆う and 覆る for 覆った. Each spelling has a level of its
+ * own here, so all of it counts, and 下りる is no less likely for being listed under 降りる.
+ */
+export function usageOfForm(entry: UsedWord, word: string): Usage | null {
+  if (!isVerbOrAdjective(entry)) return null;
+  return [Number(entry.common), fitOf(entry, word), entry.jlptLevel ?? 0, entry.senses.length];
 }
 
 export function compareUsage(a: Usage, b: Usage): number {
