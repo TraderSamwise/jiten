@@ -675,7 +675,8 @@ export function prependBackSlice(html: string, charCount?: number): void {
   state.currentPage = Math.round(-state.pageEl!.scrollLeft / state.columnWidth) + 1;
   state.currentPage = Math.max(1, Math.min(state.currentPage, state.totalPages));
   updatePageInfo();
-  if (turned) reportScroll();
+  // A page that showed padding starts with what took its place.
+  if (turned || prevOffset < 0) reportScroll();
   reportPageRendered();
 
   postSliceReport({ type: "backPrefetchDone" });

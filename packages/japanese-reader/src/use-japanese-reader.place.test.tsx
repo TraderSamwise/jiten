@@ -776,6 +776,23 @@ describe("9: earlier pages arriving", () => {
     expect((await reader.close()).charOffset).toBe(place + PAGE);
   });
 
+  test("on a page partly blank before them is the place from then on", async () => {
+    const reader = await open({ charOffset: 1050 - LINE * 2 });
+    const opened = placeOf(firstLine());
+    // To the start of what is loaded before the hook has heard of any turn.
+    for (let i = 0; i < 12; i++) reader.back();
+    expect(firstLine()).toBe("");
+    const lastShown = shownText().at(-1);
+    await reader.settle();
+    const place = placeOf(firstLine());
+    expect((opened - place) % PAGE).toBe(0);
+    expect(shownText().at(-1)).toBe(lastShown);
+    reader.resize();
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(place);
+    expect((await reader.close()).charOffset).toBe(place);
+  });
+
   test("does not move a page that starts off the grid", async () => {
     const reader = await open({ charOffset: 1050 - LINE * 2 });
     // To the start of what is loaded, which is padded to line up, and on by one.
