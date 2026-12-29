@@ -24,7 +24,16 @@ function DialogBackground({ onPress, isOnlyWayOut, className }: DialogBackground
   const props = { testID: "dialog-background", className: cn("absolute inset-0", className) };
   if (!onPress) return <View {...props} />;
   if (isOnlyWayOut)
-    return <Pressable {...props} role="button" aria-label="Close" onPress={onPress} />;
+    return (
+      <Pressable
+        {...props}
+        // A browser may make a button no larger than its text, whatever its edges are.
+        className={cn(props.className, "h-full w-full")}
+        role="button"
+        aria-label="Close"
+        onPress={onPress}
+      />
+    );
   return (
     <Pressable {...props} accessible={false} aria-hidden tabIndex={NO_FOCUS} onPress={onPress} />
   );
