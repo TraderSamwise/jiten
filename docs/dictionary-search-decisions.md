@@ -14,14 +14,15 @@ dictionary word each stretch of text is:
 
 - **Queries:** each word as it is written there, in kana, in romaji and in kanji; its
   conjugated forms; its beginnings (two and three kana, four letters); the first meaning of
-  each word in the JLPT lists, and 402 everyday English words picked by hand.
+  the words of levels N5 to N3, and 402 everyday English words picked by hand.
 - **Right answer:** the word that the sentences have most often for that text. Only clear
   cases count, where it is at least three times as frequent as the next.
 - **By use** weighs a query by the number of times its word occurs.
 
 Limits: the sentences lean towards textbook Japanese, and 彼, 彼女 and 私 alone outweigh
 thousands of words. An English query has several good answers and only one of them counts, so
-the English figures are useful for comparison and too low taken alone.
+the English figures are useful for comparison and too low taken alone. The queries from the
+JLPT lists come from the words that the order prefers, so the ones picked by hand weigh more.
 
 The built dictionaries are not in the repository, so CI skips `scripts/search.test.ts`. Run it
 locally. It covers both paths: with full-text search, as on phones, and without, as on the web.
@@ -33,16 +34,22 @@ character, 65 for two, 60 for three. Common words of the same length all tied an
 order of their JMdict number, so は gave 羽, on its side spelling は, before 歯 and the
 particle, and the first card of "go" was the board game, not 行く.
 
-`entries.jlpt_level` is made from a frequency list, and every one of the 22,575 common words
-has one, so it is the frequency the dictionary already carries. `frequencyOf()` is the one
-place that turns it into SQL: a level is worth 10, the length 0 to 7 within it, and words that
-are not common stay below all of these. Kana, kanji, romaji, conjugated forms and every tier
+Every one of the 22,575 common words has an `entries.jlpt_level`: from a frequency list for
+15,363 of them, from the JLPT vocabulary lists for 6,698, and by hand for 514 (see
+`data/README.md`). That is the nearest thing to a frequency that the dictionary has.
+
+`frequencyOf()` is the one place that turns it into SQL: a level is worth 10, the length 0 to 7
+within it, and words that are not common stay below all of these. Kana, kanji, romaji, conjugated forms and every tier
 of the English search use it. It is in the SQL because each of those queries has a `LIMIT`:
 one kana begins thousands of words, and an order applied afterwards cannot bring back what was
 cut off.
 
-How well a word matches still decides first: all of this is worth less than the smallest step
-between a better match and a worse one.
+How well a word matches still decides first: all of this is worth less than the step between a
+better kind of match and a worse one. Only among conjugated forms does it mix with the rest: a
+level is worth 10 there, and each step of the conjugation costs 5.
+
+Without the column, as in dictionaries from before version 12, the length decides as it did.
+The app replaces those, and the reader's lookup cannot read them either.
 
 ### Whole matches need more than the level
 
@@ -71,15 +78,15 @@ First word right, in % of the queries (by use):
 | Kana                     | 2,769 | 89.9 (65.5) | 97.0 (98.7) | 224 |   26 |
 | Romaji                   | 2,764 | 90.9 (70.6) | 95.8 (90.1) | 151 |   14 |
 | Kanji                    | 2,418 | 98.4 (97.4) | 99.2 (99.2) |  26 |    7 |
-| Conjugated, in kanji     | 1,684 | 84.9 (70.1) | 86.0 (71.4) |  25 |    7 |
-| Conjugated, in kana      | 1,823 | 71.6 (43.9) | 74.7 (47.3) |  69 |   15 |
-| Conjugated, in romaji    | 1,828 | 69.9 (42.7) | 73.0 (46.0) |  68 |   15 |
+| Conjugated, in kanji     | 1,675 | 84.9 (70.1) | 86.0 (71.4) |  25 |    7 |
+| Conjugated, in kana      | 1,748 | 71.6 (43.9) | 74.7 (47.3) |  69 |   15 |
+| Conjugated, in romaji    | 1,750 | 69.9 (42.7) | 73.0 (46.0) |  68 |   15 |
 | English, picked by hand  |   402 | 62.9 (65.0) | 85.3 (78.2) | 100 |   10 |
 | English, "to" and a verb |    92 | 67.4 (68.9) | 81.5 (83.7) |  14 |    1 |
-| English, JLPT lists      | 3,583 | 76.6 (64.3) | 86.7 (75.4) | 422 |   61 |
+| English, N5 to N3        | 3,583 | 76.6 (64.3) | 86.7 (75.4) | 422 |   61 |
 
 The first card has the word in 93.8% of the queries picked by hand (86.3 before) and in 96.5%
-of those from the JLPT lists (94.1).
+of those from N5 to N3 (94.1).
 
 While typing, the word is among the first five:
 
@@ -92,18 +99,26 @@ While typing, the word is among the first five:
 Five levels are coarse: hundreds of words share one. The last column is what a real frequency
 rank in the dictionary could reach, and needs a new dictionary.
 
-The web has no full-text search and finds the English words another way. The kana, kanji and
-romaji part is the same code: 11,814 Japanese queries give exactly the same lists on both.
+The web has no full-text search and finds the English words another way. The Japanese part
+is the same code: 11,814 queries in kana and kanji give exactly the same lists on both.
 
 The small dictionary has the same columns and gains as much (kana 81.2 to 88.4, romaji 82.2 to
-87.1, English picked by hand 62.9 to 85.3). Search inside a list finds the same words in a
-better order. A search takes up to 0.4 ms longer with full-text search, where it takes 0.4 to
+87.1, English picked by hand 62.9 to 85.3). A search takes up to 0.4 ms longer with full-text search, where it takes 0.4 to
 9 ms on a desktop; without it, 140 to 470 ms, there is no difference beyond the noise of 2%.
+
+### Search inside a list
+
+The JLPT lists are split by the same level, so the limit of an English step would leave out the
+low ones as a block: "of" found 6 words of N1 instead of 690. Where a limit cuts something off,
+`matchByFrequency()` therefore asks a second time for the words of the list alone. Now all of
+them are found, 1,600 for "of". For the broadest queries in a list of 10,575 words that takes up
+to twice as long as before (0.15 to 0.3 s on a desktop for "a").
 
 ### Accepted losses
 
 - **The level is wrong for one reading.** 石 gives こく (level 5) before いし, 心 しん, 米 べい,
-  忠実 まめ, 分 ぶん; しん 心, へい 兵, ぶたい 部隊, さつ 札, もと 下. This is for the data to mend.
+  忠実 まめ, 分 ぶん; しん 心, へい 兵, ぶたい 部隊, さつ 札, もと 下. This is for the data to mend:
+  the frequency list counts 石 and 心 as they are written, whatever the reading.
 - **The rarer of two words has the better level.** なく 鳴く before 泣く, たより 頼り before 便り,
   ひなん 避難 before 非難, ゆうかん 夕刊 before 勇敢, してき 私的 before 指摘, おろか 疎か before
   愚か, しょく 食 before 職, かる 駆る before 刈る, がい 外 before 害.
@@ -117,11 +132,23 @@ better order. A search takes up to 0.4 ms longer with full-text search, where it
 - **English.** "he" gives そいつ and あいつ before 彼 on the same card, as 彼 is level 4. "story"
   お話 before 話, "telephone" テレホン before 電話, "word" 言 before 言葉, "early" 早々 before
   早く, "life" 生涯 before 生活, "minute" 微細 before 分, "learn" 身につける before 覚える,
-  "fire" 放つ before 火, "safe" 大丈夫 before 安全, "if" なら before と. The 61 of the JLPT lists
-  are of this kind: another word with the same meaning and a better level.
+  "fire" 放つ before 火, "safe" 大丈夫 before 安全, "if" なら before と.
+- **English, N5 to N3.** Another word with the same meaning has a better level. Each query is
+  followed by the word that is now first: he 其奴, if なら, like 如し, only のみ, lovely 愛しい,
+  space 空間, early 早々, life 生涯, word 言, want 欲する, rescue 救出, story お話, that is so
+  そうです, evening meal 夕飯, common 尋常, protect 庇う, breakfast 朝ごはん, a year 半年, force 部隊,
+  expectation 思惑, pride プライド, miserable 情けない, furthermore 他にも, diligent 忠実, impact
+  インパクト, restoration 修復, give up 思い切る, fight 闘争, terrible すっごい, cover 埋める, hold in
+  one's arms 抱く, accomplish 全うする, guess 憶測, that is to say と言うことは, anyhow 兎もあれ,
+  treatment 処遇, memory 見覚え, gold 金色, substance 実体, rope 縄, ghost 妖怪, elevation 高揚,
+  bathroom 風呂場, damage ダメージ, illustration イラスト, performance 本番, softly ふわり, deterioration
+  劣化, reward 見返り, prince 公爵, recommendation 推奨, this and that そんなこんな, rough ラフ,
+  combination コンビ, unreliable 頼りない, shell 砲弾, removal 撤収, moving 転移, sunset 暮れ, vitality
+  生命力, tactics 戦法.
 - **Conjugated forms.** いたします gives 居る before 致す, しまって 閉まる before 仕舞う, しめした
   締める before 示す, すみました 住む before 済む, 支えて 閊える before 支える, 触れて 触る before
-  触れる, 立てている 立つ before 立てる. The cost of a conjugation step is small next to a level.
+  触れる, 立てている 立つ before 立てる, とおそう 遠い before 通す, あわせよう 会う before 合わせる,
+  なした 為す before 成す. The cost of a conjugation step is small next to a level.
 - **While typing**, some words leave the first five for commoner ones: "kot" こと (3rd to 12th),
   "tok" とき (2nd to 15th), ちゅ ちゅう (2nd to 11th), "tsuk" つき (2nd to 8th). 220 words enter
   the first five after two kana and 47 leave; after four letters 283 and 51.

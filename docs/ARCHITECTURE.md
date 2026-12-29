@@ -679,7 +679,7 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 
 - Dictionary forms always rank below exact and prefix matches, and are dropped when those already fill the page.
 - Romaji is converted to kana and treated the same way, but only when the query matches nothing in English, so English results never change.
-- Equally good matches come in the order of their JLPT level, which stands for frequency, on phones and on the web alike. `frequencyOf()` is the SQL for it, and `weighSpellings()` corrects it for words spelled exactly as typed: は is the particle before it is 歯. Read [dictionary-search-decisions.md](dictionary-search-decisions.md) before changing the order: it has the numbers, the accepted losses and what was rejected.
+- Equally good matches come in the order of their JLPT level, which stands in for frequency, on phones and on the web alike. `frequencyOf()` is the SQL for it, and `weighSpellings()` corrects it for words spelled exactly as typed: は is the particle before it is 歯. Read [dictionary-search-decisions.md](dictionary-search-decisions.md) before changing the order: it has the numbers, the accepted losses and what was rejected.
 
 ## Kanji search
 
@@ -701,7 +701,7 @@ The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a
 The dictionary and the user's data are separate databases, which cannot be joined. So `searchListEntries()` in `db/search.ts` gives the ids of the list to a normal dictionary search and keeps what is in the list.
 
 - **Spelling, in kana, kanji or romaji:** finds every word of the list that begins with the query. One kana begins thousands of words, more than the search looks at, so in that case `matchPrefixes()` asks a second time for those of the list alone.
-- **Meaning:** looks at the 1,000 to 2,000 best matches of the whole dictionary, so a word like "to" or "of", which more entries have, can leave some of the list out.
+- **Meaning:** finds every word of the list too. The English search looks at the 1,000 to 2,000 most common matches of the dictionary, and where that limit cuts some off, `matchByFrequency()` asks a second time in the same way.
 
 Kanji entries in lists are searched separately via simple literal/meaning matching since kanji lists are small.
 

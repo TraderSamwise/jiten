@@ -460,6 +460,22 @@ describe("searchDictionary on words that match equally well", () => {
     expect(await searchListEntries(db, "thing", list)).toEqual([6000001, 6000000]);
   });
 
+  test.each([true, false])("a list has all words of a meaning, FTS5 %s", async (fts5) => {
+    const common = Array.from({ length: 2100 }, (_, i) => noun(`常${i}`, `た${i}`, `ta${i}`, 5));
+    add(...common, noun("稀", "まれ", "mare", 1));
+    const searched = {
+      getAllAsync: async (sql: string, params: unknown[]) => {
+        if (!fts5 && sql.includes("MATCH")) throw new Error("no such module: fts5");
+        return raw.prepare(sql).all(...params);
+      },
+    } as unknown as SQLiteDatabase;
+    vi.resetModules();
+    const { searchListEntries: searchList } = await import("./search");
+    const rare = 6000000 + common.length;
+    expect(await searchList(searched, "thing", new Set([rare, 6000000]))).toEqual([6000000, rare]);
+    expect(await searchList(searched, "thi", new Set([rare]))).toEqual([rare]);
+  });
+
   test("an old dictionary without levels is still searched", async () => {
     add(noun("神", "かみ", "kami", 1), noun("髪型", "かみがた", "kamigata", 5));
     raw.exec("ALTER TABLE entries DROP COLUMN jlpt_level");
