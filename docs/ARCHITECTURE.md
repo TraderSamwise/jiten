@@ -1909,7 +1909,7 @@ There are two types of dictionary updates:
 **Major update (full re-download)** — for new tables with large data, FTS rebuilds, audio changes:
 
 1. Create a build-time migration and run `yarn migrate:dict` (rebuilds mini DB + manifest)
-2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`
+2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`, to a number above every `DICT_VERSION` that has shipped: a phone that client migrations brought to 27 is never offered a dictionary published as 27, so the next one is 28 or higher. If no migration has that number, add an empty one, as `023-version-bump.ts` is
 3. Run `yarn publish:dict` to upload to GitHub (publishes both `dictionary.db` and `dictionary-mini.db`)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
