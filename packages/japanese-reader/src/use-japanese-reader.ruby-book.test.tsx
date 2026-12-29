@@ -8,6 +8,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("react-native", () => ({
+  AppState: { addEventListener: () => ({ remove() {} }) },
   Dimensions: { get: () => ({ width: 390, height: 844 }) },
 }));
 
@@ -192,7 +193,7 @@ describe("a book that ships its own ruby", () => {
     await open();
     expect(book).toMatchObject({ charOffset: 640, totalChars: PAGE_CHARS, readComplete: true });
     expect(saves).toEqual([
-      { bookId: "b1", charOffset: 640, totalChars: PAGE_CHARS, readComplete: true },
+      { bookId: "b1", charOffset: 640, totalChars: PAGE_CHARS, isDerived: true },
     ]);
   });
 

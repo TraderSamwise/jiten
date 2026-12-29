@@ -12,6 +12,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 vi.mock("react-native", () => ({
+  AppState: { addEventListener: () => ({ remove() {} }) },
   Dimensions: { get: () => ({ width: 390, height: 844 }) },
 }));
 

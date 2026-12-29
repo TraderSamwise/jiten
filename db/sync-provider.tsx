@@ -52,6 +52,8 @@ interface SyncContextType {
   syncProgress: number;
   syncLabel: string;
   lastSyncAt: string | null;
+  /** When a sync last brought rows, or failed and may have. Can come before `lastSyncAt`. */
+  lastPullAt: string | null;
   lastError: string | null;
   /** `compareNow` when the user asked for a sync, rather than changed something. */
   triggerSync: (compareNow?: boolean) => Promise<SyncResult>;
@@ -151,6 +153,7 @@ const SyncContext = createContext<SyncContextType>({
   syncProgress: 0,
   syncLabel: "",
   lastSyncAt: null,
+  lastPullAt: null,
   lastError: null,
   triggerSync: async () => noopResult,
   markDirty: () => {},
@@ -194,6 +197,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     isRealUser ? "idle" : "disabled",
   );
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [lastPullAt, setLastPullAt] = useState<string | null>(null);
   const [syncProgress, setSyncProgress] = useState(0);
   const [syncLabel, setSyncLabel] = useState("");
   const [lastError, setLastError] = useState<string | null>(null);
@@ -714,12 +718,17 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           onLabel: setSyncLabel,
           onPullApplied: async (pulledRows) => {
             pulledRowsAppliedDuringSync = pulledRows;
+            setLastPullAt(new Date().toISOString());
             await noteRemovedBooks(userDb, turso).catch((err) =>
               console.warn("[SyncProvider] Noting removed books failed:", err),
             );
             await hydrateUserStores(userDb);
           },
         });
+        // The push takes a row instead of sending its own if the cloud has a newer one, and a
+        // sync that failed does not say whether it did.
+        if (!result.ok || result.pulled > pulledRowsAppliedDuringSync)
+          setLastPullAt(new Date().toISOString());
         if (result.ok) {
           // A change made since the sync began may have come too late for it
           if (changesRef.current === changesBefore) {
@@ -831,6 +840,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         syncProgress,
         syncLabel,
         lastSyncAt,
+        lastPullAt,
         lastError,
         triggerSync,
         markDirty,

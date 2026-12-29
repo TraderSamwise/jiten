@@ -11,6 +11,7 @@ import {
   LayoutChangeEvent,
 } from "react-native";
 import { useLocalSearchParams } from "expo-router";
+import { useFocusEffect } from "@react-navigation/native";
 import { useColorScheme } from "nativewind";
 import { useAtom } from "jotai";
 import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScreen";
@@ -482,7 +483,7 @@ export default function BookReaderScreen() {
   const isDark = colorScheme === "dark";
   const userDb = useUserDb();
   const { dictDb, extendedDb } = useDatabase();
-  const { markDirty, triggerSync } = useSync();
+  const { markDirty, triggerSync, lastPullAt } = useSync();
   const { getToken } = useAuth();
   const { webBgStyle } = useWebBackdrop(15);
   const [readerHeight, setReaderHeight] = useState(Dimensions.get("window").height);
@@ -543,17 +544,10 @@ export default function BookReaderScreen() {
     }).start();
   }, [advancedReadingPatternsAnim, showAdvancedReadingPatterns]);
 
+  // A new one whenever a sync brings rows, or fails and may have: this book may have been read on another device.
   const bookSource = useMemo(
-    () =>
-      userDb
-        ? createJitenReaderBookSource(userDb, markDirty)
-        : {
-            loadBook: async () => null,
-            saveProgress: async () => {},
-            savePreferences: async () => {},
-            markOpened: async () => {},
-          },
-    [markDirty, userDb],
+    () => (userDb ? createJitenReaderBookSource(userDb, markDirty) : null),
+    [markDirty, userDb, lastPullAt],
   );
 
   const furiganaPinStore = useMemo(
@@ -651,9 +645,12 @@ export default function BookReaderScreen() {
     furiganaPins,
   } = reader;
 
-  useEffect(() => {
-    if (missingBook) goBack();
-  }, [goBack, missingBook]);
+  // Not from behind another tab, which it would take the user out of.
+  useFocusEffect(
+    useCallback(() => {
+      if (missingBook) goBack();
+    }, [goBack, missingBook]),
+  );
 
   const handleChooseFuriganaReading = useCallback(
     (reading: string) => {

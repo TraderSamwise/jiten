@@ -21,6 +21,7 @@ import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { importArticle } from "@/lib/article-import";
 import { addDownloaded, setBookSaved } from "@/lib/saved-books";
+import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
@@ -272,6 +273,24 @@ describe("two devices, one account", () => {
     await softDelete(b.db, "books", "id = ?", [id]);
     await settle();
     expect(await count(a, "books WHERE deleted_at IS NULL")).toBe(0);
+  });
+
+  it("keeps the place read last though another device opened the book before it had synced", async () => {
+    const [a, b] = devices;
+    await a.db.runAsync(
+      "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES ('b', 'B', 'text', ?, ?)",
+      [now(), now()],
+    );
+    await settle();
+    const open = ({ db }: Device) => createJitenReaderBookSource(db, () => {});
+    await open(a).saveProgress({ bookId: "b", charOffset: 500 });
+    await syncOn(a);
+    // As a tab does that the browser opens again as it starts.
+    await open(b).loadBook("b");
+    await open(b).markOpened!("b");
+    await settle();
+    for (const device of devices)
+      expect(await open(device).loadBook("b")).toMatchObject({ charOffset: 500 });
   });
 
   /** Lets `device` give up the first request that matches, and returns what makes it arrive. */

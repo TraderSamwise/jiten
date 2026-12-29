@@ -562,6 +562,35 @@ describe("SyncProvider", () => {
     expect(noted).toEqual({ key: "removed_book:book" });
   });
 
+  it("tells the pages of rows that came instead of what it sent", async () => {
+    mockSync.mockResolvedValue({ ok: true, pulled: 0, pushed: 1 });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(1000);
+    expect(result.current.lastPullAt).toBeNull();
+    mockSync.mockResolvedValue({ ok: true, pulled: 1, pushed: 0 });
+    await act(async () => void result.current.triggerSync());
+    await settle();
+    expect(result.current.lastPullAt).not.toBeNull();
+  });
+
+  it("tells the pages of rows it has pulled before it goes on", async () => {
+    mockSync.mockImplementation(async (...args: any[]) => {
+      await args[2].onPullApplied(1);
+      return new Promise(() => {});
+    });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(result.current).toMatchObject({ lastSyncAt: null, lastPullAt: expect.any(String) });
+  });
+
+  it("has the pages look again after a sync that failed, as it may have brought rows", async () => {
+    mockSync.mockResolvedValue({ ok: false, error: "full", pulled: 0, pushed: 0 });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(result.current).toMatchObject({ lastSyncAt: null, lastPullAt: expect.any(String) });
+  });
+
   it.each([
     ["is tried again at the next tick", "SERVER_ERROR: Server returned HTTP status 401", 2, "idle"],
     ["waits for a change or the tenth tick", "no such table: lists", 1, "error"],

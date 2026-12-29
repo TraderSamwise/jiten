@@ -13,6 +13,7 @@ import { createTestDb } from "./test-db";
 
 const h = vi.hoisted(() => ({
   userDb: null as unknown,
+  onUserDb: new Set<() => void>(),
   databases: {} as Record<string, unknown>,
   params: {} as Record<string, string>,
   isFocused: true,
@@ -157,7 +158,13 @@ vi.mock("@/lib/auth", () => {
     withClerk: (Page: unknown) => Page,
   };
 });
-vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
+vi.mock("@/db/user-provider", () => {
+  const subscribe = (listener: () => void) => {
+    h.onUserDb.add(listener);
+    return () => h.onUserDb.delete(listener);
+  };
+  return { useUserDb: () => React.useSyncExternalStore(subscribe, () => h.userDb) };
+});
 vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
 vi.mock("@/db/sync-provider", () => {
   const sync = {
@@ -320,6 +327,13 @@ export function setFocused(isFocused: boolean) {
 /** As while another window still had it. */
 export function closeExtendedDb() {
   h.databases = { ...h.databases, extendedDb: null };
+}
+
+/** Null as while it is opened, and while another window has it. */
+export async function setUserDb(userDb: UserDb | null) {
+  h.userDb = userDb;
+  await act(async () => h.onUserDb.forEach((listener) => listener()));
+  await settle();
 }
 
 /** Where the router was sent since this was last asked. */

@@ -1,5 +1,7 @@
 import { lengthBeforeBars } from "@tradersamwise/jiten-reader-core";
 import type { ReaderBookRecord, ReaderBookSource } from "@tradersamwise/jiten-reader-react-native";
+import type { WrappedUserDb } from "@/db/user-db";
+import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 
 /** Until March 2026 a place was the share of the book read, in `scroll_position`. */
 function readPlace(row: any): Pick<ReaderBookRecord, "charOffset" | "totalChars"> {
@@ -24,21 +26,45 @@ function parseReaderBookRow(row: any): ReaderBookRecord {
 }
 
 export function createJitenReaderBookSource(
-  userDb: {
-    getFirstAsync<T = any>(sql: string, params?: any): Promise<T | null>;
-    runAsync(sql: string, params?: any): Promise<unknown>;
-  },
+  userDb: WrappedUserDb,
   markDirty: () => void,
 ): ReaderBookSource {
+  /** The `updated_at` of the book as it was last read. */
+  let loadedVersion: string | null = null;
   return {
     async loadBook(bookId) {
-      const row = await userDb.getFirstAsync<any>(
-        "SELECT * FROM books WHERE id = ? AND deleted_at IS NULL",
-        [bookId],
-      );
+      const read = () =>
+        userDb.getFirstAsync<any>("SELECT * FROM books WHERE id = ? AND deleted_at IS NULL", [
+          bookId,
+        ]);
+      let row = await read();
+      if (!row?.raw_content) {
+        // Otherwise only the library makes the starter book, and a link can come before it.
+        await seedDefaultBookIfNeeded(userDb).catch((err) =>
+          console.error("[reader] could not make the starter book", err),
+        );
+        row = await read();
+      }
+      loadedVersion = row?.updated_at ?? null;
       return row ? parseReaderBookRow(row) : null;
     },
-    async saveProgress({ bookId, charOffset, totalChars, readComplete }) {
+    async saveProgress({ bookId, charOffset, totalChars, readComplete, isDerived }) {
+      if (isDerived) {
+        // A newer row that a sync brought meanwhile keeps its own place. One that only got
+        // another font size, or was saved to the library, is still at this one.
+        await userDb.runAsync(
+          "UPDATE books SET char_offset = ?, scroll_position = 0, total_chars = ?, read_complete = COALESCE(?, read_complete) WHERE id = ? AND (updated_at = ? OR char_offset = ?)",
+          [
+            charOffset,
+            totalChars,
+            readComplete == null ? null : Number(readComplete),
+            bookId,
+            loadedVersion,
+            charOffset,
+          ],
+        );
+        return;
+      }
       await userDb.runAsync(
         "UPDATE books SET char_offset = COALESCE(?, char_offset), scroll_position = CASE WHEN ? IS NULL THEN scroll_position ELSE 0 END, total_chars = COALESCE(?, total_chars), read_complete = COALESCE(?, read_complete), updated_at = ? WHERE id = ?",
         [
@@ -62,13 +88,12 @@ export function createJitenReaderBookSource(
       markDirty();
     },
     async markOpened(bookId) {
-      const now = new Date().toISOString();
-      await userDb.runAsync("UPDATE books SET last_read_at = ?, updated_at = ? WHERE id = ?", [
-        now,
-        now,
+      // Not an edit, so `updated_at` stays: a book opened before the first sync would win over
+      // the place read on another device since. It is sent with the next place saved here.
+      await userDb.runAsync("UPDATE books SET last_read_at = ? WHERE id = ?", [
+        new Date().toISOString(),
         bookId,
       ]);
-      markDirty();
     },
   };
 }

@@ -12,6 +12,11 @@ export interface ReaderBookSource {
     charOffset?: number;
     totalChars?: number;
     readComplete?: boolean;
+    /**
+     * Only worked out on opening: the place counted anew, or that the end is on the page it is
+     * on. Nobody read on, so it is no edit that may win over a place read on another device.
+     */
+    isDerived?: boolean;
   }): Promise<void>;
   savePreferences?(input: { bookId: string; fontSize?: number }): Promise<void>;
   markOpened?(bookId: string): Promise<void>;
