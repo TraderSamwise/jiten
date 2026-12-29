@@ -755,13 +755,13 @@ spellings have such a tie, 63 of them compounds. The tie is now settled by this 
 (`nounReadingUsage`), asked in this order:
 
 1. **Not first an affix or an expression.** 通り is とおり, and どおり only behind another word. 疎か is おろそか, and おろか
-   only "not to mention", behind は or も.
+   first "not to mention", behind は or も.
 2. **Spelled so.** The spelling is marked common for this word: 何時 is なんじ, and いつ only as a rare spelling.
 3. **Not a word of kana**, for a compound: 忠実 is ちゅうじつ, since まめ is mostly in kana. A lone kanji is not
    asked. 側 is mostly read そば, though そば is mostly in kana.
 4. **No other common spelling**, again for a compound: 人事 is じんじ, since ひとごと is also 他人事. But 眼 is め, though
    め is mostly 目.
-5. **The JLPT level**, step by step: でき N3 before しゅったい N2, へた N5 before したて N2. For verbs it counts by twos.
+5. **The JLPT level**, step by step: でき N3 before しゅったい N2, へた N5 before したて N2. For two verbs of one spelling it counts by twos.
 
 The resolver's rank comes first as before, so a lone kanji is still kun. A noun and a verb do not
 trade places, and neither do two words that are not common.
@@ -769,7 +769,8 @@ trade places, and neither do two words that are not common.
 **Only a word as it is written.** With する or with a number in digits the old choice stays, since it can be
 the other word: 心中 is しんちゅう and 心中する しんじゅうする, 出来 でき and 出来する しゅったいする, 一行 いっこう and 1行 いちぎょう
 (いっこう with counters shown, from their table, as before). Only a stem in でき counts as written: 空できらきら is 空で and
-きらきら, and nearly never 空できる.
+きらきら, and nearly never 空できる. The cost is 何時できそう and 何時できあがる, いつ before and なんじ now. With another form of
+できる the old choice stays, also where で is the particle: 市場できた is いちば.
 Longer words that take their level from the word in front keep it too, 主な and 下手すると.
 
 **Only the furigana.** The order of a tap's entries is as it was. See "Rejected".
@@ -804,9 +805,9 @@ about 40 were right and are wrong, and more are wrong both times, mostly inside 
 `yarn check:tap-consistency`: 98.2%, 111 pairs, as before. `yarn sweep:render`: 23 of 100 chunks changed, by the
 readings above.
 
-The exact level is much the better for nouns: by twos 出来 and 床 stay as they were. Step 4 wins little in
-Tatoeba, and is there for 人事, an ordinary word that would be wrong without it. 疎か, in none of the texts, is the
-other such word.
+The exact level is much the better for nouns: by twos 出来 and 床 stay as they were. Step 4 decides
+two words, 人事 and 大家. It wins little in Tatoeba and is there for 人事, an ordinary word that would be wrong
+without it. Step 1 does the same for 疎か, which is in none of the texts.
 
 #### Accepted, by name
 
@@ -832,7 +833,9 @@ change loses and wins:
   Aozora sample. Without step 1 it would be right, and 通り wrong.
 - **面 is つら and no longer おもて**: 1 lost. Right in all 8 places in Bocchan, 面の皮. In the Aozora sample about as
   many are lost, 武蔵の面, as won. Modern text means めん, 47 times, which it gets neither way.
-- **大家 is たいか, also for a landlord**: 2 lost, 6 won. 大家さん is a word of its own and おおやさん.
+- **大家 is たいか, also for a landlord**: 2 lost, 6 won, all six a master of some field. Today a 大家 is mostly the
+  landlord, and 大家に家賃を払う, 大家と相談 and アパートの大家 were right before. It is the price of step 4. 大家さん is a word
+  of its own and おおやさん.
 - **直に is じきに, not じかに**: 1 lost, 5 won. 直に触れる is wrong now.
 - One lost each: 出来 for しゅったい in 重版出来 (8 won), 心中 しんちゅう for しんじゅう (1 won), 細々 ほそぼそ
   for こまごま (1 won), and in the Aozora sample 罰 ばつ for ばち (7 won), 緒 お for いとぐち and 背 せ for せい. 何分 なんぷん for なにぶん lost

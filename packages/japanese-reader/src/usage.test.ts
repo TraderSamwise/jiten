@@ -122,10 +122,23 @@ describe("which of two words a page more likely means", () => {
     expect(likelier("忠実", chuujitsu, { ...chuujitsu, jlpt: 2, uk: 0 })).toBe(true);
     const jinji = { jlpt: 2, kanji: ["人事*"] };
     expect(likelier("人事", jinji, { jlpt: 3, kanji: ["人事*", "他人事*"] })).toBe(true);
-    const orosoka = { jlpt: 1, kanji: ["疎か*"], tags: ["adj-na"], uk: 0 };
-    expect(likelier("疎か", orosoka, { ...orosoka, jlpt: 3, tags: ["exp"] })).toBe(true);
     const heta = { jlpt: 5, kanji: ["下手*"] };
     expect(likelier("下手", heta, { jlpt: 2, kanji: ["下手*"] })).toBe(true);
+  });
+
+  it("goes by the first sense for a word that needs another", () => {
+    const orosoka = entry({ jlpt: 1, kanji: ["疎か*"], tags: ["adj-na"], uk: 0 });
+    const [literal] = orosoka.senses;
+    const orokaOf = (first: string[]) => ({
+      ...orosoka,
+      jlptLevel: 3,
+      senses: [{ ...literal, partOfSpeech: first }, literal],
+    });
+    const compare = (first: string[]) =>
+      compareUsage(nounReadingUsage(orosoka, "疎か")!, nounReadingUsage(orokaOf(first), "疎か")!);
+    expect(compare(["exp"])).toBeGreaterThan(0);
+    expect(compare(["n", "suf"])).toBeLessThan(0);
+    expect(compare([])).toBeLessThan(0);
   });
 
   it("does not hold kana or another spelling against a lone kanji", () => {
