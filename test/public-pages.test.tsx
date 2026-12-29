@@ -74,7 +74,7 @@ describe("the policy", () => {
   /** A table that starts or stops to sync has to be told in the policy, and then here. */
   it("says what the cloud has a copy of, and what it has not", () => {
     const COPIED: Record<string, string> = {
-      lists: "your lists",
+      lists: "your lists with their study settings",
       list_entries: "your lists",
       srs_cards: "your flashcards with their progress",
       practice_sessions: "a summary of each practice session",
@@ -161,8 +161,5 @@ it("Settings leaves out no source of THIRD_PARTY_NOTICES.md", () => {
   // Settings credits data and assets, not the method of a course.
   const sections = notices.split(/^## /m).filter((part) => !/^(#|Acknowledgements)/.test(part));
   for (const section of sections)
-    expect([section, CREDITS.some(({ source }) => section.includes(source))]).toEqual([
-      section,
-      true,
-    ]);
+    expect([section, CREDITS.some(({ url }) => section.includes(url))]).toEqual([section, true]);
 });

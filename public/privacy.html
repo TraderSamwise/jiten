@@ -27,14 +27,15 @@
       <p>
         Jiten keeps your lists, flashcards, review and practice history, game scores, course
         progress, kanji notes, books, articles, reading positions and settings on your device. The
-        dictionary is there too, so searches in it run on your device.
+        dictionary is there too, so searches in it run on your device. A backup of your device, such
+        as iCloud, can include this data.
       </p>
 
       <h2>What an account adds</h2>
       <p>Our sign-in service Clerk keeps your email address and password.</p>
       <p>A cloud database keeps a copy of:</p>
       <ul>
-        <li>your lists, and your flashcards with their progress;</li>
+        <li>your lists with their study settings, and your flashcards with their progress;</li>
         <li>a summary of each practice session, and the words you mix up;</li>
         <li>your course progress and kanji notes;</li>
         <li>
@@ -44,8 +45,9 @@
       </ul>
       <p>
         It has no copy of your single reviews and answers, game scores, words marked for review,
-        your place in the built-in lists, or your settings. An account from before April 2026 can
-        still have older reviews and answers there.
+        your place in the built-in lists and their study settings, or what you choose in Settings.
+        An account from April 2026 or before can still have older reviews, answers and game scores
+        there.
       </p>
       <p>
         To keep to limits, our server counts the requests of your account for sync access and AI, by
@@ -67,7 +69,7 @@
         </li>
         <li>
           for a kanji story: the kanji, its keyword, which can be your own, and the names of its
-          parts.
+          parts, with notes on the kanji from other sources.
         </li>
       </ul>
       <p>
@@ -88,8 +90,8 @@
         <dd>The cloud database: the copy of your study data, and the counts of requests.</dd>
         <dt>Vercel</dt>
         <dd>
-          Our website and server run there. Its logs can have the address of a request and the id of
-          your account.
+          Our website and server run there. Its logs can have the web address of a request, with the
+          words of a book search in it, and the id of your account.
         </dd>
         <dt>OpenAI</dt>
         <dd>AI features, if you allow them: the text listed above, sent by our server.</dd>
@@ -108,10 +110,12 @@
         </dd>
         <dt>Book and article sites</dt>
         <dd>
-          When you open an online book, or search a site for one, that site, such as Aozora Bunko,
-          receives the request. The app asks it directly. The website asks through our server, so
-          the site sees the kind of your browser, but not your internet address. The picture of an
-          article comes from the site of the article.
+          When you open an online book, its site receives the request. When you search Syosetu, it
+          receives the words you type. A search of Aozora Bunko runs on your device, in a list
+          downloaded from there. The app asks these sites directly. The website asks them through
+          our server, so they see the kind of your browser, but not your internet address. A few
+          books of Aozora Bunko lie on other sites, which your browser asks directly. The picture of
+          an article comes from the site of the article.
         </dd>
         <dt>Apple or Google</dt>
         <dd>
@@ -151,8 +155,8 @@
       </p>
       <ul>
         <li>
-          Lists, flashcards, books, notes, course progress and practice summaries disappear from all
-          your devices with the next sync.
+          Lists, flashcards, books, notes, course progress, practice summaries and the words you mix
+          up disappear from all your devices with the next sync.
         </li>
         <li>
           Single reviews and answers, game scores and words marked for review are deleted on this
@@ -160,8 +164,10 @@
         </li>
         <li>
           Lists, flashcards, books, notes, course progress and the words you mix up are only marked
-          as deleted, on the device and in the cloud, so that a backup can bring them back. They are
-          removed when you delete your account. Removing the app removes what is on the device.
+          as deleted, on the device and in the cloud, so that a backup can bring them back. The same
+          is true when you delete a single list or book, or take a book out of your library. All of
+          it is removed when you delete your account. Removing the app removes your study data from
+          the device.
         </li>
       </ul>
       <p>

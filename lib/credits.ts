@@ -37,7 +37,7 @@ export const CREDITS: Credit[] = [
   },
   {
     source: "WordNet",
-    text: "English synonyms from WordNet. WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved.",
+    text: "English synonyms from WordNet. WordNet 3.1 Copyright 2011 by Princeton University. All rights reserved.",
     url: "https://wordnet.princeton.edu/",
   },
   {
