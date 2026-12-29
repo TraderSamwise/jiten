@@ -103,7 +103,7 @@ const useFocusEffect = (effect: () => void) => {
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => void) => useFocusEffect(effect),
   useLocalSearchParams: () => h.params,
-  useNavigation: () => ({ setOptions() {}, isFocused: () => true }),
+  useNavigation: () => ({ setOptions() {}, isFocused: () => true, addListener: () => () => {} }),
   useRouter: () => ({ push() {} }),
 }));
 vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: h.useSearchInAddress }));

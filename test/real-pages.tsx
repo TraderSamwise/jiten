@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   databases: {} as Record<string, unknown>,
   params: {} as Record<string, string>,
   isFocused: true,
+  onFocus: new Set<() => void>(),
   /** Where the router was sent. */
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
@@ -101,6 +102,10 @@ vi.mock("expo-router", () => {
       headers.forEach((show) => show(headerRight?.())),
     getState: () => ({ routes: [{ key: "1", name: "index" }] }),
     isFocused: () => h.isFocused,
+    addListener: (type: string, listener: () => void) => {
+      if (type === "focus") h.onFocus.add(listener);
+      return () => h.onFocus.delete(listener);
+    },
     setParams() {},
   };
   return {
@@ -294,6 +299,7 @@ export async function tapPercentage() {
 /** Whether the page is the one on top, or another lies over it. */
 export function setFocused(isFocused: boolean) {
   h.isFocused = isFocused;
+  if (isFocused) h.onFocus.forEach((listener) => listener());
 }
 
 /** As while another window still had it. */
