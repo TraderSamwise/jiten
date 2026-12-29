@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback, useReducer, useRef } from "react";
 import {
   View,
   Pressable,
@@ -15,6 +15,7 @@ import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookma
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { LoadFailed } from "@/components/LoadFailed";
+import { useRecount } from "@/hooks/useRecount";
 import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
 import { Badge } from "@/components/ui/badge";
@@ -120,6 +121,7 @@ export default function ListDetailScreen() {
   const [setupMode, setSetupMode] = useState(false);
   const [reviewCount, setReviewCount] = useState(0);
   const dayResetHour = useAtomValue(dayResetHourAtom);
+  const recount = useRecount(dayResetHour);
   const [newCount, setNewCount] = useState(0);
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
@@ -236,9 +238,11 @@ export default function ListDetailScreen() {
     if (lastSyncAt) loadEntriesFresh(true);
   }, [lastSyncAt]);
 
-  // A word can be removed or added on the page it was opened from here.
+  // A word can be removed or added on the page it was opened from here, and cards studied.
+  const [visits, noteVisit] = useReducer((n: number) => n + 1, 0);
   useFocusEffect(
     useCallback(() => {
+      noteVisit();
       setStudyLoading(false);
       if (isShownRef.current) loadEntriesFresh(true);
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -258,23 +262,40 @@ export default function ListDetailScreen() {
   }, [hasItems]);
 
   useEffect(() => {
+    let isCurrent = true;
     if (totalCount > 0 && list) {
-      updateStudyCount();
+      updateStudyCount(() => isCurrent);
     } else {
       setReviewCount(0);
       setNewCount(0);
     }
-  }, [totalCount, list?.flashcardMode, list?.studyPosition, dayResetHour]);
+    return () => {
+      isCurrent = false;
+    };
+  }, [
+    userDb,
+    totalCount,
+    list?.flashcardMode,
+    list?.studyPosition,
+    dayResetHour,
+    recount,
+    visits,
+    lastSyncAt,
+  ]);
 
-  async function updateStudyCount() {
+  /** Shows what it finds only while `isCurrent`: a later count may be done sooner. */
+  async function updateStudyCount(isCurrent: () => boolean) {
     if (!userDb || !list || !id) return;
     if (list.flashcardMode === "add_order") {
       const remaining = totalCount - (list.studyPosition ?? 0);
       setReviewCount(Math.max(0, remaining));
       setNewCount(0);
     } else {
-      setReviewCount(await countDueCards(userDb, id, dayResetHour));
-      setNewCount(await countNewWords(userDb, id));
+      const due = await countDueCards(userDb, id, dayResetHour);
+      const unseen = await countNewWords(userDb, id);
+      if (!isCurrent()) return;
+      setReviewCount(due);
+      setNewCount(unseen);
     }
   }
 

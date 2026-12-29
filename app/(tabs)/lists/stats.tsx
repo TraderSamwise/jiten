@@ -41,6 +41,7 @@ import {
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { getLogicalToday } from "@/lib/day-boundary";
+import { useRecount } from "@/hooks/useRecount";
 import type { DictEntry } from "@/db/types";
 import type { WrappedUserDb } from "@/db/user-db";
 import { reasonOf } from "@/lib/reason-of";
@@ -112,6 +113,7 @@ export default function StatsScreen() {
   const [dayAttempt, setDayAttempt] = useState(0);
 
   const effectiveListId = scope === "list" ? listId : undefined;
+  const recount = useRecount(dayResetHour);
   const todayStr = getLogicalToday(dayResetHour);
 
   useEffect(() => {
@@ -126,7 +128,7 @@ export default function StatsScreen() {
     return () => {
       isCurrent = false;
     };
-  }, [userDb, dictDb, scope, listId, dayResetHour, lastSyncAt, attempt]);
+  }, [userDb, dictDb, scope, listId, dayResetHour, recount, lastSyncAt, attempt]);
 
   useEffect(() => {
     if (!selectedDay) return;

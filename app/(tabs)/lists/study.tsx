@@ -68,6 +68,7 @@ import {
 } from "@/lib/typing-utils";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
+import { useRecount } from "@/hooks/useRecount";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
@@ -1099,6 +1100,8 @@ function StudyScreen() {
   const swipeAnimationEnabled = useAtomValue(flashcardSwipeAnimationAtom);
   const buttonAnimationEnabled = useAtomValue(flashcardButtonAnimationAtom);
   const dayResetHour = useAtomValue(dayResetHourAtom);
+  // Draws the screen again: on a new study day an answer may do something else than its button says.
+  useRecount(dayResetHour);
   const [markedSet, setMarkedSet] = useState<Set<string>>(new Set());
 
   // --- Single array + cursor (replaces queue/currentIndex/history/historyIndex/revealed) ---

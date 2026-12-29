@@ -1,24 +1,27 @@
 // @vitest-environment jsdom
 
-/** The due cards and the statistics screen, on a local user database. */
+/** The due cards, the statistics and the flags, on a local user database. */
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "./test-db";
 import type { WrappedUserDb } from "@/db/user-db";
 
 const h = vi.hoisted(() => ({
   userDb: null as unknown,
-  dictDb: {},
+  dictDb: {} as object | null,
   listId: undefined as string | undefined,
   lastSyncAt: null as string | null,
   /** Lookups in the dictionary, each waiting to be let through. */
   lookups: [] as { ids: number[]; answer: () => void }[],
 }));
 
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { AppState } = await vi.importActual<any>("./__mocks__/react-native");
   const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
+    AppState,
     View: Box,
     ScrollView: Box,
     ActivityIndicator: () => <span>loading</span>,
@@ -31,14 +34,17 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("react-native-svg", () => ({ default: () => null, Rect: () => null }));
-vi.mock("expo-router", () => ({ useLocalSearchParams: () => ({ listId: h.listId }) }));
+vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ listId: h.listId }),
+  useRouter: () => ({}),
+}));
 vi.mock("jotai", async (original) => ({
   ...(await original<object>()),
   useAtomValue: () => RESET_HOUR,
 }));
 vi.mock("@/stores/settings", () => ({ dayResetHourAtom: {} }));
 vi.mock("@/lib/icons", () => {
-  const names = ["ChevronLeft", "ChevronRight", "Check", "X"];
+  const names = ["ChevronLeft", "ChevronRight", "ChevronDown", "Check", "X"];
   return Object.fromEntries(names.map((name) => [name, () => <i>{name}</i>]));
 });
 vi.mock("@/lib/navigation", () => ({ useTabRouter: () => ({}), useSafeGoBack: () => () => {} }));
@@ -73,6 +79,7 @@ vi.mock("@/db/search", () => ({
     ),
 }));
 
+import MarkedForReviewScreen from "@/app/(tabs)/lists/marked-for-review";
 import StatsScreen from "@/app/(tabs)/lists/stats";
 import { DueCardsSection } from "@/components/DueCardsSection";
 import { dateToSrsEpochDays } from "@/stores/simple-srs";
@@ -91,6 +98,7 @@ beforeEach(async () => {
   db = createTestDb();
   h.userDb = db;
   h.listId = undefined;
+  h.dictDb = {};
   h.lookups = [];
   h.lastSyncAt = null;
   await db.runAsync(
@@ -157,6 +165,60 @@ describe("the days of the due cards", () => {
         "Today 1, Tomorrow, Friday, Saturday, Sunday, Monday, Tuesday 2, Wednesday+ 3",
       );
     });
+  });
+});
+
+describe("a page left open overnight", () => {
+  const evening = "2026-05-14T21:00:00";
+  /** The app comes back to the front the next morning, and nothing gives way to a spinner. */
+  async function comeBack() {
+    vi.setSystemTime(new Date("2026-05-15T08:00:00"));
+    act(() => (AppState as any)._simulateChange("active"));
+    expect(text()).not.toMatch(/loading/i);
+    await settle();
+  }
+
+  it("shows the statistics of the new day", async () => {
+    at("Europe/Berlin", evening);
+    await db.runAsync(
+      `INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at)
+       VALUES ('e', 1, 'flashcard', 1, ?)`,
+      [new Date("2026-05-14T20:00:00").toISOString()],
+    );
+    render(<StatsScreen />);
+    await settle();
+    expect(text()).toContain("Today1reviews");
+    await comeBack();
+    expect(text()).toContain("Today0reviews");
+  });
+
+  it("counts the cards that are due on it", async () => {
+    at("Europe/Berlin", evening);
+    await db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', 1, 'l', ?, 1, 1, 1, 1, 1, 0, 2, '', '')`,
+      [new Date("2026-05-15T20:00:00").toISOString()],
+    );
+    render(<DueCardsSection listId="l" flashcardMode="srs" showHeader={false} />);
+    await settle();
+    expect(text()).toContain("TodayChevronRightTomorrow1");
+    await comeBack();
+    expect(text()).toContain("Today1ChevronRightTomorrowChevronRight");
+  });
+
+  it("has the flags under their days", async () => {
+    at("Europe/Berlin", evening);
+    h.dictDb = null;
+    await db.runAsync(
+      "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('m', 1, 'l', ?)",
+      [new Date("2026-05-14T20:00:00").toISOString()],
+    );
+    render(<MarkedForReviewScreen />);
+    await settle();
+    expect([text().includes("Today1"), text().includes("Yesterday1")]).toEqual([true, false]);
+    await comeBack();
+    expect([text().includes("Today1"), text().includes("Yesterday1")]).toEqual([false, true]);
   });
 });
 
@@ -288,6 +350,11 @@ describe("the statistics screen", () => {
     render(<DueCardsSection listId="l" flashcardMode="srs" />);
     await settle();
     expect(text()).toContain("The cards could not be counted: disk I/O error");
+    // Nothing was counted yet that could stay on the screen meanwhile.
+    act(() => (AppState as any)._simulateChange("active"));
+    expect(text()).toBe("loading");
+    await settle();
+    expect(text()).toContain("could not be counted");
     isBroken = false;
     fireEvent.click(screen.getByText("Try again"));
     await settle();

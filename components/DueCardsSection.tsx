@@ -6,6 +6,7 @@ import { LoadFailed } from "@/components/LoadFailed";
 import { ChevronRight } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
+import { useRecount } from "@/hooks/useRecount";
 import { useListsStore } from "@/stores/lists";
 import { getCardStateDistribution, type CardDistribution } from "@/lib/practice-stats";
 import {
@@ -71,6 +72,7 @@ export function DueCardsSection({
   const userDb = useUserDb();
   const { lastSyncAt } = useSync();
   const dayResetHour = useAtomValue(dayResetHourAtom);
+  const recount = useRecount(dayResetHour);
   const [buckets, setBuckets] = useState<DayBucket[]>([]);
   const [cardDistribution, setCardDistribution] = useState<CardDistribution | null>(null);
   const [addOrderStats, setAddOrderStats] = useState<{
@@ -83,6 +85,9 @@ export function DueCardsSection({
   /** Raised to load again after a failure. */
   const [attempt, setAttempt] = useState(0);
 
+  // The numbers stay on the screen while the same ones are counted again.
+  useEffect(() => setLoading(true), [userDb, listId, flashcardMode]);
+
   useEffect(() => {
     let isCurrent = true;
     setFailure(null);
@@ -91,17 +96,15 @@ export function DueCardsSection({
       console.error("could not count the due cards:", err);
       const reason = err instanceof Error ? err.message : String(err);
       setFailure(`The cards could not be counted: ${reason}`);
-      setLoading(false);
     });
     return () => {
       isCurrent = false;
     };
-  }, [userDb, listId, flashcardMode, lastSyncAt, dayResetHour, attempt]);
+  }, [userDb, listId, flashcardMode, lastSyncAt, dayResetHour, recount, attempt]);
 
   /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
   async function loadStats(isCurrent: () => boolean) {
     if (!userDb) return;
-    setLoading(true);
 
     const distribution = showDeckBreakdown
       ? await getCardStateDistribution(userDb, listId, flashcardMode)
@@ -205,8 +208,8 @@ export function DueCardsSection({
     setLoading(false);
   }
 
-  if (loading) return <ActivityIndicator className="py-4" />;
   if (failure) return <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />;
+  if (loading) return <ActivityIndicator className="py-4" />;
 
   const deckBreakdown =
     showDeckBreakdown && cardDistribution

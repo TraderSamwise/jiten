@@ -8,6 +8,7 @@ import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
+import { useRecount } from "@/hooks/useRecount";
 import { getEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
 import { useListsStore } from "@/stores/lists";
@@ -42,6 +43,7 @@ export default function MarkedForReviewScreen() {
   const lists = useListsStore((s) => s.lists);
   const list = lists.find((l) => l.id === listId);
   const dayResetHour = useAtomValue(dayResetHourAtom);
+  const recount = useRecount(dayResetHour);
 
   const [scope, setScope] = useState<"list" | "all">(listId ? "list" : "all");
   const [loading, setLoading] = useState(true);
@@ -59,13 +61,20 @@ export default function MarkedForReviewScreen() {
 
   const effectiveListId = scope === "list" ? listId : undefined;
 
-  useEffect(() => {
-    loadData();
-  }, [userDb, dictDb, scope, listId, dayResetHour, lastSyncAt]);
+  // The flags stay on the screen while the same ones are looked up again.
+  useEffect(() => setLoading(true), [userDb, scope, listId]);
 
-  async function loadData() {
+  useEffect(() => {
+    let isCurrent = true;
+    loadData(() => isCurrent);
+    return () => {
+      isCurrent = false;
+    };
+  }, [userDb, dictDb, scope, listId, dayResetHour, recount, lastSyncAt]);
+
+  /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
+  async function loadData(isCurrent: () => boolean) {
     if (!drizzleDb) return;
-    setLoading(true);
 
     const lid = effectiveListId ?? null;
     const [r, d, w, m] = await Promise.all([
@@ -74,28 +83,28 @@ export default function MarkedForReviewScreen() {
       getMarkedByWeek(drizzleDb, dayResetHour, lid),
       getMarkedByMonth(drizzleDb, dayResetHour, lid),
     ]);
+    // The names first, or a flag that is new here would show without its own.
+    const allMarks = [...r, ...d, ...w, ...m].flatMap((g) => g.marks);
+    const wordIds = new Set<number>();
+    const kanjiLits = new Set<string>();
+    for (const mark of allMarks) {
+      if (mark.kanjiLiteral) kanjiLits.add(mark.kanjiLiteral);
+      else if (mark.entryId) wordIds.add(mark.entryId);
+    }
+    const [entries, kanjis] = await Promise.all([
+      dictDb && wordIds.size > 0 ? getEntries(dictDb, [...wordIds]) : [],
+      dictDb && kanjiLits.size > 0 ? getKanjiBatchAsync(dictDb, [...kanjiLits]) : [],
+    ]);
+
+    if (!isCurrent()) return;
+    if (dictDb) {
+      setEntryMap(new Map(entries.map((e) => [e.id, e])));
+      setKanjiMap(new Map(kanjis.map((k) => [k.literal, k])));
+    }
     setWindows(r);
     setDays(d);
     setWeeks(w);
     setMonths(m);
-
-    // Resolve entries for display
-    if (dictDb) {
-      const allMarks = [...r, ...d, ...w, ...m].flatMap((g) => g.marks);
-      const wordIds = new Set<number>();
-      const kanjiLits = new Set<string>();
-      for (const mark of allMarks) {
-        if (mark.kanjiLiteral) kanjiLits.add(mark.kanjiLiteral);
-        else if (mark.entryId) wordIds.add(mark.entryId);
-      }
-      const [entries, kanjis] = await Promise.all([
-        wordIds.size > 0 ? getEntries(dictDb, [...wordIds]) : [],
-        kanjiLits.size > 0 ? getKanjiBatchAsync(dictDb, [...kanjiLits]) : [],
-      ]);
-      setEntryMap(new Map(entries.map((e) => [e.id, e])));
-      setKanjiMap(new Map(kanjis.map((k) => [k.literal, k])));
-    }
-
     setLoading(false);
   }
 

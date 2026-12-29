@@ -11,6 +11,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WrappedUserDb } from "@/db/user-db";
 import { createTestDb } from "./test-db";
@@ -32,9 +33,11 @@ const h = vi.hoisted(() => ({
   span: ({ children, label }: any) => <span>{children ?? label}</span>,
 }));
 
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { AppState } = await vi.importActual<any>("./__mocks__/react-native");
   const View = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
+    AppState,
     View,
     ScrollView: View,
     Modal: View,
@@ -508,8 +511,21 @@ describe("the list page", () => {
         [`c${id}`, id, soon, state, AT, AT],
       );
     }
-    await open(2);
+    const page = await open(2);
     await screen.findByText("Study (1 due)");
+    // The next morning both are, and after a session none.
+    vi.setSystemTime(new Date(2026, 2, 11, 8));
+    act(() => (AppState as any)._simulateChange("active"));
+    await screen.findByText("Study (2 due)");
+    // A sync brings the review of one, from another device.
+    const reviewed = new Date(2026, 2, 20).toISOString();
+    await h.userDb.runAsync("UPDATE srs_cards SET due = ? WHERE id = 'c1'", [reviewed]);
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await screen.findByText("Study (1 due)");
+    await h.userDb.runAsync("UPDATE srs_cards SET state = 2, due = ?", [reviewed]);
+    await act(async () => h.focus.at(-1)!());
+    await screen.findByText("Study");
     vi.useRealTimers();
   });
 
