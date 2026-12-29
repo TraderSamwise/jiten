@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Dimensions, Modal, Pressable, View, TextInput } from "react-native";
+import { Dimensions, Modal, Pressable, ScrollView, View, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DialogBackground } from "@/components/ui/dialog";
 import { Text } from "@/components/ui/text";
@@ -15,10 +15,13 @@ import {
   addKanjiToList,
   removeKanjiFromList,
 } from "@/lib/quick-bookmark";
+import { placeMenu } from "@/lib/menu-place";
 import { isListShown } from "@/lib/list-scope";
 import { isEphemeralListId } from "@/lib/smart-review";
 import { useSync } from "@/db/sync-provider";
 import type { WordList } from "@/db/types";
+
+const BORDER = 1;
 
 interface BookmarkPopoverProps {
   visible: boolean;
@@ -51,7 +54,8 @@ export function BookmarkPopover({
   const [showNewList, setShowNewList] = useState(false);
   const [newListName, setNewListName] = useState("");
   const { create, creating } = useCreateList();
-  const [popoverHeight, setPopoverHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [listsHeight, setListsHeight] = useState(0);
 
   const isKanji = kanjiLiteral != null;
 
@@ -136,6 +140,13 @@ export function BookmarkPopover({
     setShowNewList(false);
   }
 
+  const place = placeMenu({
+    top: pos.top,
+    height: headerHeight + listsHeight + 2 * BORDER,
+    windowHeight: Dimensions.get("window").height,
+    insets,
+  });
+
   return (
     <Modal
       visible={visible}
@@ -147,70 +158,68 @@ export function BookmarkPopover({
       <View className="flex-1">
         {/* Popover content */}
         <View
-          onLayout={(e) => setPopoverHeight(e.nativeEvent.layout.height)}
-          style={(() => {
-            const screenH = Dimensions.get("window").height;
-            const fitsBelow = pos.top + popoverHeight + 8 < screenH;
-            if (fitsBelow || popoverHeight === 0) {
-              return { top: pos.top, right: pos.right };
-            }
-            // Render upward: bottom = screenH - pos.top + gap
-            return { bottom: screenH - pos.top + 8, right: pos.right };
-          })()}
+          style={{ right: pos.right, ...place }}
           className="absolute z-10 w-64 rounded-xl border border-border bg-background shadow-lg"
         >
-          {/* New List row */}
-          {showNewList ? (
-            <View className="flex-row items-center gap-2 px-3 py-2 border-b border-border">
-              <TextInput
-                className="flex-1 h-9 rounded-lg border border-border bg-background px-2 text-sm text-foreground"
-                placeholder="List name..."
-                placeholderTextColor="#999"
-                value={newListName}
-                onChangeText={setNewListName}
-                editable={!creating}
-                onSubmitEditing={handleCreateList}
-                autoFocus
-              />
-              <Pressable onPress={handleCreateList} disabled={creating} className="px-2 py-1">
-                <Text className="text-sm font-medium text-primary">
-                  {creating ? "Creating..." : "Create"}
-                </Text>
-              </Pressable>
-            </View>
-          ) : (
-            <Pressable
-              onPress={() => setShowNewList(true)}
-              className="flex-row items-center gap-2 px-3 py-3 border-b border-border"
-            >
-              <Plus size={16} className="text-primary" />
-              <Text className="text-sm font-medium text-primary">New List...</Text>
-            </Pressable>
-          )}
-
-          {/* List items */}
-          {lists.map((list) => {
-            const isMember = membershipMap.has(list.id);
-            return (
+          {/* Not in what scrolls, which could take the first focus in Chrome. */}
+          <View onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
+            {showNewList ? (
+              <View className="flex-row items-center gap-2 px-3 py-2 border-b border-border">
+                <TextInput
+                  className="flex-1 h-9 rounded-lg border border-border bg-background px-2 text-sm text-foreground"
+                  placeholder="List name..."
+                  placeholderTextColor="#999"
+                  value={newListName}
+                  onChangeText={setNewListName}
+                  editable={!creating}
+                  onSubmitEditing={handleCreateList}
+                  autoFocus
+                />
+                <Pressable onPress={handleCreateList} disabled={creating} className="px-2 py-1">
+                  <Text className="text-sm font-medium text-primary">
+                    {creating ? "Creating..." : "Create"}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
               <Pressable
-                key={list.id}
-                onPress={() => toggleList(list.id)}
-                className="flex-row items-center gap-2 px-3 py-3"
+                onPress={() => setShowNewList(true)}
+                className="flex-row items-center gap-2 px-3 py-3 border-b border-border"
               >
-                <FolderOpen size={16} className="text-muted-foreground" />
-                <Text className="flex-1 text-sm text-foreground" numberOfLines={1}>
-                  {list.name}
-                </Text>
-                {isMember && <Check size={16} className="text-primary" />}
+                <Plus size={16} className="text-primary" />
+                <Text className="text-sm font-medium text-primary">New List...</Text>
               </Pressable>
-            );
-          })}
+            )}
+          </View>
 
-          {lists.length === 0 && !loading && (
-            <View className="px-3 py-4">
-              <Text className="text-sm text-muted-foreground text-center">No lists yet</Text>
-            </View>
-          )}
+          <ScrollView
+            onContentSizeChange={(_width, height) => setListsHeight(height)}
+            keyboardShouldPersistTaps="handled"
+            alwaysBounceVertical={false}
+          >
+            {lists.map((list) => {
+              const isMember = membershipMap.has(list.id);
+              return (
+                <Pressable
+                  key={list.id}
+                  onPress={() => toggleList(list.id)}
+                  className="flex-row items-center gap-2 px-3 py-3"
+                >
+                  <FolderOpen size={16} className="text-muted-foreground" />
+                  <Text className="flex-1 text-sm text-foreground" numberOfLines={1}>
+                    {list.name}
+                  </Text>
+                  {isMember && <Check size={16} className="text-primary" />}
+                </Pressable>
+              );
+            })}
+
+            {lists.length === 0 && !loading && (
+              <View className="px-3 py-4">
+                <Text className="text-sm text-muted-foreground text-center">No lists yet</Text>
+              </View>
+            )}
+          </ScrollView>
         </View>
         <DialogBackground onPress={onClose} isOnlyWayOut />
       </View>

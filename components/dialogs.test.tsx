@@ -263,6 +263,32 @@ describe.each(CASES)("$name", ({ name, dialog, actions, isClosable, isCentred })
   });
 });
 
+it("offers every game again after one was played, also where nothing tells of the fade-out", async () => {
+  const shown = await open(<GamesModal {...always} listId="list" />);
+  const off = () => shown.querySelectorAll('[aria-disabled="true"]').length;
+  fireEvent.click(screen.getByText("Typing Game"));
+  expect(off()).toBe(4);
+  // Android never calls `onDismiss`. Here it would take the end of an animation.
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 150))));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(h.pushed).toEqual(["/lists/typing-game?listId=list"]);
+  expect(off()).toBe(0);
+});
+
+it("scrolls the lists of the bookmark menu, and not the button that adds one", async () => {
+  for (let i = 0; i < 30; i++)
+    await db.runAsync(
+      `INSERT INTO lists (id, name, created_at, updated_at, configured) VALUES (?, ?, '', '', 1)`,
+      [`list${i}`, `List ${i}`],
+    );
+  const shown = await open(<BookmarkPopover {...always} entryId={7} />);
+  const last = await screen.findByText("List 29");
+  const scroller = around(last, shown).find(scrolls)!;
+  expect(scroller.contains(screen.getByText("New List..."))).toBe(false);
+  const menu = around(scroller, shown).find((el) => (el as HTMLElement).style.maxHeight);
+  expect(menu).toBeTruthy();
+});
+
 it("lets go of the background of Games while a game opens, but not of Escape", async () => {
   await open(<GamesModal {...always} listId="list" />);
   fireEvent.click(screen.getByText("Typing Game"));
