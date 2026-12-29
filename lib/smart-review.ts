@@ -1,6 +1,7 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
 import { getDayStartISO, getLogicalToday, shiftDay } from "./day-boundary";
+import { answersWith } from "./practice-stats";
 
 export const SMART_PREFIX = "_smart_";
 export const MARKED_PREFIX = "_marked_";
@@ -85,9 +86,9 @@ export async function countMarkedInWindow(
  * Rank the cards eligible for a smart-review session of `sourceListId`.
  *
  * Selection: distinct cards flagged on `sourceListId` within the window.
- * Score: time-decayed sum of flag events (within window) + fail events
- *   (all-time, from review_logs joined via srs_cards on the source list with
- *   rating=1 "Again"). Half-life is PRIORITY_HALF_LIFE_DAYS.
+ * Score: time-decayed sum of flag events (within window) + wrong answers
+ *   (all-time, on the source list, in every mode). Half-life is
+ *   PRIORITY_HALF_LIFE_DAYS.
  * Sort: score DESC, tie-break by most recent flag DESC.
  *
  * Exported for testability; callers normally use `getOrCreateSmartList`.
@@ -113,19 +114,21 @@ export async function rankSmartCandidates(
   if (flagRows.length === 0) return [];
 
   // Only of flagged cards: a fail does not make a candidate of another.
+  const answers = answersWith(
+    { list_id: sourceListId },
+    {
+      sql: `SELECT entry_id, COALESCE(kanji_literal, '') FROM review_marks
+            WHERE list_id = ? AND marked_at >= ?`,
+      args: [sourceListId, startIso],
+    },
+  );
   const failRows = await userDb.getAllAsync<{
     entry_id: number;
     kanji_literal: string | null;
     reviewed_at: string;
   }>(
-    `SELECT c.entry_id, c.kanji_literal, l.reviewed_at
-     FROM review_logs l
-     JOIN srs_cards c ON c.id = l.card_id
-     WHERE c.list_id = ? AND l.rating = 1 AND c.deleted_at IS NULL
-       AND (c.entry_id, COALESCE(c.kanji_literal, '')) IN (
-         SELECT entry_id, COALESCE(kanji_literal, '') FROM review_marks
-         WHERE list_id = ? AND marked_at >= ?)`,
-    [sourceListId, sourceListId, startIso],
+    `SELECT entry_id, kanji_literal, reviewed_at FROM (${answers.sql}) WHERE correct = 0`,
+    answers.args,
   );
 
   type Bucket = {
