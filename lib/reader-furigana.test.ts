@@ -1096,6 +1096,7 @@ describe("counter readings vs dictionary words", () => {
       CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
       CREATE TABLE kanji (entry_id INTEGER, text TEXT, tags TEXT, common INTEGER);
       CREATE TABLE kana (entry_id INTEGER, text TEXT, tags TEXT);
+      CREATE TABLE senses (entry_id INTEGER, part_of_speech TEXT, misc TEXT);
       CREATE TABLE kanji_characters (literal TEXT, readings_on TEXT, readings_kun TEXT, nanori TEXT);
     `);
     for (const r of dictRows) {

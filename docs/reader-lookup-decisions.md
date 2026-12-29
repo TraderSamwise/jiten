@@ -404,7 +404,8 @@ reader who shows furigana only from a level on, which words have it.
 
 Measured with the old and the new levels in the same dictionary. Only text with a changed word
 can differ, so the taps were picked near one, and 3,500 unfiltered taps showed that this misses
-none.
+none. This was before "An inflected form is first the commoner verb", which asks the level where
+two verbs are equal otherwise.
 
 | Measured                                      |      n | Other word, order or reading | Other level |
 | --------------------------------------------- | -----: | ---------------------------: | ----------: |
@@ -423,7 +424,7 @@ hid it.
 
 - 入る い for はい, the one that matters. いる is N1 and was N5. 部屋に入った has い over 入 now
   also for a reader who shows words of N4 or N3 and harder: 7 of the 1,000 sentences of Tatoeba.
-  In Bocchan most are right, as it writes 要る so.
+  In Bocchan most are right, as it writes 要る so. It is はい since the section named above.
 - 出来 しゅったい for でき (5 in Bocchan) and でか in 出来そうもない (1), 下手 したて for へた (2 in Bocchan,
   1 in Tatoeba), 埋める うずめる for うめる (2), 縁 ふち for えん (1).
 
@@ -536,7 +537,8 @@ it has, the JLPT level and the length of the word (`priority`), was tried and re
 - **いる** alone goes from 射る to 要る "to be needed", and 居る is second: both are marked, and
   要る has the lower number. So does いられる, which both have. Forms that only 居る has, such as
   いて and います, are right on a tap. A drag also lets in entries that cannot take the ending: いました goes
-  from 射る to 要る with 居る second, and いて and います stay wrong.
+  from 射る to 要る with 居る second, and いて and います stay wrong. All of these are 居る since "An inflected
+  form is first the commoner verb".
 
 **Rejected:**
 
@@ -560,6 +562,189 @@ it has, the JLPT level and the length of the word (`priority`), was tried and re
   mends 2,247 and loses 13.
 - **No mark on a later sense.** It mends 45 fewer, among them 見る, 来る and 行く, which
   answered 看る, 繰る and 幾 in みたら, くる and いく; in Bocchan 116 fewer.
+
+### An inflected form is first the commoner verb
+
+行った answered 行う "to perform", 分かった 分かつ "to divide", あった 会う "to meet", いない 以内
+"within", しまった "damn!" (JTN-188), and the furigana had おこな over 行った and い over 入って.
+
+Several words can have one inflected form. The tie was settled in two places, neither of which
+knew the words:
+
+- **Between dictionary forms**, 行う, 行る and 行く for 行った: the scores of the candidates were equal, and
+  the first deinflection rule won. This was so in the tap, the drag and the furigana.
+- **Between entries of one form**, いる and はいる for 入る: equal again, and the lower entry number won.
+
+Both are now settled by evidence of how likely a page means a word (`usage.ts`), asked in this
+order and only where everything before it is equal. The two questions share most of it, but not all:
+
+1. **Common** in the dictionary.
+2. **Spelled so.** In kanji, whether this is a usual spelling of the word: 着く is つく, and はく only as a
+   rare one. In kana, whether the word is written in kana: ある before 会う.
+3. **The headword, between entries of one form only.** 反る is そる, and かえる under 返る. The furigana asks this
+   too, so the two agree on 空いた and 反った. Between two forms it says nothing: 下りる is listed second,
+   under 降りる, and is still likelier than 下る in 下りました.
+4. **The JLPT level.** 分かる is N5 and 分かつ N2, 覆う N3 and 覆る N2. Between entries of one form it counts by twos,
+   N5 with N4 and N3 with N2, since words of one spelling are ranked by the spelling: それる is N2 and
+   はぐれる N3, and それる is the more frequent 逸れる.
+5. **The number of senses**, which is more for the commoner word: 居る before 要る, はいる before いる, 泣く
+   before 鳴く.
+
+What it does not do:
+
+- **Only candidates of one ending trade places.** される is a verb of its own in されて and する in one step more,
+  and stays first. A candidate that is no word keeps its place. When those took part, 済まない passed
+  済む at 済まなかった, 儚い 履く at はかなかった and 幼い 押す at おさなかった.
+- **Nouns are not told apart**, and keep their place: 向う is むこう and not 向かう, which was settled above. In
+  kana a verb goes before nouns that are all harder, 良い before 宵, and はる stays 春.
+- 居る is marked as a rare spelling of いる only because いる is mostly in kana. It counts as usual, or
+  居た would be おった.
+- The furigana takes a verb only for an ending that it can have, as the tap does. 解った is not 解く.
+
+**Kana that also spell a noun.** いない is 以内, した 下 "under" and きた 北 "north", and an entry as written
+beats an inflection. It gives way now where it would be in kanji and the verb would not, with
+three exceptions: the noun is the easier word, むこう 向こう and not 剥く; the form is a stem or an order, とき 時;
+or it is ～ず, みず 水. A word that is only an interjection, しまった and やった, gives way unless a sentence begins
+with it. The noun is the second result of a drag.
+
+Of the 1,823 kana spellings of common nouns of N5 and N4, all tapped, 12 go to a verb: した, きた, いない, いよう,
+いたい, みたり, やろう, くれない, うむ 生む, and はく 履く, ふく 吹く and たつ 立つ, which were other verbs before.
+
+#### Measured
+
+With the JLPT levels of dictionary version 27. The level was in no score before, so "before" is
+the same with the old ones.
+
+|                                             | before | after  | won | lost |
+| ------------------------------------------- | ------ | ------ | --- | ---- |
+| Tatoeba, 33,484 taps, right entry first     | 27,478 | 27,861 | 421 | 38   |
+| a fresh sample, 33,466 taps                 | 27,281 | 27,651 | 399 | 29   |
+| furigana right, by word, 6,595 in the first | 6,397  | 6,428  | 34  | 3    |
+| the same, 6,550 in the fresh one            | 6,361  | 6,382  | 24  | 3    |
+
+The rule was chosen on every form in all 152,571 indexed sentences, 825,898 pieces, worked out from
+the candidates of each form without the text around it. Both samples are part of these, so neither
+is an independent test. The books below are nearly one: reading them found 居る おる, 向う 向かう and
+むこう 剥く, which Tatoeba hardly shows, and the rule was mended for those three. みず, はる, 済まなかった, 覆った and
+下りました were found by tapping every form that two words share.
+
+Of the pieces 772,805 are right before and 795,160 after, 22,980 won and 625 lost. した (7,428), して (3,603), いる
+(1,336), 行った and its forms (1,324), よい (1,053), きた (973), 入る (742) and あった (717) are most of it.
+
+Of 14,345 forms that two entries share, one of them common, all tapped, those that go to another word
+were read. The tap contradicts the furigana above it in 37 of 5,527 in kanji, and did in 338. Four of
+them are new, as the tap has changed and the furigana takes an entry spelled just so: 降って ふる under くだって,
+難くない にくい under かたくない, 弾ける ひく under はじける and 捲れる めくる under まくれる.
+
+| population                                         | size   | changed |
+| -------------------------------------------------- | ------ | ------- |
+| taps in Bocchan, word mode, in 251 places          | 37,411 | 758     |
+| the same in auto mode                              | 37,411 | 758     |
+| taps in six stories mostly in kana, in 208 places  | 23,663 | 775     |
+| surfaces of `test/corpus/bocchan.txt`              | 67,299 | 31      |
+| furigana on its pages                              | 7,783  | 49      |
+| furigana on 400,000 characters of the Aozora works | 78,158 | 408     |
+
+Of the 49 on Bocchan's pages 43 are right now, 25 of them 行っ, and 6 were right and are wrong: 入らない and
+入らぬ in the sense of 要る (5) and 念の入った.
+
+`yarn check:tap-consistency`: 98.2%, 111 pairs, as before. `yarn sweep:render`: 33 of 100 chunks changed,
+by the readings above.
+
+#### Accepted, by name
+
+In the two samples 67 taps were right and are wrong: 通う to 通る (17), 患う to 煩う (7), 抱く to だく (6), 押さえる to
+抑える (6), 経つ to 立つ (5), がんばって to 頑張る (5), 起きる to 置く, 効く to 聞く, 治まる to 収まる and 得る to 売る (4 each),
+行う to 行く (3) and 腫れる to 晴れる (2).
+
+The counts below are pieces in all the sentences, lost and won by the same choice:
+
+- **行う is 行く in 行った, 行って and 行っている**: 52 lost, 1,324 won. No word of context settles it. を in front
+  is as often the road, 道を行った: 行う first after を would win 60 back, with other verbs, and lose 46.
+- **会う and 合う in あった and あって are ある**: 140 lost, 717 won. **出会う in であった is である**: 13 and 508.
+- **抱く is だく, also for a feeling**, 不快を抱いて: 72 lost, 3 won. In the Aozora sample 5 of the 12 are だく.
+- **通う is とおる in 通って and 通った**, 学校に通っている: 47 lost, 84 won. In the Aozora sample 20 of 23 are とおる.
+- **In kana, a verb for its namesake**: たつ 立つ for 経つ (43 lost, 25 won), きく 聞く for 効く (26, 24), おごる 驕る for
+  奢る (21, 0), おさまる 収まる for 治まる (18, 2), おこる 怒る for 起こる (15, 6), いる 居る for 要る (15, 1,336), ふく 吹く
+  for 拭く (13, 3), うる 売る for 得る (13, 0), おさえる 抑える for 押さえる (8, 0), すます 澄ます for 済ます (7, 0), わずらう
+  煩う for 患う (7, 0), なおる 直る for 治る (5, 0), たたえる 湛える for 称える (4, 0), はれる 晴れる for 腫れる (3, 2), くむ
+  組む for 汲む (3, 0), さく 咲く for 裂く (3, 0), ふりだす 振り出す for 降り出す (3, 0), つとめる 勤める for 努める (3, 7),
+  あつい 熱い for 厚い (2, 0), さわる 触る for 障る (2, 6) and のぞく 覗く for 除く (2, 5).
+- **In kana, a form for another verb's**: 置く for 起きる in おきます (6, 35), 吐く for 点く in ついた (6, 13), 張る for 這う
+  in はった (4, 6), 読む for 呼ぶ in よんだ (4, 1), とく for 退く in どいて (3, 0), 依る for 酔う in よって (3, 1), 居る おる for
+  降りる in おります (2, 105), でかい for 出かける in でかければ (2, 0), 売る for
+  撃つ and 打つ in うった and うって (2, 0).
+- **In kanji**: 留める とどめる for とめる (6, 1), 吐く はく for つく (4, 12), 得る える
+  for うる (4, 83), 断る for 断つ in 断った (3, 71), 入る はいる for いる (2, 742), 脅かす おびやかす for おどかす (2, 9), 難い
+  にくい for かたい (2, 11).
+- **A verb for a noun or an adverb**: きまって 決まる for 決まって (6, 1), した する for 下 (5, 7,428), まるまる 丸まる for
+  丸々 (4, 0), あく 開く for 悪 (2, 4). がんばって is 頑張る and no longer the cry inside a sentence: 21 lost, against
+  1,225 of しまった and やった. These two are not in the counts above, which see no text. ああやった！ and
+  あっしまった！ are the verb too, as something stands before them.
+- The other 13 have one each: 扱う, 建てる, 設ける, 巡る, 移す, 侵す, 卸す, 埋める うずめる, 打ち壊す, 遣う, 取っ手, 升 and 期待.
+
+**Not in Tatoeba, or not by enough to count**, found by tapping those forms and every kana spelling that is also
+a form of another word:
+
+- **擦る is する**, right for マッチを擦った and wrong for 目を擦った, which was こする. する is the easier word.
+- In kanji 点した is さした for ともした, 集らない たからない for あつまらない, 脹れた ふくれた for はれた, 惚けた とぼけた for ぼけた, and 極めた
+  きわめた where Bocchan has きめた.
+- In kana きている is 来る for 着る, あきました 開く for 飽きる, かっている 買う for 飼う, ぬっている 塗る for 縫う, もえる 萌える for
+  燃える, はなす 話す for 放す, からなければ 駆る for 刈る, うえる 植える for 飢える, よむ 読む for 詠む, and others of the kind, always
+  the easier or the one of more senses.
+- ひこう 非行 and 飛行 are 轢く, and がろう 画廊 がる.
+
+**The books**: the stories in kana lose 12 places of 208: まきわく 枠 to 沸く (5), お腹がなおれば 治る to 直る (2), and one each of
+燃える to 萌える, 移す to 写す, 呼ぶ to 読む, 押さえる to 抑える and 飼う to 買う. In Bocchan 極めて きめて is きわめて (2 places),
+言付けた いいつけた is ことづけた, 顔が腫れて is 晴れて, 口留め とどめ, and 入らない as in its furigana. Of the 408 readings that
+change in the Aozora sample about 35 are lost: 入る is いる in 念の入った, 察し入る, 夜に入る and 入らせ給へ (about 12 of
+79), 抱く is いだく for a feeling (7 of 12), 了った is しまった (5), 通う (3), 断つ in 麺類を断って and 出口を断って (2 of 5),
+点す ともす (2), and one each of 埋める うずめる, 弾く はじく on an abacus, 解せぬ げせぬ and 戦争を行って.
+
+What is first in an unresolved toss is not what is meant: とった is 摂る where it was 問う, and mostly 取る is
+meant. いった is 行く, 266 pieces, and as 言う, 192, it is wrong before and after.
+
+**As before, right or wrong**: 開く is ひらく, and あく in ドアが開かない is 96 pieces that a finer level would win for 161
+that it would lose. 空く is すく. つまらなかった is 詰まる, たまらなかった 溜まる and かなわなかった 叶う: where a verb's past
+negative meets an adjective in ない, the verb is meant 86 times and the adjective 27.
+
+**Marking saved words**: with 来る saved, 来なく is marked in 家来なく and 本来なく, as 来なかった in 従来なかった was, and こまい in
+そこまい.
+
+#### Forms of 来る
+
+来そう was read きたそう, as the volitional of 来す, and 出来そう でかそう. The rules know そう, まして, まい, ねば and
+ん after 来 now, and 来ず, 来ぬ, 来なく and 来なくて, which only the kana had. The same forms of 出来る are read でき.
+In kana そう, まして, まい and ねば are known as well, and made no wrong tap in any of the texts.
+
+**こん is not くる in kana.** It was tried and taken out. It made ついてこん of ついて|こんな and もってこん of
+前もって|こんな, and won one 戻ってこん in all the texts. In the search of the dictionary screen 来る stood above
+今月 and 今日 for こん. So 来ん is known in kanji only, and `readingOfKuru` gives its こ by itself.
+
+**Not mended:** 来やがった, 来ねえ, 来ざる, 来とる, 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた are a lone 来, らい. 来すぎた
+is きた, and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
+its own.
+
+#### Rejected
+
+Won and lost are pieces in all the sentences, against 22,980 and 625:
+
+- **One order for both questions**: 22,988 and 634. 覆った is くつがえった and 下りました くだりました, both ordinary words that
+  were right.
+- **The exact level between entries of one form too**: 23,094 and 835, before the two questions were told apart.
+  開く becomes あく, なく 鳴く, すむ 住む and 逸れる はぐれる. The next four were tried at the same time:
+- **The level before the spelling**: 22,736 and 761. **No level**: 22,553 and 779. **No senses**: 20,366 and 332,
+  and いる stays 要る.
+- **No headword**: 23,005 and 639, and 空いた and 反った are one word in the tap and another in the furigana.
+- **A verb before every noun in kana**: 22,973 and 637, and はる is 張る.
+- **`priority`**: it is the same, 65, for 行く and 行う and for 居る and 要る, and otherwise higher for the
+  shorter word.
+- **The best candidate whatever its ending**: される loses to する, about 1,400 pieces.
+- **The frequency rank from `data/jlpt-words.csv`** in place of the level and the senses: 23,131 and 651, the
+  best of all, by 125 pieces. It is not in the dictionary, and a column for it is a download of the
+  whole file for every reader.
+- **Nouns by the same evidence**, tried with the exact level: 24,959 and 4,172. ない goes from 無い to the auxiliary, 2,544 pieces.
+- **Stems and orders against nouns too**: 23,858 and 1,806. とき 時 becomes とく, 1,127 pieces.
 
 ### ～ず / ～ずに deinflection
 
@@ -3242,9 +3427,7 @@ stand for, and 来れない, as 来られない without its ら.
 来る in the reading pickers, taps and saved words is as it was. 出来る is でき throughout and is not
 this verb.
 
-**Not mended:** what the rules do not know as a form of 来る. A lone らい stands over 来まして, 来やがった,
-来ん, 来まい, 来ねえ, 来ねば, 来ざる, 来とる, 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた. 来そう and 来すぎた
-are きた, and 来りゃ and the classical 来り are く.
+**Not mended:** what the rules do not know as a form of 来る. See "Forms of 来る", which has added some.
 
 ### Both together, measured
 

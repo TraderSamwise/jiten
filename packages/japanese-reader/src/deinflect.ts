@@ -371,6 +371,33 @@ const RULES: DeinflectRule[] = [
   { from: "来たり", to: "来る", typeIn: KURU, typeOut: KURU, reason: "tari" },
   { from: "来ている", to: "来る", typeIn: KURU, typeOut: KURU, reason: "te-iru" },
   { from: "来てる", to: "来る", typeIn: KURU, typeOut: KURU, reason: "te-iru (casual)" },
+  // Forms that only these verbs have here. 来そう was the volitional of 来す, きたそう, and 来ん
+  // the lone kanji らい, where 行くまい at least begins with 行く. 出来そう is 出来る, an ichidan
+  // verb that ends in 来る as well.
+  { from: "きそう", to: "くる", typeIn: KURU, typeOut: KURU, reason: "appearance" },
+  { from: "来そう", to: "来る", typeIn: KURU, typeOut: KURU_OR_V1, reason: "appearance" },
+  { from: "きまして", to: "くる", typeIn: RAW, typeOut: KURU, reason: "polite", guess: true },
+  { from: "来まして", to: "来る", typeIn: RAW, typeOut: KURU_OR_V1, reason: "polite", guess: true },
+  { from: "こまい", to: "くる", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
+  { from: "来まい", to: "来る", typeIn: RAW, typeOut: KURU_OR_V1, reason: "negative", guess: true },
+  {
+    from: "こねば",
+    to: "くる",
+    typeIn: RAW,
+    typeOut: KURU,
+    reason: "negative conditional",
+    guess: true,
+  },
+  {
+    from: "来ねば",
+    to: "来る",
+    typeIn: RAW,
+    typeOut: KURU_OR_V1,
+    reason: "negative conditional",
+    guess: true,
+  },
+  // Not こん for くる: it is 今, and the front of こんな in 前もってこんな.
+  { from: "来ん", to: "来る", typeIn: RAW, typeOut: KURU_OR_V1, reason: "negative", guess: true },
 
   // ── ～たい conjugated ──
   // Above the adjective rules, which reach the same ～たい: the first rule to
@@ -410,6 +437,7 @@ const RULES: DeinflectRule[] = [
   { from: "らず", to: "る", typeIn: V5, typeOut: V5, reason: "negative" },
   { from: "せず", to: "する", typeIn: SURU, typeOut: SURU, reason: "negative" },
   { from: "こず", to: "くる", typeIn: KURU, typeOut: KURU, reason: "negative" },
+  { from: "来ず", to: "来る", typeIn: KURU, typeOut: KURU, reason: "negative" },
 
   // ── Negative ～ぬ: the ～ない of literary prose, and ～なく / ～なくて ──
   // Every rule here fires on the surface as written. ～ぬ is also a verb ending
@@ -436,6 +464,7 @@ const RULES: DeinflectRule[] = [
   },
   { from: "せぬ", to: "する", typeIn: RAW, typeOut: SURU, reason: "negative", guess: true },
   { from: "こぬ", to: "くる", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
+  { from: "来ぬ", to: "来る", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
 
   // ～なく is the negative's adverbial, the half of 誘わなくなった that is the
   // verb. The ADJ rule く→い already reaches 誘わない and stops: nothing is
@@ -533,6 +562,7 @@ const RULES: DeinflectRule[] = [
   },
   { from: "しなく", to: "する", typeIn: RAW, typeOut: SURU, reason: "negative", guess: true },
   { from: "こなく", to: "くる", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
+  { from: "来なく", to: "来る", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
 
   {
     from: "わなくて",
@@ -636,6 +666,14 @@ const RULES: DeinflectRule[] = [
   {
     from: "こなくて",
     to: "くる",
+    typeIn: RAW,
+    typeOut: KURU,
+    reason: "negative te-form",
+    guess: true,
+  },
+  {
+    from: "来なくて",
+    to: "来る",
     typeIn: RAW,
     typeOut: KURU,
     reason: "negative te-form",
@@ -1290,6 +1328,8 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
     deinflect(kana)
       .filter((from) => from.word.endsWith("て") && CONTRACTION_REASONS.has(from.reasons[0]))
       .map((from) => from.word);
+  // The one form that the rules have in kanji only.
+  if (ending === "ん") return "こ";
   // 来れない is 来られない without its ら, but 来れば is whole.
   for (const spelled of ending.startsWith("れ") ? [ending, `ら${ending}`] : [ending]) {
     for (const reading of ["き", "こ", "く"] as const) {

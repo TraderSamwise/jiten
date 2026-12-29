@@ -30,6 +30,15 @@ import {
   lookupExactName,
 } from "./lookup-db";
 import type { LookupResult, ReaderDictEntry } from "./types";
+import {
+  commonerFirst,
+  entryInflects,
+  kanaFit,
+  scoreKanaSpelling,
+  sortByScoreAndUse,
+  usageOfForm,
+  type Usage,
+} from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
@@ -244,20 +253,7 @@ function isClockCount(entry: ReaderDictEntry, { matchedText, after }: EntrySortC
 }
 
 /**
- * How well a surface in kana fits an entry: は is the particle, which has no kanji, before
- * it is 歯. Below 20, the least any other evidence is worth, so it only orders equal entries.
- * Only for common words: rare ones are marked too, and リッパ is 立派, not a seam ripper.
- */
-function scoreKanaSpelling(entry: ReaderDictEntry): number {
-  if (!entry.common) return 0;
-  if (entry.kanji.length === 0) return 10;
-  const usuallyKana = entry.senses.findIndex((sense) => /\buk\b/.test(sense.misc ?? ""));
-  if (usuallyKana === 0) return 10;
-  return usuallyKana > 0 ? 5 : 0;
-}
-
-/**
- * No JLPT term. A level says how hard a word is to learn, not which word the
+ * No JLPT term in the score; `sortByScoreAndUse` asks it only between equal verbs. A level says how hard a word is to learn, not which word the
  * sentence means, and paying 80 - level * 10 made the rarer reading win: 自ら
  * opened おのずから (N1) over みずから (N5), 止まらず gave とどまる (N2) over
  * とまる (N5). What is left is evidence about the text — commonness, whether
@@ -295,12 +291,12 @@ function sortEntriesForMatchedSurface(
   matchedText: string,
   after: string,
   counterHint?: CounterHint | null,
+  /** The dictionary form that was looked up, where `matchedText` is inflected. */
+  word = matchedText,
 ): ReaderDictEntry[] {
   if (entries.length <= 1) return entries;
   const context: EntrySortContext = { matchedText, after, counterHint };
-  return [...entries].sort(
-    (a, b) => scoreEntryForMatchedSurface(b, context) - scoreEntryForMatchedSurface(a, context),
-  );
+  return sortByScoreAndUse(entries, word, (entry) => scoreEntryForMatchedSurface(entry, context));
 }
 
 function scoreSingleKanjiEntryForTap(
@@ -796,6 +792,84 @@ function makeEntryCache(dictDb: ReaderSqlDb) {
   return { lookupOnce, prefetch };
 }
 
+type LookupWord = (word: string) => Promise<ReaderDictEntry[]>;
+
+/** `deinflect` finds 行う at 行った before 行く. See `commonerFirst`. */
+async function inOrderOfUse(
+  candidates: TapCandidate[],
+  lookupOnce: LookupWord,
+): Promise<TapCandidate[]> {
+  const usage = new Map<TapCandidate, Usage>();
+  for (const candidate of candidates) {
+    if (candidate.reasons.length === 0) continue;
+    const { word } = candidate;
+    const verbs = (await lookupOnce(word)).filter(
+      (entry) => usageOfForm(entry, word) && entryAdmitsTapInflection(candidate, entry),
+    );
+    const [likeliest] = sortByScoreAndUse(verbs, word, () => 0);
+    const used = likeliest && usageOfForm(likeliest, word);
+    if (used) usage.set(candidate, used);
+  }
+  return commonerFirst(candidates, (candidate) => usage.get(candidate) ?? null);
+}
+
+/**
+ * 決まり, はめ and とき are nouns more often than the stem or the order that they also are, and
+ * たいした is not たい and する. ～ず is of old prose, and みず is 水.
+ */
+const NO_PLAIN_INFLECTION = new Set([
+  "masu-stem",
+  "passive stem",
+  "imperative",
+  "polite imperative",
+  SURU_NOUN_REASON,
+  "without doing",
+]);
+
+function isInterjection({ senses }: ReaderDictEntry): boolean {
+  return senses.every(({ partOfSpeech: tags }) => tags?.length && tags.every((t) => t === "int"));
+}
+
+/**
+ * Whether kana that spell `written` are the inflected word all the same. 以内 would be in kanji
+ * and いる is not, so いない is いる. むこう stays 向こう, an easier word than 剥く. しまった and やった
+ * are cries where a sentence opens with them, and 仕舞う and 遣る after anything else.
+ */
+function isInflectedRather(
+  written: ReaderDictEntry,
+  inflected: ReaderDictEntry,
+  candidate: TapCandidate,
+  surface: string,
+  before: string,
+): boolean {
+  if (entryInflects(written) || !entryInflects(inflected) || !inflected.common) return false;
+  if (candidateIsGuess(candidate) || candidate.reasons.length === 0) return false;
+  if (candidate.reasons.some((reason) => NO_PLAIN_INFLECTION.has(reason))) return false;
+  if (surface.endsWith("ず")) return false;
+  const isHarder = (inflected.jlptLevel ?? 0) < (written.jlptLevel ?? 0);
+  if (!isHarder && kanaFit(written) < kanaFit(inflected)) return true;
+  return isInterjection(written) && /[\p{L}\p{N}ー]$/u.test(before);
+}
+
+async function findInflectedRather(
+  written: ReaderDictEntry,
+  candidates: TapCandidate[],
+  surface: string,
+  before: string,
+  lookupOnce: LookupWord,
+): Promise<TapCandidate | null> {
+  for (const candidate of candidates) {
+    const entries = await lookupOnce(candidate.word);
+    const inflected = entries.some(
+      (entry) =>
+        entryAdmitsTapInflection(candidate, entry) &&
+        isInflectedRather(written, entry, candidate, surface, before),
+    );
+    if (inflected) return candidate;
+  }
+  return null;
+}
+
 /**
  * The positions a span may not begin at, for a tap the caller has not already
  * resolved. Auto mode runs the word walk and the name walk side by side and
@@ -892,13 +966,6 @@ const MAX_OKURIGANA = 4;
 /** A noun that takes する: its し, した, して are the verb, not a particle. */
 function entryTakesSuru(entry: ReaderDictEntry): boolean {
   return entry.senses.some((sense) => sense.partOfSpeech?.some((pos) => pos.startsWith("vs")));
-}
-
-/** Only an inflecting word has okurigana; a noun's trailing kana is a particle. */
-function entryInflects(entry: ReaderDictEntry): boolean {
-  return entry.senses.some((sense) =>
-    sense.partOfSpeech?.some((pos) => /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/.test(pos)),
-  );
 }
 
 /**
@@ -1171,6 +1238,7 @@ async function lookupWordsOfSelection(
   onResult: (result: LookupResult) => void,
   options?: SelectionOptions,
 ): Promise<void> {
+  const { lookupOnce } = makeEntryCache(dictDb);
   const trimmed = text.trim();
   if (!trimmed) return;
   const prefix = options?.prefix || "";
@@ -1188,20 +1256,39 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  const exactSelection = [...trimmed].length >= 2 ? await lookupWord(dictDb, trimmed) : [];
+  const exactSelection = [...trimmed].length >= 2 ? await lookupOnce(trimmed) : [];
   if (exactSelection.length > 0) {
-    onResult(
+    const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
       asWordLookupResult({
         matchedText: trimmed,
         entries: sortEntriesForMatchedSurface(
-          exactSelection,
+          entries,
           trimmed,
           suffix,
           counterHints.get(trimmed),
+          word,
         ),
-        deinflectReasons: [],
-      }),
-    );
+        deinflectReasons,
+      });
+    const written = answer(exactSelection, trimmed, []);
+    const rather = hasKanji(trimmed)
+      ? null
+      : await findInflectedRather(
+          written.entries[0],
+          await inOrderOfUse(deinflect(trimmed), lookupOnce),
+          trimmed,
+          prefix,
+          lookupOnce,
+        );
+    if (rather) {
+      const inflected = (await lookupOnce(rather.word)).filter(
+        (entry) =>
+          entryAdmitsTapInflection(rather, entry) &&
+          !written.entries.some(({ id }) => id === entry.id),
+      );
+      if (inflected.length > 0) onResult(answer(inflected, rather.word, rather.reasons));
+    }
+    onResult(written);
   }
 
   // Expansion step: try substrings of expanded text that fully contain the selection
@@ -1217,7 +1304,7 @@ async function lookupWordsOfSelection(
       const maxStart = Math.min(selStart, expanded.length - len);
       for (let start = minStart; start <= maxStart; start++) {
         const substr = expanded.slice(start, start + len);
-        const candidates = deinflect(substr);
+        const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
         let best: LookupResult | null = null;
         let bestScore = Number.NEGATIVE_INFINITY;
@@ -1228,7 +1315,7 @@ async function lookupWordsOfSelection(
           if (guessed && literalMatched) continue;
           const entries = entriesADragMayAnswer(
             candidate,
-            entriesAGuessMayLandOn(candidate, await lookupWord(dictDb, candidate.word)),
+            entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
           );
           if (entries.length > 0) {
             if (!guessed) literalMatched = true;
@@ -1237,6 +1324,7 @@ async function lookupWordsOfSelection(
               substr,
               expanded.slice(start + len),
               counterHints.get(substr),
+              candidate.word,
             );
             const hasCommon = entries.some((e) => e.common);
             const result: LookupResult = {
@@ -1266,16 +1354,17 @@ async function lookupWordsOfSelection(
   if (exactSelection.length > 0) return;
 
   // Try deinflecting the full selected text
-  const fullCandidates = deinflect(trimmed);
+  const fullCandidates = await inOrderOfUse(deinflect(trimmed), lookupOnce);
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
-    const entries = entriesADragMayAnswer(candidate, await lookupWord(dictDb, candidate.word));
+    const entries = entriesADragMayAnswer(candidate, await lookupOnce(candidate.word));
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
         entries,
         trimmed,
         suffix,
         counterHints.get(trimmed),
+        candidate.word,
       );
       onResult(
         asWordLookupResult({
@@ -1304,7 +1393,7 @@ async function lookupWordsOfSelection(
       const boundaryResult = await findBoundaryWord(
         prefix,
         trimmed.slice(0, 15),
-        dictDb,
+        lookupOnce,
         seenEntryIds,
         counterHints,
       );
@@ -1320,7 +1409,7 @@ async function lookupWordsOfSelection(
     // Extend with suffix so words at the end of the selection can be
     // found even when the selection cuts them short (e.g. 姿 → 姿勢)
     const textToSearch = suffix.length > 0 ? remaining + suffix.slice(0, 10) : remaining;
-    const wordResult = await findFirstWord(textToSearch, dictDb, seenEntryIds, counterHints);
+    const wordResult = await findFirstWord(textToSearch, lookupOnce, seenEntryIds, counterHints);
 
     if (wordResult) {
       for (const e of wordResult.result.entries) seenEntryIds.add(e.id);
@@ -1335,7 +1424,7 @@ async function lookupWordsOfSelection(
 /** Find the longest matching word at the start of text. */
 async function findFirstWord(
   text: string,
-  dictDb: ReaderSqlDb,
+  lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
 ): Promise<{ result: LookupResult; matchLength: number } | null> {
@@ -1343,7 +1432,7 @@ async function findFirstWord(
   const substrings = generateSubstrings(text, maxLen);
 
   for (const substr of substrings) {
-    const candidates = deinflect(substr);
+    const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
     // Try all candidates for this substring length, prefer common entries
     let best: { result: LookupResult; matchLength: number } | null = null;
@@ -1355,7 +1444,7 @@ async function findFirstWord(
       if (guessed && literalMatched) continue;
       const allEntries = entriesADragMayAnswer(
         candidate,
-        entriesAGuessMayLandOn(candidate, await lookupWord(dictDb, candidate.word)),
+        entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
       );
       // Raised by the literal itself, not by what is left after the entries
       // already shown are removed: a literal whose entries were all shown is
@@ -1369,6 +1458,7 @@ async function findFirstWord(
           substr,
           text.slice(substr.length),
           counterHints.get(substr),
+          candidate.word,
         );
         const hasCommon = newEntries.some((e) => e.common);
         const match = {
@@ -1405,7 +1495,7 @@ async function findFirstWord(
 async function findBoundaryWord(
   prefix: string,
   selectionStart: string,
-  dictDb: ReaderSqlDb,
+  lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
 ): Promise<{ result: LookupResult; selectionCharsConsumed: number } | null> {
@@ -1415,7 +1505,7 @@ async function findBoundaryWord(
   const boundary = before.length;
 
   // Also run the normal findFirstWord on just the selection to compare
-  const normalResult = await findFirstWord(selectionStart, dictDb, seenEntryIds, counterHints);
+  const normalResult = await findFirstWord(selectionStart, lookupOnce, seenEntryIds, counterHints);
 
   for (let len = Math.min(combined.length, 15); len >= 2; len--) {
     const minStart = Math.max(0, boundary - len + 1);
@@ -1426,7 +1516,7 @@ async function findBoundaryWord(
       if (start + len <= boundary) continue;
 
       const substr = combined.slice(start, start + len);
-      const candidates = deinflect(substr);
+      const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
       let best: LookupResult | null = null;
       let bestScore = Number.NEGATIVE_INFINITY;
@@ -1437,7 +1527,7 @@ async function findBoundaryWord(
         if (guessed && literalMatched) continue;
         const allEntries = entriesADragMayAnswer(
           candidate,
-          entriesAGuessMayLandOn(candidate, await lookupWord(dictDb, candidate.word)),
+          entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
         );
         if (!guessed && allEntries.length > 0) literalMatched = true;
         const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
@@ -1448,6 +1538,7 @@ async function findBoundaryWord(
             substr,
             combined.slice(start + len),
             counterHints.get(substr),
+            candidate.word,
           );
           const hasCommon = newEntries.some((e) => e.common);
           const next: LookupResult = {
@@ -1490,6 +1581,7 @@ export async function smartLookup(
   dictDb: ReaderSqlDb,
   extDb?: ReaderSqlDb | null,
 ): Promise<LookupResult[]> {
+  const { lookupOnce } = makeEntryCache(dictDb);
   const maxLen = Math.min(text.length, 15);
   const substrings = generateSubstrings(text, maxLen);
   const counterHints = await buildCounterHintMap(substrings, extDb);
@@ -1497,16 +1589,25 @@ export async function smartLookup(
   const seenEntryIds = new Set<number>();
 
   for (const substr of substrings) {
-    const candidates = deinflect(substr);
+    const inOrder = await inOrderOfUse(deinflect(substr), lookupOnce);
+    const [written] = sortEntriesForMatchedSurface(
+      await lookupOnce(substr),
+      substr,
+      text.slice(substr.length),
+      counterHints.get(substr),
+    );
+    // Only the first character of a paragraph comes here, so nothing stands before it.
+    const rather =
+      written && !hasKanji(substr)
+        ? await findInflectedRather(written, inOrder, substr, "", lookupOnce)
+        : null;
+    const candidates = rather ? [rather, ...inOrder.filter((other) => other !== rather)] : inOrder;
     let literalMatched = false;
 
     for (const candidate of candidates) {
       const guessed = candidateIsGuess(candidate);
       if (guessed && literalMatched) continue;
-      const allEntries = entriesAGuessMayLandOn(
-        candidate,
-        await lookupWord(dictDb, candidate.word),
-      );
+      const allEntries = entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word));
       if (!guessed && allEntries.length > 0) literalMatched = true;
 
       const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
@@ -1517,6 +1618,7 @@ export async function smartLookup(
           substr,
           text.slice(substr.length),
           counterHints.get(substr),
+          candidate.word,
         );
         for (const e of newEntries) seenEntryIds.add(e.id);
         results.push(
@@ -1650,10 +1752,12 @@ export async function smartLookupWithOffset(
     await prefetch(spans.flatMap((span) => span.candidates.map((candidate) => candidate.word)));
 
     const countStarts: number[] = [];
-    for (const { start, substr, candidates } of spans) {
+    for (const { start, substr, candidates: unordered } of spans) {
+      const candidates = await inOrderOfUse(unordered, lookupOnce);
       // Candidates are ordered literal-first, so the span as written has always
       // been asked about by the time a deinflected reading of it is scored.
       let entriesAsWritten: ReaderDictEntry[] = [];
+      let meant: { candidate: TapCandidate; score: number } | null = null;
       // Candidates are ordered literal-first. A particle swap is a guess about
       // what the book meant, so it is only allowed to speak when reading the
       // span as written found nothing — にしては is an entry in its own right
@@ -1700,6 +1804,7 @@ export async function smartLookupWithOffset(
             surface,
             text.slice(start + len),
             counterHints.get(substr),
+            candidate.word,
           );
           sortedEntries = await maybeSortSingleKanjiTapEntries({
             dictDb,
@@ -1734,12 +1839,27 @@ export async function smartLookupWithOffset(
           // below are an extra offer, not evidence about which reading of the
           // span is right — scoring them moved 毎朝励み off the noun 励み and
           // onto 励む, which is a different answer, not a longer one.
-          const score =
+          let score =
             scoreTapCandidate(text, result, start, hasCommon) +
             (longerCountStarts.has(start) ||
             isCutFromLongerCount(text, start, start + len, counterHints)
               ? 0
               : scoreCounterHint(result, counterHints.get(substr)));
+          if (asWritten && !hasKanji(substr)) {
+            const before = text.slice(0, start);
+            const rather = await findInflectedRather(
+              sortedEntries[0],
+              candidates,
+              substr,
+              before,
+              lookupOnce,
+            );
+            if (rather) {
+              meant = { candidate: rather, score };
+              continue;
+            }
+          }
+          if (candidate === meant?.candidate) score = Math.max(score, meant.score);
           if (!asWritten && candidate.reasons.length > 0 && entriesAsWritten.length > 0) {
             result.entries = [
               ...sortedEntries,

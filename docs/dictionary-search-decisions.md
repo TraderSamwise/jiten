@@ -278,6 +278,15 @@ found in it also where more words begin with the query than the search looks at.
   - in letters, besides words of these lists: "itari" イタリア (2, 6), "imasu" いますぐ (4, 7), "deki" できごと
     (5, 6), "enji" エンジン (5, 6), "moushi" もうしわけありません (5, 6)
 
+### The reader's new forms of 来る
+
+The rule table is the reader's, and it knows more forms of 来る since JTN-188: そう, まして, まい, ねば and ん
+after 来, and 来ず, 来ぬ and 来なく. Of 93 queries, those forms and every beginning of a dictionary word that ends like
+one, 26 change, and no list loses a word. 来まして, 来まい, 来ん, 出来ん, きまして and もってきそう found nothing and give
+the verb now. 来そう has 来る before 来す, and 出来そう 出来る before 出来す. Where the kana are words as well, 来る joins behind
+them: きそう at place 11, こまい at place 5. こねば gives 来る before こね鉢. こん is not a form there, and its
+list is the same.
+
 ### Not mended
 
 - **A word that is spelled like the form.** した is 下, きた 北, かって 勝手, 降って 下って, 飛んで 飛んで

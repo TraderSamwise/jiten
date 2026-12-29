@@ -5,11 +5,12 @@ import {
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
 } from "./auto-name";
-import { deinflect, readingOfKuru } from "./deinflect";
+import { deinflect, posTagsToTypeMask, readingOfKuru } from "./deinflect";
 import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "./numerals";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { hasNameFreqColumn } from "./ext-columns";
+import { commonerFirst, compareUsage, usageOf, usageOfForm, type Usage } from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 import {
   classifyReaderReadingPattern,
@@ -149,6 +150,12 @@ export interface DictMatch {
   commonForm: boolean;
   jlptLevel: number | null;
   irregularReading: boolean;
+  /** Null for a noun, see `usageOf`. */
+  usage: Usage | null;
+  /** The same against another dictionary form, see `usageOfForm`. */
+  formUsage: Usage | null;
+  /** What the entry inflects as, to tell 解る from 解く at 解った. */
+  typeMask: number;
 }
 
 interface CounterMatch {
@@ -275,6 +282,7 @@ async function batchLookup(
   const entryCommon = new Map<number, boolean>();
   const entryJlpt = new Map<number, number | null>();
   const entryIrregular = new Map<number, boolean>();
+  const entrySenses = new Map<number, { partOfSpeech: string[]; misc: string | null }[]>();
 
   const IRREGULAR_TAGS = new Set(["ateji", "gikun", "iK", "ik"]);
 
@@ -315,7 +323,11 @@ async function batchLookup(
         .then((rows) => rows.map((r) => ({ ...r, jlpt_level: null as number | null })));
     }
 
-    const [kanjiRows, kanaRows, entryRows] = await Promise.all([
+    const [senseRows, kanjiRows, kanaRows, entryRows] = await Promise.all([
+      dictDb.getAllAsync<{ entry_id: number; part_of_speech: string | null; misc: string | null }>(
+        `SELECT entry_id, part_of_speech, misc FROM senses WHERE entry_id IN (${ph}) ORDER BY rowid`,
+        batch,
+      ),
       dictDb.getAllAsync<{ entry_id: number; text: string; tags: string | null; common: number }>(
         `SELECT entry_id, text, tags, common FROM kanji WHERE entry_id IN (${ph}) ORDER BY rowid`,
         batch,
@@ -327,6 +339,13 @@ async function batchLookup(
       entryRowsPromise,
     ]);
 
+    for (const r of senseRows) {
+      const partOfSpeech: string[] = JSON.parse(r.part_of_speech ?? "[]");
+      entrySenses.set(r.entry_id, [
+        ...(entrySenses.get(r.entry_id) ?? []),
+        { partOfSpeech, misc: r.misc },
+      ]);
+    }
     for (const r of entryRows) {
       entryCommon.set(r.id, !!r.common);
       entryJlpt.set(r.id, r.jlpt_level);
@@ -382,6 +401,8 @@ async function batchLookup(
       text,
       common: commonForms.has(`${id}\u0000${text}`),
     })),
+    jlptLevel: entryJlpt.get(id) ?? null,
+    senses: entrySenses.get(id) ?? [],
     kana: (entryKana.get(id) ?? []).map((text) => ({ text })),
   });
   const entriesOf = (word: string) => (wordToEntryIds.get(word) ?? []).map(spelledAs);
@@ -411,7 +432,13 @@ async function batchLookup(
       const readsKun = kunReadings?.has(kana) ?? false;
       const rank = (common ? 4 : 0) + (readsKun ? 2 : 0) + (headsEntry ? 1 : 0);
 
-      if (rank > bestRank) {
+      const usage = usageOf(spelledAs(id), word);
+      const isLikelier =
+        rank === bestRank &&
+        !!usage &&
+        !!bestMatch?.usage &&
+        compareUsage(usage, bestMatch.usage) > 0;
+      if (rank > bestRank || isLikelier) {
         bestMatch = {
           kanjiForm,
           kanaForm: kana,
@@ -419,10 +446,14 @@ async function batchLookup(
           commonForm: commonForms.has(`${id}\u0000${kanjiForm}`),
           jlptLevel: entryJlpt.get(id) ?? null,
           irregularReading: entryIrregular.get(id) ?? false,
+          usage,
+          formUsage: usageOfForm(spelledAs(id), word),
+          typeMask: posTagsToTypeMask(
+            (entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech),
+          ),
         };
         bestRank = rank;
       }
-      if (bestRank === 7) break;
     }
 
     if (bestMatch) result.set(word, bestMatch);
@@ -719,6 +750,13 @@ function resolveLexicalSuffixJlpt(
 
 // ─── Public API ───
 
+interface SearchWord {
+  word: string;
+  guessed: boolean;
+  reasons: string[];
+  entryMask: number;
+}
+
 /**
  * Resolve a batch of surface substrings to furigana readings.
  * Called by the RN query handler when the WebView requests lookups.
@@ -731,28 +769,29 @@ export async function resolveFuriganaBatch(
 ): Promise<Record<string, FuriganaEntry>> {
   const { includeNames = true, includeCounters = true } = options;
   // Deinflect all surfaces, collect unique search words
-  const surfaceToDeinflected = new Map<string, { word: string; guessed: boolean }[]>();
+  const surfaceToDeinflected = new Map<string, SearchWord[]>();
   const allSearchWords = new Set<string>();
 
   for (const surface of surfaces) {
-    const words: { word: string; guessed: boolean }[] = [];
+    const words: SearchWord[] = [];
     const at = new Map<string, number>();
     // A word reachable both ways is not a guess, so the flag is merged rather
     // than taken from whichever path was seen first.
-    const add = (word: string, guessed: boolean) => {
+    const add = ({ word, guessed, reasons, entryMask }: SearchWord) => {
       const seen = at.get(word);
       if (seen === undefined) {
         at.set(word, words.length);
-        words.push({ word, guessed });
-      } else if (!guessed) {
-        words[seen].guessed = false;
+        words.push({ word, guessed, reasons, entryMask });
+      } else {
+        words[seen].entryMask |= entryMask;
+        if (!guessed) words[seen].guessed = false;
       }
     };
-    for (const c of deinflect(surface)) add(c.word, c.guessed);
+    for (const c of deinflect(surface)) add(c);
     // Also try digit→kanji normalized forms (e.g. １人 → 一人)
     const normalized = normalizeDigitsToKanji(surface);
     if (normalized !== surface) {
-      for (const c of deinflect(normalized)) add(c.word, c.guessed);
+      for (const c of deinflect(normalized)) add(c);
     }
     surfaceToDeinflected.set(surface, words);
     for (const w of words) allSearchWords.add(w.word);
@@ -772,7 +811,10 @@ export async function resolveFuriganaBatch(
   const resolved = new Map<string, FuriganaEntry>();
 
   for (const surface of surfaces) {
-    const deinflected = surfaceToDeinflected.get(surface)!;
+    const deinflected = commonerFirst(surfaceToDeinflected.get(surface)!, ({ word, entryMask }) => {
+      const match = lookupMap.get(word);
+      return match && (match.typeMask & entryMask) !== 0 ? match.formUsage : null;
+    });
     let bestWordMatch: {
       match: DictMatch;
       score: number;
