@@ -110,14 +110,21 @@ describe("which of two words a page more likely means", () => {
     expect(likelier("何時", nanji, { jlpt: 5, kanji: ["何時"], uk: 0 })).toBe(true);
     const chuujitsu = { jlpt: 1, kanji: ["忠実*"] };
     expect(likelier("忠実", chuujitsu, { ...chuujitsu, jlpt: 2, uk: 0 })).toBe(true);
+    const jinji = { jlpt: 2, kanji: ["人事*"] };
+    expect(likelier("人事", jinji, { jlpt: 3, kanji: ["人事*", "他人事*"] })).toBe(true);
+    const orosoka = { jlpt: 1, kanji: ["疎か*"], tags: ["adj-na"], uk: 0 };
+    expect(likelier("疎か", orosoka, { ...orosoka, jlpt: 3, tags: ["exp"] })).toBe(true);
     const heta = { jlpt: 5, kanji: ["下手*"] };
     expect(likelier("下手", heta, { jlpt: 2, kanji: ["下手*"] })).toBe(true);
   });
 
-  it("does not hold kana against a lone kanji", () => {
+  it("does not hold kana or another spelling against a lone kanji", () => {
     const soba = { kanji: ["側*"], tags: ["n"] };
     expect(nounReadingUsage(entry({ ...soba, uk: 0 }), "側")).toEqual(
       nounReadingUsage(entry(soba), "側"),
+    );
+    expect(nounReadingUsage(entry({ ...soba, kanji: ["目*", "眼*"] }), "眼")).toEqual(
+      nounReadingUsage(entry({ ...soba, kanji: ["眼*"] }), "眼"),
     );
   });
 
@@ -293,6 +300,9 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["床", "ゆか"],
     ["秋", "あき"],
     ["忠実", "ちゅうじつ"],
+    ["人事", "じんじ"],
+    ["疎か", "おろそ"],
+    ["大家", "たいか"],
     ["正面", "しょうめん"],
     ["通り", "とお"],
     ["主な", "おも"],

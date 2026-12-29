@@ -739,11 +739,14 @@ have one spelling, and where the resolver's rank was equal, the lower entry numb
 spellings have such a tie, 63 of them compounds. The tie is now settled by this evidence
 (`nounReadingUsage`), asked in this order:
 
-1. **Not only an affix.** 通り is とおり, and どおり only behind another word.
+1. **Not first an affix or an expression.** 通り is とおり, and どおり only behind another word. 疎か is おろそか, and おろか
+   only "not to mention", behind は or も.
 2. **Spelled so.** The spelling is marked common for this word: 何時 is なんじ, and いつ only as a rare spelling.
 3. **Not a word of kana**, for a compound: 忠実 is ちゅうじつ, since まめ is mostly in kana. A lone kanji is not
    asked. 側 is mostly read そば, though そば is mostly in kana.
-4. **The JLPT level**, step by step: でき N3 before しゅったい N2, へた N5 before したて N2. For verbs it counts by twos.
+4. **No other common spelling**, again for a compound: 人事 is じんじ, since ひとごと is also 他人事. But 眼 is め, though
+   め is mostly 目.
+5. **The JLPT level**, step by step: でき N3 before しゅったい N2, へた N5 before したて N2. For verbs it counts by twos.
 
 The resolver's rank comes first as before, so a lone kanji is still kun. A noun and a verb do not
 trade places, and neither do two words that are not common.
@@ -763,39 +766,44 @@ sentence with a word that the change or one of its steps can touch, 2,134 of 152
 
 | rule                     | won, against no rule | lost |
 | ------------------------ | -------------------: | ---: |
-| **as it is**             |                  909 |  122 |
-| without step 1           |                  920 |  427 |
-| without step 2           |                  773 |  161 |
-| without step 3           |                  904 |  157 |
-| without step 4           |                  421 |   78 |
-| step 4 by twos, as verbs |                  747 |  115 |
+| **as it is**             |                  915 |  123 |
+| without step 1           |                  926 |  428 |
+| without step 2           |                  779 |  160 |
+| without step 3           |                  910 |  158 |
+| without step 4           |                  909 |  122 |
+| without step 5           |                  427 |   80 |
+| step 5 by twos, as verbs |                  753 |  117 |
 
 | population                                           |   size | changed |
 | ---------------------------------------------------- | -----: | ------: |
-| spellings of two or more entries                     |  3,607 |      48 |
-| longer words that hold one of the 48, and する forms | 10,479 |       0 |
+| spellings of two or more entries                     |  3,607 |      47 |
+| longer words that hold one of the 47, and する forms | 10,439 |       0 |
 | surfaces of `test/corpus/bocchan.txt`                | 67,299 |      24 |
 | furigana on its pages                                |  7,783 |      32 |
-| furigana on 400,000 characters of the Aozora works   | 78,157 |     425 |
+| furigana on 400,000 characters of the Aozora works   | 78,157 |     429 |
 
 In two samples of 2,000 Tatoeba sentences, by word: 6,428 of 6,595 right before and 6,440 after, 14 won and 2
-lost, and 6,382 of 6,550 before and 6,386 after, 7 won and 3 lost. No surface gains or loses a reading. Of
-the 32 on Bocchan's pages 23 are right now, and 9 were right and are wrong. Of the 425 in the Aozora sample
+lost, and 6,382 of 6,550 before and 6,387 after, 7 won and 2 lost. No surface gains or loses a reading. Of
+the 32 on Bocchan's pages 23 are right now, and 9 were right and are wrong. Of the 429 in the Aozora sample
 about 40 were right and are wrong, and more are wrong both times, mostly inside names, 長良川 and 甲賀.
 `yarn check:tap-consistency`: 98.2%, 111 pairs, as before. `yarn sweep:render`: 23 of 100 chunks changed, by the
 readings above.
 
-The exact level is much the better for nouns: by twos 出来 and 床 stay as they were.
+The exact level is much the better for nouns: by twos 出来 and 床 stay as they were. Step 4 wins little in
+Tatoeba, and is there for 人事, an ordinary word that would be wrong without it. 疎か, in none of the texts, is the
+other such word.
 
 #### Accepted, by name
 
-All 48 spellings with a new reading were read. The counts are words in the sentences that the
+All 47 spellings with a new reading were read. The counts are words in the sentences that the
 change loses and wins:
 
 - **故郷 is こきょう and no longer ふるさと**: 62 lost, 3 won. Half of all the losses, and the index may be stricter
   than a reader: both readings are in use, and the 14 places in the Aozora sample can be read either way.
-  ふるさと is mostly in kana (step 3) and has the lower level (step 4).
-- **寒気 is かんき, not さむけ**: 10 lost, 1 won. 寒気がする is wrong now.
+  ふるさと is mostly in kana (step 3), is also 古里 (step 4) and has the lower level.
+- **寒気 is かんき, not さむけ**: 10 lost, 1 won. 寒気がする is wrong now. Nothing but the level tells the two apart, and
+  it misleads: that of さむけ (N1) is from another list than that of かんき (N2), though さむけ has the better rank,
+  5,974 to 11,526.
 - **何時 is なんじ, also where it is いつ**: 15 lost, 160 won. 何時帰るか. The index also has いつ for some that are なんじ.
 - **市場 is しじょう, also for a market in a town**: 13 lost, 48 won. **空 is そら, also for から**: 11 lost, 172 won. 空の箱.
 - **床 is ゆか, also for a bed**: 5 lost, 95 won. 床につく is a word of its own and stays とこ. Old prose means the bed
@@ -809,12 +817,7 @@ change loses and wins:
   Aozora sample. Without step 1 it would be right, and 通り wrong.
 - **面 is つら and no longer おもて**: 1 lost. Right in all 8 places in Bocchan, 面の皮. In the Aozora sample about as
   many are lost, 武蔵の面, as won. Modern text means めん, 47 times, which it gets neither way.
-- **人事 is ひとごと, not じんじ**: 1 lost. Wrong alone and in 人事担当者 and 人事権. 人事部, 人事課 and 人事制度 are words of
-  their own and right.
-- **疎か is おろか, not おろそか**: in none of the texts, and wrong in 疎かになる. 疎かにする is a word of its own and right.
-- 寒気, 人事 and 疎か lose by the level alone, and the levels mislead here. That of さむけ (N1) is from another list than
-  that of かんき (N2), though さむけ has the better rank, 5,974 to 11,526. おろか and ひとごと have the level of the word
-  in any spelling, and are seldom written 疎か and 人事.
+- **大家 is たいか, also for a landlord**: 2 lost, 6 won. 大家さん is a word of its own and おおやさん.
 - **直に is じきに, not じかに**: 1 lost, 5 won. 直に触れる is wrong now.
 - One lost each: 出来 for しゅったい in 重版出来 (8 won), 心中 しんちゅう for しんじゅう (1 won), 細々 ほそぼそ
   for こまごま (1 won), and in the Aozora sample 罰 ばつ for ばち (7 won), 緒 お for いとぐち and 背 せ for せい. 何分 なんぷん for なにぶん lost
@@ -831,16 +834,17 @@ kanji is read kun, which is another matter.
 
 #### Rejected
 
-- **Another common spelling as evidence against a word**, ひとごと being also 他人事. It wins back 人事 and
-  大家 and nothing else.
+- **The headword**, which orders verbs of one spelling. Compounds that tie have it in common, as the
+  resolver's rank asks it before: 人事 heads both its entries, and so does 疎か. Of the lone kanji it changes only
+  眼, to まなこ.
 - **A na-adjective before a noun**, for 主 おも. 主な and 主に are words of their own and right without it, and 主
   alone is ぬし in 声の主.
 - **Step 3 for a lone kanji too**: 側 becomes がわ. In all the sentences that is right 39 times and wrong 34,
   but in the two samples it lost 4 and won none, and about 13 to 8 in the Aozora sample. 丈 becomes たけ, and
   それ丈け is だけ.
 - **The number of senses after the level**: 上下 and 柄 become right, 一足 and 紅葉 wrong.
-- **The same order for a tap.** Tried on every tap on such a word in the two samples: 24 won and 15 lost, 時
-  とき 5 times to じ "hour", and 何時, 市場, 人事, 故郷 and 細々 2 each. No pure gain, and a tap shows both words.
+- **The same order for a tap.** Tried on every tap on such a word in the two samples: 24 won and 8 lost, 何時,
+  市場, 故郷 and 細々 2 each. No pure gain, and a tap shows both words.
 
 ### ～ず / ～ずに deinflection
 

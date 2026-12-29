@@ -2,7 +2,8 @@ const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
 /** The same with the classes of old verbs, 得る うる. No rule undoes those. */
 const VERB_OR_ADJECTIVE = /^(v[1-5]|vk|vn|vr|vs-|vz|adj-i)/;
-const AFFIX = /^(n-)?(suf|pref)$|^ctr$/;
+/** What stands only beside another word: どおり, and おろか "not to mention". */
+const DEPENDENT = /^(n-)?(suf|pref)$|^(ctr|exp)$/;
 
 interface UsedWord {
   common: boolean;
@@ -77,15 +78,15 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
  */
 export function nounReadingUsage(entry: UsedWord, word: string): Usage | null {
   if (!entry.common || !KANJI.test(word) || isVerbOrAdjective(entry)) return null;
-  const onlyAffix = entry.senses.every(
-    ({ partOfSpeech: tags }) => !!tags?.length && tags.every((tag) => AFFIX.test(tag)),
-  );
+  const isDependent = entry.senses[0]?.partOfSpeech?.every((tag) => DEPENDENT.test(tag)) ?? false;
+  const isCommonSpelling = entry.kanji.some(({ text, common }) => common && text === word);
   // No evidence for a lone kanji: 側 is mostly read そば, though そば is mostly in kana.
-  const usuallyInKana = [...word].length > 1 && scoreKanaSpelling(entry) === 10;
+  const isCompound = [...word].length > 1;
   return [
-    Number(!onlyAffix),
-    Number(entry.kanji.some(({ text, common }) => common && text === word)),
-    Number(!usuallyInKana),
+    Number(!isDependent),
+    Number(isCommonSpelling),
+    Number(!isCompound || scoreKanaSpelling(entry) !== 10),
+    Number(!isCompound || !isCommonSpelling || entry.kanji.filter((k) => k.common).length === 1),
     entry.jlptLevel ?? 0,
   ];
 }
