@@ -215,6 +215,35 @@ table with rows for 円, 月 and 時; with the published one they are 61 → 25 
   にかい in やまにかいた, ひとの in ひとのいえ, and ひとはこ in このひとはこない once 一箱
   has that reading.
 
+### A longer word wins over a count in digits, as it does in kanji
+
+A longer dictionary word beats a shorter one inside it when the page spells both
+as the dictionary does. 1円玉 is １円玉 there and 1日中 is 一日中, so with digits on
+the page that check failed, and the 420 of the count decided: 1円玉 answered 1円,
+1日中 1日 and 3年生 3年. Full-width digits lose too wherever the dictionary uses
+kanji, as in １時的.
+
+Digits and kanji numerals now compare as equal in that one check, for a word that
+starts with a whole count and goes on in kanji. It chooses between spans only; the
+entry for 1日 is still いちにち.
+
+| population                                             | taps   | change |
+| ------------------------------------------------------ | ------ | ------ |
+| everyday counts and endings in digits, sentences       | 19,222 | 102    |
+| other counts in digits, on their own, published table  | 14,994 | 4      |
+| 24 words such as 1円玉 and 5月病, in kanji and digits  | 120    | 50     |
+| Bocchan, the stories and the drags, which hold no such | -      | 0      |
+
+All 156 now answer the longer word. The third line is 14 with the published table,
+which has few rows for 円 and 月.
+
+Rejected: comparing them as equal everywhere. It also turned 827 of the 19,222
+taps, among them 人 in 12人 to 二人 and 2 in 2時間 to 2時. Without the kanji condition
+1時に, at one o'clock, answers 一時に いちどきに even with a row for 時.
+
+**Accepted, by name:** a tap on the rest of the word finds only that rest: 日中 in
+1日|中, 年生 in 3年|生, 時期 in 1時|期. お3時 and 小1時間 still answer 3時 and 1時間.
+
 ### A tap's entries rank by which one the spelling heads
 
 JMdict lists an entry's spellings most-prevalent first, so a surface that is an
