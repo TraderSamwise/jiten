@@ -73,6 +73,7 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
   };
   const saves: Parameters<ReaderBookSource["saveProgress"]>[0][] = [];
   const loads: { held?: Promise<void> } = {};
+  const recounts: { held?: Promise<void> } = {};
   const bookSource: ReaderBookSource = {
     loadBook: async () => {
       const row = { ...book };
@@ -84,6 +85,7 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
       for (const [key, value] of Object.entries(progress)) {
         if (value !== undefined && key !== "bookId") Object.assign(book, { [key]: value });
       }
+      if (progress.isRecount) await recounts.held;
     },
   };
   let props = { settings: { ...SETTINGS, pageAnimations }, source: bookSource };
@@ -123,6 +125,11 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
       await act(async () => void hook.result.current.readerViewProps!.onMessage(raw));
     }
     await think();
+  };
+  const hold = (what: { held?: Promise<void> }) => {
+    let release = () => {};
+    what.held = new Promise((resolve) => (release = resolve));
+    return release;
   };
   const readAgain = () => {
     props = { ...props, source: { ...bookSource } };
@@ -189,11 +196,9 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
     },
     readAgain,
     /** The book is read as it is, but arrives only once the result is called. */
-    holdLoads: () => {
-      let release = () => {};
-      loads.held = new Promise((resolve) => (release = resolve));
-      return release;
-    },
+    holdLoads: () => hold(loads),
+    /** Keeps a book whose place is counted anew from opening. */
+    holdRecounts: () => hold(recounts),
     /** What the phone, or the browser with a tab, tells the app. */
     goTo: (state: "inactive" | "background" | "active") => act(() => app._simulateChange(state)),
     setFontSize: (fontSize: number) =>
@@ -288,6 +293,7 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
 
   test("2: a finished book whose place is converted is saved once, on opening", async () => {
     const reader = await open({ rawContent, charOffset: 1300, totalChars: 1, readComplete: true });
+    expect(reader.saves).toEqual([expect.objectContaining({ isRecount: true })]);
     Object.assign(reader.book, { charOffset: 300 });
     expect(await reader.close()).toMatchObject({ charOffset: 300, readComplete: true });
   });
@@ -489,18 +495,40 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect(reader.book.charOffset).toBe(700 + PAGE);
   });
 
-  test("does not go back to a place that was read just before a page was turned", async () => {
+  test("stays with a page turned while what a sync brought is being opened", async () => {
     const reader = await open({ rawContent, charOffset: 700 });
-    const release = reader.holdLoads();
+    const release = reader.holdRecounts();
+    Object.assign(reader.book, { charOffset: 1050, totalChars: 1 });
     reader.readAgain();
+    await reader.think();
     reader.next();
     await reader.settle();
     await reader.animate(1000);
     expect(reader.book.charOffset).toBe(700 + PAGE);
+    const opened = reader.hook.result.current.html;
     release();
     await reader.settle();
-    expect(placeOf(firstLine())).toBe(700 + PAGE);
+    expect(reader.hook.result.current.html).toBe(opened);
+    expect((await reader.close()).charOffset).toBe(700 + PAGE);
   });
+
+  test.each(["before", "after"])(
+    "does not go back to a place read %s a page turn",
+    async (when) => {
+      const reader = await open({ rawContent, charOffset: 700 });
+      const release = reader.holdLoads();
+      // Before the turn is saved in either case.
+      if (when === "before") reader.readAgain();
+      reader.next();
+      await reader.settle();
+      if (when === "after") reader.readAgain();
+      await reader.animate(1000);
+      expect(reader.book.charOffset).toBe(700 + PAGE);
+      release();
+      await reader.settle();
+      expect(placeOf(firstLine())).toBe(700 + PAGE);
+    },
+  );
 });
 
 describe("a book source that is still to come", () => {

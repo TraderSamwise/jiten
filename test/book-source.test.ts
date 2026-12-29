@@ -30,6 +30,19 @@ describe("saving progress in a book", () => {
     expect(await source().loadBook("b1")).toMatchObject({ charOffset: 0, readComplete: false });
   });
 
+  it("counts a place anew without dating it, but only in the row it was read from", async () => {
+    const opened = source();
+    await opened.loadBook("b1");
+    const recount = { bookId: "b1", charOffset: 410, totalChars: 1000, isRecount: true } as const;
+    await opened.saveProgress(recount);
+    const row = () => db.getFirstAsync("SELECT char_offset, updated_at FROM books");
+    expect(await row()).toEqual({ char_offset: 410, updated_at: "2026-01-01" });
+    // As a sync does.
+    await db.runAsync("UPDATE books SET char_offset = 900, updated_at = '2026-01-02'");
+    await opened.saveProgress(recount);
+    expect(await row()).toEqual({ char_offset: 900, updated_at: "2026-01-02" });
+  });
+
   it("does not open a deleted book, but one that is not in the library", async () => {
     await db.runAsync("UPDATE books SET saved = 0");
     expect(await source().loadBook("b1")).toMatchObject({ rawContent: "本文", saved: 0 });

@@ -1366,10 +1366,17 @@ export function useJapaneseReader({
       htmlRef.current !== null &&
       loadedBookSignatureRef.current?.bookId === bookId &&
       loadedBookSignatureRef.current.rawContent === rawContent;
+    /** Where the page is, or null if that is still to be saved. */
+    const savedPlace = () =>
+      reloadRef.current?.jumpTo == null &&
+      scrollPosRef.current === lastPersistedCharOffsetRef.current
+        ? scrollPosRef.current
+        : null;
     (async () => {
       let load: { token: number; stages: ReaderLoadStage[] } | null = null;
       try {
-        const placeBefore = scrollPosRef.current;
+        const openBefore = loadedBookSignatureRef.current;
+        const placeBefore = savedPlace();
         const nextBook = await bookSource.loadBook(bookId);
         if (bookSourceRef.current !== bookSource) return;
         if (!nextBook || !nextBook.rawContent) {
@@ -1382,38 +1389,27 @@ export function useJapaneseReader({
         }
 
         const rawContent = nextBook.rawContent;
-        const hasUnsavedPlace =
-          reloadRef.current?.jumpTo != null ||
-          scrollPosRef.current !== placeBefore ||
-          scrollPosRef.current !== lastPersistedCharOffsetRef.current;
-        const wasReadElsewhere =
-          !hasUnsavedPlace && nextBook.charOffset !== lastPersistedCharOffsetRef.current;
+        /** The page is where it was saved before the row was read, so nothing here is newer. */
+        const isAtRest = () => placeBefore !== null && savedPlace() === placeBefore;
+        const wasReadElsewhere = isAtRest() && nextBook.charOffset !== placeBefore;
         if (isOpen(rawContent) && !wasReadElsewhere) {
           setMissingBook(false);
           setBook(nextBook);
-          // The font size stays the one the page is laid out in. What was last saved stays
-          // too: a place read just before a save is out of date.
+          // The font size stays the one the page is laid out in, and what was last saved stays too.
           return;
         }
 
-        // From here on the page still open, if any, is not where the book was left.
-        loadedBookSignatureRef.current = null;
-
-        // This effect re-runs while a book opens. A run gives way to a newer DB,
-        // and to a run that finished first: its page may already be being read.
+        // This effect re-runs while a book opens. A run gives way to a newer DB, to a run
+        // that finished first, whose page may already be being read, and to a page turned in
+        // the book that was open before.
         const overtaken = () =>
           bookSourceRef.current !== bookSource ||
           dictDbRef.current !== dictDb ||
           extendedDbRef.current !== extendedDb ||
-          isOpen(rawContent);
+          (isOpen(rawContent) && (loadedBookSignatureRef.current !== openBefore || !isAtRest()));
 
         setMissingBook(false);
         setBook(nextBook);
-        fontSizeRef.current = nextBook.fontSize;
-        setFontSize(nextBook.fontSize);
-        lastPersistedCharOffsetRef.current = nextBook.charOffset;
-        lastPersistedReadCompleteRef.current = !!nextBook.readComplete;
-        pendingReadCompleteRef.current = !!nextBook.readComplete;
 
         // Before the first render: a page painted without them would have to
         // be thrown away and painted again.
@@ -1457,10 +1453,19 @@ export function useJapaneseReader({
         );
         const activeLoad = load;
         const saveConvertedPlace = async (charOffset: number, totalChars: number) => {
-          if (nextBook.totalChars === totalChars) return;
-          const readComplete = !!nextBook.readComplete;
-          await bookSource.saveProgress({ bookId, charOffset, totalChars, readComplete });
-          if (!overtaken()) lastPersistedCharOffsetRef.current = charOffset;
+          if (nextBook.totalChars === totalChars && nextBook.charOffset === charOffset) return;
+          await bookSource.saveProgress({ bookId, charOffset, totalChars, isRecount: true });
+        };
+        // Only with the document that shows it: until then the place is that of the page before.
+        const takePlace = (charOffset: number, totalChars: number) => {
+          scrollPosRef.current = charOffset;
+          totalCharsRef.current = totalChars;
+          fontSizeRef.current = nextBook.fontSize;
+          setFontSize(nextBook.fontSize);
+          lastPersistedCharOffsetRef.current = charOffset;
+          lastPersistedReadCompleteRef.current = !!nextBook.readComplete;
+          pendingReadCompleteRef.current = !!nextBook.readComplete;
+          loadedBookSignatureRef.current = { bookId, rawContent };
         };
 
         if (hasRubyTags) {
@@ -1486,8 +1491,6 @@ export function useJapaneseReader({
             html: content,
             hasFurigana: hasFuri,
           });
-          scrollPosRef.current = charOffset;
-          totalCharsRef.current = markup.totalChars;
           const readerHtml = generateReaderHtml(content, {
             fontSize: nextBook.fontSize,
             isDark: currentIsDark,
@@ -1497,7 +1500,7 @@ export function useJapaneseReader({
             pageAnimations: currentPageAnimations,
           });
           appliedTransformSettingsRef.current = transformSnapshot;
-          loadedBookSignatureRef.current = { bookId, rawContent };
+          takePlace(charOffset, markup.totalChars);
           openDocument(bootSlice, readerHtml);
         } else {
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
@@ -1571,10 +1574,8 @@ export function useJapaneseReader({
           await saveConvertedPlace(charOffset, model.totalChars);
           if (overtaken()) return;
           // The document reports its position only once it has laid itself out.
-          scrollPosRef.current = charOffset;
-          totalCharsRef.current = model.totalChars;
+          takePlace(charOffset, model.totalChars);
           appliedTransformSettingsRef.current = transformSnapshot;
-          loadedBookSignatureRef.current = { bookId, rawContent };
           openDocument(bootSlice, readerHtml);
         }
 

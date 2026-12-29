@@ -29,6 +29,8 @@ export function createJitenReaderBookSource(
   userDb: WrappedUserDb,
   markDirty: () => void,
 ): ReaderBookSource {
+  /** The `updated_at` of the book as it was last read. */
+  let loadedVersion: string | null = null;
   return {
     async loadBook(bookId) {
       const read = () =>
@@ -43,9 +45,18 @@ export function createJitenReaderBookSource(
         );
         row = await read();
       }
+      loadedVersion = row?.updated_at ?? null;
       return row ? parseReaderBookRow(row) : null;
     },
-    async saveProgress({ bookId, charOffset, totalChars, readComplete }) {
+    async saveProgress({ bookId, charOffset, totalChars, readComplete, isRecount }) {
+      if (isRecount) {
+        // A newer row that a sync brought meanwhile keeps its own place.
+        await userDb.runAsync(
+          "UPDATE books SET char_offset = ?, scroll_position = 0, total_chars = ? WHERE id = ? AND updated_at = ?",
+          [charOffset, totalChars, bookId, loadedVersion],
+        );
+        return;
+      }
       await userDb.runAsync(
         "UPDATE books SET char_offset = COALESCE(?, char_offset), scroll_position = CASE WHEN ? IS NULL THEN scroll_position ELSE 0 END, total_chars = COALESCE(?, total_chars), read_complete = COALESCE(?, read_complete), updated_at = ? WHERE id = ?",
         [

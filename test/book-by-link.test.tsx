@@ -35,6 +35,16 @@ it("shows the starter book in a new browser, where the library has not made it y
   expect(visited()).toEqual([]);
 });
 
+it("counts a book that was never opened, but does not date it as an edit", async () => {
+  await userDb.runAsync("UPDATE books SET updated_at = '2026-01-01'");
+  await setUserDb(userDb);
+  await openPage(<BookScreen />, { bookId: "b" });
+  expect(await userDb.getFirstAsync("SELECT total_chars, updated_at FROM books")).toEqual({
+    total_chars: 8,
+    updated_at: "2026-01-01",
+  });
+});
+
 it("stays in the book while the database is away", async () => {
   await setUserDb(userDb);
   await openPage(<BookScreen />, { bookId: "b" });

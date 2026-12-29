@@ -12,6 +12,11 @@ export interface ReaderBookSource {
     charOffset?: number;
     totalChars?: number;
     readComplete?: boolean;
+    /**
+     * Only counted anew on opening, as a version that counted otherwise had saved it. Nobody
+     * read on, so it is no edit that may win over a place read on another device.
+     */
+    isRecount?: boolean;
   }): Promise<void>;
   savePreferences?(input: { bookId: string; fontSize?: number }): Promise<void>;
   markOpened?(bookId: string): Promise<void>;

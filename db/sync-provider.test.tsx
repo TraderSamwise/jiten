@@ -562,6 +562,23 @@ describe("SyncProvider", () => {
     expect(noted).toEqual({ key: "removed_book:book" });
   });
 
+  it("tells the pages of rows it has pulled, also if the rest of the sync then fails", async () => {
+    mockSync.mockResolvedValue({ ok: false, error: "full", pulled: 0, pushed: 0 });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(result.current.lastPullAt).toBeNull();
+    mockSync.mockImplementation(async (...args: any[]) => {
+      await args[2].onPullApplied(1);
+      return { ok: false, error: "full", pulled: 1, pushed: 0 };
+    });
+    await act(async () => void result.current.triggerSync());
+    await settle();
+    expect(result.current).toMatchObject({
+      lastSyncAt: null,
+      lastPullAt: expect.any(String),
+    });
+  });
+
   it.each([
     ["is tried again at the next tick", "SERVER_ERROR: Server returned HTTP status 401", 2, "idle"],
     ["waits for a change or the tenth tick", "no such table: lists", 1, "error"],
