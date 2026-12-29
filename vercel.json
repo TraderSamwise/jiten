@@ -15,6 +15,10 @@
       "destination": "/api/[...route]"
     },
     {
+      "source": "/:page(privacy|support)",
+      "destination": "/:page.html"
+    },
+    {
       "source": "/((?!_next|assets|proxy|api).*)",
       "destination": "/index.html"
     }

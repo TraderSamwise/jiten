@@ -27,7 +27,9 @@ import { deleteDownloadedData, getAudioVersion } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { AiSettingsCard } from "@/components/AiConsent";
+import { CreditsCard } from "@/components/CreditsCard";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
+import { PageLinks } from "@/components/PageLinks";
 import { HardSyncModal } from "@/components/HardSyncModal";
 import { useUserDb } from "@/db/user-provider";
 import {
@@ -254,6 +256,7 @@ export default function SettingsScreen() {
       <Card className="mb-4">
         <CardTitle>Jiten</CardTitle>
         <CardDescription>Japanese-English Dictionary</CardDescription>
+        <PageLinks className="mt-3" />
       </Card>
 
       {HAS_AUTH && <AccountCard isImporting={importStatus === "importing"} />}
@@ -366,23 +369,7 @@ export default function SettingsScreen() {
         ))}
       </Card>
 
-      <Card className="mb-4">
-        <CardTitle className="text-base">Dictionary Data</CardTitle>
-        <Separator className="my-2" />
-        <Text className="text-sm text-muted-foreground">
-          Powered by JMdict/EDICT, a property of the Electronic Dictionary Research and Development
-          Group (EDRDG). Licensed under CC BY-SA 4.0.
-        </Text>
-        <Text className="mt-2 text-sm text-muted-foreground">
-          Pitch accent data from Kanjium. Licensed under CC BY-SA 4.0.
-        </Text>
-        <Text className="mt-2 text-sm text-muted-foreground">
-          Word audio from Kanji Alive. Licensed under CC BY 4.0.
-        </Text>
-        <Text className="mt-2 text-sm text-muted-foreground">
-          Word audio from Tofugu. Licensed under CC BY-SA 4.0.
-        </Text>
-      </Card>
+      <CreditsCard />
 
       <Card className="mb-4">
         <CardTitle className="text-base">Spaced Repetition</CardTitle>

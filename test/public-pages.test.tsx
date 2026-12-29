@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+
+/** The privacy policy and the support page: that they open without the app, and are linked in it. */
+import React from "react";
+import { existsSync, readFileSync } from "fs";
+import path from "path";
+import { getTransformedRoutes } from "@vercel/routing-utils";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Before anything of react-native, which it replaces.
+import { closePage, openDatabases, openPage } from "./real-pages";
+
+const alert = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/confirm", () => ({ alert, confirm: async () => false }));
+
+import { Linking } from "react-native";
+import SettingsScreen from "@/app/(tabs)/settings";
+import SignInScreen from "@/app/sign-in";
+import SignUpScreen from "@/app/sign-up";
+import { CREDITS } from "@/lib/credits";
+import vercel from "@/vercel.json";
+
+const ROOT = path.resolve(__dirname, "..");
+const { routes } = getTransformedRoutes({ rewrites: vercel.rewrites });
+
+/** The file in `public/` that the website answers an address with, or null for the app itself. */
+function served(address: string): string | null {
+  if (existsSync(path.join(ROOT, "public", address))) return address;
+  for (const route of routes ?? []) {
+    const match = "src" in route && new RegExp(route.src!).exec(address);
+    if (match) {
+      const file = route.dest!.replace("$1", match[1]);
+      return existsSync(path.join(ROOT, "public", file)) ? file : null;
+    }
+  }
+  return null;
+}
+const read = (address: string) => {
+  const html = readFileSync(path.join(ROOT, "public", served(address)!), "utf8");
+  return new DOMParser().parseFromString(html, "text/html");
+};
+
+describe.each(["/privacy", "/support"])("%s", (address) => {
+  it("is a page of its own, that needs no script and nobody else's server", () => {
+    const page = read(address);
+    expect(page.querySelector("h1")).not.toBeNull();
+    expect(page.querySelectorAll("script, iframe, img")).toHaveLength(0);
+    for (const link of page.querySelectorAll("link"))
+      expect(served(link.getAttribute("href")!)).toBe("/page.css");
+  });
+
+  it("gives the address of support, and links to the other page", () => {
+    const links = [...read(address).querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    expect(links).toContain("mailto:support@jiten.tokyo");
+    expect(links).toContain(address === "/privacy" ? "/support" : "/privacy");
+  });
+});
+
+it("leaves every other address to the app", () => {
+  for (const address of ["/", "/dictionary", "/privacy/x", "/privacyx"])
+    expect(served(address)).toBe(address === "/" ? "/" : null);
+});
+
+it("the policy names every service that gets data", () => {
+  const text = read("/privacy").body.textContent;
+  for (const name of ["Clerk", "Turso", "Vercel", "OpenAI", "Sentry", "GitHub", "Expo", "Aozora"])
+    expect(text).toContain(name);
+});
+
+describe("in the app", () => {
+  const openURL = vi.spyOn(Linking, "openURL");
+  beforeEach(async () => {
+    await openDatabases();
+    openURL.mockReset().mockResolvedValue(undefined);
+  });
+  afterEach(closePage);
+  const press = (link: HTMLElement) => act(async () => void fireEvent.click(link));
+
+  it.each([
+    ["Settings", <SettingsScreen key="" />],
+    ["the sign-in page", <SignInScreen key="" />],
+    ["the sign-up page", <SignUpScreen key="" />],
+  ])("%s links to both", async (_, page) => {
+    await openPage(page);
+    await press(screen.getByRole("link", { name: "Privacy policy" }));
+    await press(screen.getByRole("link", { name: "Support" }));
+    expect(openURL.mock.calls).toEqual([
+      ["https://jiten.tokyo/privacy"],
+      ["https://jiten.tokyo/support"],
+    ]);
+  });
+
+  it("the address is told if the browser does not open", async () => {
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+    openURL.mockRejectedValue(new Error("no browser"));
+    await openPage(<SignInScreen />);
+    await press(screen.getByRole("link", { name: "Privacy policy" }));
+    expect(alert).toHaveBeenCalledWith(
+      "Page not opened",
+      expect.stringContaining("https://jiten.tokyo/privacy"),
+    );
+  });
+
+  it("Settings credits every source, with its licence", async () => {
+    await openPage(<SettingsScreen />);
+    const text = document.body.textContent;
+    for (const credit of CREDITS) {
+      expect(text).toContain(credit.text);
+      if (credit.licence) expect(text).toContain(`Licensed under ${credit.licence}.`);
+      await press(screen.getByRole("link", { name: `Source: ${credit.source}` }));
+      expect(openURL).toHaveBeenLastCalledWith(credit.url);
+    }
+  });
+});
+
+it.each(CREDITS)("THIRD_PARTY_NOTICES.md says the same of $source", ({ source, licence, url }) => {
+  const notices = readFileSync(path.join(ROOT, "THIRD_PARTY_NOTICES.md"), "utf8");
+  const section = notices.split(/^## /m).find((part) => part.includes(source));
+  expect(section).toBeDefined();
+  if (licence) expect(section).toContain(licence);
+  if (source !== "Google Cloud Text-to-Speech") expect(section).toContain(url);
+});
