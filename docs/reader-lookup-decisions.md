@@ -775,7 +775,7 @@ worse. Only the taps that a noun with する answered were run again, as nothing
 changed: 1,304 others beside them came out the same. The furigana does not ask this and is the same.
 `yarn check:tap-consistency`: 98.2%, 111 pairs, as before. A drag of 40 characters makes 1% more queries.
 
-Read as well: 3,016 forms, each kana and 32 particles before 25 forms of する and できる. The tap, the drag
+Read as well: 3,016 forms, 71 kana and 33 particles before 29 forms of する and できる. The tap, the drag
 and the first word of a paragraph answer another word in 460 of them, and did in 1,199. The rest are mostly
 fragments that no text has.
 
