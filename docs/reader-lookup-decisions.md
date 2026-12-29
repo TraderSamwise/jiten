@@ -768,7 +768,7 @@ changes but those that got a particle and する in one.
   the span as a form of its own, 押す for おした. A drag gives both words, and neither again if it was shown.
 - **A drag that begins after the particle** gives する, unless a longer word begins there: 親しい in 彼の[したしい友], 鋭い,
   出来事, 支度. すると "thereupon" is no such word, in 運動を[すると目が…] it is する and と. A drag that begins inside する,
-  し[た。], gives する and not 下.
+  し[た。], gives する and not 下, and one that begins inside から, か[らできている], gives から and できる.
 - **The first word of a paragraph** has nothing before it, so an entry written so goes first unless it
   inflects: やしろ is 社 there and not や.
 
@@ -787,8 +787,9 @@ Read as well: 3,016 forms, 71 kana and 33 particles before 29 forms of する an
 and the first word of a paragraph answer another word in 460 of them, and did in 1,199. The rest are mostly
 fragments that no text has.
 
-Drags in Tatoeba sentences: of 1,500 that begin with a word like する after a particle 397 change, and of 500 that begin
-inside する 84. する is there now where the particle was, or a wrong verb. No word that was right at the start is lost.
+Drags in Tatoeba sentences: of 1,500 that begin with a word like する after a particle 397 change, of 500 that begin
+inside する 84, and of 400 that begin inside a longer particle 340. する is there now where the particle was, or a wrong
+verb. No word that was right at the start is lost.
 
 **Accepted, by name:** rare verbs written in kana, in a drag and as the first word only, where the tap had the particle
 before: 臥す and 臥する at がした, 模する at もする, 伸す at のした, 圧す at へした, 醸す at かもした, 枯らす at からした, 物する at ものした,

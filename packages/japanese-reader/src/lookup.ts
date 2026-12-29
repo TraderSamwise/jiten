@@ -1509,8 +1509,10 @@ async function lookupWordsOfSelection(
         counterHints,
       );
       if (boundaryResult) {
-        for (const e of boundaryResult.result.entries) seenEntryIds.add(e.id);
-        onResult(asWordLookupResult(boundaryResult.result));
+        for (const result of boundaryResult.results) {
+          for (const e of result.entries) seenEntryIds.add(e.id);
+          onResult(asWordLookupResult(result));
+        }
         pos += boundaryResult.selectionCharsConsumed;
         continue;
       }
@@ -1625,7 +1627,7 @@ async function findBoundaryWord(
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
-): Promise<{ result: LookupResult; selectionCharsConsumed: number } | null> {
+): Promise<{ results: LookupResult[]; selectionCharsConsumed: number } | null> {
   const before = prefix.slice(-10);
   const after = selectionStart.slice(0, 15);
   const combined = before + after;
@@ -1633,7 +1635,6 @@ async function findBoundaryWord(
 
   // Also run the normal findFirstWord on just the selection to compare
   const normalResult = await findFirstWord(selectionStart, lookupOnce, seenEntryIds, counterHints);
-  const normalIsConjunction = !!normalResult?.results[0]?.entries.slice(0, 1).some(isConjunction);
 
   for (let len = Math.min(combined.length, 15); len >= 2; len--) {
     const minStart = Math.max(0, boundary - len + 1);
@@ -1646,13 +1647,13 @@ async function findBoundaryWord(
       const substr = combined.slice(start, start + len);
       const split = await wordAndSuru(substr, lookupOnce);
       if (split) {
-        const suruStart = start + split.word.matchedText.length;
-        const startsInWord = boundary < suruStart;
-        const selectionCharsConsumed = (startsInWord ? suruStart : start + len) - boundary;
+        const selectionCharsConsumed = start + len - boundary;
         // 親しい after を is the longer word and stays, but すると there is する and と.
         const isShorter = !!normalResult && normalResult.matchLength > selectionCharsConsumed;
-        if (isShorter && !normalIsConjunction) continue;
-        return { result: startsInWord ? split.word : split.suru, selectionCharsConsumed };
+        if (isShorter && normalResult.results[0]?.matchedText !== "すると") continue;
+        const startsInWord = boundary < start + split.word.matchedText.length;
+        const results = startsInWord ? [split.word, split.suru] : [split.suru];
+        return { results, selectionCharsConsumed };
       }
       const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
@@ -1699,10 +1700,7 @@ async function findBoundaryWord(
         const selChars = start + len - boundary;
         // Only use boundary match if it's at least as long overall as the normal match
         if (normalResult && normalResult.matchLength > selChars) continue;
-        return {
-          result: best,
-          selectionCharsConsumed: selChars,
-        };
+        return { results: [best], selectionCharsConsumed: selChars };
       }
     }
   }
