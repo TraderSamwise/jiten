@@ -23,7 +23,8 @@ function hasJapanese(input: string): boolean {
 
 const KANA = /^[ぁ-ゖァ-ヺー]+$/;
 
-let fts5Available: boolean | null = null;
+/** False once a query found it missing. Others under way at the time find it missing too. */
+let fts5Available = true;
 
 /**
  * Search the names table in the extended DB.
@@ -156,16 +157,14 @@ async function searchTranslation(
   categoryClause: string,
   categoryParam: string[],
 ): Promise<NameRow[]> {
-  if (fts5Available === false) {
+  if (!fts5Available) {
     return searchTranslationLike(extDb, input, limit, categoryClause, categoryParam);
   }
 
   try {
-    const results = await searchTranslationFts(extDb, input, limit, categoryClause, categoryParam);
-    fts5Available = true;
-    return results;
+    return await searchTranslationFts(extDb, input, limit, categoryClause, categoryParam);
   } catch (e) {
-    if (fts5Available === null && String(e).includes("fts5")) {
+    if (String(e).includes("no such module: fts5")) {
       console.warn("[Names] FTS5 not available, falling back to LIKE");
       fts5Available = false;
       return searchTranslationLike(extDb, input, limit, categoryClause, categoryParam);

@@ -294,6 +294,23 @@ class StudyApp extends WebApp {
     return this.document.querySelector("[role=dialog]") !== null;
   }
 
+  /** Its name, what has the focus, and what can be pressed around its buttons. */
+  async dialog() {
+    // One that comes with what the database answers can take longer than a page to be still.
+    for (let i = 0; i < 10 && !this.isDialogOpen; i++) await this.settle();
+    const dialog = this.document.querySelector("[role=dialog]")!;
+    const around = [...dialog.querySelectorAll("[tabindex]")].filter((outer) =>
+      outer.querySelector("[tabindex]"),
+    );
+    const focused = this.document.activeElement!.textContent;
+    return { name: dialog.getAttribute("aria-label"), focused, around: around.length };
+  }
+
+  async clickBesideDialog() {
+    this.document.querySelector<HTMLElement>("[data-testid=dialog-background]")!.click();
+    await this.settle();
+  }
+
   /** The words that were answered, with 1 for right. */
   async answers() {
     const rows = await this.db.getAllAsync<{ answer: string }>(
@@ -605,5 +622,31 @@ describe.concurrent("a key of the study page", () => {
     expect(await app.answers()).toEqual([]);
     await app.key("Enter");
     expect(await app.answers()).toEqual(["1:0"]);
+  });
+});
+
+describe("the dialogs of the study page", () => {
+  it("offers what is in the menu, and closes it beside that", async () => {
+    const app = await open();
+    await app.click("Settings");
+    expect(await app.dialog()).toEqual({ name: "Study menu", focused: "Options", around: 0 });
+    await app.clickBesideDialog();
+    expect(app.isDialogOpen).toBe(false);
+    await app.click("Settings");
+    await app.click("Statistics");
+    expect((await app.dialog()).name).toBe("Study Statistics");
+  });
+
+  it("offers the similar words, and closes them beside that", async () => {
+    const spelling = { 1: "待つ", 2: "持つ" };
+    const app = await open("simple_srs", "UPDATE srs_cards SET reps = 9, lapses = 8", spelling);
+    await app.key("Enter");
+    await app.key("1");
+    const name = "Similar words in your list";
+    expect(await app.dialog()).toEqual({ name, focused: name, around: 0 });
+    await app.key("Enter");
+    expect(app.isDialogOpen).toBe(true);
+    await app.clickBesideDialog();
+    expect(app.isDialogOpen).toBe(false);
   });
 });

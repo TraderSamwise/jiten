@@ -116,3 +116,23 @@ test("an extended database from before the counts lists the names all the same",
   open([...RARE.slice(0, 2), ["鈴木田", "すずきだ", "Suzukida"]], { hasFreq: false });
   expect(await search("すずき")).toEqual(["鈴0", "鈴1", "鈴木田"]);
 });
+
+test("without full-text search, as on web, two searches at the same time both find names", async () => {
+  open([
+    [null, "オブライエン", "O'Brien"],
+    [null, "シンプソン", "Simpson"],
+  ]);
+  const withoutFts = {
+    getAllAsync: async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("MATCH")) throw new Error("no such module: fts5");
+      return raw.prepare(sql).all(...params);
+    },
+  } as unknown as SQLiteDatabase;
+  // The search remembers whether there is full-text search.
+  vi.resetModules();
+  const web = await import("./name-search");
+  const found = await Promise.all(
+    ["O'Brien", "Simpson"].map((query) => web.searchNames(withoutFts, query)),
+  );
+  expect(found.flat().map((name) => name.kana)).toEqual(["オブライエン", "シンプソン"]);
+});

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TextInput, View } from "react-native";
 
 import { MnemonicText } from "@/components/MnemonicText";
+import { StepPage } from "@/components/rtk/StepPage";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { KanjiPrimitive } from "@/db/types";
@@ -84,7 +85,7 @@ export function ClozeDrill({
   if (!askable) return <View className="flex-1" />;
 
   return (
-    <View className="flex-1 p-4">
+    <StepPage showsEnd={verdict === "wrong"}>
       <Text className="text-center text-xs text-muted-foreground">
         Your story, with the keyword missing
       </Text>
@@ -149,6 +150,6 @@ export function ClozeDrill({
           </Pressable>
         </View>
       ) : null}
-    </View>
+    </StepPage>
   );
 }
