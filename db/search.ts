@@ -471,7 +471,7 @@ async function matchPrefixes(
   for (const row of rows) if (!best.has(row.entry_id)) best.set(row.entry_id, row);
   const typed = new Set(prefixes.filter((p) => !p.respelled).map((p) => p.prefix));
   const whole = [...best].filter(([, match]) => match.rank === 0);
-  await weighSpellings(db, new Map(whole), () => typed);
+  await weighSpellings(db, new Map(whole), () => typed, 1);
   return [...best.values()].sort(
     (a, b) => a.rank - b.rank || b.frequency - a.frequency || a.entry_id - b.entry_id,
   );
@@ -487,14 +487,15 @@ const AFFIX = /^\["(n-suf|suf|n-pref|pref|ctr)"(,"(n-suf|suf|n-pref|pref|ctr)")*
 const INFLECTED = /"(v[15k]|vs-|adj-i)/;
 
 /**
- * The level is that of a word as it is usually written, so it is corrected for `words`, which
- * are spelled as in `spellingsOf`, typed or conjugated from what was: は is the particle before
- * it is 歯, and 彼 is かれ before it is あれ.
+ * The level is that of a word as it is usually written, so it is corrected for the spelling that
+ * was typed: は is the particle before it is 歯, and 彼 is かれ before it is あれ. A word usually
+ * written in kana gains `kanaGain` levels in kana.
  */
 async function weighSpellings(
   db: SQLite.SQLiteDatabase,
   words: Map<number, { frequency: number }>,
   spellingsOf: (id: number) => Set<string>,
+  kanaGain: number,
 ): Promise<void> {
   if (words.size < 2 || !(await hasJlptLevel(db))) return;
   const first = (column: string, table: string) =>
@@ -528,8 +529,8 @@ async function weighSpellings(
       if (!AFFIX.test(pos ?? "")) weighed = usuallyKana ? level - 1 : level;
       if (!INFLECTED.test(pos ?? "")) meanings = 0;
     } else if (spellings.has(kana) || (romaji && spellings.has(romaji))) {
-      if (!kanji && GRAMMAR.test(pos ?? "")) weighed = 6;
-      else weighed = usuallyKana ? level + 1 : level;
+      if (!kanji && GRAMMAR.test(pos ?? "")) weighed = 5 + kanaGain;
+      else weighed = usuallyKana ? level + kanaGain : level;
     } else meanings = 0;
     words.get(id)!.frequency += (weighed - level) * LEVEL + meanings;
   }
@@ -608,6 +609,9 @@ const DICTIONARY_FORM_LIFT = 900;
 /** More than the levels are apart, so 続けた is 続ける before 続く, which takes a rule more. */
 const RULE_COST = 60;
 
+/** As much as six meanings: いった is 行く before 要る, but いらない is 要る before 入る. */
+const FORM_KANA_GAIN = 0.06;
+
 /** 貸している takes two rules and 食べている one, so the て inside a form costs next to nothing. */
 const costOf = (reasons: string[]) =>
   reasons.reduce((cost, r, i) => cost + (i > 0 && r === "te-form" ? LEVEL / 2 : RULE_COST), 0);
@@ -616,15 +620,15 @@ const costOf = (reasons: string[]) =>
 const MAX_CONJUGATED_LENGTH = 40;
 
 /**
- * Add the words `text` is a conjugation of. An entry can be in `matches` as well, and its better
- * score counts. The part-of-speech check keeps out nouns that merely share the kana: 行った
+ * Add the words `text` is a conjugation of; `beginnings` is the score of those that begin with
+ * it. An entry can be in `matches` as well, and its better score counts. The part-of-speech check keeps out nouns that merely share the kana: 行った
  * is 行く and 行う, but した is not 汁.
  */
 async function addDictionaryForms(
   db: SQLite.SQLiteDatabase,
   text: string,
   matches: ScoredEntry[],
-  scores: number[],
+  beginnings: number,
 ): Promise<ScoredEntry[]> {
   if (text.length > MAX_CONJUGATED_LENGTH) return matches;
   const candidates = deinflect(text).filter((c) => c.reasons.length > 0);
@@ -651,15 +655,16 @@ async function addDictionaryForms(
     `SELECT e.id AS entry_id, ${await frequencyOf(db)} AS frequency FROM entries e WHERE e.id IN (${ids.map(() => "?").join(",")})`,
     ids,
   );
-  await weighSpellings(db, new Map(rows.map((r) => [r.entry_id, r])), (id) => {
+  const spellingsOf = (id: number) => {
     const { word } = forms.get(id)!;
     return new Set([word, toHiragana(word)]);
-  });
+  };
+  await weighSpellings(db, new Map(rows.map((r) => [r.entry_id, r])), spellingsOf, FORM_KANA_GAIN);
   // A rare word stays among the beginnings: かれ is the beginning of 彼ら before it is 嗄れる.
   const scored = rows.map(({ entry_id, frequency }) => ({
     entryId: entry_id,
     score:
-      scores[2] +
+      beginnings +
       (frequency < COMMON ? 0 : DICTIONARY_FORM_LIFT) +
       frequency -
       forms.get(entry_id)!.cost,
@@ -679,8 +684,8 @@ async function findOverdone(
   const stem = /^(.+?)(?:すぎ|過ぎ)/.exec(text)?.[1];
   if (!stem) return [];
   // Both, as 正しすぎる can be 正しい and 正す.
-  const verbs = await addDictionaryForms(db, `${stem}ます`, [], JAPANESE_SCORES);
-  const adjectives = await addDictionaryForms(db, `${stem}くない`, [], JAPANESE_SCORES);
+  const verbs = await addDictionaryForms(db, `${stem}ます`, [], JAPANESE_SCORES[2]);
+  const adjectives = await addDictionaryForms(db, `${stem}くない`, [], JAPANESE_SCORES[2]);
   const forms = [...adjectives, ...verbs].sort((a, b) => b.score - a.score);
   if (forms.length > 0) return forms.slice(0, limit);
   const matches = await searchJapanese(db, stem, limit);
@@ -1099,8 +1104,8 @@ async function collectMatches(
   if (hasJapanese(text)) {
     const raw = trimQuery(query);
     let japanese = await searchJapanese(db, text, limit, raw, list);
-    japanese = await addDictionaryForms(db, text, japanese, JAPANESE_SCORES);
-    if (raw !== text) japanese = await addDictionaryForms(db, raw, japanese, JAPANESE_SCORES);
+    japanese = await addDictionaryForms(db, text, japanese, JAPANESE_SCORES[2]);
+    if (raw !== text) japanese = await addDictionaryForms(db, raw, japanese, JAPANESE_SCORES[2]);
     if (japanese.length > 0) return { japanese, english: [], isJapanese: true };
     return { japanese: await findOverdone(db, text, limit), english: [], isJapanese: true };
   }
@@ -1113,7 +1118,7 @@ async function collectMatches(
   // or pruned by a conjugation its letters happen to spell.
   const japanese =
     english.length === 0
-      ? await addDictionaryForms(db, toHiragana(text.toLowerCase()), romaji, ROMAJI_SCORES)
+      ? await addDictionaryForms(db, toHiragana(text.toLowerCase()), romaji, ROMAJI_SCORES[2])
       : romaji;
   return { japanese, english, isJapanese: false };
 }

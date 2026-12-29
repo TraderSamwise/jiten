@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SQLiteDatabase } from "expo-sqlite";
+import { toRomaji } from "wanakana";
 
 import { getEntries, getEntry, searchDictionary, searchListEntries } from "./search";
 import { getDisplayText, getTargetReading } from "@/lib/typing-utils";
@@ -297,7 +298,7 @@ describe("searchDictionary on conjugated words", () => {
   });
 
   const verb = (kanji: string, kana: string, level: number, pos: string, meanings = 1): Word => ({
-    ...{ kanji, kana, level, romaji: "" },
+    ...{ kanji, kana, level, romaji: toRomaji(kana) },
     ...{ pos: [pos], glosses: Array.from({ length: meanings }, (_, i) => `sense ${i}`) },
   });
   const add = (...words: Word[]) => words.forEach((word, i) => addWord(raw, 2100000 + i, word));
@@ -309,7 +310,9 @@ describe("searchDictionary on conjugated words", () => {
       verb("彼等", "かれら", 4, "pn"),
     );
     raw.exec("UPDATE entries SET common = 0, priority = 0, jlpt_level = NULL WHERE id = 2100000");
-    expect(await japanese("かれ")).toEqual(["枯れる", "彼等", "嗄れる"]);
+    for (const query of ["かれ", "kare"]) {
+      expect(await japanese(query)).toEqual(["枯れる", "彼等", "嗄れる"]);
+    }
   });
 
   test("one rule less counts for more than any level", async () => {
@@ -317,10 +320,24 @@ describe("searchDictionary on conjugated words", () => {
     expect(await japanese("続けた")).toEqual(["続ける", "続く"]);
   });
 
+  test("a word that several chains lead to counts by the shortest", async () => {
+    const two = { ...verb("継ける", "つぐ", 5, "v1"), altKanji: "継く", pos: ["v1", "v5k"] };
+    add(verb("継ける", "つける", 1, "v1"), two);
+    const { japanese: found } = await searchDictionary(db, "継けた");
+    expect(found.map((entry) => entry.kana[0].text)).toEqual(["つぐ", "つける"]);
+  });
+
+  test("a verb usually written in kana gains less than one with many more meanings", async () => {
+    const need = { ...verb("要る", "いる", 5, "v5r"), misc: "uk" };
+    add(need, verb("行く", "いく", 5, "v5k-s", 9), verb("入る", "いる", 5, "v5r", 5));
+    raw.exec("DELETE FROM kana WHERE entry_id = 2000006");
+    expect((await japanese("いった")).slice(0, 3)).toEqual(["行く", "要る", "入る"]);
+  });
+
   test("the て inside ～ている does not count as a rule", async () => {
-    add(verb("科する", "かする", 3, "vs-s"), verb("貸す", "かす", 5, "v5s"));
+    add(verb("貸す", "かす", 5, "v5s"), verb("科する", "かする", 3, "vs-s"));
     expect(await japanese("かしている")).toEqual(["貸す", "科する"]);
-    raw.exec("UPDATE entries SET jlpt_level = 5 WHERE id = 2100000");
+    raw.exec("UPDATE entries SET jlpt_level = 5 WHERE id = 2100001");
     expect(await japanese("かしている")).toEqual(["科する", "貸す"]);
   });
 
@@ -800,6 +817,9 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     ["続けた", "続ける"],
     ["聞こえた", "聞こえる"],
     ["入った", "入る"],
+    ["いった", "行く"],
+    ["いらない", "要る"],
+    ["なかった", "無い"],
     ["いたします", "致す"],
     ["かしている", "貸す"],
     ["shinda", "死ぬ"],
