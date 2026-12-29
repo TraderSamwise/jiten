@@ -1878,6 +1878,10 @@ Guidelines for client migrations:
 - On web nothing is saved: those marked `inMemorySafe` run again at each launch
 - Test with `yarn test` (migration runner has dedicated vitest coverage)
 
+#### Stroke counts
+
+They are KANJIDIC's first count, except for the 45 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. To compare the two counts of all kanji, set `kanji_characters` against the length of `stroke_paths` in the strokes DB: in some others the diagram is the one that is off, so do not take the count from it.
+
 #### jiten-data public repo
 
 The [jiten-data](https://github.com/TraderSamwise/jiten-data) repo hosts published assets:
