@@ -54,6 +54,7 @@ beforeEach(() => {
 afterEach(async () => {
   await leaveStudy();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -1076,6 +1077,24 @@ describe("a screen left open into the next day", () => {
     await press("Continue Studying");
     expect(shown()).toBe(1);
     expect(await bench.db.getAllAsync("SELECT id FROM lists WHERE id = ?", [LIST])).toHaveLength(1);
+  });
+
+  it("says on the buttons what an answer does by then", async () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    vi.setSystemTime(new Date("2026-05-12T02:58:00"));
+    const bench = await openBench({ mode: "srs", words: 1 });
+    await bench.db.runAsync(
+      `UPDATE srs_cards SET state = 2, stability = 1, difficulty = 5, reps = 5,
+         last_review = ?, due = ?`,
+      [new Date("2026-05-11T10:00").toISOString(), new Date("2026-05-11T12:00").toISOString()],
+    );
+    await openStudy();
+    await flip();
+    expect(has("2d")).toBe(true);
+    await wait(2 * MINUTE);
+    expect([has("2d"), has("4d")]).toEqual([false, true]);
+    await press("Good");
+    expect((await bench.card(1)).scheduledDays).toBe(4);
   });
 });
 

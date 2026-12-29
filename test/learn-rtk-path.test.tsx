@@ -10,7 +10,8 @@
  * .tsx under app/ as a route.
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CROWN_MAX, unitSpan, type PathSummary, type UnitRow } from "@/lib/rtk-course";
@@ -48,7 +49,8 @@ vi.mock("@/db/user-provider", () => ({ useUserDb: () => userDb }));
 vi.mock("jotai", () => ({ useAtomValue: () => 3 }));
 vi.mock("@/stores/settings", () => ({ dayResetHourAtom: {} }));
 
-vi.mock("react-native", () => ({
+vi.mock("react-native", async () => ({
+  AppState: (await vi.importActual<any>("./__mocks__/react-native")).AppState,
   ActivityIndicator: () => <span>spinner</span>,
   Pressable: ({
     children,
@@ -319,6 +321,16 @@ describe("the quick way on", () => {
     fireEvent.click(screen.getByText("Review"));
     expect(screen.queryByText("16–20")).toBeNull();
     expect(await screen.findByText("Nothing to review yet")).toBeTruthy();
+  });
+
+  it("counts what is due again when the app comes back to the front", async () => {
+    h.counts = { ...h.counts, scheduled: 12 };
+    render(<RtkScreen />);
+    fireEvent.click(screen.getByText("Review"));
+    expect(await screen.findByText("Nothing due today")).toBeTruthy();
+    h.counts = { ...h.counts, due: 12 };
+    act(() => (AppState as any)._simulateChange("active"));
+    expect(await screen.findByText("12 due")).toBeTruthy();
   });
 
   it("says so when every frame is crowned", () => {

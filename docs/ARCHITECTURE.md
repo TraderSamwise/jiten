@@ -1621,6 +1621,8 @@ The app uses a configurable "day reset hour" (default 3am, range 0–6) to defin
 
 All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 
+A page that shows what is due or done today can stay open overnight. `useRecount()` (`hooks/useRecount.ts`) gives it another number when the app comes back to the front and when a study day begins: count again for each one, and leave the old numbers on the screen meanwhile.
+
 Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Reset Time".
 
 ### Key functions
