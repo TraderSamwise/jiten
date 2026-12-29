@@ -80,6 +80,27 @@ test.each(ROUTES)("%s does not pass on an empty answer", async (path, body, empt
   });
 });
 
+test("OpenAI is not told who asks", async () => {
+  h.verifyToken.mockResolvedValue({ sub: "user_2abc" });
+  const openAi = vi.fn(async (_url: string, _init: RequestInit) => Response.json({}));
+  vi.stubGlobal("fetch", openAi);
+  for (const [path, body] of [
+    ...ROUTES,
+    ["/api/words/context-sentences", { words: [{ word: "猫" }] }],
+    [
+      "/api/words/fill-blank",
+      { words: [{ word: "猫", candidates: ["犬", "鳥", "魚"].map((word) => ({ word })) }] },
+    ],
+  ] as const)
+    await ask(path, body);
+  expect(openAi).toHaveBeenCalledTimes(5);
+  for (const [url, { body }] of openAi.mock.calls) {
+    expect(url).toContain("api.openai.com");
+    expect(body).toContain("猫");
+    expect(body).not.toContain("user_2abc");
+  }
+});
+
 test("a blank sentence does not cost the user the others", async () => {
   const example = (japanese: string) => ({ japanese, reading: "", english: "", note: "" });
   const result = { examples: [example("猫だ"), example(" ")] };

@@ -15,6 +15,7 @@ import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner"
 import { UserDatabaseProvider } from "@/db/user-provider";
 import { SyncProvider, useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
+import { AiConsent } from "@/components/AiConsent";
 import { AssociationBackfill } from "@/components/AssociationBackfill";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { KeyboardDismissView } from "@/components/KeyboardDismissView";
@@ -144,6 +145,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
             <ReconciliationCheck />
             <FirstSyncCheck />
             <AssociationBackfill />
+            <AiConsent />
             <View style={{ flex: 1 }}>
               {children}
               <LeaveAuthScreen />

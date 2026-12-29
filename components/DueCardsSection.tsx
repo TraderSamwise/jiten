@@ -5,12 +5,13 @@ import { Text } from "@/components/ui/text";
 import { LoadFailed } from "@/components/LoadFailed";
 import { ChevronRight } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
+import { countNewWordsToday } from "@/db/new-words";
 import { useSync } from "@/db/sync-provider";
 import { useRecount } from "@/hooks/useRecount";
 import { useListsStore } from "@/stores/lists";
 import { getCardStateDistribution, type CardDistribution } from "@/lib/practice-stats";
 import {
-  srsEpochDaysToDate,
+  getSimpleDueDate,
   endOfLogicalDayEpochDays,
   resolveNewPerSession,
   learningCapFor,
@@ -135,14 +136,13 @@ export function DueCardsSection({
     const counts = new Array(8).fill(0);
 
     if (flashcardMode === "simple_srs") {
-      const rows = await userDb.getAllAsync<{ dueDays: number }>(
-        `SELECT simple_n as dueDays
+      const rows = await userDb.getAllAsync<{ simpleN: number; simpleInterval: number | null }>(
+        `SELECT simple_n as simpleN, simple_interval as simpleInterval
          FROM srs_cards WHERE ${inList.clause} AND simple_stage = 1 AND deleted_at IS NULL`,
         inList.args,
       );
       for (const row of rows) {
-        const dueDate = srsEpochDaysToDate(row.dueDays);
-        const idx = findDay(days, dueDate, dayResetHour);
+        const idx = findDay(days, getSimpleDueDate(row, dayResetHour)!, dayResetHour);
         counts[idx]++;
       }
       // What the session will actually serve, not what the deck holds: cards in
@@ -166,11 +166,7 @@ export function DueCardsSection({
       counts[0] += Math.min(pending?.learning ?? 0, learningCapFor(newCap));
       counts[0] += Math.min(pending?.unseen ?? 0, newCap);
     } else {
-      const newRow = await userDb.getFirstAsync<{ c: number }>(
-        `SELECT COUNT(*) as c FROM srs_cards WHERE ${inList.clause} AND state = 0 AND deleted_at IS NULL`,
-        inList.args,
-      );
-      counts[0] += newRow?.c ?? 0;
+      counts[0] += (await countNewWordsToday(userDb, listId, dayResetHour)).left;
 
       // Learning/relearning cards: exact-time bucket check
       const learningRows = await userDb.getAllAsync<{ due: string }>(

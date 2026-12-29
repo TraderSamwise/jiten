@@ -110,11 +110,9 @@ export const wordsFillBlankRoute = new Hono<{ Variables: AppVariables }>().post(
   rateLimit("word_fill_blank"),
   async (c) => {
     const input = c.req.valid("json");
-    const userId = c.get("userId");
 
     const result = await createStructuredJson({
       logPrefix: "word-fill-blank",
-      userId,
       model: MODEL,
       instructions: INSTRUCTIONS,
       input: {

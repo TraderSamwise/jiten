@@ -49,10 +49,8 @@ export const wordsExampleRoute = new Hono<{ Variables: AppVariables }>().post(
   rateLimit("word_example_sentences"),
   async (c) => {
     const input = c.req.valid("json");
-    const userId = c.get("userId");
     const result = await createStructuredJson({
       logPrefix: "word-example-sentences",
-      userId,
       model: MODEL,
       instructions:
         "Generate exactly three natural Japanese example sentences for a dictionary headword. Use the supplied reading, glosses, and part of speech to target the intended sense. Keep examples short, useful for learners, and varied in grammar. Return only the structured JSON requested by the schema.",

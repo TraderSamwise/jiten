@@ -113,6 +113,22 @@ async function insertReviewLog(
   );
 }
 
+async function insertAnswer(
+  d: WrappedUserDb,
+  id: string,
+  entryId: number,
+  correct: boolean,
+  reviewedAt: string,
+  { listId = "src-1", kanji = null }: { listId?: string; kanji?: string | null } = {},
+) {
+  await d.runAsync(
+    `INSERT INTO practice_events
+       (id, entry_id, kanji_literal, list_id, practice_mode, correct, reviewed_at)
+     VALUES (?, ?, ?, ?, 'flashcard', ?, ?)`,
+    [id, entryId, kanji, listId, correct ? 1 : 0, reviewedAt],
+  );
+}
+
 function daysAgoIso(days: number, fromMs: number = Date.now()): string {
   return new Date(fromMs - days * 86_400_000).toISOString();
 }
@@ -220,6 +236,44 @@ describe("rankSmartCandidates", () => {
     expect(ranked[1].entryId).toBe(100);
   });
 
+  test("a mistake in a mode that writes no reviews counts, a right answer does not", async () => {
+    await insertSourceListRow(db, makeSourceList());
+    const now = new Date().toISOString();
+    for (const id of [100, 200, 300]) await insertMark(db, `m${id}`, id, "src-1", now);
+    await insertAnswer(db, "e1", 200, false, now);
+    await insertAnswer(db, "e2", 300, true, now);
+    await insertAnswer(db, "e3", 100, false, now, { listId: "other-list" });
+    await insertAnswer(db, "e4", 999, false, now);
+
+    const ranked = await rankSmartCandidates(db, "src-1", 7, 3);
+    expect(ranked.map((c) => [c.entryId, Math.round(c.score)])).toEqual([
+      [200, 2],
+      [100, 1],
+      [300, 1],
+    ]);
+  });
+
+  test("an FSRS mistake counts once, though it is stored twice", async () => {
+    await insertSourceListRow(db, makeSourceList());
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    await insertMark(db, "m1", 100, "src-1", now);
+    await insertMark(db, "m2", 0, "src-1", now, "日");
+    await insertSrsCard(db, "card-1", 100, "src-1");
+    await insertSrsCard(db, "card-2", 0, "src-1", "日");
+    await insertReviewLog(db, "log-1", "card-1", 1, now);
+    await insertAnswer(db, "e1", 100, false, new Date(nowMs + 40).toISOString());
+    await insertReviewLog(db, "log-2", "card-2", 1, now);
+    await insertReviewLog(db, "log-3", "card-2", 1, new Date(nowMs - 120_000).toISOString());
+    await insertAnswer(db, "e2", 0, false, new Date(nowMs + 40).toISOString(), { kanji: "日" });
+
+    const ranked = await rankSmartCandidates(db, "src-1", 7, 3);
+    expect(ranked.map((c) => [c.entryId, Math.round(c.score)])).toEqual([
+      [0, 3],
+      [100, 2],
+    ]);
+  });
+
   test("non-fail ratings (Good, Easy) do not contribute to score", async () => {
     await insertSourceListRow(db, makeSourceList());
     const now = new Date().toISOString();
@@ -271,7 +325,8 @@ describe("rankSmartCandidates", () => {
     await insertMark(db, "old", 2, "src-1", daysAgoIso(30));
     for (let id = 1; id <= 20; id++) {
       await insertSrsCard(db, `card-${id}`, id, "src-1");
-      for (let n = 0; n < 3; n++) await insertReviewLog(db, `log-${id}-${n}`, `card-${id}`, 1, now);
+      for (let n = 0; n < 3; n++)
+        await insertReviewLog(db, `log-${id}-${n}`, `card-${id}`, 1, daysAgoIso(n / 1440));
     }
     let rows = 0;
     const counted = withStatements(db, (own) => ({
