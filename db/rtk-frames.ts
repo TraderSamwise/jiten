@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 
+import { primitivesFromRows, withoutBookNote, type PrimitiveRow } from "./kanji-search";
 import type { KanjiPrimitive, StrokePath } from "@/db/types";
 import type { AssemblePiece } from "@/lib/rtk-assemble";
 import {
@@ -103,7 +104,7 @@ export async function loadDecoyPieces(strokesDb: SQLite.SQLiteDatabase): Promise
     target: row.target,
     glyph: row.glyph,
     displayGlyph: row.display_glyph,
-    keyword: row.keyword,
+    keyword: withoutBookNote(row.keyword),
   }));
 }
 
@@ -173,17 +174,8 @@ export async function loadPrimitivesForFrames(
   strokesDb: SQLite.SQLiteDatabase,
   literals: readonly string[],
 ): Promise<Map<string, KanjiPrimitive[]>> {
-  const byLiteral = new Map<string, KanjiPrimitive[]>(literals.map((l) => [l, []]));
-  if (literals.length === 0) return byLiteral;
-  const rows = await strokesDb.getAllAsync<{
-    literal: string;
-    position: number;
-    glyph: string | null;
-    primitive_id: number | null;
-    keyword: string | null;
-    is_primitive: number;
-    display_glyph: string | null;
-  }>(
+  if (literals.length === 0) return new Map();
+  const rows = await strokesDb.getAllAsync<PrimitiveRow & { literal: string }>(
     `SELECT kp.literal, kp.position, kp.glyph, kp.primitive_id, kp.keyword, kp.is_primitive,
             p.display_glyph
        FROM kanji_primitives kp
@@ -192,17 +184,9 @@ export async function loadPrimitivesForFrames(
       ORDER BY kp.literal, kp.position`,
     [...literals],
   );
-  for (const row of rows) {
-    byLiteral.get(row.literal)?.push({
-      position: row.position,
-      glyph: row.glyph,
-      primitiveId: row.primitive_id,
-      keyword: row.keyword,
-      isPrimitive: row.is_primitive === 1,
-      displayGlyph: row.display_glyph,
-    });
-  }
-  return byLiteral;
+  const rowsOf = new Map<string, PrimitiveRow[]>(literals.map((l) => [l, []]));
+  for (const row of rows) rowsOf.get(row.literal)?.push(row);
+  return new Map([...rowsOf].map(([literal, own]) => [literal, primitivesFromRows(own)]));
 }
 
 /** Each frame's stroke paths, keyed by literal. */

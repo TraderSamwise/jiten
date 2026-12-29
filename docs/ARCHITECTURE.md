@@ -653,6 +653,11 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 
 `searchKanjiAsync()` in `db/kanji-search.ts` lists the kanji with that meaning, then those with that reading. A reading may be typed in hiragana, katakana or romaji, whole (たべる for 食) or only up to the okurigana (た), whole readings first. Katakana puts on-readings first.
 
+Two faults of the kanji data are corrected as it is read, in the app, so that the dictionary files already on devices are right too. Nothing corrects them in the build; the files keep the rows of their sources.
+
+- **Stand-ins of KRADFILE** (`db/kradfile-parts.ts`). `kanji_radicals` has a whole kanji where KRADFILE had no character for a part: 汁 for 氵, 化 for 亻. Components, "Used as Component in", the radical picker and the search by radicals all go through this file and speak of the parts. KRADFILE does not mark the kanji that have the whole stand-in in them, as 花 has 化, so the file lists them.
+- **"Please consult book."** (`primitivesFromRows()` in `db/kanji-search.ts`). The RTK app's data has this as a keyword where only the book has the parts.
+
 ## List Search
 
 The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a list. Search queries persist via `?q=` URL param so they survive navigation.

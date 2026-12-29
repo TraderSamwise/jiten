@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** What the word, kanji and primitive pages show, read from small dictionaries by the real queries. */
+/** What the word, kanji, primitive and counter pages show, read from small dictionaries by the real queries. */
 import React from "react";
 import Database from "better-sqlite3";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   databases: {
     dictDb: null as unknown,
     strokesDb: null as unknown,
-    extendedDb: null,
+    extendedDb: null as unknown,
     isReady: true,
   },
 }));
@@ -53,7 +53,7 @@ vi.mock("@/components/ui/card", () => {
   const Card = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return { Card, PressableCard: ({ children }: any) => <article>{children}</article> };
 });
-vi.mock("@/components/ui/badge", () => ({ Badge: () => null }));
+vi.mock("@/components/ui/badge", () => ({ Badge: ({ label }: any) => <i>{label}</i> }));
 vi.mock("@/components/ui/button", () => ({
   Button: ({ label, disabled, onPress }: any) => (
     <button disabled={disabled} onClick={onPress}>
@@ -89,12 +89,16 @@ vi.mock("@tradersamwise/jiten-reader-react-native", async (original) => ({
   decomposeWord: async () => [],
 }));
 
+import { CounterDetail } from "@/components/CounterDetail";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { PrimitiveDetail } from "@/components/PrimitiveDetail";
 import { WordDetail } from "@/components/WordDetail";
+import { getPrimitivesForKanjiAsync } from "@/db/kanji-search";
 
 let dict: Database.Database;
 let strokes: Database.Database;
+let extended: Database.Database;
 /** What queries wait for before they answer. */
 let answer: Promise<void>;
 
@@ -124,6 +128,22 @@ function addKanji(literal: string, ...components: string[]) {
   for (const radical of components)
     dict.prepare("INSERT INTO kanji_radicals VALUES (?, ?)").run(literal, radical);
 }
+function addPrimitives(
+  literal: string,
+  ...parts: { id?: number; glyph?: string; keyword: string }[]
+) {
+  parts.forEach(({ id, glyph, keyword }, position) =>
+    strokes
+      .prepare("INSERT INTO kanji_primitives VALUES (?, ?, ?, ?, ?, 0)")
+      .run(literal, position, glyph ?? null, id ?? null, keyword),
+  );
+  h.databases = { ...h.databases, strokesDb: adapter(strokes) };
+}
+/** The chips below a heading, or null without it. */
+function section(title: string) {
+  const heading = [...document.querySelectorAll("h2")].find((h2) => h2.textContent === title);
+  return heading ? [...heading.nextElementSibling!.children].map((c) => c.textContent) : null;
+}
 /** `count` characters that look like kanji, none of which is used elsewhere here. */
 const someKanji = (count: number) =>
   Array.from({ length: count }, (_, i) => String.fromCodePoint(0x5000 + i));
@@ -150,7 +170,8 @@ beforeEach(() => {
       glosses TEXT, field TEXT, misc TEXT, info TEXT);
     CREATE TABLE pitch_accents (entry_id INTEGER, reading TEXT, pitch_number INTEGER);
     CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, grade INTEGER, stroke_count INTEGER,
-      frequency_rank INTEGER, jlpt_level INTEGER, meanings TEXT, heisig_index INTEGER);
+      frequency_rank INTEGER, jlpt_level INTEGER, meanings TEXT, heisig_index INTEGER,
+      nanori TEXT);
     CREATE TABLE kanji_radicals (literal TEXT, radical TEXT);
     CREATE TABLE kanji_similarity (literal TEXT, similar TEXT, score REAL, rank INTEGER);
   `);
@@ -162,13 +183,28 @@ beforeEach(() => {
       primitive_id INTEGER, keyword TEXT, is_primitive INTEGER);
     INSERT INTO primitives (id, keyword) VALUES (7, 'water');
   `);
+  extended = new Database(":memory:");
+  extended.exec(`
+    CREATE TABLE counter_readings (counter_id INTEGER, counter_kanji TEXT, counter_reading TEXT,
+      counter_gloss TEXT, number TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT);
+    CREATE TABLE noun_counter_mappings (jmdict_id INTEGER, counter_id INTEGER);
+    INSERT INTO counter_readings VALUES
+      (1, '本', 'ほん', 'long things', '1', '一', '一本', 'いっぽん'),
+      (2, '匹', 'ひき', 'small animals', '1', '一', '一匹', 'いっぴき');
+  `);
   answer = Promise.resolve();
-  h.databases = { ...h.databases, dictDb: adapter(dict), strokesDb: null };
+  h.databases = {
+    dictDb: adapter(dict),
+    strokesDb: null,
+    extendedDb: adapter(extended),
+    isReady: true,
+  };
 });
 afterEach(() => {
   cleanup();
   dict.close();
   strokes.close();
+  extended.close();
 });
 
 describe("a word page", () => {
@@ -386,6 +422,147 @@ describe("a kanji page", () => {
     expect(text()).not.toContain("first");
     for (const literal of someKanji(30)) expect(text()).toContain(literal);
   });
+});
+
+describe("the parts of a kanji", () => {
+  it("have no chip for the note that the book has to say", async () => {
+    addKanji("一");
+    addPrimitives("一", { keyword: "Please consult book." });
+    await open(<KanjiDetail literal="一" />);
+    expect(text()).toContain("一");
+    expect(section("Primitive Elements")).toBeNull();
+  });
+
+  it("keep the rest of a keyword with such a note, on the page and on a flashcard", async () => {
+    addKanji("飲");
+    addPrimitives(
+      "飲",
+      { id: 225, keyword: "food (old, please consult book.)" },
+      { glyph: "欠", keyword: "lack" },
+    );
+    await open(<KanjiDetail literal="飲" />);
+    expect(section("Primitive Elements")).toEqual(["food (old)", "lack"]);
+    cleanup();
+
+    const primitives = await getPrimitivesForKanjiAsync(h.databases.strokesDb as never, "飲");
+    await open(<PrimitiveChips primitives={primitives} />);
+    expect(text()).toBe("food (old)lack");
+  });
+
+  it("are shown as they are, and not as the kanji that stands in for them", async () => {
+    dict.exec(`INSERT INTO kanji_characters (literal, stroke_count, meanings) VALUES
+      ('氵', 3, '["water"]'), ('毎', 6, '["every"]'), ('汁', 5, '["soup"]')`);
+    addKanji("海", "毎", "汁");
+    await open(<KanjiDetail literal="海" />);
+    expect(section("Components")!.sort()).toEqual(["毎every", "氵water"].sort());
+  });
+
+  it("are listed on the page of the part, and not on that of the stand-in", async () => {
+    addKanji("氵");
+    addKanji("汁", "十", "汁");
+    addKanji("海", "毎", "汁");
+    await open(<KanjiDetail literal="氵" />);
+    expect(section("Used as Component in")!.sort()).toEqual(["汁", "海"].sort());
+    cleanup();
+    await open(<KanjiDetail literal="汁" />);
+    expect(section("Used as Component in")).toBeNull();
+  });
+});
+
+describe("the top of a kanji page", () => {
+  it.each([
+    [0, []],
+    [1, ["1 stroke"]],
+    [2, ["2 strokes"]],
+  ])("counts %i strokes as %j", async (count, badges) => {
+    dict
+      .prepare("INSERT INTO kanji_characters (literal, stroke_count) VALUES ('桼', ?)")
+      .run(count);
+    await open(<KanjiDetail literal="桼" />);
+    expect(text()).toContain("桼");
+    expect([...document.querySelectorAll("i")].map((badge) => badge.textContent)).toEqual(badges);
+  });
+
+  it("is followed by readings only if there are some", async () => {
+    addKanji("桼");
+    await open(<KanjiDetail literal="桼" />);
+    expect(text()).toContain("桼");
+    expect(text()).not.toContain("Readings");
+    cleanup();
+    dict.exec("UPDATE kanji_characters SET nanori = '[\"うるし\"]'");
+    await open(<KanjiDetail literal="桼" />);
+    expect(text()).toContain("ReadingsNanoriうるし");
+  });
+});
+
+it("a word page spells out parts of speech and fields", async () => {
+  addWord(1, ["端末"]);
+  dict.exec(`UPDATE senses SET part_of_speech = '["pn","adv","vs"]', field = 'comp, food'`);
+  await open(<WordDetail entryId={1} />);
+  expect(text()).toContain("1. pronoun, adverb, suru verb");
+  expect(text()).toContain("Field: computing, food and cooking");
+});
+
+describe("a counter page", () => {
+  it("shows the counter and the words counted with it", async () => {
+    addWord(1, ["鉛筆"]);
+    extended.exec("INSERT INTO noun_counter_mappings VALUES (1, 1)");
+    await open(<CounterDetail counterId={1} />);
+    expect(text()).toContain("本ほんlong things");
+    expect(text()).toContain("Words counted with 本");
+    expect(cards()).toEqual(["鉛筆よみ1"]);
+  });
+
+  it.each([9, 0, NaN])("says that there is no counter %s", async (id) => {
+    await open(<CounterDetail counterId={id} />);
+    expect(text()).toBe("This counter is not in the dictionary.");
+  });
+
+  it("says that the extended data will have it, and shows it once that is there", async () => {
+    const { extendedDb } = h.databases;
+    h.databases = { ...h.databases, extendedDb: null };
+    const view = await open(<CounterDetail counterId={1} />);
+    expect(text()).toBe("This counter will be available after the extended data downloads.");
+    h.databases = { ...h.databases, extendedDb };
+    view.rerender(<CounterDetail counterId={1} />);
+    await settle();
+    expect(text()).toContain("long things");
+  });
+
+  it("says that it could not be loaded, but keeps one that is on the screen", async () => {
+    const view = await open(<CounterDetail counterId={1} />);
+    extended.exec("DROP TABLE counter_readings");
+    h.databases = { ...h.databases, extendedDb: adapter(extended) };
+    view.rerender(<CounterDetail counterId={1} />);
+    await settle();
+    expect(text()).toContain("long things");
+    view.rerender(<CounterDetail counterId={2} />);
+    await settle();
+    expect(text()).toBe("This counter could not be loaded.");
+  });
+
+  it("says that it is loading, and does not show the counter before it", async () => {
+    addWord(1, ["鉛筆"]);
+    extended.exec("INSERT INTO noun_counter_mappings VALUES (1, 1)");
+    const view = await open(<CounterDetail counterId={1} />);
+    let release = () => {};
+    answer = new Promise((resolve) => (release = resolve));
+    view.rerender(<CounterDetail counterId={2} />);
+    await settle();
+    expect(text()).toBe("Loading counter...");
+    release();
+    await settle();
+    expect(text()).toContain("small animals");
+    expect(cards()).toEqual([]);
+  });
+});
+
+it("a primitive's page counts one stroke as one", async () => {
+  strokes.exec("UPDATE primitives SET strokes = 1");
+  h.databases = { ...h.databases, strokesDb: adapter(strokes) };
+  await open(<PrimitiveDetail primitiveId={7} />);
+  expect(text()).toContain("· 1 stroke");
+  expect(text()).not.toContain("strokes");
 });
 
 it("a primitive's page shows every kanji it is in", async () => {
