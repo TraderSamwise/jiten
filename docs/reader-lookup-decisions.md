@@ -177,13 +177,13 @@ won in 寝る時にどんどん, にか in 釘にかけ, and くじ, once the ta
 would win in くじら and もくじ. A count of one or two kana now earns nothing. It is
 still found as a word, on its own merits.
 
-| population                                        | taps   | change |
-| ------------------------------------------------- | ------ | ------ |
-| `test/corpus/bocchan.txt`, word mode, auto mode   | 37,411 | 9      |
-| two children's stories, about 70% kana            | 10,197 | 8      |
-| every counted form in kanji, and its reading      | 15,108 | 34     |
-| a count behind 12 words with 16 endings, 17 verbs | 4,180  | 0      |
-| drags over the stories, Bocchan and the counts    | 13,647 | 0      |
+| population                                          | taps   | change |
+| --------------------------------------------------- | ------ | ------ |
+| `test/corpus/bocchan.txt`, word mode, auto mode     | 37,411 | 9      |
+| two children's stories, about 70% kana              | 10,197 | 8      |
+| every counted form in kanji, and its reading        | 15,108 | 34     |
+| 20 counts behind 12 words with 15 endings, 29 verbs | 4,180  | 0      |
+| drags over the stories, Bocchan and the counts      | 13,647 | 0      |
 
 The 17 in running text are all better or level: 時に, 癖に, 常に and 今に are found
 again. On 220 made-up kana sentences without a count, 1,534 taps, a wrong count
@@ -192,25 +192,29 @@ answered 61 and now 29. `check:tap-consistency` stays at 98.2%, 112 → 111.
 **Accepted, by name:**
 
 - にど, にじ, にぶ and やえ are lost behind another word, 14 taps on 112 common counts
-  in kana behind 13 openings: 5,461 of 5,512 were found and now 5,447. ごじ, くじ and
-  よじ go the same way. On their own they are found.
-- ごか, にか, ごや, ごど and にい, tapped as a bare kana word, answer the numeral or
-  another word, and とえ answers 問う: 34 taps. None is a common word.
+  in kana behind 13 openings: 5,461 of 5,512 were found and now 5,447. ごど goes the same
+  way, and so do ごじ, くじ and よじ once the table has 時. On their own the common ones
+  are found.
+- The 34 taps: 7 are on にか, ごか, ごや, ごど, にい and とえ as bare words, none of them
+  common. The other 27 are inside longer counts such as にかげつ and ごかしょ, which
+  answered にか 二価 or ごか 五果 and now に, ご or かげつ. Both are wrong.
 - **Longer counts still win across other words**: さんかい in おかあさんかいもの,
   さんがい in おとうさん|がいない, ごがつ in りんごが|ついた, くがつ in ぼく|がつくった.
 
 **Rejected: dropping a longer count that another word runs into.** Two versions were
 tried. Both lost real counts, because everyday words turn up across a boundary by
-chance. Of the 4,180 counts above, `master` finds 4,013 with the published table:
+chance. Of the 4,180 taps above, `master` finds the count in 4,013 with the published
+table, and in 4,086 with one that has rows for 円, 月 and 時.
 
-- Any common word, unless an easy word ends before the count. All four came right, and
-  3,845 counts were left: 辛い took いちじかん from
-  駅からいちじかん, 未定 took いっかい from みていっかい, and 美白 took くがつ from
-  たんじょうびはくがつです. The 13 openings had not shown it.
-- Only an N5 noun or pronoun in its dictionary form, inside the count: 3,848 were left.
-  今朝 took さんにん from 駅だけさんにん, 橋 しがつ from 駅ではしがつ, and 弟, which can be
-  read てい, いっかい from 食べていっかい. It misses りんご, which is N2, and ぼく, N4, and
-  with N4 words 3,764 were left.
+- Any common word, unless an easy word ends before the count: 3,845 and 3,846 were
+  left. 辛い took いちまい from さむいからいちまい, and 未定 took いっかい from みていっかい.
+  With the larger table it was also いちじかん in 駅からいちじかん and くがつ in
+  たんじょうびはくがつです. That table's wrong counts were gone from the four sentences
+  above, but がいない then answered 害 and ぼくが 墨画.
+- Only an N5 noun or pronoun in its dictionary form, inside the count: 3,848 and 3,793
+  were left. 今朝 took さんにん from 駅だけさんにん, and 弟, which can be read てい, took
+  いっかい from 食べていっかい. It misses りんご, which is N2, and ぼく, N4, and with N4
+  words 3,764 and 3,639 were left.
 
 ### A tap's entries rank by which one the spelling heads
 
