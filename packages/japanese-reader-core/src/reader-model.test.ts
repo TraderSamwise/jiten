@@ -78,31 +78,34 @@ test("text of any kind is counted as the page counts it, wherever it is cut", ()
 });
 
 /** What a note takes with it is missing on the page and in the count alike. */
-test("a note is taken out whole, and nothing else is, whatever is around it", () => {
-  const SHOWN = ["あ。", "［", "］", "［い", "う］", "「［え］」", "「", "」", "山と"];
-  const NOTES = [
-    "［＃改ページ］",
-    "［＃「あ」に傍点］",
-    "［＃「［」はママ］",
-    "［＃「］」はママ］",
-    "［＃「［い」はママ］",
-    "［＃「う］」は底本では「う」］",
-    "［＃「う」は底本では「う］」］",
-    "［＃「［え］」は中見出し］",
-    "［＃「※［＃「石」、U+25954］」に傍点］",
-    "［＃「［※［＃「石」、U+25954］］」に傍点］",
+test("no note takes text with it, whatever it quotes of the text before it", () => {
+  const BITS = ["あ", "本文", "。", "［", "］", "「", "」", "［え］", "※［＃「石」、U+25954］"];
+  const ENDS = [
+    "はママ］",
+    "に傍点］",
+    "は底本では「う」］",
+    "は底本では「う］」］",
+    "は中見出し］",
   ];
   let seed = 1;
   const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
-  for (let i = 0; i < 3000; i++) {
+  for (let i = 0; i < 5000; i++) {
     let text = "";
-    let shown = "";
-    for (let left = 2 + random(10); left > 0; left--) {
-      const bit = random(2) ? SHOWN[random(SHOWN.length)] : "";
-      text += bit || NOTES[random(NOTES.length)];
-      shown += bit;
+    let expected = "";
+    let hasLoneMark = false;
+    for (let part = 0; part < 3; part++) {
+      const bits = Array.from({ length: 1 + random(4) }, () => BITS[random(BITS.length)]);
+      const quoted = bits.slice(random(bits.length));
+      const end = ENDS[random(ENDS.length)];
+      text += `${bits.join("")}［＃「${quoted.join("")}」${end}`;
+      expected += bits.join("").replace(/※［.*?］/g, "𥥔");
+      hasLoneMark ||= end.includes("う］") || quoted.some((bit) => /^[［］「」]$/.test(bit));
     }
-    expect(textOf(readLine(text, "aozora")), text).toBe(shown);
+    const shown = textOf(readLine(text, "aozora"));
+    if (!hasLoneMark) expect(shown, text).toBe(expected);
+    let found = 0;
+    for (const unit of shown) if (expected.startsWith(unit, found)) found += unit.length;
+    expect(found, `${text} shows ${shown}`).toBe(expected.length);
   }
 });
 

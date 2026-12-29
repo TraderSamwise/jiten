@@ -112,20 +112,27 @@ describe("Emphasis dots (bouten)", () => {
 
   test.each([
     ["text in brackets", "［第一章］［＃「［第一章］」は中見出し］あ", "［第一章］あ"],
-    ["a note in a note", "石［＃「※［＃「※［＃「石」、U+25954］」、U+25954］」に傍点］あ", "石あ"],
-    ["one bracket", "［あ［＃「［」はママ］い［う］え］［＃「］」はママ］", "［あい［う］え］"],
-    [
-      "one end of brackets, as another does the other",
-      "［中略［＃「［中略」はママ］本文です。後略］［＃「後略］」はママ］終わり",
-      "［中略本文です。後略］終わり",
-    ],
-    [
-      "one end of brackets that the source lacks",
-      "［七月［＃「［七月」は底本では「七月」］に山へ行った。八月］［＃「八月］」は底本では「八月」］。",
-      "［七月に山へ行った。八月］。",
-    ],
-    ["one bracket, not in quotes", "あ［＃［はママ］い［う］え", "あい［う］え"],
+    ["a gaiji", "石［＃「※［＃「石」、U+25954］」に傍点］あ", "石あ"],
+    ["an opening bracket", "［中略［＃「［中略」はママ］本文です。］終", "［中略本文です。］終"],
+    ["a bracket, not in quotes", "あ［＃［はママ］い［う］え", "あい［う］え"],
   ])("a note that quotes %s is not shown, and what follows is", (_name, text, shown) => {
+    expect(parseAozoraToHtml(text)).toBe(`<p>${shown}</p>`);
+  });
+
+  /** The tail of a note on the page is a small fault, and text of the book gone is not. */
+  test.each([
+    [
+      "［中略［＃「［中略」はママ］本文です。後略］［＃「後略］」はママ］終わり",
+      "［中略本文です。後略］」はママ］終わり",
+    ],
+    [
+      "［七月［＃「［七月」は底本では「七月」］に山へ行った。八月］［＃「八月］」は底本では「八月」］。",
+      "［七月に山へ行った。八月］」は底本では「八月」］。",
+    ],
+    ["［「あ」と言う［＃「［「あ」と」はママ］本文。］終わり", "［「あ」と言う本文。］終わり"],
+    ["［［あ［＃「［［あ」はママ］本文］］終わり", "［［あ本文］］終わり"],
+    ["［＃行頭の「はママ］はい」と［＃「え」はママ］終わり", "はい」と終わり"],
+  ])("a note takes no text with it: %s", (text, shown) => {
     expect(parseAozoraToHtml(text)).toBe(`<p>${shown}</p>`);
   });
 

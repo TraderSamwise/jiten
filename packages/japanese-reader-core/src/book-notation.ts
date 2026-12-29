@@ -18,13 +18,14 @@ export interface Piece {
   note?: string;
 }
 
-/** Text in brackets that can quote more of it, as 「［第一章］」 or 「※［＃「口＋它」、第3水準1-14-88］」 do. */
-const BRACKETS = "［(?:[^［］]|［[^［］]*］)*］";
-/** 「［中略」 quotes one end of brackets. The other can be quoted by a later note, after more text. */
-const ONE_END = "「[^「」［］]*[［］][^「」［］]*」";
-const WHOLE_NOTE = `［＃(?:${ONE_END}|(?!${ONE_END})[^［］]|${BRACKETS})*］`;
-/** One whose brackets do not match ends as soon as it can, or it would take in text after it. */
-const NOTE = `${WHOLE_NOTE}|(?!${WHOLE_NOTE})［＃(?:[^［］]|［(?!＃)|［＃[^［］]*］)*］|\\[#改ページ\\]`;
+const GAIJI_NOTE = "※［＃[^［］]*］";
+/** 「［第一章］」 or 「※［＃「口＋它」、第3水準1-14-88］」 in a note: these brackets are no end of it. */
+const QUOTE = `「(?:[^「」［］]|［(?!＃)[^「」［］]*］|${GAIJI_NOTE})*」`;
+/**
+ * A note ends at the first ］ that is not surely quoted. One that quotes ］ alone leaves its
+ * tail on the page, as nobody can tell it from one that ends there, before text of the book.
+ */
+const NOTE = `［＃(?:${QUOTE}|${GAIJI_NOTE}|(?!${QUOTE})[^［］]|［(?!＃))*］|\\[#改ページ\\]`;
 const KANJI = "[々〆ヶ\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff\\u{20000}-\\u{3ffff}]";
 
 /**

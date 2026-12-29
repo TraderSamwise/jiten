@@ -2105,8 +2105,8 @@ showed a broken image, and any other book `※`. A book with ruby also printed t
 Most notes name the character by its code, `U+25954` or `第3水準1-88-85`, and that character is
 now on the page. The second is a place in JIS X 0213. `gaiji-table.ts` has its rows without
 the kanji that Shift_JIS has, 4,935 characters in 21 KB. A code that is no character, or one
-of ASCII, leaves `※`, so no note can put a tag into the page. No other note is shown, also if
-it quotes text in brackets or a word with a note of its own. In the XHTML, the note on a `※`
+of ASCII, leaves `※`, so no note can put a tag into the page. Other notes are not shown, those
+that quote `［第一章］` or a word with a note of its own included. In the XHTML, the note on a `※`
 in a word with ruby comes after the whole word.
 
 All that the page shows, in six books with ruby, one without and two text files:
@@ -2144,8 +2144,12 @@ Accepted:
 - `※［＃「※」は底本では「…、U+775C」］` in a text file shows the character of the correction.
   None of the files has one. In the XHTML such a note is told apart.
 - A character that the font of a device lacks shows as an empty box where `※` was.
-- A note with no end takes in text up to a later `］` in its line that has no `［`. Damaged text
-  only, and none of the books has it. Thousands of such notes in one line are slow to read.
+- A note ends at the first `］`, but for that of a gaiji's note and of `［…］` in one `「」`
+  without other marks. So `［＃「後略］」はママ］`, which quotes a `］` alone, leaves `」はママ］`
+  on the page, as does one that quotes `［「あ」］`, or a note in a note in a note. None of the
+  books has one. Patterns that took these out too were tried on made-up lines in which notes
+  quote the text before them, and each also took text of the book, in 62 to 3,812 of 200,000.
+  This one took none. Only a note that never closes its `「` could.
 - `※` stays where a note names no code, though its description is dropped.
 
 ## Rejected
