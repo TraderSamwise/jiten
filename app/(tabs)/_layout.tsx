@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { Platform, View } from "react-native";
-import { Tabs } from "expo-router";
-import { useNavigation, CommonActions } from "@react-navigation/native";
+import { Tabs, useRouter } from "expo-router";
 import { useColorScheme } from "nativewind";
 import { Search, BookOpen, BookText, GraduationCap, Settings } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
@@ -18,6 +17,7 @@ const isWeb = Platform.OS === "web";
 
 export default function TabLayout() {
   const userDb = useUserDb();
+  const router = useRouter();
 
   useEffect(() => {
     if (!userDb) return;
@@ -41,38 +41,26 @@ export default function TabLayout() {
   const isDark = colorScheme === "dark";
   const activeTint = isDark ? "#fafafa" : "#18181b";
 
-  const navigation = useNavigation();
-
   return (
     <View style={{ flex: 1 }}>
       <Tabs
         backBehavior="history"
-        screenListeners={{
+        screenListeners={({ navigation }) => ({
           tabPress: (e) => {
             // Switching tabs counts as navigating, so a first visit to the
             // dictionary this way focuses its search (see lib/session-navigation).
             markSessionNavigated();
 
-            // If tapping the already-active tab, pop its stack to root
-            const target = e.target;
-            const state = navigation.getState();
-            if (!state) return;
-            const currentRoute = state.routes[state.index];
-            if (target?.startsWith(currentRoute.name)) {
-              const childState = currentRoute.state;
-              if (childState && childState.index != null && childState.index > 0) {
-                e.preventDefault();
-                navigation.dispatch(
-                  CommonActions.reset({
-                    ...childState,
-                    index: 0,
-                    routes: [childState.routes[0]],
-                  } as any),
-                );
-              }
-            }
+            // The stack of the open tab goes to its first page by itself, unless a link
+            // opened it with another one.
+            if (!navigation.isFocused()) return;
+            const { routes, index } = navigation.getState();
+            const pages = routes[index].state?.routes;
+            if (!pages || pages[0].name === "index") return;
+            e.preventDefault();
+            if (pages.at(-1)!.name !== "index") router.replace(`/${routes[index].name}` as any);
           },
-        }}
+        })}
         screenOptions={{
           tabBarActiveTintColor: activeTint,
           headerShown: true,

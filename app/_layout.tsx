@@ -10,6 +10,7 @@ import { ReducedMotionConfig, ReduceMotion } from "react-native-reanimated";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
+import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { UserDatabaseProvider } from "@/db/user-provider";
 import { SyncProvider, useSync } from "@/db/sync-provider";
@@ -137,59 +138,8 @@ export default function RootLayout() {
     RtkPrimitives: require("../assets/fonts/RtkPrimitives.ttf"),
   });
   const { colorScheme } = useColorScheme();
-  const router = useRouter();
 
   useThemeEffect();
-
-  // Intercept ALL browser history navigation (back/forward) in capture phase,
-  // BEFORE expo-router's popstate handler. Expo-router tries to restore stale
-  // React Navigation state from history entries, causing full page reloads when
-  // the state is out of sync (e.g., after router.replace()-based back navigation).
-  //
-  // Instead, we prevent expo-router from processing the event and use
-  // router.replace() to cleanly navigate to the URL the browser already moved to.
-  // This also handles the SPA exit guard (entries without expo-router state).
-  const routerRef = useRef(router);
-  routerRef.current = router;
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-
-    // Wait for expo-router to initialize (sets `id` in history state),
-    // then push a guard entry so browser back can't exit the SPA.
-    let cancelled = false;
-    const check = () => {
-      if (cancelled) return;
-      if (window.history.state?.id) {
-        window.history.pushState(window.history.state, "", window.location.href);
-      } else {
-        requestAnimationFrame(check);
-      }
-    };
-    requestAnimationFrame(check);
-
-    const handler = (e: PopStateEvent) => {
-      // No expo-router state → SPA exit guard: re-push to prevent leaving
-      if (!e.state?.id) {
-        window.history.pushState(window.history.state, "", window.location.href);
-        return;
-      }
-
-      // Has expo-router state → browser back/forward to a history entry.
-      // Stop expo-router from restoring potentially stale state.
-      e.stopImmediatePropagation();
-
-      // Navigate to the URL the browser already moved to, using replace
-      // so we don't add duplicate history entries.
-      const target = window.location.pathname + window.location.search;
-      routerRef.current.replace(target as any);
-    };
-    // Capture phase fires before expo-router's bubble-phase listener
-    window.addEventListener("popstate", handler, { capture: true });
-    return () => {
-      cancelled = true;
-      window.removeEventListener("popstate", handler, { capture: true });
-    };
-  }, []);
 
   // Check for OTA updates on app launch (native only)
   useEffect(() => {
@@ -225,6 +175,7 @@ export default function RootLayout() {
 
   return (
     <GlobalErrorHandler>
+      <BrowserHistory />
       <ReducedMotionConfig mode={ReduceMotion.Never} />
       <GestureHandlerRootView
         style={{

@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
   AppState,
 } from "react-native";
-import { useLocalSearchParams, useRouter, usePathname } from "expo-router";
+import { useLocalSearchParams, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { useContainerWidth } from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
@@ -1073,7 +1073,6 @@ export default function StudyScreenShell() {
 
 function StudyScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
-  const router = useRouter();
   const tabRouter = useTabRouter();
   /**
    * The same screen is mounted in the Lists stack and the Learn stack, and the
@@ -3244,7 +3243,7 @@ function StudyScreen() {
                       }}
                       onInfoPress={() =>
                         studyCard.item.kind === "entry"
-                          ? router.push(`/lists/word/${studyCard.item.entry.id}`)
+                          ? tabRouter.pushWord(studyCard.item.entry.id)
                           : tabRouter.pushKanji(studyCard.item.kanji.literal)
                       }
                     />

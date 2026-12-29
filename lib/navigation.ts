@@ -2,7 +2,12 @@ import React, { useCallback } from "react";
 import { Platform } from "react-native";
 import { useRouter, useNavigation, usePathname } from "expo-router";
 import { HeaderBackButton } from "@react-navigation/elements";
-import { StackActions } from "@react-navigation/native";
+import {
+  CommonActions,
+  StackActions,
+  type NavigationState,
+  type PartialState,
+} from "@react-navigation/native";
 
 /** Transparent header background on web so the navbar backdrop shows through */
 export const webHeaderStyle =
@@ -20,89 +25,90 @@ export const WEB_BACKDROP_COLORS = {
   dark: "rgb(1, 1, 1)",
 } as const;
 
-/**
- * Build a URL path from a route's name and params.
- * Used on web to compute the previous route's path for router.replace().
- */
-function buildRoutePath(
-  route: { name: string; params?: Record<string, any> },
-  fallback: string,
-): string {
-  if (route.name === "index") return fallback;
-  const params = { ...route.params };
-
-  // Substitute [param] segments with actual values
+/** The address of a page in the stack of `tab`, such as "/lists". */
+function pageAddress(route: { name: string; params?: object }, tab: string): string {
+  if (route.name === "index") return tab;
+  const params: Record<string, unknown> = { ...route.params };
   const path = route.name.replace(/\[(\w+)\]/g, (_, key) => {
-    const val = params[key];
+    const value = params[key];
     delete params[key];
-    return encodeURIComponent(String(val ?? ""));
+    return encodeURIComponent(String(value ?? ""));
   });
+  const query = Object.entries(params)
+    .filter(([key, value]) => value != null && !["screen", "initial", "params"].includes(key))
+    .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
+    .join("&");
+  return `${tab}/${path}${query && `?${query}`}`;
+}
 
-  // Remove React Navigation internal params
-  delete params.screen;
-  delete params.initial;
-  delete params.params;
+/** Whether they lead to the same page: expo-router does not encode all the addresses it gives. */
+function isSameAddress(a: string, b: string): boolean {
+  const spelled = (address: string) => {
+    const [, path, query] = /^([^?]*)\??(.*)$/.exec(address)!;
+    const params = [...new URLSearchParams(query)].map((param) => param.join("=")).sort();
+    return [safeDecodeURIComponent(path), ...params].join("\n");
+  };
+  return spelled(a) === spelled(b);
+}
 
-  // Remaining params become query string
-  const entries = Object.entries(params).filter(([, v]) => v != null);
-  const query = entries.length
-    ? "?" + entries.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&")
-    : "";
-
-  return `${fallback}/${path}${query}`;
+function safeDecodeURIComponent(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 }
 
 /**
- * Returns a goBack function that checks the current stack's state.
- * On native, pops the stack or replaces with fallback.
- * On web, uses router.replace() to avoid cross-tab browser history issues.
+ * Brings a page back that is still in the open tab's stack, as it was left. The stack keeps its
+ * length, with first pages in the place of what was above, because expo-router would move the
+ * browser for a shorter one, which has moved already. Undefined if the page is not there.
+ */
+export function returnTo(address: string, root: NavigationState) {
+  let tabs: NavigationState | PartialState<NavigationState> | undefined = root;
+  while (tabs && tabs.type !== "tab") tabs = tabs.routes[tabs.index ?? 0].state;
+  const tab = tabs?.routes[tabs.index ?? 0];
+  const stack = tab?.state;
+  if (!stack || stack.stale !== false || stack.type !== "stack") return undefined;
+  const { index, routes } = stack as NavigationState;
+  for (let i = index; i >= 0; i--) {
+    if (!isSameAddress(pageAddress(routes[i], `/${tab.name}`), address)) continue;
+    const first = Array.from({ length: index - i }, () => ({ name: "index" }));
+    const action = CommonActions.reset({
+      ...stack,
+      routes: [...first, ...routes.slice(0, i + 1)],
+    } as NavigationState);
+    return { ...action, target: stack.key };
+  }
+  return undefined;
+}
+
+/**
+ * Goes back within the current stack, or to `fallback` from its first page, such as one that
+ * was opened by a link. Not `router.back()` on web: that is the browser's, and leaves the tab.
  */
 export function useSafeGoBack(fallback: string) {
   const router = useRouter();
   const navigation = useNavigation();
 
   return useCallback(() => {
-    const state = navigation.getState();
+    const index = navigation.getState()?.index ?? 0;
 
     if (Platform.OS !== "web") {
-      // Native: unchanged
-      if (state && state.index > 0) {
-        router.back();
-      } else {
-        router.replace(fallback as any);
-      }
+      if (index > 0) router.back();
+      else router.replace(fallback as any);
       return;
     }
 
-    // Web: avoid router.back() which uses browser history and can cross tabs.
-    // Instead, dispatch a POP to the stack navigator — this updates the
-    // navigation state directly and Expo Router syncs the URL forward.
-    if (state && state.index > 0) {
-      navigation.dispatch(StackActions.pop());
-    } else {
-      router.replace(fallback as any);
-    }
+    // The pages that stay keep what is on them, and expo-router moves the browser to match.
+    if (index > 0) navigation.dispatch(StackActions.pop());
+    else router.replace(fallback as any);
   }, [router, navigation, fallback]);
 }
 
-/**
- * Back button component for use in tab stack layouts.
- * Uses the native HeaderBackButton styling, with useSafeGoBack fallback
- * so it works even after a web page refresh (no stack history).
- * On web, hides when phantom duplicates make back a no-op.
- */
+/** The arrow in the header of a tab's stack. */
 export function SafeBackButton({ fallback, tintColor }: { fallback: string; tintColor?: string }) {
   const goBack = useSafeGoBack(fallback);
-  const navigation = useNavigation();
-  const state = navigation.getState();
-
-  // On web, hide only when phantom duplicates make back a no-op
-  if (Platform.OS === "web" && state && state.index > 0) {
-    const prev = state.routes[state.index - 1];
-    const curr = state.routes[state.index];
-    if (buildRoutePath(prev, fallback) === buildRoutePath(curr, fallback)) return null;
-  }
-
   return React.createElement(HeaderBackButton, { onPress: goBack, tintColor });
 }
 

@@ -1,0 +1,247 @@
+/**
+ * The web build's routes in a jsdom window of their own: the real expo-router, tab and stack
+ * layouts and back buttons, over pages that only say where they are and count taps, so that
+ * one that was mounted anew shows.
+ */
+import path from "path";
+import { Script } from "vm";
+import { build, type Plugin } from "esbuild";
+import { JSDOM, VirtualConsole } from "jsdom";
+
+const ROOT = path.resolve(__dirname, "..");
+
+const SHARED = ["word/[id]", "kanji/[literal]", "counter/[counterId]", "primitive/[id]"];
+const PAGES = [
+  ...["dictionary", "lists", "learn"].flatMap((tab) =>
+    ["index", ...SHARED].map((page) => `${tab}/${page}`),
+  ),
+  "lists/[id]",
+  "lists/study",
+  "lists/context-game",
+  "learn/study",
+  "settings",
+];
+
+const ENTRY = `
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { ExpoRoot } from "expo-router/build/ExpoRoot";
+import { Stack, usePathname } from "expo-router";
+import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
+import { BrowserHistory } from "@/components/BrowserHistory";
+import * as SignUp from "@/app/sign-up";
+import * as Tabs from "@/app/(tabs)/_layout";
+import * as Dictionary from "@/app/(tabs)/dictionary/_layout";
+import * as Lists from "@/app/(tabs)/lists/_layout";
+import * as Learn from "@/app/(tabs)/learn/_layout";
+
+function Page() {
+  // As it was at first: a page below the one on the screen would otherwise show that one's.
+  const [path] = useState(usePathname());
+  const [taps, setTaps] = useState(0);
+  window.router = useTabRouter();
+  const goBack = useSafeGoBack("/lists");
+  return (
+    <main>
+      {path + " "}
+      <button onClick={() => setTaps(taps + 1)}>Tap</button>
+      <span>{taps}</span>
+      <button onClick={goBack}>Leave</button>
+    </main>
+  );
+}
+/** Shows nothing until the fonts are there, as the app's does. */
+function Root() {
+  const [hasFonts, setHasFonts] = useState(false);
+  useEffect(() => setHasFonts(true), []);
+  return hasFonts && <><BrowserHistory /><Stack /></>;
+}
+const modules = {
+  "./_layout.tsx": { default: Root },
+  "./sign-in.tsx": { default: Page },
+  "./sign-up.tsx": SignUp,
+  "./(tabs)/_layout.tsx": Tabs,
+  "./(tabs)/dictionary/_layout.tsx": Dictionary,
+  "./(tabs)/lists/_layout.tsx": Lists,
+  "./(tabs)/learn/_layout.tsx": Learn,
+};
+for (const name of ${JSON.stringify(PAGES)}) modules["./(tabs)/" + name + ".tsx"] = { default: Page };
+const context = Object.assign((id) => modules[id], {
+  keys: () => Object.keys(modules),
+  resolve: (id) => id,
+  id: "0",
+});
+createRoot(document.getElementById("root")).render(<ExpoRoot context={context} />);
+`;
+
+const STUBS: Record<string, string> = {
+  "@/db/user-provider": `export const useUserDb = () => null;`,
+  "@/db/provider": `export const useDatabase = () => ({ extendedDb: null });`,
+  "@/lib/hydrate-user-stores": `export const hydrateUserStores = async () => {};`,
+  "@/lib/sentry": `export const captureException = () => {};`,
+  "@/components/SyncButton": `export const SyncButton = () => null;`,
+  "@/components/ErrorBoundary": `export const ErrorBoundary = ({ error }) => String(error);`,
+  "@clerk/clerk-expo": `export const useSignUp = () => ({ isLoaded: true });`,
+  "@/components/ui/button": `
+    export const Button = ({ label, onPress }) => <button onClick={onPress}>{label}</button>;`,
+  "@/components/ui/input": `
+    import React from "react";
+    export const Input = React.forwardRef(({ onSubmitEditing, onChangeText }, ref) => (
+      <input ref={ref} onChange={(e) => onChangeText(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && onSubmitEditing()} />
+    ));`,
+  "@/components/ui/text": `export const Text = ({ children }) => <span>{children}</span>;`,
+  "@/lib/icons": `
+    const none = () => null;
+    export const ChevronLeft = () => <span>back</span>;
+    export { none as Search, none as BookOpen, none as BookText, none as GraduationCap, none as Settings };`,
+  nativewind: `export const useColorScheme = () => ({ colorScheme: "light" });`,
+};
+
+const stubs: Plugin = {
+  name: "stubs",
+  setup(builder) {
+    const names = Object.keys(STUBS).map((name) => name.replace(/[/@-]/g, "\\$&"));
+    builder.onResolve({ filter: new RegExp(`^(${names.join("|")})$`) }, (args) => ({
+      path: args.path,
+      namespace: "stub",
+    }));
+    builder.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
+      contents: STUBS[args.path],
+      loader: "tsx",
+      resolveDir: ROOT,
+    }));
+  },
+};
+
+/** What the modules expect of a browser or of the bundler, and jsdom lacks. */
+const BROWSER_ONLY = `
+  var process = { env: {} };
+  window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };`;
+
+let bundled: Promise<Script> | null = null;
+const bundle = () =>
+  (bundled ??= build({
+    stdin: { contents: ENTRY, loader: "tsx", resolveDir: ROOT },
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "browser",
+    jsx: "automatic",
+    tsconfig: path.join(ROOT, "tsconfig.json"),
+    logLevel: "error",
+    banner: { js: BROWSER_ONLY },
+    plugins: [stubs],
+    alias: { "react-native": "react-native-web" },
+    loader: { ".js": "jsx", ".png": "dataurl", ".ttf": "empty" },
+    resolveExtensions: [".web.tsx", ".web.ts", ".web.js", ".tsx", ".ts", ".mjs", ".js", ".json"],
+    mainFields: ["browser", "module", "main"],
+    define: {
+      __DEV__: "false",
+      "process.env.NODE_ENV": '"production"',
+      "process.env.EXPO_OS": '"web"',
+      "process.env.EXPO_ROUTER_IMPORT_MODE": '"sync"',
+      global: "window",
+    },
+  }).then((result) => new Script(result.outputFiles[0].text)));
+
+/** A browser tab, opened by a link. */
+export class WebApp {
+  private constructor(private readonly dom: JSDOM) {}
+
+  static async open(address: string): Promise<WebApp> {
+    const script = await bundle();
+    const virtualConsole = new VirtualConsole();
+    virtualConsole.on("jsdomError", (err) => console.error(err));
+    virtualConsole.on("error", (...what) => console.error(...what));
+    const dom = new JSDOM(`<div id="root"></div>`, {
+      url: `https://jiten.test${address}`,
+      runScripts: "outside-only",
+      pretendToBeVisual: true,
+      virtualConsole,
+    });
+    script.runInContext(dom.getInternalVMContext());
+    const app = new WebApp(dom);
+    for (let i = 0; i < 8 && app.visible("main").length === 0; i++) await app.settle();
+    return app;
+  }
+
+  close() {
+    this.dom.window.close();
+  }
+
+  /** Until nothing has changed for longer than expo-router waits for the browser to go back. */
+  private async settle() {
+    const { document, location, history } = this.dom.window;
+    let before = "";
+    for (let quiet = 0; quiet < 8; quiet++) {
+      const now = location.href + history.length + document.body.innerHTML;
+      if (now !== before) quiet = 0;
+      before = now;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  get address(): string {
+    const { pathname, search } = this.dom.window.location;
+    return decodeURI(pathname) + search;
+  }
+
+  private visible<T extends HTMLElement>(selector: string): T[] {
+    const isVisible = (element: HTMLElement | null): boolean =>
+      !element ||
+      (element.style.display !== "none" &&
+        element.getAttribute("aria-hidden") !== "true" &&
+        isVisible(element.parentElement));
+    return [...this.dom.window.document.querySelectorAll<T>(selector)].filter(isVisible);
+  }
+
+  /** By their text or, for the back arrow of a stack, the name that a screen reader says. */
+  private named(name: string): HTMLElement[] {
+    const isNamed = (each: HTMLElement) =>
+      each.textContent === name || !!each.getAttribute("aria-label")?.endsWith(name);
+    return this.visible("*").filter(isNamed);
+  }
+
+  /** The address that the page on the screen was opened with, and how often it was tapped. */
+  get page(): string {
+    const [path, taps] = ["", "span"].map((part) => {
+      const page = this.visible("main").at(-1)!;
+      return part ? page.querySelector(part)!.textContent : page.firstChild!.textContent!.trim();
+    });
+    return `${path} ${taps}`;
+  }
+
+  shows(name: string): boolean {
+    return this.named(name).length > 0;
+  }
+
+  async press(name: string) {
+    const button = this.named(name).at(-1);
+    if (!button) throw new Error(`No "${name}" on ${this.address}`);
+    button.click();
+    await this.settle();
+  }
+
+  async search(text: string) {
+    const { HTMLInputElement, Event, KeyboardEvent } = this.dom.window;
+    const field = this.visible<HTMLInputElement>("input").at(-1)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await this.settle();
+  }
+
+  /** As a page does that links to another. */
+  async follow(link: (router: any) => void) {
+    link((this.dom.window as any).router);
+    await this.settle();
+  }
+
+  /** The browser's own buttons, which do not go through the `go` that the page can see. */
+  async browserGoes(steps: number) {
+    const { History, history } = this.dom.window;
+    History.prototype.go.call(history, steps);
+    await this.settle();
+  }
+}
