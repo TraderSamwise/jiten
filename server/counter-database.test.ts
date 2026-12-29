@@ -16,8 +16,6 @@ beforeEach(async () => {
     let body = "";
     for await (const part of request) body += part;
     if (isSilent) return;
-    // The library first asks which version of the protocol there is.
-    if (!body) return response.writeHead(404).end();
     response.setHeader("content-type", "application/json");
     response.end(await answerOverHttp(db, body).text());
   });

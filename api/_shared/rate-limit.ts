@@ -154,7 +154,7 @@ function getClient(): Client {
       fetch(request.url, {
         method: request.method,
         headers: [...request.headers],
-        body: await request.text(),
+        body: (await request.text()) || undefined,
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
   });
