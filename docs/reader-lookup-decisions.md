@@ -746,6 +746,51 @@ Won and lost are pieces in all the sentences, against 22,980 and 625:
 - **Nouns by the same evidence**, tried with the exact level: 24,959 and 4,172. ない goes from 無い to the auxiliary, 2,544 pieces.
 - **Stems and orders against nouns too**: 23,858 and 1,806. とき 時 becomes とく, 1,127 pieces.
 
+### A particle before する is a word of its own
+
+A tap on the し of 仕事をした answered を, over all of をした, and so did a tap on を (JTN-189). する may follow
+any noun, so the rules strip it and take what is left, を, for the noun. に in にできなかった, は in
+はしない and から in からできている were the same. A drag over はしない answered 走る, and one over がした 臥す.
+
+The span is right about one thing, where the two words meet. So it still wins against the others as
+it did, and then answers only the side that was tapped: を, or した from する (`splitBeforeSuru`). No tap
+changes but those that got a particle and する in one.
+
+- **A particle** is の, が, を, に, は, へ, と, も, や, か or で, or what the dictionary has as a particle and at most a
+  conjunction or phrase besides: から, まで, だけ, ばかり, のに, とは, でも. ほど is a noun as well and is not one.
+- **Any other single kana**, 酢 in すする or さ in さしている, takes no する either. Another reading of the span is the
+  answer there, 啜る and 差す, and where it has none the two are split.
+- **Entries of their own stay**, as the longest or best span: として, とする, もしくは, 音がする, 恋をする.
+- A drag and the first word of a paragraph ask the same, and there a common word goes first that has
+  the span as a form of its own, 押す for おした. A drag gives both words.
+
+| taps, right entry first | before | after  | won | lost |
+| ----------------------- | ------ | ------ | --- | ---- |
+| Tatoeba, 33,484         | 27,861 | 28,088 | 227 | 0    |
+| a second sample, 33,466 | 27,651 | 27,816 | 165 | 0    |
+
+Another 198 of them had the right particle over the wrong span, or were wrong and stay so. In Bocchan 481 of 37,411
+taps change, in 144 places, and 168 of 23,663 in six stories mostly in kana, in 45 places. All were read, and none is
+worse. Only the taps that a noun with する answered were run again, as nothing before that answer has
+changed: 1,304 others beside them came out the same. The furigana does not ask this and is the same.
+`yarn check:tap-consistency`: 98.2%, 111 pairs, as before. A drag of 40 characters makes 1% more queries.
+
+Read as well: 3,016 forms, each kana and 32 particles before 25 forms of する and できる. The tap, the drag
+and the first word of a paragraph answer another word in 460 of them, and did in 1,199. The rest are mostly
+fragments that no text has.
+
+**Accepted, by name:** rare verbs written in kana, in a drag and as the first word only, where the tap had the particle
+before: 臥す and 臥する at がした, 模する at もする, 伸す at のした, 圧す at へした, 醸す at かもした, 枯らす at からした, 物する at ものした and
+位する at くらいした. None is in the samples or the books. A tap on し in 会員にしたい is した, of a span that was にした,
+and not したい. まできました "came as far as" is still wrong, ま 間 before and 摩する now.
+
+**Rejected:**
+
+- **Refusing the particle as a noun**, so that the span loses. The next best span is then a worse one:
+  は in 心配はしない became 橋 "bridge", for はし, かり in ばかりしている 雁 "goose", and から in からできている 殻 "shell".
+- **A filter on every noun with する** was rejected before, see "正直にしていれば", and still is.
+- **Splitting at any single kana.** すする became 酢 and する.
+
 ### ～ず / ～ずに deinflection
 
 The rule table had ～ない in every conjugation class but not its written
