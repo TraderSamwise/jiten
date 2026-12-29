@@ -139,6 +139,8 @@ const CASES: Case[] = [
 ];
 
 const CONTROL = '[tabindex], [role="button"], button, input';
+/** What react-native-web puts before and after a dialog, to keep the focus in it. */
+const EDGES = '[role="presentation"][tabindex="0"]';
 const background = () => screen.getByTestId("dialog-background");
 const controls = (dialog: HTMLElement) =>
   [...dialog.querySelectorAll<HTMLElement>(CONTROL)].filter((el) => el !== background());
@@ -176,6 +178,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   db.close();
 });
 
@@ -194,7 +197,7 @@ describe.each(CASES)("$name", ({ name, dialog, actions, isClosable, isCentred })
       expect(around(el, shown).filter((outer) => outer.matches(CONTROL))).toEqual([]);
   });
 
-  it("does not start at its background, nor at something that Enter sets off", async () => {
+  it("does not start at its background, and Enter does not close it", async () => {
     const shown = await open(dialog);
     const first = document.activeElement!;
     expect(shown.contains(first)).toBe(true);
@@ -225,10 +228,9 @@ describe.each(CASES)("$name", ({ name, dialog, actions, isClosable, isCentred })
     const shown = await open(dialog);
     const isOffered = name === "Games" || name === "Add to list";
     expect(background().getAttribute("aria-label")).toBe(isOffered ? "Close" : null);
+    expect(background().getAttribute("aria-hidden")).toBe(isOffered || !closes ? null : "true");
     // Tab past either end comes to what react-native-web can focus, a tabindex of -1 included.
-    const [start, end] = [
-      ...document.querySelectorAll<HTMLElement>('[role="presentation"][tabindex="0"]'),
-    ];
+    const [start, end] = [...document.querySelectorAll<HTMLElement>(EDGES)];
     for (const edge of [start, end]) {
       act(() => edge.focus());
       expect(shown.contains(document.activeElement)).toBe(true);
@@ -236,12 +238,28 @@ describe.each(CASES)("$name", ({ name, dialog, actions, isClosable, isCentred })
     }
   });
 
+  if (name === "Add to list") return; // It has no title.
+  it("starts at its title where the part that scrolls can take the focus", async () => {
+    const focus = HTMLElement.prototype.focus;
+    // As Chrome does once the content is taller than its window.
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+      if (scrolls(this)) this.tabIndex = -1;
+      focus.call(this);
+    });
+    const shown = await open(dialog);
+    const title = shown.querySelector("h1")!;
+    expect(document.activeElement).toBe(title.parentElement);
+    // And once more with Tab at the last control.
+    act(() => controls(shown).at(-1)!.focus());
+    act(() => [...document.querySelectorAll<HTMLElement>(EDGES)].at(-1)!.focus());
+    expect(document.activeElement).toBe(title.parentElement);
+  });
+
   if (isCentred === false) return;
-  it("scrolls its content, and not the buttons below", async () => {
+  it("scrolls its content, and neither its title nor the buttons below", async () => {
     const shown = await open(dialog);
     const fixed = controls(shown).filter((el) => !around(el, shown).some(scrolls));
-    expect(fixed.map((el) => el.textContent)).toEqual(actions);
-    expect(around(shown.querySelector("h1")!, shown).some(scrolls)).toBe(true);
+    expect(fixed.map((el) => el.textContent)).toEqual([name, ...actions]);
   });
 });
 

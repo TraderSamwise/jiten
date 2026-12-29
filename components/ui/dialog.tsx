@@ -46,7 +46,7 @@ interface DialogProps {
   onClose?: () => void;
   onDismiss?: () => void;
   backgroundCloses?: boolean;
-  /** The buttons at the bottom, which stay in view while the rest scrolls. One has to close it. */
+  /** The buttons at the bottom, which stay in view like the title. One has to close it. */
   actions?: React.ReactNode;
   maxWidth?: number;
   children: React.ReactNode;
@@ -84,12 +84,16 @@ function Dialog({
             Platform.OS === "web" ? { maxWidth, width: "100%", alignSelf: "center" } : undefined
           }
         >
+          {/* Not in what scrolls: Chrome lets that take the focus, and it would come first. */}
+          <View className="px-5 pt-5">
+            <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
+          </View>
           <ScrollView
-            contentContainerClassName={cn("px-5 pt-5", actions ? "pb-1" : "pb-5")}
+            contentContainerClassName={cn("px-5 pt-1", actions ? "pb-1" : "pb-5")}
             keyboardShouldPersistTaps="handled"
             automaticallyAdjustKeyboardInsets
+            alwaysBounceVertical={false}
           >
-            <DialogTitle className="mb-1 text-lg font-semibold">{title}</DialogTitle>
             {children}
           </ScrollView>
           {actions && <View className="px-5 pb-5 pt-3">{actions}</View>}
