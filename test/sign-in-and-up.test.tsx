@@ -41,6 +41,6 @@ it.each([
   render(<Screen />);
   fireEvent.click(screen.getByText(label));
   expect(screen.getByText(/The sign-in service has not loaded.*connection/)).toBeTruthy();
-  fireEvent.click(screen.getByText("Back to Jiten"));
+  fireEvent.click(screen.getByText("Back"));
   expect(h.goBack).toHaveBeenCalledOnce();
 });

@@ -108,6 +108,7 @@ export default function ListDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [isMissing, setIsMissing] = useState(false);
   const [searchFailure, setSearchFailure] = useState<string | null>(null);
+  const [moreFailure, setMoreFailure] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -165,6 +166,7 @@ export default function ListDetailScreen() {
         [id],
       );
       setIsMissing(!row);
+      setListFailure(null);
       if (row) {
         const parsed = parseListRow(row);
         useListsStore.getState().addList(parsed);
@@ -316,7 +318,8 @@ export default function ListDetailScreen() {
       if (gen === loadGenRef.current) setWordsFailure(null);
     } catch (err) {
       // What is on the screen stays there if it could only not be refreshed.
-      if (gen !== loadGenRef.current || (silent && isShownRef.current)) return;
+      if (gen !== loadGenRef.current) return;
+      if (silent && isShownRef.current) return setLoading(false);
       const reason = describeFailure(err);
       if (!reason) return;
       setWordsFailure(reason);
@@ -410,9 +413,13 @@ export default function ListDetailScreen() {
 
     loadingMoreRef.current = true;
     setLoadingMore(true);
+    setMoreFailure(null);
     const nextPage = rows.slice(loaded, loaded + PAGE_SIZE);
     const resolved = await resolvePageItems(dictDb, nextPage)
-      .catch((err) => console.error("[ListDetail] could not load more of the list", err))
+      .catch((err) => {
+        console.error("[ListDetail] could not load more of the list", err);
+        setMoreFailure(`More of the list could not be loaded: ${reasonOf(err)}`);
+      })
       .finally(() => {
         setLoadingMore(false);
         loadingMoreRef.current = false;
@@ -755,6 +762,8 @@ export default function ListDetailScreen() {
             <View className="py-4 items-center">
               <ActivityIndicator size="small" />
             </View>
+          ) : moreFailure && !searchResults ? (
+            <LoadFailed message={moreFailure} onRetry={loadMore} />
           ) : null
         }
       />

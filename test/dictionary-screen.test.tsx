@@ -23,6 +23,7 @@ vi.mock("react-native", () => {
       <button onClick={onPress}>{children}</button>
     ),
     ActivityIndicator: () => <i>busy</i>,
+    Platform: { OS: "web" },
     SectionList: ({ sections, ListEmptyComponent }: any) => (
       <div>
         {sections.length === 0
@@ -79,6 +80,7 @@ vi.mock("@/db/counter-search", () => ({
   },
 }));
 
+import { noteNotStored, NotStoredError } from "@/db/not-stored";
 import SearchScreen from "@/app/(tabs)/dictionary/index";
 
 /** Two radicals, 猫 with the first of them, and 犬 for any other search. */
@@ -150,14 +152,26 @@ describe.each([
 
   it("says that it failed, and tries again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await open(mode);
+    const page = await open(mode);
     h.answer = Promise.reject(new Error("disk I/O error"));
     h.answer.catch(() => {});
     await type("neko");
     expect(text()).toContain("The search failed: disk I/O error");
     expect(text()).not.toMatch(/No .* found|busy/);
+    // Whatever other data opens meanwhile.
+    h.databases =
+      mode === "kanji"
+        ? { ...h.databases, extendedDb: {} }
+        : mode === "normal"
+          ? h.databases
+          : { ...h.databases, dictDb: dictionary() };
+    page.rerender(<SearchScreen />);
+    await settle();
+    expect(text()).toContain("The search failed: disk I/O error");
     h.answer = Promise.resolve();
     fireEvent.click(screen.getByText("Try again"));
+    expect(text()).toContain("busy");
+    expect(text()).not.toMatch(/No .* found/);
     await settle();
     expect(text()).toContain(result);
     expect(text()).not.toContain("failed");
@@ -334,6 +348,41 @@ it("says that a search by component failed, and tries again", async () => {
   fireEvent.click(screen.getByText("Try again"));
   await settle();
   expect(text()).toContain("猫");
+});
+
+it("says that the components could not be read, and tries again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const readable = dictionary();
+  const getAllAsync = async (sql: string, params?: unknown[]) => {
+    if (sql.includes("DISTINCT radical FROM")) throw new Error("disk I/O error");
+    return readable.getAllAsync(sql, params);
+  };
+  const databases = h.databases;
+  h.databases = { ...databases, dictDb: { ...readable, getAllAsync } };
+  const page = await open("radical");
+  act(() => store().setSelectedRadicals(["艹"]));
+  await settle();
+  expect(text()).toContain("The components could not be loaded: disk I/O error");
+  expect(text()).toContain("猫");
+  h.databases = databases;
+  page.rerender(<SearchScreen />);
+  await settle();
+  expect(text()).toContain("田");
+  expect(text()).not.toContain("could not");
+});
+
+it("says why the data of names is not tried again in this tab", async () => {
+  h.databases = {
+    dictDb: dictionary(),
+    extendedDb: null,
+    isReady: true,
+    backgroundStatus: [{ key: "extended", state: "error" }],
+  };
+  noteNotStored("extended", "Extended data", new NotStoredError(new RangeError("too big")));
+  await open("names");
+  expect(text()).toContain("not enough memory for it. Close other tabs");
+  expect(screen.queryByText("Try again")).toBeNull();
+  sessionStorage.clear();
 });
 
 it.each(["names", "counter"] as const)(

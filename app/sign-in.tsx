@@ -178,7 +178,7 @@ export default function SignInScreen() {
           </>
         )}
 
-        <Button className="mt-3" variant="ghost" label="Back to Jiten" onPress={goBack} />
+        <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />
       </View>
     </KeyboardAvoidingView>
   );

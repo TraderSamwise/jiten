@@ -41,21 +41,28 @@ function isSingleKanji(input: string): boolean {
   );
 }
 
-/** Why the last search failed, in the place of its results, until `search` changes. */
-function useFailure(...search: unknown[]) {
+/** Why something could not be read, in its place, until it is read again: `begin()`. */
+function useFailure(what: string) {
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setFailure(null), [...search, attempt]);
+  const begin = useCallback(() => setFailure(null), []);
+  const fail = useCallback(
+    (err: unknown) => {
+      console.error(`${what}:`, err);
+      setFailure(`${what}: ${reasonOf(err)}`);
+    },
+    [what],
+  );
+  const retry = () => {
+    // A search begins a moment later, and nothing was found only once it has ended.
+    useSearchStore.getState().setIsSearching(true);
+    setAttempt((count) => count + 1);
+  };
   return {
     attempt,
-    fail: useCallback((err: unknown) => {
-      console.error("Search error:", err);
-      setFailure(`The search failed: ${reasonOf(err)}`);
-    }, []),
-    failed: failure && (
-      <LoadFailed message={failure} onRetry={() => setAttempt((count) => count + 1)} />
-    ),
+    begin,
+    fail,
+    failed: failure && <LoadFailed message={failure} onRetry={retry} />,
   };
 }
 
@@ -70,14 +77,17 @@ function RadicalSearchView() {
   const isSearching = useSearchStore((s) => s.isSearching);
   const setIsSearching = useSearchStore((s) => s.setIsSearching);
   const [allRadicals, setAllRadicals] = useState<string[]>([]);
-  const { attempt, fail, failed } = useFailure(dictDb, selectedRadicals);
+  const grid = useFailure("The components could not be loaded");
+  const { attempt, begin, fail, failed } = useFailure("The search failed");
 
   useEffect(() => {
     if (!dictDb || !isReady) return;
-    getAllRadicalsAsync(dictDb).then(setAllRadicals).catch(fail);
-  }, [dictDb, isReady, attempt, fail]);
+    grid.begin();
+    getAllRadicalsAsync(dictDb).then(setAllRadicals).catch(grid.fail);
+  }, [dictDb, isReady, grid.attempt, grid.begin, grid.fail]);
 
   useEffect(() => {
+    begin();
     if (!dictDb || !isReady) return;
 
     if (selectedRadicals.length === 0) {
@@ -99,10 +109,11 @@ function RadicalSearchView() {
     return () => {
       dropped = true;
     };
-  }, [dictDb, isReady, selectedRadicals, attempt, fail]);
+  }, [dictDb, isReady, selectedRadicals, attempt, begin, fail]);
 
   return (
     <View className="flex-1">
+      {grid.failed}
       {/* Radical grid */}
       <ScrollView
         className="max-h-48 border-b border-border"
@@ -179,7 +190,7 @@ export default function SearchScreen() {
   const counterResults = useSearchStore((s) => s.counterResults);
   const setCounterResults = useSearchStore((s) => s.setCounterResults);
   const setOpenedKanji = useSearchStore((s) => s.setOpenedKanji);
-  const { attempt, fail, failed } = useFailure(dictDb, extendedDb, query, searchMode, nameFilter);
+  const { attempt, begin, fail, failed } = useFailure("The search failed");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchGenRef = useRef(0);
   /** For a search that the field, the mode or the dictionary has moved on from. */
@@ -204,6 +215,7 @@ export default function SearchScreen() {
   // Normal mode search
   useEffect(() => {
     if (searchMode !== "normal") return;
+    begin();
     if (!dictDb || !isReady) return;
 
     if (!query.trim()) {
@@ -230,11 +242,12 @@ export default function SearchScreen() {
     }, 200);
 
     return dropSearch;
-  }, [dictDb, extendedDb, isReady, query, searchMode, attempt, fail]);
+  }, [dictDb, extendedDb, isReady, query, searchMode, attempt, begin, fail]);
 
   // Kanji mode search
   useEffect(() => {
     if (searchMode !== "kanji") return;
+    begin();
     if (!dictDb || !isReady) return;
 
     const trimmed = query.trim();
@@ -278,11 +291,12 @@ export default function SearchScreen() {
     }, 200);
 
     return dropSearch;
-  }, [dictDb, isReady, query, searchMode, attempt, fail]);
+  }, [dictDb, isReady, query, searchMode, attempt, begin, fail]);
 
   // Names mode search
   useEffect(() => {
     if (searchMode !== "names") return;
+    begin();
     if (!extendedDb || !isReady) return;
 
     const trimmed = query.trim();
@@ -306,11 +320,12 @@ export default function SearchScreen() {
     }, 200);
 
     return dropSearch;
-  }, [extendedDb, isReady, query, searchMode, nameFilter, attempt, fail]);
+  }, [extendedDb, isReady, query, searchMode, nameFilter, attempt, begin, fail]);
 
   // Counter mode search
   useEffect(() => {
     if (searchMode !== "counter") return;
+    begin();
     if (!extendedDb || !isReady) return;
 
     const trimmed = query.trim();
@@ -334,7 +349,7 @@ export default function SearchScreen() {
     }, 200);
 
     return dropSearch;
-  }, [extendedDb, isReady, query, searchMode, attempt, fail]);
+  }, [extendedDb, isReady, query, searchMode, attempt, begin, fail]);
 
   const sections = useMemo<Section[]>(() => {
     if (searchMode !== "normal") return [];

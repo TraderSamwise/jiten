@@ -6,7 +6,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ databases: {} as object, read: async (): Promise<unknown> => null }));
 vi.mock("react-native", () => {
   const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
-  return { View: Box, ScrollView: Box, Pressable: Box, ActivityIndicator: () => <i>busy</i> };
+  return {
+    View: Box,
+    ScrollView: Box,
+    Pressable: Box,
+    ActivityIndicator: () => <i>busy</i>,
+    Platform: {},
+  };
 });
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,

@@ -106,10 +106,18 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 vi.mock("@shopify/flash-list", () => ({
-  FlashList: ({ data, renderItem, onEndReached, ListHeaderComponent, ListEmptyComponent }: any) => (
+  FlashList: ({
+    data,
+    renderItem,
+    onEndReached,
+    ListHeaderComponent,
+    ListEmptyComponent,
+    ListFooterComponent,
+  }: any) => (
     <div>
       {ListHeaderComponent}
       {data.length === 0 && ListEmptyComponent}
+      {ListFooterComponent}
       {data.map((item: any, i: number) => (
         <div key={i}>{renderItem({ item })}</div>
       ))}
@@ -239,6 +247,7 @@ import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { useQuickBookmark, useQuickBookmarkKanji } from "@/hooks/useQuickBookmark";
 import { setLastUsedListId } from "@/lib/quick-bookmark";
+import { useListSortMode } from "@/stores/list-sort";
 import { useListsStore } from "@/stores/lists";
 
 const AT = "2026-01-01T00:00:00.000Z";
@@ -355,6 +364,38 @@ describe("the list page", () => {
     h.lastSyncAt = later();
     page.rerender(<ListDetailScreen />);
     await waitFor(() => expect(words()).toEqual([1]));
+  });
+
+  it("shows what it has if a sync's reload fails in the place of a new order", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(3);
+    const { result: order } = renderHook(() => useListSortMode("one"));
+    const release = hold("lookup");
+    await act(async () => order.current[1]("added"));
+    await settle();
+    expect(document.body.textContent).toContain("Loading list...");
+    await addWord(4);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    release();
+    await settle();
+    expect(words()).toEqual([1, 2, 3]);
+    await act(async () => order.current[1]("list"));
+  });
+
+  it("says that more words could not be read, and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await open(150);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    fireEvent.click(screen.getByText("more"));
+    await screen.findByText("More of the list could not be loaded: disk I/O error");
+    h.lookup = undefined;
+    fireEvent.click(screen.getByText("Try again"));
+    await waitFor(() => expect(words()).toHaveLength(150));
+    expect(document.body.textContent).not.toContain("could not");
   });
 
   it("says that a search failed, and tries again", async () => {
