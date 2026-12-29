@@ -12,6 +12,7 @@ import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
@@ -408,7 +409,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         </View>
         {/* Not in the box above: this red is too faint on the tint of a bookmark. */}
         {editingKeyword && keywordError && (
-          <Text className="text-sm text-destructive">{keywordError}</Text>
+          <AnnouncedText className="text-sm text-destructive">{keywordError}</AnnouncedText>
         )}
         <View className="flex-row flex-wrap justify-center gap-2 mt-3">
           {kanji.grade != null && <Badge variant="secondary" label={`Grade ${kanji.grade}`} />}
@@ -479,7 +480,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
               onSave={commitStory}
               onCancel={() => setEditingMnemonic(false)}
             />
-            {storyError && <Text className="mt-2 text-sm text-destructive">{storyError}</Text>}
+            {storyError && (
+              <AnnouncedText className="mt-2 text-sm text-destructive">{storyError}</AnnouncedText>
+            )}
           </>
         ) : mnemonic ? (
           <MnemonicText

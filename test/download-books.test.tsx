@@ -90,6 +90,7 @@ const router = { push: h.push };
 vi.mock("expo-router", () => ({
   useRouter: () => router,
   useLocalSearchParams: () => h.params,
+  useNavigation: () => ({ isFocused: () => true, addListener: () => () => {} }),
 }));
 vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: () => {} }));
 vi.mock("@react-navigation/native", () => ({

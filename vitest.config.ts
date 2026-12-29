@@ -42,6 +42,7 @@ export default defineConfig({
       // platform-specific (.native / .web) — resolve to web for tests.
       "@/db/user-provider": path.resolve(__dirname, "db/user-provider.web.tsx"),
       "@/lib/audio-player": path.resolve(__dirname, "lib/audio-player.web.ts"),
+      "@/lib/announce": path.resolve(__dirname, "test/__mocks__/announce.ts"),
       "@/lib/confirm": path.resolve(__dirname, "lib/confirm.web.ts"),
       "@/lib/file-transfer": path.resolve(__dirname, "lib/file-transfer.web.ts"),
       "@/lib/apply-theme": path.resolve(__dirname, "lib/apply-theme.web.ts"),

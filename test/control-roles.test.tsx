@@ -26,6 +26,7 @@ import LibraryScreen from "@/app/(tabs)/reader/index";
 import SettingsScreen from "@/app/(tabs)/settings";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
+import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
 import { Button } from "@/components/ui/button";
 import { PressableCard } from "@/components/ui/card";
@@ -123,6 +124,32 @@ describe("a shared control", () => {
     render(<Button label="Go" />);
     expect(button("Go").hasAttribute("aria-pressed")).toBe(false);
   });
+});
+
+it("the flashcard settings say what is chosen, and name their switches", async () => {
+  await openPage(<FlashcardSettingsModal visible onClose={() => {}} listId="l" />);
+  expect(chosen()).toEqual(["Sequential", "Kanji", "Meaning", "Normal"]);
+  await pressKey(button("Simple SRS"), " ");
+  await pressKey(
+    within(screen.getByRole("group", { name: "Front" }))
+      .getByText("Reading")
+      .closest("button")!,
+    "Enter",
+  );
+  await pressKey(button("Typing"), " ");
+  expect(chosen()).toEqual(["Simple SRS", "Kanji", "Reading", "Meaning", "Typing"]);
+  // The list has no kanji that a story could be asked of.
+  expect(button("Cloze")).toHaveProperty("disabled", true);
+  const audio = screen.getByRole<HTMLInputElement>("switch", { name: "Play audio on reveal" });
+  await pressKey(audio, " ");
+  expect(audio.checked).toBe(true);
+  expect(screen.getAllByRole("switch").map((each) => each.ariaLabel)).toEqual([
+    "Play audio on reveal",
+    "Similar word detection",
+    "Flip animation",
+    "Swipe animation",
+    "Button animation",
+  ]);
 });
 
 it("a section says whether it is open, and has no buttons inside a button", async () => {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { View, Platform, ActivityIndicator } from "react-native";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -50,7 +51,9 @@ function OpenElsewhere({ onUseHere }: { onUseHere: () => void }) {
           Jiten is open in another window.
         </Text>
         {editRefused && (
-          <Text className="text-sm text-destructive text-center mb-2">{EDIT_REFUSED_MESSAGE}</Text>
+          <AnnouncedText className="text-sm text-destructive text-center mb-2">
+            {EDIT_REFUSED_MESSAGE}
+          </AnnouncedText>
         )}
         <Text className="text-sm text-muted-foreground text-center mb-4">
           Only one window can use it at a time. To go on in this one, tap Use Jiten here.
@@ -185,9 +188,9 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
 
         {downloadStatus.state === "error" && downloadStatus.message === "opfs-lock" && (
           <>
-            <Text className="text-sm text-destructive text-center mb-2">
+            <AnnouncedText className="text-sm text-destructive text-center mb-2">
               The database is locked by another tab.
-            </Text>
+            </AnnouncedText>
             <Text className="text-sm text-muted-foreground text-center mb-4">
               Close any other Jiten tabs, then tap Retry. If that doesn't work, close all tabs and
               reopen.
@@ -198,9 +201,9 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
 
         {downloadStatus.state === "error" && downloadStatus.message !== "opfs-lock" && (
           <>
-            <Text className="text-sm text-destructive text-center mb-4">
+            <AnnouncedText className="text-sm text-destructive text-center mb-4">
               {downloadStatus.message}
-            </Text>
+            </AnnouncedText>
             <Button label="Retry" onPress={retryManifest} />
             <Text className="text-xs text-muted-foreground text-center mt-4">
               {getVersionString()} ({getVersionCode()})

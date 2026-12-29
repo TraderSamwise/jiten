@@ -4,6 +4,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
 import { Text } from "@/components/ui/text";
+import { useResultsAnnouncement } from "@/hooks/useResultsAnnouncement";
 import { Input } from "@/components/ui/input";
 import { LoadFailed } from "@/components/LoadFailed";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
@@ -85,6 +86,8 @@ export default function BrowseAozoraScreen() {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [query, doSearch]);
+
+  useResultsAnnouncement(query, searching || !found ? null : found.books.length);
 
   const renderItem = useCallback(
     ({ item }: { item: AozoraBook }) => {

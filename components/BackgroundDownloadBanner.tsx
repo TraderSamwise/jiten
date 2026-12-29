@@ -3,6 +3,7 @@ import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useSegments } from "expo-router";
 import { Pressable } from "@/components/ui/pressable";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
@@ -143,6 +144,7 @@ export function BackgroundDownloadBanner() {
           ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`
           : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${activeItem!.label}... ${Math.round(activeItem!.progress * 100)}%`;
 
+  const Label = !isWaiting && (showError || showSignedOut) ? AnnouncedText : Text;
   const barColor = showError ? "bg-destructive" : showSignedOut ? "bg-blue-500" : "bg-primary";
 
   return (
@@ -169,11 +171,11 @@ export function BackgroundDownloadBanner() {
           className="flex-row items-start justify-center px-4 pt-1 pb-4"
           style={isWeb && showSignedOut ? { cursor: "pointer" } : undefined}
         >
-          <Text
+          <Label
             className={`text-xs ${showError ? "text-destructive" : showSignedOut ? "text-blue-500" : "text-secondary-foreground"}`}
           >
             {label}
-          </Text>
+          </Label>
         </Pressable>
       </View>
     </View>

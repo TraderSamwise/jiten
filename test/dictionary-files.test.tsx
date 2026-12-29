@@ -37,6 +37,8 @@ vi.mock("@/lib/confirm", () => ({
   confirm: async () => true,
   alert: (title: string, message: string) => void device.alerts.push(`${title}: ${message}`),
 }));
+const announce = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/announce", () => ({ announce }));
 vi.mock("expo-updates", () => ({ reloadAsync: async () => void device.reloads++ }));
 
 // `require` does not go through the mocks above.
@@ -279,11 +281,13 @@ function opensWithoutTheNetwork(
     expect(isShown()).toBe(true);
     expect((await labels()).dict).toBe(label);
 
+    announce.mockClear();
     await act(() => shown.current.startDownload());
     expect(shown.current.downloadStatus).toMatchObject({
       state: "error",
       update: { version: DICT_VERSION + 1 },
     });
+    expect(announce.mock.calls).toEqual([["The dictionary was not updated."]]);
     expect(isShown()).toBe(true);
     expect((await labels()).dict).toBe(label);
     expect(await getStoredDictVersion()).toBe(DICT_VERSION);

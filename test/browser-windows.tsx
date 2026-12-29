@@ -88,6 +88,7 @@ const STUBS: Record<string, string> = {
   "@/stores/settings": `
     import { atom } from "jotai";
     export const dismissedDictUpdateAtom = atom(null);`,
+  "@/lib/announce": `export const announce = () => {};`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
   "@/lib/file-transfer": `export const saveAndShareFile = async (name, pieces) => void window.host.files.push([...pieces].join(""));`,
 };

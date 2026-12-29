@@ -31,7 +31,11 @@ vi.mock("@/hooks/useDownloadedBooks", () => {
 });
 vi.mock("expo-router", () => {
   const router = { push: () => {} };
-  return { useRouter: () => router, useLocalSearchParams: () => h.params };
+  return {
+    useRouter: () => router,
+    useLocalSearchParams: () => h.params,
+    useNavigation: () => ({ isFocused: () => true, addListener: () => () => {} }),
+  };
 });
 
 vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: () => {} }));

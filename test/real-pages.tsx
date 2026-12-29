@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   userDb: null as unknown,
   databases: {} as Record<string, unknown>,
   params: {} as Record<string, string>,
+  isFocused: true,
+  onFocus: new Set<() => void>(),
   /** Where the router was sent. */
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
@@ -84,6 +86,7 @@ vi.mock("@shopify/flash-list", () => ({
     );
   },
 }));
+vi.mock("@/lib/announce", () => vi.importActual("@/lib/announce.web"));
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
 vi.mock("expo-document-picker", () => ({}));
 vi.mock("@react-navigation/elements", () => ({ HeaderBackButton: () => null }));
@@ -105,7 +108,11 @@ vi.mock("expo-router", () => {
     setOptions: ({ headerRight }: { headerRight?: () => React.ReactNode }) =>
       headers.forEach((show) => show(headerRight?.())),
     getState: () => ({ routes: [{ key: "1", name: "index" }] }),
-    isFocused: () => true,
+    isFocused: () => h.isFocused,
+    addListener: (type: string, listener: () => void) => {
+      if (type === "focus") h.onFocus.add(listener);
+      return () => h.onFocus.delete(listener);
+    },
     setParams() {},
   };
   return {
@@ -207,8 +214,10 @@ function dictionary() {
       readings_kun TEXT, heisig_index INTEGER, heisig_keyword TEXT, nanori TEXT, glyph_origin TEXT);
     CREATE TABLE kanji_radicals (literal TEXT, radical TEXT);
     CREATE TABLE kanji_similarity (literal TEXT, similar TEXT, score REAL, rank INTEGER);
-    INSERT INTO kanji_characters (literal, stroke_count, meanings) VALUES
-      ('猫', 11, '["cat"]'), ('犬', 4, '["dog"]');
+    INSERT INTO kanji_characters (literal, grade, stroke_count, meanings) VALUES
+      ('猫', 8, 11, '["cat"]'), ('犬', 1, 4, '["dog"]');
+    CREATE VIRTUAL TABLE kanji_meanings_fts USING fts5(literal, meanings);
+    INSERT INTO kanji_meanings_fts SELECT literal, meanings FROM kanji_characters;
     INSERT INTO kanji_radicals VALUES ('猫', '田'), ('猫', '艹');
   `);
   for (const [id, kanji, kana, gloss] of [
@@ -293,12 +302,24 @@ export async function swipe(points: { x: number; y: number }[]) {
 export function closePage() {
   cleanup();
   h.visited = [];
+  h.isFocused = true;
 }
 
 /** A tap on the percentage at the foot of a book. */
 export async function tapPercentage() {
   h.tellFromBook(JSON.stringify({ type: "percentTap" }));
   await settle();
+}
+
+/** Whether the page is the one on top, or another lies over it. */
+export function setFocused(isFocused: boolean) {
+  h.isFocused = isFocused;
+  if (isFocused) h.onFocus.forEach((listener) => listener());
+}
+
+/** As while another window still had it. */
+export function closeExtendedDb() {
+  h.databases = { ...h.databases, extendedDb: null };
 }
 
 /** Where the router was sent since this was last asked. */

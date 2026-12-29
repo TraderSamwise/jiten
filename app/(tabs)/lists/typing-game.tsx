@@ -29,6 +29,7 @@ import Animated, {
 import { Pressable } from "@/components/ui/pressable";
 import { SwitchRow } from "@/components/ui/switch-row";
 import { Text } from "@/components/ui/text";
+import { announceAnswer } from "@/lib/announce-answer";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
@@ -704,6 +705,7 @@ export default function TypingGameScreen() {
     // Log practice event
     const responseMs = Date.now() - waited - wordStartTime.current;
     const currentEntry = words[currentWordIndex].entry;
+    announceAnswer(isCorrect, getTargetReading(currentEntry));
     const converted = confirmRomaji(raw);
     if (userDb && listId) {
       if (!sessionDirtyRef.current) {

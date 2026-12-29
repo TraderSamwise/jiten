@@ -45,7 +45,7 @@ export function generateReaderHtml(content: string, options: ReaderOptions): str
     .replace(/__LINE_HEIGHT__/g, lineHeight);
 
   return `<!DOCTYPE html>
-<html>
+<html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -62,7 +62,7 @@ ${css}</style>
 <body>
 <div id="raw" style="display:none">${content}</div>
 <div id="content"><div id="page"${hasFurigana ? ' class="furigana-active"' : ""}></div></div>
-<div id="page-controls">
+<div id="page-controls" lang="en">
   <button id="btn-next" aria-label="Next page">\u2039</button>
   <span id="page-num"></span>
   <button id="btn-prev" aria-label="Previous page">\u203A</button>

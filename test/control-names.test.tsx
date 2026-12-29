@@ -63,6 +63,7 @@ import { DayReviewDetail } from "@/components/DayReviewDetail";
 import { DictionaryHeader } from "@/components/DictionaryHeader";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { ErrorScreen } from "@/components/ErrorScreen";
+import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { WordDetail } from "@/components/WordDetail";
 import { useBookmarkStore } from "@/stores/bookmarks";
@@ -104,7 +105,7 @@ function nameless() {
     .filter((each) => {
       const label = each.getAttribute("aria-label");
       const isField = each.matches("input, textarea");
-      const hasRole = isField || each.matches("button, a[href]");
+      const hasRole = isField || each.matches("button, a[href], [role=link]");
       const isNested = !!each.parentElement!.closest("button, a");
       // A placeholder goes away, and a sign such as "+" or "✕" is no name.
       const isNamed = /\p{L}{2}|\p{Lo}|\d/u.test(
@@ -122,6 +123,7 @@ const Header = () => (
 const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 const retry = { label: "Try again", onPress() {} };
 const LIST = { listId: "l" };
+const FlashcardSettings = () => <FlashcardSettingsModal visible onClose={() => {}} listId="l" />;
 
 describe("every control has a name", () => {
   /** The page, its address, and what is pressed on it one after the other. */
@@ -131,6 +133,7 @@ describe("every control has a name", () => {
     ["a kanji", <KanjiDetail key="" literal="猫" />, {}, "Components", "Edit keyword: none"],
     ["the lists", <ListsScreen key="" />, {}, "New List"],
     ["a list", <ListScreen key="" />, { id: "l" }, "List menu"],
+    ["the flashcard settings", <FlashcardSettings key="" />, {}, "FSRS", "Simple SRS"],
     ["the flags", <MarkedForReviewScreen key="" />, LIST, "Today1"],
     ["the statistics", <StatsScreen key="" />, LIST],
     ["the connect game", <ConnectGameScreen key="" />, LIST, "Start"],
@@ -290,5 +293,8 @@ describe("a game does not tell the reading before it shows", () => {
     fireEvent.click(button("犬"));
     await settle();
     expect(told()).toEqual(expect.arrayContaining(["猫, ねこ, right", "犬, いぬ, wrong"]));
+    expect(document.querySelector("[aria-live]")!.textContent).toBe(
+      "Wrong. The answer is 猫, ねこ.",
+    );
   });
 });

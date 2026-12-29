@@ -4,6 +4,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { useResultsAnnouncement, type Told } from "@/hooks/useResultsAnnouncement";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
@@ -42,6 +43,9 @@ function isSingleKanji(input: string): boolean {
     (c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0xf900 && c <= 0xfaff)
   );
 }
+
+/** Several of these pages can lie open, one over the other, and all show the search of the store. */
+const TOLD: Told = { result: null };
 
 /** Why something could not be read, in its place, until it is read again: `begin()`. */
 function useFailure(what: string, onRetry?: () => void) {
@@ -121,6 +125,11 @@ function RadicalSearchView() {
       dropped = true;
     };
   }, [dictDb, isReady, selectedRadicals, attempt, begin, fail]);
+  useResultsAnnouncement(
+    selectedRadicals.join(""),
+    !isReady || !dictDb || isSearching || failed ? null : kanjiResults.length,
+    TOLD,
+  );
 
   return (
     <View className="flex-1">
@@ -377,6 +386,18 @@ export default function SearchScreen() {
   }, [results, searchMode]);
 
   const hasBothSections = sections.length > 1;
+
+  const shownCount = {
+    normal: sections.reduce((sum, section) => sum + section.data.length, 0),
+    kanji: kanjiResults.length,
+    // Tells of its own results.
+    radical: null,
+    names: nameResults.length,
+    counter: counterResults.length,
+  }[searchMode];
+  const isSearchable =
+    isReady && (searchMode === "names" || searchMode === "counter" ? extendedDb : dictDb);
+  useResultsAnnouncement(query, !isSearchable || isSearching || failed ? null : shownCount, TOLD);
 
   const renderItem = useCallback(
     ({ item, section }: { item: DictEntry | GlossGroup; section: Section }) => {

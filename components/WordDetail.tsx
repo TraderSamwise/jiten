@@ -10,11 +10,13 @@ import {
 import { useNavigation } from "expo-router";
 import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { KanjiLinks } from "@/components/KanjiLinks";
 import { PitchAccent } from "@/components/PitchAccent";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { PlayAudioButton } from "@/components/PlayAudioButton";
@@ -35,14 +37,6 @@ import { decomposeWord, type LookupResult } from "@tradersamwise/jiten-reader-re
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { requestWordExampleSentences, type WordExampleSentences } from "@/lib/word-examples";
-
-function isKanji(code: number): boolean {
-  return (
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0xf900 && code <= 0xfaff)
-  );
-}
 
 const NOT_YET_DOWNLOADED = "This entry will be available after the full dictionary downloads.";
 const NOT_IN_DICTIONARY = "This entry is not in the dictionary.";
@@ -245,29 +239,11 @@ export function WordDetail({ entryId }: WordDetailProps) {
               const muted = shouldDeEmphasize(k.tags);
               return (
                 <View key={i} className="flex-row items-center gap-2">
-                  <Text
-                    className={
-                      muted
-                        ? "text-2xl text-muted-foreground"
-                        : "text-4xl font-bold text-foreground"
-                    }
-                  >
-                    {muted
-                      ? k.text
-                      : [...k.text].map((ch, ci) =>
-                          isKanji(ch.codePointAt(0)!) ? (
-                            <Text
-                              key={ci}
-                              className="text-4xl font-bold text-foreground"
-                              onPress={() => tabRouter.pushKanji(ch)}
-                            >
-                              {ch}
-                            </Text>
-                          ) : (
-                            ch
-                          ),
-                        )}
-                  </Text>
+                  {muted ? (
+                    <Text className="text-2xl text-muted-foreground">{k.text}</Text>
+                  ) : (
+                    <KanjiLinks text={k.text} />
+                  )}
                   {k.common && <Badge variant="common" label="common" />}
                   {k.tags.map((t, j) => (
                     <Badge key={j} variant="outline" label={getTagLabel(t)} />
@@ -369,7 +345,9 @@ export function WordDetail({ entryId }: WordDetailProps) {
             <Text className="text-sm text-muted-foreground">Generating examples...</Text>
           </View>
         )}
-        {examplesError && <Text className="text-sm text-destructive py-2">{examplesError}</Text>}
+        {examplesError && (
+          <AnnouncedText className="text-sm text-destructive py-2">{examplesError}</AnnouncedText>
+        )}
         {examples?.examples.map((example, i) => (
           <View key={`${example.japanese}-${i}`} className={i === 0 ? "pt-1" : "pt-3"}>
             <Text className="text-base text-foreground" style={japaneseFontStyle(16)}>

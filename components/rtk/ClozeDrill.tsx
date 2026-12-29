@@ -5,6 +5,7 @@ import { MnemonicText } from "@/components/MnemonicText";
 import { StepPage } from "@/components/rtk/StepPage";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { announceAnswer } from "@/lib/announce-answer";
 import type { KanjiPrimitive } from "@/db/types";
 import { accepts, canCloze, clozed } from "@/lib/rtk-cloze";
 import type { CourseFrame } from "@/lib/rtk-course";
@@ -74,6 +75,7 @@ export function ClozeDrill({
     answeredRef.current = true;
     const correct = accepts(typed, shown, synonyms);
     setVerdict(correct ? "right" : "wrong");
+    announceAnswer(correct, shown);
     onAnswer({
       correct,
       typed: typed.trim(),

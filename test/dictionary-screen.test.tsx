@@ -45,7 +45,11 @@ vi.mock("@shopify/flash-list", () => ({
 }));
 vi.mock("expo-router", () => {
   const router = { push: (path: string) => h.push(path) };
-  return { useRouter: () => router, useLocalSearchParams: () => h.params };
+  return {
+    useRouter: () => router,
+    useLocalSearchParams: () => h.params,
+    useNavigation: () => ({ isFocused: () => true, addListener: () => () => {} }),
+  };
 });
 vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: h.useSearchInAddress }));
 vi.mock("@/components/ui/text", () => ({

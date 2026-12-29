@@ -33,7 +33,9 @@ import { SentenceView } from "@/components/context-game/SentenceView";
 import { Button } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
 import { SwitchRow } from "@/components/ui/switch-row";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
+import { announceAnswer } from "@/lib/announce-answer";
 import { useDatabase } from "@/db/provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { getEntries } from "@/db/search";
@@ -404,6 +406,7 @@ export default function ContextGameScreen() {
         statuses: evaluation.statuses,
       },
     }));
+    announceAnswer(isCorrect, target);
 
     if (drizzleDb && listId) {
       if (!sessionDirtyRef.current) {
@@ -670,7 +673,9 @@ export default function ContextGameScreen() {
               </Text>
             )}
             {startError && (
-              <Text className="text-sm text-destructive text-center mb-4">{startError}</Text>
+              <AnnouncedText className="text-sm text-destructive text-center mb-4">
+                {startError}
+              </AnnouncedText>
             )}
           </GameSelectScreen>
         </ScrollView>

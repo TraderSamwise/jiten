@@ -12,6 +12,7 @@ import {
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAtom } from "jotai";
 import { Pressable } from "@/components/ui/pressable";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -458,7 +459,11 @@ export default function ConnectGameScreen() {
                 </View>
               </View>
 
-              {notice && <Text className="text-sm text-destructive text-center">{notice}</Text>}
+              {notice && (
+                <AnnouncedText className="text-sm text-destructive text-center">
+                  {notice}
+                </AnnouncedText>
+              )}
 
               {/* High score */}
               {highScore != null && (

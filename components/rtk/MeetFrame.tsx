@@ -7,6 +7,7 @@ import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { firstSentences } from "@/lib/wikitext";
 import { StepPage } from "@/components/rtk/StepPage";
 import { Pressable } from "@/components/ui/pressable";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import type { KanjiPrimitive } from "@/db/types";
 import type { GenerationState } from "@/hooks/useMnemonicGeneration";
@@ -216,7 +217,9 @@ export function MeetFrame({
           />
         )}
         {keywordFailed && !saving ? (
-          <Text className="text-sm text-destructive">That did not save. Try again.</Text>
+          <AnnouncedText className="text-sm text-destructive">
+            That did not save. Try again.
+          </AnnouncedText>
         ) : null}
       </View>
 
@@ -234,9 +237,13 @@ export function MeetFrame({
       {editing ? (
         <View className="mt-5">
           {failed ? (
-            <Text className="mb-2 text-sm text-destructive">{generation.message}</Text>
+            <AnnouncedText className="mb-2 text-sm text-destructive">
+              {generation.message}
+            </AnnouncedText>
           ) : null}
-          {saveError ? <Text className="mb-2 text-sm text-destructive">{saveError}</Text> : null}
+          {saveError ? (
+            <AnnouncedText className="mb-2 text-sm text-destructive">{saveError}</AnnouncedText>
+          ) : null}
           <View className="mb-2 flex-row items-center justify-between">
             <Text className="text-sm text-muted-foreground">Your story</Text>
             <Pressable
@@ -279,7 +286,9 @@ export function MeetFrame({
             </View>
           ) : null}
 
-          {failed ? <Text className="text-sm text-destructive">{generation.message}</Text> : null}
+          {failed ? (
+            <AnnouncedText className="text-sm text-destructive">{generation.message}</AnnouncedText>
+          ) : null}
 
           {loading ? (
             <View className="items-center py-2">

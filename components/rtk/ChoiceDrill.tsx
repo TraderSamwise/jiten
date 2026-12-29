@@ -6,6 +6,7 @@ import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { StepPage } from "@/components/rtk/StepPage";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { announceAnswer } from "@/lib/announce-answer";
 import type { KanjiPrimitive } from "@/db/types";
 import { buildChoices, type Choice } from "@/lib/rtk-distractors";
 import type { CourseFrame } from "@/lib/rtk-course";
@@ -93,6 +94,7 @@ export function ChoiceDrill({
       if (answeredRef.current) return;
       answeredRef.current = true;
       setPicked(choice.frame);
+      announceAnswer(choice.correct, prompt === "kanji" ? shownKeyword : frame.literal);
       onAnswer({
         correct: choice.correct,
         picked: choice.frame,
@@ -102,7 +104,7 @@ export function ChoiceDrill({
       // Cleared on unmount: leaving the node must not advance a queue behind it.
       if (choice.correct) moveOn.current = setTimeout(onDone, CORRECT_PAUSE_MS);
     },
-    [onAnswer, onDone],
+    [onAnswer, onDone, prompt, shownKeyword, frame.literal],
   );
 
   return (

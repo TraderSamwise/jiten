@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
 import { Text } from "@/components/ui/text";
+import { useResultsAnnouncement } from "@/hooks/useResultsAnnouncement";
 import { Input } from "@/components/ui/input";
 import { LoadFailed } from "@/components/LoadFailed";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
@@ -81,6 +82,8 @@ export default function BrowseSyosetuScreen() {
     },
     [router],
   );
+
+  useResultsAnnouncement(query, searching || !found ? null : found.total);
 
   const renderItem = useCallback(
     ({ item }: { item: SyosetuNovel }) => {

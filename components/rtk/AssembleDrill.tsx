@@ -5,6 +5,7 @@ import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
 import { StepPage } from "@/components/rtk/StepPage";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { announceAnswer } from "@/lib/announce-answer";
 import type { KanjiPrimitive } from "@/db/types";
 import {
   buildBoard,
@@ -122,6 +123,7 @@ export function AssembleDrill({
       if (outcome === "building") return;
 
       settled.current = true;
+      announceAnswer(outcome === "done", board.answer.map((part) => part.keyword).join(", "));
       onAnswer({
         correct: outcome === "done",
         responseMs: askedAt.current ? Date.now() - askedAt.current : 0,

@@ -50,7 +50,11 @@ vi.mock("@/hooks/useDownloadedBooks", () => {
 });
 vi.mock("expo-router", () => {
   const router = { push: () => {} };
-  return { useRouter: () => router, useLocalSearchParams: () => ({}) };
+  return {
+    useRouter: () => router,
+    useLocalSearchParams: () => ({}),
+    useNavigation: () => ({ isFocused: () => true, addListener: () => () => {} }),
+  };
 });
 vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: h.useSearchInAddress }));
 vi.mock("@/lib/aozora-api", async (importOriginal) => ({
