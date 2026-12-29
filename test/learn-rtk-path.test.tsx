@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   /** What the list was last told to watch besides its data. */
   extraData: [] as unknown[],
   path: { summary: null as PathSummary | null, unavailable: false },
+  lastSyncAt: null as string | null,
   counts: { due: 0, unseen: 0, scheduled: 0, nextDueAt: null as string | null, dueThrough: "" },
 }));
 
@@ -45,6 +46,7 @@ vi.mock("@/lib/rtk-review", () => ({
 // Stable: a fresh object each render would re-run the Review pane's focus
 // effect every render, and its count would land after the test had finished.
 const userDb = {};
+vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ lastSyncAt: h.lastSyncAt }) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => userDb }));
 vi.mock("jotai", () => ({ useAtomValue: () => 3 }));
 vi.mock("@/stores/settings", () => ({ dayResetHourAtom: {} }));
@@ -178,6 +180,7 @@ const LESSON_2 = lesson(2, 19, 16, [3, 1, 0, 0]);
 
 beforeEach(() => {
   h.push.mockClear();
+  h.lastSyncAt = null;
   h.extraData = [];
   h.path = { summary: summaryOf([LESSON_2]), unavailable: false };
   h.counts = { due: 0, unseen: 0, scheduled: 0, nextDueAt: null, dueThrough: "" };
@@ -323,14 +326,19 @@ describe("the quick way on", () => {
     expect(await screen.findByText("Nothing to review yet")).toBeTruthy();
   });
 
-  it("counts what is due again when the app comes back to the front", async () => {
+  it("counts what is due again when the app comes back to the front, and after a sync", async () => {
     h.counts = { ...h.counts, scheduled: 12 };
-    render(<RtkScreen />);
+    const { rerender } = render(<RtkScreen />);
     fireEvent.click(screen.getByText("Review"));
     expect(await screen.findByText("Nothing due today")).toBeTruthy();
     h.counts = { ...h.counts, due: 12 };
     act(() => (AppState as any)._simulateChange("active"));
     expect(await screen.findByText("12 due")).toBeTruthy();
+    // Of which some were reviewed on another device.
+    h.counts = { ...h.counts, due: 5 };
+    h.lastSyncAt = "2026-03-11T08:00:00.000Z";
+    rerender(<RtkScreen />);
+    expect(await screen.findByText("5 due")).toBeTruthy();
   });
 
   it("says so when every frame is crowned", () => {

@@ -86,7 +86,7 @@ export function DueCardsSection({
   const [attempt, setAttempt] = useState(0);
 
   // The numbers stay on the screen while the same ones are counted again.
-  useEffect(() => setLoading(true), [userDb, listId, flashcardMode, attempt]);
+  useEffect(() => setLoading(true), [userDb, listId, flashcardMode]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -96,7 +96,6 @@ export function DueCardsSection({
       console.error("could not count the due cards:", err);
       const reason = err instanceof Error ? err.message : String(err);
       setFailure(`The cards could not be counted: ${reason}`);
-      setLoading(false);
     });
     return () => {
       isCurrent = false;
@@ -209,8 +208,8 @@ export function DueCardsSection({
     setLoading(false);
   }
 
-  if (loading) return <ActivityIndicator className="py-4" />;
   if (failure) return <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />;
+  if (loading) return <ActivityIndicator className="py-4" />;
 
   const deckBreakdown =
     showDeckBreakdown && cardDistribution

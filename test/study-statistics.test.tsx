@@ -350,6 +350,11 @@ describe("the statistics screen", () => {
     render(<DueCardsSection listId="l" flashcardMode="srs" />);
     await settle();
     expect(text()).toContain("The cards could not be counted: disk I/O error");
+    // Nothing was counted yet that could stay on the screen meanwhile.
+    act(() => (AppState as any)._simulateChange("active"));
+    expect(text()).toBe("loading");
+    await settle();
+    expect(text()).toContain("could not be counted");
     isBroken = false;
     fireEvent.click(screen.getByText("Try again"));
     await settle();

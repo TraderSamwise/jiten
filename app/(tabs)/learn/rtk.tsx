@@ -7,6 +7,7 @@ import { useAtomValue } from "jotai";
 import { Card } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
 import { useRecount } from "@/hooks/useRecount";
 import { useRtkPath } from "@/hooks/useRtkPath";
@@ -99,6 +100,7 @@ function ReviewPane({
   const router = useRouter();
   const dayResetHour = useAtomValue(dayResetHourAtom);
   const recount = useRecount(dayResetHour);
+  const { lastSyncAt } = useSync();
   const [counts, setCounts] = useState<RtkReviewCounts | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +123,7 @@ function ReviewPane({
         current = false;
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [userDb, dayResetHour, recount]),
+    }, [userDb, dayResetHour, recount, lastSyncAt]),
   );
 
   // The settings row has to exist before the engine opens: it bails without

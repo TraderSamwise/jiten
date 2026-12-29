@@ -272,7 +272,16 @@ export default function ListDetailScreen() {
     return () => {
       isCurrent = false;
     };
-  }, [userDb, totalCount, list?.flashcardMode, list?.studyPosition, dayResetHour, recount, visits]);
+  }, [
+    userDb,
+    totalCount,
+    list?.flashcardMode,
+    list?.studyPosition,
+    dayResetHour,
+    recount,
+    visits,
+    lastSyncAt,
+  ]);
 
   /** Shows what it finds only while `isCurrent`: a later count may be done sooner. */
   async function updateStudyCount(isCurrent: () => boolean) {

@@ -83,30 +83,28 @@ export default function MarkedForReviewScreen() {
       getMarkedByWeek(drizzleDb, dayResetHour, lid),
       getMarkedByMonth(drizzleDb, dayResetHour, lid),
     ]);
+    // The names first, or a flag that is new here would show without its own.
+    const allMarks = [...r, ...d, ...w, ...m].flatMap((g) => g.marks);
+    const wordIds = new Set<number>();
+    const kanjiLits = new Set<string>();
+    for (const mark of allMarks) {
+      if (mark.kanjiLiteral) kanjiLits.add(mark.kanjiLiteral);
+      else if (mark.entryId) wordIds.add(mark.entryId);
+    }
+    const [entries, kanjis] = await Promise.all([
+      dictDb && wordIds.size > 0 ? getEntries(dictDb, [...wordIds]) : [],
+      dictDb && kanjiLits.size > 0 ? getKanjiBatchAsync(dictDb, [...kanjiLits]) : [],
+    ]);
+
     if (!isCurrent()) return;
+    if (dictDb) {
+      setEntryMap(new Map(entries.map((e) => [e.id, e])));
+      setKanjiMap(new Map(kanjis.map((k) => [k.literal, k])));
+    }
     setWindows(r);
     setDays(d);
     setWeeks(w);
     setMonths(m);
-
-    // Resolve entries for display
-    if (dictDb) {
-      const allMarks = [...r, ...d, ...w, ...m].flatMap((g) => g.marks);
-      const wordIds = new Set<number>();
-      const kanjiLits = new Set<string>();
-      for (const mark of allMarks) {
-        if (mark.kanjiLiteral) kanjiLits.add(mark.kanjiLiteral);
-        else if (mark.entryId) wordIds.add(mark.entryId);
-      }
-      const [entries, kanjis] = await Promise.all([
-        wordIds.size > 0 ? getEntries(dictDb, [...wordIds]) : [],
-        kanjiLits.size > 0 ? getKanjiBatchAsync(dictDb, [...kanjiLits]) : [],
-      ]);
-      if (!isCurrent()) return;
-      setEntryMap(new Map(entries.map((e) => [e.id, e])));
-      setKanjiMap(new Map(kanjis.map((k) => [k.literal, k])));
-    }
-
     setLoading(false);
   }
 
