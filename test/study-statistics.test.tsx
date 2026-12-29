@@ -83,6 +83,8 @@ vi.mock("@/db/search", () => ({
 import MarkedForReviewScreen from "@/app/(tabs)/lists/marked-for-review";
 import StatsScreen from "@/app/(tabs)/lists/stats";
 import { DueCardsSection } from "@/components/DueCardsSection";
+import { loadSimpleQueuePools } from "@/db/simple-queue";
+import { singleList } from "@/lib/list-scope";
 import { dateToSrsEpochDays } from "@/stores/simple-srs";
 
 const RESET_HOUR = 3;
@@ -166,6 +168,23 @@ describe("the days of the due cards", () => {
         "Today 1, Tomorrow, Friday, Saturday, Sunday, Monday, Tuesday 2, Wednesday+ 3",
       );
     });
+  });
+
+  it("have a card finished today under tomorrow, as the session does", async () => {
+    at("Europe/Berlin", "2026-05-14T09:00:00"); // a Thursday
+    await dueAt("2026-05-15T00:12:00", "2026-05-15T00:12:00");
+    // The first one was answered now, the other two on the day before.
+    await db.runAsync("UPDATE srs_cards SET simple_interval = simple_n - ? + (id > '1') * 0.5", [
+      dateToSrsEpochDays(),
+    ]);
+    expect(await days("simple_srs")).toMatch(/^Today 2, Tomorrow 1, Saturday, /);
+    const { dueRows } = await loadSimpleQueuePools({
+      query: (sql, args) => db.getAllAsync(sql, args as any[]),
+      scope: singleList("l"),
+      dayResetHour: RESET_HOUR,
+      newCap: 10,
+    });
+    expect(dueRows.map((row) => row.id)).toEqual(["1-0", "1-1"]);
   });
 });
 

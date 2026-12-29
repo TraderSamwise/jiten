@@ -1358,6 +1358,66 @@ describe("a session that runs over the reset hour", () => {
   });
 });
 
+describe("a simple SRS card finished today", () => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    useStudyClock("2026-05-14T09:00:00");
+  });
+  const passed = async (times: number) => {
+    for (let i = 0; i < times; i++) await press(/^Pass/);
+  };
+  async function reopen(minutes: number) {
+    await leaveStudy();
+    await wait(minutes * MINUTE);
+    await openStudy();
+  }
+
+  it.each([
+    ["learned", null, 0.6333],
+    ["learned again", 1.2, 0.6],
+    ["passed", 0.3333, 0.6333],
+  ])("is not asked in it again, once it is %s", async (how, interval, next) => {
+    const bench = await openBench({ mode: "simple_srs", words: 1 });
+    if (interval)
+      await bench.db.runAsync(
+        "UPDATE srs_cards SET simple_stage = 1, simple_n = 1, simple_interval = ?",
+        [interval],
+      );
+    await openStudy();
+    if (how === "learned again") await press(/^Fail/);
+    await passed(how === "passed" ? 1 : 3);
+    expect(has("All done!")).toBe(true);
+    const { simpleInterval } = await bench.card(1);
+    expect(simpleInterval).toBeCloseTo(next, 3);
+
+    await reopen(5);
+    expect(has("Nothing to study!")).toBe(true);
+    await reopen(17 * 60); // 2:10, still the same study day
+    expect(has("Nothing to study!")).toBe(true);
+    await reopen(60);
+    expect(shown()).toBe(1);
+    await passed(1);
+    expect((await bench.card(1)).simpleInterval).toBeCloseTo(next * 1.9, 3);
+  });
+
+  it("is asked again if it is still being learned", async () => {
+    await openBench({ mode: "simple_srs", words: 1 });
+    await openStudy();
+    await passed(2);
+    await reopen(5);
+    expect(shown()).toBe(1);
+  });
+
+  it("is asked again once another screen had it failed", async () => {
+    const bench = await openBench({ mode: "simple_srs", words: 1 });
+    await openStudy();
+    await passed(3);
+    await bench.db.runAsync("UPDATE srs_cards SET simple_stage = 0, simple_n = 0");
+    await press("Continue Studying");
+    expect(shown()).toBe(1);
+  });
+});
+
 it("stores no time below zero when the clock is set back", async () => {
   const bench = await openBench({ mode: "simple_srs", words: 3 });
   await openStudy();

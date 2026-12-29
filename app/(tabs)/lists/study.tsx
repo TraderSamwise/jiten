@@ -84,11 +84,7 @@ import { getEntries } from "@/db/search";
 import { reviewCard, Rating, getFsrsInstance, previewIntervals } from "@/stores/srs";
 import { formatInterval as formatDueInterval } from "@/lib/format-interval";
 import { japaneseFontStyle } from "@/lib/japanese-font";
-import {
-  nextSimpleReview,
-  endOfLogicalDayEpochDays,
-  endOfLogicalDayISO,
-} from "@/stores/simple-srs";
+import { nextSimpleReview, endOfLogicalDayISO } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
 import { useListsStore, parseListRow } from "@/stores/lists";
 import {
@@ -1069,7 +1065,6 @@ interface AddedFailure {
   reviewLogId: string | null;
   returnDue: Date | null;
   completed: boolean;
-  reviewedAt: number | undefined;
 }
 
 function captureSnapshot(card: SrsCardRow): SrsSnapshot {
@@ -1212,8 +1207,6 @@ function StudyScreen() {
   const [navigating, setNavigating] = useState(false);
   type SessionPhase = "studying" | "done" | "waiting";
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
-  /** Simple SRS cards this session is finished with, which a reload must not ask again. */
-  const reviewedAtRef = useRef<Map<string, number>>(new Map());
   /**
    * Cards whose entry or kanji the installed dictionary does not have. They
    * cannot be shown, so a reload skips them rather than letting them fill the
@@ -1543,10 +1536,8 @@ function StudyScreen() {
   useEffect(() => {
     if (!dictDb || !userDb || !list) return;
     // A different list or scope is a new session; "Continue Studying" is not,
-    // and must keep both so it neither re-serves answered cards nor hands out
-    // another full allowance of new ones.
+    // and must keep this so it does not hand out another full allowance of new cards.
     newAnsweredAtRef.current.clear();
-    reviewedAtRef.current.clear();
     unresolvableIdsRef.current.clear();
     setUnresolvableCount(0);
     startSession();
@@ -1822,10 +1813,10 @@ function StudyScreen() {
     setLoading(true);
     clearAllTimers();
     revealTimeRef.current = 0;
-    // A screen left open overnight: what was answered yesterday may be due.
+    // A screen left open overnight: what was new yesterday is not of today's allowance.
     const today = Date.parse(getDayStartISO(getLogicalToday(dayResetHour), dayResetHour));
-    for (const answeredAt of [newAnsweredAtRef.current, reviewedAtRef.current])
-      for (const [id, at] of answeredAt) if (at < today) answeredAt.delete(id);
+    for (const [id, at] of newAnsweredAtRef.current)
+      if (at < today) newAnsweredAtRef.current.delete(id);
     translateX.value = 0;
 
     try {
@@ -1857,8 +1848,6 @@ function StudyScreen() {
         else setSessionPhase("studying");
       } else if (sessionMode === "simple_srs") {
         // Simple SRS mode
-        const dueCutoffDays = endOfLogicalDayEpochDays(dayResetHour);
-
         {
           // Dynamic deque: load all due + all new into pools,
           // then seed the active deque with the first batch.
@@ -1890,10 +1879,10 @@ function StudyScreen() {
           const { dueRows, newRows } = await loadSimpleQueuePools({
             query: (sql, args) => userDb.getAllAsync<SrsCardRow>(sql, args),
             scope: inScope,
-            dueCutoffDays,
+            dayResetHour,
             newCap,
             newAllowance,
-            excludeIds: new Set([...reviewedAtRef.current.keys(), ...unresolvableIdsRef.current]),
+            excludeIds: unresolvableIdsRef.current,
           });
 
           const dueItems = await resolveCards(dueRows);
@@ -2502,8 +2491,6 @@ function StudyScreen() {
     );
     // An unseen card's first answer is what spends the session's allowance.
     if (card.simpleStage == null) newAnsweredAtRef.current.set(card.id, Date.now());
-    if (graduated) reviewedAtRef.current.set(card.id, Date.now());
-    else reviewedAtRef.current.delete(card.id);
 
     return {
       graduated,
@@ -2647,7 +2634,6 @@ function StudyScreen() {
           ? new Date(cardRow.due)
           : null,
       completed: completedSrsIdsRef.current.has(cardId),
-      reviewedAt: reviewedAtRef.current.get(cardId),
     };
 
     // Fail it so it comes up soon
@@ -2764,7 +2750,6 @@ function StudyScreen() {
       // let the card be loaded again, or walking back five cards left the
       // session with no new cards while the database still called them unseen.
       if (snap.simpleStage == null) newAnsweredAtRef.current.delete(card.id);
-      reviewedAtRef.current.delete(card.id);
     }
   }
 
@@ -2772,7 +2757,6 @@ function StudyScreen() {
     const { card } = failure;
     await restoreCard(card, captureSnapshot(card), failure.reviewLogId);
     if (failure.completed) completedSrsIdsRef.current.add(card.id);
-    if (failure.reviewedAt) reviewedAtRef.current.set(card.id, failure.reviewedAt);
     if (failure.returnDue) scheduleCardReturn(card.id, failure.returnDue);
   }
 
@@ -3684,7 +3668,6 @@ function StudyScreen() {
         flashcardMode={sessionMode}
         onClearStatistics={() => {
           newAnsweredAtRef.current.clear();
-          reviewedAtRef.current.clear();
           reloadQueue();
         }}
       />

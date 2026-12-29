@@ -1761,7 +1761,10 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     "Continue Studying" tops the session up to the cap rather than granting another one.
     Smart Review and the flagged-cards list are exempt (`isEphemeralListId`), since both are
     assembled on purpose and are entirely new. Only answers since the reset hour count: a
-    session that runs over it gets the new day's cards, but not again what it finished since
+    session that runs over it gets the new day's cards
+  - A card finished today is not due again today, however short its interval, whether the session
+    goes on or the list is opened again. The session and `DueCardsSection` both take the due date
+    from `getSimpleDueDate()`
   - The due pool is loaded in two parts: graduated cards due today, uncapped — that is the
     real review load — and cards still in learning, capped at `learningCapFor()` (three
     times `new_per_session`), ordered most-recently-answered first and placed at the head
