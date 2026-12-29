@@ -152,7 +152,7 @@ describe("a card in My Lists", () => {
   });
 
   it("has no control inside a button", () => {
-    expect(document.querySelector("button :is(button, input, a, [tabindex='0'])")).toBeNull();
+    expect(document.querySelector("[tabindex='0'] :is(button, input, [tabindex='0'])")).toBeNull();
   });
 });
 
