@@ -5,7 +5,6 @@ import {
   ActionSheetIOS,
   Platform,
   Modal,
-  ScrollView,
   TextInput,
   ActivityIndicator,
   AppState,
@@ -51,6 +50,7 @@ import Animated, {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogBackground } from "@/components/ui/dialog";
 import { Card } from "@/components/ui/card";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { StudyStatisticsModal } from "@/components/StudyStatisticsModal";
@@ -3399,10 +3399,11 @@ function StudyScreen() {
         transparent
         animationType="fade"
         onRequestClose={() => setMenuVisible(false)}
+        aria-label="Study menu"
       >
-        <Pressable className="flex-1 justify-end bg-black/50" onPress={() => setMenuVisible(false)}>
+        <View className="flex-1 justify-end">
           <View
-            className="mx-4 mb-8 rounded-2xl border border-border bg-background overflow-hidden"
+            className="z-10 mx-4 mb-8 rounded-2xl border border-border bg-background overflow-hidden"
             style={
               Platform.OS === "web"
                 ? { maxWidth: 500, width: "100%", alignSelf: "center" }
@@ -3431,142 +3432,110 @@ function StudyScreen() {
               <Text className="text-base text-muted-foreground">Cancel</Text>
             </Pressable>
           </View>
-        </Pressable>
+          <DialogBackground className="bg-black/50" onPress={() => setMenuVisible(false)} />
+        </View>
       </Modal>
 
       {/* Confused words modal */}
-      <Modal
+      <Dialog
         visible={confusedWordsVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfusedWordsVisible(false)}
-      >
-        <View className="flex-1">
-          <Pressable
-            style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-            className="bg-black/50"
+        onClose={() => setConfusedWordsVisible(false)}
+        title="Similar words in your list"
+        actions={
+          <Button
+            variant="outline"
+            label="Dismiss"
             onPress={() => setConfusedWordsVisible(false)}
           />
-          <View className="flex-1 justify-center px-6">
-            <View
-              className="rounded-2xl border border-border bg-background p-5"
-              style={{
-                maxHeight: "80%",
-                ...(Platform.OS === "web"
-                  ? { maxWidth: 500, width: "100%", alignSelf: "center" }
-                  : undefined),
-              }}
-            >
-              <Text className="text-lg font-semibold text-foreground mb-1">
-                Similar words in your list
-              </Text>
-              <Text className="text-sm text-muted-foreground mb-4">
-                You might be confusing these words
-              </Text>
+        }
+      >
+        <Text className="text-sm text-muted-foreground mb-4">
+          You might be confusing these words
+        </Text>
+        <View className="mb-2 gap-4">
+          {confusedFailedEntry &&
+            confusedResults.map((result, ri) => {
+              const failedKanji = confusedFailedEntry.kanji[0]?.text ?? "";
+              const confusedKanji = result.entry.kanji[0]?.text ?? "";
+              const matchPositions = new Set(result.matches.map((m) => m.position));
 
-              <ScrollView
-                className="flex-shrink"
-                contentContainerStyle={{ paddingBottom: 4 }}
-                showsVerticalScrollIndicator
-              >
-                {confusedFailedEntry &&
-                  confusedResults.map((result, ri) => {
-                    const failedKanji = confusedFailedEntry.kanji[0]?.text ?? "";
-                    const confusedKanji = result.entry.kanji[0]?.text ?? "";
-                    const matchPositions = new Set(result.matches.map((m) => m.position));
-
-                    return (
-                      <View key={ri} className="mb-4">
-                        {/* Side-by-side comparison */}
-                        <View className="flex-row items-center justify-center gap-4 mb-2">
-                          {/* Failed word */}
-                          <View className="items-center flex-1">
-                            <View className="flex-row">
-                              {[...failedKanji].map((ch, ci) => (
-                                <Text
-                                  key={ci}
-                                  className={`text-2xl font-bold ${matchPositions.has(ci) ? "text-red-500" : "text-foreground"}`}
-                                >
-                                  {ch}
-                                </Text>
-                              ))}
-                            </View>
-                            <Text className="text-xs text-muted-foreground mt-1">
-                              {confusedFailedEntry.kana[0]?.text ?? ""}
-                            </Text>
-                            <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-                              {getFaceText(confusedFailedEntry, "english")}
-                            </Text>
-                          </View>
-
-                          <Text className="text-muted-foreground">vs</Text>
-
-                          {/* Confused word */}
-                          <View className="items-center flex-1">
-                            <View className="flex-row">
-                              {[...confusedKanji].map((ch, ci) => (
-                                <Text
-                                  key={ci}
-                                  className={`text-2xl font-bold ${matchPositions.has(ci) ? "text-orange-500" : "text-foreground"}`}
-                                >
-                                  {ch}
-                                </Text>
-                              ))}
-                            </View>
-                            <Text className="text-xs text-muted-foreground mt-1">
-                              {(result.entry as DictEntry).kana?.[0]?.text ?? ""}
-                            </Text>
-                            <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-                              {getFaceText(result.entry as DictEntry, "english")}
-                            </Text>
-                          </View>
-                        </View>
-
-                        {/* Match details */}
-                        <View className="flex-row flex-wrap justify-center gap-2 mb-2">
-                          {result.matches.map((m, mi) => (
-                            <View
-                              key={mi}
-                              className="flex-row items-center bg-muted rounded px-2 py-1"
-                            >
-                              <Text className="text-sm text-red-500 font-bold">
-                                {m.failedKanji}
-                              </Text>
-                              <Text className="text-xs text-muted-foreground mx-1">{"\u2248"}</Text>
-                              <Text className="text-sm text-orange-500 font-bold">
-                                {m.candidateKanji}
-                              </Text>
-                              <Text className="text-xs text-muted-foreground ml-1">
-                                {Math.round(m.similarity * 100)}%
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-
-                        <Button
-                          variant="outline"
-                          label="Add to review"
-                          onPress={() => {
-                            handleAddConfusedToReview(result);
-                            setConfusedResults((prev) => prev.filter((_, i) => i !== ri));
-                            if (confusedResults.length <= 1) setConfusedWordsVisible(false);
-                          }}
-                        />
+              return (
+                <View key={ri}>
+                  {/* Side-by-side comparison */}
+                  <View className="flex-row items-center justify-center gap-4 mb-2">
+                    {/* Failed word */}
+                    <View className="items-center flex-1">
+                      <View className="flex-row">
+                        {[...failedKanji].map((ch, ci) => (
+                          <Text
+                            key={ci}
+                            className={`text-2xl font-bold ${matchPositions.has(ci) ? "text-red-500" : "text-foreground"}`}
+                          >
+                            {ch}
+                          </Text>
+                        ))}
                       </View>
-                    );
-                  })}
-              </ScrollView>
+                      <Text className="text-xs text-muted-foreground mt-1">
+                        {confusedFailedEntry.kana[0]?.text ?? ""}
+                      </Text>
+                      <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                        {getFaceText(confusedFailedEntry, "english")}
+                      </Text>
+                    </View>
 
-              <Button
-                className="mt-1"
-                variant="outline"
-                label="Dismiss"
-                onPress={() => setConfusedWordsVisible(false)}
-              />
-            </View>
-          </View>
+                    <Text className="text-muted-foreground">vs</Text>
+
+                    {/* Confused word */}
+                    <View className="items-center flex-1">
+                      <View className="flex-row">
+                        {[...confusedKanji].map((ch, ci) => (
+                          <Text
+                            key={ci}
+                            className={`text-2xl font-bold ${matchPositions.has(ci) ? "text-orange-500" : "text-foreground"}`}
+                          >
+                            {ch}
+                          </Text>
+                        ))}
+                      </View>
+                      <Text className="text-xs text-muted-foreground mt-1">
+                        {(result.entry as DictEntry).kana?.[0]?.text ?? ""}
+                      </Text>
+                      <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                        {getFaceText(result.entry as DictEntry, "english")}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Match details */}
+                  <View className="flex-row flex-wrap justify-center gap-2 mb-2">
+                    {result.matches.map((m, mi) => (
+                      <View key={mi} className="flex-row items-center bg-muted rounded px-2 py-1">
+                        <Text className="text-sm text-red-500 font-bold">{m.failedKanji}</Text>
+                        <Text className="text-xs text-muted-foreground mx-1">{"\u2248"}</Text>
+                        <Text className="text-sm text-orange-500 font-bold">
+                          {m.candidateKanji}
+                        </Text>
+                        <Text className="text-xs text-muted-foreground ml-1">
+                          {Math.round(m.similarity * 100)}%
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+
+                  <Button
+                    variant="outline"
+                    label="Add to review"
+                    onPress={() => {
+                      handleAddConfusedToReview(result);
+                      setConfusedResults((prev) => prev.filter((_, i) => i !== ri));
+                      if (confusedResults.length <= 1) setConfusedWordsVisible(false);
+                    }}
+                  />
+                </View>
+              );
+            })}
         </View>
-      </Modal>
+      </Dialog>
 
       <FlashcardSettingsModal
         visible={settingsVisible}
