@@ -396,7 +396,7 @@ const RULES: DeinflectRule[] = [
     reason: "negative conditional",
     guess: true,
   },
-  { from: "こん", to: "くる", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
+  // Not こん for くる: it is 今, and the front of こんな in 前もってこんな.
   { from: "来ん", to: "来る", typeIn: RAW, typeOut: KURU_OR_V1, reason: "negative", guess: true },
 
   // ── ～たい conjugated ──
@@ -1328,6 +1328,8 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
     deinflect(kana)
       .filter((from) => from.word.endsWith("て") && CONTRACTION_REASONS.has(from.reasons[0]))
       .map((from) => from.word);
+  // The one form that the rules have in kanji only.
+  if (ending === "ん") return "こ";
   // 来れない is 来られない without its ら, but 来れば is whole.
   for (const spelled of ending.startsWith("れ") ? [ending, `ら${ending}`] : [ending]) {
     for (const reading of ["き", "こ", "く"] as const) {
