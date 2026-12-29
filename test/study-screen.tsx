@@ -5,7 +5,7 @@
  * dictionary. The database answers a tick later, as the real drivers do, so two
  * taps can land inside one write.
  */
-import React from "react";
+import React, { useEffect } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import { createTestDb } from "./test-db";
@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   listId: "list" as string | undefined,
   markDirty: () => {},
   noteClock: () => {},
+  /** Has each open screen told that it is in view again. */
+  focused: new Set<() => void>(),
   goBack: () => {},
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
@@ -124,7 +126,12 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ listId: h.listId }),
   useRouter: () => ({ push: () => {} }),
   useNavigation: () => ({ isFocused: () => true }),
-  useFocusEffect: () => {},
+  useFocusEffect: (effect: () => void) =>
+    useEffect(() => {
+      effect();
+      h.focused.add(effect);
+      return () => void h.focused.delete(effect);
+    }, [effect]),
   usePathname: () => "/lists/study",
 }));
 vi.mock("@/lib/navigation", () => ({
@@ -392,6 +399,13 @@ export async function openStudyOfNoList() {
 }
 
 export const openStudy = () => openScreen(StudyScreen);
+
+/** The learner comes back to the tab of this session from one where another was open. */
+export async function comeBack() {
+  await act(async () => h.focused.forEach((effect) => effect()));
+  await settle();
+  lookedAt = Date.now();
+}
 
 export async function leaveStudy() {
   h.spelling = {};

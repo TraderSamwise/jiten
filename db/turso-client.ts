@@ -1,6 +1,8 @@
 import { createClient, type Client } from "@libsql/client/web";
 import { env } from "../lib/env";
+import { claimsOf } from "../lib/token-claims";
 import { withLimit } from "../lib/with-limit";
+import { isNetworkError } from "./sync-engine";
 
 /**
  * Hash a Clerk user ID to a short alphanumeric string for Turso DB names.
@@ -17,7 +19,7 @@ function hashUserId(userId: string): string {
   return Math.abs(hash).toString(36);
 }
 
-/** After no new token could be had. A sync can meet several refusals, and one comes every 30 s. */
+/** After no new token could be had, or it was refused. A sync can meet several refusals. */
 const RENEW_AGAIN_MS = 60_000;
 
 /**
@@ -27,6 +29,16 @@ const RENEW_AGAIN_MS = 60_000;
 export const REQUEST_LIMIT_MS = 120_000;
 /** What is sent has more time by its size, as a book can be of any: in bytes, so 20 KB/s too. */
 const SENT_PER_MS = 20;
+
+/**
+ * Whether an answer refuses the token. The hosted server need not say 401 of an expired one, and
+ * the date alone proves nothing, as the device's clock can be wrong.
+ */
+function isTokenRefused(status: number, token: string): boolean {
+  if (status === 401) return true;
+  const exp = claimsOf(token)?.exp;
+  return status >= 400 && status < 500 && typeof exp === "number" && exp * 1000 <= Date.now();
+}
 
 /** `renewToken` is asked for another token if the server refuses the one in use. */
 export function createTursoClient(
@@ -40,7 +52,10 @@ export function createTursoClient(
   }
   const dbName = hashUserId(userId);
   let token = authToken;
-  let renewFrom = 0;
+  /** When the last try to replace a refused token was in vain. */
+  let failedAt = -Infinity;
+  /** Why there was no new token then. Without one, it was refused too. */
+  let reason: unknown;
   const send = (request: Request, length: number) => {
     request.headers.set("Authorization", `Bearer ${token}`);
     const giveUp = new AbortController();
@@ -55,23 +70,38 @@ export function createTursoClient(
     url: `libsql://${dbName}-${org}.turso.io`,
     authToken,
     fetch: async (request: Request) => {
-      const again = request.clone();
       const { length } = new TextEncoder().encode(await request.clone().text());
-      const sent = token;
-      const response = await send(request, length);
-      if (response.status !== 401 || Date.now() < renewFrom) return response;
-      try {
-        token = await renewToken(sent);
-      } catch (err) {
-        // The refusal is what the user has to know of.
-        console.warn("[Turso] No new token:", err);
-        renewFrom = Date.now() + RENEW_AGAIN_MS;
-        return response;
+      for (let tries = 0; ; tries++) {
+        const sent = token;
+        const response = await send(request.clone(), length);
+        if (!isTokenRefused(response.status, sent)) return response;
+        // The first token to replace it is the one on the device, which can be older still. A
+        // server that refuses a second one too would refuse any number of them.
+        if (tries === 2) {
+          reason = undefined;
+          failedAt = Date.now();
+          return response;
+        }
+        // Another request has brought a new one meanwhile.
+        if (token !== sent) continue;
+        const elapsed = Date.now() - failedAt;
+        // Less than no time has passed if the clock was set back.
+        if (elapsed >= 0 && elapsed < RENEW_AGAIN_MS) {
+          if (reason) throw reason;
+          return response;
+        }
+        try {
+          token = await renewToken(sent);
+        } catch (err) {
+          console.warn("[Turso] No new token:", err);
+          // As after any request without a connection, the next sync tries again at once.
+          if (!isNetworkError(err)) {
+            reason = err;
+            failedAt = Date.now();
+          }
+          throw err;
+        }
       }
-      const answer = await send(again, length);
-      // A server that refuses a new token too would refuse any number of them.
-      if (answer.status === 401) renewFrom = Infinity;
-      return answer;
     },
   });
 }

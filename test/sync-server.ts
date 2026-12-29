@@ -116,9 +116,14 @@ const toWire = (value: unknown) =>
  */
 export function answerOverHttp(db: Database.Database, body: string): Response {
   const texts = new Map<number, string>();
-  const run = ({ sql, sql_id, args = [] }: any) => {
+  const run = ({ sql, sql_id, args = [], named_args = [] }: any) => {
     const prepared = db.prepare(sql ?? texts.get(sql_id));
     const values = args.map((arg: any) => (arg.type === "null" ? null : arg.value));
+    const named = named_args.map(({ name, value: { type, value } }: any) => [
+      name.replace(/^[:@$]/, ""),
+      type === "integer" ? Number(value) : value,
+    ]);
+    if (named.length > 0) values.push(Object.fromEntries(named));
     if (!prepared.reader)
       return { cols: [], rows: [], affected_row_count: prepared.run(...values).changes };
     const rows = prepared.raw().all(...values) as unknown[][];

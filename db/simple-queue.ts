@@ -16,7 +16,13 @@
 
 import { SRS_CARD_SELECT } from "./srs-card-columns";
 import type { SrsCardRow } from "./types";
-import { learningCapFor, UNLIMITED } from "@/stores/simple-srs";
+import {
+  dateToSrsEpochDays,
+  getEndOfLogicalDay,
+  getSimpleDueDate,
+  learningCapFor,
+  UNLIMITED,
+} from "@/stores/simple-srs";
 
 /** Runs a parameterised query, the shape both `WrappedUserDb` and a test give. */
 export type SimpleQueueQuerier = (sql: string, args: unknown[]) => Promise<SrsCardRow[]>;
@@ -30,8 +36,8 @@ export interface SimpleQueueScope {
 export interface SimpleQueueRequest {
   query: SimpleQueueQuerier;
   scope: SimpleQueueScope;
-  /** End of the logical day, in the epoch `simple_n` is stored in. */
-  dueCutoffDays: number;
+  /** The hour a study day begins at. */
+  dayResetHour: number;
   /**
    * The list's `new_per_session`, or `UNLIMITED`. The learning slice is sized
    * from THIS, never from the allowance below: a session that has already
@@ -45,7 +51,7 @@ export interface SimpleQueueRequest {
    * has already answered. Defaults to `newCap`.
    */
   newAllowance?: number;
-  /** Cards already answered in this session, which must not come back. */
+  /** Cards the session cannot show, which must not take a place in it. */
   excludeIds?: ReadonlySet<string>;
 }
 
@@ -56,7 +62,8 @@ export interface SimpleQueuePools {
 }
 
 /**
- * Graduated and due today. Never capped — this is the real review load.
+ * Graduated and at the end of their interval by tonight, those answered today
+ * too: `getSimpleDueDate` tells them. Never capped — this is the real review load.
  *
  * `= 1` because the engine writes 0 and 1 and nothing else, which
  * `stores/simple-srs.test.ts` pins. Every other consumer agrees —
@@ -110,15 +117,18 @@ function withoutExcluded(
 export async function loadSimpleQueuePools({
   query,
   scope,
-  dueCutoffDays,
+  dayResetHour,
   newCap,
   newAllowance = newCap,
   excludeIds,
 }: SimpleQueueRequest): Promise<SimpleQueuePools> {
   const excluded = excludeIds?.size ?? 0;
   const learningCap = learningCapFor(newCap);
+  const dayEnd = getEndOfLogicalDay(dayResetHour);
+  const dueCutoffDays = dateToSrsEpochDays(dayEnd);
 
-  const graduated = await query(graduatedDueSql(scope.clause), [...scope.args, dueCutoffDays]);
+  const ending = await query(graduatedDueSql(scope.clause), [...scope.args, dueCutoffDays]);
+  const graduated = ending.filter((row) => getSimpleDueDate(row, dayResetHour)! < dayEnd);
   const learning = await query(learningDueSql(scope.clause), [
     ...scope.args,
     dueCutoffDays,

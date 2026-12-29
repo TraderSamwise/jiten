@@ -35,12 +35,14 @@ vi.mock("@/lib/icons", () => {
   const Icon = () => null;
   return { X: Icon, Check: Icon, Trash2: Icon, Plus: Icon, FolderOpen: Icon, ChevronRight: Icon };
 });
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ isSignedIn: true, userId: "ann" }) }));
 vi.mock("@/lib/voice-recognition", () => ({ requestVoicePermissions: async () => true }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ markDirty() {}, replaceWithCloud: () => new Promise(() => {}) }),
 }));
 
+import { AiConsentDialog } from "@/components/AiConsent";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { ExportListModal } from "@/components/ExportListModal";
@@ -75,6 +77,11 @@ interface Case {
   isCentred?: false;
 }
 const CASES: Case[] = [
+  {
+    name: "Use AI features?",
+    dialog: <AiConsentDialog {...always} onAllow={() => {}} />,
+    actions: ["Not now", "Allow"],
+  },
   {
     name: "Existing Local Data",
     dialog: <SyncChoiceModal visible onChoice={onChoice} />,

@@ -1,4 +1,5 @@
 import { afterEach, describe, test, expect, vi } from "vitest";
+import "@/test/ai-allowed";
 
 import { AiQuotaError, AiUnusableResponseError } from "./ai-errors";
 import {

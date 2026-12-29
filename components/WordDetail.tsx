@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { KanjiLinks } from "@/components/KanjiLinks";
 import { PitchAccent } from "@/components/PitchAccent";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
+import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { PlayAudioButton } from "@/components/PlayAudioButton";
 import { useDatabase } from "@/db/provider";
 import { getEntry, hasAllEntries } from "@/db/search";
@@ -47,6 +48,9 @@ interface Found {
   entry: DictEntry | null;
   absence?: string;
 }
+
+const headwordOf = (entry: DictEntry) =>
+  entry.kanji.find((k) => !shouldHide(k.tags))?.text ?? entry.kana[0]?.text ?? "";
 
 interface WordDetailProps {
   entryId: number;
@@ -157,7 +161,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
   async function handleGenerateExamples() {
     if (!entry || examplesLoading) return;
 
-    const word = entry.kanji.find((k) => !shouldHide(k.tags))?.text ?? entry.kana[0]?.text ?? "";
+    const word = headwordOf(entry);
     const reading = entry.kana[0]?.text ?? null;
     const glosses = entry.senses
       .flatMap((sense) => sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text))
@@ -362,6 +366,9 @@ export function WordDetail({ entryId }: WordDetailProps) {
             ) : null}
           </View>
         ))}
+        {examples && (
+          <ReportAiAnswer about={headwordOf(entry)} answer={examples} className="mt-3 self-start" />
+        )}
       </Card>
 
       {wordParts.length > 0 && (

@@ -11,6 +11,7 @@ import {
 import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { BlankSentence } from "@/components/fill-blank/BlankSentence";
+import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { ChoiceGrid } from "@/components/fill-blank/ChoiceGrid";
 import { Button } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
@@ -379,6 +380,11 @@ function FillBlankScreen() {
                   chosenIndex={chosenIndex}
                   showFurigana={showFurigana}
                   onChoose={choose}
+                />
+                <ReportAiAnswer
+                  about={round.options[round.answerIndex].word}
+                  answer={round.question}
+                  className="self-center"
                 />
               </>
             ) : (

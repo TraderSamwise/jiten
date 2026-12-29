@@ -1,4 +1,5 @@
 import { proxyUrl } from "./proxy";
+import { tryAgainIn } from "./try-again";
 
 /** How long a site may send nothing. A slow one that still sends has all the time it needs. */
 export const SILENCE_MS = 30_000;
@@ -11,8 +12,10 @@ export class RefusedDownload extends Error {
   constructor(
     failure: string,
     readonly status: number,
+    retryAfter: string | null,
   ) {
-    super(`${failure}: ${status}`);
+    const reason = status === 429 ? `too many requests. ${tryAgainIn(Number(retryAfter))}` : status;
+    super(`${failure}: ${reason}`);
   }
 }
 
@@ -52,7 +55,8 @@ export function download(url: string, failure: string): Promise<Uint8Array> {
     request.onload = () => {
       clearTimeout(silence);
       const { status, response } = request;
-      if (status < 200 || status > 299) reject(new RefusedDownload(failure, status));
+      if (status < 200 || status > 299)
+        reject(new RefusedDownload(failure, status, request.getResponseHeader("Retry-After")));
       else resolve(new Uint8Array(response ?? new ArrayBuffer(0)));
     };
     heard();

@@ -30,6 +30,7 @@ import {
 } from "@/components/CustomHeaderScreen";
 import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
+import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { SentenceView } from "@/components/context-game/SentenceView";
 import { Button } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
@@ -832,6 +833,15 @@ function ContextGameScreen() {
               </View>
             </GestureDetector>
           </View>
+
+          {/* Not on the card, whose text would move as the link comes and goes. */}
+          {round && (
+            <ReportAiAnswer
+              about={round.sentence.targetSurface}
+              answer={round.sentence}
+              className="mb-2 self-center"
+            />
+          )}
 
           <View
             className="border-t border-border bg-background px-4 py-3"

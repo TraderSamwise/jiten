@@ -497,7 +497,7 @@ describe("the list page", () => {
     expect((screen.getByPlaceholderText(/Search/) as HTMLInputElement).value).toBe("a");
   });
 
-  it("offers to study a word that is due later today, but not one still being learned", async () => {
+  it("offers to study the words that are due later today, one still being learned too", async () => {
     vi.useFakeTimers({ now: new Date(2026, 2, 10, 10), toFake: ["Date"] });
     await h.userDb.runAsync("UPDATE lists SET flashcard_mode = 'srs', configured = 1");
     const soon = new Date(2026, 2, 10, 15).toISOString();
@@ -512,8 +512,22 @@ describe("the list page", () => {
         [`c${id}`, id, soon, state, AT, AT],
       );
     }
+    // One in a step that ends after this study day.
+    await h.userDb.runAsync("UPDATE srs_cards SET due = ? WHERE id = 'c2'", [
+      new Date(2026, 2, 11, 3).toISOString(),
+    ]);
     const page = await open(2);
     await screen.findByText("Study (1 due)");
+    await h.userDb.runAsync("UPDATE srs_cards SET due = ? WHERE id = 'c2'", [soon]);
+    await h.userDb.runAsync("UPDATE srs_cards SET due = ? WHERE id = 'c1'", [
+      new Date(2026, 2, 20).toISOString(),
+    ]);
+    await act(async () => h.focus.at(-1)!());
+    const study = await screen.findByText("Study (1 due)");
+    expect(study.closest("button")?.disabled).toBe(false);
+    await h.userDb.runAsync("UPDATE srs_cards SET due = ? WHERE id = 'c1'", [
+      new Date(2026, 2, 11, 15).toISOString(),
+    ]);
     // The next morning both are, and after a session none.
     vi.setSystemTime(new Date(2026, 2, 11, 8));
     act(() => (AppState as any)._simulateChange("active"));

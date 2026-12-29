@@ -10,7 +10,7 @@ import { useRecount } from "@/hooks/useRecount";
 import { useListsStore } from "@/stores/lists";
 import { getCardStateDistribution, type CardDistribution } from "@/lib/practice-stats";
 import {
-  srsEpochDaysToDate,
+  getSimpleDueDate,
   endOfLogicalDayEpochDays,
   resolveNewPerSession,
   learningCapFor,
@@ -135,14 +135,13 @@ export function DueCardsSection({
     const counts = new Array(8).fill(0);
 
     if (flashcardMode === "simple_srs") {
-      const rows = await userDb.getAllAsync<{ dueDays: number }>(
-        `SELECT simple_n as dueDays
+      const rows = await userDb.getAllAsync<{ simpleN: number; simpleInterval: number | null }>(
+        `SELECT simple_n as simpleN, simple_interval as simpleInterval
          FROM srs_cards WHERE ${inList.clause} AND simple_stage = 1 AND deleted_at IS NULL`,
         inList.args,
       );
       for (const row of rows) {
-        const dueDate = srsEpochDaysToDate(row.dueDays);
-        const idx = findDay(days, dueDate, dayResetHour);
+        const idx = findDay(days, getSimpleDueDate(row, dayResetHour)!, dayResetHour);
         counts[idx]++;
       }
       // What the session will actually serve, not what the deck holds: cards in

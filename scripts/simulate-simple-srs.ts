@@ -17,8 +17,11 @@
 
 import {
   dateToSrsEpochDays,
+  getEndOfLogicalDay,
+  getSimpleDueDate,
   nextSimpleReview,
   learningCapFor,
+  srsEpochDaysToDate,
   UNLIMITED,
 } from "../stores/simple-srs";
 import type { SrsCardRow } from "../db/types";
@@ -175,7 +178,85 @@ const learningDeck = () =>
     card(`l${i}`, { simpleStage: 0, simpleN: 0, simpleInterval: 1 / 3, reps: 14, lapses: 2 }),
   );
 
+const RESET_HOUR = 3;
+/** The hours of the visits, by how many there are in a day. */
+const VISITS = [[8], [8, 20], [8, 13, 20]];
+
+/** When a graduated card is due, by each way to keep one from coming back on its day. */
+const DUE_RULES: Record<string, (c: Card, answered: Date) => Date> = {
+  "at the end of its interval": (c) => srsEpochDaysToDate(c.simpleN!),
+  "not on the day of the answer": (c) => getSimpleDueDate(c, RESET_HOUR)!,
+  "the same, stored as it graduates": (c, answered) =>
+    new Date(Math.max(+srsEpochDaysToDate(c.simpleN!), +getEndOfLogicalDay(RESET_HOUR, answered))),
+};
+
+/**
+ * A year with one or more visits a day. Each opens the list anew, so what is due by the end of
+ * the study day is asked, and a card that is not done with is asked again until it is. The ten
+ * new cards of a day all come with its first visit, so that the rows differ in nothing else.
+ */
+function visitForAYear(hours: number[], rule: string, seed: number) {
+  const rand = rng(seed);
+  const deck = Array.from({ length: DECK }, (_, i) => card(`v${i}`));
+  const due = new Map<Card, Date>();
+  const met: Card[] = [];
+  const run = { asked: 0, answered: 0, again: 0, early: 0, known: 0, lastDay: 0 };
+  for (let day = 0; day < 365; day++) {
+    const finishedToday = new Set<Card>();
+    run.lastDay = 0;
+    for (const hour of hours) {
+      const now = new Date(2026, 0, 1 + day, hour);
+      const dayEnd = getEndOfLogicalDay(RESET_HOUR, now);
+      const queue = met.filter((c) => due.get(c)! < dayEnd);
+      if (hour === hours[0]) queue.push(...deck.slice(met.length, met.length + 10));
+      met.push(...queue.filter((c) => c.simpleStage == null));
+      run.asked += queue.length;
+      run.lastDay += queue.length;
+      while (queue.length) {
+        const c = queue.shift()!;
+        run.answered++;
+        if (finishedToday.has(c)) run.again++;
+        const threshold = c.simpleStage === 1 ? PASS_GRADUATED : PASS_LEARNING;
+        const { updates, graduated } = nextSimpleReview(c, rand() < threshold ? "pass" : "fail");
+        Object.assign(c, updates);
+        if (!graduated) {
+          queue.push(c);
+          continue;
+        }
+        c.simpleN = dateToSrsEpochDays(now) + updates.simpleInterval;
+        due.set(c, DUE_RULES[rule](c, now));
+        if (finishedToday.has(c) && updates.simpleInterval > 1) run.early++;
+        finishedToday.add(c);
+      }
+    }
+  }
+  run.known = met.filter((c) => (c.simpleInterval ?? 0) > 21).length;
+  return run;
+}
+
 const SCENARIOS: Record<string, () => void> = {
+  /** Does a card come back on the day it was finished, and what does it cost to stop that? */
+  visits() {
+    console.log("\n## A year of ten new cards a day, with one to three visits a day\n");
+    console.log(
+      "| visits | seed | a graduated card is due | cards asked | answers | to cards finished that day " +
+        "| over a day without a night | above 21 days at the end | asked on the last day |",
+    );
+    console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    for (const hours of VISITS)
+      for (const seed of [SEED, SEED + 4])
+        for (const rule of Object.keys(DUE_RULES)) {
+          const { asked, answered, again, early, known, lastDay } = visitForAYear(
+            hours,
+            rule,
+            seed,
+          );
+          console.log(
+            `| ${[hours.length, seed, rule, asked, answered, again, early, known, lastDay].join(" | ")} |`,
+          );
+        }
+  },
+
   /** The interval a card ends on after N answers, under each lapse rule. */
   ratchet() {
     console.log("\n## The ratchet (one card, 20,000 samples, 90% accuracy)\n");

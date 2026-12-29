@@ -186,12 +186,14 @@ function ReviewPane({
   }
 
   const nothingToDo = counts.due === 0 && counts.unseen === 0;
+  // A learning card whose step ends later today: the session waits for it.
+  const isMoreToday = counts.nextDueAt != null && counts.nextDueAt < counts.dueThrough;
 
   return (
     <View className="mt-4">
       <Card className="p-4">
         <Text className="text-base font-semibold text-foreground">
-          {counts.due > 0 ? `${counts.due} due` : "Nothing due today"}
+          {counts.due > 0 ? `${counts.due} due` : `Nothing due ${isMoreToday ? "now" : "today"}`}
         </Text>
         <Text className="mt-1 text-sm text-muted-foreground">
           {counts.unseen > 0
