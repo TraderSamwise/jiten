@@ -2,11 +2,14 @@
 
 /** The study screen gives FSRS the learner's study days, and says on the buttons what it stores. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "@testing-library/react";
 import { getDefaultStore } from "jotai";
 import { ensureRtkReviewList, RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
 import { lessonListId } from "@/lib/rtk-graduate";
+import { useListsStore } from "@/stores/lists";
 import { dayResetHourAtom } from "@/stores/settings";
 import {
+  LIST,
   flip,
   has,
   leaveStudy,
@@ -96,4 +99,18 @@ it("says on the buttons what an answer now does to a card that comes back", asyn
   expect([has("1d"), has("2d")]).toEqual([true, false]);
   await press("Pass");
   expect((await bench.cards())[0]).toMatchObject({ state: 2, scheduledDays: 1 });
+});
+
+it("says the steps that were just set", async () => {
+  useStudyClock("2026-05-12T08:30");
+  const bench = await openBench({ mode: "srs", words: 1 });
+  await answeredAt(bench, "2026-05-11T10:00");
+  await openStudy();
+  await flip();
+  expect(has("10m")).toBe(true);
+  act(() => useListsStore.getState().updateList(LIST, { relearningSteps: ["3h"] }));
+  expect([has("3h"), has("10m")]).toEqual([true, false]);
+  await press("Again");
+  const [card] = await bench.cards();
+  expect(Date.parse(card.due) - Date.parse(card.lastReview!)).toBe(3 * 3_600_000);
 });

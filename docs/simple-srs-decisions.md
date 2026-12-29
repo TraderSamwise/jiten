@@ -285,5 +285,4 @@ device's clock and the reset hour that is set, and all answers and button labels
 | Tokyo 21:00       | 0                           | 0                      | 3424    | 0            | 3424    |
 | Berlin 20:00      | 0                           | 0                      | 3424    | 0            | 3424    |
 
-Most wrong counts are off by one day on a long interval, which changes little. The ones that
-matter are the short intervals after a lapse.
+Each wrong count is off by one day, which matters most where the interval is short.

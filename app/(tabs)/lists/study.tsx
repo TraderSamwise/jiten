@@ -2967,7 +2967,7 @@ function StudyScreen() {
   const currentSrsCard = currentCard?.item.srsCard;
   const isFsrsReviewCard = isFsrsMode && currentSrsCard?.state === 2;
 
-  // Compute interval labels for FSRS buttons, anew on the day an answer now would count for
+  // Interval labels for FSRS buttons. Drawn on a new study day, they count that day too.
   const studyDay = getLogicalToday(dayResetHour);
   const intervalLabels = useMemo(() => {
     if (!isFsrsMode || !currentSrsCard) return null;
@@ -2995,7 +2995,14 @@ function StudyScreen() {
       good: formatDueInterval(intervals[Rating.Good], now),
       easy: formatDueInterval(intervals[Rating.Easy], now),
     };
-  }, [isFsrsMode, currentSrsCard, dayResetHour, studyDay]);
+  }, [
+    isFsrsMode,
+    currentSrsCard,
+    list?.learningSteps,
+    list?.relearningSteps,
+    dayResetHour,
+    studyDay,
+  ]);
 
   if (listMissing || !listId) {
     return (
