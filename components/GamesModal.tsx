@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Text } from "@/components/ui/text";
@@ -17,12 +17,16 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
   const router = useRouter();
   const [loading, setLoading] = useState<Game | null>(null);
 
+  // Not as it closes, or a second Enter while it fades out opens the game twice, and not in
+  // `onDismiss`, which Android never calls.
+  useEffect(() => {
+    if (visible) setLoading(null);
+  }, [visible]);
+
   function start(game: Game) {
     setLoading(game);
     // After a frame that shows it is loading, as opening a game holds the app up.
     setTimeout(() => {
-      // Not in `onDismiss`, which Android never calls.
-      setLoading(null);
       onClose();
       router.push(`/lists/${game}?listId=${listId}`);
     }, 100);

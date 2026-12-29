@@ -4,7 +4,7 @@ const GAP = 8;
 interface MenuSpace {
   /** Where the menu starts if it opens downwards. */
   top: number;
-  /** With everything in it, 0 while that is not known. */
+  /** With everything in it. Next to nothing until that is measured. */
   height: number;
   windowHeight: number;
   insets: { top: number; bottom: number };
