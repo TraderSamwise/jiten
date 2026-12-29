@@ -184,12 +184,9 @@ class StudyApp extends WebApp {
     await super.settle();
     // jsdom runs no animation, and a dialog waits for the end of its own.
     const { Event } = this.dom.window;
-    const dialogs = this.document.querySelectorAll("body > div:not(#root) > div");
-    for (const dialog of dialogs)
+    for (const dialog of this.document.querySelectorAll("body > div:not(#root) > div"))
       for (const end of ["animationend", "webkitAnimationEnd"])
         dialog.dispatchEvent(new Event(end, { bubbles: true }));
-    // A dialog that opens as another ends takes a click before its fields are filled, and loses it.
-    if (dialogs.length > 0) await super.settle();
     await wait(320);
   }
 
@@ -315,6 +312,15 @@ class StudyApp extends WebApp {
 
   get isDialogOpen() {
     return this.document.querySelector("[role=dialog]") !== null;
+  }
+
+  /** By a dialog that takes the clicks, which one that fades out does not. */
+  get isPageCovered() {
+    const { getComputedStyle } = this.dom.window;
+    return [...this.document.querySelectorAll("body > div:not(#root) > div")].some((dialog) => {
+      const { position, pointerEvents } = getComputedStyle(dialog);
+      return position === "fixed" && pointerEvents !== "none";
+    });
   }
 
   /** Its name, what has the focus, and what can be pressed around its buttons. */
@@ -770,9 +776,9 @@ describe("the dialogs of the study page", () => {
     const app = await open();
     app.focus("Settings");
     await app.key("Enter");
-    app.focus("Options");
-    await app.key("Enter");
-    // The menu has gone, and the dialog has not faded in.
+    app.at("Options").click();
+    await wait(0);
+    // Until the dialog has faded in.
     expect(app.focused).toBe("Settings");
     await app.key("Enter");
     expect((await app.dialog()).name).toBe("Flashcard Settings");
@@ -780,17 +786,20 @@ describe("the dialogs of the study page", () => {
     expect(app.isDialogOpen).toBe(false);
   });
 
-  it("opens nothing after a menu that was opened again and cancelled", async () => {
-    const app = await open();
-    const gear = app.at("Settings");
-    await app.click("Settings");
-    app.at("Options").click();
-    await wait(0);
-    await app.follow(() => gear.click());
-    expect((await app.dialog()).name).toBe("Study menu");
-    await app.click("Cancel");
-    expect([app.isDialogOpen, app.shows("Flashcard Settings")]).toEqual([false, false]);
-  });
+  it.each(["Options", "Statistics"])(
+    "keep a second click and a key off Fail (%s)",
+    async (entry) => {
+      const app = await open();
+      await app.key("Enter");
+      const fail = app.at("Fail");
+      await app.click("Settings");
+      app.at(entry).click();
+      for (const since = Date.now(); Date.now() - since < 300; await wait(0))
+        if (!app.isPageCovered) fail.click();
+      await app.key("1");
+      expect(await app.answers()).toEqual([]);
+    },
+  );
 
   it("offers what is in the menu, and closes it beside that", async () => {
     const app = await open();

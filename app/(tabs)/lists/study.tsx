@@ -1205,7 +1205,8 @@ function StudyScreen() {
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [statsVisible, setStatsVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
-  const afterMenu = useRef<(() => void) | null>(null);
+  const [menuKey, setMenuKey] = useState(0);
+  const isMenuDialogOpen = settingsVisible || statsVisible;
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLongPressRef = useRef(false);
   const [longPressActive, setLongPressActive] = useState(false);
@@ -2001,6 +2002,8 @@ function StudyScreen() {
   /** For a tap or a key, whose second one may land when the next card is already up. */
   function rate(handler: () => Promise<void>) {
     if (Math.abs(Date.now() - shownAtRef.current) < STRAY_TAP_MS) return;
+    // On web it takes the clicks a moment after it is there, and the keys once it has faded in.
+    if (isMenuDialogOpen) return;
     answer(handler);
   }
 
@@ -2867,10 +2870,8 @@ function StudyScreen() {
   }
 
   function handleGear() {
-    // Has the focus until the dialog that the menu opened has faded in.
-    if (settingsVisible || statsVisible) return;
-    // Of a menu that was opened again before it had gone.
-    afterMenu.current = null;
+    // The gear has the focus until the dialog has faded in.
+    if (isMenuDialogOpen) return;
     if (Platform.OS === "ios") {
       ActionSheetIOS.showActionSheetWithOptions(
         {
@@ -2887,12 +2888,12 @@ function StudyScreen() {
     }
   }
 
-  /** Opens a dialog once the menu has gone, which gives the focus back to the gear for it to return. */
   function leaveMenu(open: () => void) {
     setMenuVisible(false);
-    // Android never calls `onDismiss`.
-    if (Platform.OS === "android") open();
-    else afterMenu.current = open;
+    // Gone in the step in which the dialog comes, or a second click would rate the card. The gear
+    // has the focus again by then, and the dialog gives it back to what had it.
+    if (Platform.OS === "web") setMenuKey((key) => key + 1);
+    open();
   }
 
   // --- Carousel measurements ---
@@ -3472,14 +3473,11 @@ function StudyScreen() {
 
       {/* Web/Android action sheet menu */}
       <Modal
+        key={menuKey}
         visible={menuVisible}
         transparent
-        animationType="fade"
+        animationType="none"
         onRequestClose={() => setMenuVisible(false)}
-        onDismiss={() => {
-          afterMenu.current?.();
-          afterMenu.current = null;
-        }}
         aria-label="Study menu"
       >
         <View className="flex-1 justify-end">
