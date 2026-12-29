@@ -371,7 +371,9 @@ queries gain as much and lose none. A list has every word it had, and the speed 
   that got worse: "leaving school" 中退 before 退学,
   "suppose that" 察するに before とする, "injuring" 夜道怪 before スパイク, "student taking" 現役生 before 現役, "checking" セーブ before チェック,
   "asking" 聴取 before 相談, "end of" 月末 before 終わり, "sing of" 歌 before 歌う, "corrections" 刑務官 before
-  赤字, "offerings" 供祭 before 布施, "obverse side" 方 before 表.
+  赤字, "offerings" 供祭 before 布施, "obverse side" 方 before 表,
+  "indicates time" 魚板 before を, "superiority and" 先輩 before 甲乙, "extracting" 釣菌 before 搾取, "offer up"
+  祈りを捧げる before 上げる.
 - **Names and others whose level is wrong for them:** "sendai" 先代 before 仙台, "gifu" 義父 before 岐阜,
   "hanshin" 半身 before 阪神, "kamakura" the snow hut before 鎌倉, "nikkei" 日系 before 日経, "katsura" 鬘
   before 桂, "koku" 刻 before 石, "ichidan" 一団 before 一段, "shingeki" 進撃 before 新劇, and with macrons "kyūshū"
