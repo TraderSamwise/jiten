@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-/** Where the bookmark menu opens, on the web and below Android's status bar. */
+/** Where the bookmark menu opens, also below Android's status bar. */
 import React from "react";
-import { fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle } from "./real-pages";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { KanjiDetail } from "@/components/KanjiDetail";
@@ -15,7 +15,6 @@ const { Dimensions, Platform } =
   await vi.importActual<typeof import("react-native")>("react-native-web");
 
 const STATUS_BAR = 24;
-const BUTTON = { left: 300, top: 100, width: 30, height: 30 };
 
 beforeEach(async () => {
   await openDatabases();
@@ -50,23 +49,44 @@ const PLACES = [
   ["a word in a book", <DictionaryPopup key="" visible onClose={() => {}} results={[cat]} />],
 ] as const;
 
-it.each(
-  PLACES.flatMap(([name, page]) => ["web", "android"].map((os) => [name, os, page] as const)),
-)("the bookmark menu of %s opens right below its button (%s)", async (_name, os, page) => {
+/** Opens the menu of a button 30 high. */
+async function openMenu(page: React.ReactElement, os: string, top: number) {
   await openPage(page);
   const button = screen.getByRole("button", { name: "Bookmark" });
   // `measureInWindow` goes by the first and `measure` by the others. Android's first one leaves
   // out the status bar.
-  const seen = { ...BUTTON, top: BUTTON.top - (os === "android" ? STATUS_BAR : 0) };
+  const seen = { left: 300, top: os === "android" ? top - STATUS_BAR : top, width: 30, height: 30 };
   vi.spyOn(button, "getBoundingClientRect").mockReturnValue(seen as DOMRect);
-  const edges = { offsetLeft: 300, offsetTop: 100, offsetWidth: 30, offsetHeight: 30 };
+  const edges = { offsetLeft: 300, offsetTop: top, offsetWidth: 30, offsetHeight: 30 };
   for (const [edge, value] of Object.entries(edges))
     Object.defineProperty(button, edge, { value, configurable: true });
+  // So that where it is in its parent is another place.
+  for (const edge of ["offsetLeft", "offsetTop"])
+    Object.defineProperty(button.parentElement, edge, { value: 20, configurable: true });
   Object.assign(Platform, { OS: os });
   fireEvent.click(button);
   await settle();
-  const entry = screen.getByText("New List...");
-  let menu: HTMLElement | null = entry;
-  while (menu && !menu.style.top) menu = menu.parentElement;
-  expect(menu?.style.top).toBe(`${BUTTON.top + BUTTON.height + 4}px`);
+  let menu: HTMLElement | null = screen.getByText("New List...");
+  while (menu && !menu.style.maxHeight) menu = menu.parentElement;
+  return menu!;
+}
+
+describe.each(PLACES)("the bookmark menu of %s", (_name, page) => {
+  it.each(["web", "ios", "android"])("opens right below its button (%s)", async (os) => {
+    const { top, right } = (await openMenu(page, os, 100)).style;
+    expect([top, right]).toEqual(["134px", "45px"]);
+  });
+
+  it.each(["web", "ios", "android"])("or right above it at the bottom (%s)", async (os) => {
+    const { bottom } = (await openMenu(page, os, 630)).style;
+    expect(bottom).toBe(`${667 - 630 + 4}px`);
+  });
+
+  it("also where the dialog is higher than what Android gives as the window", async () => {
+    const menu = await openMenu(page, "android", 680);
+    // What react-native-web calls once the browser has laid the dialog out.
+    const dialog = menu.parentElement as unknown as { __reactLayoutHandler: (e: object) => void };
+    act(() => dialog.__reactLayoutHandler({ nativeEvent: { layout: { height: 667 + 48 } } }));
+    expect(menu.style.bottom).toBe(`${667 + 48 - 680 + 4}px`);
+  });
 });

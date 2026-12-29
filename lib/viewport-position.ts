@@ -17,7 +17,7 @@ export const viewportPosition = (Platform.OS === "web" ? "fixed" : "absolute") a
 
 /**
  * Where a view is, from the edges of what the app draws on, and a `Modal` too. On Android both
- * start under the status bar, which `measureInWindow` leaves out there.
+ * begin behind the status bar, which `measureInWindow` leaves out there.
  */
 export function measureInViewport(
   view: View | null,

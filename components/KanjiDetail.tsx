@@ -7,14 +7,13 @@ import {
   Platform,
   InteractionManager,
   ActivityIndicator,
-  Dimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { measureInViewport } from "@/lib/viewport-position";
+import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -108,9 +107,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const { handlePress, handleLongPress, popoverVisible, dismissPopover, onListToggled } =
     useQuickBookmarkKanji(literal, isBookmarked);
   const bookmarkRef = useRef<View>(null);
-  const [bookmarkAnchor, setBookmarkAnchor] = useState<
-    { top: number; right: number } | undefined
-  >();
+  const [menuButton, setMenuButton] = useState<MenuButton>();
   const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
     useKanjiMnemonic(literal);
   const [storyError, setStoryError] = useState<string | null>(null);
@@ -173,9 +170,8 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   };
 
   function measureAndRun(callback: () => void) {
-    measureInViewport(bookmarkRef.current, (x, y, width, height) => {
-      const screenWidth = Dimensions.get("window").width;
-      setBookmarkAnchor({ top: y + height + 4, right: screenWidth - x - width });
+    measureMenuButton(bookmarkRef.current, (button) => {
+      setMenuButton(button);
       callback();
     });
   }
@@ -822,10 +818,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         visible={popoverVisible}
         onClose={() => {
           dismissPopover();
-          setBookmarkAnchor(undefined);
+          setMenuButton(undefined);
         }}
         kanjiLiteral={literal}
-        anchorPosition={bookmarkAnchor}
+        button={menuButton}
         onListToggled={onListToggled}
       />
     </ScrollView>
