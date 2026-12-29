@@ -207,6 +207,7 @@ function EntryRow({
     <Pressable onPress={onPress} className="flex-row items-center gap-2 py-1.5 px-1">
       <View
         role="img"
+        collapsable={false} // or the phones leave this view out, and its label with it
         accessibilityLabel={
           !result.correct ? "Wrong" : result.assisted ? "Right with help" : "Right"
         }

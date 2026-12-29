@@ -59,6 +59,7 @@ import LibraryScreen from "@/app/(tabs)/reader/index";
 import SettingsScreen from "@/app/(tabs)/settings";
 import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
+import { DayReviewDetail } from "@/components/DayReviewDetail";
 import { DictionaryHeader } from "@/components/DictionaryHeader";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { ErrorScreen } from "@/components/ErrorScreen";
@@ -201,6 +202,35 @@ it("a switch has the text beside it for its name, and Space turns it once", asyn
   const wasOn = romaji.checked;
   await pressKey(romaji, " ");
   expect(romaji.checked).toBe(!wasOn);
+});
+
+it("an answer of a day says whether it was right", async () => {
+  const answer = (kanjiLiteral: string, correct: boolean, assisted: boolean) => ({
+    entryId: 0,
+    kanjiLiteral,
+    correct,
+    assisted,
+    avgResponseMs: null,
+    lastTypedAnswer: null,
+  });
+  const session = {
+    sessionId: "s",
+    practiceMode: "typing",
+    startedAt: null,
+    durationMs: null,
+    totalItems: 3,
+    correctCount: 2,
+    entries: [answer("猫", true, false), answer("犬", true, true), answer("魚", false, false)],
+  };
+  const props = { day: "2026-01-01", today: "2026-01-02", sessions: [session] };
+  await openPage(
+    <DayReviewDetail
+      {...(props as unknown as React.ComponentProps<typeof DayReviewDetail>)}
+      entries={new Map()}
+    />,
+  );
+  for (const name of ["Right 猫", "Right with help 犬", "Wrong 魚"])
+    expect(button(name)).toBeTruthy();
 });
 
 describe("a game does not tell the reading before it shows", () => {
