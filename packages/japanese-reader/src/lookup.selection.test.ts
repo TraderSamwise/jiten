@@ -119,9 +119,11 @@ describe.skipIf(!hasBothDbs)("a drag asks what an inflection can belong to", () 
   });
 });
 
-describe.skipIf(!hasBothDbs)("a tap on です", () => {
+describe.skipIf(!hasBothDbs)("a tap on です and でございます", () => {
   it.each([
     ["だいぶの山奥|でした。", "でした", "です"],
+    ["左様|でございました。", "でございました", "でございます"],
+    ["問題|でございません。", "でございません", "でござる"],
     ["はい、|そうでした。", "そうでした", "そうです"],
     ["英語で|しましょう", "しましょう", "する"],
     ["好い|んでしょう", "んでし", "のです"],

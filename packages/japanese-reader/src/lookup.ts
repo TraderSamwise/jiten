@@ -91,7 +91,7 @@ interface TapCandidate {
   entryMask?: number;
 }
 
-/** でした, でして, でしたら and でしたり: the forms です has. */
+/** でした, でして, でしたら and でしたり: the forms です has, and でございます too. */
 const COPULA_REASONS = new Set(["past", "te-form", "conditional", "tari"]);
 
 /**
@@ -116,10 +116,9 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   if (entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0) return true;
   // です has no verb class, yet でした is its past. Only its own forms: the rules read
   // it as a godan verb, and 英語でしましょう would be its polite volitional.
-  if (candidate.word.endsWith("です")) {
-    return candidate.reasons.every((reason) => COPULA_REASONS.has(reason));
-  }
-  return tags.includes("cop") && candidate.word.endsWith("ます");
+  const copula =
+    candidate.word.endsWith("です") || (tags.includes("cop") && candidate.word.endsWith("ます"));
+  return copula && candidate.reasons.every((reason) => COPULA_REASONS.has(reason));
 }
 
 /**

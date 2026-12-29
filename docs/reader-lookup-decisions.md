@@ -1378,7 +1378,8 @@ characters either side that the reader sends:
 | お前**のような**もの       | 乗る | の, then ような |
 
 Where a selection starts or ends inside a word, one wrong answer often replaces
-another: 盛る for もなかった becomes 最中.
+another: 盛る for もなかった becomes 最中. One right word is lost there: のだったそう,
+cut out of もの**だったそう**だ, had そうだ and now has 足す.
 
 **What the tags do not say, a drag still takes.** 信ずる is `vz` and し得る `v2a-s`,
 which the mask does not know, and 人気のある, 金になる and some hundred phrases are
@@ -1386,17 +1387,19 @@ tagged as an expression and an adjective, never as a verb. Asked strictly,
 信ずれば became 信 and ずる. The tap goes on refusing them, as it always did.
 Archaic verb classes (`v4*`, most of `v2*`) are refused on both.
 
-**The tap changes for です.** It is tagged as the copula and as no verb class, so
-the question refused it: 山奥でした answered 出, and そうでした 総出. The four forms
-a word in です has, でした, でして, でしたら and でしたり, are now let through, and no
+**The tap changes for です and でございます.** です is tagged as the copula and as no verb
+class, so the question refused it: 山奥でした answered 出, and そうでした 総出. The four
+forms a word in です has, でした, でして, でしたら and でしたり, are now let through, and no
 other, because the rules read です as a godan verb and 英語でしましょう became its
 volitional. 33 taps change in the two texts, all でした, all right. The cost: the
-でして of 外でしてはいけない and 日本語でして answers です, where it answered 出.
-Both are wrong. `check:tap-consistency` stays at 98.2% / 112.
+でして of 外でしてはいけない and 日本語でして answers です, where it answered 出. Both are wrong.
+でございます has the same tag and the same four forms: でございました answers it instead of
+で御座る. The two texts hold none. `check:tap-consistency` stays at 98.2% / 112.
 
-**ございます is left out of that.** A drag over ございました answers 御座る, the older
-form of the same word. Letting it through gives 御座います there, and makes a tap on
-ございません stop before the ん, as the imperative ございませ.
+**ございます is left out of that.** It is tagged as an auxiliary, not as the copula.
+A drag over ございました or でございましょう answers 御座る or で御座る, the older form
+of the same word. Any other form of either would do harm: ございません and
+でございません would stop before the ん, as the imperative ございませ.
 
 **Rejected: the word as written always beats an inflected one.** It also fixes
 嗅覚, and moves 474 of 11,034 selections, mostly the wrong way: いて becomes 射手,
