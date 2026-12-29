@@ -1152,7 +1152,6 @@ function StudyScreen() {
   const floatingKeyRef = useRef(0);
   const failButtonRef = useRef<View>(null);
   const passButtonRef = useRef<View>(null);
-  const revealedRef = useRef(false);
   const revealTimeRef = useRef(0);
   const sessionRef = useRef(newSession());
   const cursorCardRef = useRef<StudyCardViewHandle>(null);
@@ -1362,8 +1361,10 @@ function StudyScreen() {
   useEffect(() => {
     if (Platform.OS !== "web") return;
     function handleKeyDown(e: KeyboardEvent) {
-      const isTurned = revealedRef.current;
-      if (!isStudyKey(e, { isInView: navigation.isFocused(), isTurned })) return;
+      const isInView =
+        navigation.isFocused() && sessionPhase === "studying" && !loading && !navigating;
+      const isTurned = cardsRef.current[cursor]?.flipped ?? false;
+      if (!isStudyKey(e, { isInView, isTurned })) return;
 
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
@@ -1588,9 +1589,7 @@ function StudyScreen() {
     // Find next pending card after current position
     const nextPending = refilled.findIndex((c, i) => i > cursorPos && c.status === "pending");
     if (nextPending >= 0) {
-      // Or the button that Tab went to would rate the next card before it was turned.
-      if (Platform.OS === "web") dropFocus();
-      moveCursor(nextPending);
+      moveOn(nextPending);
     } else if (sessionMode === "srs" && isCardReturning()) {
       // FSRS: learning cards still on timers — show waiting screen
       setSessionPhase("waiting");
@@ -1909,8 +1908,6 @@ function StudyScreen() {
     setCursor(newCursor);
     setPreSelectedRating(null);
     clearLongPress();
-    const targetCard = cardsRef.current[newCursor];
-    revealedRef.current = targetCard?.flipped ?? false;
     revealTimeRef.current = 0;
     // Animate translateX
     const target = -(newCursor * slideDistance);
@@ -1919,6 +1916,13 @@ function StudyScreen() {
     } else {
       translateX.value = withTiming(target, slideConfig);
     }
+  }
+
+  /** To the next card to answer, once an answer is stored. */
+  function moveOn(newCursor: number) {
+    // Or the button that Tab went to would rate that card before it was turned.
+    if (Platform.OS === "web") dropFocus();
+    moveCursor(newCursor);
   }
 
   const hasPrev = cursor > 0;
@@ -2059,7 +2063,7 @@ function StudyScreen() {
     } else if (cursor + 1 >= updatedCards.length) {
       reloadQueue(); // add_order: load next batch
     } else {
-      moveCursor(cursor + 1);
+      moveOn(cursor + 1);
     }
   }
 
@@ -2150,7 +2154,7 @@ function StudyScreen() {
     } else if (cursor + 1 >= updatedCards.length) {
       reloadQueue(); // add_order: load next batch
     } else {
-      moveCursor(cursor + 1);
+      moveOn(cursor + 1);
     }
   }
 
@@ -2765,8 +2769,6 @@ function StudyScreen() {
     cardsRef.current = next;
     setCards(next);
 
-    // Update revealedRef since the card is now revealed
-    revealedRef.current = true;
     revealTimeRef.current = Date.now();
 
     // 3. Apply new rating through normal flow (card is now 'revealed' at cursor)
@@ -2836,7 +2838,6 @@ function StudyScreen() {
 
   // --- Handle card flip (called by StudyCardView via onFlip) ---
   function handleCardFlip() {
-    revealedRef.current = true;
     revealTimeRef.current = Date.now();
     // Update card data: set flipped + revealed
     const next = [...cardsRef.current];
@@ -2948,8 +2949,6 @@ function StudyScreen() {
     setCursor(newCursor);
     setPreSelectedRating(null);
     clearLongPress();
-    const targetCard = cardsRef.current[newCursor];
-    revealedRef.current = targetCard?.flipped ?? false;
     revealTimeRef.current = 0;
   }
 

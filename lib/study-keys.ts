@@ -9,7 +9,7 @@ const isTextField = (element: Element | null) =>
 export const isComposing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
 
 /**
- * Whether a key turns or rates the card. `isInView`: no other page or tab is over the study page.
+ * Whether a key turns or rates the card. `isInView`: the card is on the screen, not another page or a spinner.
  * `isTurned`: the answer shows, so that the card's own text field is done with.
  */
 export function isStudyKey(

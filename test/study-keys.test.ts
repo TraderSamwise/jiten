@@ -189,7 +189,7 @@ class StudyApp extends WebApp {
   }
 
   /** The innermost with that text, in the dialog if one is open. */
-  private at(name: string): HTMLElement {
+  at(name: string): HTMLElement {
     const all = this.named(name).filter((each) => !each.closest("a"));
     const dialogs = all.filter((each) => each.closest("[aria-modal]"));
     const found = (dialogs.length ? dialogs : all).at(-1) ?? this.named(name).at(-1);
@@ -242,6 +242,21 @@ class StudyApp extends WebApp {
   private write(field: HTMLInputElement, text: string) {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
     field.dispatchEvent(new this.dom.window.Event("input", { bubbles: true }));
+  }
+
+  /** Keeps the next cards of a sequential list waiting, until the result is called. */
+  holdCards() {
+    const { getAllAsync } = this.db;
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    this.db.getAllAsync = async (sql: string, params?: any[]) => {
+      if (/SELECT id, entry_id, kanji_literal/.test(sql)) await held;
+      return getAllAsync(sql, params) as any;
+    };
+    return async () => {
+      letGo();
+      await this.settle();
+    };
   }
 
   get isDialogOpen() {
@@ -413,15 +428,18 @@ describe.concurrent("a key of the study page", () => {
     expect(await app.answers()).toEqual([answer, "2:1"]);
   });
 
-  it("turns the next card after Enter on a button that Tab went to", async () => {
-    const app = await open();
+  it.each([
+    ["simple_srs", "Fail", "1:0"],
+    ["add_order", "Pass", "1:1"],
+  ])("turns the next card after Tab and Enter (%s, %s)", async (mode, button, answer) => {
+    const app = await open(mode);
     await app.key("Enter");
-    app.focus("Fail");
+    app.focus(button);
     await app.key("Enter");
     await app.key("Enter");
-    expect(await app.answers()).toEqual(["1:0"]);
+    expect(await app.answers()).toEqual([answer]);
     await app.key("Enter");
-    expect(await app.answers()).toEqual(["1:0", "2:1"]);
+    expect(await app.answers()).toEqual([answer, "2:1"]);
   });
 
   it("rates after a click on the flag", async () => {
@@ -457,6 +475,35 @@ describe.concurrent("a key of the study page", () => {
       expect(await app.answers()).toEqual(["1:1"]);
     },
   );
+
+  it("turns the first card after the settings load the cards anew, not while they do", async () => {
+    const app = await open();
+    await app.key("Enter");
+    await app.click("Settings");
+    await app.click("Options");
+    await app.click("Sequential");
+    const letGo = app.holdCards();
+    await app.click("Save");
+    expect([app.isDialogOpen, app.shows("Loading study session...")]).toEqual([false, true]);
+    await app.key("Enter");
+    await app.key("2");
+    await letGo();
+    expect(app.shows("Loading study session...")).toBe(false);
+    await app.key("Enter");
+    expect(await app.answers()).toEqual([]);
+    await app.key("Enter");
+    expect(await app.answers()).toHaveLength(1);
+  });
+
+  it("does nothing once X was clicked", async () => {
+    const app = await open();
+    await app.key("Enter");
+    app.at("X").click();
+    // Before the page leaves, which it does 100 ms later.
+    await wait(10);
+    await app.key("Enter");
+    expect([app.address, await app.answers()]).toEqual(["/lists", []]);
+  });
 
   it("turns the card after a click on the tab of the page", async () => {
     const app = await open();
