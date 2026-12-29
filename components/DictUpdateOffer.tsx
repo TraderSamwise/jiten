@@ -22,6 +22,16 @@ export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boo
     );
   }
 
+  if (status.state === "ready" && status.opensAtNextStart) {
+    return (
+      <Card className="mb-4">
+        <Text className="text-sm text-foreground">
+          The dictionary was updated. The new one opens the next time you start Jiten.
+        </Text>
+      </Card>
+    );
+  }
+
   const update = "update" in status ? status.update : undefined;
   if (!update || (isDismissible && dismissed === update.version)) return null;
   // The full dictionary is the new one, and is on its way by itself.

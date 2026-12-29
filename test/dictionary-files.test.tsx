@@ -345,8 +345,7 @@ function opensWithoutTheNetwork(
     expect((await labels()).dict).toBe(label);
     failNextOpen();
     await act(() => shown.current.startDownload());
-    expect(device.alerts).toEqual([expect.stringContaining("next time you start")]);
-    expect(shown.current.downloadStatus.state).toBe("ready");
+    expect(shown.current.downloadStatus).toEqual({ state: "ready", opensAtNextStart: true });
     expect((await labels()).dict).toBe(label);
     cleanup();
     startApp();
@@ -805,15 +804,16 @@ describe("in a browser", () => {
     );
   });
 
-  it("ends a download from which nothing more comes, and downloads again", async () => {
+  const nineBytes = (stream: ReadableStreamDefaultController) => stream.enqueue(new Uint8Array(9));
+  it.each([
+    ["more", async () => new Response(new ReadableStream({ start: nineBytes }))],
+    ["at all", SILENT],
+  ])("ends a download from which nothing %s comes, and downloads again", async (_, answer) => {
     await AsyncStorage.removeItem("dict-db-version");
     start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
     const real = fetch;
-    vi.stubGlobal("fetch", async () => {
-      const start = (stream: ReadableStreamDefaultController) => stream.enqueue(new Uint8Array(9));
-      return new Response(new ReadableStream({ start }));
-    });
+    vi.stubGlobal("fetch", answer);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     try {
       act(() => void shown.current.startDownload());

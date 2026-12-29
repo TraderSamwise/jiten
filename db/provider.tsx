@@ -385,10 +385,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // Mark as full before opening so openDictDb() picks the right file
           await setDictFull();
           // It is the published one, so there is no other update to offer.
-          if (await checkForUpdate(m)) {
-            await setLocalVersion(m.version);
-            if (dictDbRef.current) setDownloadStatus({ state: "ready" });
-          }
+          if (await checkForUpdate(m)) await setLocalVersion(m.version);
+          if (dictDbRef.current) setDownloadStatus({ state: "ready" });
 
           // Open the full DB as a new handle (dictionary-full.db on native,
           // fresh in-memory copy on web). The old mini handle is never closed
@@ -611,11 +609,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   /** For the start-up screen, without a dictionary that this version can open. */
   const offerFirstDownload = useCallback(async () => {
+    const isDictUnderWay = () =>
+      !!dictDbRef.current || !!isReplacingDict.current || isDictOpening();
     const request = ++firstOffers.current;
     try {
       const m = await fetchManifest();
       firstOffers.current++;
-      if (dictDbRef.current || isReplacingDict.current) return;
+      if (isDictUnderWay()) return;
       setManifest(m);
       setDownloadStatus({
         state: "needs-download",
@@ -625,7 +625,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       // A newer request has yet to answer, or one that came through already did.
       if (request !== firstOffers.current) return;
-      if (dictDbRef.current || isReplacingDict.current) return;
+      if (isDictUnderWay()) return;
       console.error("[DB] Manifest fetch error:", err);
       const detail = err instanceof Error ? err.message : String(err);
       setDownloadStatus({
@@ -634,7 +634,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       });
     }
     setIsReady(true);
-  }, []);
+  }, [isDictOpening]);
 
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
@@ -840,11 +840,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   const retryManifest = useCallback(async () => {
+    setDownloadStatus({ state: "checking" });
+    // The full one is on its way, so there is nothing to download but the installed to open.
+    if (isReplacingDict.current === "full") return runInit();
     // One that does not open may have to be downloaded anew.
     setIsDownloaded(false);
-    setDownloadStatus({ state: "checking" });
     await offerFirstDownload();
-  }, [offerFirstDownload]);
+  }, [offerFirstDownload, runInit]);
 
   const startDownload = useCallback(async () => {
     const m = manifest;
@@ -908,8 +910,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (err instanceof DatabaseElsewhereError || lostClaim() || isDatabaseElsewhere()) return;
       console.error("[DB] Download error:", err);
       if (isStored && dictDbRef.current) {
-        setDownloadStatus({ state: "ready" });
-        alert("Dictionary updated", "The new dictionary opens the next time you start Jiten.");
+        setDownloadStatus({ state: "ready", opensAtNextStart: true });
         return;
       }
       setDownloadStatus({

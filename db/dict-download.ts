@@ -19,7 +19,7 @@ export type DownloadStatus =
   | { state: "needs-download"; manifest: DictManifest; update?: DictManifest; isOutdated?: boolean }
   | { state: "downloading"; progress: number }
   | { state: "preparing" }
-  | { state: "ready" }
+  | { state: "ready"; opensAtNextStart?: boolean }
   | { state: "error"; message: string; update?: DictManifest };
 
 export interface ExtendedManifest {

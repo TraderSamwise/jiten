@@ -68,6 +68,12 @@ it("says why an update failed", () => {
   expect(screen.getByText("Try again")).toBeTruthy();
 });
 
+it("says that an update waits for the next start", () => {
+  db.downloadStatus = { state: "ready", opensAtNextStart: true };
+  render(<DictUpdateOffer isDismissible />);
+  expect(text()).toContain("opens the next time you start");
+});
+
 it("offers nothing while the full dictionary brings the update by itself", () => {
   db.backgroundStatus = [{ key: "full-dict", state: "downloading" }];
   render(<DictUpdateOffer />);
