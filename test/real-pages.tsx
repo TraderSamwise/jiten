@@ -281,6 +281,14 @@ export async function openPage(page: React.ReactElement, params: Record<string, 
   return view;
 }
 
+/** Of a page with one gesture: a swipe along these points of its view. */
+export async function swipe(points: { x: number; y: number }[]) {
+  await act(async () => h.gesture.onStart(points[0]));
+  for (const point of points) await act(async () => h.gesture.onUpdate(point));
+  await act(async () => h.gesture.onEnd(points.at(-1)!));
+  await settle();
+}
+
 export function closePage() {
   cleanup();
   h.visited = [];
@@ -289,14 +297,6 @@ export function closePage() {
 /** A tap on the percentage at the foot of a book. */
 export async function tapPercentage() {
   h.tellFromBook(JSON.stringify({ type: "percentTap" }));
-  await settle();
-}
-
-/** Of a page with one gesture: a swipe along these points of its view. */
-export async function swipe(points: { x: number; y: number }[]) {
-  await act(async () => h.gesture.onStart(points[0]));
-  for (const point of points) await act(async () => h.gesture.onUpdate(point));
-  await act(async () => h.gesture.onEnd(points.at(-1)!));
   await settle();
 }
 
