@@ -462,7 +462,8 @@ describe("searchDictionary on words that match equally well", () => {
 
   test.each([true, false])("a list has all words of a meaning, FTS5 %s", async (fts5) => {
     const common = Array.from({ length: 2100 }, (_, i) => noun(`常${i}`, `た${i}`, `ta${i}`, 5));
-    add(...common, noun("稀", "まれ", "mare", 1));
+    const words = [...common, noun("稀", "まれ", "mare", 1)];
+    add(...words.map((word) => ({ ...word, glosses: ["thing of value"] })));
     const searched = {
       getAllAsync: async (sql: string, params: unknown[]) => {
         if (!fts5 && sql.includes("MATCH")) throw new Error("no such module: fts5");
@@ -473,7 +474,10 @@ describe("searchDictionary on words that match equally well", () => {
     const { searchListEntries: searchList } = await import("./search");
     const rare = 6000000 + common.length;
     expect(await searchList(searched, "thing", new Set([rare, 6000000]))).toEqual([6000000, rare]);
-    expect(await searchList(searched, "thi", new Set([rare]))).toEqual([rare]);
+    // "of" is only looked for as it stands, two words as both of them, and then as either.
+    for (const query of ["of", "thi", "value thing", "thing zebra"]) {
+      expect(await searchList(searched, query, new Set([rare]))).toEqual([rare]);
+    }
   });
 
   test("an old dictionary without levels is still searched", async () => {

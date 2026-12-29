@@ -1425,7 +1425,8 @@ export async function getEntries(
 
 /**
  * Search within a user's list. The dictionary and the user's data are separate databases, so
- * the ids of the list are given to the search, and it finds all of its words that match.
+ * the ids of the list are given to the search. It finds all of its words that begin with the
+ * query or have it in a meaning.
  */
 export async function searchListEntries(
   dictDb: SQLite.SQLiteDatabase,

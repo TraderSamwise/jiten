@@ -36,7 +36,7 @@ particle, and the first card of "go" was the board game, not 行く.
 
 Every one of the 22,575 common words has an `entries.jlpt_level`: from a frequency list for
 15,363 of them, from the JLPT vocabulary lists for 6,698, and by hand for 514 (see
-`data/README.md`). That is the nearest thing to a frequency that the dictionary has.
+`source` in `data/jlpt-words.csv`). That is the nearest thing to a frequency that the dictionary has.
 
 `frequencyOf()` is the one place that turns it into SQL: a level is worth 10, the length 0 to 7
 within it, and words that are not common stay below all of these. Kana, kanji, romaji, conjugated forms and every tier
@@ -48,8 +48,8 @@ How well a word matches still decides first: all of this is worth less than the 
 better kind of match and a worse one. Only among conjugated forms does it mix with the rest: a
 level is worth 10 there, and each step of the conjugation costs 5.
 
-Without the column, as in dictionaries from before version 12, the length decides as it did.
-The app replaces those, and the reader's lookup cannot read them either.
+Without the column, as in dictionaries from before version 12, the length decides as it did,
+only that romaji no longer looks at the number of meanings. The app replaces those, and the reader's lookup cannot read them either.
 
 ### Whole matches need more than the level
 
@@ -112,7 +112,8 @@ The JLPT lists are split by the same level, so the limit of an English step woul
 low ones as a block: "of" found 6 words of N1 instead of 690. Where a limit cuts something off,
 `matchByFrequency()` therefore asks a second time for the words of the list alone. Now all of
 them are found, 1,600 for "of". For the broadest queries in a list of 10,575 words that takes up
-to twice as long as before (0.15 to 0.3 s on a desktop for "a").
+to twice as long as before (0.15 to 0.3 s on a desktop for "a"). The glosses are read with one
+query for each word, up to 12,800 instead of 5,000, which may cost more on a phone.
 
 ### Accepted losses
 
