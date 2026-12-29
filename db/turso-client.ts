@@ -1,5 +1,6 @@
 import { createClient, type Client } from "@libsql/client/web";
 import { env } from "../lib/env";
+import { claimsOf } from "../lib/token-claims";
 import { withLimit } from "../lib/with-limit";
 import { isNetworkError } from "./sync-engine";
 
@@ -28,6 +29,16 @@ const RENEW_AGAIN_MS = 60_000;
 export const REQUEST_LIMIT_MS = 120_000;
 /** What is sent has more time by its size, as a book can be of any: in bytes, so 20 KB/s too. */
 const SENT_PER_MS = 20;
+
+/**
+ * Whether an answer refuses the token. The hosted server need not say 401 of an expired one, and
+ * the date alone proves nothing, as the device's clock can be wrong.
+ */
+function isTokenRefused(status: number, token: string): boolean {
+  if (status === 401) return true;
+  const exp = claimsOf(token)?.exp;
+  return status >= 400 && status < 500 && typeof exp === "number" && exp * 1000 <= Date.now();
+}
 
 /** `renewToken` is asked for another token if the server refuses the one in use. */
 export function createTursoClient(
@@ -63,7 +74,7 @@ export function createTursoClient(
       for (let tries = 0; ; tries++) {
         const sent = token;
         const response = await send(request.clone(), length);
-        if (response.status !== 401) return response;
+        if (!isTokenRefused(response.status, sent)) return response;
         // The first token to replace it is the one on the device, which can be older still. A
         // server that refuses a second one too would refuse any number of them.
         if (tries === 2) {
