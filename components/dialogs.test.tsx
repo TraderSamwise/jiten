@@ -35,6 +35,7 @@ vi.mock("@/lib/icons", () => {
   const Icon = () => null;
   return { X: Icon, Check: Icon, Trash2: Icon, Plus: Icon, FolderOpen: Icon, ChevronRight: Icon };
 });
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ isSignedIn: true, userId: "ann" }) }));
 vi.mock("@/lib/voice-recognition", () => ({ requestVoicePermissions: async () => true }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/db/sync-provider", () => ({
