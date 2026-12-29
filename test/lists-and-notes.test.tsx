@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   // Set to hold up what the dictionary answers.
   lookup: undefined as Promise<void> | undefined,
   searching: undefined as Promise<void> | undefined,
+  found: undefined as number[] | undefined,
+  useSearchInAddress: vi.fn(),
   // Called only once React has loaded.
   span: ({ children, label }: any) => <span>{children ?? label}</span>,
 }));
@@ -102,8 +104,9 @@ vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => void) => useFocusEffect(effect),
   useLocalSearchParams: () => h.params,
   useNavigation: () => ({ setOptions() {} }),
-  useRouter: () => ({ push() {}, setParams() {} }),
+  useRouter: () => ({ push() {} }),
 }));
+vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: h.useSearchInAddress }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: (effect: () => void) => useFocusEffect(effect),
 }));
@@ -215,9 +218,9 @@ vi.mock("@/db/search", () => ({
     await h.lookup;
     return ids.filter((id) => id !== db.missing).map((id) => ({ id }));
   },
-  // Finds every word of the list but the last.
+  // Finds every word of the list but the last, unless a test says which.
   searchListEntries: async (_db: unknown, _query: string, ids: Set<number>) => {
-    const found = [...ids].slice(0, -1);
+    const found = h.found ?? [...ids].slice(0, -1);
     await h.searching;
     return found;
   },
@@ -294,7 +297,7 @@ beforeEach(async () => {
   h.params = { id: "one" };
   h.focus = [];
   h.lastSyncAt = null;
-  h.lookup = h.searching = undefined;
+  h.lookup = h.searching = h.found = undefined;
   h.markDirty.mockClear();
   await addList("one", "One");
   useListsStore.setState({ scrollCache: {} });
@@ -448,6 +451,31 @@ describe("the list page", () => {
     await settle();
     expect(words()).toHaveLength(100);
     expect(document.body.textContent).not.toContain("could not");
+  });
+
+  it("forgets that more words could not be read once the missing one is removed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await open(101);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    fireEvent.click(screen.getByText("more"));
+    await screen.findByText(/More of the list could not be loaded/);
+    h.lookup = undefined;
+    h.found = [101];
+    const field = screen.getByPlaceholderText(/Search/);
+    fireEvent.change(field, { target: { value: "x" } });
+    await waitFor(() => expect(words()).toEqual([101]));
+    fireEvent.click(screen.getByText("Remove"));
+    await settle();
+    fireEvent.change(field, { target: { value: "" } });
+    await waitFor(() => expect(words()).toHaveLength(100));
+    expect(document.body.textContent).not.toContain("could not");
+  });
+
+  it("keeps the search in its address", async () => {
+    await open(3);
+    fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: "cat" } });
+    expect(h.useSearchInAddress).toHaveBeenLastCalledWith("cat");
   });
 
   it("says that a search failed, and tries again", async () => {

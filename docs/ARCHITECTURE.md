@@ -560,7 +560,9 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 **The exit guard** (problem 2) is a copy of the first entry, below it. The first step back too many lands there and changes nothing. The next one leaves the app.
 
-**In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`.
+**In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`. Below the sign-in, opened by its address, are tabs that nobody has opened. expo-router keeps no state of them and would give the address of another tab after a pop, so there they use `router.dismissTo()`.
+
+**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry.
 
 **The dictionary's header** shows the arrow on every page but the start page, and there too when it was opened above another page, as the search by component is from a kanji's page.
 
@@ -573,6 +575,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 - **NEVER use `router.back()`** in any component. Use `useSafeGoBack(fallback)`, or `router.dismissTo(page)` to go back to a certain page
 - Use `router.push()` for forward navigation (pushes to both stack and browser history)
 - Use `router.replace()` for redirects that shouldn't add history entries. It mounts the page anew
+- Keep a search in the address with `useSearchInAddress()`, never with `router.setParams()`
 - From a screen that more than one tab has, open words and kanji with `useTabRouter()`, which stays in the tab
 
 ### Key files
@@ -1634,6 +1637,7 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | `getDayLabel(date, resetHour)`        | `lib/day-boundary.ts`  | Logical day of a time, as a label                     |
 | `shiftDay(day, delta)`                | `lib/day-boundary.ts`  | The day so many days later or earlier                 |
 | `getWeekday(day)`                     | `lib/day-boundary.ts`  | Name of a day's weekday                               |
+| `countDays(from, to, resetHour)`      | `lib/day-boundary.ts`  | Logical days from one time to another                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
 
@@ -1732,6 +1736,10 @@ been decided, the numbers behind it, and what was measured and rejected.
 ### FSRS (`ts-fsrs` library)
 
 Full FSRS 5.0 implementation via `ts-fsrs`. Uses the same logical day cutoff for due cards.
+
+`ts-fsrs` itself counts the days between reviews by the date in Greenwich. So answer and preview
+a card only through `reviewCard()` and `previewIntervals()` (`stores/srs.ts`), which have it count
+study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-days-2026-12-29).
 
 ## Scripts
 

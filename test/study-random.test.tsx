@@ -20,7 +20,7 @@ import {
   wait,
   type StudyBench,
 } from "./study-screen";
-import { getFsrsInstance, Rating, reviewCard } from "@/stores/srs";
+import { Rating, reviewCard } from "@/stores/srs";
 import { nextSimpleReview } from "@/stores/simple-srs";
 import type { SrsCardRow } from "@/db/types";
 
@@ -28,6 +28,7 @@ const SEEDS = 4;
 const STEPS = 40;
 const WORDS = 7;
 const MINUTE = 60_000;
+const RESET_HOUR = 3;
 
 type Mode = "srs" | "simple_srs" | "add_order";
 type Label = "Fail" | "Pass" | "Again" | "Hard" | "Good" | "Easy";
@@ -39,7 +40,7 @@ const RATINGS = {
   Pass: Rating.Good,
   Good: Rating.Good,
   Easy: Rating.Easy,
-};
+} as const;
 const isWrong = (label: Label) => RATINGS[label] === Rating.Again;
 
 /** What an answer leaves on a card, by the app's own schedulers. */
@@ -53,7 +54,7 @@ function rated(card: SrsCardRow, label: Label, mode: Mode): SrsCardRow {
       lapses: card.lapses + (isWrong(label) ? 1 : 0),
     };
   }
-  const { card: next } = reviewCard(
+  const next = reviewCard(
     {
       due: new Date(card.due),
       stability: card.stability,
@@ -67,8 +68,7 @@ function rated(card: SrsCardRow, label: Label, mode: Mode): SrsCardRow {
       learning_steps: card.learningSteps,
     },
     RATINGS[label],
-    undefined,
-    getFsrsInstance(),
+    RESET_HOUR,
   );
   return {
     ...card,

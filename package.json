@@ -67,7 +67,8 @@
     "check:reading-order": "tsx scripts/reading-order-check.ts",
     "why:highlight": "tsx scripts/why-highlight.ts",
     "proxy:bookmarks": "tsx scripts/make-proxy-bookmarks.ts",
-    "simulate:srs": "tsx scripts/simulate-simple-srs.ts"
+    "simulate:srs": "tsx scripts/simulate-simple-srs.ts",
+    "simulate:fsrs": "tsx scripts/simulate-fsrs-days.ts"
   },
   "dependencies": {
     "@tradersamwise/jiten-reader-react-native": "0.1.0",

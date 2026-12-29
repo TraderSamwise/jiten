@@ -119,7 +119,7 @@ import {
 import { getSimilarKanjiAsync, getKanjiBatchAsync } from "@/db/kanji-search";
 import { useSync } from "@/db/sync-provider";
 import type { DictEntry, KanjiCharacter, CardFace, SrsCardRow, FlashcardMode } from "@/db/types";
-import type { Card as FsrsCard } from "ts-fsrs";
+import type { Card as FsrsCard, Grade } from "ts-fsrs";
 
 const CONFUSION_COOLDOWN_HOURS = 24;
 
@@ -2261,7 +2261,7 @@ function StudyScreen() {
 
   async function rateSrsCard(
     card: SrsCardRow,
-    rating: Rating,
+    rating: Grade,
     logId?: string,
   ): Promise<{ state: number; due: Date; markId: string | null } | undefined> {
     if (!userDb) return;
@@ -2284,8 +2284,7 @@ function StudyScreen() {
       learning_steps: card.learningSteps,
     };
 
-    const result = reviewCard(fsrsCard, rating, undefined, fsrsInstance);
-    const updated = result.card;
+    const updated = reviewCard(fsrsCard, rating, dayResetHour, undefined, fsrsInstance);
     const now = new Date().toISOString();
 
     await userDb.runAsync(
@@ -2971,7 +2970,8 @@ function StudyScreen() {
   const currentSrsCard = currentCard?.item.srsCard;
   const isFsrsReviewCard = isFsrsMode && currentSrsCard?.state === 2;
 
-  // Compute interval labels for FSRS buttons
+  // Interval labels for FSRS buttons. Drawn on a new study day, they count that day too.
+  const studyDay = getLogicalToday(dayResetHour);
   const intervalLabels = useMemo(() => {
     if (!isFsrsMode || !currentSrsCard) return null;
     const fsrsInstance = getFsrsInstance(
@@ -2991,14 +2991,21 @@ function StudyScreen() {
       learning_steps: currentSrsCard.learningSteps,
     };
     const now = new Date();
-    const intervals = previewIntervals(fsrsCard, now, fsrsInstance);
+    const intervals = previewIntervals(fsrsCard, dayResetHour, now, fsrsInstance);
     return {
       again: formatDueInterval(intervals[Rating.Again], now),
       hard: formatDueInterval(intervals[Rating.Hard], now),
       good: formatDueInterval(intervals[Rating.Good], now),
       easy: formatDueInterval(intervals[Rating.Easy], now),
     };
-  }, [isFsrsMode, currentSrsCard?.id, currentSrsCard?.state]);
+  }, [
+    isFsrsMode,
+    currentSrsCard,
+    list?.learningSteps,
+    list?.relearningSteps,
+    dayResetHour,
+    studyDay,
+  ]);
 
   if (listMissing || !listId) {
     return (

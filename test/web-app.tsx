@@ -26,8 +26,9 @@ const ENTRY = `
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ExpoRoot } from "expo-router/build/ExpoRoot";
-import { Stack, usePathname, useRouter } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import { useSearchStore } from "@/stores/search";
+import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import * as SignUp from "@/app/sign-up";
@@ -39,8 +40,7 @@ import * as Learn from "@/app/(tabs)/learn/_layout";
 /** Keeps what is searched for in the address, as the dictionary's start page does. */
 function Search() {
   const query = useSearchStore((s) => s.query);
-  const { setParams } = useRouter();
-  useEffect(() => setParams({ q: query }), [query]);
+  useSearchInAddress(query);
   return <Page />;
 }
 function Page() {
@@ -67,7 +67,7 @@ function Root() {
   return hasFonts && <><BrowserHistory key={mount} /><Stack /></>;
 }
 const modules = {
-  "./_layout.tsx": { default: Root },
+  "./_layout.tsx": { default: Root, unstable_settings: { initialRouteName: "(tabs)" } },
   "./sign-in.tsx": { default: Page },
   "./sign-up.tsx": SignUp,
   "./(tabs)/_layout.tsx": Tabs,
@@ -203,7 +203,7 @@ export class WebApp {
   private async settle() {
     const { document, location, history } = this.dom.window;
     let before = "";
-    for (let quiet = 0; quiet < 8; quiet++) {
+    for (let quiet = 0; quiet < 12; quiet++) {
       const now = location.href + history.length + document.body.innerHTML;
       if (now !== before) quiet = 0;
       before = now;
@@ -257,12 +257,20 @@ export class WebApp {
     await this.settle();
   }
 
-  async search(text: string) {
-    const { HTMLInputElement, Event, KeyboardEvent } = this.dom.window;
+  /** Into the search field. */
+  async type(text: string) {
+    const { HTMLInputElement, Event } = this.dom.window;
     const field = this.visible<HTMLInputElement>("input").at(-1)!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
     field.dispatchEvent(new Event("input", { bubbles: true }));
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await this.settle();
+  }
+
+  async search(text: string) {
+    await this.type(text);
+    const { KeyboardEvent } = this.dom.window;
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
+    this.visible("input").at(-1)!.dispatchEvent(enter);
     await this.settle();
   }
 

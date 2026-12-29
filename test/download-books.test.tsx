@@ -86,11 +86,12 @@ vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ triggerSync: h.triggerSync, tursoClient: h.cloud }),
 }));
-const router = { push: h.push, setParams: () => {} };
+const router = { push: h.push };
 vi.mock("expo-router", () => ({
   useRouter: () => router,
   useLocalSearchParams: () => h.params,
 }));
+vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: () => {} }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
 }));
