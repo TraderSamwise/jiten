@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { Webhook } from "svix";
 
 import { ApiError } from "../../api/_shared/auth";
-import { hashUserId } from "../lib/hashUserId";
+import { createDatabase } from "../lib/user-database";
 import { maxBodyBytes } from "../middleware/bodySize";
 import type { AppVariables } from "../types";
 
@@ -51,32 +51,7 @@ export const provisionDbRoute = new Hono<{ Variables: AppVariables }>().post(
       throw new ApiError(400, "Missing user ID");
     }
 
-    const org = process.env.TURSO_ORG;
-    const group = process.env.TURSO_GROUP;
-    const apiToken = process.env.TURSO_API_TOKEN;
-    if (!org || !group || !apiToken) {
-      console.error("[provision] Missing env vars");
-      throw new ApiError(500, "Server misconfigured");
-    }
-
-    const dbName = hashUserId(userId);
-    const response = await fetch(`https://api.turso.tech/v1/organizations/${org}/databases`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: dbName, group }),
-    });
-
-    if (!response.ok) {
-      const body = await response.text();
-      if (response.status === 409) {
-        console.log(`[provision] DB ${dbName} already exists for ${userId}`);
-        return c.json({ ok: true, dbName, existing: true });
-      }
-      console.error(`[provision] Turso API error ${response.status}: ${body}`);
-      throw new ApiError(500, `Turso API error ${response.status}`);
-    }
-
-    console.log(`[provision] Created DB ${dbName} for user ${userId}`);
-    return c.json({ ok: true, dbName });
+    await createDatabase(userId);
+    return c.json({ ok: true });
   },
 );

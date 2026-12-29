@@ -923,9 +923,9 @@ The app syncs user data (lists, flashcards, books, review history, kanji notes) 
 ```
 User signs up (Clerk)
   → Clerk fires user.created webhook
-  → Vercel serverless function (api/provision-db.ts)
-  → Turso REST API creates per-user database
-  → Client connects via libsql to [hash]-[org].turso.io
+  → Server creates the user's own database (server/lib/user-database.ts)
+  → App asks the server for access: a token, and which database it is for
+  → Client connects to that database via libsql
   → Sync engine pushes/pulls changes bidirectionally
 ```
 
@@ -941,26 +941,25 @@ Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`
 
 `signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
 
-### Database provisioning (`api/provision-db.ts`)
+### Each user's database (`server/lib/user-database.ts`)
 
-A Vercel serverless function handles Clerk's `user.created` webhook:
+The server alone names the database: `user-` and the first 128 bits of the SHA-256 of the Clerk user id, in hex. The host allows lowercase letters, digits and dashes. `<name>-<organization>` is one part of the address, which may have 63 characters, so the organization's name may have 25.
 
-1. Verifies Svix signature (HMAC-SHA256) using `CLERK_WEBHOOK_SECRET`
-2. Hashes the Clerk `userId` to a short alphanumeric string (base36)
-3. Creates a Turso child database via `POST /v1/organizations/{org}/databases`
-4. Returns 200 with `existing: true` if the DB already exists (409 from Turso = idempotent)
+- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for 7 days, and the database it is for. As a rule that is one request to the host.
+- **A database that is missing** is made there and then, so nobody waits for a webhook that failed. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
+- **`user.created`** (`/api/provision-db`) makes it in the same way, so that it is there before the app asks. The webhook's Svix signature is checked with `CLERK_WEBHOOK_SECRET`.
 
-The same `hashUserId()` function is duplicated in `db/turso-client.ts` (client-side) so the app can derive its database URL without a server round-trip.
+`server/user-database.test.ts` plays the host and Clerk.
 
 **Server-side env vars** (set in Vercel dashboard):
 
-| Variable               | Purpose                                                               |
-| ---------------------- | --------------------------------------------------------------------- |
-| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`)          |
-| `TURSO_ORG`            | Turso organization slug                                               |
-| `TURSO_GROUP`          | Database group name (cluster)                                         |
-| `CLERK_SECRET_KEY`     | Clerk secret key (for verifying session JWTs in `api/turso-token.ts`) |
-| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                           |
+| Variable               | Purpose                                                      |
+| ---------------------- | ------------------------------------------------------------ |
+| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`) |
+| `TURSO_ORG`            | Turso organization slug                                      |
+| `TURSO_GROUP`          | Database group name (cluster)                                |
+| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users |
+| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                  |
 
 ### Turso client (`db/turso-client.ts`)
 
@@ -1458,7 +1457,7 @@ A row that is marked deleted keeps its content, in the cloud too, as [restoring 
 | `db/sync-engine.ts`                       | Core push/pull logic, LWW resolution, schema migrations, `isNetworkError()` |
 | `db/sync-provider.tsx`                    | Sync orchestration, triggers, queue, dirty flag, offline detection          |
 | `db/sync-helpers.ts`                      | `softDelete()`, `resetLocalUserData()`, push filters, data categories       |
-| `api/provision-db.ts`                     | Vercel webhook: Clerk `user.created` → Turso DB creation                    |
+| `server/lib/user-database.ts`             | Names, makes and deletes each user's database, and gives access to it       |
 | `components/BackgroundDownloadBanner.tsx` | Sync/download progress UI                                                   |
 | `components/DeleteDataModal.tsx`          | Selective data deletion with category toggles                               |
 | `components/HardSyncModal.tsx`            | Full wipe + re-pull from cloud                                              |
@@ -1538,7 +1537,7 @@ shared budget.
 
 | Route              | Limit in 10 minutes                    | Why this many                                                                                              |
 | ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/api/turso-token` | 60 for a user                          | A device asks once a week, and every 30 seconds while a new account's database is still being made         |
+| `/api/turso-token` | 60 for a user                          | A device asks once a week, and every 30 seconds for as long as it gets none                                |
 | `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
 
 - **The proxy** is only used by the website. What Vercel answers from its own copy never gets

@@ -71,7 +71,7 @@ const post = (path: string, user: string, body?: object) =>
   });
 const ASK = {
   ai: (user: string) => post("/api/words/example-sentences", user, { word: "猫" }),
-  token: (user: string) => post("/api/turso-token?renews=1", user),
+  token: (user: string) => post("/api/turso-token", user),
   proxy: (address: string) =>
     app.request("/proxy/aozora/a.html", { headers: { "x-vercel-forwarded-for": address } }),
 };
@@ -126,15 +126,6 @@ it("gives a user a tenth of the day's AI, and everybody together no more than th
     expect([answer.status, answer.headers.get("retry-after")]).toEqual([429, left]);
   expect(await own.json()).toMatchObject({ code: "quota_exceeded" });
   expect(await shared.json()).toMatchObject({ code: "global_quota_exceeded" });
-});
-
-it("asks for a token that lasts a week, or half a year for a build that never asks again", async () => {
-  await ASK.token("ann");
-  await post("/api/turso-token", "ann");
-  expect(upstream.mock.calls.map(([url]) => new URL(url).searchParams.get("expiration"))).toEqual([
-    "7d",
-    "180d",
-  ]);
 });
 
 it("counts an IPv6 connection as one, and stores no address", async () => {
