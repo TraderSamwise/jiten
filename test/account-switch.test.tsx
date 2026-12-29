@@ -25,6 +25,7 @@ import { runSyncChoice } from "@/lib/sync-choice";
 import { importListToDb } from "@/lib/list-transfer";
 import { takeBackConfusion } from "@/lib/practice-logger";
 import { setBookSaved } from "@/lib/saved-books";
+import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { cloudFor } from "@/test/local-cloud";
 import { answerOverHttp, createSyncServer } from "@/test/sync-server";
 import { likeOpSqlite } from "@/test/native-user-db";
@@ -3422,6 +3423,10 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     it("asks nothing if nobody left anything, and syncs from then on", async () => {
       for (const { name } of [...SYNCED, { name: "review_marks" }].reverse())
         await h.device.runAsync(`DELETE FROM ${name}`);
+      // As the app made them, and nobody has touched them.
+      const untouched = { created_at: OLD, updated_at: UNTOUCHED_DATE, is_default: 1 };
+      await insert("lists", { id: "default-x", ...untouched });
+      await insert("books", { id: "default-yume-juuya", ...untouched });
       await noteWhatHurts();
       await update();
       setUser("new-ann");
