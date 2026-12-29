@@ -25,6 +25,18 @@ const STONE = 1382440;
 const KOKU = 1382450;
 const MINUTE = 1502840;
 
+describe("the list of JLPT levels", () => {
+  it.each([
+    ["入る", "いる", 1465580, 1, "is not はいる, as an audit had it"],
+    ["難い", "かたい", 1582640, 1, "is not -がたい, as an audit had it"],
+    ["米", "べい", 2150610, 2, "is not pinned to N5 with こめ"],
+    ["二次", "にじ", 1461870, 2, "does not take the count of 虹, which it lists as a search form"],
+    ["２０", "にじゅう", 1462000, 4, "has the level of ３０, though it has no count"],
+  ])("%s %s", (_kanji, _reading, id, level) => {
+    expect(LISTED.get(id)).toBe(level);
+  });
+});
+
 describe("the corrected JLPT levels", () => {
   let raw: Database.Database;
 

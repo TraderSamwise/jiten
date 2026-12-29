@@ -208,11 +208,14 @@ async function main() {
   console.log("\n4. Loading JPDB frequency data...");
   const jpdbCounts = await loadNovelFrequencies();
 
+  // Search-only and irregular forms (sK, iK, sk, ik) are often another word's
+  // spelling: 二次 lists 虹's. A count must not reach a word through one.
+  const isRegular = (form: { tags: string[] }) => !form.tags.some((t) => /^[si]k$/i.test(t));
   const entryForms = new Map<number, EntryForms>();
   for (const word of jmdict.words) {
     entryForms.set(parseInt(word.id, 10), {
-      kanji: word.kanji.map((k) => k.text),
-      kana: word.kana,
+      kanji: word.kanji.filter(isRegular).map((k) => k.text),
+      kana: word.kana.filter(isRegular),
       usuallyKana: word.sense[0]?.misc.includes("uk") ?? false,
     });
   }

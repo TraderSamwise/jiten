@@ -29,7 +29,7 @@ interface SpellingCount {
 interface KanaCount {
   kana: string;
   rank: number;
-  /** The kanji the word can have, empty for a word without */
+  /** The kanji the word can have; empty if the list names none, as for だく */
   spellings: string[];
 }
 

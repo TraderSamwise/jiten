@@ -52,6 +52,12 @@ describe("the novel frequency of a dictionary entry", () => {
     expect(rankOf(word(["石", "斛"], ["こく"]), [stone])?.rank).toBe(11318);
   });
 
+  it("is found whether the reading is in hiragana or katakana", () => {
+    expect(rankOf(word(["石"], ["イシ"]))?.rank).toBe(1045);
+    const embrace = word(["抱く"], ["いだく"]);
+    expect(rankOf(word(["抱く"], ["ダク"]), [embrace])?.rank).toBe(4516);
+  });
+
   it("is unknown where the list has the kanji only for another entry", () => {
     expect(rankOf(word(["忠実"], ["まめ"]), [word(["忠実"], ["ちゅうじつ"])])).toBeUndefined();
   });
