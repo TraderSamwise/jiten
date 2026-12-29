@@ -20,11 +20,16 @@ function WebRow({ actions, children }: SwipeableRowProps) {
   const [hovered, setHovered] = useState(false);
   const [hasKeyFocus, setHasKeyFocus] = useState(false);
   const isShown = hovered || hasKeyFocus;
+  const row = useRef<View>(null);
   // A browser says nothing of a focus that went away with its button.
-  useEffect(() => setHasKeyFocus(false), [actions.length]);
+  useEffect(() => {
+    const element = row.current as unknown as Element;
+    if (!element.contains(document.activeElement)) setHasKeyFocus(false);
+  }, [actions.length]);
 
   return (
     <View
+      ref={row}
       className="relative"
       // @ts-expect-error - web-only mouse events
       onMouseEnter={() => setHovered(true)}

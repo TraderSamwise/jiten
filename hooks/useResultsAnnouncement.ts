@@ -5,33 +5,43 @@ import { announce } from "@/lib/announce";
 /** Longer than any search waits for the next key, so that no old result is told. */
 const PAUSE_MS = 500;
 
+/** The result told last, by any page: two search pages in one stack show the same search. */
+let told: string | null = null;
+
 /**
  * Announces how much was found for `query`. While another page lies over this one it waits until
- * this one is back. `count` is null as long as it is not known.
+ * this one is back, if no other has told it by then. `count` is null as long as it is not known.
  */
 export function useResultsAnnouncement(query: string, count: number | null) {
   const current = useNavigation();
   const [navigation] = useState(() => current);
-  const untold = useRef<string | null>(null);
+  const waiting = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    // The same search made once more is told once more.
+    told = null;
     if (!query.trim() || count === null) return;
-    const message = count === 0 ? "No results" : count === 1 ? "1 result" : `${count} results`;
+    const result = `${count} ${query}`;
+    const tell = () => {
+      if (told === result) return;
+      told = result;
+      announce(count === 0 ? "No results" : count === 1 ? "1 result" : `${count} results`);
+    };
     const timer = setTimeout(() => {
-      if (navigation.isFocused()) announce(message);
-      else untold.current = message;
+      if (navigation.isFocused()) tell();
+      else waiting.current = tell;
     }, PAUSE_MS);
     return () => {
       clearTimeout(timer);
-      untold.current = null;
+      waiting.current = null;
     };
   }, [query, count, navigation]);
 
   useEffect(
     () =>
       navigation.addListener("focus", () => {
-        if (untold.current) announce(untold.current);
-        untold.current = null;
+        waiting.current?.();
+        waiting.current = null;
       }),
     [navigation],
   );
