@@ -48,8 +48,7 @@ export function dateToSrsEpochDays(date: Date = new Date()): number {
 
 /** Convert day-based epoch units back to JS Date. */
 export function srsEpochDaysToDate(days: number): Date {
-  // Rounded: a fraction of a millisecond short of the reset hour would be the day before.
-  return new Date(MAC_EPOCH_MS + Math.round(days * 24 * 3600 * 1000));
+  return new Date(MAC_EPOCH_MS + days * 24 * 3600 * 1000);
 }
 
 /**

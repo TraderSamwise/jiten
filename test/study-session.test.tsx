@@ -479,6 +479,37 @@ describe("a learning card whose step ends later in the study day", () => {
       ]);
     });
 
+    it("comes back though the queue was loaded before it", async () => {
+      const bench = await openBench({ mode: "srs", words: 3 });
+      await inLearning(bench, 5);
+      await openStudy();
+      expect(has(/^0 \/ 0/)).toBe(true); // it is not of today
+      expect(shown()).toBe(2);
+      await wait(5 * MINUTE);
+      await press(/^Pass/);
+      expect(shown()).toBe(1);
+    });
+
+    it("is waited for as well if the last answer sets no timer", async () => {
+      const bench = await openBench({ mode: "srs", words: 2 });
+      await inLearning(bench, 5);
+      await bench.db.runAsync(
+        `UPDATE srs_cards SET state = 2, stability = 5, difficulty = 5, reps = 3,
+           scheduled_days = 5, last_review = '2026-05-08T10:00:00.000Z' WHERE id = 'card2'`,
+      );
+      await openStudy();
+      await wait(MINUTE);
+      await press("Good");
+      expect([waiting(), has("1 card waiting")]).toEqual([true, true]);
+    });
+
+    it("lets a session end that has nothing else", async () => {
+      const bench = await openBench({ mode: "srs", words: 1 });
+      await inLearning(bench, 5);
+      await openStudy();
+      expect(has("Nothing to study!")).toBe(true);
+    });
+
     it("does not hold the session, nor come up once it has ended", async () => {
       await openBench({ mode: "srs", words: 2 });
       await openStudy();
@@ -518,6 +549,15 @@ describe("a learning card whose step ends later in the study day", () => {
       await openStudy();
       await answeredThere(bench, 2, 4 * 24 * 60);
       await wait(8 * MINUTE);
+      expect([waiting(), shown()]).toEqual([false, null]);
+    });
+
+    it("does not come up at once if its new time is further off than a timer can hold", async () => {
+      const bench = await openBench({ mode: "srs", words: 1 });
+      await inLearning(bench, 8);
+      await openStudy();
+      await answeredThere(bench, 1, 30 * 24 * 60);
+      await wait(9 * MINUTE);
       expect([waiting(), shown()]).toEqual([false, null]);
     });
 

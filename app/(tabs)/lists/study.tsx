@@ -1970,7 +1970,7 @@ function StudyScreen() {
           const nowISO = new Date().toISOString();
           const learningRows = await userDb.getAllAsync<SrsCardRow>(
             `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state IN (1, 3) AND due < ? AND deleted_at IS NULL ORDER BY due ASC`,
-            [...inScope.args, dueCutoffISO],
+            [...inScope.args, new Date(Date.now() + DAY_MS).toISOString()],
           );
           const reviewRows = await userDb.getAllAsync<SrsCardRow>(
             `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 2 AND due < ? AND deleted_at IS NULL ORDER BY due ASC`,
@@ -1984,15 +1984,16 @@ function StudyScreen() {
 
           const dueItems = await resolveCards(allDueRows);
           const newItems = await resolveCards(newRows);
-          // Their step ends later in this study day, when a timer brings them.
+          // Their step is not over yet. A timer brings them, and those of today are waited for.
           const laterItems = await resolveCards(learningRows.filter((row) => row.due > nowISO));
+          const awaited = laterItems.filter((item) => item.srsCard!.due < dueCutoffISO);
           if (load !== loadsRef.current) return;
           if (dueItems.length > 0 || newItems.length > 0) {
             setSessionPhase("studying");
           } else {
-            setSessionPhase(laterItems.length > 0 ? "waiting" : "done");
+            setSessionPhase(awaited.length > 0 ? "waiting" : "done");
           }
-          const dueToday = [...dueItems, ...laterItems].map((item) => item.srsCard!);
+          const dueToday = [...dueItems, ...awaited].map((item) => item.srsCard!);
           duePoolRef.current = dueItems;
           newPoolRef.current = newItems;
           dueIdsRef.current = new Set(dueToday.map((card) => card.id));
