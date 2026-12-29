@@ -406,7 +406,7 @@ Where the surface is only kana, `scoreEntryForMatchedSurface` now adds 10 for a 
 entry that has no kanji form, or whose first sense the dictionary marks as usually written
 in kana (`uk`), and 5 where only a later sense is marked. Any other evidence is worth at
 least 20, so this orders equal entries and nothing else. No span moves, in word mode or
-auto mode, and a drag gets the same order. The search of the dictionary screen has a
+auto mode, and a drag sorts by the same points. The search of the dictionary screen has a
 ranking of its own and does not change.
 
 | taps                                                     | first entry changes | right before | right now |
@@ -433,6 +433,20 @@ spellings in the dictionary, 121 get another first entry.
 In Bocchan は (437 taps), に (339), で (183) and も (174) lead, and are the particle now. と was
 the particle already, and stays before 戸. な (136) goes from 菜 "greens" to the particle "don't",
 which is wrong too where it is the な of 奇麗な.
+
+**Together with "彼の is 彼 and の, not あの"**, which was made beside this one:
+
+| taps                  | before either | this alone    | both          |
+| --------------------- | ------------- | ------------- | ------------- |
+| 33,484 of Tatoeba     | 25,063 right  | 27,297        | 27,398        |
+| 37,411 in Bocchan     |               | 2,236 changed | 2,278 changed |
+| the same in auto mode |               | 2,172 changed | 2,214 changed |
+
+The two do not disturb each other. Against this change alone 103 taps differ in Tatoeba and 42 in Bocchan,
+as many as that change moved by itself, and each has the span that it gives and the order of this one.
+Five more become right than the two do apart, all on に: in 下に it was part of しもに, then 荷 "load", and is
+the particle now. That section counts the same sample as 25,143 before, because it also takes a
+right entry whose span does not cover the word.
 
 **Books in kana.** Tatoeba writes everyday words in kanji, so it has hardly a tap on かえる for
 帰る, but a book for small children has. So 44 stories from Aozora Bunko, most of them by 小川未明 and
@@ -469,7 +483,7 @@ Where both are frequent it is a toss: やすい is 易い "easy" and not 安い 
 comes after it, also where it stands alone: は 歯, よ 世, ね 根, え 絵, なり 鳴り.
 
 帰る and 蛙 look to the dictionary as 琴 and 事 do: the second of each is common and marked. What else
-it has, the JLPT level and the length of the word (`priority`), costs more than it saves, see below.
+it has, the JLPT level and the length of the word (`priority`), was tried and rejected, see below.
 
 **Accepted, by name.** The counts are pieces in all the sentences:
 
@@ -490,7 +504,8 @@ it has, the JLPT level and the length of the word (`priority`), costs more than 
   はねる 跳ねる, むく 向く, のろい 呪い, とく 解く and rarer ones.
 - **いる** alone goes from 射る to 要る "to be needed", and 居る is second: both are marked, and
   要る has the lower number. So does いられる, which both have. Forms that only 居る has, such as
-  いて and います, are right.
+  いて and います, are right on a tap. A drag also lets in entries that cannot take the ending: いました goes
+  from 射る to 要る with 居る second, and いて and います stay wrong.
 
 **Rejected:**
 
@@ -505,7 +520,8 @@ it has, the JLPT level and the length of the word (`priority`), costs more than 
   loses 202 more, and 35 everyday words still lose. Like the term that was removed, it
   moves words that nobody asked about.
 - **No points against a word of higher `priority`**, which is the shorter one. 20 everyday words lose,
-  not 32, but よく goes back to 欲 "greed", また to 股 "groin" and いく to 幾: 2,762 pieces fewer.
+  not 32, but よく goes back to 欲 "greed", また to 股 "groin" and いく to 幾: 2,762 pieces
+  fewer are mended and 130 fewer lost.
 - **Entries without a kanji form before the marked ones.** It loses ない and なかった from 無い
   to the auxiliary, and あの from "that" to the "say" of あの、すみません: 92 taps against 13.
 - **Counting every mark the same, on whichever sense.** で goes back to 出 and もの to 物: it
