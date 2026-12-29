@@ -80,11 +80,14 @@ describe.skipIf(!hasBothDbs)("a counted form written in kana", () => {
     ["|さんにんのこども", "さんにん"],
     ["|はつかかん", "はつか"],
     ["|いっかいだけ", "いっかい"],
+    // 一刻 and 一人で are longer words, but no counts.
+    ["|いっこください", "いっこ"],
+    ["|ひとりです", "ひとり"],
   ])("is still found in %s", async (marked, span) => {
     expect((await tap(marked)).span).toBe(span);
   });
 
-  it("is not cut out of the front of a longer word", async () => {
+  it("is not cut out of the front of a word that reads as a longer count", async () => {
     expect((await tap("|いっぽうで")).head).toBe("一方");
     expect((await tap("|ごかいをまねく")).head).toBe("誤解");
   });

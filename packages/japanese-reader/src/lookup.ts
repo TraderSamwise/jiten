@@ -1420,9 +1420,10 @@ export async function smartLookupWithOffset(
   // 100 — so 要求にこたえられなく answered 耐える off たえられなく. The walk is
   // longest-first, so the longer literal is always seen first.
   let literalMatched = false;
-  // Starts where a longer word is spelled as written. The walk is longest-first,
-  // so a counted form found there later is only the front of that word.
-  const longerWordStarts = new Set<number>();
+  // Starts where a longer word also reads as a count: いっぽう is 一方 and 一包, so
+  // 一歩 is not paid for its front. A word that is no count, 一刻 in いっこください,
+  // proves nothing against 一個.
+  const longerCountStarts = new Set<number>();
 
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     // Valid start positions: substring must contain the tap position
@@ -1459,7 +1460,7 @@ export async function smartLookupWithOffset(
     }
     await prefetch(spans.flatMap((span) => span.candidates.map((candidate) => candidate.word)));
 
-    const writtenStarts: number[] = [];
+    const countStarts: number[] = [];
     for (const { start, substr, candidates } of spans) {
       // Candidates are ordered literal-first, so the span as written has always
       // been asked about by the time a deinflected reading of it is scored.
@@ -1524,7 +1525,7 @@ export async function smartLookupWithOffset(
           if (!guessed && !candidate.spelledKanji) literalMatched = true;
           if (asWritten) {
             entriesAsWritten = sortedEntries;
-            if (!hasKanji(substr)) writtenStarts.push(start);
+            if (!hasKanji(substr) && counterHints.has(substr)) countStarts.push(start);
           }
           // A deinflected reading still owes the reader the word the page
           // actually spells, where the dictionary has one: 駆られる is entry
@@ -1544,7 +1545,7 @@ export async function smartLookupWithOffset(
           // onto 励む, which is a different answer, not a longer one.
           const score =
             scoreTapCandidate(text, result, start, hasCommon) +
-            (longerWordStarts.has(start) ? 0 : scoreCounterHint(result, counterHints.get(substr)));
+            (longerCountStarts.has(start) ? 0 : scoreCounterHint(result, counterHints.get(substr)));
           if (!asWritten && candidate.reasons.length > 0 && entriesAsWritten.length > 0) {
             result.entries = [
               ...sortedEntries,
@@ -1560,7 +1561,7 @@ export async function smartLookupWithOffset(
       }
     }
 
-    for (const start of writtenStarts) longerWordStarts.add(start);
+    for (const start of countStarts) longerCountStarts.add(start);
 
     if (!bestForLength) continue;
     if (!bestOverall) {
