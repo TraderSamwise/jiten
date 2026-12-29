@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
+import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
 import { Text } from "@/components/ui/text";
 import { Input } from "@/components/ui/input";
@@ -27,45 +28,42 @@ export default function BrowseSyosetuScreen() {
   const params = useTextParams<{ q?: string }>();
   const initialQ = params.q ?? "";
   const [query, setQuery] = useState(initialQ);
+  useSearchInAddress(query);
   const [found, setFound] = useState<Found | null>(initialQ === cached?.query ? cached : null);
   const [searching, setSearching] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestSearch = useRef(0);
 
-  const doSearch = useCallback(
-    async (q: string) => {
-      const trimmed = q.trim();
-      const search = ++latestSearch.current;
-      setFailure(null);
-      router.setParams(trimmed ? { q: trimmed } : { q: "" });
-      if (!trimmed) {
-        setSearching(false);
-        setFound((cached = null));
-        return;
-      }
-      if (trimmed === cached?.query) {
-        setSearching(false);
-        setFound(cached);
-        return;
-      }
-      setSearching(true);
-      try {
-        const answer = await searchNovels(trimmed);
-        // An answer that was slow must not take the place of a later one.
-        if (latestSearch.current !== search) return;
-        setFound((cached = { query: trimmed, ...answer }));
-      } catch (err) {
-        if (latestSearch.current !== search) return;
-        // What is listed answers another search.
-        setFound(null);
-        setFailure(`Search failed. ${err instanceof Error ? err.message : "Network error"}`);
-      } finally {
-        if (latestSearch.current === search) setSearching(false);
-      }
-    },
-    [router],
-  );
+  const doSearch = useCallback(async (q: string) => {
+    const trimmed = q.trim();
+    const search = ++latestSearch.current;
+    setFailure(null);
+    if (!trimmed) {
+      setSearching(false);
+      setFound((cached = null));
+      return;
+    }
+    if (trimmed === cached?.query) {
+      setSearching(false);
+      setFound(cached);
+      return;
+    }
+    setSearching(true);
+    try {
+      const answer = await searchNovels(trimmed);
+      // An answer that was slow must not take the place of a later one.
+      if (latestSearch.current !== search) return;
+      setFound((cached = { query: trimmed, ...answer }));
+    } catch (err) {
+      if (latestSearch.current !== search) return;
+      // What is listed answers another search.
+      setFound(null);
+      setFailure(`Search failed. ${err instanceof Error ? err.message : "Network error"}`);
+    } finally {
+      if (latestSearch.current === search) setSearching(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current);

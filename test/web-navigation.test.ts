@@ -120,6 +120,52 @@ it.each(["/lists", "/sign-in"])("leads from sign-up, opened on %s, to sign-in", 
   expect([app.address, app.page]).toEqual(["/sign-in", "/sign-in 0"]);
 });
 
+it("leads from sign-up, opened by its address, to the start page", async () => {
+  app = await WebApp.open("/sign-up");
+  await app.press("Back");
+  expect(app.address).toBe("/dictionary");
+  expect(app.shows("Tap")).toBe(true);
+});
+
+it("leads from sign-up back to the page as it was left", async () => {
+  app = await WebApp.open("/lists");
+  await app.follow((router) => router.push("/lists/L1"));
+  await app.press("Tap");
+  await app.follow((router) => router.push("/sign-up"));
+  await app.press("Back");
+  expect([app.address, app.page]).toEqual(["/lists/L1", "/lists/L1 1"]);
+});
+
+describe("what is searched for", () => {
+  const search = `/dictionary?q=${encodeURIComponent("食べる")}`;
+
+  it("stays out of the address of other pages", async () => {
+    app = await WebApp.open("/dictionary");
+    await app.search("食べる");
+    expect(app.address).toBe(search);
+    await app.follow((router) => router.pushKanji("食"));
+    await app.type("猫");
+    expect(app.address).toBe("/dictionary/kanji/食");
+    await app.press("Learn");
+    expect(app.address).toBe("/learn");
+    await app.press("Dictionary");
+    expect(app.address).toBe("/dictionary/kanji/食");
+  });
+
+  it("is in the address of its page again, which is as it was left", async () => {
+    app = await WebApp.open("/dictionary");
+    await app.search("食べる");
+    await app.press("Tap");
+    await app.follow((router) => router.pushKanji("食"));
+    await app.type("cat");
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual(["/dictionary?q=cat", "/dictionary 1"]);
+    await app.browserGoes(1);
+    await app.press("back");
+    expect([app.address, app.page]).toEqual(["/dictionary?q=cat", "/dictionary 1"]);
+  });
+});
+
 describe("the browser's back and forward buttons", () => {
   it("go through the pages, across tabs", async () => {
     app = await WebApp.open("/lists");
@@ -134,7 +180,7 @@ describe("the browser's back and forward buttons", () => {
       [1, "/dictionary"],
     ] as const) {
       await app.browserGoes(steps);
-      expect([withoutSearch(app.address), app.page.split(" ")[0]]).toEqual([page, page]);
+      expect([app.address, app.page.split(" ")[0]]).toEqual([page, page]);
     }
   });
 
