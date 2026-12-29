@@ -544,7 +544,7 @@ export default function BookReaderScreen() {
     }).start();
   }, [advancedReadingPatternsAnim, showAdvancedReadingPatterns]);
 
-  // A new one whenever a sync brings rows: this book may have been read on another device.
+  // A new one whenever a sync brings rows, or fails and may have: this book may have been read on another device.
   const bookSource = useMemo(
     () => (userDb ? createJitenReaderBookSource(userDb, markDirty) : null),
     [markDirty, userDb, lastPullAt],

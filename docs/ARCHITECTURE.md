@@ -428,7 +428,7 @@ Reading position is persisted as an absolute char offset. On resume, `alignToTar
 
 The book source is `null` until the user's database is open, and the reader waits for it. Only a database that is open can say that a book is missing, which leads to the library. If a link comes before the library has made the starter book, `loadBook()` makes it.
 
-The page makes a new book source whenever a sync has brought rows (`lastPullAt`). If the place is another now, and none is unsaved here, the book opens again at that place. Otherwise the next page turned in a tab that was left open would win over what was read on another device since.
+The page makes a new book source whenever a sync has brought rows, or has failed and may have (`lastPullAt`). If the place is another now, and none is unsaved here, the book opens again at that place. Otherwise the next page turned in a tab that was left open would win over what was read on another device since.
 
 For the same reason opening a book does not date its row: a tab that the browser opens again is there before the first sync. That goes for `markOpened()`, so other devices hear that a book was opened only with the next change to it. It also goes for what is only worked out on opening (`isDerived`): a place that is counted anew, as in a book that was never opened or was last read in a build that counted otherwise, and that the end is on the page the book opens at. Another device works it out for itself when it opens the book, or hears of it with the next change. It is stored only if the row is still the one that it was read from, or is at the same place.
 
