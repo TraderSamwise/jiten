@@ -271,10 +271,21 @@ function stemmedQueryPhrases(query: string): string[] {
   return [...phrases];
 }
 
-/** "year (e.g. of graduation)" means year, but "this (current) year" does not mean this. */
-function withoutBrackets(gloss: string): string {
-  const text = gloss.replace(/ ?\([^()]*\)/g, "");
-  return text === gloss ? gloss : withoutBrackets(text);
+function withoutBrackets(text: string): string {
+  const shorter = text.replace(/ ?\([^()]*\)/g, "");
+  return shorter === text ? text : withoutBrackets(shorter);
+}
+
+/**
+ * What a meaning says without its notes: "watching a (sports) game" is watching a game, and "to rob
+ * (someone) of" also to rob, as only small words follow. "this (current) year" is not this.
+ */
+function unannotatedMeanings(gloss: string): string[] {
+  const note = gloss.indexOf("(");
+  if (note < 1) return [];
+  const rest = withoutBrackets(gloss.slice(note)).match(/[^\s,;]+/g) ?? [];
+  const beforeNote = rest.every((word) => STOP_WORDS.has(word));
+  return [withoutBrackets(gloss), ...(beforeNote ? [gloss.slice(0, note).trimEnd()] : [])];
 }
 
 function computeGlossBonus(
@@ -296,10 +307,10 @@ function computeGlossBonus(
     for (const g of parsed) {
       if (g.lang !== "eng") continue;
       const gl = g.text.toLowerCase();
-      const unannotated = withoutBrackets(gl);
+      const unannotated = unannotatedMeanings(gl);
       for (const q of queryVariants) {
         const isExact = gl === q || gl === "to " + q;
-        const isAnnotated = unannotated === q || unannotated === "to " + q;
+        const isAnnotated = unannotated.includes(q) || unannotated.includes("to " + q);
         if (isExact || isAnnotated) {
           const posFactor = gi === 0 ? 1.0 : 0.5;
           // Stemmed variants get slightly less bonus than exact query
@@ -536,7 +547,7 @@ async function weighSpellings(
     } else if (spellings.has(kana) || (romaji && spellings.has(romaji))) {
       if (!kanji && GRAMMAR.test(pos ?? "")) weighed = 5 + kanaGain;
       else weighed = usuallyKana ? level + kanaGain : level;
-      // `spellings` has the hiragana of what was typed in katakana, but not the other way round.
+      // Only if typed so: for かつ and "katsu" the katakana is not in `spellings`.
       if (spellings.has(kana) && kana !== toHiragana(kana)) weighed += KATAKANA_GAIN;
     } else meanings = 0;
     words.get(id)!.frequency += (weighed - level) * LEVEL + meanings;

@@ -311,13 +311,16 @@ Six faults were left over from the first section. Four are mended, each by a gen
 | Rule                                                                                     | Example                                   |
 | ---------------------------------------------------------------------------------------- | ----------------------------------------- |
 | "zu" in a conjugated form is ず or づ, and "ji" is じ or ぢ                              | tsuzuita is 続く, it found nothing        |
-| A bracket only counts as a note if the meaning is the query without it                   | "this" is not 本年, "this (current) year" |
+| A bracket is only a note if the meaning is the query without it, or small words follow   | "this" is not 本年, "this (current) year" |
 | Typed in katakana, a common word that is written so gains more than the levels are apart | マイル is the mile before 参る            |
 | A word whose meaning is its own reading is not above a commoner word with that reading   | "aki" is 秋 before 安芸, "Aki (province)" |
 
 The last one was put down to the number of meanings, which no longer counts for romaji. The cause was the
 English search: "Aki" is a whole match there and gets more than any reading. If no commoner word is read
 so, nothing changes: "futon" and "nagoya" are as before. Neither does it for "can", as かん is "kan".
+
+The small words are `STOP_WORDS`: "to rob (someone) of" 奪う and "I want (you, them, etc.) to (do)" 欲しい stay
+whole meanings of "rob" and "i want".
 
 ### Results
 
@@ -335,19 +338,25 @@ First word right, in % of the queries (by use), with the levels of dictionary ve
 | English, "to" and a verb |    92 | 82.6 (84.5) | 83.7 (87.4) |   1 |    0 |
 | English, N5 to N3        | 3,583 | 86.8 (75.6) | 87.0 (75.7) |   8 |    0 |
 
-Each rule moves other queries than the rest. While typing, no word enters or leaves the first five.
+Each rule moves other queries than the rest. While typing two to four kana or letters, no word enters or leaves
+the first five.
 
 Wider sets, one for each rule that these hardly touch:
 
 - **づ and ぢ:** of 904 made forms with "zu" or "ji", 833 have their word first, before 710, and none loses
   it. What still finds nothing are ～てください and たい after ～む, which are not in the reader's table.
-- **Katakana:** all 4,246 spellings of common words in katakana give that word first, before 4,177.
-- **A meaning that is the reading:** there are 1,635 of these, and 32 have another first word now.
+- **Katakana:** all 4,246 common words whose first reading is wholly in katakana come first for it, before
+  4,177. A katakana side reading gains nothing, such as カキ of 牡蠣 and サケ of 鮭.
+- **A meaning that is the reading:** there are 1,638 of these, and 32 have another first word now. With macrons
+  there are 233, and 3 have. More words that begin with the query are listed then, as fewer are cut off for
+  scoring far below the first: "aki" has 50 instead of 4 and "koto" 82 instead of 36.
+- **Brackets:** of 304 beginnings of a common word's meaning, up to its bracket, 78 gave that word first
+  and no longer do. Most are mended as "this" is: "reap" 刈る, "yearly" 毎年, "nuclear" not 核実験.
 
 The web gives the same lists for all 11,814 queries in kana and kanji. In letters it takes 0.2 s a search,
 so there only the 59 queries with a new first word and 219 others were compared: 277 have the same first
 word on both, before 273. With the levels before version 27 and with the small dictionary the Japanese
-queries gain as much and lose none. A list has every word it had, and speed is the same within 3%.
+queries gain as much and lose none. A list has every word it had, and the speed is the same within the noise.
 
 ### Accepted losses
 
@@ -358,9 +367,12 @@ queries gain as much and lose none. A list has every word it had, and speed is t
   wonder" before 仮名, "tabi" 度 before 足袋, "soba" 側 before 蕎麦, "nashi" 無し before 梨, "otaku" お宅 before
   オタク, "mono" もの before モノ, "sen" 千 before 銭, "han" 半 before 藩, "sumi" 隅 before 墨, "tsubo" 壺 before
   坪, "uchiwa" 内輪 before 団扇, "washi" 鷲 before 和紙, "issei" 一斉 before 一世.
+- **The start of a longer meaning,** which no longer counts as the whole: "leaving school" 中退 before 退学,
+  "suppose that" 察するに before とする, "injuring" 夜道怪 before スパイク, "student taking" 現役生 before 現役.
 - **Names and others whose level is wrong for them:** "sendai" 先代 before 仙台, "gifu" 義父 before 岐阜,
   "hanshin" 半身 before 阪神, "kamakura" the snow hut before 鎌倉, "nikkei" 日系 before 日経, "katsura" 鬘
-  before 桂, "koku" 刻 before 石. All of these are still on the first page, 22 of the 32 in second place.
+  before 桂, "koku" 刻 before 石, "ichidan" 一団 before 一段, "shingeki" 進撃 before 新劇, and with macrons "kyūshū"
+  吸収 before 九州, "daishō" 代償 before 大小 and "kōji" 工事 before 麹. All of these are still on the first page, most in second place.
 
 ### Not mended
 
@@ -371,6 +383,9 @@ queries gain as much and lose none. A list has every word it had, and speed is t
 - **A side spelling before the word itself.** The levels mended 秋, 本, 門 and ここ. Left are 好く, which gives
   良く, 代, which gives 世, and あ, which gives 我: words that are not common, or only written so on the side.
 
+- **A bracket before the meaning,** as in "(uncooked) rice", still hides it. Leaving it out as well would win 24
+  English queries, such as "rice" 米 and "egg" 卵, and lose 7 and "demo" でも. It is not one of the six faults.
+
 ### Tried and rejected
 
 - **A side spelling among the words that are not common:** wins 好く and loses ごみ, 初め, 基, 空けて and
@@ -378,6 +393,8 @@ queries gain as much and lose none. A list has every word it had, and speed is t
 - **Hiragana below katakana whenever katakana was typed,** as the other way round: the same 69 common
   words in katakana, but 180 of the 2,606 above are lost, not 24, as rare words count too: ハ, アル, ホン.
   After two and three kana 10 and 3 more words would be among the first five.
+- **Only small words after a bracket, or only the meaning without it:** the first alone wins 1 English query
+  and not 9, the second alone loses "rob", "exempt" and "i want".
 - **English meanings that are the reading for nothing,** also where no commoner word is read so: loses
   "nagoya", "futon", "pin" and "can".
 - **Common dictionary forms above rare whole matches.** 降って, 飛んで and 知らない would give the verb, in kanji

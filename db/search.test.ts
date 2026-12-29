@@ -544,6 +544,7 @@ describe("searchDictionary on words that match equally well", () => {
     add(win, cutlet, noun("活", "かつ", "katsu", 1));
     expect(await japanese("カツ")).toEqual(["カツ カツ", "勝つ かつ", "活 かつ"]);
     expect((await japanese("かつ"))[0]).toBe("勝つ かつ");
+    expect((await japanese("katsu"))[0]).toBe("勝つ かつ");
     // A rare one does not: アル is 有る before it is 二.
     raw.exec("UPDATE entries SET common = 0, priority = 0, jlpt_level = NULL WHERE id = 6000001");
     expect((await japanese("カツ"))[0]).toBe("勝つ かつ");
@@ -554,18 +555,19 @@ describe("searchDictionary on words that match equally well", () => {
     add(
       meaning(noun("琴", "こと", "koto", 1), "koto"),
       meaning(noun("事", "こと", "koto", 5), "matter"),
-      meaning(noun("蒲団", "ふとん", "futon", 1), "futon"),
-      meaning(noun("寝具", "しんぐ", "shingu", 5), "futon"),
+      meaning(noun("蒲団", "ふとん", "futon", 5), "futon"),
+      meaning(noun("寝具", "しんぐ", "shingu", 1), "futon"),
       meaning(noun("缶", "かん", "kan", 1), "can"),
       meaning(noun("間", "かん", "kan", 5), "interval"),
     );
     const first = async (query: string) =>
       getDisplayText((await searchDictionary(db, query)).englishMatches![0].entry);
     expect(await first("koto")).toBe("事");
+    expect(await first("Koto")).toBe("事");
     expect(await first("can")).toBe("缶");
     // Nothing else is read so, and the meaning counts as it does for any other word.
     const { englishMatches } = await searchDictionary(db, "futon");
-    expect(englishMatches!.map((m) => getDisplayText(m.entry))).toEqual(["寝具", "蒲団"]);
+    expect(englishMatches!.map((m) => getDisplayText(m.entry))).toEqual(["蒲団", "寝具"]);
   });
 
   test("a list is in the same order", async () => {
@@ -765,6 +767,10 @@ describe("searchDictionary without full-text search, as on web", () => {
       ["此れ", "this (one)", 1],
       ["乗合", "bus (sleeper (train)) (car)", 1],
       ["停留", "bus (request) stop", 80],
+      ["奪取", "to rob (someone) of", 80],
+      ["強盗", "to rob banks", 90],
+      ["観戦", "watching a (sports) game", 1],
+      ["見物", "watching a game being played", 80],
     ];
     words.forEach(([kanji, gloss, priority], i) => {
       const word = { kanji, kana: `か${i}`, romaji: `ka${i}`, pos: ["n"], glosses: [gloss] };
@@ -784,6 +790,8 @@ describe("searchDictionary without full-text search, as on web", () => {
     ["this", ["此れ", "本年"]],
     ["this year", ["本年"]],
     ["bus", ["乗合", "停留"]],
+    ["rob", ["奪取", "強盗"]],
+    ["watching a game", ["観戦", "見物"]],
   ])("%s finds whole words first", async (query, words) => {
     expect((await search(query)).slice(0, words.length)).toEqual(words);
   });
