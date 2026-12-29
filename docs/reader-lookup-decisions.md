@@ -756,13 +756,20 @@ The span is right about one thing, where the two words meet. So it still wins ag
 it did, and then answers only the side that was tapped: を, or した from する (`splitBeforeSuru`). No tap
 changes but those that got a particle and する in one.
 
-- **A particle** is の, が, を, に, は, へ, と, も, や, か or で, or what the dictionary has as a particle and at most a
-  conjunction or phrase besides: から, まで, だけ, ばかり, のに, とは, でも. ほど is a noun as well and is not one.
+- **A particle** is の, が, を, に, は, へ, と, も, や, か or で, or a common entry that is a particle and at most a
+  conjunction or phrase besides: から, まで, だけ, ばかり, のに, とは, でも. ほど is a noun as well and is not one, and
+  やら and ばかし are not common, so ゲームばかししてる stays as it was.
 - **Any other single kana**, 酢 in すする or さ in さしている, takes no する either. Another reading of the span is the
-  answer there, 啜る and 差す, and where it has none the two are split.
-- **Entries of their own stay**, as the longest or best span: として, とする, もしくは, 音がする, 恋をする.
+  answer there, 啜る and さす, and where it has none the two are split.
+- **Entries of their own stay** where they are common or a conjunction: として, とする, もしくは, 音がする, 恋をする,
+  しかしながら. にして, をして, にせよ and からして are entries too, but rare ones, and the tap splits them as it must in 仕事をして.
 - A drag and the first word of a paragraph ask the same, and there a common word goes first that has
-  the span as a form of its own, 押す for おした. A drag gives both words.
+  the span as a form of its own, 押す for おした. A drag gives both words, and neither again if it was shown.
+- **A drag that begins after the particle** gives する, unless a longer word begins there: 親しい in 彼の[したしい友], 鋭い,
+  出来事, 支度. すると "thereupon" is no such word, in 運動を[すると目が…] it is する and と. A drag that begins inside する,
+  し[た。], gives する and not 下.
+- **The first word of a paragraph** has nothing before it, so an entry written so goes first unless it
+  inflects: やしろ is 社 there and not や.
 
 | taps, right entry first | before | after  | won | lost |
 | ----------------------- | ------ | ------ | --- | ---- |
@@ -779,9 +786,14 @@ Read as well: 3,016 forms, 71 kana and 33 particles before 29 forms of する an
 and the first word of a paragraph answer another word in 460 of them, and did in 1,199. The rest are mostly
 fragments that no text has.
 
+Drags in Tatoeba sentences: of 1,500 that begin with a word like する after a particle 397 change, and of 500 that begin
+inside する 84. する is there now where the particle was, or a wrong verb. No word that was right at the start is lost.
+
 **Accepted, by name:** rare verbs written in kana, in a drag and as the first word only, where the tap had the particle
-before: 臥す and 臥する at がした, 模する at もする, 伸す at のした, 圧す at へした, 醸す at かもした, 枯らす at からした, 物する at ものした and
-位する at くらいした. None is in the samples or the books. A tap on し in 会員にしたい is した, of a span that was にした,
+before: 臥す and 臥する at がした, 模する at もする, 伸す at のした, 圧す at へした, 醸す at かもした, 枯らす at からした, 物する at ものした,
+位する at くらいした and 介する at かいした. None is in the samples or the books. かいして 介して in kana was 匙 on a tap and is かい and する.
+ごしよう in ごしようください was 御 and is 誤使用. After する for すると a drag goes on from と, and can then take it for the
+start of another word: とや 鳥屋 in するとやっかいな, とそん 渡宋 in するとそんなに. A tap on し in 会員にしたい is した, of a span that was にした,
 and not したい. まできました "came as far as" is still wrong, ま 間 before and 摩する now.
 
 **Rejected:**
@@ -790,6 +802,8 @@ and not したい. まできました "came as far as" is still wrong, ま 間 b
   は in 心配はしない became 橋 "bridge", for はし, かり in ばかりしている 雁 "goose", and から in からできている 殻 "shell".
 - **A filter on every noun with する** was rejected before, see "正直にしていれば", and still is.
 - **Splitting at any single kana.** すする became 酢 and する.
+- **する before any longer word where a drag begins.** 彼の[したしい友] became した, 尿 and 友, and 出来事 became でき and 毎.
+- **Rare entries before the split everywhere.** をして is one, and 仕事をして would be one word again.
 
 ### ～ず / ～ずに deinflection
 

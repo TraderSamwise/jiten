@@ -84,7 +84,8 @@ describe.skipIf(!hasBothDbs)("a particle before する", () => {
   });
 
   it("takes another reading for one kana that is no particle", async () => {
-    expect(await taps("月のさしている。", "さしている")).toHaveLength(1);
+    expect(await taps("首のおできが痛い。", "おでき")).toEqual(["おでき: お出来"]);
+    expect(await taps("お茶をすする。", "すする")).toEqual(["すする: 啜る"]);
     expect(show((await smartLookup("すする。", wrap(dict!), wrap(ext!)))[0])).toBe("すする: 啜る");
     expect(await drag("おしたい")).toContain("おしたい: 押す");
   });
@@ -94,6 +95,30 @@ describe.skipIf(!hasBothDbs)("a particle before する", () => {
     expect(await drag("はしない", "", "。")).toEqual(["は: は", "しない: 為る"]);
     expect(await drag("を", "仕事", "した。")).toEqual(["を: を"]);
     expect((await drag("した", "仕事を", "。"))[0]).toBe("した: 為る");
+    const long = await drag("仕事をしていて、電話もしない。");
+    expect(long.filter((word) => word.endsWith(": 為る"))).toHaveLength(1);
+  });
+
+  it.each([
+    ["彼の", "したしい友", "", ["したしい: 親しい", "友: 友"]],
+    ["目が", "するどい人", "。", ["するどい: 鋭い", "人: 人"]],
+    ["昨日の", "できごとを", "話す。", ["できごと: 出来事", "を: を"]],
+    ["運動を", "すると目が", "覚める。", ["する: 為る", "と: と"]],
+    ["握手をし", "た。", "", ["した: 為る"]],
+  ])(
+    "a drag after %s over %s begins with the right word",
+    async (prefix, text, suffix, expected) => {
+      expect((await drag(text, prefix, suffix)).slice(0, expected.length)).toEqual(expected);
+    },
+  );
+
+  it("しかしながら is one word", async () => {
+    const text = "しかしながら、彼は来た。";
+    expect(await taps(text, "しかしながら")).toEqual(["しかしながら: 然しながら"]);
+    expect((await drag(text))[0]).toBe("しかしながら: 然しながら");
+    expect(show((await smartLookup(text, wrap(dict!), wrap(ext!)))[0])).toBe(
+      "しかしながら: 然しながら",
+    );
   });
 
   it("the first word of a paragraph is the particle", async () => {
@@ -101,6 +126,7 @@ describe.skipIf(!hasBothDbs)("a particle before する", () => {
       ["をした。", "を: を"],
       ["からできている。", "から: から"],
       ["として。", "として: として"],
+      ["やしろの前。", "やしろ: 社"],
     ]) {
       expect(show((await smartLookup(text, wrap(dict!), wrap(ext!)))[0])).toBe(expected);
     }
