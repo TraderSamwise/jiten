@@ -246,6 +246,28 @@ it("looks again if they are deleted while they are being made", async () => {
   expect(await countWords()).toBe(5);
 });
 
+it("makes every list if they are deleted when some of a kind have been read", async () => {
+  const { dictDb } = useDatabase() as any;
+  const { getAllAsync } = dictDb;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  dictDb.getAllAsync = async (sql: string, params?: unknown[]) => {
+    if (!/FROM entries/.test(sql) || params![0] !== 4) return getAllAsync(sql, params);
+    await held;
+    return [{ id: 5 }];
+  };
+  await openPage(<ListsScreen />);
+  await settle(100);
+  await act(() => deleteSelectedData(userDb, null, new Set(["lists"])));
+  release();
+  await settle(200);
+  expect(text()).toContain("Default Lists (2)");
+  closePage();
+  await openPage(<ListScreen />, { id: BUILT_IN });
+  await settle(100);
+  expect(text()).toMatch(/Study \(4/);
+});
+
 it("saves the place in an open study session after a refresh from the cloud", async () => {
   const rows = () => userDb.getAllAsync("SELECT id FROM list_entries ORDER BY position");
   const pass = async () => {
@@ -308,21 +330,29 @@ it("still opens a list that is there if they could not be made anew", async () =
   await openPage(<ListsScreen />);
   await settle(100);
   closePage();
+  const place = () =>
+    userDb.getFirstAsync("SELECT study_position FROM lists WHERE id = ?", [BUILT_IN]);
+  await userDb.runAsync("UPDATE lists SET study_position = 3");
   await userDb.runAsync("DELETE FROM app_flags");
   forgetBuiltInLists({ areGone: false });
-  const { runAsync } = userDb;
-  userDb.runAsync = async () => {
-    throw new Error("database or disk is full");
-  };
+  // The old words are out by the time the new ones find no room.
+  await userDb.runAsync(
+    `CREATE TRIGGER full BEFORE INSERT ON list_entries
+     BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`,
+  );
   await openPage(<ListScreen />, { id: BUILT_IN });
   await settle(200);
-  expect(text()).toMatch(/Study \(4/);
+  expect(text()).toMatch(/Study \(/);
+  expect(await countWords()).toBe(4);
+  closePage();
+  await openPage(<StudyScreen />, { listId: BUILT_IN });
+  await settle(200);
+  expect(await place()).toEqual({ study_position: 3 });
   closePage();
   await openPage(<ListsScreen />);
   await settle(100);
   expect(text()).toContain("could not be prepared: database or disk is full");
   expect(text()).toContain("Default Lists (1)");
-  userDb.runAsync = runAsync;
 });
 
 it("takes the failure back once another page has made them, for good", async () => {
