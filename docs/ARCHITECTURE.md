@@ -894,6 +894,27 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 `db/damage.test.ts` damages databases in the old way and runs the provider, the recovery screen and sync on them.
 
+## Response Headers of the Website
+
+`vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers send none of them.
+
+- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use.
+- Everything but `/api/*` and `/proxy/*`: a content policy, as `Content-Security-Policy-Report-Only`. The browser writes what the policy would refuse to its console, and refuses nothing. The proxy sends a policy of its own (`server/routes/proxy.ts`).
+
+What the content policy allows, and for what:
+
+| Source                                                 | Needed by                                                                                                                                    |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `'unsafe-inline'` for scripts and styles               | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline |
+| `'wasm-unsafe-eval'`                                   | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                               |
+| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`            | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                      |
+| `challenges.cloudflare.com`, for scripts and frames    | Clerk's captcha on sign-up                                                                                                                   |
+| `blob:` for workers and media                          | Clerk's timer, and word audio                                                                                                                |
+| `*.turso.io`, `*.r2.dev`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it  |
+| `https:` for images                                    | The picture of an imported article, which can be on any site                                                                                 |
+
+A new outside address has to be added there. No `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` is sent: only the synchronous calls of `expo-sqlite` need them, which the app does not use on the web.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
