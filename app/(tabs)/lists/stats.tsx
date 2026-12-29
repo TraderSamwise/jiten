@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { View, ScrollView, Pressable } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { Text } from "@/components/ui/text";
@@ -42,6 +42,7 @@ import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { getLogicalToday } from "@/lib/day-boundary";
 import type { DictEntry } from "@/db/types";
+import type { WrappedUserDb } from "@/db/user-db";
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.round(ms / 1000);
@@ -94,10 +95,13 @@ export default function StatsScreen() {
   const [dailyActivity, setDailyActivity] = useState<DailyActivity[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [cardDist, setCardDist] = useState<CardDistribution | null>(null);
-  const [leeches, setLeeches] = useState<LeechCard[]>([]);
+  /** Null until they are known. */
+  const [leeches, setLeeches] = useState<LeechCard[] | null>(null);
   const [clusters, setClusters] = useState<ConfusionCluster[]>([]);
   const [todayClusters, setTodayClusters] = useState<ConfusionCluster[]>([]);
   const [entryMap, setEntryMap] = useState<Map<number, DictEntry>>(new Map());
+  /** What the data above is of. */
+  const shownRef = useRef<{ userDb: WrappedUserDb; lid: string | undefined } | null>(null);
 
   // Day drill-down
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -143,9 +147,10 @@ export default function StatsScreen() {
   /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
   async function loadAllData(isCurrent: () => boolean) {
     if (!userDb) return;
-    setLoading(true);
-
     const lid = scope === "list" ? listId : undefined;
+    // After a sync the numbers stay on the screen until the new ones are there.
+    const isShown = shownRef.current?.userDb === userDb && shownRef.current.lid === lid;
+    setLoading(!isShown);
 
     const [todayData, streakData, activityData, sessionData, confusionData, todayConfClusters] =
       await Promise.all([
@@ -157,17 +162,13 @@ export default function StatsScreen() {
         buildDayConfusionClusters(userDb, todayStr, lid, dayResetHour),
       ]);
 
-    // Card distribution + leeches only for per-list scope
+    // Card distribution only for per-list scope, as the leeches below
     const dist = lid
       ? await getCardStateDistribution(userDb, lid, list?.flashcardMode ?? "srs")
       : null;
-    const leechData = lid ? (await getLeechCards(userDb, lid, 8, 0.6)).slice(0, 10) : [];
 
-    // Resolve entry names for leeches, confusion clusters, and today's mix-ups
+    // Resolve entry names for confusion clusters and today's mix-ups
     const entryIds = new Set<number>();
-    for (const l of leechData) {
-      if (l.kanjiLiteral == null) entryIds.add(l.entryId);
-    }
     for (const cp of confusionData) {
       if (cp.kanjiLiteralA == null) entryIds.add(cp.entryIdA);
       if (cp.kanjiLiteralB == null) entryIds.add(cp.entryIdB);
@@ -177,7 +178,12 @@ export default function StatsScreen() {
         if (e.kanjiLiteral == null) entryIds.add(e.entryId);
       }
     }
-    const entries = dictDb && entryIds.size > 0 ? await getEntries(dictDb, [...entryIds]) : [];
+    const loadNames = async (ids: number[]) => {
+      const entries = dictDb && ids.length > 0 ? await getEntries(dictDb, ids) : [];
+      if (!isCurrent()) return;
+      setEntryMap((prev) => new Map([...prev, ...entries.map((e) => [e.id, e] as const)]));
+    };
+    await loadNames([...entryIds]);
 
     if (!isCurrent()) return;
     setTodaySummary(todayData);
@@ -187,9 +193,14 @@ export default function StatsScreen() {
     setTodayClusters(todayConfClusters);
     setClusters(buildConfusionClusters(confusionData));
     setCardDist(dist);
-    setLeeches(leechData);
-    setEntryMap(new Map(entries.map((e) => [e.id, e])));
+    if (!isShown) setLeeches(null);
+    shownRef.current = { userDb, lid };
     setLoading(false);
+
+    // Last, as this reads every review of the list
+    const leechData = lid ? (await getLeechCards(userDb, lid, 8, 0.6)).slice(0, 10) : [];
+    await loadNames(leechData.filter((l) => l.kanjiLiteral == null).map((l) => l.entryId));
+    if (isCurrent()) setLeeches(leechData);
   }
 
   async function loadDayDetail(day: string, isCurrent: () => boolean) {
@@ -453,7 +464,7 @@ export default function StatsScreen() {
           </Card>
 
           {/* Leeches (per-list only) */}
-          {leeches.length > 0 && (
+          {leeches && leeches.length > 0 && (
             <Card>
               <Text className="text-sm font-semibold text-muted-foreground mb-3">Leeches</Text>
               <View className="gap-2">
@@ -492,7 +503,7 @@ export default function StatsScreen() {
                 onPressKanji={handlePressKanji}
               />
             </Card>
-          ) : leeches.length === 0 ? (
+          ) : leeches?.length === 0 ? (
             <Card>
               <Text className="text-sm font-semibold text-muted-foreground mb-2">
                 Trouble Spots

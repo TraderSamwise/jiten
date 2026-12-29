@@ -278,26 +278,30 @@ export async function deleteSelectedData(
 ): Promise<void> {
   const now = new Date().toISOString();
 
-  for (const key of categories) {
-    const cat = DATA_CATEGORIES[key];
-    if (!cat) continue;
+  const deleteHere = async (tx: WrappedUserDb) => {
+    for (const key of categories) {
+      const cat = DATA_CATEGORIES[key];
+      if (!cat) continue;
 
-    // Soft-delete mutable tables (syncs via updated_at)
-    for (const table of cat.mutable) {
-      await db.runAsync(
-        `UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE deleted_at IS NULL`,
-        [now, now],
-      );
+      // Soft-delete mutable tables (syncs via updated_at)
+      for (const table of cat.mutable) {
+        await tx.runAsync(
+          `UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE deleted_at IS NULL`,
+          [now, now],
+        );
+      }
+
+      // First, so that nothing is deleted here only
+      if (cat.append.includes("practice_sessions")) await noteHistoryCleared(tx, now);
+
+      // Hard-delete append tables, and those of this device only
+      for (const table of [...cat.append, ...(cat.local ?? [])]) {
+        await tx.runAsync(`DELETE FROM ${table}`);
+      }
     }
-
-    // First, so that nothing is deleted here only
-    if (cat.append.includes("practice_sessions")) await noteHistoryCleared(db, now);
-
-    // Hard-delete append tables, and those of this device only
-    for (const table of [...cat.append, ...(cat.local ?? [])]) {
-      await db.runAsync(`DELETE FROM ${table}`);
-    }
-  }
+  };
+  // None of these tables is a parent. With foreign keys on, SQLite would still look at each row.
+  await writeForSure(db, deleteHere, { anyParent: true });
 
   // Hard-delete append tables remotely (can't sync deletions for append-only). All at once, as
   // each waits minutes for a cloud that does not answer. Sessions are left to the next sync: this

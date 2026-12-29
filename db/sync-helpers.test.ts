@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { createTestDb } from "@/test/test-db";
+import { describe, expect, it, vi } from "vitest";
+import { createNativeTestDb } from "@/test/native-user-db";
+import { createTestDb, withStatements } from "@/test/test-db";
+import { changeDataOwner } from "./data-owner";
 import {
   CLOUD_APPEND_TABLES,
   DATA_CATEGORIES,
@@ -8,6 +10,8 @@ import {
   hasLocalData,
   wipeAccountData,
 } from "./sync-helpers";
+
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 
 describe("sync helper table contracts", () => {
   it("keeps only practice session summaries in live cloud append sync", () => {
@@ -50,17 +54,109 @@ describe("sync helper table contracts", () => {
     db.close();
   });
 
+  it.each([
+    ["web", createTestDb],
+    ["native", createNativeTestDb],
+  ])("leaves no row in any table when the account changes, on %s", async (_, open) => {
+    const db = open();
+    const tables = (
+      await db.getAllAsync<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+      )
+    ).map((table) => table.name);
+    const count = async () => {
+      const rows: Record<string, number> = {};
+      for (const name of tables)
+        rows[name] = (await db.getFirstAsync<{ n: number }>(
+          `SELECT COUNT(*) AS n FROM ${name}`,
+        ))!.n;
+      return rows;
+    };
+    // Rows that belong to each other, as every id is the same, and some that belong to none.
+    await db.runAsync("PRAGMA foreign_keys = OFF");
+    for (const name of tables) {
+      const columns = await db.getAllAsync<{ name: string; type: string }>(
+        `PRAGMA table_info(${name})`,
+      );
+      for (const id of ["a", "b"])
+        await db.runAsync(
+          `INSERT INTO ${name} VALUES (${columns.map(() => "?").join(", ")})`,
+          columns.map((column) =>
+            column.type === "TEXT" ? (column.name === "list_id" ? "a" : id) : id === "a" ? 1 : 2,
+          ),
+        );
+    }
+    await db.runAsync("PRAGMA foreign_keys = ON");
+    expect(Object.values(await count()).every((n) => n === 2)).toBe(true);
+
+    const deletedOneByOne: string[] = [];
+    const watched = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
+        // With them on, SQLite looks at every row of a table that has any.
+        const keys = await own.getFirstAsync<{ foreign_keys: number }>("PRAGMA foreign_keys");
+        if (/^DELETE FROM (lists|list_entries|srs_cards|review_logs)$/.test(sql))
+          if (keys!.foreign_keys === 1) deletedOneByOne.push(sql);
+        return own.runAsync(sql, params);
+      },
+    }));
+    await changeDataOwner(watched, "next", wipeAccountData);
+    const { sync_meta: notes, ...rows } = await count();
+    expect(Object.entries(rows).filter(([, n]) => n > 0)).toEqual([]);
+    expect(notes).toBeGreaterThan(0);
+    const values = await db.getAllAsync<{ value: string }>("SELECT value FROM sync_meta");
+    expect(values.map(({ value }) => value).filter((value) => /^[ab]$/.test(value))).toEqual([]);
+    expect(deletedOneByOne).toEqual([]);
+    expect(await db.getFirstAsync("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
+    db.close();
+  });
+
+  it("deletes the reviews without a look at each, and all that was chosen or nothing", async () => {
+    const db = createTestDb();
+    await db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', 1, '', 0, 0, 0, 0, 0, 0, 0, '', '')`,
+    );
+    await db.runAsync("INSERT INTO review_logs VALUES ('r', 'c', 3, 0, '', 0, 0, 0, 0, '')");
+    await db.runAsync(
+      "INSERT INTO review_marks (id, entry_id, marked_at) VALUES ('m', 1, '2026-12-01')",
+    );
+    const left = () =>
+      db.getFirstAsync(
+        `SELECT (SELECT COUNT(*) FROM srs_cards WHERE deleted_at IS NULL) AS cards,
+           (SELECT COUNT(*) FROM review_logs) AS reviews, (SELECT COUNT(*) FROM review_marks) AS marks`,
+      );
+    let keys: unknown;
+    let isBroken = true;
+    const watched = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
+        if (sql === "DELETE FROM review_logs")
+          keys = await own.getFirstAsync("PRAGMA foreign_keys");
+        if (isBroken && sql === "DELETE FROM review_marks") throw new Error("disk I/O error");
+        return own.runAsync(sql, params);
+      },
+    }));
+    const deleting = () => deleteSelectedData(watched, null, new Set(["flashcards", "marks"]));
+    await expect(deleting()).rejects.toThrow("disk I/O error");
+    expect(await left()).toEqual({ cards: 1, reviews: 1, marks: 1 });
+    isBroken = false;
+    await deleting();
+    expect(await left()).toEqual({ cards: 0, reviews: 0, marks: 0 });
+    expect(keys).toEqual({ foreign_keys: 0 });
+    expect(await db.getFirstAsync("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
+    db.close();
+  });
+
   it("has every table of the user's in a category of Delete Data", async () => {
     const db = createTestDb();
     const cleared = new Set<string>();
-    const watched = {
-      ...db,
-      runAsync: async (sql: string, params?: any[]) => {
+    const watched = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
         const table = /^(?:DELETE FROM|UPDATE) (\w+)/.exec(sql)?.[1];
         if (table) cleared.add(table);
-        return db.runAsync(sql, params);
+        return own.runAsync(sql, params);
       },
-    };
+    }));
     await deleteSelectedData(watched, null, new Set(Object.keys(DATA_CATEGORIES)));
     const tables = await db.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",

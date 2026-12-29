@@ -9,7 +9,7 @@ import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 /** How many migrations each schema released before today's had. */
 export const RELEASES = [
   9, 15, 16, 17, 18, 21, 23, 24, 25, 27, 31, 34, 35, 36, 37, 38, 45, 49, 52, 53, 55, 57, 59, 76, 77,
-  80, 81, 84, 85, 86, 87, 89, 92, 95, 98, 99, 103,
+  80, 81, 84, 85, 86, 87, 89, 92, 95, 98, 99, 103, 111,
 ];
 /** From here on a release recorded how far it had come. Before, it ran them all at every launch. */
 const FIRST_VERSIONED = 77;
