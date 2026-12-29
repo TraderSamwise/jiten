@@ -344,7 +344,7 @@ export default function ConnectGameScreen() {
       <CustomHeaderScreen>
         {/* Header */}
         <View className="flex-row items-center px-4 py-3 border-b border-border" style={webBgStyle}>
-          <Pressable onPress={handleClose} className="p-1 mr-3">
+          <Pressable onPress={handleClose} className="p-1 mr-3" accessibilityLabel="Close">
             <X size={24} className="text-foreground" />
           </Pressable>
           <Text className="text-lg font-semibold text-foreground flex-1">Connect Game</Text>
@@ -381,6 +381,7 @@ export default function ConnectGameScreen() {
                     { value: "survival" as ConnectGameMode, label: "Survival" },
                     { value: "zen" as ConnectGameMode, label: "Zen" },
                   ]}
+                  label="Mode"
                   value={gameMode}
                   onChange={setGameMode}
                   fullWidth
@@ -397,6 +398,7 @@ export default function ConnectGameScreen() {
                       { value: "90" as string, label: "90s" },
                       { value: "120" as string, label: "120s" },
                     ]}
+                    label="Duration"
                     value={String(timedDuration)}
                     onChange={(v) => setTimedDuration(Number(v) as TimedDuration)}
                     fullWidth
@@ -413,6 +415,7 @@ export default function ConnectGameScreen() {
                     { value: "normal" as SpeedPreset, label: "Normal" },
                     { value: "hard" as SpeedPreset, label: "Hard" },
                   ]}
+                  label="Speed"
                   value={speedPreset}
                   onChange={setSpeedPreset}
                   fullWidth

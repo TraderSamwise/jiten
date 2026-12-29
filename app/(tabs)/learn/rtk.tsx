@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useAtomValue } from "jotai";
 
 import { Card } from "@/components/ui/card";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useSync } from "@/db/sync-provider";
@@ -66,9 +67,9 @@ function NodeTile({
     <Pressable
       onPress={onPress}
       hitSlop={4}
-      accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ busy: opening, disabled: opening }}
+      disabled={opening}
+      aria-busy={opening}
       className={`min-h-[56px] min-w-[76px] items-center justify-center rounded-xl px-3 py-2 active:opacity-80 ${skin} ${
         opening ? "opacity-70" : ""
       }`}
@@ -349,7 +350,6 @@ function LessonCard({
             <Pressable
               onPress={onToggle}
               hitSlop={4}
-              accessibilityRole="button"
               accessibilityLabel={`Show fewer nodes of lesson ${row.unit}`}
               className="min-h-[56px] min-w-[76px] items-center justify-center rounded-xl border border-dashed border-muted-foreground px-3 py-2 active:opacity-80"
             >
@@ -362,7 +362,6 @@ function LessonCard({
             <Pressable
               onPress={onToggle}
               hitSlop={4}
-              accessibilityRole="button"
               accessibilityLabel={`Show the remaining ${hidden} nodes of lesson ${row.unit}`}
               className="min-h-[56px] min-w-[76px] items-center justify-center rounded-xl border border-dashed border-muted-foreground px-3 py-2 active:opacity-80"
             >
@@ -441,6 +440,7 @@ export default function RtkScreen() {
         <View>
           <SegmentedControl
             fullWidth
+            label="What to do"
             value={mode}
             onChange={setMode}
             options={[

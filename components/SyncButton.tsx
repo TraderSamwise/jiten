@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { Platform, Pressable } from "react-native";
+import { Platform } from "react-native";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -12,6 +12,7 @@ import { RefreshCw } from "@/lib/icons";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
+import { Pressable } from "@/components/ui/pressable";
 
 interface SyncButtonProps {
   /** Called after sync completes to reload screen data */
@@ -80,6 +81,8 @@ export function SyncButton({ onSyncComplete }: SyncButtonProps) {
     <>
       <Pressable
         onPress={handlePress}
+        accessibilityLabel="Sync"
+        aria-busy={isSyncing}
         style={{
           position: "absolute",
           top: 53,

@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Pressable, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator } from "react-native";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Check, X, ChevronLeft, ChevronRight } from "@/lib/icons";
 import { EntrySummary } from "@/components/EntrySummary";
@@ -88,15 +89,26 @@ export function DayReviewDetail({
     <View>
       {/* Day navigation header */}
       <View className="flex-row items-center justify-between mb-2">
-        <Pressable onPress={navigatePrev} className="p-1" hitSlop={8}>
+        <Pressable
+          onPress={navigatePrev}
+          className="p-1"
+          hitSlop={8}
+          accessibilityLabel="Previous day"
+        >
           <ChevronLeft size={20} className="text-foreground" />
         </Pressable>
-        <Pressable onPress={onClose}>
+        <Pressable onPress={onClose} accessibilityLabel={`Close ${formatDayHeader(day, today)}`}>
           <Text className="text-base font-semibold text-foreground">
             {formatDayHeader(day, today)}
           </Text>
         </Pressable>
-        <Pressable onPress={navigateNext} className="p-1" hitSlop={8} disabled={isToday}>
+        <Pressable
+          onPress={navigateNext}
+          className="p-1"
+          hitSlop={8}
+          disabled={isToday}
+          accessibilityLabel="Next day"
+        >
           <ChevronRight size={20} className={isToday ? "text-muted" : "text-foreground"} />
         </Pressable>
       </View>
@@ -193,13 +205,21 @@ function EntryRow({
 }) {
   return (
     <Pressable onPress={onPress} className="flex-row items-center gap-2 py-1.5 px-1">
-      {result.correct && !result.assisted ? (
-        <Check size={14} className="text-green-500" />
-      ) : result.correct && result.assisted ? (
-        <Check size={14} className="text-yellow-500" />
-      ) : (
-        <X size={14} className="text-red-500" />
-      )}
+      <View
+        role="img"
+        collapsable={false} // or the phones leave this view out, and its label with it
+        accessibilityLabel={
+          !result.correct ? "Wrong" : result.assisted ? "Right with help" : "Right"
+        }
+      >
+        {result.correct && !result.assisted ? (
+          <Check size={14} className="text-green-500" />
+        ) : result.correct && result.assisted ? (
+          <Check size={14} className="text-yellow-500" />
+        ) : (
+          <X size={14} className="text-red-500" />
+        )}
+      </View>
       <View className="flex-1">
         {result.kanjiLiteral ? (
           <Text className="text-base text-foreground">{result.kanjiLiteral}</Text>

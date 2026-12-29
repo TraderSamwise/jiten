@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   ScrollView,
-  Pressable,
   Linking,
   Platform,
   InteractionManager,
@@ -11,6 +10,7 @@ import {
 } from "react-native";
 import { useNavigation } from "expo-router";
 import { useTabRouter } from "@/lib/navigation";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -221,6 +221,8 @@ export function WordDetail({ entryId }: WordDetailProps) {
           ref={bookmarkRef}
           onPress={() => measureAndRun(handlePress)}
           onLongPress={() => measureAndRun(handleLongPress)}
+          accessibilityLabel="Bookmark"
+          selected={isBookmarked}
           className="p-1"
         >
           <Bookmark

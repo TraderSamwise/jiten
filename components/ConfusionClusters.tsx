@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Pressable } from "react-native";
+import { View } from "react-native";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { ConfusionCluster } from "@/lib/practice-stats";
 import type { DictEntry } from "@/db/types";

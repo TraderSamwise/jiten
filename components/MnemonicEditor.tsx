@@ -2,12 +2,12 @@ import React, { useMemo, useRef, useState } from "react";
 import {
   View,
   TextInput,
-  Pressable,
   Platform,
   type NativeSyntheticEvent,
   type TextInputSelectionChangeEventData,
   type TextInputKeyPressEventData,
 } from "react-native";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
 import type { KanjiPrimitive } from "@/db/types";
@@ -174,7 +174,12 @@ export function MnemonicEditor({
               Link “{ambient.span.text}” → {ambient.candidate.keyword ?? ambient.candidate.target}
             </Text>
           </Pressable>
-          <Pressable onPressIn={holdFocus} onPress={dismissAmbient} className="px-2 py-1">
+          <Pressable
+            onPressIn={holdFocus}
+            onPress={dismissAmbient}
+            className="px-2 py-1"
+            accessibilityLabel="Dismiss suggestion"
+          >
             <Text className="text-sm text-muted-foreground">✕</Text>
           </Pressable>
         </View>
@@ -192,6 +197,7 @@ export function MnemonicEditor({
         multiline
         textAlignVertical="top"
         placeholder="Write your mnemonic story..."
+        accessibilityLabel="Mnemonic story"
         placeholderTextColor="#999"
         autoFocus={autoFocus}
         onBlur={onBlur}

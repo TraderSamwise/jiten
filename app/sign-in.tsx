@@ -94,6 +94,7 @@ function SignInScreen() {
             <TextInput
               className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3"
               placeholder="Email"
+              accessibilityLabel="Email"
               placeholderTextColor="#9ca3af"
               value={email}
               onChangeText={setEmail}
@@ -109,6 +110,7 @@ function SignInScreen() {
               ref={passwordRef}
               className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3"
               placeholder="Password"
+              accessibilityLabel="Password"
               placeholderTextColor="#9ca3af"
               value={password}
               onChangeText={setPassword}
@@ -142,6 +144,7 @@ function SignInScreen() {
             <TextInput
               className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3 text-center text-lg tracking-widest"
               placeholder="Verification code"
+              accessibilityLabel="Verification code"
               placeholderTextColor="#9ca3af"
               value={code}
               onChangeText={setCode}

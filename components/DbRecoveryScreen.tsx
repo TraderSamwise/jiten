@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { View, ScrollView, Pressable, Platform, StyleSheet, Text } from "react-native";
+import { View, ScrollView, Platform, StyleSheet, Text } from "react-native";
 import * as SQLite from "expo-sqlite";
 import { isDamageError } from "@/db/db-errors";
 import { getSyncMeta } from "@/db/sync-local";
@@ -7,6 +7,7 @@ import type { WrappedUserDb } from "@/db/user-db";
 import { saveBackupFile } from "@/lib/backup-file";
 import { alert } from "@/lib/confirm";
 import { attemptBackup, BACKUP_TABLES, type BackupResult } from "@/lib/data-backup";
+import { Pressable } from "@/components/ui/pressable";
 
 /** The `source` of an error for which the database does not open. */
 export const DATABASE_INIT = "Database Init";
@@ -116,7 +117,7 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
       </View>
 
       {error.stack && (
-        <Pressable onPress={() => setShowStack(!showStack)}>
+        <Pressable onPress={() => setShowStack(!showStack)} aria-expanded={showStack}>
           <Text style={s.toggleText}>{showStack ? "Hide" : "Show"} Stack Trace</Text>
         </Pressable>
       )}

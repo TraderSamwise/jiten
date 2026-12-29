@@ -791,8 +791,9 @@ Use `Pressable` from `components/ui/pressable.tsx`, not the one of react-native.
 - `selected` marks an option or a toggle as chosen. The web is told with `aria-pressed` and the phones with `accessibilityState.selected`, as react-native-web ignores `accessibilityState`. Of the other states, `aria-expanded` and `aria-busy` work on both, and `disabled` is enough by itself.
 - **A button holds no other control.** A browser would press the outer one at a space typed into a field inside, and VoiceOver does not see what is inside. An area with controls in it is `pressedBy="pointer"`: it takes taps and nothing else. A part of it without controls, mostly its title, is `pressedBy="keys"` and does the same for the keyboard and screen readers. See the cards in `app/(tabs)/lists/index.tsx`.
 - **A backdrop is `pressedBy="pointer"` too**, if something else closes what lies on it. If nothing does, it is a button named "Close", beside what lies on it and not around it.
+- **An icon by itself needs an `accessibilityLabel`**, and so does a sign such as "+" and every text field, as a placeholder goes away. The same control has the same name everywhere: "Back", "Close", "Bookmark", "Settings". `SwitchRow` names its switch after the text beside it, and `SegmentedControl` asks for a `label` of the whole.
 
-`test/real-pages.tsx` draws the real pages with react-native-web in jsdom, and `pressKey` does what a browser does with Enter and Space.
+`test/control-names.test.tsx` opens every main page and fails on a control without a role or a name. A new page belongs in its list. `test/real-pages.tsx` draws the real pages with react-native-web in jsdom, and `pressKey` does what a browser does with Enter and Space.
 
 ## Several Windows On Web
 

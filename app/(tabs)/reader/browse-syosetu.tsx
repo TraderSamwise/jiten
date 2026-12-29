@@ -106,6 +106,7 @@ export default function BrowseSyosetuScreen() {
       <View className="px-4 py-3">
         <Input
           placeholder="Search novels..."
+          accessibilityLabel="Search novels"
           value={query}
           onChangeText={setQuery}
           returnKeyType="search"

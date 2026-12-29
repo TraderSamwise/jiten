@@ -300,7 +300,7 @@ export default function MarkedForReviewScreen() {
     <CustomHeaderScreen>
       {/* Header */}
       <View className="flex-row items-center px-4 py-3 border-b border-border" style={webBgStyle}>
-        <Pressable onPress={goBack} className="p-1 mr-3">
+        <Pressable onPress={goBack} className="p-1 mr-3" accessibilityLabel="Back">
           <ChevronLeft size={24} className="text-foreground" />
         </Pressable>
         <Text className="text-lg font-semibold text-foreground flex-1">Marked for Review</Text>

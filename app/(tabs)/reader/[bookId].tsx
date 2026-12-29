@@ -7,7 +7,6 @@ import {
   Linking,
   Platform,
   ScrollView,
-  Switch,
   GestureResponderEvent,
   LayoutChangeEvent,
 } from "react-native";
@@ -20,6 +19,7 @@ import { FuriganaPinSheet } from "@/components/FuriganaPinSheet";
 import { PhasedLoadingOverlay } from "@/components/PhasedLoadingOverlay";
 import { Separator } from "@/components/ui/separator";
 import { Pressable } from "@/components/ui/pressable";
+import { SwitchRow } from "@/components/ui/switch-row";
 import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
@@ -69,6 +69,7 @@ const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
 const TOOLBAR_SIDE_MARGIN = 8;
 const ADVANCED_FADE_MS = 180;
+const LOOKUP_MODE_NAMES = { auto: "automatic", word: "words", name: "names" };
 
 /** Of what is drawn but not seen, once it has faded: no screen reader and no Tab key finds it. */
 const unseen = (isUnseen: boolean) => ({
@@ -816,14 +817,18 @@ export default function BookReaderScreen() {
           </>
         ) : (
           <>
-            <Pressable onPress={() => goBack()} className="p-2">
+            <Pressable onPress={() => goBack()} className="p-2" accessibilityLabel="Back">
               <ChevronLeft size={24} className="text-foreground" />
             </Pressable>
             <Text className="flex-1 text-base font-medium text-foreground" numberOfLines={1}>
               {book?.title ?? ""}
             </Text>
             {book && book.source !== "import" && (
-              <Pressable onPress={handleToggleSaved} className="p-2">
+              <Pressable
+                onPress={handleToggleSaved}
+                className="p-2"
+                accessibilityLabel={book.saved === 1 ? "Remove from library" : "Save to library"}
+              >
                 {book.saved === 1 ? (
                   <Trash2 size={20} className="text-muted-foreground" />
                 ) : (
@@ -832,7 +837,11 @@ export default function BookReaderScreen() {
               </Pressable>
             )}
             {book && extendedDb && (
-              <Pressable onPress={cycleLookupMode} className="min-w-[40px] items-center px-2 py-1">
+              <Pressable
+                onPress={cycleLookupMode}
+                className="min-w-[40px] items-center px-2 py-1"
+                accessibilityLabel={`Look up: ${LOOKUP_MODE_NAMES[lookupMode]}`}
+              >
                 {lookupMode === "name" ? (
                   <User size={20} className="text-primary" />
                 ) : lookupMode === "word" ? (
@@ -843,7 +852,11 @@ export default function BookReaderScreen() {
               </Pressable>
             )}
             {book && (
-              <Pressable onPress={toggleSettings} className="p-2">
+              <Pressable
+                onPress={toggleSettings}
+                className="p-2"
+                accessibilityLabel="Reader settings"
+              >
                 <SlidersHorizontal size={20} className="text-foreground" />
               </Pressable>
             )}
@@ -878,6 +891,7 @@ export default function BookReaderScreen() {
                         }))
                       }
                       disabled={draftSettings.fontSize <= 14}
+                      accessibilityLabel="Smaller text"
                       className={`h-10 w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize <= 14 ? "opacity-30" : ""}`}
                     >
                       <Text className="text-lg text-foreground">A-</Text>
@@ -893,6 +907,7 @@ export default function BookReaderScreen() {
                         }))
                       }
                       disabled={draftSettings.fontSize >= 32}
+                      accessibilityLabel="Larger text"
                       className={`h-10 w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize >= 32 ? "opacity-30" : ""}`}
                     >
                       <Text className="text-lg text-foreground">A+</Text>
@@ -980,37 +995,29 @@ export default function BookReaderScreen() {
                   ))}
 
                   <View className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3">
-                    <View className="flex-row items-center justify-between gap-3">
-                      <View className="flex-1">
-                        <Text className="text-sm font-medium text-foreground">Counters</Text>
-                        <Text className="text-xs text-muted-foreground">
-                          Show furigana for counters.
-                        </Text>
-                      </View>
-                      <Switch
-                        value={draftSettings.readerCounterFurigana}
-                        onValueChange={(value) =>
-                          setDraftSettings((prev) => ({ ...prev, readerCounterFurigana: value }))
-                        }
-                      />
-                    </View>
+                    <SwitchRow
+                      label="Counters"
+                      hint="Show furigana for counters."
+                      value={draftSettings.readerCounterFurigana}
+                      onValueChange={(value) =>
+                        setDraftSettings((prev) => ({ ...prev, readerCounterFurigana: value }))
+                      }
+                      className="gap-3"
+                      labelClassName="font-medium"
+                    />
                   </View>
 
                   <View className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3">
-                    <View className="flex-row items-center justify-between gap-3">
-                      <View className="flex-1">
-                        <Text className="text-sm font-medium text-foreground">Names</Text>
-                        <Text className="text-xs text-muted-foreground">
-                          Show furigana for names.
-                        </Text>
-                      </View>
-                      <Switch
-                        value={draftSettings.readerNameFurigana}
-                        onValueChange={(value) =>
-                          setDraftSettings((prev) => ({ ...prev, readerNameFurigana: value }))
-                        }
-                      />
-                    </View>
+                    <SwitchRow
+                      label="Names"
+                      hint="Show furigana for names."
+                      value={draftSettings.readerNameFurigana}
+                      onValueChange={(value) =>
+                        setDraftSettings((prev) => ({ ...prev, readerNameFurigana: value }))
+                      }
+                      className="gap-3"
+                      labelClassName="font-medium"
+                    />
                   </View>
 
                   <View className="gap-2">
@@ -1042,25 +1049,19 @@ export default function BookReaderScreen() {
                       >
                         {hasSourceFurigana && (
                           <View className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 mb-2">
-                            <View className="flex-row items-center justify-between gap-3">
-                              <View className="flex-1">
-                                <Text className="text-sm font-medium text-foreground">
-                                  Source furigana
-                                </Text>
-                                <Text className="text-xs text-muted-foreground">
-                                  Use furigana already embedded in the book.
-                                </Text>
-                              </View>
-                              <Switch
-                                value={draftSettings.sourceFuriganaEnabled}
-                                onValueChange={(value) =>
-                                  setDraftSettings((prev) => ({
-                                    ...prev,
-                                    sourceFuriganaEnabled: value,
-                                  }))
-                                }
-                              />
-                            </View>
+                            <SwitchRow
+                              label="Source furigana"
+                              hint="Use furigana already embedded in the book."
+                              value={draftSettings.sourceFuriganaEnabled}
+                              onValueChange={(value) =>
+                                setDraftSettings((prev) => ({
+                                  ...prev,
+                                  sourceFuriganaEnabled: value,
+                                }))
+                              }
+                              className="gap-3"
+                              labelClassName="font-medium"
+                            />
                           </View>
                         )}
                         {readingPatternRules.map(([rule, label]) => (
@@ -1133,25 +1134,19 @@ export default function BookReaderScreen() {
                         >
                           {hasSourceFurigana && (
                             <View className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3">
-                              <View className="flex-row items-center justify-between gap-3">
-                                <View className="flex-1">
-                                  <Text className="text-sm font-medium text-foreground">
-                                    Source furigana
-                                  </Text>
-                                  <Text className="text-xs text-muted-foreground">
-                                    Use furigana already embedded in the book.
-                                  </Text>
-                                </View>
-                                <Switch
-                                  value={draftSettings.sourceFuriganaEnabled}
-                                  onValueChange={(value) =>
-                                    setDraftSettings((prev) => ({
-                                      ...prev,
-                                      sourceFuriganaEnabled: value,
-                                    }))
-                                  }
-                                />
-                              </View>
+                              <SwitchRow
+                                label="Source furigana"
+                                hint="Use furigana already embedded in the book."
+                                value={draftSettings.sourceFuriganaEnabled}
+                                onValueChange={(value) =>
+                                  setDraftSettings((prev) => ({
+                                    ...prev,
+                                    sourceFuriganaEnabled: value,
+                                  }))
+                                }
+                                className="gap-3"
+                                labelClassName="font-medium"
+                              />
                             </View>
                           )}
                           {readingPatternRules.map(([rule, label]) => (
@@ -1211,22 +1206,16 @@ export default function BookReaderScreen() {
                   <Separator className="opacity-40" />
 
                   <View className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3">
-                    <View className="flex-row items-center justify-between gap-3">
-                      <View className="flex-1">
-                        <Text className="text-sm font-medium text-foreground">
-                          Bookmarked words
-                        </Text>
-                        <Text className="text-xs text-muted-foreground">
-                          Highlight bookmarked words in the reader.
-                        </Text>
-                      </View>
-                      <Switch
-                        value={draftSettings.readerBookmarkHighlights}
-                        onValueChange={(value) =>
-                          setDraftSettings((prev) => ({ ...prev, readerBookmarkHighlights: value }))
-                        }
-                      />
-                    </View>
+                    <SwitchRow
+                      label="Bookmarked words"
+                      hint="Highlight bookmarked words in the reader."
+                      value={draftSettings.readerBookmarkHighlights}
+                      onValueChange={(value) =>
+                        setDraftSettings((prev) => ({ ...prev, readerBookmarkHighlights: value }))
+                      }
+                      className="gap-3"
+                      labelClassName="font-medium"
+                    />
                     {draftSettings.readerBookmarkHighlights && highlightableLists.length > 0 && (
                       <View className="mt-3 gap-2">
                         <Text className="text-xs text-muted-foreground">
@@ -1269,20 +1258,16 @@ export default function BookReaderScreen() {
                   </View>
 
                   <View className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3">
-                    <View className="flex-row items-center justify-between gap-3">
-                      <View className="flex-1">
-                        <Text className="text-sm font-medium text-foreground">Page animations</Text>
-                        <Text className="text-xs text-muted-foreground">
-                          Animate page turns in the reader.
-                        </Text>
-                      </View>
-                      <Switch
-                        value={draftSettings.pageAnimations}
-                        onValueChange={(value) =>
-                          setDraftSettings((prev) => ({ ...prev, pageAnimations: value }))
-                        }
-                      />
-                    </View>
+                    <SwitchRow
+                      label="Page animations"
+                      hint="Animate page turns in the reader."
+                      value={draftSettings.pageAnimations}
+                      onValueChange={(value) =>
+                        setDraftSettings((prev) => ({ ...prev, pageAnimations: value }))
+                      }
+                      className="gap-3"
+                      labelClassName="font-medium"
+                    />
                   </View>
                 </ScrollView>
               )}
