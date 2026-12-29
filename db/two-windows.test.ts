@@ -197,6 +197,8 @@ describe("a third window", () => {
 describe("a dictionary update", () => {
   it("still says that it failed after the databases went away and came back", async () => {
     const downloads: (() => void)[] = [];
+    // Without the full one, that would be downloaded and bring the update by itself.
+    origin.stored.set("dict-db-full", "true");
     const a = await openWindow("A");
     a.hide();
     const b = await openWindow("B");
@@ -208,7 +210,8 @@ describe("a dictionary update", () => {
     b.hide();
     a.show();
     await wait(2000);
-    a.press("Update Dictionary");
+    expect(a.userDb).not.toBeNull();
+    a.press("Update (");
     await wait(100);
     expect(downloads).toHaveLength(1);
 
@@ -220,8 +223,9 @@ describe("a dictionary update", () => {
     await wait(2000);
     downloads[0]();
     await wait(1000);
-    expect(a.text).toContain("Download failed");
-    expect(a.text).toContain("Retry");
+    expect(a.text).toContain("App");
+    expect(a.text).toContain("The dictionary was not updated.");
+    expect(a.text).toContain("Try again");
   });
 });
 

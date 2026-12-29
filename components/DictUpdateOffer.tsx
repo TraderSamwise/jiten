@@ -1,0 +1,73 @@
+import React from "react";
+import { View } from "react-native";
+import { useAtom } from "jotai";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Text } from "@/components/ui/text";
+import { sizeToFetch } from "@/db/dict-download";
+import { useDatabase } from "@/db/provider";
+import { dismissedDictUpdateAtom } from "@/stores/settings";
+
+/** Beside the app, which goes on with the installed dictionary until the new one is there. */
+export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boolean }) {
+  const { downloadStatus: status, backgroundStatus, startDownload } = useDatabase();
+  const [dismissed, setDismissed] = useAtom(dismissedDictUpdateAtom);
+
+  if (status.state === "downloading" || status.state === "preparing") {
+    const progress = status.state === "downloading" ? ` ${Math.round(status.progress * 100)}%` : "";
+    return (
+      <Card className="mb-4">
+        <Text className="text-sm text-muted-foreground">{`Updating the dictionary...${progress}`}</Text>
+      </Card>
+    );
+  }
+
+  if (status.state === "ready" && status.opensAtNextStart) {
+    return (
+      <Card className="mb-4">
+        <Text className="text-sm text-foreground">
+          The dictionary was updated. The new one opens the next time you start Jiten.
+        </Text>
+      </Card>
+    );
+  }
+
+  const update = "update" in status ? status.update : undefined;
+  if (!update || (isDismissible && dismissed === update.version)) return null;
+  // The full dictionary is the new one, and is on its way by itself.
+  const full = backgroundStatus.find((item) => item.key === "full-dict")?.state;
+  if (full === "pending" || full === "downloading") return null;
+
+  const hasFailed = status.state === "error";
+  return (
+    <Card className="mb-4">
+      <Text className="text-sm text-foreground">
+        {hasFailed
+          ? "The dictionary was not updated. You can go on with the installed one."
+          : "A dictionary update is available."}
+      </Text>
+      {hasFailed && (
+        <Text className="mt-1 text-sm text-destructive">
+          {status.message === "opfs-lock"
+            ? "The database is locked by another tab. Close any other Jiten tabs first."
+            : status.message}
+        </Text>
+      )}
+      <View className="mt-3 flex-row gap-2">
+        <Button
+          size="sm"
+          label={hasFailed ? "Try again" : `Update (${sizeToFetch(update)})`}
+          onPress={startDownload}
+        />
+        {isDismissible && (
+          <Button
+            size="sm"
+            variant="ghost"
+            label="Not now"
+            onPress={() => setDismissed(update.version)}
+          />
+        )}
+      </View>
+    </Card>
+  );
+}

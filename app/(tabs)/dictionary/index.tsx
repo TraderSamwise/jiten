@@ -3,6 +3,7 @@ import { View, SectionList, ActivityIndicator, Pressable, ScrollView } from "rea
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Text } from "@/components/ui/text";
+import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
 import { KanjiCard } from "@/components/KanjiCard";
@@ -541,9 +542,12 @@ export default function SearchScreen() {
               <Text className="text-muted-foreground">No results found</Text>
             </View>
           ) : !query.trim() ? (
-            <View className="items-center pt-10">
-              <Text className="text-2xl">辞典</Text>
-              <Text className="mt-2 text-muted-foreground">Type to search the dictionary</Text>
+            <View>
+              <DictUpdateOffer isDismissible />
+              <View className="items-center pt-10">
+                <Text className="text-2xl">辞典</Text>
+                <Text className="mt-2 text-muted-foreground">Type to search the dictionary</Text>
+              </View>
             </View>
           ) : null
         }

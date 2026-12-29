@@ -11,14 +11,16 @@ import {
 } from "./install-db-file";
 import { forgetNotStored, NotStoredError } from "./not-stored";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
+import { withLimit } from "@/lib/with-limit";
 
+/** With an `update` it is about one that is offered beside the dictionary in use. */
 export type DownloadStatus =
   | { state: "checking" }
-  | { state: "needs-download"; manifest: DictManifest; isUpdate?: boolean }
+  | { state: "needs-download"; manifest: DictManifest; update?: DictManifest; isOutdated?: boolean }
   | { state: "downloading"; progress: number }
   | { state: "preparing" }
-  | { state: "ready" }
-  | { state: "error"; message: string };
+  | { state: "ready"; opensAtNextStart?: boolean }
+  | { state: "error"; message: string; update?: DictManifest };
 
 export interface ExtendedManifest {
   version: number;
@@ -55,7 +57,7 @@ export interface BackgroundDownloadItem {
 
 export type UpdateAction =
   | { type: "none" }
-  | { type: "full-download"; manifest: DictManifest }
+  | { type: "full-download" }
   | { type: "client-migration"; fromVersion: number; toVersion: number };
 
 const VERSION_KEY = "dict-db-version";
@@ -102,16 +104,20 @@ export async function clearDictFull(): Promise<void> {
   await AsyncStorage.removeItem(FULL_DB_KEY);
 }
 
+/** Neither the web nor Android ends a request that is never answered. */
+const MANIFEST_LIMIT_MS = 15_000;
+
 export async function fetchManifest(): Promise<DictManifest> {
   const manifestUrl = env.DICT_MANIFEST_URL;
-  let res: Response;
-  try {
-    res = await fetch(manifestUrl);
-  } catch (err) {
+  const request = new AbortController();
+  const load = async () => {
+    const res = await fetch(manifestUrl, { signal: request.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+  const data = await withLimit(load(), MANIFEST_LIMIT_MS, () => request.abort()).catch((err) => {
     throw new Error(`Fetch failed for ${manifestUrl}: ${err instanceof Error ? err.message : err}`);
-  }
-  if (!res.ok) throw new Error(`HTTP ${res.status} from ${manifestUrl}`);
-  const data = await res.json();
+  });
 
   // Derive DB download URLs from manifest URL (sibling files) if not provided
   const base = manifestUrl.replace(/\/[^/]+$/, "");
@@ -202,39 +208,43 @@ export async function checkForUpdate(manifest: DictManifest): Promise<boolean> {
  * Determine what action is needed to bring the local dict up to DICT_VERSION.
  *
  * @param localVersion  version stored in AsyncStorage (null if no DB downloaded)
- * @param manifest      published manifest from GitHub
  */
-export function determineUpdateAction(
-  localVersion: number | null,
-  manifest: DictManifest,
-): UpdateAction {
+export function determineUpdateAction(localVersion: number | null): UpdateAction {
   if (localVersion !== null && localVersion >= DICT_VERSION) {
     return { type: "none" };
   }
   if (localVersion === null || localVersion < DICT_BASE_VERSION) {
-    return { type: "full-download", manifest };
+    return { type: "full-download" };
   }
   // localVersion >= DICT_BASE_VERSION && localVersion < DICT_VERSION
   return { type: "client-migration", fromVersion: localVersion, toVersion: DICT_VERSION };
 }
 
+/** The small dictionary, or the whole one where no small one is published. */
+function dictionaryToFetch(manifest: DictManifest): { url: string; sizeBytes: number } {
+  return {
+    url: manifest.miniUrl ?? manifest.url,
+    sizeBytes: manifest.miniSizeBytes ?? manifest.sizeBytes,
+  };
+}
+
+export const sizeToFetch = (manifest: DictManifest) =>
+  `${(dictionaryToFetch(manifest).sizeBytes / 1024 / 1024).toFixed(0)} MB`;
+
+/** Until it is whole and stored, the installed one and its version stay as they are. */
 export async function downloadDictionary(
   manifest: DictManifest,
   onProgress?: (progress: number) => void,
   onStatusChange?: (status: string) => void | Promise<void>,
 ): Promise<void> {
-  // Use mini URL for the gated download (smaller, faster)
-  const downloadUrl = manifest.miniUrl ?? manifest.url;
-  const downloadSize = manifest.miniSizeBytes ?? manifest.sizeBytes;
-  const downloadManifest = { ...manifest, url: downloadUrl, sizeBytes: downloadSize };
+  const file = dictionaryToFetch(manifest);
 
   if (Platform.OS === "web") {
-    await downloadWeb(downloadManifest, onProgress, onStatusChange);
+    await downloadWeb({ ...manifest, ...file }, onProgress, onStatusChange);
   } else {
     await installDbFile({
       label: "Dictionary",
-      url: downloadUrl,
-      sizeBytes: downloadSize,
+      ...file,
       filename: DB_NAME,
       onProgress,
     });
@@ -307,29 +317,41 @@ async function clearStaleWebData(oldFormat: number): Promise<void> {
   }
 }
 
+/** A download from which nothing more comes would otherwise stay on the screen for ever. */
+const STALL_LIMIT_MS = 30_000;
+
+async function fetchChunks(
+  label: string,
+  url: string,
+  sizeBytes: number,
+  onProgress?: (progress: number) => void,
+): Promise<Uint8Array[]> {
+  const request = new AbortController();
+  const orStall = <T>(step: Promise<T>) => withLimit(step, STALL_LIMIT_MS, () => request.abort());
+
+  const res = await orStall(fetch(url, { signal: request.signal }));
+  if (!res.ok) throw new Error(`${label} download failed with status ${res.status}`);
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("ReadableStream not supported");
+
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await orStall(reader.read());
+    if (done) return chunks;
+    chunks.push(value);
+    received += value.length;
+    onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
+  }
+}
+
 async function downloadWeb(
   manifest: DictManifest,
   onProgress?: (progress: number) => void,
   onStatusChange?: (status: string) => void | Promise<void>,
 ): Promise<void> {
   // 1. Download with progress tracking
-  const res = await fetch(manifest.url);
-  if (!res.ok) throw new Error(`Download failed: ${res.status}`);
-
-  const reader = res.body?.getReader();
-  if (!reader) throw new Error("ReadableStream not supported");
-
-  const contentLength = manifest.sizeBytes;
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    onProgress?.(contentLength > 0 ? received / contentLength : 0);
-  }
+  const chunks = await fetchChunks("Dictionary", manifest.url, manifest.sizeBytes, onProgress);
 
   // 2. Store raw SQLite bytes in IndexedDB (chunked to avoid value-size limits)
   await onStatusChange?.("saving");
@@ -567,24 +589,7 @@ export async function downloadAudio(
   if (!audioUrl) throw new Error("No audio URL in manifest");
 
   if (Platform.OS === "web") {
-    const res = await fetch(audioUrl);
-    if (!res.ok) throw new Error(`Audio download failed: ${res.status}`);
-
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("ReadableStream not supported");
-
-    const contentLength = manifest.audioSizeBytes ?? 0;
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      received += value.length;
-      onProgress?.(contentLength > 0 ? received / contentLength : 0);
-    }
-
+    const chunks = await fetchChunks("Audio", audioUrl, manifest.audioSizeBytes ?? 0, onProgress);
     await storeDbBytes(chunks, "dictionary-audio");
   } else {
     await installDbFile({
@@ -627,23 +632,7 @@ export async function downloadExtendedDb(
   onProgress?: (progress: number) => void,
 ): Promise<void> {
   if (Platform.OS === "web") {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Extended DB download failed: ${res.status}`);
-
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("ReadableStream not supported");
-
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      received += value.length;
-      onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
-    }
-
+    const chunks = await fetchChunks("Extended data", url, sizeBytes, onProgress);
     await storeDbBytes(chunks, "dictionary-extended");
   } else {
     await installDbFile({
@@ -688,23 +677,7 @@ export async function downloadStrokesDb(
   onProgress?: (progress: number) => void,
 ): Promise<void> {
   if (Platform.OS === "web") {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Strokes DB download failed: ${res.status}`);
-
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("ReadableStream not supported");
-
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      received += value.length;
-      onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
-    }
-
+    const chunks = await fetchChunks("Stroke data", url, sizeBytes, onProgress);
     await storeDbBytes(chunks, "dictionary-strokes");
   } else {
     await installDbFile({
