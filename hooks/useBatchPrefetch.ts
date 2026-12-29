@@ -92,14 +92,16 @@ export function useBatchPrefetch<TItem, TRound>({
   /**
    * One retry, because a transient failure would otherwise drop a whole batch of
    * words from the round. A settled failure is not retried — the quota is already
-   * spent on it.
+   * spent on it. `check` runs before each of the two, and stops them by throwing.
    */
   const runBatchWithRetry = useCallback(
-    async (batch: TItem[]): Promise<number> => {
+    async (batch: TItem[], check = () => {}): Promise<number> => {
       try {
+        check();
         return await runBatch(batch);
       } catch (err) {
         if (isSettledAiFailure(err)) throw err;
+        check();
         return await runBatch(batch);
       }
     },
@@ -120,8 +122,7 @@ export function useBatchPrefetch<TItem, TRound>({
         const batch = takeBatch();
         try {
           // Only the first batch may ask the user. These come by themselves, wherever the user is.
-          assertAiAllowed();
-          await runBatchWithRetry(batch);
+          await runBatchWithRetry(batch, assertAiAllowed);
           failuresRef.current = 0;
         } catch (err) {
           // Neither gets better with the next batch.
