@@ -12,38 +12,46 @@
       <h1>Privacy policy</h1>
       <p class="quiet">Last updated: 30 December 2026</p>
       <p>
-        Jiten is a Japanese dictionary, reader and flashcard app, published by Jiten. This policy is
-        for the app and for the website jiten.tokyo. Questions go to
-        <a href="mailto:support@jiten.tokyo">support@jiten.tokyo</a>.
+        Jiten is a Japanese dictionary, reader and flashcard app. This policy is for the app and for
+        jiten.tokyo.
       </p>
+      <p>Publisher: Jiten, <a href="mailto:support@jiten.tokyo">support@jiten.tokyo</a></p>
       <ul>
         <li>You can use Jiten without an account. Your study data then stays on your device.</li>
-        <li>With an account, your study data is also kept in the cloud, to sync your devices.</li>
+        <li>With an account, most of it is also kept in the cloud, to sync your devices.</li>
         <li>Text goes to an AI only if you allow it.</li>
         <li>There is no advertising and no tracking.</li>
       </ul>
 
-      <h2>What stays on your device</h2>
+      <h2>What is on your device</h2>
       <p>
-        Jiten keeps your lists, flashcards, review and practice history, game scores, kanji notes,
-        books, articles, reading positions and settings on your device. The dictionary is there too,
-        so searches run on your device.
+        Jiten keeps your lists, flashcards, review and practice history, game scores, course
+        progress, kanji notes, books, articles, reading positions and settings on your device. The
+        dictionary is there too, so searches in it run on your device.
       </p>
 
       <h2>What an account adds</h2>
+      <p>Our sign-in service Clerk keeps your email address and password.</p>
+      <p>A cloud database keeps a copy of:</p>
       <ul>
-        <li>Your email address and password, which our sign-in service Clerk keeps.</li>
+        <li>your lists, and your flashcards with their progress;</li>
+        <li>a summary of each practice session, and the words you mix up;</li>
+        <li>your course progress and kanji notes;</li>
         <li>
-          A copy of your study data in a cloud database: your lists, flashcards, review and practice
-          history with the answers you typed, game scores, course progress, kanji notes, and your
-          books and articles with their text and your place in them. Your settings and the words you
-          marked for review are not copied.
-        </li>
-        <li>
-          If you use AI features, how many requests your account made on a day, to keep to the daily
-          limit.
+          the books and articles you saved to your library, with their text, your place in them and
+          the readings you corrected.
         </li>
       </ul>
+      <p>
+        It has no copy of your single reviews and answers, game scores, words marked for review,
+        your place in the built-in lists, or your settings. An account from before April 2026 can
+        still have older reviews and answers there.
+      </p>
+      <p>
+        To keep to limits, our server counts the requests of your account for sync access and AI, by
+        minute and by day. On the website it also counts requests to book sites, by a scrambled form
+        of your internet address that changes every day. The address itself is not stored.
+      </p>
 
       <h2>AI features</h2>
       <p>
@@ -69,84 +77,104 @@
       </p>
 
       <h2>Who receives data</h2>
-      <p>
-        Each of these services also sees the internet address (IP address) that a request comes
-        from. For OpenAI that is the address of our server.
-      </p>
+      <p>A service that your device contacts also sees its internet address (IP address).</p>
       <dl>
         <dt>Clerk</dt>
-        <dd>Accounts and sign-in: your email address and password.</dd>
+        <dd>
+          Accounts and sign-in: your email address and password. Jiten contacts Clerk when it
+          starts, also if you have no account.
+        </dd>
         <dt>Turso</dt>
-        <dd>The cloud database: the copy of your study data, and the count of AI requests.</dd>
+        <dd>The cloud database: the copy of your study data, and the counts of requests.</dd>
         <dt>Vercel</dt>
-        <dd>Hosts our website and server, so requests to them pass through it.</dd>
+        <dd>
+          Our website and server run there. Its logs can have the address of a request and the id of
+          your account.
+        </dd>
         <dt>OpenAI</dt>
-        <dd>AI features, if you allow them: the text listed above.</dd>
+        <dd>AI features, if you allow them: the text listed above, sent by our server.</dd>
+        <dt>Cloudflare</dt>
+        <dd>The dictionary files are downloaded from there.</dd>
+        <dt>Expo</dt>
+        <dd>
+          The app asks it for updates when it starts, with a random number that stands for this
+          installation. The website does not.
+        </dd>
         <dt>Sentry</dt>
         <dd>
-          Error reports: what went wrong, the kind of device, the version of the app, and the id of
-          your account if you are signed in.
+          Reports of errors and of app starts, if they are switched on in the version you use: what
+          went wrong, what the app did just before, including addresses it opened, the kind of
+          device, the version of the app, and the id of your account if you are signed in.
         </dd>
-        <dt>GitHub</dt>
-        <dd>The dictionary files are downloaded from there. It is told nothing about you.</dd>
-        <dt>Expo</dt>
-        <dd>The app asks it for updates when it starts. The website does not.</dd>
         <dt>Book and article sites</dt>
         <dd>
-          When you look for or open an online book, it is loaded from its site, such as Aozora
-          Bunko. The app asks the site directly, and the website asks through our server. The
-          picture of an article you saved is loaded from the site of the article.
+          When you open an online book, or search a site for one, that site, such as Aozora Bunko,
+          receives the request. The app asks it directly. The website asks through our server, so
+          the site sees the kind of your browser, but not your internet address. The picture of an
+          article comes from the site of the article.
         </dd>
         <dt>Apple or Google</dt>
         <dd>
           Speech recognition, if you answer flashcards by voice. It is part of your device's system,
           which can send the recording to its maker. Jiten receives the text, not the recording.
         </dd>
+        <dt>Other apps and sites</dt>
+        <dd>If you open a word or a text in one of them, it receives that word or text.</dd>
+        <dt>Us</dt>
+        <dd>If you write to us, we receive your email address and what you write.</dd>
       </dl>
 
       <h2>Permissions</h2>
       <p>
         The app asks for the microphone and for speech recognition, and only when you choose Voice
-        as the input mode of a list. It asks for nothing else: not for your location, contacts,
-        camera or photos. It opens only the files you pick.
+        as the input mode of a list. It does not ask for your location, contacts, camera or photos.
+        It reads only the files you pick and the pages you share with it.
       </p>
 
       <h2>No advertising, no tracking</h2>
       <p>
-        Jiten shows no ads, uses no advertising or analytics service, and does not follow you across
-        other apps or websites. We do not sell your data. On the website, cookies are used only to
-        keep you signed in.
+        Jiten shows no ads, uses no advertising service, and does not follow you across other apps
+        or websites. We do not sell your data. On the website, cookies are used only to sign you in
+        and to keep bots out.
       </p>
 
       <h2>Export your data</h2>
       <p>
-        In Settings, under Data, tap Export Data. You get one file with your lists, flashcards,
-        history, books and notes.
+        In Settings, under Data, tap Export Data. You get one file with what is on this device: your
+        lists, flashcards, history, books and notes.
       </p>
 
       <h2>Delete your data</h2>
+      <p>
+        <strong>Some or all of your data:</strong> in Settings, under Data, tap Delete Data and
+        choose what goes.
+      </p>
       <ul>
         <li>
-          <strong>Some or all of your data:</strong> in Settings, under Data, tap Delete Data and
-          choose what goes. It disappears from all your devices with the next sync. Lists,
-          flashcards, books and notes are only marked as deleted in the cloud, so that a backup can
-          bring them back. They are removed when you delete your account.
+          Lists, flashcards, books, notes, course progress and practice summaries disappear from all
+          your devices with the next sync.
         </li>
         <li>
-          <strong>Your account:</strong> in Settings, where your account is shown, tap Delete
-          Account. This removes your account, all your data in the cloud and the data on this device
-          at once, and cannot be undone. Data on your other devices stays there until you remove the
-          app or clear the data of the website.
+          Single reviews and answers, game scores and words marked for review are deleted on this
+          device. Do the same on your other devices.
         </li>
         <li>
-          <strong>Without an account:</strong> use Delete Data, or remove the app or clear the data
-          of the website.
+          Lists, flashcards, books, notes, course progress and the words you mix up are only marked
+          as deleted, on the device and in the cloud, so that a backup can bring them back. They are
+          removed when you delete your account. Removing the app removes what is on the device.
         </li>
       </ul>
       <p>
-        After you delete your account, the daily counts of AI requests are removed within days.
-        Error reports and the backups of our services expire by themselves. If you cannot sign in
-        any more, write to us from the email address of the account.
+        <strong>Your account:</strong> in Settings, where your account is shown, tap Delete Account.
+        This removes your account, all your data in the cloud and your study data on this device,
+        and cannot be undone. You may have to sign in again first. Your settings and the files you
+        exported stay, and so does what is on your other devices, until you remove the app or clear
+        the data of the website there.
+      </p>
+      <p>
+        After that, the counts of requests go within days. Our services delete their logs, error
+        reports and backups after some time. If you cannot sign in any more, write to us from the
+        email address of the account.
       </p>
 
       <h2>Changes</h2>

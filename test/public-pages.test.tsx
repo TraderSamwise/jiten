@@ -17,6 +17,7 @@ import { Linking } from "react-native";
 import SettingsScreen from "@/app/(tabs)/settings";
 import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
+import { CLOUD_APPEND_TABLES, LOCAL_APPEND_TABLES, MUTABLE_TABLES } from "@/db/sync-helpers";
 import { CREDITS } from "@/lib/credits";
 import vercel from "@/vercel.json";
 
@@ -57,14 +58,48 @@ describe.each(["/privacy", "/support"])("%s", (address) => {
 });
 
 it("leaves every other address to the app", () => {
+  expect(served("/privacy/")).toBe("/privacy.html");
   for (const address of ["/", "/dictionary", "/privacy/x", "/privacyx"])
     expect(served(address)).toBe(address === "/" ? "/" : null);
 });
 
-it("the policy names every service that gets data", () => {
-  const text = read("/privacy").body.textContent;
-  for (const name of ["Clerk", "Turso", "Vercel", "OpenAI", "Sentry", "GitHub", "Expo", "Aozora"])
-    expect(text).toContain(name);
+describe("the policy", () => {
+  const text = read("/privacy").body.textContent.replace(/\s+/g, " ");
+
+  it("names every service that gets data", () => {
+    const services = "Clerk Turso Vercel OpenAI Cloudflare Sentry Expo Aozora Apple Google";
+    for (const name of services.split(" ")) expect(text).toContain(name);
+  });
+
+  /** A table that starts or stops to sync has to be told in the policy, and then here. */
+  it("says what the cloud has a copy of, and what it has not", () => {
+    const COPIED: Record<string, string> = {
+      lists: "your lists",
+      list_entries: "your lists",
+      srs_cards: "your flashcards with their progress",
+      practice_sessions: "a summary of each practice session",
+      confusion_pairs: "the words you mix up",
+      course_progress: "your course progress",
+      user_kanji_notes: "kanji notes",
+      books: "the books and articles you saved to your library",
+      furigana_pins: "the readings you corrected",
+    };
+    const NOT_COPIED: Record<string, string> = {
+      review_logs: "single reviews",
+      practice_events: "answers",
+      confusion_events: "answers",
+      game_scores: "game scores",
+      review_marks: "words marked for review",
+    };
+    const sent = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES].map(({ name }) => name);
+    expect(Object.keys(COPIED).sort()).toEqual([...sent].sort());
+    for (const { name } of LOCAL_APPEND_TABLES)
+      expect(Object.keys({ ...COPIED, ...NOT_COPIED })).toContain(name);
+    const [, copied, notCopied] =
+      /keeps a copy of:(.*)It has no copy of(.*)An account from/.exec(text) ?? [];
+    for (const part of Object.values(COPIED)) expect(copied).toContain(part);
+    for (const part of Object.values(NOT_COPIED)) expect(notCopied).toContain(part);
+  });
 });
 
 describe("in the app", () => {
@@ -118,5 +153,16 @@ it.each(CREDITS)("THIRD_PARTY_NOTICES.md says the same of $source", ({ source, l
   const section = notices.split(/^## /m).find((part) => part.includes(source));
   expect(section).toBeDefined();
   if (licence) expect(section).toContain(licence);
-  if (source !== "Google Cloud Text-to-Speech") expect(section).toContain(url);
+  expect(section).toContain(url);
+});
+
+it("Settings leaves out no source of THIRD_PARTY_NOTICES.md", () => {
+  const notices = readFileSync(path.join(ROOT, "THIRD_PARTY_NOTICES.md"), "utf8");
+  // Settings credits data and assets, not the method of a course.
+  const sections = notices.split(/^## /m).filter((part) => !/^(#|Acknowledgements)/.test(part));
+  for (const section of sections)
+    expect([section, CREDITS.some(({ source }) => section.includes(source))]).toEqual([
+      section,
+      true,
+    ]);
 });
