@@ -121,21 +121,27 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   return copula && candidate.reasons.every((reason) => COPULA_REASONS.has(reason));
 }
 
+/** Classes that do not inflect. A drag refuses these and takes whatever is unclear. */
+const UNINFLECTED_TAG =
+  /^(n|n-.*|adv|adv-to|adj-na|adj-no|adj-t|adj-nari|pn|num|ctr|conj|prt|int|pref|suf|unc)$/;
+
 /**
- * An entry that inflects, but whose tags do not say how: 信ずる is `vz` and し得る
- * `v2a-s`, which the mask does not know, and the phrase 金になる is only `exp,adj-f`.
+ * An entry whose tags do not rule an inflection out, though they name none the rules
+ * know: 信ずる is `vz`, し得る `v2a-s`, 金になる `exp,adj-f` and 酷すぎる `adj-pn`. Not
+ * for one or two letters, which turn up by chance: もい would be ん, and った 得.
  */
-function entryInflectsUnlabelled(entry: ReaderDictEntry, word: string): boolean {
+function entryMayInflect(entry: ReaderDictEntry, word: string): boolean {
   const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
-  if (tags.includes("vz")) return true;
-  if (tags.includes("v2a-s")) return /.得る$/.test(word);
-  const rest = tags.filter((tag) => tag !== "adj-f");
-  return tags.includes("exp") && posTagsToTypeMask(rest) === ANY_TYPE_MASK;
+  return (
+    word.length > 2 &&
+    posTagsToTypeMask(tags) === 0 &&
+    !tags.some((tag) => UNINFLECTED_TAG.test(tag))
+  );
 }
 
 /**
- * The entries a drag may answer for a candidate: what the tap accepts, and the
- * unlabelled ones, which a drag always took.
+ * The entries a drag may answer for a candidate: what the tap accepts, and those
+ * that may inflect, which a drag always took.
  */
 async function entriesForSelection(
   dictDb: ReaderSqlDb,
@@ -145,7 +151,7 @@ async function entriesForSelection(
   return entriesAGuessMayLandOn(candidate, entries).filter(
     (entry) =>
       entryAdmitsTapInflection(candidate, entry) ||
-      (!candidate.word.endsWith("です") && entryInflectsUnlabelled(entry, candidate.word)),
+      (!candidate.word.endsWith("です") && entryMayInflect(entry, candidate.word)),
   );
 }
 

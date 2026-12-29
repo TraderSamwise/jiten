@@ -1365,8 +1365,8 @@ characters either side that the reader sends:
 
 | selection                | count  | any answer changes | first answer changes |
 | ------------------------ | ------ | ------------------ | -------------------- |
-| exactly one word         | 2,203  | 59                 | 0                    |
-| several words, or a part | 11,474 | 817                | 260                  |
+| exactly one word         | 2,203  | 58                 | 0                    |
+| several words, or a part | 11,474 | 814                | 258                  |
 
 | selected                   | was  | now             |
 | -------------------------- | ---- | --------------- |
@@ -1381,11 +1381,16 @@ Where a selection starts or ends inside a word, one wrong answer often replaces
 another: 盛る for もなかった becomes 最中. One right word is lost there: のだったそう,
 cut out of もの**だったそう**だ, had そうだ and now has 足す.
 
-**What the tags do not say, a drag still takes.** 信ずる is `vz` and し得る `v2a-s`,
-which the mask does not know, and 人気のある, 金になる and some hundred phrases are
-tagged as an expression and an adjective, never as a verb. Asked strictly,
-信ずれば became 信 and ずる. The tap goes on refusing them, as it always did.
-Archaic verb classes (`v4*`, most of `v2*`) are refused on both.
+**A drag refuses only what the tags rule out**: a noun, an adverb, a conjunction, or
+a verb of another class. 信ずる is `vz`, し得る `v2a-s`, 酷すぎる `adj-pn` and 金になる
+an expression and an adjective; none of those says that it inflects, and all do.
+Listing the tags to let through missed one kind of word after another, so the rule
+names the tags to refuse. The tap goes on refusing the unclear ones, as it always did.
+
+Entries of one or two letters are the exception, and need a class that fits. Without
+that, 74 more selections change and most get worse: もい becomes ん. Tried on 2,374
+inflected forms that the drag used to find, of every entry whose tags are unclear,
+234 are lost, all of such short entries or of ones tagged as a suffix or a particle.
 
 **The tap changes for です and でございます.** です is tagged as the copula and as no verb
 class, so the question refused it: 山奥でした answered 出, and そうでした 総出. The four
@@ -1396,10 +1401,9 @@ volitional. 33 taps change in the two texts, all でした, all right. The cost:
 でございます has the same tag and the same four forms: でございました answers it instead of
 で御座る. The two texts hold none. `check:tap-consistency` stays at 98.2% / 112.
 
-**ございます is left out of that.** It is tagged as an auxiliary, not as the copula.
-A drag over ございました or でございましょう answers 御座る or で御座る, the older form
-of the same word. Any other form of either would do harm: ございません and
-でございません would stop before the ん, as the imperative ございませ.
+**A tap goes on refusing ございます**, which is tagged as an auxiliary. Letting every
+form of it through would stop a tap on ございません before the ん, as the imperative
+ございませ. A drag over でございましょう answers で御座る, the older form of the word.
 
 **Rejected: the word as written always beats an inflected one.** It also fixes
 嗅覚, and moves 474 of 11,034 selections, mostly the wrong way: いて becomes 射手,
