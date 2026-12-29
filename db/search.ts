@@ -19,13 +19,6 @@ import type {
 
 // ─── Raw row types ───
 
-interface RawEntryRow {
-  entry_id: number;
-  priority: number;
-  common: number;
-  jlpt_level: number | null;
-}
-
 interface RawKanjiRow {
   entry_id: number;
   text: string;
@@ -381,6 +374,41 @@ function findFirstMatchingGloss(entry: DictEntry, query: string): string {
   return "";
 }
 
+// ─── How common a word is ───
+
+/** Dictionaries before version 12 have no `jlpt_level`. */
+const jlptLevelKnown = new WeakMap<SQLite.SQLiteDatabase, Promise<boolean>>();
+
+function hasJlptLevel(db: SQLite.SQLiteDatabase): Promise<boolean> {
+  let known = jlptLevelKnown.get(db);
+  if (!known) {
+    known = db.getAllAsync("SELECT jlpt_level FROM entries LIMIT 1", []).then(
+      () => true,
+      (e) => {
+        if (String(e).includes("jlpt_level")) return false;
+        jlptLevelKnown.delete(db);
+        throw e;
+      },
+    );
+    jlptLevelKnown.set(db, known);
+  }
+  return known;
+}
+
+/** What one JLPT level is worth. Within a level `priority` decides, which gives 0 to 7. */
+const LEVEL = 10;
+
+/**
+ * SQL for how common the word `e` is. The JLPT level is made from a frequency list, 5 the most
+ * common, and every common word has one. `priority` only says how short it is: 52 to 80.
+ */
+async function frequencyOf(db: SQLite.SQLiteDatabase): Promise<string> {
+  const priority = "e.priority + e.common * 50";
+  if (!(await hasJlptLevel(db))) return `(${priority})`;
+  return `(CASE WHEN e.jlpt_level IS NULL THEN ${priority}
+           ELSE 100 + e.jlpt_level * ${LEVEL} + (e.priority - 50) / 4 END)`;
+}
+
 // ─── Search paths ───
 
 /** Sorts after every other character, so it ends the range of the texts with one prefix. */
@@ -395,8 +423,7 @@ interface Prefix {
 
 interface PrefixMatch {
   entry_id: number;
-  priority: number;
-  common: number;
+  frequency: number;
   /** 0 the whole text, 1 the whole text respelled, 2 its beginning, 3 its beginning respelled */
   rank: 0 | 1 | 2 | 3;
 }
@@ -405,7 +432,7 @@ interface PrefixMatch {
 const MAX_PREFIX_ROWS = 1000;
 
 /**
- * Entries with a text that begins with one of `prefixes`, by rank and then by priority.
+ * Entries with a text that begins with one of `prefixes`, by rank and then by frequency.
  * Ranked before the limit, since one kana begins thousands of words. A range and not
  * LIKE, which cannot use the indexes and takes % for a wildcard.
  * Of the entries in `list` it gives all, also past the limit.
@@ -421,15 +448,16 @@ async function matchPrefixes(
     return `SELECT entry_id, CASE WHEN ${column} = ? ${rank} END AS rank
             FROM ${table} WHERE ${column} >= ? AND ${column} < ?`;
   });
+  const frequency = await frequencyOf(db);
   const read = (which: string, args: string[] = []) =>
     db.getAllAsync<PrefixMatch>(
-      `SELECT m.entry_id, e.priority, e.common, m.rank
+      `SELECT m.entry_id, ${frequency} AS frequency, m.rank
        FROM (${sources.join(" UNION ALL ")}) m
        JOIN entries e ON e.id = m.entry_id
        ${which}`,
       [...prefixes.flatMap(({ prefix }) => [prefix, prefix, prefix + LAST_CHARACTER]), ...args],
     );
-  const order = "ORDER BY m.rank, e.priority + e.common * 50 DESC, m.entry_id";
+  const order = "ORDER BY m.rank, frequency DESC, m.entry_id";
   const rows = await read(`${order} LIMIT ${MAX_PREFIX_ROWS}`);
   if (list && rows.length === MAX_PREFIX_ROWS) {
     const ofList = "WHERE m.entry_id IN (SELECT value FROM json_each(?))";
@@ -438,7 +466,64 @@ async function matchPrefixes(
   // An entry comes once for each of its texts. Grouping them in SQL takes longer.
   const best = new Map<number, PrefixMatch>();
   for (const row of rows) if (!best.has(row.entry_id)) best.set(row.entry_id, row);
-  return [...best.values()];
+  await weighSpellings(db, prefixes, best);
+  return [...best.values()].sort(
+    (a, b) => a.rank - b.rank || b.frequency - a.frequency || a.entry_id - b.entry_id,
+  );
+}
+
+/** Particles, the copula and auxiliaries. The list has some as rare: と is level 1. */
+const GRAMMAR = /"(prt|cop|aux|aux-v|aux-adj)"/;
+
+/** Only a suffix, prefix or counter: 力 by itself is ちから before it is りょく. */
+const AFFIX = /^\["(n-suf|suf|n-pref|pref|ctr)"(,"(n-suf|suf|n-pref|pref|ctr)")*\]$/;
+
+/**
+ * The level is that of a word as it is usually written, so it is corrected for the words that
+ * are whole matches: は is the particle before it is 歯, and 彼 is かれ before it is あれ.
+ */
+async function weighSpellings(
+  db: SQLite.SQLiteDatabase,
+  prefixes: Prefix[],
+  matches: Map<number, PrefixMatch>,
+): Promise<void> {
+  const whole = [...matches.values()].filter((match) => match.rank === 0);
+  if (whole.length < 2 || !(await hasJlptLevel(db))) return;
+  const first = (column: string, table: string) =>
+    `(SELECT ${column} FROM ${table} WHERE entry_id = e.id ORDER BY id LIMIT 1)`;
+  const words = await db.getAllAsync<{
+    id: number;
+    level: number;
+    kanji: string | null;
+    kana: string;
+    romaji: string | null;
+    pos: string | null;
+    misc: string | null;
+    senses: number;
+  }>(
+    `SELECT e.id, e.jlpt_level AS level, ${first("text", "kanji")} AS kanji,
+       ${first("text", "kana")} AS kana, ${first("romaji", "kana")} AS romaji,
+       ${first("part_of_speech", "senses")} AS pos, ${first("misc", "senses")} AS misc,
+       (SELECT COUNT(*) FROM senses WHERE entry_id = e.id) AS senses
+     FROM entries e
+     WHERE e.jlpt_level IS NOT NULL AND e.id IN (${whole.map(() => "?").join(",")})`,
+    whole.map((match) => match.entry_id),
+  );
+  const typed = new Set(prefixes.filter((p) => !p.respelled).map((p) => p.prefix));
+  for (const { id, level, kanji, kana, romaji, pos, misc, senses } of words) {
+    const usuallyKana = !kanji || /\buk\b/.test(misc ?? "");
+    // For a side spelling, as いえ is of いいえ and 案 of 机.
+    let weighed = 0;
+    if (kanji && typed.has(kanji)) {
+      if (!AFFIX.test(pos ?? "")) weighed = usuallyKana ? level - 1 : level;
+    } else if (typed.has(kana) || (romaji && typed.has(romaji))) {
+      if (!kanji && GRAMMAR.test(pos ?? "")) weighed = 6;
+      else weighed = usuallyKana ? level + 1 : level;
+      // Only between equals, less than one step of the length: いる is 居る before it is 要る.
+      matches.get(id)!.frequency += Math.min(senses, 9) / 10;
+    }
+    matches.get(id)!.frequency += (weighed - level) * LEVEL;
+  }
 }
 
 /** The first `limit` matches, and all others of `list`. */
@@ -471,7 +556,7 @@ async function searchJapanese(
   const rows = await matchPrefixes(db, prefixes, list);
   return upTo(rows, limit, (r) => r.entry_id, list).map((r) => ({
     entryId: r.entry_id,
-    score: JAPANESE_SCORES[r.rank] + r.priority + r.common * 50,
+    score: JAPANESE_SCORES[r.rank] + r.frequency,
   }));
 }
 
@@ -500,30 +585,11 @@ async function searchRomaji(
     if (toRomaji(hiragana) !== spelling) prefixes.push({ column: "kana.text", prefix: hiragana });
   }
   const rows = await matchPrefixes(db, prefixes, list);
-  const results: ScoredEntry[] = rows.map((r) => ({
+  return upTo(rows, limit, (r) => r.entry_id, list).map((r) => ({
     entryId: r.entry_id,
-    score: ROMAJI_SCORES[r.rank] + r.priority + r.common * 50,
+    score: ROMAJI_SCORES[r.rank] + r.frequency,
     respelled: r.rank % 2 === 1,
   }));
-
-  // Sense count tiebreaker: words with more senses are more common/fundamental
-  const exactIds = results.filter((r) => r.score >= 9000).map((r) => r.entryId);
-  if (exactIds.length > 1) {
-    const ph = exactIds.map(() => "?").join(",");
-    const senseCounts = await db.getAllAsync<{ entry_id: number; c: number }>(
-      `SELECT entry_id, COUNT(*) as c FROM senses WHERE entry_id IN (${ph}) GROUP BY entry_id`,
-      exactIds,
-    );
-    const countMap = new Map(senseCounts.map((r) => [r.entry_id, r.c]));
-    for (const r of results) {
-      if (r.score >= 9000) {
-        r.score += Math.min((countMap.get(r.entryId) ?? 0) * 2, 20);
-      }
-    }
-  }
-
-  results.sort((a, b) => b.score - a.score);
-  return upTo(results, limit, (r) => r.entryId, list);
 }
 
 /** Below every exact and prefix match: `searchRomaji`'s prefix hits start at 4000. */
@@ -567,14 +633,14 @@ async function addDictionaryForms(
   if (bonusById.size === 0) return matches;
 
   const ids = [...bonusById.keys()];
-  const rows = await db.getAllAsync<RawEntryRow>(
-    `SELECT id as entry_id, priority, common FROM entries WHERE id IN (${ids.map(() => "?").join(",")})`,
+  const rows = await db.getAllAsync<{ entry_id: number; frequency: number }>(
+    `SELECT e.id AS entry_id, ${await frequencyOf(db)} AS frequency FROM entries e WHERE e.id IN (${ids.map(() => "?").join(",")})`,
     ids,
   );
   const forms = rows
     .map((r) => ({
       entryId: r.entry_id,
-      score: DICTIONARY_FORM_SCORE + r.priority + r.common * 50 + (bonusById.get(r.entry_id) ?? 0),
+      score: DICTIONARY_FORM_SCORE + r.frequency + (bonusById.get(r.entry_id) ?? 0),
     }))
     .sort((a, b) => b.score - a.score);
   return [...matches, ...forms].slice(0, limit);
@@ -602,36 +668,20 @@ async function findOverdone(
 
 /** False once a query found it missing. Others under way at the time find it missing too. */
 let fts5Available = true;
-let hasJlptColumn: boolean | null = null;
 
-/** SELECT from entries with graceful fallback if jlpt_level column doesn't exist (old DB). */
 async function queryEntryRows(
   db: SQLite.SQLiteDatabase,
   whereClause: string,
   params: any[],
 ): Promise<{ id: number; common: number; jlpt_level: number | null }[]> {
-  if (hasJlptColumn !== false) {
-    try {
-      const rows = await db.getAllAsync<{ id: number; common: number; jlpt_level: number | null }>(
-        `SELECT id, common, jlpt_level FROM entries WHERE ${whereClause}`,
-        params,
-      );
-      hasJlptColumn = true;
-      return rows;
-    } catch (e) {
-      if (hasJlptColumn === null && String(e).includes("jlpt_level")) {
-        hasJlptColumn = false;
-      } else {
-        throw e;
-      }
-    }
-  }
-  // Fallback: no jlpt_level column
-  const rows = await db.getAllAsync<{ id: number; common: number }>(
-    `SELECT id, common FROM entries WHERE ${whereClause}`,
-    params,
-  );
-  return rows.map((r) => ({ ...r, jlpt_level: null }));
+  const level = (await hasJlptLevel(db)) ? "jlpt_level" : "NULL AS jlpt_level";
+  return db.getAllAsync(`SELECT id, common, ${level} FROM entries WHERE ${whereClause}`, params);
+}
+
+interface GlossMatch {
+  entry_id: number;
+  common: number;
+  frequency: number;
 }
 
 async function searchEnglishFts(
@@ -643,17 +693,18 @@ async function searchEnglishFts(
   const cleaned = input.replace(/"/g, "").replace(/\s+/g, " ").trim();
   if (!cleaned) return [];
 
+  const frequency = await frequencyOf(db);
   const seenIds = new Set<number>();
   const allResults: ScoredEntry[] = [];
 
   // Tier 0: Exact word match — ensures entries with the exact token (e.g. "go")
   // aren't drowned out by prefix matches ("go*" → good, going, government, ...)
-  const tier0Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-    `SELECT fts.entry_id, e.priority, e.common
+  const tier0Rows = await db.getAllAsync<GlossMatch>(
+    `SELECT fts.entry_id, e.common, ${frequency} AS frequency
      FROM glosses_fts fts
      JOIN entries e ON fts.entry_id = e.id
      WHERE glosses_fts MATCH ?
-     ORDER BY e.priority + (e.common * 50) DESC
+     ORDER BY frequency DESC, e.id
      LIMIT ?`,
     [`"${cleaned}"`, limit * 2],
   );
@@ -664,12 +715,12 @@ async function searchEnglishFts(
   }
 
   // Tier 1: Phrase prefix match (broader — catches partial word matches)
-  const tier1Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-    `SELECT fts.entry_id, e.priority, e.common
+  const tier1Rows = await db.getAllAsync<GlossMatch>(
+    `SELECT fts.entry_id, e.common, ${frequency} AS frequency
      FROM glosses_fts fts
      JOIN entries e ON fts.entry_id = e.id
      WHERE glosses_fts MATCH ?
-     ORDER BY e.priority + (e.common * 50) DESC
+     ORDER BY frequency DESC, e.id
      LIMIT ?`,
     [`"${cleaned}"*`, limit * 4],
   );
@@ -691,16 +742,12 @@ async function searchEnglishFts(
     });
     const stemAndQuery = stemmedGroups.join(" AND ");
     try {
-      const tier15Rows = await db.getAllAsync<{
-        entry_id: number;
-        priority: number;
-        common: number;
-      }>(
-        `SELECT fts.entry_id, e.priority, e.common
+      const tier15Rows = await db.getAllAsync<GlossMatch>(
+        `SELECT fts.entry_id, e.common, ${frequency} AS frequency
          FROM glosses_fts fts
          JOIN entries e ON fts.entry_id = e.id
          WHERE glosses_fts MATCH ?
-         ORDER BY e.priority + (e.common * 50) DESC
+         ORDER BY frequency DESC, e.id
          LIMIT ?`,
         [stemAndQuery, limit * 4],
       );
@@ -717,12 +764,12 @@ async function searchEnglishFts(
   // Tier 2: AND of content words (only for multi-word queries)
   if (contentWords.length > 1) {
     const andQuery = contentWords.map((w) => `"${w}"*`).join(" AND ");
-    const tier2Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-      `SELECT fts.entry_id, e.priority, e.common
+    const tier2Rows = await db.getAllAsync<GlossMatch>(
+      `SELECT fts.entry_id, e.common, ${frequency} AS frequency
        FROM glosses_fts fts
        JOIN entries e ON fts.entry_id = e.id
        WHERE glosses_fts MATCH ?
-       ORDER BY e.priority + (e.common * 50) DESC
+       ORDER BY frequency DESC, e.id
        LIMIT ?`,
       [andQuery, limit * 4],
     );
@@ -747,16 +794,12 @@ async function searchEnglishFts(
     });
     const synQuery = groupQueries.join(" AND ");
     try {
-      const tier25Rows = await db.getAllAsync<{
-        entry_id: number;
-        priority: number;
-        common: number;
-      }>(
-        `SELECT fts.entry_id, e.priority, e.common
+      const tier25Rows = await db.getAllAsync<GlossMatch>(
+        `SELECT fts.entry_id, e.common, ${frequency} AS frequency
          FROM glosses_fts fts
          JOIN entries e ON fts.entry_id = e.id
          WHERE glosses_fts MATCH ?
-         ORDER BY e.priority + (e.common * 50) DESC
+         ORDER BY frequency DESC, e.id
          LIMIT ?`,
         [synQuery, limit * 4],
       );
@@ -773,12 +816,12 @@ async function searchEnglishFts(
   // Tier 3: OR fallback (only if tiers 1+2 returned < 5 results)
   if (allResults.length < 5 && contentWords.length > 1) {
     const orQuery = contentWords.map((w) => `"${w}"*`).join(" OR ");
-    const tier3Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-      `SELECT fts.entry_id, e.priority, e.common
+    const tier3Rows = await db.getAllAsync<GlossMatch>(
+      `SELECT fts.entry_id, e.common, ${frequency} AS frequency
        FROM glosses_fts fts
        JOIN entries e ON fts.entry_id = e.id
        WHERE glosses_fts MATCH ?
-       ORDER BY e.priority + (e.common * 50) DESC
+       ORDER BY frequency DESC, e.id
        LIMIT ?`,
       [orQuery, limit * 4],
     );
@@ -805,22 +848,22 @@ function glossColumn(text: string): string {
   return GLOSS_KEYS.includes(text) ? GLOSSES_WITHOUT_KEYS : "s.glosses";
 }
 
-/** Entries that have, for each of `groups`, a sense with one of its texts, by priority. */
+/** Entries that have, for each of `groups`, a sense with one of its texts, by frequency. */
 async function matchGlosses(
   db: SQLite.SQLiteDatabase,
   groups: string[][],
   limit: number,
-): Promise<{ entry_id: number; priority: number; common: number }[]> {
+): Promise<GlossMatch[]> {
   const conditions = groups.map(
     (texts) =>
       `e.id IN (SELECT s.entry_id FROM senses s
                 WHERE ${texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR ")})`,
   );
   return db.getAllAsync(
-    `SELECT e.id AS entry_id, e.priority, e.common
+    `SELECT e.id AS entry_id, e.common, ${await frequencyOf(db)} AS frequency
      FROM entries e
      WHERE ${conditions.join(" AND ")}
-     ORDER BY e.priority + (e.common * 50) DESC, e.id
+     ORDER BY frequency DESC, e.id
      LIMIT ?`,
     [...groups.flat().map((text) => `%${text}%`), limit],
   );
@@ -844,6 +887,7 @@ async function searchEnglishLike(
   // These are in the stored JSON of every sense.
   if (/^[\s[\]{},:"\\]*$/.test(cleaned)) return [];
 
+  const frequency = await frequencyOf(db);
   const seenIds = new Set<number>();
   const allResults: ScoredEntry[] = [];
 
@@ -853,12 +897,12 @@ async function searchEnglishLike(
 
   // Tier 0: Exact word — ensures entries with the exact word aren't
   // drowned by prefix matches (e.g. "go" vs "good", "going", ...)
-  const tier0Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-    `SELECT DISTINCT s.entry_id, e.priority, e.common
+  const tier0Rows = await db.getAllAsync<GlossMatch>(
+    `SELECT DISTINCT s.entry_id, e.common, ${frequency} AS frequency
      FROM senses s
      JOIN entries e ON s.entry_id = e.id
      WHERE ${glossColumn(cleaned)} LIKE ? AND LOWER(${GLOSSES_WITHOUT_KEYS}) GLOB ?
-     ORDER BY e.priority + (e.common * 50) DESC
+     ORDER BY frequency DESC, e.id
      LIMIT ?`,
     [`%${cleaned}%`, `*${WORD_EDGE}${literal}${WORD_EDGE}*`, limit * 2],
   );
@@ -869,12 +913,12 @@ async function searchEnglishLike(
   }
 
   // Tier 1: Full phrase LIKE (word-boundary prefix match)
-  const tier1Rows = await db.getAllAsync<{ entry_id: number; priority: number; common: number }>(
-    `SELECT DISTINCT s.entry_id, e.priority, e.common
+  const tier1Rows = await db.getAllAsync<GlossMatch>(
+    `SELECT DISTINCT s.entry_id, e.common, ${frequency} AS frequency
      FROM senses s
      JOIN entries e ON s.entry_id = e.id
      WHERE ${glossColumn(cleaned)} LIKE ? AND LOWER(${GLOSSES_WITHOUT_KEYS}) GLOB ?
-     ORDER BY e.priority + (e.common * 50) DESC
+     ORDER BY frequency DESC, e.id
      LIMIT ?`,
     [`%${cleaned}%`, `*${WORD_EDGE}${literal}*`, limit * 4],
   );
@@ -978,7 +1022,7 @@ async function addWordCountBonus(
 
 async function applyGlossBonus(
   db: SQLite.SQLiteDatabase,
-  rows: { entry_id: number; priority: number; common: number }[],
+  rows: GlossMatch[],
   input: string,
   tierBonus: number = 0,
   synonyms?: string[],
@@ -1009,7 +1053,7 @@ async function applyGlossBonus(
     }
     results.push({
       entryId: r.entry_id,
-      score: 2000 + r.priority + r.common * 50 + bonus + tierBonus,
+      score: 2000 + r.frequency + bonus + tierBonus,
       matchedGloss: matchedGloss ?? undefined,
     });
   }

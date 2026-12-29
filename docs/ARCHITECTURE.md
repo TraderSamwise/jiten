@@ -679,6 +679,7 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 
 - Dictionary forms always rank below exact and prefix matches, and are dropped when those already fill the page.
 - Romaji is converted to kana and treated the same way, but only when the query matches nothing in English, so English results never change.
+- Equally good matches come in the order of their JLPT level, which stands for frequency, on phones and on the web alike. `frequencyOf()` is the SQL for it, and `weighSpellings()` corrects it for words spelled exactly as typed: は is the particle before it is 歯. Read [dictionary-search-decisions.md](dictionary-search-decisions.md) before changing the order: it has the numbers, the accepted losses and what was rejected.
 
 ## Kanji search
 
