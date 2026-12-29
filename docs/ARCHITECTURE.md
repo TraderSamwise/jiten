@@ -159,6 +159,8 @@ act(() => {
 
 **The study screen:** `test/study-screen.tsx` renders `app/(tabs)/lists/study.tsx` itself on a local database: `openBench()` makes a list, `openStudy()` opens it, `tap()`, `flip()` and `wait()` act on it, and `shown()` says which word is in view. `test/study-random.test.tsx` studies at random with it and compares the cards, the review log and the statistics with a plain record of the answers. Raise its `SEEDS` after a change to the screen.
 
+**The keys of the study page:** on the web, `study.tsx` listens to the whole document, and stays mounted below other pages and tabs. `lib/study-keys.ts` decides which keys are the card's: none while another page, a dialog or a spinner is in front, an input method is composing, or Ctrl, Cmd or Alt is held. A text field keeps its keys, and a button that Tab went to keeps Enter and Space. A click, a rating and coming to the page let go of the focus, so that Enter turns the next card. `test/study-keys.test.ts` presses them in the real web build.
+
 **Platform-specific module resolution:** `user-provider` has `.native.tsx` and `.web.tsx` variants with no bare `.ts` file. Vitest can't resolve the bare import, so an alias is added in `vitest.config.ts` pointing to the web variant.
 
 ## Platform Polymorphism
