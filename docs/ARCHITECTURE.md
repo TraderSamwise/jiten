@@ -903,15 +903,15 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 What the content policy allows, and for what:
 
-| Source                                                 | Needed by                                                                                                                                    |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `'unsafe-inline'` for scripts and styles               | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline |
-| `'wasm-unsafe-eval'`                                   | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                               |
-| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`            | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                      |
-| `challenges.cloudflare.com`, for scripts and frames    | Clerk's captcha on sign-up                                                                                                                   |
-| `blob:` for workers and media                          | Clerk's timer, and word audio                                                                                                                |
-| `*.turso.io`, `*.r2.dev`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it  |
-| `https:` for images                                    | The picture of an imported article, which can be on any site                                                                                 |
+| Source                                                                      | Needed by                                                                                                                                    |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `'unsafe-inline'` for scripts and styles                                    | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline |
+| `'wasm-unsafe-eval'`                                                        | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                               |
+| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                 | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                      |
+| `challenges.cloudflare.com`, for scripts and frames                         | Clerk's captcha on sign-up                                                                                                                   |
+| `blob:` for workers and media                                               | Clerk's timer, and word audio                                                                                                                |
+| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it  |
+| `https:` for images                                                         | The picture of an imported article, which can be on any site                                                                                 |
 
 A new outside address has to be added there. No `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` is sent: only the synchronous calls of `expo-sqlite` need them, which the app does not use on the web.
 

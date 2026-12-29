@@ -76,6 +76,7 @@ describe("the content policy", () => {
     ["frame-src", "https://challenges.cloudflare.com"],
     ["worker-src", "blob:"], // Clerk's timer
     ["connect-src", "https://*.turso.io"],
+    ["connect-src", "https://jiten-dict.m3edge.workers.dev"], // the dictionary's files
     ["media-src", "blob:"], // word audio
     ["img-src", "https:"], // the picture of an imported article
   ])("%s allows %s", (directive, source) => {
