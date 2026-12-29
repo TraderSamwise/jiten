@@ -693,6 +693,94 @@ describe("going back", () => {
   );
 });
 
+describe.each(["srs", "simple_srs"] as const)(
+  "going back once a card was answered on another screen (%s)",
+  (mode) => {
+    /** As another screen leaves it, or a sync that brings an answer from another device. */
+    const answeredThere = ({ db }: StudyBench, id: number) =>
+      db.runAsync(
+        `UPDATE srs_cards SET reps = reps + 1, state = 2, stability = 20, due = '2026-04-10T07:00:00.000Z',
+           simple_stage = 1, simple_n = 9500, simple_interval = 9.5 WHERE id = ?`,
+        [`card${id}`],
+      );
+    const said = () => alerts.mock.calls.map(([message]) => message);
+
+    it("leaves that answer, and says why", async () => {
+      const bench = await openBench({ mode, words: 3 });
+      await openStudy();
+      await press(/^Pass/);
+      await answeredThere(bench, 1);
+      const before = [await bench.cards(), await logs(bench), await events(bench)];
+      await back(1);
+      await press(/^Fail/);
+      expect(said()).toEqual([expect.stringMatching(/answered on another screen since/)]);
+      expect([await bench.cards(), await logs(bench), await events(bench)]).toEqual(before);
+      // And the session goes on from there.
+      expect(shown()).toBe(1);
+      await press("ChevronRight");
+      await press(/^Pass/);
+      expect(await events(bench)).toEqual(["1:1", "2:1"]);
+      expect(alerts).toHaveBeenCalledOnce();
+    });
+
+    it("also if it was a later card, whose answer would go too", async () => {
+      const bench = await openBench({ mode, words: 3 });
+      await openStudy();
+      await press(/^Pass/);
+      await press(/^Pass/);
+      await answeredThere(bench, 2);
+      const before = [await bench.cards(), await logs(bench), await events(bench)];
+      await back(2);
+      await press(/^Fail/);
+      expect(said()).toEqual([expect.stringMatching(/A card after this one was answered/)]);
+      expect([await bench.cards(), await logs(bench), await events(bench)]).toEqual(before);
+    });
+
+    it("is possible for a card after it, and once that answer was taken back there", async () => {
+      const bench = await openBench({ mode, words: 3 });
+      await openStudy();
+      await press(/^Pass/);
+      const mine = await bench.card(1);
+      await press(/^Pass/);
+      await answeredThere(bench, 1);
+      await back(1);
+      await press(/^Fail/);
+      expect(await events(bench)).toEqual(["1:1", "2:0"]);
+
+      await bench.db.runAsync(
+        `UPDATE srs_cards SET reps = ?, state = ?, stability = ?, due = ?, simple_stage = ?,
+           simple_n = ?, simple_interval = ? WHERE id = 'card1'`,
+        [
+          mine.reps,
+          mine.state,
+          mine.stability,
+          mine.due,
+          mine.simpleStage,
+          mine.simpleN,
+          mine.simpleInterval,
+        ],
+      );
+      await back(2);
+      await press(/^Fail/);
+      expect(await events(bench)).toEqual(["1:0"]);
+      expect(alerts).not.toHaveBeenCalled();
+    });
+
+    it("is possible again and again without one", async () => {
+      const bench = await openBench({ mode, words: 3 });
+      await openStudy();
+      await press(/^Pass/);
+      for (const rating of [/^Fail/, /^Pass/, /^Fail/]) {
+        await back(1);
+        await press(rating);
+      }
+      expect(await events(bench)).toEqual(["1:0"]);
+      expect(await bench.card(1)).toMatchObject({ reps: 1 });
+      expect(alerts).not.toHaveBeenCalled();
+    });
+  },
+);
+
 describe("an answer taken back", () => {
   const marks = ({ db }: StudyBench) => db.getAllAsync("SELECT entry_id FROM review_marks");
   const underReview = async () => {
@@ -1505,6 +1593,20 @@ describe("a lookalike added to the review", () => {
     for (let i = 0; i < 3; i++) await press(/^Pass/);
     expect((await bench.cards()).map((card) => card.reps)).toEqual([6, 1, 1, 1]);
   });
+
+  it.each(["srs", "simple_srs"] as const)(
+    "keeps that failure in place once it was answered on another screen (%s)",
+    async (mode) => {
+      const bench = await failWord1(mode, 3);
+      await press("Add to review");
+      await bench.db.runAsync("UPDATE srs_cards SET reps = reps + 1 WHERE id = 'card3'");
+      const before = await bench.cards();
+      await back(1);
+      await press(/^Pass/);
+      expect(alerts).toHaveBeenCalledOnce();
+      expect(await bench.cards()).toEqual(before);
+    },
+  );
 
   it("comes back on its timer after all, once that failure is undone", async () => {
     const bench = await openBench({ mode: "srs", words: 3 });

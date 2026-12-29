@@ -1088,6 +1088,9 @@ function captureSnapshot(card: SrsCardRow): SrsSnapshot {
   };
 }
 
+/** To tell whether a card is as it was. */
+const scheduleOf = (card: SrsCardRow) => JSON.stringify(captureSnapshot(card));
+
 function getCheckCount(srsCard: SrsCardRow | undefined, mode: FlashcardMode): number {
   if (!srsCard) return 0;
 
@@ -1574,10 +1577,9 @@ function StudyScreen() {
   async function reloadIfAnsweredElsewhere() {
     while (answeringRef.current) await answeringRef.current;
     const waiting = cardsRef.current.filter((card) => card.status !== "rated");
-    const schedule = (card: SrsCardRow) => JSON.stringify(captureSnapshot(card));
     const held = new Map(
       [...waiting.map((card) => card.item), ...duePoolRef.current, ...newPoolRef.current].flatMap(
-        ({ srsCard }) => (srsCard ? [[srsCard.id, schedule(srsCard)]] : []),
+        ({ srsCard }) => (srsCard ? [[srsCard.id, scheduleOf(srsCard)]] : []),
       ),
     );
     if (!userDb || held.size === 0) return;
@@ -1586,7 +1588,7 @@ function StudyScreen() {
         `${srsSelectClause} FROM srs_cards WHERE id IN (SELECT value FROM json_each(?))`,
         [JSON.stringify([...held.keys()])],
       );
-      if (rows.some((row) => held.get(row.id) !== schedule(row))) reloadQueue();
+      if (rows.some((row) => held.get(row.id) !== scheduleOf(row))) reloadQueue();
     } catch (err) {
       console.warn("could not look for answers given elsewhere:", err);
     }
@@ -2076,6 +2078,9 @@ function StudyScreen() {
     return id;
   }
 
+  /** How this screen left each card it wrote, by id. Another way now, and it was answered elsewhere. */
+  const leftAsRef = useRef(new Map<string, string>());
+
   /** For a tap or a key, whose second one may land when the next card, or this one again, is up. */
   function rate(handler: () => Promise<void>) {
     if (Math.abs(Date.now() - shownAtRef.current) < STRAY_TAP_MS) return;
@@ -2113,7 +2118,7 @@ function StudyScreen() {
   }
 
   async function handleFail(fromReRate = false) {
-    if (!fromReRate) flashRating("fail");
+    if (!fromReRate && !isBrowsingHistory) flashRating("fail");
     // Cancel voice auto-advance if pending
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
@@ -2199,7 +2204,7 @@ function StudyScreen() {
   }
 
   async function handlePass(isLongPress: boolean, fromReRate = false) {
-    if (!fromReRate) flashRating(isLongPress ? "easy" : "pass");
+    if (!fromReRate && !isBrowsingHistory) flashRating(isLongPress ? "easy" : "pass");
     // Cancel voice auto-advance if pending
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
@@ -2290,7 +2295,7 @@ function StudyScreen() {
   }
 
   async function handleHard(fromReRate = false) {
-    if (!fromReRate) flashRating("hard");
+    if (!fromReRate && !isBrowsingHistory) flashRating("hard");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
@@ -2345,7 +2350,7 @@ function StudyScreen() {
   }
 
   async function handleEasy(fromReRate = false) {
-    if (!fromReRate) flashRating("easy");
+    if (!fromReRate && !isBrowsingHistory) flashRating("easy");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
@@ -2452,6 +2457,22 @@ function StudyScreen() {
         card.id,
       ],
     );
+    leftAsRef.current.set(
+      card.id,
+      scheduleOf({
+        ...card,
+        due: updated.due.toISOString(),
+        stability: updated.stability,
+        difficulty: updated.difficulty,
+        elapsedDays: updated.elapsed_days,
+        scheduledDays: updated.scheduled_days,
+        reps: updated.reps,
+        lapses: updated.lapses,
+        state: updated.state,
+        lastReview: updated.last_review?.toISOString() ?? now,
+        learningSteps: updated.learning_steps,
+      }),
+    );
 
     await userDb.runAsync(
       `INSERT OR IGNORE INTO review_logs (id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at)
@@ -2536,19 +2557,18 @@ function StudyScreen() {
         card.id,
       ],
     );
+    const rated = {
+      ...card,
+      ...updates,
+      reps: card.reps + 1,
+      lapses: card.lapses + (pass ? 0 : 1),
+      updatedAt: now,
+    };
+    leftAsRef.current.set(card.id, scheduleOf(rated));
     // An unseen card's first answer is what spends the session's allowance.
     if (card.simpleStage == null) newAnsweredAtRef.current.set(card.id, Date.now());
 
-    return {
-      graduated,
-      card: {
-        ...card,
-        ...updates,
-        reps: card.reps + 1,
-        lapses: card.lapses + (pass ? 0 : 1),
-        updatedAt: now,
-      },
-    };
+    return { graduated, card: rated };
   }
 
   async function checkForConfusedWords(
@@ -2766,6 +2786,7 @@ function StudyScreen() {
           card.id,
         ],
       );
+      leftAsRef.current.set(card.id, JSON.stringify(snap));
       // Delete review log
       if (reviewLogId) {
         await userDb.runAsync("DELETE FROM review_logs WHERE id = ?", [reviewLogId]);
@@ -2791,6 +2812,7 @@ function StudyScreen() {
           card.id,
         ],
       );
+      leftAsRef.current.set(card.id, JSON.stringify(snap));
       // The restored snapshot carries the correct-in-a-row count with it now.
       completedSrsIdsRef.current.delete(card.id);
       // An undone answer is not an answer: refund the allowance it spent and
@@ -2863,11 +2885,47 @@ function StudyScreen() {
     setCards(next);
   }
 
+  /** Whether a card was answered on another screen since, of those going back here would restore. */
+  async function findAnsweredElsewhere(): Promise<"this" | "later" | null> {
+    if (!userDb || !isSrsMode) return null;
+    const restored = cardsRef.current
+      .slice(cursor)
+      .flatMap(({ status, item, added = [] }) => [
+        ...(status === "rated" && item.srsCard ? [item.srsCard.id] : []),
+        ...added.filter((failure) => failure.after >= cursor).map((failure) => failure.card.id),
+      ]);
+    const rows = await startsEdit(
+      userDb.getAllAsync<SrsCardRow>(
+        `${srsSelectClause} FROM srs_cards WHERE id IN (SELECT value FROM json_each(?))`,
+        [JSON.stringify(restored)],
+      ),
+    );
+    const changed = rows.filter((row) => {
+      const leftAs = leftAsRef.current.get(row.id);
+      return leftAs !== undefined && leftAs !== scheduleOf(row);
+    });
+    if (changed.length === 0) return null;
+    return changed.some((row) => row.id === restored[0]) ? "this" : "later";
+  }
+
   // --- reRateCard: replaces reRateFromHistory ---
   async function reRateCard(action: "pass" | "easy" | "fail" | "hard", isLongPress: boolean) {
     const card = cardsRef.current[cursor];
     // Not the card this render showed: a tap that landed before the next render.
     if (card !== cards[cursor] || card?.status !== "rated") return;
+
+    // Going back restores the cards from before their answers here, and would undo that one too.
+    const answeredElsewhere = await findAnsweredElsewhere();
+    if (answeredElsewhere) {
+      alert(
+        "Rating not changed",
+        answeredElsewhere === "this"
+          ? "This card was answered on another screen since."
+          : "A card after this one was answered on another screen since, and going back would undo that.",
+      );
+      return;
+    }
+    flashRating(action);
 
     // 1. Undo everything from the cursor to the end, last first. Each step is
     //    kept at once, so another try after a refused write does not repeat it.
