@@ -134,12 +134,14 @@ async function replaceLists(
 
 /**
  * Builds of early March 2026 deleted the built-in lists at every launch and kept
- * the flag that says they were made. A list the user deleted still has its row.
+ * the flag that says they were made. A list the user deleted still has its row. One that a
+ * restore added only for its cards has no words, and does not count.
  */
 async function haveLists(userDb: WrappedUserDb, defs: { name: string }[]): Promise<boolean> {
   const row = await userDb.getFirstAsync(
-    `SELECT 1 FROM lists WHERE is_default = 1 AND name IN (${defs.map(() => "?").join(",")}) LIMIT 1`,
-    defs.map((def) => def.name),
+    `SELECT 1 FROM lists WHERE is_default = 1 AND name IN (${defs.map(() => "?").join(",")})
+       AND (updated_at <> ? OR EXISTS (SELECT 1 FROM list_entries WHERE list_id = lists.id)) LIMIT 1`,
+    [...defs.map((def) => def.name), UNTOUCHED_DATE],
   );
   return row !== null;
 }

@@ -237,6 +237,10 @@ it("leaves the course's mix-ups out of those of all lists", async () => {
     (await getTopConfusionPairs(db)).map((pair) => `${pair.kanjiLiteralA}${pair.confusionCount}`);
   setFlag(false);
   expect(await pairs()).toEqual(["土1"]);
+  // The larger count of two devices wins, and may be that of the drills.
+  await db.runAsync("UPDATE confusion_pairs SET confusion_count = 1 WHERE kanji_literal_a = '土'");
+  expect(await pairs()).toEqual(["土1"]);
+  await db.runAsync("UPDATE confusion_pairs SET confusion_count = 2 WHERE kanji_literal_a = '土'");
   setFlag(true);
   expect(await pairs()).toEqual(["土2", "大1"]);
 });
@@ -260,8 +264,22 @@ it("keeps the cards of lessons in a backup of a device that has no lesson lists"
   await db.runAsync("PRAGMA foreign_keys = ON");
   const { tables } = await attemptBackup(db);
 
+  const file = JSON.stringify({ version: 1, tables });
+  // One that was deleted here comes back for its card, as with any file that has the list.
+  const other = createTestDb();
+  await other.runAsync(
+    `INSERT INTO lists (id, name, is_default, study_position, created_at, updated_at, deleted_at)
+     VALUES ('default-rtk-lesson-3', 'RTK Lesson 3', 1, 2, ?, ?, ?)`,
+    [NOW, NOW, NOW],
+  );
+  expect((await importBackup(other, file)).refusedRows).toBe(0);
+  expect(await other.getAllAsync("SELECT id FROM srs_cards")).toEqual([{ id: "c" }]);
+  other.close();
+
   const fresh = createTestDb();
-  const result = await importBackup(fresh, JSON.stringify({ version: 1, tables }));
+  // As an earlier build noted with a dictionary that has no course.
+  await fresh.runAsync("INSERT INTO app_flags (key, value) VALUES ('rtk_lessons_seeded', '1')");
+  const result = await importBackup(fresh, file);
   expect(result.refusedRows).toBe(0);
   const lessons = () =>
     fresh.getAllAsync(
