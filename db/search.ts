@@ -609,7 +609,7 @@ const DICTIONARY_FORM_LIFT = 900;
 /** More than the levels are apart, so 続けた is 続ける before 続く, which takes a rule more. */
 const RULE_COST = 60;
 
-/** As much as six meanings: いった is 行く before 要る, but いらない is 要る before 入る. */
+/** As much as six meanings. With a whole level all forms of いった would be 要る before 行く. */
 const FORM_KANA_GAIN = 0.06;
 
 /** 貸している takes two rules and 食べている one, so the て inside a form costs next to nothing. */

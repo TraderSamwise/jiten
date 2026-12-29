@@ -197,14 +197,23 @@ less than a level or a few more meanings: 続けた gave 続く, 聞こえた ga
 
 ### Results
 
-First word right, in % of the queries (by use). "Before" has the order by JLPT level:
+First word right, in % of the queries (by use), with the levels of dictionary version 27:
 
-| Query                 |     n | Before      | Fewer rules first | Above beginnings | All         | Won | Lost |
-| --------------------- | ----: | ----------- | ----------------- | ---------------- | ----------- | --: | ---: |
-| Conjugated, in kanji  | 1,675 | 86.0 (71.4) | 87.5 (72.1)       | 91.4 (92.0)      | 93.3 (92.9) | 123 |    0 |
-| Conjugated, in kana   | 1,748 | 74.7 (47.3) | 79.3 (50.2)       | 80.4 (59.7)      | 85.7 (63.5) | 194 |    2 |
-| Conjugated, in romaji | 1,750 | 73.0 (46.0) | 77.3 (48.9)       | 77.5 (56.3)      | 82.7 (60.0) | 171 |    1 |
-| Kanji                 | 2,418 | 99.2 (99.2) | 99.2 (99.2)       | 99.2 (99.2)      | 99.3 (99.4) |   2 |    0 |
+| Query                 |     n | Before      | After       | Won | Lost |
+| --------------------- | ----: | ----------- | ----------- | --: | ---: |
+| Conjugated, in kanji  | 1,675 | 86.1 (71.4) | 93.3 (92.9) | 120 |    0 |
+| Conjugated, in kana   | 1,748 | 74.8 (47.3) | 85.8 (63.5) | 193 |    2 |
+| Conjugated, in romaji | 1,750 | 73.1 (46.0) | 82.7 (60.0) | 170 |    1 |
+| Kanji                 | 2,418 | 99.5 (99.6) | 99.6 (99.6) |   1 |    0 |
+
+All other figures of this section are with the levels before version 27, which the web keeps until the
+next published dictionary. The changes one by one:
+
+| Query                 | Before      | Fewer rules first | Above beginnings | All         |
+| --------------------- | ----------- | ----------------- | ---------------- | ----------- |
+| Conjugated, in kanji  | 86.0 (71.4) | 87.5 (72.1)       | 91.4 (92.0)      | 93.3 (92.9) |
+| Conjugated, in kana   | 74.7 (47.3) | 79.3 (50.2)       | 80.4 (59.7)      | 85.7 (63.5) |
+| Conjugated, in romaji | 73.0 (46.0) | 77.3 (48.9)       | 77.5 (56.3)      | 82.7 (60.0) |
 
 `weighSpellings()` alone gives 86.3 in kanji and 75.6 in kana. The first words of plain kana, romaji and English
 queries stay as they were, and the lists of all 4,409 English ones are the same.
@@ -282,9 +291,10 @@ found in it also where more words begin with the query than the search looks at.
   three kana the first five have 33.0 and 76.8 instead of 33.9 and 77.8.
 - **Bare stems below the beginnings,** as they are what one types on the way to a longer word: 0.6 more
   after two kana, but only 68.1 and 61.2 of the stems have their word among the first five.
-- **A whole level for words usually written in kana,** as for whole matches: いった and its forms, which
-  are 言う and 行く 2,400 times and never 要る, all give 要る (59.4% of the uses in kana for 60.8%). Two levels
-  mend しまって and おります and break とった, むいて and かんだ. With nothing at all, いらない gives 入る.
+- **A whole level for words usually written in kana,** as for whole matches: いった, which is 言う
+  or 行く 2,409 times and never 要る, gives 要る, and so do its other forms (59.4% of the uses in kana for 60.8%). Two levels
+  mend しまって and おります and break とった, むいて and かんだ. With nothing at all, いらない
+  gives 入る.
 - **Common dictionary forms above rare whole matches** (not tried further): 降って, 飛んで and 知らない would
   give the verb, in kanji 96.4 and in kana 90.2. But 20 plain kana queries and 14 in kanji lose
   their first place, such as なければ, すごく and 思える, and the words that this pushes down are
