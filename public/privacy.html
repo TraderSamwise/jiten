@@ -54,8 +54,8 @@
         there.
       </p>
       <p>
-        To keep to limits, our server counts the requests of your account over a few minutes, for
-        sync access and AI, and over a day, for AI. On the website it also counts requests to book
+        To keep to limits, our server counts the requests of your account: for AI over a minute and
+        over a day, for sync access over ten minutes. On the website it also counts requests to book
         sites, by a scrambled form of your internet address that changes every day. The address
         itself is not stored.
       </p>
@@ -102,13 +102,16 @@
         <dt>OpenAI</dt>
         <dd>AI features, if you allow them: the text listed above, sent by our server.</dd>
         <dt>Cloudflare</dt>
-        <dd>The dictionary files are downloaded from there.</dd>
+        <dd>
+          The dictionary files are downloaded from there. On the website it also checks that whoever
+          signs up is not a bot.
+        </dd>
         <dt>Expo</dt>
         <dd>
           The app asks it for updates when it starts and when you tap Check for Updates. It sends a
           random number that stands for this installation, the kind of system, and which version and
-          updates of the app you have. If the app stopped with an error before, it can also send the
-          text of that error. The website does not.
+          updates of the app you have. If the app stopped with an error or could not start normally
+          before, it can also send the text of that error. The website does not.
         </dd>
         <dt>Sentry</dt>
         <dd>
