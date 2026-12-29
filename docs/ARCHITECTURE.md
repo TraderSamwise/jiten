@@ -896,7 +896,7 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 ## Response Headers of the Website
 
-`vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers send none of them.
+`vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers do not read that file.
 
 - Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use.
 - Everything but `/api/*` and `/proxy/*`: a content policy, as `Content-Security-Policy-Report-Only`. The browser writes what the policy would refuse to its console, and refuses nothing. The proxy sends a policy of its own (`server/routes/proxy.ts`).
@@ -909,7 +909,7 @@ What the content policy allows, and for what:
 | `'wasm-unsafe-eval'`                                                        | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                               |
 | `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                 | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                      |
 | `challenges.cloudflare.com`, for scripts and frames                         | Clerk's captcha on sign-up                                                                                                                   |
-| `blob:` for workers and media                                               | Clerk's timer, and word audio                                                                                                                |
+| `blob:` for workers, media and requests                                     | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                              |
 | `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it  |
 | `https:` for images                                                         | The picture of an imported article, which can be on any site                                                                                 |
 

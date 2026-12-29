@@ -78,6 +78,7 @@ describe("the content policy", () => {
     ["connect-src", "https://*.turso.io"],
     ["connect-src", "https://jiten-dict.m3edge.workers.dev"], // the dictionary's files
     ["media-src", "blob:"], // word audio
+    ["connect-src", "blob:"], // a file picked for an import
     ["img-src", "https:"], // the picture of an imported article
   ])("%s allows %s", (directive, source) => {
     expect(policyOf(PAGE).get(directive)).toContain(source);
