@@ -331,6 +331,10 @@ export const USER_DB_MIGRATIONS = [
   dateAfterFutureOne("furigana_pins"),
   dateAfterFutureOne("confusion_pairs"),
   dateAfterFutureOne("course_progress"),
+  // The leeches of a list need each answer to its cards, and find them in here without a
+  // look at the reviews themselves. The older index on `card_id` alone stays, as
+  // `migrateNative` adds what is missing at every launch.
+  `CREATE INDEX IF NOT EXISTS idx_review_logs_card_answer ON review_logs(card_id, reviewed_at, rating)`,
 ];
 
 /**

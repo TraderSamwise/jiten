@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterAll } from "vitest";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
 import {
@@ -262,6 +262,44 @@ describe("rankSmartCandidates", () => {
 
     const ranked = await rankSmartCandidates(db, "src-1", 7, 3);
     expect(ranked[0].score).toBeCloseTo(ranked[1].score, 5);
+  });
+
+  test("reads the fails of the flagged words only", async () => {
+    await insertSourceListRow(db, makeSourceList());
+    const now = new Date().toISOString();
+    await insertMark(db, "m1", 1, "src-1", now);
+    await insertMark(db, "old", 2, "src-1", daysAgoIso(30));
+    for (let id = 1; id <= 20; id++) {
+      await insertSrsCard(db, `card-${id}`, id, "src-1");
+      for (let n = 0; n < 3; n++) await insertReviewLog(db, `log-${id}-${n}`, `card-${id}`, 1, now);
+    }
+    let rows = 0;
+    const counted = withStatements(db, (own) => ({
+      getAllAsync: async <T>(sql: string, params?: any[]) => {
+        const found = await own.getAllAsync<T>(sql, params);
+        rows += found.length;
+        return found;
+      },
+    }));
+    const ranked = await rankSmartCandidates(counted, "src-1", 7, 3);
+    expect(ranked.map((c) => c.entryId)).toEqual([1]);
+    expect(ranked[0].score).toBeCloseTo(4, 2);
+    expect(rows).toBe(4);
+  });
+
+  test("tells kanji apart, which all have the same entry id", async () => {
+    await insertSourceListRow(db, makeSourceList());
+    const now = new Date().toISOString();
+    for (const [i, kanji] of ["日", "月"].entries()) {
+      await insertMark(db, `m${i}`, 0, "src-1", now, kanji);
+      await insertSrsCard(db, `card-${i}`, 0, "src-1", kanji);
+    }
+    await insertReviewLog(db, "log", "card-1", 1, now);
+    const ranked = await rankSmartCandidates(db, "src-1", 7, 3);
+    expect(ranked.map((c) => [c.kanjiLiteral, Math.round(c.score)])).toEqual([
+      ["月", 2],
+      ["日", 1],
+    ]);
   });
 
   test("returns empty when nothing flagged", async () => {

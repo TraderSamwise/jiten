@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNativeTestDb, likeOpSqlite } from "@/test/native-user-db";
-import { createMigratedDb, createTestDb } from "@/test/test-db";
+import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
 import { describeFailedImport, importBackup } from "@/lib/data-backup";
 import { importListToDb, type JitenExportFile } from "@/lib/list-transfer";
 import { changeDataOwner, getDataOwner, setDataOwner } from "./data-owner";
@@ -254,15 +254,13 @@ describe.each([
 
   it("does not take a change of owner for stored if its commit failed", async () => {
     await setDataOwner(db, "first");
-    await db.runAsync(
-      "CREATE TABLE late (list_id TEXT REFERENCES lists(id) DEFERRABLE INITIALLY DEFERRED)",
+    // Without room for it, SQLite undoes everything, of which native says nothing.
+    const failing = withStatements(db, (own) => ({
+      runAsync: (sql, params) => own.runAsync(/^COMMIT/.test(sql) ? "ROLLBACK" : sql, params),
+    }));
+    await expect(changeDataOwner(failing, "second", async () => {})).rejects.toThrow(
+      /could not store/i,
     );
-    await expect(
-      changeDataOwner(db, "second", async (tx) => {
-        await tx.runAsync("INSERT INTO late VALUES ('l')");
-        await tx.runAsync("UPDATE late SET list_id = 'none'");
-      }),
-    ).rejects.toThrow(/constraint|could not store/i);
     expect(await getDataOwner(db)).toBe("first");
   });
 

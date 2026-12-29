@@ -112,6 +112,7 @@ export async function rankSmartCandidates(
   );
   if (flagRows.length === 0) return [];
 
+  // Only of flagged cards: a fail does not make a candidate of another.
   const failRows = await userDb.getAllAsync<{
     entry_id: number;
     kanji_literal: string | null;
@@ -120,8 +121,11 @@ export async function rankSmartCandidates(
     `SELECT c.entry_id, c.kanji_literal, l.reviewed_at
      FROM review_logs l
      JOIN srs_cards c ON c.id = l.card_id
-     WHERE c.list_id = ? AND l.rating = 1 AND c.deleted_at IS NULL`,
-    [sourceListId],
+     WHERE c.list_id = ? AND l.rating = 1 AND c.deleted_at IS NULL
+       AND (c.entry_id, COALESCE(c.kanji_literal, '')) IN (
+         SELECT entry_id, COALESCE(kanji_literal, '') FROM review_marks
+         WHERE list_id = ? AND marked_at >= ?)`,
+    [sourceListId, sourceListId, startIso],
   );
 
   type Bucket = {
@@ -147,13 +151,9 @@ export async function rankSmartCandidates(
     map.set(k, b);
   }
 
-  // Fails only contribute for cards already in the candidate set — fails on
-  // cards that haven't been flagged don't pull them in.
   for (const r of failRows) {
-    const k = keyOf(r.entry_id, r.kanji_literal);
-    const b = map.get(k);
-    if (!b) continue;
-    b.score += decayWeight(r.reviewed_at, nowMs);
+    const b = map.get(keyOf(r.entry_id, r.kanji_literal));
+    if (b) b.score += decayWeight(r.reviewed_at, nowMs);
   }
 
   return [...map.values()].sort((a, b) => b.score - a.score || b.mostRecentMs - a.mostRecentMs);

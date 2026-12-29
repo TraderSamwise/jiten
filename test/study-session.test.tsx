@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LIST,
-  failLookup,
+  entriesRead,
   flip,
   has,
   lackWords,
@@ -408,8 +408,9 @@ describe("an answer taken back", () => {
     });
     const once = { pairs: [{ confusion_count: 1 }], events: [{ entry_id_b: 3 }] };
     await openStudy();
-    failLookup(2); // after the lookalikes, while looking for confused meanings
+    entriesRead();
     await press(/^Fail/);
+    expect(entriesRead()).toBe(2); // each other word of the list once
     expect(await confusions()).toEqual(once);
     await back(1);
     await press(/^Fail/); // the same again, so it is still one

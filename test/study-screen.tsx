@@ -21,8 +21,8 @@ const h = vi.hoisted(() => ({
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
   similar: {} as Record<string, string>,
-  /** Until one fails. */
-  lookups: Infinity,
+  /** Of the dictionary, by all lookups. */
+  entriesRead: 0,
   missing: [] as number[],
   kanji: [] as string[],
 }));
@@ -157,7 +157,7 @@ vi.mock("@/db/sync-provider", () => ({
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => {
-    if (--h.lookups === 0) throw new Error("Lookup failed");
+    h.entriesRead += ids.length;
     return ids.filter((id) => !h.missing.includes(id)).map(word);
   },
 }));
@@ -203,9 +203,11 @@ function word(id: number): DictEntry {
   };
 }
 
-/** The dictionary fails to answer once, at this lookup from now. */
-export function failLookup(which: number) {
-  h.lookups = which;
+/** How many entries of the dictionary were read since this was last asked. */
+export function entriesRead(): number {
+  const read = h.entriesRead;
+  h.entriesRead = 0;
+  return read;
 }
 
 /** Makes word 1 and another one easily mixed up. */
