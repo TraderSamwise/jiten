@@ -253,11 +253,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
 
+  /** Whether the last try to get a token failed. */
+  const lacksTokenRef = useRef(false);
   /** Also asked for during a sync, if the server refuses the token in use. */
   const requestToken = useCallback(
-    (refused?: string): Promise<string> => {
+    async (refused?: string): Promise<string> => {
+      lacksTokenRef.current = true;
       // A token that comes too late is stored, and the next sync finds it.
-      return withLimit(
+      const token = await withLimit(
         getTursoToken(
           userId,
           // Clerk's own copy stays good for a minute after the account was deleted.
@@ -267,6 +270,8 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         ),
         CONNECT_LIMIT_MS,
       );
+      lacksTokenRef.current = false;
+      return token;
     },
     [userId],
   );
@@ -649,8 +654,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           compareNow ||= waited.request.compareNow;
         }
         // A comparison reads the whole library, so only one more try makes it at once.
-        // After a refused token (401) too, as nothing says when a new one can be had.
-        if (unreached || err instanceof SyncPausedError || /HTTP status 401/.test(error))
+        // Without a token that is taken (401) too, as nothing says when one can be had.
+        const isRefused = lacksTokenRef.current || /HTTP status 401/.test(error);
+        if (unreached || err instanceof SyncPausedError || isRefused)
           retryRef.current = { silent: true, compareNow: compareNow && !silent };
         const before = failureRef.current?.error === error ? failureRef.current : null;
         // No access is announced only if it lasts: a new account's database takes a moment.

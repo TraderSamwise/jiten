@@ -71,6 +71,8 @@ export const defaultSettings = Object.freeze({
   smartReviewDays: 7 as number | null,
   /** The version that the user did not want for now, which is then offered in the settings only. */
   dismissedDictUpdate: null as number | null,
+  /** The accounts that let their text go to OpenAI. Here, so that the answer stays on the device. */
+  aiAllowedUserIds: [] as string[],
 });
 
 export type AppSettings = typeof defaultSettings;
@@ -139,6 +141,7 @@ export const settingsAtom = unwrap(asyncSettingsAtom, (prev) => prev ?? defaultS
 export const dismissedDictUpdateAtom = focusAtom(settingsAtom, (o) =>
   o.prop("dismissedDictUpdate"),
 );
+export const aiAllowedUserIdsAtom = focusAtom(settingsAtom, (o) => o.prop("aiAllowedUserIds"));
 export const themeAtom = focusAtom(settingsAtom, (o) => o.prop("theme"));
 export const typingFuriganaModeAtom = focusAtom(settingsAtom, (o) => o.prop("typingFuriganaMode"));
 export const typingShowPitchAtom = focusAtom(settingsAtom, (o) => o.prop("typingShowPitch"));

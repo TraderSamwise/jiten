@@ -16,6 +16,7 @@ import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { EntrySummary } from "@/components/EntrySummary";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
+import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, ChevronLeft, ChevronRight, X } from "@/lib/icons";
 import { useBookmarkStore } from "@/stores/bookmarks";
@@ -820,6 +821,11 @@ export function DictionaryPopup({
                 ))}
               </View>
             )}
+            <ReportAiAnswer
+              about={explanation.selectedText}
+              answer={explanation.result}
+              className="self-start"
+            />
           </ScrollView>
         )}
       </View>

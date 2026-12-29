@@ -26,6 +26,7 @@ import { useSync } from "@/db/sync-provider";
 import { deleteDownloadedData, getAudioVersion } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
+import { AiSettingsCard } from "@/components/AiConsent";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { HardSyncModal } from "@/components/HardSyncModal";
 import { useUserDb } from "@/db/user-provider";
@@ -329,6 +330,8 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
       </Card>
+
+      {HAS_AUTH && isSignedIn && <AiSettingsCard />}
 
       <DictUpdateOffer />
 

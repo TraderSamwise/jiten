@@ -23,7 +23,6 @@ interface OpenAIResponseBody {
 
 interface CreateStructuredJsonOptions {
   logPrefix: string;
-  userId: string;
   model: string;
   instructions: string;
   input: unknown;
@@ -58,7 +57,6 @@ function connectionError(logPrefix: string, err: unknown): ApiError {
 
 export async function createStructuredJson({
   logPrefix,
-  userId,
   model,
   instructions,
   input,
@@ -106,7 +104,6 @@ export async function createStructuredJson({
         },
       },
       max_output_tokens: maxOutputTokens,
-      user: userId,
     }),
   }).catch((err) => {
     throw connectionError(logPrefix, err);

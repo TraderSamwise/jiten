@@ -67,10 +67,8 @@ export const readerExplainRoute = new Hono<{ Variables: AppVariables }>().post(
   rateLimit("reader_sentence_explain"),
   async (c) => {
     const input = c.req.valid("json");
-    const userId = c.get("userId");
     const explanation = await createStructuredJson({
       logPrefix: "explain-sentence",
-      userId,
       model: MODEL,
       instructions:
         "Explain selected Japanese reading text for an English-speaking learner. Be concise, practical, and accurate. Return only the structured JSON requested by the schema. Use at most four grammar items, five vocabulary items, and three notes. If context is insufficient, explain the most likely reading and mention uncertainty in notes.",

@@ -36,12 +36,15 @@ export async function getTursoToken(
   // This is how Clerk says that there is no connection.
   if (!clerkToken) throw new Error("Network request failed");
 
-  const response = await fetch(`${apiBaseUrl}/api/turso-token`, {
+  const response = await fetch(`${apiBaseUrl}/api/turso-token?renews=1`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${clerkToken}`,
     },
   });
+  // Without the exact time, or each try of the sync would have something new to say.
+  if (response.status === 429)
+    throw new Error("There were too many requests. Please try again in a few minutes.");
   const jwt = response.ok ? (await response.json()).jwt : null;
   if (!jwt) throw new Error(`The server gave no access to your data (${response.status}).`);
 
