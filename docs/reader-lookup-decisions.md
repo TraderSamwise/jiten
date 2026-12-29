@@ -1488,26 +1488,29 @@ answered 月間. Nothing in the dictionary tells 年間 from 番組.
 
 Where two words are written like one count, the headword spelling decided: 二時 is the
 headword of ふたとき, an old measure of time, and 二分 of にぶん, a half. The dictionary
-heads the hour and the minutes with digits, ２時 for にじ and ３分 for さんぷん, so they
-lost their own spelling.
+spells the hour and the minutes with digits, ２時 for にじ and ３分 for さんぷん, so they
+lost to a word that is spelled in kanji only.
 
 Such an entry now comes first where the page writes the count in digits, and in kanji
 for 時 alone. Three things keep it narrow:
 
 - The span has to be exactly the count. 三分した is a longer span, "divided in three",
   and stays さんぶん.
-- An entry the dictionary marks as common needs no help: 1日 stays いちにち, not ついたち.
+- Except for 時, an entry the dictionary marks as common is left alone. 1日 stays
+  いちにち and does not become ついたち.
 - A bare numeral is no count: 0 stays れい.
 
 Tried on the 2,853 ways to write the dictionary's 977 spellings with digits, in digits
-of both widths and in kanji, 12 change:
+of both widths and in kanji, 14 change:
 
 | written                          | was                 | now                                  |
 | -------------------------------- | ------------------- | ------------------------------------ |
 | 二時, 2時                        | ふたとき            | にじ                                 |
+| 1時                              | ひととき            | いちじ                               |
 | 1分, １分                        | いちぶ              | いっぷん                             |
 | 2分, 3分, 4分, 7分               | にぶん, さんぶん, … | にふん, さんぷん, よんぷん, ななふん |
 | 5分, 9分                         | ごぶ, くぶ          | ごふん, きゅうふん                   |
+| 1押し                            | ひとおし            | いちおし                             |
 | 4分 in 4分の3カップ and one more | しぶん              | よんぷん                             |
 
 **Accepted, by name:** 5 in 38度5分 answers ごふん, where it answered ごぶ. 4 in 4分の3
@@ -1521,6 +1524,11 @@ division without する (三分に分ける, 三分割, 四分割, 天下三分�
 
 **Rejected: the counter table's own reading first.** It made 一行目 いっこう, because the
 table has 行 only as a party of people.
+
+**Rejected: 1時 is the dictionary's １時, for every count.** The lookup does not know that
+the dictionary writes digits in full width, so ２度 answers にど and 2度 ふたたび. Treating
+the two as one spelling mends 2度, 27日 and 29 as well, but makes 1日 ついたち, as １日
+already is.
 
 ### Furigana reads every spelling of a count
 

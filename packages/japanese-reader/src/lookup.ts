@@ -212,15 +212,18 @@ function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): bo
 }
 
 /**
- * Whether the page writes this entry's hour or minutes. The dictionary heads those with
+ * Whether the page writes this entry's hour or minutes. The dictionary spells those with
  * digits, ２時 for にじ, and にぶん and ふたとき won as the headwords of 二分 and 二時. In
- * kanji only 時: 四分 is a quarter as well. Common entries need no help: 1日 is いちにち.
+ * kanji only 時: 四分 is a quarter as well. Common minutes and days need no help, and
+ * would make 1日 ついたち.
  */
 function isClockCount(entry: ReaderDictEntry, matchedText: string): boolean {
-  if (entry.common || !/^[０-９]+[^０-９]/.test(entry.kanji[0]?.text ?? "")) return false;
-  if (!/[0-9０-９]|時$/.test(matchedText)) return false;
+  const isHour = matchedText.endsWith("時");
+  if (!isHour && (entry.common || !/[0-9０-９]/.test(matchedText))) return false;
   const written = normalizeDigitsToKanji(matchedText);
-  return entry.kanji.some((kanji) => normalizeDigitsToKanji(kanji.text) === written);
+  return entry.kanji.some(
+    ({ text }) => /^[０-９]+[^０-９]/.test(text) && normalizeDigitsToKanji(text) === written,
+  );
 }
 
 /**
