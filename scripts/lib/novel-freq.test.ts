@@ -53,7 +53,7 @@ describe("the novel frequency of a dictionary entry", () => {
   });
 
   it("is found whether the reading is in hiragana or katakana", () => {
-    expect(rankOf(word(["石"], ["イシ"]))?.rank).toBe(1045);
+    expect(rankOf(word(["石"], ["イシ"]), [stone])?.rank).toBe(1045);
     const embrace = word(["抱く"], ["いだく"]);
     expect(rankOf(word(["抱く"], ["ダク"]), [embrace])?.rank).toBe(4516);
   });

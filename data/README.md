@@ -79,7 +79,7 @@ The audit process identified two systematic issues in Waller's data:
 
 A later round, `jlpt-audit-reading.csv`, takes back three judgements that were made for another entry with the same kanji: 分 (ふん) "minute" is N5 and was kept at N1 as a specialized reading, 入る (いる) had been taken for はいる and 難い (かたい) for the suffix -がたい. When an entry is in several files, the last one in alphabetical order counts, also where it returns to Waller's level.
 
-It also sets eight words that are not in Waller's lists and for which JPDB has no count of their own, so that only newspaper data was left: うち "my home" and the auxiliary ない N5, ２０ and 毎 (まい) N4, クラブ, 男たち and 何分 (なんぷん) N3, -気味 (ぎみ) N2.
+It also sets eight words that are not in Waller's lists and that JPDB counts with another word (ない, クラブ, 男たち) or only in a rare spelling or use (the others): うち "my home" and the auxiliary ない N5, ２０ and 毎 (まい) N4, クラブ, 男たち and 何分 (なんぷん) N3, -気味 (ぎみ) N2.
 
 The rounds before it saw the `freq_rank` of that time, which was wrong for words that share their kanji with another (see [below](#which-word-a-count-belongs-to)). They have not been repeated with the present ranks.
 
@@ -109,13 +109,13 @@ The list lacks some readings, because it reads a spelling always the same way: �
 - of its reading written in kana (the counts marked ㋕), as だく has. It says nothing of how often the word is written in kanji, so the newspaper estimate is used if that is better
 - of its spelling, if the list has it without a reading (Ｔシャツ) or with one that no entry has
 
-Every entry of JMdict blocks a count, not only the common ones. That leaves ぎりぎり at N1, whose count an uncommon entry shares, but counting only common entries gives ナノ "nano" the count of なの, 鷲 that of わし "I" and 蟻 that of あり. Spellings that JMdict lists as irregular or only for search are left out: 二次 (にじ) would take the count of 虹 through one.
+Every entry of JMdict blocks a count, not only the common ones. That leaves ぎりぎり at N1, whose count an uncommon entry shares, but counting only common entries gives ナノ "nano" the count of なの, 鷲 that of わし "I" and 蟻 that of あり. Nor does a word in katakana count as the same one in hiragana: that would give ハイ "high" the count of はい and バレル that of ばれる. Spellings that JMdict lists as irregular or only for search are left out: 二次 (にじ) would take the count of 虹 through one.
 
 A word that is usually written in kana (`uk` in JMdict) takes such a count of its kana in any case: 蛸 is rare and タコ is not.
 
-Otherwise the entry has only the newspaper data. This is where the levels are least sure: 開ける (ひらける), 小人 (こびと), 弱音 (よわね), タイ "tie" and イクラ are lower than they should be. The words where it was plainly wrong are in `jlpt-audit-reading.csv`.
+Otherwise the entry has only the newspaper data. This is where the levels are least sure: 小人 (こびと), 弱音 (よわね) and タイ "tie" are lower than they should be. So are words with a count of only a rare spelling, such as 開ける (ひらける) and イクラ. The words where it was plainly wrong are in `jlpt-audit-reading.csv`.
 
-The rank 183,459 (❌ in the list) means that a spelling is not in the corpus. It is read as a rank like any other. Leaving it out would change 118 levels, and not all for the better.
+The rank 183,459 (❌ in the list) means that a spelling is not in the corpus. It is read as a rank like any other. Leaving it out would change 112 levels, and not all for the better.
 
 **POS-aware frequency combination** (fallback entries only):
 
