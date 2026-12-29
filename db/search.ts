@@ -600,7 +600,8 @@ async function findOverdone(
   return matches.filter((match) => match.score >= JAPANESE_SCORES[0]);
 }
 
-let fts5Available: boolean | null = null;
+/** False once a query found it missing. Others under way at the time find it missing too. */
+let fts5Available = true;
 let hasJlptColumn: boolean | null = null;
 
 /** SELECT from entries with graceful fallback if jlpt_level column doesn't exist (old DB). */
@@ -1022,16 +1023,14 @@ async function searchEnglish(
   limit: number,
   extendedDb?: SQLite.SQLiteDatabase | null,
 ): Promise<ScoredEntry[]> {
-  if (fts5Available === false) {
+  if (!fts5Available) {
     return searchEnglishLike(db, input, limit, extendedDb);
   }
 
   try {
-    const results = await searchEnglishFts(db, input, limit, extendedDb);
-    fts5Available = true;
-    return results;
+    return await searchEnglishFts(db, input, limit, extendedDb);
   } catch (e) {
-    if (fts5Available === null && String(e).includes("fts5")) {
+    if (String(e).includes("no such module: fts5")) {
       console.warn("FTS5 not available, falling back to LIKE-based English search");
       fts5Available = false;
       return searchEnglishLike(db, input, limit, extendedDb);
