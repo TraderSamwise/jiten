@@ -46,17 +46,19 @@ function sample<T>(items: T[], count: number, seed: number): T[] {
 }
 
 function readSentences(dir: string): { text: string; index: string }[] {
-  const lines = (file: string) => readFileSync(join(dir, file), "utf8").split("\n");
-  const texts = new Map(
-    lines("jpn_sentences.tsv").map((line) => [line.split("\t")[0], line.split("\t")[2]?.trim()]),
-  );
-  const indexOf = new Map<string, string>();
-  for (const line of lines("jpn_indices.csv").sort((a, b) => parseInt(a) - parseInt(b))) {
-    const [id, , index] = line.split("\t");
+  const rows = (file: string) =>
+    readFileSync(join(dir, file), "utf8")
+      .split("\n")
+      .map((line) => line.split("\t"));
+  const texts = new Map(rows("jpn_sentences.tsv").map(([id, , text]) => [id, text]));
+  const sentences = new Map<string, { id: number; text: string; index: string }>();
+  for (const [id, , index] of rows("jpn_indices.csv")) {
     const text = texts.get(id);
-    if (text && index && !indexOf.has(text)) indexOf.set(text, index);
+    if (text && index && !sentences.has(text)) {
+      sentences.set(text, { id: Number(id), text: text.trim(), index });
+    }
   }
-  return [...indexOf].map(([text, index]) => ({ text, index }));
+  return [...sentences.values()].sort((a, b) => a.id - b.id);
 }
 
 async function sweep() {
