@@ -135,6 +135,7 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["出来そうだ。", "出来そう", "出来る"],
     ["兄が居た。", "居た", "居る"],
     ["その向うは", "向う", "向こう"],
+    ["むこうへ行く。", "むこう", "向こう"],
   ])("a tap in %s on %s answers %s", async (text, span, expected) => {
     for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
       const [top] = await lookup(text, text.indexOf(span), wrap(dict!), wrap(ext!));

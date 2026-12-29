@@ -835,8 +835,8 @@ function isInterjection({ senses }: ReaderDictEntry): boolean {
 
 /**
  * Whether kana that spell `written` are the inflected word all the same. 以内 would be in kanji
- * and いる is not, so いない is いる. しまった and やった are cries where a sentence opens with
- * them, and 仕舞う and 遣る after anything else.
+ * and いる is not, so いない is いる. むこう stays 向こう, an easier word than 剥く. しまった and やった
+ * are cries where a sentence opens with them, and 仕舞う and 遣る after anything else.
  */
 function isInflectedRather(
   written: ReaderDictEntry,
@@ -847,7 +847,8 @@ function isInflectedRather(
   if (entryInflects(written) || !entryInflects(inflected) || !inflected.common) return false;
   if (candidateIsGuess(candidate) || candidate.reasons.length === 0) return false;
   if (candidate.reasons.some((reason) => NO_PLAIN_INFLECTION.has(reason))) return false;
-  if (kanaFit(written) < kanaFit(inflected)) return true;
+  const isHarder = (inflected.jlptLevel ?? 0) < (written.jlptLevel ?? 0);
+  if (!isHarder && kanaFit(written) < kanaFit(inflected)) return true;
   return isInterjection(written) && /[\p{L}\p{N}ー]$/u.test(before);
 }
 
