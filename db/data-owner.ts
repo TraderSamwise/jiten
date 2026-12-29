@@ -5,9 +5,10 @@
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clerkInstance } from "@/lib/clerk-instance";
+import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { noteOwnSessions } from "./cleared-history";
 import { EPOCH, setSyncMeta, writeForSure } from "./sync-local";
-import { DATA_OWNER_KEY, forgetCloud, REMOVED_BOOK_KEY } from "./sync-helpers";
+import { DATA_OWNER_KEY, forgetCloud, LOCAL_APPEND_TABLES, REMOVED_BOOK_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 /** Where builds before JTN-54 kept it. */
@@ -15,7 +16,8 @@ const OLD_KEY = "last_signed_in_user";
 
 /**
  * Ends the record of an owner. An account is one of a single instance of the sign-in service, and
- * its cloud is of no other. Without it the record is an older build's, and names no account here.
+ * its cloud is of no other. A record that ends otherwise, or names none as older builds did, is
+ * of no account here.
  */
 const ofThisInstance = () => `@${clerkInstance()}`;
 
@@ -40,16 +42,25 @@ export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
 export const hasHadOwner = async (db: WrappedUserDb): Promise<boolean> =>
   ((await readOwner(db)) ?? (await AsyncStorage.getItem(OLD_KEY))) !== null;
 
-/**
- * For data without an owner: whether it can be another account's all the same, and there is some
- * that `hasLocalData` passes over: progress in built-in lists, and what never leaves the device.
- */
+/** What `hasLocalData` passes over, and somebody left all the same. */
+const LEFT_BY_SOMEBODY = [
+  ...[
+    "review_marks",
+    "primitive_note_assoc",
+    "confusion_pairs",
+    "furigana_pins",
+    "course_progress",
+  ],
+  ...LOCAL_APPEND_TABLES.map((table) => table.name),
+  `srs_cards WHERE updated_at > '${EPOCH}'`,
+  `books WHERE is_default = 1 AND updated_at NOT IN (created_at, '${UNTOUCHED_DATE}')`,
+];
+
+/** For data without an owner: whether it can be another account's all the same. */
 export async function mayBeAnothers(db: WrappedUserDb): Promise<boolean> {
   if (!(await hasHadOwner(db))) return false;
   const row = await db.getFirstAsync<{ found: number }>(
-    `SELECT EXISTS (SELECT 1 FROM review_marks) OR EXISTS (SELECT 1 FROM primitive_note_assoc)
-       OR EXISTS (SELECT 1 FROM srs_cards WHERE updated_at > ?) AS found`,
-    [EPOCH],
+    `SELECT ${LEFT_BY_SOMEBODY.map((rows) => `EXISTS (SELECT 1 FROM ${rows})`).join(" OR ")} AS found`,
   );
   if (!row) throw new Error("The database could not be read.");
   return !!row.found;

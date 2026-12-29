@@ -11,7 +11,12 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
-import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "@/db/sync-helpers";
+import {
+  CLOUD_APPEND_TABLES,
+  LOCAL_APPEND_TABLES,
+  MUTABLE_TABLES,
+  softDelete,
+} from "@/db/sync-helpers";
 import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
@@ -3215,6 +3220,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   describe("on a device from another instance of the sign-in service", () => {
     const SYNCED = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
     const OLD = "2026-01-05T10:00:00.000Z";
+    const LATER = "2026-01-06T10:00:00.000Z";
     let nodes = 0;
 
     /** One row, with something in each column that must have a value. */
@@ -3381,20 +3387,69 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       },
     );
 
-    it("sends what no question is asked about", async () => {
-      for (const { name } of [...MUTABLE_TABLES].reverse())
-        if (name !== "course_progress") await h.device.runAsync(`DELETE FROM ${name}`);
+    it.each([
+      ...["furigana_pins", "confusion_pairs", "course_progress", "practice_sessions"],
+      ...["practice_events", "confusion_events", "game_scores", "books"],
+    ])("asks before it gives rows of %s alone to the next account", async (kept) => {
+      const tables = [...SYNCED, ...LOCAL_APPEND_TABLES, { name: "review_marks" }].reverse();
+      for (const { name } of tables) await h.device.runAsync(`DELETE FROM ${name}`);
+      const starter = {
+        id: "default-yume-juuya",
+        is_default: 1,
+        created_at: OLD,
+        updated_at: LATER,
+      };
+      await insert(kept, kept === "books" ? starter : { id: "left" });
       await update();
-      const before = await held(h.device);
-      expect(before.map((row) => row.split(" ")[0])).toEqual(
-        expect.arrayContaining(["course_progress", "practice_sessions"]),
-      );
-      await h.device.runAsync("UPDATE course_progress SET crown = 0");
-      await h.device.runAsync("DELETE FROM review_marks");
-      setUser("new-ann");
+      setUser("new-ben");
+      await pass(3_000);
+      expect([h.questions, h.choice.visible]).toEqual([[], true]);
+      fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
       await pass(60_000);
+      expect(await getDataOwner(h.device)).toBe("new-ben");
+      expect(await h.device.getAllAsync(`SELECT 1 FROM ${kept}`)).toEqual([]);
+      expect(await h.clouds["new-ben"].db.getAllAsync("SELECT 1 FROM practice_sessions")).toEqual(
+        [],
+      );
+    });
+
+    it("asks nothing if nobody left anything, and syncs from then on", async () => {
+      for (const { name } of [...SYNCED, { name: "review_marks" }].reverse())
+        await h.device.runAsync(`DELETE FROM ${name}`);
+      await noteWhatHurts();
+      await update();
+      setUser("new-ann");
+      await pass(20_000);
       expect([h.questions, h.choice.visible]).toEqual([[], false]);
-      expect(await held(h.clouds["new-ann"].db, true)).toEqual(before);
+      const name = await edit("ann");
+      await pass(60_000);
+      expect(await rows(h.clouds["new-ann"].db)).toEqual(inAll([name]));
+    });
+
+    it("sends a book that was removed and deleted before the first sync got through", async () => {
+      await update();
+      setUser("new-ann");
+      await pass(3_000);
+      h.offline = true;
+      fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+      await pass(3_000);
+      const db = h.app.db as WrappedUserDb;
+      for (const work of [
+        setBookSaved(db, "sent", 0),
+        softDelete(db, "books", "id = ?", ["sent"]),
+      ]) {
+        await pass(1_000);
+        await work;
+      }
+      h.app.sync.markDirty();
+      h.offline = false;
+      await pass(60_000);
+      const cloud = h.clouds["new-ann"].db;
+      expect(
+        await cloud.getAllAsync(
+          "SELECT saved, deleted_at IS NOT NULL AS deleted FROM books WHERE id = 'sent'",
+        ),
+      ).toEqual([{ saved: 0, deleted: 1 }]);
     });
 
     it.each(["edited", "looked at"])(
