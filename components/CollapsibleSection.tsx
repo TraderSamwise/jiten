@@ -1,17 +1,18 @@
 import React, { useState, useCallback } from "react";
-import { Platform, View, Pressable } from "react-native";
+import { Platform, View } from "react-native";
 import Animated, { useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useColorScheme } from "nativewind";
 
 import { LinearGradient } from "expo-linear-gradient";
+import { Pressable } from "@/components/ui/pressable";
 
 interface CollapsibleSectionProps {
   /** Height at which content is considered overflowing. */
   collapsedHeight: number;
   /** Height of the fade gradient overlay. Defaults to 30. */
   fadeHeight?: number;
-  /** Optional header rendered above the collapsible content. Tapping it also toggles. */
-  header?: React.ReactNode;
+  /** Rendered above the collapsible content. Names the control that toggles it. */
+  header: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -62,6 +63,11 @@ export function CollapsibleSection({
     };
   }, [expanded, hasToggled]);
 
+  const toggle = () => {
+    setExpanded((prev) => !prev);
+    setHasToggled(true);
+  };
+
   const inner = <Animated.View onLayout={onLayout}>{children}</Animated.View>;
 
   // Content confirmed to fit — render normally
@@ -76,14 +82,16 @@ export function CollapsibleSection({
 
   // Single tree for both states — avoids remount flash on expand
   return (
-    <Pressable
-      onPress={() => {
-        setExpanded((prev) => !prev);
-        setHasToggled(true);
-      }}
-    >
-      {header}
-      <Animated.View style={animatedStyle} pointerEvents={expanded ? "box-none" : "none"}>
+    <Pressable pressedBy="pointer" onPress={toggle}>
+      <Pressable pressedBy="keys" onPress={toggle} aria-expanded={expanded}>
+        {header}
+      </Pressable>
+      <Animated.View
+        style={animatedStyle}
+        pointerEvents={expanded ? "box-none" : "none"}
+        accessibilityElementsHidden={!expanded}
+        importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
+      >
         {inner}
       </Animated.View>
       {/* Touch blocker covers the content so child Pressables don't fire when collapsed */}

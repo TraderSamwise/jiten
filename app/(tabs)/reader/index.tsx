@@ -5,12 +5,12 @@ import {
   Platform,
   RefreshControl,
   SectionList,
-  Pressable,
   Linking,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import * as DocumentPicker from "expo-document-picker";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { BookCard } from "@/components/BookCard";
@@ -267,6 +267,7 @@ export default function LibraryScreen() {
         <View className="flex-row mx-4 mt-3 mb-1 rounded-lg bg-muted p-0.5">
           <Pressable
             onPress={() => setTab("books")}
+            selected={tab === "books"}
             className={`flex-1 items-center py-1.5 rounded-md ${tab === "books" ? "bg-background" : ""}`}
           >
             <Text
@@ -277,6 +278,7 @@ export default function LibraryScreen() {
           </Pressable>
           <Pressable
             onPress={() => setTab("articles")}
+            selected={tab === "articles"}
             className={`flex-1 items-center py-1.5 rounded-md ${tab === "articles" ? "bg-background" : ""}`}
           >
             <Text

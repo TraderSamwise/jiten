@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   View,
   Animated,
-  Pressable,
   Dimensions,
   Easing,
   Linking,
@@ -20,6 +19,7 @@ import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { FuriganaPinSheet } from "@/components/FuriganaPinSheet";
 import { PhasedLoadingOverlay } from "@/components/PhasedLoadingOverlay";
 import { Separator } from "@/components/ui/separator";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
@@ -68,6 +68,19 @@ import { setBookSaved } from "@/lib/saved-books";
 const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
 const TOOLBAR_SIDE_MARGIN = 8;
+const ADVANCED_FADE_MS = 180;
+
+/** Of what is drawn but not seen, once it has faded: no screen reader and no Tab key finds it. */
+const unseen = (isUnseen: boolean) => ({
+  "aria-hidden": isUnseen,
+  style: Platform.select({
+    web: {
+      visibility: isUnseen ? "hidden" : "inherit",
+      transitionProperty: "visibility",
+      transitionDuration: `${ADVANCED_FADE_MS}ms`,
+    } as object,
+  }),
+});
 
 const EXTERNAL_DICTS = [
   {
@@ -363,6 +376,7 @@ function JumpSlider({
 
   return (
     <Pressable
+      pressedBy="pointer"
       onPress={onDismiss}
       style={{
         position: "absolute",
@@ -375,6 +389,7 @@ function JumpSlider({
       }}
     >
       <Pressable
+        pressedBy="pointer"
         onPress={(e) => e.stopPropagation()}
         style={{
           backgroundColor: bg,
@@ -519,7 +534,7 @@ export default function BookReaderScreen() {
   useEffect(() => {
     Animated.timing(advancedReadingPatternsAnim, {
       toValue: showAdvancedReadingPatterns ? 1 : 0,
-      duration: 180,
+      duration: ADVANCED_FADE_MS,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start();
@@ -925,6 +940,8 @@ export default function BookReaderScreen() {
                             {matchLevelOptions.map(([level, levelLabel]) => (
                               <Pressable
                                 key={`${rule}-${level}`}
+                                accessibilityLabel={`${label}, ${levelLabel}`}
+                                selected={draftSettings.furiganaRuleLevels[rule][level]}
                                 onPress={() =>
                                   setDraftSettings((prev) => ({
                                     ...prev,
@@ -1010,6 +1027,7 @@ export default function BookReaderScreen() {
                     </Pressable>
                     <View className="relative">
                       <View
+                        {...unseen(true)}
                         pointerEvents="none"
                         className="absolute inset-x-0 top-0 opacity-0 pb-1"
                         onLayout={(event) => {
@@ -1057,6 +1075,8 @@ export default function BookReaderScreen() {
                               {matchLevelOptions.map(([level, levelLabel]) => (
                                 <Pressable
                                   key={`${rule}-${level}`}
+                                  accessibilityLabel={`${label}, ${levelLabel}`}
+                                  selected={draftSettings.furiganaRuleLevels[rule][level]}
                                   onPress={() =>
                                     setDraftSettings((prev) => ({
                                       ...prev,
@@ -1104,6 +1124,7 @@ export default function BookReaderScreen() {
                         }}
                       >
                         <View
+                          {...unseen(!showAdvancedReadingPatterns)}
                           className="gap-2 pb-3"
                           pointerEvents={showAdvancedReadingPatterns ? "auto" : "none"}
                         >
@@ -1145,6 +1166,8 @@ export default function BookReaderScreen() {
                                 {matchLevelOptions.map(([level, levelLabel]) => (
                                   <Pressable
                                     key={`${rule}-${level}`}
+                                    accessibilityLabel={`${label}, ${levelLabel}`}
+                                    selected={draftSettings.furiganaRuleLevels[rule][level]}
                                     onPress={() =>
                                       setDraftSettings((prev) => ({
                                         ...prev,
@@ -1213,6 +1236,7 @@ export default function BookReaderScreen() {
                             return (
                               <Pressable
                                 key={list.id}
+                                selected={isOn}
                                 onPress={() =>
                                   setReaderHighlightExcludedListIds((prev) =>
                                     prev.includes(list.id)

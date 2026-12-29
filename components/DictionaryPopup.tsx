@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Dimensions, Platform, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, Dimensions, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -10,6 +10,7 @@ import Animated, {
   withSpring,
   runOnJS,
 } from "react-native-reanimated";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { EntrySummary } from "@/components/EntrySummary";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
@@ -258,6 +259,7 @@ function LookupKindSwitch({
         <Pressable
           key={`${variant.lookupKind ?? "lookup"}-${i}`}
           onPress={() => onSelect(i)}
+          selected={i === selectedIdx}
           disabled={disabled}
           className={`rounded-full px-3 py-1 ${i === selectedIdx ? "bg-background" : ""}`}
         >
@@ -641,6 +643,11 @@ export function DictionaryPopup({
       </View>
     );
 
+    const openWord =
+      panelEntry && options?.allowNavigate
+        ? () => router.push(`/reader/word/${panelEntry.id}`)
+        : undefined;
+
     return (
       <View>
         {panelIsNameResult ? (
@@ -710,14 +717,15 @@ export function DictionaryPopup({
             })}
           </ScrollView>
         ) : (
-          <Pressable
-            disabled={!options?.allowNavigate}
-            onPress={() => {
-              if (panelEntry && options?.allowNavigate) {
-                router.push(`/reader/word/${panelEntry.id}`);
-              }
-            }}
-          >
+          <Pressable pressedBy="pointer" disabled={!openWord} onPress={openWord}>
+            {panelEntry && openWord && (
+              <Pressable
+                pressedBy="keys"
+                className="absolute h-full w-full"
+                accessibilityLabel={`Open ${panelEntry.kanji[0]?.text ?? panelEntry.kana[0].text}`}
+                onPress={openWord}
+              />
+            )}
             <ScrollView
               style={{ maxHeight: MAX_POPUP_BODY_HEIGHT }}
               contentContainerStyle={{ paddingBottom: 4 }}
@@ -883,6 +891,7 @@ export function DictionaryPopup({
                   onPress={() => {
                     animateToWordIndex(i);
                   }}
+                  selected={i === Math.min(highlightedWordIdx, results.length - 1)}
                   className={`px-3 py-1.5 rounded-full border ${
                     i === Math.min(highlightedWordIdx, results.length - 1)
                       ? "bg-primary/20 border-primary/40"
@@ -1090,7 +1099,11 @@ export function DictionaryPopup({
         pointerEvents="box-none"
       >
         {/* Dismiss area — taps here close the popup, taps pass through to webview once unmounted */}
-        <Pressable style={{ flex: 1, cursor: "default" as any }} onPress={onClose} />
+        <Pressable
+          style={{ flex: 1, cursor: "default" as any }}
+          pressedBy="pointer"
+          onPress={onClose}
+        />
       </View>
 
       {/* Popup panel stays above the selection toolbar; the dismiss layer stays below it. */}

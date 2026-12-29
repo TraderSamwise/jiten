@@ -2,7 +2,6 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import {
   View,
   ScrollView,
-  Pressable,
   TextInput,
   Platform,
   InteractionManager,
@@ -11,6 +10,7 @@ import {
 import Animated, { useSharedValue, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useRouter } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
@@ -289,8 +289,9 @@ export default function ListsIndexScreen() {
   const defaultLists = lists.filter((l) => l.isDefault);
 
   function renderListCard(item: WordList) {
+    const open = () => router.push(`/lists/${item.id}`);
     const card = (
-      <PressableCard className="mb-2" onPress={() => router.push(`/lists/${item.id}`)}>
+      <PressableCard className="mb-2" pressedBy="pointer" onPress={open}>
         {renamingId === item.id ? (
           <TextInput
             ref={renameInputRef}
@@ -304,7 +305,9 @@ export default function ListsIndexScreen() {
             selectTextOnFocus
           />
         ) : (
-          <CardTitle>{item.name}</CardTitle>
+          <Pressable pressedBy="keys" onPress={open}>
+            <CardTitle>{item.name}</CardTitle>
+          </Pressable>
         )}
         <View className="flex-row items-center justify-between">
           <CardDescription>{item.entryCount ?? 0} words</CardDescription>
@@ -315,6 +318,7 @@ export default function ListsIndexScreen() {
             }}
             className="p-1 -mr-1"
             hitSlop={8}
+            accessibilityLabel={`Statistics of ${item.name}`}
           >
             <BarChart3 size={14} className="text-muted-foreground" />
           </Pressable>
@@ -415,6 +419,7 @@ export default function ListsIndexScreen() {
           <View className="mt-4">
             <Pressable
               onPress={toggleDefaults}
+              aria-expanded={defaultsExpanded}
               className="flex-row items-center justify-between rounded-lg bg-muted/50 px-3 py-3"
             >
               <Text className="text-sm font-semibold text-muted-foreground">

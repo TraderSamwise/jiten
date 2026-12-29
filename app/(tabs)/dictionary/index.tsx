@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, SectionList, ActivityIndicator, Pressable, ScrollView } from "react-native";
+import { View, SectionList, ActivityIndicator, ScrollView } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
@@ -135,6 +136,7 @@ function RadicalSearchView() {
             <Pressable
               key={r}
               onPress={() => toggleRadical(r)}
+              selected={selected}
               className={`h-9 w-9 items-center justify-center rounded-lg active:opacity-70 ${
                 selected ? "bg-primary" : "bg-secondary"
               }`}
@@ -483,6 +485,7 @@ export default function SearchScreen() {
             <Pressable
               key={key}
               onPress={() => setNameFilter(key)}
+              selected={nameFilter === key}
               className={`rounded-full px-3 py-1 active:opacity-70 ${
                 nameFilter === key ? "bg-primary" : "bg-secondary"
               }`}
