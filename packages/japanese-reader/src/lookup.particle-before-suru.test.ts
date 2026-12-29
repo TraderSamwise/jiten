@@ -94,6 +94,8 @@ describe.skipIf(!hasBothDbs)("a particle before する", () => {
     expect(await drag("をした", "仕事", "。")).toEqual(["を: を", "した: 為る"]);
     expect(await drag("はしない", "", "。")).toEqual(["は: は", "しない: 為る"]);
     expect(await drag("を", "仕事", "した。")).toEqual(["を: を"]);
+    expect(await drag("猫を", "", "した。")).toEqual(["猫: 猫", "を: を"]);
+    expect(await drag("猫をし", "", "た。")).toEqual(["猫: 猫", "を: を", "した: 為る"]);
     expect((await drag("した", "仕事を", "。"))[0]).toBe("した: 為る");
     const long = await drag("仕事をしていて、電話もしない。");
     expect(long.filter((word) => word.endsWith(": 為る"))).toHaveLength(1);

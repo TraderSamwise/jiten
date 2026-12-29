@@ -1520,7 +1520,13 @@ async function lookupWordsOfSelection(
     // Extend with suffix so words at the end of the selection can be
     // found even when the selection cuts them short (e.g. 姿 → 姿勢)
     const textToSearch = suffix.length > 0 ? remaining + suffix.slice(0, 10) : remaining;
-    const wordResult = await findFirstWord(textToSearch, lookupOnce, seenEntryIds, counterHints);
+    const wordResult = await findFirstWord(
+      textToSearch,
+      lookupOnce,
+      seenEntryIds,
+      counterHints,
+      remaining.length,
+    );
 
     if (wordResult) {
       for (const result of wordResult.results) {
@@ -1534,12 +1540,16 @@ async function lookupWordsOfSelection(
   }
 }
 
-/** Find the longest matching word at the start of text, or the two that it is with する. */
+/**
+ * Find the longest matching word at the start of text, or the two that it is with する. The verb
+ * is no answer where it begins after the `selected` characters, した for 仕事を|した.
+ */
 async function findFirstWord(
   text: string,
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
+  selected = text.length,
 ): Promise<{ results: LookupResult[]; matchLength: number } | null> {
   const maxLen = Math.min(text.length, 15);
   const substrings = generateSubstrings(text, maxLen);
@@ -1548,7 +1558,9 @@ async function findFirstWord(
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
       const isNew = ({ entries }: LookupResult) => entries.some(({ id }) => !seenEntryIds.has(id));
-      return { results: [split.word, split.suru].filter(isNew), matchLength: substr.length };
+      const parts =
+        split.word.matchedText.length < selected ? [split.word, split.suru] : [split.word];
+      return { results: parts.filter(isNew), matchLength: substr.length };
     }
     const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
