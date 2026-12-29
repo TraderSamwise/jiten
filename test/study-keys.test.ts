@@ -764,6 +764,32 @@ describe("the dialogs of the study page", () => {
     expect([app.isDialogOpen, app.focused]).toEqual([false, "Settings"]);
   });
 
+  it("opens no menu over the dialog with Enter once more", async () => {
+    const app = await open();
+    app.focus("Settings");
+    await app.key("Enter");
+    app.focus("Options");
+    await app.key("Enter");
+    // The menu has gone, and the dialog has not faded in.
+    expect(app.focused).toBe("Settings");
+    await app.key("Enter");
+    expect((await app.dialog()).name).toBe("Flashcard Settings");
+    await app.key("Escape");
+    expect(app.isDialogOpen).toBe(false);
+  });
+
+  it("opens nothing after a menu that was opened again and cancelled", async () => {
+    const app = await open();
+    const gear = app.at("Settings");
+    await app.click("Settings");
+    app.at("Options").click();
+    await wait(0);
+    await app.follow(() => gear.click());
+    expect((await app.dialog()).name).toBe("Study menu");
+    await app.click("Cancel");
+    expect([app.isDialogOpen, app.shows("Flashcard Settings")]).toEqual([false, false]);
+  });
+
   it("offers what is in the menu, and closes it beside that", async () => {
     const app = await open();
     await app.click("Settings");

@@ -20,12 +20,18 @@ afterEach(() => {
 const act = (props: ReturnType<typeof pressBesideGesture>, actionName: string) =>
   props.onAccessibilityAction!({ nativeEvent: { actionName } } as never);
 
-it("is no tap when gesture-handler makes one of a key", () => {
+// 3 is a key on the web, and on the phones what is no finger, pen or mouse.
+it.each([
+  ["web", 0],
+  ["ios", 1],
+  ["android", 1],
+] as const)("tells a key from a tap (%s)", (os, taps) => {
+  Platform.OS = os;
   const end = pointerTap(press) as unknown as (event: { pointerType: number }) => void;
   end({ pointerType: 3 });
-  expect(press).not.toHaveBeenCalled();
+  expect(press).toHaveBeenCalledTimes(taps);
   end({ pointerType: 2 });
-  expect(press).toHaveBeenCalledTimes(1);
+  expect(press).toHaveBeenCalledTimes(taps + 1);
 });
 
 it.each(["ios", "android"] as const)("leaves the finger to the gesture on %s", (os) => {

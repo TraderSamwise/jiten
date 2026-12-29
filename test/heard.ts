@@ -5,7 +5,7 @@ export function heard(root: Element): string[] {
   const visit = (element: Element) => {
     const { display, visibility } = getComputedStyle(element);
     if (display === "none" || element.getAttribute("aria-hidden") === "true") return;
-    const name = element.getAttribute("aria-label");
+    const name = visibility === "hidden" ? null : element.getAttribute("aria-label");
     // Of a button the name is all there is.
     if (name) found.push(name);
     if (name && element.matches("button")) return;

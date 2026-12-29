@@ -2867,6 +2867,10 @@ function StudyScreen() {
   }
 
   function handleGear() {
+    // Has the focus until the dialog that the menu opened has faded in.
+    if (settingsVisible || statsVisible) return;
+    // Of a menu that was opened again before it had gone.
+    afterMenu.current = null;
     if (Platform.OS === "ios") {
       ActionSheetIOS.showActionSheetWithOptions(
         {

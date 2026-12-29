@@ -8,10 +8,13 @@ import type { PressableProps } from "@/components/ui/pressable";
  * A tap of a finger or the mouse. On the web gesture-handler takes Enter and Space anywhere inside
  * for one as well, also in a text field and on a button that does the same by itself.
  */
-export const pointerTap = (press: () => void) =>
-  Gesture.Tap().onEnd((e) => {
-    if (e.pointerType !== PointerType.KEY) runOnJS(press)();
+export function pointerTap(press: () => void) {
+  // The phones have the same number for a tap of an accessibility service, for example.
+  const key = Platform.OS === "web" ? PointerType.KEY : null;
+  return Gesture.Tap().onEnd((e) => {
+    if (e.pointerType !== key) runOnJS(press)();
   });
+}
 
 /**
  * For a `Pressable` inside a `pointerTap`: what screen readers do, and the keys on the web. With
