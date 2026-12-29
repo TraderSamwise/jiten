@@ -32,7 +32,7 @@ import {
   sortFaces,
 } from "@/lib/card-faces";
 import { pointerTap, pressBesideGesture } from "@/lib/beside-gesture";
-import { viewportPosition } from "@/lib/viewport-position";
+import { measureInViewport, viewportPosition } from "@/lib/viewport-position";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   CustomHeaderScreen,
@@ -1955,7 +1955,7 @@ function StudyScreen() {
             ? "#3b82f6"
             : "#22c55e";
     const ref = which === "fail" ? failButtonRef : passButtonRef;
-    ref.current?.measureInWindow((x, y, width, height) => {
+    measureInViewport(ref.current, (x, y, width) => {
       const key = ++floatingKeyRef.current;
       setFloatingRatings((prev) => [...prev, { key, label, color, x: x + width / 2, y: y }]);
     });

@@ -53,6 +53,7 @@ vi.mock("react-native-gesture-handler", async () => {
     GestureHandlerRootView: Children,
     PointerType: { KEY: 3 },
     ScrollView,
+    PointerType: { KEY: 3 },
   };
 });
 vi.mock("react-native-safe-area-context", () => ({
