@@ -61,11 +61,11 @@ async function on<T>(device: Device, work: () => Promise<T>): Promise<T> {
 
 async function addDevice(
   kind: "web" | "native" | "old" = "web",
-  { fastBy = 0, owner = "me" as string | null } = {},
+  { fastBy = 0, owner = "me" as string | null, db: existing = null as WrappedUserDb | null } = {},
 ): Promise<Device> {
   vi.resetModules(); // the engine keeps what it knows of the server by device
   const { sync } = await import("@/db/sync-engine");
-  const db = kind === "native" ? createNativeTestDb() : createTestDb();
+  const db = existing ?? (kind === "native" ? createNativeTestDb() : createTestDb());
   if (owner) await setDataOwner(db, owner);
   let left = 0;
   const client = overNetwork(connect(server, () => left-- <= 0));
@@ -572,17 +572,29 @@ it("a history restored after a sync that failed reaches the server", async () =>
   await expectEverywhere([a, b], ["old"]);
 });
 
-it("a device that has synced before is not taken for a new one when it signs in", async () => {
+it("a history from an account of another instance goes to the new one's cloud", async () => {
   const [a, b] = [await addDevice(), await addDevice()];
+  await practise(a, "restored");
+  const file = await backUp(a);
+  await clear(a);
+  await restore(a, file);
   await practise(a, "a");
   await settle(a, b);
-  await clear(a);
-  await a.sync();
-  // What earlier builds noted if the session ended while a question was open.
-  await b.db.runAsync("UPDATE sync_meta SET value = 'local' WHERE key = 'data_owner'");
-  await changeDataOwner(b.db, "me", async () => {});
-  await settle(b, a);
-  await expectEverywhere([a, b], []);
+  // One that was never sent does not take the history of the other device from it.
+  await clear(b, { online: false });
+  server = createSyncServer(() => time);
+  const signIn = async ({ db }: Device) => {
+    // As every build before this one noted it.
+    await db.runAsync("UPDATE sync_meta SET value = 'me' WHERE key = 'data_owner'");
+    await changeDataOwner(db, "me", async () => {});
+    return addDevice("web", { db, owner: null });
+  };
+  const [newA, newB] = [await signIn(a), await signIn(b)];
+  await settle(newB, newA);
+  await expectEverywhere([newA, newB], ["a", "restored"]);
+  await clear(newA);
+  await settle(newA, newB);
+  await expectEverywhere([newA, newB], []);
 });
 
 describe("after a sync that could not send anything", () => {

@@ -941,6 +941,8 @@ Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`
 
 `signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
 
+**An account belongs to one instance of Clerk**, and so do its session and its cloud. `clerkInstance()` (`lib/clerk-instance.ts`) reads the instance's host from the publishable key. Clerk stores its session on a phone under a fixed name, so `lib/auth.tsx` adds the host to it, and no instance is ever sent another's session. For the data on the device see [Account change detection](#account-change-detection).
+
 ### Each user's database (`server/lib/user-database.ts`)
 
 The server alone names the database: `user-` and the first 128 bits of the SHA-256 of the Clerk user id, in hex. The host allows lowercase letters, digits and dashes. `<name>-<organization>` is one part of the address, which may have 63 characters, so the organization's name may have 25.
@@ -1252,18 +1254,20 @@ No external dependencies (NetInfo, exponential backoff). Nothing remembers being
 
 #### Account change detection
 
-On mount, compares current `userId` against the owner of the data on the device:
+On mount, compares current `userId` against the owner of the data on the device. An owner from another instance of Clerk is none:
 
-| Scenario                     | Action                              |
-| ---------------------------- | ----------------------------------- |
-| Same user                    | Proceed to sync                     |
-| First sign-in, no local data | Save user, proceed                  |
-| First sign-in, has user data | Prompt: merge / use cloud           |
-| Different user               | Prompt: wipe local data or sign out |
+| Scenario                     | Action                                                    |
+| ---------------------------- | --------------------------------------------------------- |
+| Same user                    | Proceed to sync                                           |
+| First sign-in, no local data | Save user, proceed                                        |
+| First sign-in, has user data | Prompt: merge / use cloud, the latter confirmed once more |
+| Different user               | Prompt: wipe local data or sign out                       |
 
 All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
 
-- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it. They noted `local` if the session ended while the first sign-in's choice was open, or the question about another account's data. It counts as no owner. As the data can be another account's, the next one is then also asked if all there is are marked words, associations or progress in built-in lists (`mayBeAnothers()`).
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id and the instance of Clerk it is from, as `<user id>@<host>`, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database.
+- **An owner of another instance is no owner.** The account does not exist in this one, so nobody could sign in to it and send its data. The data is local then, and the next sign-in goes as a first one does, with its question. So does a record that names no instance: builds before that wrote the user id alone, those before JTN-54 in AsyncStorage, and `local` if the session ended while a question about the data was open. As the data can be another account's, the user is then also asked if all there is are marked words, associations or progress in built-in lists (`mayBeAnothers()`).
+- **Data that gets an owner is new to the account's cloud** (`beginWithCloud()`). All that `sync_meta` says of an earlier cloud goes, in the same transaction as the choice: how the server is set up, what was sent, compared, refused or moved there, and what it had yet to hear. `forgetCloud()` names what stays, not what goes, so a new note is forgotten too. The first sync then sets the server up, compares, and sends every row whatever its date, those marked deleted too. Practice sessions count as brought in, so no history that the account cleared before takes them, and a clearing that was never sent is dropped. A second device with the same data has the same ids, so nothing is there twice, and of two versions the later one stays.
 - **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
 - **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On both a transaction under way ends first, and then the saves that waited for it. The next account's handle waits for all that, about 3 seconds for a list of 3,000 words. After half a second the banner says why (`db/last-account.ts`). The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
 - **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
@@ -1283,7 +1287,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
   - **Other devices** hear nothing of it, as the server's version stays the same: a new one would have them compare and send everything again. A device that is still signed in keeps its data, sends what is changed on it, and sends all of it if it had yet to see something that others sent before. That ends when Clerk ends its session.
   - **Late requests.** The statements that remove the rows carry a date by the server's clock, two minutes on, after which they do nothing. So one that arrives later than that cannot empty the cloud after all.
 
-The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
+"Use cloud" at a first sign-in asks once more before it deletes what is on the device, since the cloud of a new account is empty. The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
 ### Sync metadata (`sync_meta` table)
 
@@ -1300,7 +1304,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `sync_paused_until`      | No sync before that, after an account deletion began         |
 | `refused_rows`           | Versions of rows one side would not take (JSON)              |
 | `losing_pairs`           | Ids to delete with the next push (JSON)                      |
-| `data_owner`             | User id of the account the local data belongs to             |
+| `data_owner`             | Whose the local data is: `<user id>@<host of Clerk>`         |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |

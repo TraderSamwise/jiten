@@ -13,7 +13,7 @@ import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { UserDatabaseProvider } from "@/db/user-provider";
-import { SyncProvider, useSync } from "@/db/sync-provider";
+import { SyncProvider, useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { AssociationBackfill } from "@/components/AssociationBackfill";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
@@ -43,8 +43,8 @@ function ReconciliationCheck() {
     prompted.current = true;
 
     const question = hasUnsentChanges
-      ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync. Continue?"
-      : "This device has data from a different account. Signing in will replace local data with your cloud data. Continue?";
+      ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync, or cancel and export your data in Settings first. Continue?"
+      : "This device has data from a different account. Signing in will replace local data with your cloud data. To keep a copy, cancel and export your data in Settings first. Continue?";
     // One dialog for both: on Android a second one would close the first.
     confirm("Different account", switchError ? `${switchError}\n\n${question}` : question).then(
       (proceed) => {
@@ -59,11 +59,26 @@ function ReconciliationCheck() {
 
 function FirstSyncCheck() {
   const { needsFirstSyncChoice, switchError, resolveFirstSyncChoice } = useSync();
+  /** Raised to have the dialog anew, as it takes only one answer. */
+  const [declined, setDeclined] = useState(0);
+
+  // A new account's cloud is empty, so one wrong tap could take all there is.
+  const choose = async (choice: SyncChoice) => {
+    const isSure =
+      choice === "merge" ||
+      (await confirm(
+        "Delete the data on this device?",
+        "All lists, cards, books and notes on this device are deleted, and only what is in your cloud account is left. If the account is new, that is nothing.",
+      ));
+    if (isSure) resolveFirstSyncChoice(choice);
+    else setDeclined((n) => n + 1);
+  };
 
   return (
     <SyncChoiceModal
+      key={declined}
       visible={needsFirstSyncChoice}
-      onChoice={resolveFirstSyncChoice}
+      onChoice={choose}
       description={switchError ? `${switchError}\n\nPlease choose again.` : undefined}
     />
   );

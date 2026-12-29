@@ -7,6 +7,7 @@ import {
 } from "@clerk/clerk-expo";
 import { tokenCache } from "@clerk/clerk-expo/token-cache";
 
+import { clerkInstance } from "@/lib/clerk-instance";
 import { accountDeletion, type AccountDeletion } from "@/lib/delete-account";
 import { env } from "@/lib/env";
 import { forgetTursoToken } from "@/lib/turso-token";
@@ -29,6 +30,13 @@ const LOCAL_MODE = !env.CLERK_PUBLISHABLE_KEY;
  */
 export const withClerk = (Page: React.ComponentType): React.ComponentType =>
   LOCAL_MODE ? () => null : Page;
+
+const nameHere = (name: string) => `${name}_${clerkInstance()}`;
+/** Clerk names what it stores for every instance alike. None may be sent another's session. */
+const sessionStore: typeof tokenCache = tokenCache && {
+  getToken: (name) => tokenCache!.getToken(nameHere(name)),
+  saveToken: (name, token) => tokenCache!.saveToken(nameHere(name), token),
+};
 
 const noop = async () => {};
 const noopToken = async () => null;
@@ -80,7 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <ClerkProvider publishableKey={env.CLERK_PUBLISHABLE_KEY!} tokenCache={tokenCache}>
+    <ClerkProvider publishableKey={env.CLERK_PUBLISHABLE_KEY!} tokenCache={sessionStore}>
       {children}
     </ClerkProvider>
   );

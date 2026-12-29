@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
+import { CLOUD_APPEND_TABLES, MUTABLE_TABLES } from "@/db/sync-helpers";
 import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
@@ -18,7 +19,7 @@ import { runSyncChoice } from "@/lib/sync-choice";
 import { importListToDb } from "@/lib/list-transfer";
 import { takeBackConfusion } from "@/lib/practice-logger";
 import { cloudFor } from "@/test/local-cloud";
-import { answerOverHttp } from "@/test/sync-server";
+import { answerOverHttp, createSyncServer } from "@/test/sync-server";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
 
@@ -483,6 +484,13 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       dbErrors: [],
     });
     random = Math.random;
+    await useNewDevice();
+    for (const user of USERS) {
+      openCloud(user, createMigratedDb());
+      await add(h.clouds[user].db, user);
+    }
+  });
+  async function useNewDevice() {
     if (platform === "native") {
       const raw = createMigratedDb();
       h.driver = likeOpSqlite(raw);
@@ -490,27 +498,26 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       opened.push(h.device);
     } else h.device = open();
     await h.device.runAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
-    for (const user of USERS) {
-      const raw = createMigratedDb();
-      const db = createTestDb(raw);
-      opened.push(db);
-      const cloud: any = cloudFor(db);
-      const slow = (call: string) => async (arg: any) => {
-        await new Promise((resolve) => setTimeout(resolve, 20 + random() * 200));
-        reach();
-        if (h.refused) throw new Error("SERVER_ERROR: Server returned HTTP status 401");
-        return cloud[call](arg);
-      };
-      const client = Object.fromEntries(Object.keys(cloud).map((call) => [call, slow(call)]));
-      h.clouds[user] = { db, raw, client };
-      await add(db, user);
-    }
-  });
+  }
+  function openCloud(user: string, raw: ReturnType<typeof createMigratedDb>) {
+    const db = createTestDb(raw);
+    opened.push(db);
+    const cloud: any = cloudFor(db);
+    const slow = (call: string) => async (arg: any) => {
+      await new Promise((resolve) => setTimeout(resolve, 20 + random() * 200));
+      reach();
+      if (h.refused) throw new Error("SERVER_ERROR: Server returned HTTP status 401");
+      return cloud[call](arg);
+    };
+    const client = Object.fromEntries(Object.keys(cloud).map((call) => [call, slow(call)]));
+    h.clouds[user] = { db, raw, client };
+  }
   afterEach(async () => {
     cleanup();
     await pass(5_000);
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     opened.splice(0).forEach((db) => db.close());
   });
 
@@ -737,36 +744,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
   });
 
-  it("knows whose data an older build left behind", async () => {
-    await add(h.device, "ann");
-    h.storage.set("last_signed_in_user", "ann");
-    h.answer = null;
-    h.user = "ben";
-    await start(platform);
-    await pass(3_000);
-    expect(h.questions).toHaveLength(1);
-    expect(await getDataOwner(h.device)).toBe("ann");
-    expect(h.storage.has("last_signed_in_user")).toBe(false);
-    h.reply!(true);
-    await pass(20_000);
-    expect(await getDataOwner(h.device)).toBe("ben");
-    expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
-  });
-
-  it("opens for its owner though the older build's note cannot be moved", async () => {
-    await add(h.device, "ann");
-    h.storage.set("last_signed_in_user", "ann");
-    h.user = "ann";
-    await refuse("INSERT ON sync_meta");
-    await start(platform);
-    expect(h.app.db).toBeTruthy();
-    expect(h.storage.get("last_signed_in_user")).toBe("ann");
-    await accept();
-    await pass(6 * 60_000);
-    expect(await getDataOwner(h.device)).toBe("ann");
-    expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
-  });
-
   it("says why a first sign-in's choice failed, and lets the user choose again", async () => {
     await start(platform);
     const name = await add(h.device, "ann");
@@ -803,28 +780,43 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       setUser("ann");
       await pass(3_000);
       expect(h.choice.visible).toBe(true);
-      expect(h.questions).toEqual([]);
+      expect(h.questions.join()).not.toContain("different account");
       expect(await rows(h.device)).toEqual(inAll([name]));
     },
   );
 
-  it.each(["storage", "database"])(
-    "does not take data made signed out for another account's, if the %s says so",
-    async (place) => {
-      if (place === "storage") h.storage.set("last_signed_in_user", "local");
-      else await setDataOwner(h.device, "local");
-      await start(platform);
-      const name = await add(h.device, "ann");
-      setUser("ann");
-      await pass(3_000);
-      expect(h.questions).toEqual([]);
-      h.choice.onChoice("merge");
-      await pass(60_000);
-      expect(await getDataOwner(h.device)).toBe("ann");
-      expect(h.storage.has("last_signed_in_user")).toBe(false);
-      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  /** As builds noted an owner that named no instance: `local` if a session ended at a question. */
+  const NOTES = ["local", "ann"].flatMap((value) => [
+    {
+      value,
+      where: "in the database",
+      note: async () =>
+        void (await h.device.runAsync(
+          "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('data_owner', ?)",
+          [value],
+        )),
     },
-  );
+    {
+      value,
+      where: "by an old build",
+      note: async () => void h.storage.set("last_signed_in_user", value),
+    },
+  ]);
+
+  it.each(NOTES)("takes data noted as $value's $where for local data", async ({ note }) => {
+    await note();
+    await start(platform);
+    const name = await add(h.device, "ben");
+    expect(await getDataOwner(h.device)).toBeNull();
+    setUser("ben");
+    await pass(3_000);
+    expect(h.questions).toEqual([]);
+    h.choice.onChoice("merge");
+    await pass(60_000);
+    expect(await getDataOwner(h.device)).toBe("ben");
+    expect(h.storage.has("last_signed_in_user")).toBe(false);
+    expect(await rows(h.clouds.ben.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
 
   it("does not take data made signed out for another account's if it opens signed in", async () => {
     h.storage.set("last_signed_in_user", "local");
@@ -836,11 +828,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(inAll([name]));
   });
 
-  // Builds before JTN-54 noted this too if the session ended at the question of another account.
-  describe.each([
-    ["in the database", () => setDataOwner(h.device, "local")],
-    ["by an old build", async () => void h.storage.set("last_signed_in_user", "local")],
-  ])("noted as made signed out %s", (_where, note) => {
+  describe.each(NOTES)("noted as $value's $where", ({ note }) => {
     it.each([
       [
         "marks",
@@ -895,7 +883,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       ],
     ],
   ])("asks nothing of the first account %s", async (_what, noted, filled) => {
-    if (noted) await setDataOwner(h.device, noted);
+    if (noted) await NOTES[0].note();
     for (const sql of filled) await h.device.runAsync(sql);
     await start(platform);
     setUser("ann");
@@ -3194,6 +3182,303 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(h.app.sync.lastError).toBeNull();
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  it("has a first sign-in's data deleted only if the user says so twice", async () => {
+    await start(platform);
+    const name = await add(h.device, "ann");
+    setUser("ann");
+    await pass(3_000);
+    h.answer = false;
+    fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
+    await pass(3_000);
+    expect(h.questions).toEqual([expect.stringContaining("on this device are deleted")]);
+    expect(await rows(h.device)).toEqual(inAll([name]));
+    expect(h.choice.visible).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+    await pass(60_000);
+    expect(h.choice.visible).toBe(false);
+    expect(h.questions).toHaveLength(1);
+    expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  describe("on a device from another instance of the sign-in service", () => {
+    const SYNCED = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
+    const OLD = "2026-01-05T10:00:00.000Z";
+    let nodes = 0;
+
+    /** One row, with something in each column that must have a value. */
+    async function insert(table: string, values: Record<string, unknown>) {
+      const columns = await (h.device as WrappedUserDb).getAllAsync<{
+        name: string;
+        type: string;
+        notnull: number;
+        dflt_value: string | null;
+      }>(`PRAGMA table_info(${table})`);
+      const row: Record<string, unknown> = {};
+      for (const { name, type, notnull, dflt_value } of columns)
+        if (name in values) row[name] = values[name];
+        else if (notnull && dflt_value === null) row[name] = type === "TEXT" ? "x" : 0;
+      await h.device.runAsync(
+        `INSERT INTO ${table} (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`,
+        Object.values(row),
+      );
+    }
+    /** A row in each table that syncs, and progress in a built-in list. */
+    async function fill(id: string, at: string) {
+      const dates = { created_at: at, updated_at: at, started_at: at, added_at: at };
+      const own: Record<string, object> = {
+        list_entries: { list_id: id },
+        srs_cards: { list_id: id },
+        books: { saved: 1, raw_content: `text of ${id}` },
+        user_kanji_notes: { literal: id },
+        furigana_pins: { book_id: id },
+        confusion_pairs: { kanji_literal_a: id, kanji_literal_b: id },
+        course_progress: { node: ++nodes },
+      };
+      await h.device.runAsync(
+        "INSERT OR IGNORE INTO lists (id, name, is_default, created_at, updated_at) VALUES ('default-x', 'x', 1, '', '')",
+      );
+      for (const { name } of SYNCED) await insert(name, { id, ...dates, ...own[name] });
+      await insert("srs_cards", { id: `${id} built in`, list_id: "default-x", reps: 1, ...dates });
+    }
+    /** What syncs of a device, or all that a cloud has, each with its version and state. */
+    async function held(db: WrappedUserDb, isCloud = false) {
+      const found: string[] = [];
+      for (const table of SYNCED) {
+        const filter = "pushFilter" in table && !isCloud ? table.pushFilter : "1";
+        const deleted =
+          "deleted_at" in ((await db.getFirstAsync<any>(`SELECT * FROM ${table.name}`)) ?? {});
+        const rows = await db.getAllAsync<{ row: string }>(
+          `SELECT '${table.name} ' || ${table.pk} || ' ' || ${table.timestampCol}
+             || ${deleted ? "IIF(deleted_at IS NULL, '', ' deleted')" : "''"} AS row
+           FROM ${table.name} WHERE ${filter}`,
+        );
+        found.push(...rows.map(({ row }) => row));
+      }
+      return found.sort();
+    }
+    const setInstance = (host: string) =>
+      vi.stubEnv("EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY", `pk_live_${btoa(`${host}$`)}`);
+    async function restart() {
+      cleanup();
+      await pass(5_000);
+      vi.resetModules();
+      Object.assign(h, { app: null, choice: null, questions: [], onUser: new Set(), user: null });
+      await start(platform);
+    }
+    /** The update that brings the new instance. No build before it noted which one it had. */
+    async function update() {
+      cleanup();
+      await pass(5_000);
+      await h.device.runAsync(
+        "UPDATE sync_meta SET value = replace(value, '@old.example', '') WHERE key = 'data_owner'",
+      );
+      setInstance("new.example");
+      await restart();
+    }
+    async function signIn(user: string) {
+      setUser(user);
+      await pass(3_000);
+      expect(h.questions).toEqual([]);
+      expect(h.choice.visible).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+      await pass(60_000);
+      expect(h.choice.visible).toBe(false);
+      expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null, isDirty: false });
+      expect(h.alerts).toEqual([]);
+    }
+
+    beforeEach(async () => {
+      // As a new account's is: without a table.
+      openCloud("new-ann", createSyncServer());
+      openCloud("new-ben", createSyncServer());
+      setInstance("old.example");
+      await setDataOwner(h.device, "ann");
+      await fill("sent", OLD);
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      expect(await held(h.clouds.ann.db, true)).toEqual(await held(h.device));
+    });
+
+    /** Notes about the old cloud that would hide, hold back or delete rows, were they still heeded. */
+    async function noteWhatHurts() {
+      const later = new Date(Date.now() + 60_000).toISOString();
+      for (const [key, value] of Object.entries({
+        last_pushed_at: later,
+        last_pulled_at: later,
+        last_sync_completed_at: new Date().toISOString(),
+        compared_at: new Date().toISOString(),
+        compared_at_version: "0",
+        last_seen_push_version: "0",
+        sent_until: later,
+        refused_rows: JSON.stringify(SYNCED.map(({ name }) => `push ${name} sent ${OLD}`)),
+        losing_pairs: JSON.stringify(["sent"]),
+        sync_paused_until: String(Date.now() + 5 * 60_000),
+        cards_moved_in_cloud: "1",
+        sessions_cleared_here: later,
+        sessions_cleared_until: later,
+        "removed_book:sent": "1",
+      }))
+        await h.device.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [
+          key,
+          value,
+        ]);
+    }
+
+    it.each(["signed in", "signed out", "signed in and offline"])(
+      "sends all there is to the new account's cloud if it was %s",
+      async (state) => {
+        if (state === "signed out") setUser(null);
+        if (state === "signed in and offline") h.offline = true;
+        await pass(3_000);
+        await fill("unsent", new Date().toISOString());
+        await fill("deleted", OLD);
+        for (const { name } of MUTABLE_TABLES)
+          await h.device.runAsync(
+            `UPDATE ${name} SET deleted_at = updated_at WHERE ${name === "user_kanji_notes" ? "literal" : "id"} = 'deleted'`,
+          );
+        await noteWhatHurts();
+        await update();
+        expect(h.app.db).toBeTruthy();
+        await fill("after", new Date().toISOString());
+        const marked = await add(h.device, "ann");
+        h.offline = false;
+        const before = await held(h.device);
+        for (const id of ["sent", "unsent", "deleted", "after"])
+          for (const { name } of SYNCED)
+            expect(before.some((row) => row.startsWith(`${name} ${id} `))).toBe(true);
+
+        await signIn("new-ann");
+        const { db } = h.clouds["new-ann"];
+        expect(await held(h.device)).toEqual(before);
+        expect(await held(db, true)).toEqual(before);
+        expect(await db.getAllAsync("SELECT id FROM books WHERE raw_content IS NULL")).toEqual([
+          { id: "deleted" },
+        ]);
+        expect(await marks()).toContain(marked);
+        expect(await getDataOwner(h.device)).toBe("new-ann");
+        // It is an ordinary device of that account from now on.
+        const edited = await edit("ann");
+        await pass(60_000);
+        expect(await rows(db)).toEqual(expect.arrayContaining(inAll([edited])));
+      },
+    );
+
+    it("sends what no question is asked about", async () => {
+      for (const { name } of [...MUTABLE_TABLES].reverse())
+        if (name !== "course_progress") await h.device.runAsync(`DELETE FROM ${name}`);
+      await update();
+      const before = await held(h.device);
+      expect(before.map((row) => row.split(" ")[0])).toEqual(
+        expect.arrayContaining(["course_progress", "practice_sessions"]),
+      );
+      await h.device.runAsync("UPDATE course_progress SET crown = 0");
+      await h.device.runAsync("DELETE FROM review_marks");
+      setUser("new-ann");
+      await pass(60_000);
+      expect([h.questions, h.choice.visible]).toEqual([[], false]);
+      expect(await held(h.clouds["new-ann"].db, true)).toEqual(before);
+    });
+
+    it("has a second device with the same data double nothing", async () => {
+      const first = { device: h.device, driver: h.driver };
+      setUser(null);
+      cleanup();
+      await pass(5_000);
+      await useNewDevice();
+      const second = { device: h.device, driver: h.driver };
+      await restart();
+      setUser("ann");
+      await pass(60_000);
+      expect(await held(second.device)).toEqual(await held(first.device));
+      const name = (id: string, to: string) =>
+        h.device.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
+          to,
+          new Date().toISOString(),
+          id,
+        ]);
+      // Each goes on alone, and has heard nothing of the other when it is updated.
+      h.offline = true;
+      await name("sent", "older");
+      await fill("second", new Date().toISOString());
+      await insert("list_entries", { id: "word 2", list_id: "sent", entry_id: 7, updated_at: OLD });
+      await pass(1_000);
+      Object.assign(h, first);
+      await name("sent", "newer");
+      await fill("first", new Date().toISOString());
+      await insert("list_entries", { id: "word 1", list_id: "sent", entry_id: 7, updated_at: OLD });
+      h.offline = false;
+
+      for (const device of [first, second]) {
+        cleanup();
+        await pass(5_000);
+        Object.assign(h, device);
+        await update();
+        await signIn("new-ann");
+      }
+      // The first one hears of what the second one had.
+      cleanup();
+      await pass(5_000);
+      Object.assign(h, first);
+      await restart();
+      setUser("new-ann");
+      await pass(60_000);
+      expect(h.questions).toEqual([]);
+      const all = await held(first.device);
+      expect(await held(second.device)).toEqual(all);
+      expect(await held(h.clouds["new-ann"].db, true)).toEqual(all);
+      const versions = SYNCED.flatMap(({ name }) =>
+        ["sent", "first", "second"].map((id) => {
+          const rows = all.filter((row) => row.startsWith(`${name} ${id} 2`));
+          return `${name} ${id}: ${rows.length}`;
+        }),
+      );
+      expect(versions.filter((row) => !row.endsWith(": 1"))).toEqual([]);
+      for (const { device } of [first, second]) {
+        expect(await device.getFirstAsync("SELECT name FROM lists WHERE id = 'sent'")).toEqual({
+          name: "newer",
+        });
+        // The word that both had added is one.
+        expect(
+          await device.getAllAsync(
+            "SELECT entry_id FROM list_entries WHERE entry_id = 7 AND deleted_at IS NULL",
+          ),
+        ).toHaveLength(1);
+      }
+    });
+
+    it("asks another account of the new instance as ever, and lets nothing through", async () => {
+      await update();
+      await signIn("new-ann");
+      const { value } = (await h.device.getFirstAsync(
+        "SELECT value FROM sync_meta WHERE key = 'data_owner'",
+      )) as { value: string };
+      expect(value).toBe("new-ann@new.example");
+      h.answer = null;
+      setUser(null);
+      await pass(3_000);
+      setUser("new-ben");
+      await pass(3_000);
+      expect(h.questions).toEqual([expect.stringContaining("data from a different account")]);
+      expect([h.choice.visible, h.app.db]).toEqual([false, null]);
+      h.reply!(true);
+      await pass(60_000);
+      expect(await held(h.device)).toEqual([]);
+      expect(await held(h.clouds["new-ben"].db, true)).toEqual([]);
+      expect(await getDataOwner(h.device)).toBe("new-ben");
+    });
+
+    it("does not take the same user id in another instance for the same account", async () => {
+      setInstance("new.example");
+      await restart();
+      openCloud("ann", createSyncServer());
+      expect(await getDataOwner(h.device)).toBeNull();
+      const before = await held(h.device);
+      await signIn("ann");
+      expect(await held(h.clouds.ann.db, true)).toEqual(before);
+    });
   });
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8])("mixes nothing in a random sequence (%i)", async (seed) => {

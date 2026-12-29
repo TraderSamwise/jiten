@@ -4,19 +4,20 @@
  * or replaces rows can ask here first. Null before the first sign-in.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { clerkInstance } from "@/lib/clerk-instance";
 import { noteOwnSessions } from "./cleared-history";
 import { EPOCH, setSyncMeta, writeForSure } from "./sync-local";
-import { DATA_OWNER_KEY } from "./sync-helpers";
+import { DATA_OWNER_KEY, forgetCloud } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 /** Where builds before JTN-54 kept it. */
 const OLD_KEY = "last_signed_in_user";
 
 /**
- * What those builds noted if the session ended while a question about the data was open: the
- * first sign-in's choice, or whether another account's data may go. It is no account.
+ * Ends the record of an owner. An account is one of a single instance of the sign-in service, and
+ * its cloud is of no other. Without it the record is an older build's, and names no account here.
  */
-const SIGNED_OUT = "local";
+const ofThisInstance = () => `@${clerkInstance()}`;
 
 /** One row whether or not there is an owner, as native gives none for a read that failed. */
 async function readOwner(db: WrappedUserDb): Promise<string | null> {
@@ -28,27 +29,23 @@ async function readOwner(db: WrappedUserDb): Promise<string | null> {
   return row.owner;
 }
 
+/** The user id of an account of this instance. Without one the data is local. */
 export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
-  const owner = await readOwner(db);
-  if (owner && owner !== SIGNED_OUT) return owner;
-  const old = await AsyncStorage.getItem(OLD_KEY);
-  if (old === SIGNED_OUT) return null;
-  // If the database cannot store it, it stays where it is. Its owner still gets in.
-  if (old)
-    await setDataOwner(db, old).catch((err) =>
-      console.warn("[DataOwner] Could not move the old record:", err),
-    );
-  return old;
+  const record = await readOwner(db);
+  const ending = ofThisInstance();
+  return record?.endsWith(ending) ? record.slice(0, -ending.length) : null;
 }
 
+/** Whether an account was ever signed in to with this data, of whichever instance. */
+export const hasHadOwner = async (db: WrappedUserDb): Promise<boolean> =>
+  ((await readOwner(db)) ?? (await AsyncStorage.getItem(OLD_KEY))) !== null;
+
 /**
- * Whether the data can be another account's though nothing says so, and there is some that
- * `hasLocalData` passes over: progress in built-in lists, and what never leaves the device.
+ * For data without an owner: whether it can be another account's all the same, and there is some
+ * that `hasLocalData` passes over: progress in built-in lists, and what never leaves the device.
  */
 export async function mayBeAnothers(db: WrappedUserDb): Promise<boolean> {
-  const isUnclear =
-    (await readOwner(db)) === SIGNED_OUT || (await AsyncStorage.getItem(OLD_KEY)) === SIGNED_OUT;
-  if (!isUnclear) return false;
+  if (!(await hasHadOwner(db))) return false;
   const row = await db.getFirstAsync<{ found: number }>(
     `SELECT EXISTS (SELECT 1 FROM review_marks) OR EXISTS (SELECT 1 FROM primitive_note_assoc)
        OR EXISTS (SELECT 1 FROM srs_cards WHERE updated_at > ?) AS found`,
@@ -64,16 +61,23 @@ export async function requireOwner(db: WrappedUserDb, userId: string): Promise<v
     throw new Error("The data on this device belongs to another account.");
 }
 
+const noteOwner = (db: WrappedUserDb, userId: string) =>
+  setSyncMeta(db, DATA_OWNER_KEY, userId + ofThisInstance());
+
 export async function setDataOwner(db: WrappedUserDb, userId: string): Promise<void> {
-  await noteSessionsWithoutOwner(db);
-  await setSyncMeta(db, DATA_OWNER_KEY, userId);
+  await beginWithCloud(db);
+  await noteOwner(db, userId);
   await AsyncStorage.removeItem(OLD_KEY);
 }
 
-/** What was studied before the first sign-in is no part of a history the account has cleared. */
-async function noteSessionsWithoutOwner(db: WrappedUserDb): Promise<void> {
-  const owner = await readOwner(db);
-  if (!owner || owner === SIGNED_OUT) await noteOwnSessions(db);
+/**
+ * Data without an owner is new to the account's cloud, whatever was sent to that of an account of
+ * another instance. Nor is it part of a history that the account has cleared.
+ */
+async function beginWithCloud(db: WrappedUserDb): Promise<void> {
+  if (await getDataOwner(db)) return;
+  await forgetCloud(db);
+  await noteOwnSessions(db);
 }
 
 /**
@@ -89,9 +93,10 @@ export async function changeDataOwner(
     db,
     async (tx) => {
       await clear(tx);
-      if (owner) await noteSessionsWithoutOwner(tx);
-      if (owner) await setSyncMeta(tx, DATA_OWNER_KEY, owner);
-      else await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
+      if (owner) {
+        await beginWithCloud(tx);
+        await noteOwner(tx, owner);
+      } else await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
     },
     // Else SQLite looks at each row on its own: seconds for some hundred thousand reviews.
     { anyParent: true },
