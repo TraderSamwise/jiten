@@ -34,8 +34,8 @@ import type { LookupResult, ReaderDictEntry } from "./types";
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 
 interface CounterHint {
-  combinedKanji: string;
-  reading: string;
+  /** Every counted form the surface can spell: いっかい is both 一回 and 一階. */
+  countedForms: ReadonlySet<string>;
 }
 
 interface EntrySortContext {
@@ -148,11 +148,10 @@ function normalizeDigitsToKanji(text: string): string {
   return text.replace(/[0-9\uff10-\uff19]/g, (ch) => DIGIT_TO_KANJI[ch] ?? ch);
 }
 
+// The kanji, never the kana: との is how 十幅 is read, and matching on the reading
+// paid 殿 the counter bonus and answered it for 彼との約束.
 function isCounterSurfaceMatch(entry: ReaderDictEntry, hint: CounterHint): boolean {
-  return (
-    entry.kanji.some((kanji) => kanji.text === hint.combinedKanji) ||
-    entry.kana.some((kana) => kana.text === hint.reading)
-  );
+  return entry.kanji.some((kanji) => hint.countedForms.has(kanji.text));
 }
 
 function isCounterEntry(entry: ReaderDictEntry): boolean {
@@ -325,14 +324,10 @@ async function buildCounterHintMap(
   for (const surface of surfaces) {
     const normalized = normalizeDigitsToKanji(surface);
     const hiragana = toHiragana(surface);
-    const row =
-      rows.find((candidate) => candidate.combined_kanji === normalized) ??
-      rows.find((candidate) => candidate.reading === hiragana);
-    if (!row) continue;
-    hints.set(surface, {
-      combinedKanji: row.combined_kanji,
-      reading: row.reading,
-    });
+    const written = rows.filter((row) => row.combined_kanji === normalized);
+    const spelled = written.length > 0 ? written : rows.filter((row) => row.reading === hiragana);
+    if (spelled.length === 0) continue;
+    hints.set(surface, { countedForms: new Set(spelled.map((row) => row.combined_kanji)) });
   }
 
   return hints;
@@ -781,6 +776,19 @@ function entryInflects(entry: ReaderDictEntry): boolean {
   );
 }
 
+/**
+ * なんぼ, なんの, なんて: 何 and what follows it, written in kana. なん on its own is
+ * common, which is worth more than the characters it leaves behind.
+ */
+function spellsQuestionWord(entry: ReaderDictEntry, matchedText: string): boolean {
+  return (
+    matchedText.length > 2 &&
+    matchedText.startsWith("なん") &&
+    entry.kana.some((kana) => kana.text === matchedText) &&
+    entry.kanji.some((kanji) => kanji.text.startsWith("何"))
+  );
+}
+
 function scoreTapCandidate(
   text: string,
   result: LookupResult,
@@ -799,6 +807,7 @@ function scoreTapCandidate(
 
   if (hasExactKanjiSurfaceMatch(result, result.matchedText)) score += 160;
   else if (hasExactKanaSurfaceMatch(result, result.matchedText)) score += 45;
+  if (result.entries.some((entry) => spellsQuestionWord(entry, result.matchedText))) score += 60;
 
   if (tapCandidateStartsAtKanaToKanjiBoundary(text, start)) score += 120;
   else if (tapCandidateStartsAtKanaRunStart(text, start)) score += 50;
@@ -1411,6 +1420,9 @@ export async function smartLookupWithOffset(
   // 100 — so 要求にこたえられなく answered 耐える off たえられなく. The walk is
   // longest-first, so the longer literal is always seen first.
   let literalMatched = false;
+  // Starts where a longer word is spelled as written. The walk is longest-first,
+  // so a counted form found there later is only the front of that word.
+  const longerWordStarts = new Set<number>();
 
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     // Valid start positions: substring must contain the tap position
@@ -1447,6 +1459,7 @@ export async function smartLookupWithOffset(
     }
     await prefetch(spans.flatMap((span) => span.candidates.map((candidate) => candidate.word)));
 
+    const writtenStarts: number[] = [];
     for (const { start, substr, candidates } of spans) {
       // Candidates are ordered literal-first, so the span as written has always
       // been asked about by the time a deinflected reading of it is scored.
@@ -1509,7 +1522,10 @@ export async function smartLookupWithOffset(
           );
           const asWritten = !guessed && !candidate.spelledKanji && candidate.reasons.length === 0;
           if (!guessed && !candidate.spelledKanji) literalMatched = true;
-          if (asWritten) entriesAsWritten = sortedEntries;
+          if (asWritten) {
+            entriesAsWritten = sortedEntries;
+            if (!hasKanji(substr)) writtenStarts.push(start);
+          }
           // A deinflected reading still owes the reader the word the page
           // actually spells, where the dictionary has one: 駆られる is entry
           // 1636460 in its own right as well as the passive of 駆る, and
@@ -1528,7 +1544,7 @@ export async function smartLookupWithOffset(
           // onto 励む, which is a different answer, not a longer one.
           const score =
             scoreTapCandidate(text, result, start, hasCommon) +
-            scoreCounterHint(result, counterHints.get(substr));
+            (longerWordStarts.has(start) ? 0 : scoreCounterHint(result, counterHints.get(substr)));
           if (!asWritten && candidate.reasons.length > 0 && entriesAsWritten.length > 0) {
             result.entries = [
               ...sortedEntries,
@@ -1543,6 +1559,8 @@ export async function smartLookupWithOffset(
         }
       }
     }
+
+    for (const start of writtenStarts) longerWordStarts.add(start);
 
     if (!bestForLength) continue;
     if (!bestOverall) {
