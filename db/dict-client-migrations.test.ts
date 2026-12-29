@@ -49,7 +49,7 @@ describe("runClientDictMigrations", () => {
     // The real list, not a fixture: a migration whose ALTER names a table or a
     // column the dict does not have fails on every device at once.
     rawDb.exec(
-      "CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, heisig_index INTEGER, heisig_keyword TEXT, heisig_lesson INTEGER)",
+      "CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, heisig_index INTEGER, heisig_keyword TEXT, heisig_lesson INTEGER, stroke_count INTEGER)",
     );
     const lowest = Math.min(...CLIENT_DICT_MIGRATIONS.map((m) => m.version));
     const result = await runClientDictMigrations(db, lowest - 1, DICT_VERSION);
@@ -256,7 +256,7 @@ describe("re-applying the migrations the way web now does", () => {
     raw.exec("CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT)");
     raw.exec(`INSERT INTO dict_meta (key, value) VALUES ('version', '${DICT_BASE_VERSION}')`);
     raw.exec(
-      "CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, heisig_lesson INTEGER, heisig_index INTEGER)",
+      "CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, heisig_lesson INTEGER, heisig_index INTEGER, stroke_count INTEGER)",
     );
     return { raw, db: wrapBetterSqlite(raw) };
   }
@@ -305,7 +305,7 @@ describe("in-memory dict migrations (web)", () => {
     raw.exec("CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT)");
     raw.exec(`INSERT INTO dict_meta (key, value) VALUES ('version', '${DICT_BASE_VERSION}')`);
     raw.exec(
-      "CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, heisig_lesson INTEGER, heisig_index INTEGER)",
+      "CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, heisig_lesson INTEGER, heisig_index INTEGER, stroke_count INTEGER)",
     );
     return { raw, db: wrapBetterSqlite(raw) };
   }
