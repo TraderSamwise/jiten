@@ -22,7 +22,11 @@ import StudyScreen from "@/app/(tabs)/lists/study";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
 
 const BUILT_IN = "default-jlpt-n5-words";
-const text = () => document.body.textContent;
+/** Without what is told to screen readers, which stays there for a while. */
+const text = () =>
+  [...document.body.children]
+    .map((el) => (el.matches("[aria-live]") ? "" : el.textContent))
+    .join("");
 
 let userDb: UserDb;
 /** Set to hold up the words that the built-in lists are made of. */
@@ -35,6 +39,7 @@ beforeEach(async () => {
   const { dictDb } = useDatabase() as any;
   const { getAllAsync } = dictDb;
   dictDb.getAllAsync = async (sql: string, params?: unknown[]) => {
+    if (/kanji_characters WHERE grade/.test(sql)) return [];
     if (!/WHERE jlpt_level = \?/.test(sql) || !/FROM entries/.test(sql))
       return getAllAsync(sql, params);
     await words;
