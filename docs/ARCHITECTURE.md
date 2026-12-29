@@ -1279,7 +1279,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
-- **Deleting the account** (`deleteWholeAccount()` in `components/DeleteDataModal.tsx`, `lib/delete-account.ts`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
+- **Deleting the account** ("Delete Account" in Settings, `deleteWholeAccount()` in `components/DeleteAccountModal.tsx`, `lib/delete-account.ts`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
   1. `check()` asks Clerk's server for a new session token, not its own copy, and whether users may delete themselves. Clerk only deletes an account within 10 minutes of a sign-in, so the token's claim `fva` must not say that the last one was more than 5 minutes ago. Otherwise the user is asked to sign out and in again, which clears nothing on the device. A token that says nothing of it leaves that to the server in step 3. If any of this fails, as without a connection, nothing has been touched.
   2. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, and so does the database itself. If this fails, the account stays, and so does the data on the device.
   3. The device is cleared and the account deleted in one transaction, the account last, with 30 seconds for the request. If that fails, the transaction is undone, so the device still has everything while the cloud has nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has a later sync send it all again, unless the user tries again first.
@@ -1469,6 +1469,7 @@ A row that is marked deleted keeps its content, in the cloud too, as [restoring 
 | `api/provision-db.ts`                     | Vercel webhook: Clerk `user.created` → Turso DB creation                    |
 | `components/BackgroundDownloadBanner.tsx` | Sync/download progress UI                                                   |
 | `components/DeleteDataModal.tsx`          | Selective data deletion with category toggles                               |
+| `components/DeleteAccountModal.tsx`       | Deletes the account with everything in the cloud and on the device          |
 | `components/HardSyncModal.tsx`            | Full wipe + re-pull from cloud                                              |
 | `app/sign-in.tsx`                         | Email + password sign-in with MFA support                                   |
 | `app/sign-up.tsx`                         | Email + password sign-up with email verification                            |
@@ -1493,7 +1494,7 @@ authMiddleware → entitlement(feature) → maxBodyBytes(limit) → jsonBody(sch
 Nothing goes to an AI route before the user allows it. `requestAi()` (`lib/ai-request.ts`) is the
 only way there and first calls `requireAiConsent()` (`lib/ai-consent.ts`), which `AiConsent`
 (`components/AiConsent.tsx`, in the root layout) answers with a dialog. "Allow" is kept in the
-settings on the device per account (`aiAllowedUserIds`) and can be taken back in Settings. "Not now"
+settings on the device per account (`aiAllowedUserIds`), can be taken back in Settings and goes with the account. "Not now"
 is kept nowhere: the request ends in an `AiNotAllowedError`, which is never retried, and the next
 use asks again. Of a game only Start asks. The batches after it come by themselves and stop if AI
 was switched off meanwhile. The dialog names everything that is sent, so it changes with the
