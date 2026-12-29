@@ -97,6 +97,7 @@ vi.mock("expo-router", () => {
       headers.forEach((show) => show(headerRight?.())),
     getState: () => ({ routes: [{ key: "1", name: "index" }] }),
     isFocused: () => true,
+    setParams() {},
   };
   return {
     router,
@@ -124,6 +125,10 @@ vi.mock("@/lib/icons", () => {
   // Nameless, as a real one is.
   return Object.fromEntries(names.match(/\w+/g)!.map((name) => [name, () => <svg />]));
 });
+vi.mock("@clerk/clerk-expo", () => {
+  const useForm = () => ({ isLoaded: true });
+  return { useSignIn: useForm, useSignUp: useForm };
+});
 vi.mock("@/lib/auth", () => {
   const auth = { isSignedIn: true, isLoaded: true, userId: "local", getToken: async () => null };
   return {
@@ -147,6 +152,9 @@ vi.mock("@/db/sync-provider", () => {
   };
   return { useSync: () => sync };
 });
+
+vi.stubGlobal("__DEV__", false);
+vi.stubGlobal("React", React); // for the files that leave its import to the bundler
 
 import * as router from "expo-router";
 
