@@ -31,12 +31,17 @@ import {
 } from "./lookup-db";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
+  bareKunReadings,
   commonerFirst,
   entryInflects,
+  isCommonWordFor,
+  isSuffix,
   kanaFit,
+  ownsKanji,
   scoreKanaSpelling,
   sortByScoreAndUse,
   usageOfForm,
+  wordOfLoneKanji,
   type Usage,
 } from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
@@ -374,6 +379,47 @@ async function maybeSortSingleKanjiTapEntries(params: {
     scoreSingleKanjiEntryForTap(entry, literal, kanjiRecord, context);
 
   return [...entries].sort((a, b) => score(b) - score(a));
+}
+
+/** Mostly in kanji or katakana: し for 氏 in ブラウン氏は, but まと for 的 in この的を. */
+const ENDS_A_NOUN = /[\u30a0-\u30ff\u3005\u4e00-\u9fff\u3400-\u4dbf]$/;
+
+/** A suffix needs a noun in front of it, and a counter a number: 歳 is さい in 5歳, but とし in いい歳. */
+function standsAfter(entry: ReaderDictEntry, before: string): boolean {
+  if (isSuffix(entry)) return ENDS_A_NOUN.test(before);
+  const isOnlyCounter = entry.senses[0]?.partOfSpeech?.every((tag) => tag === "ctr");
+  return !isOnlyCounter || NUMERAL.test(before.slice(-1));
+}
+
+/** The word that the furigana reads over a kanji with no other kanji behind it, before the rest. */
+async function usualWordOfLoneKanjiFirst(params: {
+  dictDb: ReaderSqlDb;
+  before: string;
+  matchedText: string;
+  after: string;
+  entries: ReaderDictEntry[];
+  kanjiCache?: Map<string, KanjiReadingRecord>;
+}): Promise<ReaderDictEntry[]> {
+  const { dictDb, before, matchedText, after, entries, kanjiCache } = params;
+  if (entries.length <= 1 || [...matchedText].length !== 1 || !isKanjiChar(matchedText)) {
+    return entries;
+  }
+  if (isKanjiChar(after[0])) return entries;
+  const record = kanjiCache?.get(matchedText) ?? (await getKanjiAsync(dictDb, matchedText));
+  if (!record) return entries;
+  kanjiCache?.set(matchedText, record);
+  const usual = wordOfLoneKanji(entries, matchedText, bareKunReadings(record.readingsKun));
+  if (!usual?.common || !standsAfter(usual, before)) return entries;
+  const [top] = entries;
+  // ども for 共 in バカ共は.
+  if (isSuffix(top) && isCommonWordFor(top, matchedText) && standsAfter(top, before))
+    return entries;
+  // A rare word stays before a common one that is mostly spelled otherwise: 骸 is むくろ, not から.
+  if (!top.common && !isCommonWordFor(usual, matchedText)) return entries;
+  // Nothing tells two words apart that both own the kanji on one level: 綿 めん and わた.
+  const isTie = [top, usual].every((entry) => ownsKanji(entry, matchedText));
+  if (isTie && top.jlptLevel === usual.jlptLevel) return entries;
+  return [usual, ...entries.filter((entry) => entry !== usual)];
 }
 
 /**
@@ -1502,6 +1548,7 @@ async function lookupWordsOfSelection(
     // At the start, try expanding the first word into the prefix
     if (pos === 0 && prefix.length > 0) {
       const boundaryResult = await findBoundaryWord(
+        dictDb,
         prefix,
         trimmed.slice(0, 15),
         lookupOnce,
@@ -1523,6 +1570,8 @@ async function lookupWordsOfSelection(
     // found even when the selection cuts them short (e.g. 姿 → 姿勢)
     const textToSearch = suffix.length > 0 ? remaining + suffix.slice(0, 10) : remaining;
     const wordResult = await findFirstWord(
+      dictDb,
+      prefix + trimmed.slice(0, pos),
       textToSearch,
       lookupOnce,
       seenEntryIds,
@@ -1547,6 +1596,8 @@ async function lookupWordsOfSelection(
  * is no answer where it begins after the `selected` characters, した for 仕事を|した.
  */
 async function findFirstWord(
+  dictDb: ReaderSqlDb,
+  before: string,
   text: string,
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
@@ -1585,13 +1636,19 @@ async function findFirstWord(
       const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
 
       if (newEntries.length > 0) {
-        const sortedEntries = sortEntriesForMatchedSurface(
-          newEntries,
-          substr,
-          text.slice(substr.length),
-          counterHints.get(substr),
-          candidate.word,
-        );
+        const sortedEntries = await usualWordOfLoneKanjiFirst({
+          dictDb,
+          before,
+          matchedText: substr,
+          after: text.slice(substr.length),
+          entries: sortEntriesForMatchedSurface(
+            newEntries,
+            substr,
+            text.slice(substr.length),
+            counterHints.get(substr),
+            candidate.word,
+          ),
+        });
         const hasCommon = newEntries.some((e) => e.common);
         const match: LookupResult = {
           matchedText: substr,
@@ -1622,6 +1679,7 @@ async function findFirstWord(
  * longest first, preferring common entries.
  */
 async function findBoundaryWord(
+  dictDb: ReaderSqlDb,
   prefix: string,
   selectionStart: string,
   lookupOnce: LookupWord,
@@ -1634,7 +1692,14 @@ async function findBoundaryWord(
   const boundary = before.length;
 
   // Also run the normal findFirstWord on just the selection to compare
-  const normalResult = await findFirstWord(selectionStart, lookupOnce, seenEntryIds, counterHints);
+  const normalResult = await findFirstWord(
+    dictDb,
+    prefix,
+    selectionStart,
+    lookupOnce,
+    seenEntryIds,
+    counterHints,
+  );
 
   for (let len = Math.min(combined.length, 15); len >= 2; len--) {
     const minStart = Math.max(0, boundary - len + 1);
@@ -1753,13 +1818,19 @@ export async function smartLookup(
       const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
 
       if (newEntries.length > 0) {
-        const sortedEntries = sortEntriesForMatchedSurface(
-          newEntries,
-          substr,
-          text.slice(substr.length),
-          counterHints.get(substr),
-          candidate.word,
-        );
+        const sortedEntries = await usualWordOfLoneKanjiFirst({
+          dictDb,
+          before: "",
+          matchedText: substr,
+          after: text.slice(substr.length),
+          entries: sortEntriesForMatchedSurface(
+            newEntries,
+            substr,
+            text.slice(substr.length),
+            counterHints.get(substr),
+            candidate.word,
+          ),
+        });
         for (const e of newEntries) seenEntryIds.add(e.id);
         results.push(
           asWordLookupResult({
@@ -1951,6 +2022,14 @@ export async function smartLookupWithOffset(
             text,
             start,
             matchedText: substr,
+            entries: sortedEntries,
+            kanjiCache,
+          });
+          sortedEntries = await usualWordOfLoneKanjiFirst({
+            dictDb,
+            before: text.slice(0, start),
+            matchedText: substr,
+            after: text.slice(start + len),
             entries: sortedEntries,
             kanjiCache,
           });

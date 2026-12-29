@@ -396,6 +396,9 @@ more — 1500 taps, 159 distinct, including everything above plus 時, なんて
 — but regresses the particle と to 戸 on **118 taps**, plus 時 とき → じ and 二十
 → はたち. Dropping the term outright keeps the wins without that.
 
+(For a kanji with no other kanji beside it the level counts since JTN-190, but only between two words that
+both own it: see "A lone kanji is the word it is the usual spelling of".)
+
 ### New JLPT levels move no tap and no reading, only what is shown
 
 Dictionary version 27 changes the level of 303 words and 39 kanji. The level is in no score, so
@@ -823,7 +826,8 @@ spellings have such a tie, 63 of them compounds. The tie is now settled by this 
    め is mostly 目.
 5. **The JLPT level**, step by step: でき N3 before しゅったい N2, へた N5 before したて N2. For two verbs of one spelling it counts by twos.
 
-The resolver's rank comes first as before, so a lone kanji is still kun. A noun and a verb do not
+The resolver's rank comes first as before, so a lone kanji is still kun (since JTN-190 only where no
+other word is the usual one). A noun and a verb do not
 trade places, and neither do two words that are not common.
 
 **Only a word as it is written.** With する or with a number in digits the old choice stays, since it can be
@@ -833,7 +837,8 @@ the other word: 心中 is しんちゅう and 心中する しんじゅうする
 できる the old choice stays, also where で is the particle: 市場できた is いちば.
 Longer words that take their level from the word in front keep it too, 主な and 下手すると.
 
-**Only the furigana.** The order of a tap's entries is as it was. See "Rejected".
+**Only the furigana.** The order of a tap's entries is as it was. See "Rejected". (A lone kanji on a tap
+follows it since JTN-190.)
 
 #### Measured
 
@@ -891,7 +896,7 @@ change loses and wins:
   furigana at every level.
 - **共 is とも, and ども behind a noun is wrong now**: 小僧共 in Bocchan, and けれ共 and あっし共 in 8 of 9 places in the
   Aozora sample. Without step 1 it would be right, and 通り wrong.
-- **面 is つら and no longer おもて**: 1 lost. Right in all 8 places in Bocchan, 面の皮. In the Aozora sample about as
+- **面 is つら and no longer おもて** (めん since JTN-190): 1 lost. Right in all 8 places in Bocchan, 面の皮. In the Aozora sample about as
   many are lost, 武蔵の面, as won. Modern text means めん, 47 times, which it gets neither way.
 - **大家 is たいか, also for a landlord**: 2 lost, 6 won, all six a master of some field. Today a 大家 is mostly the
   landlord, and 大家に家賃を払う, 大家と相談 and アパートの大家 were right before. It is the price of step 4. 大家さん is a word
@@ -907,8 +912,8 @@ The other new readings are better, 下手, 秋, 数, 象, 甲, 経, 兵, 長, �
 no worse, 何方 どなた, 如何 いかが, 細細 ほそぼそ, 虚 そら and 斗 と.
 
 **Not mended.** 縁 alone stays ふち: えん is not marked common, and the examples are even, 4 and 4. 上下 stays
-うえした where じょうげ is meant, and 柄 え for がら: nothing above separates them. 本 もと and 僕 しもべ are no ties: a lone
-kanji is read kun, which is another matter.
+うえした where じょうげ is meant, and 柄 え for がら: nothing above separates them. 本 もと and 僕 しもべ are no ties: see "A lone kanji is the word it is the usual
+spelling of".
 
 #### Rejected
 
@@ -923,6 +928,124 @@ kanji is read kun, which is another matter.
 - **The number of senses after the level**: 上下 and 柄 become right, 一足 and 紅葉 wrong.
 - **The same order for a tap.** Tried on every tap on such a word in the two samples: 24 won and 8 lost, 何時,
   市場, 故郷 and 細々 2 each. No pure gain, and a tap shows both words.
+
+### A lone kanji is the word it is the usual spelling of
+
+本 had もと over it and answered もと on a tap, 字 あざ, 詩 うた, 門 と, 案 つくえ (JTN-190). A tap on 僕 answered
+しもべ, 件 くだん, 席 むしろ, 気 ぎ and 鉄 くろがね, which the furigana had right, and 彼 before a comma あれ. A
+kanji with no other kanji beside it was read kun, and on a tap that outweighed even whether the word is common.
+
+Kun is still the first guess. It gives way to a word read on where that word **owns** the kanji: it
+is common, this is a common spelling of it and its headword, and it is no suffix. 本 is the headword of ほん, and
+もと is mostly 元. Then:
+
+1. **No kun word owns it too**: the on word is meant. 詩 し, 門 もん, 円 えん, 案 あん, 軍 ぐん, 各 かく, 歳 さい.
+2. **A kun word owns it too**: the on word is meant only if its JLPT level is the easier, step by step, and it is not
+   first an affix or a counter. 字 じ N4 before あざ N1, 文 ぶん before ふみ, 市 し before いち, 面 めん before つら. But
+   心 こころ, 角 かど and 音 おと stay, and 金 かね and 札 ふだ, which are equal. 毎 stays ごと, 5分毎に, and not the prefix まい.
+3. A suffix never wins: 街 is まち and not がい, 勢 いきおい and not ぜい, 問 とい and not もん.
+
+Among what is left the order is that of "The furigana of a noun is first the usual word", so 眼 stays め, and
+空 is そら and 床 ゆか. It is one function, `wordOfLoneKanji` in `usage.ts`, for the furigana and the tap.
+
+**A tap puts that word first and leaves the rest in the old order**, also at the end of a sentence, before a digit
+or a letter, for the first word of a paragraph and for a drag. A tap knows what the furigana does not, and it
+shows both words, so it has five exceptions:
+
+- **A suffix needs a noun in front**, mostly in kanji or katakana: 氏 is し in ブラウン氏は. 的 is まと in この的を.
+- **A suffix that has one stays first**: 共 is ども in バカ共が, 人 じん in ウクライナ人。 and 街 がい in 5番街。 It costs
+  三人共 とも and 港街。 まち, which stay as they were.
+- **A counter needs a number in front**: 歳 is さい in ７歳, and とし in いい歳.
+- **A rare word stays before a common one that is mostly spelled otherwise**: 骸 is むくろ and not から, 蛤 はまぐり and not かえる.
+- **Two words that both own the kanji on one level keep their order**: 綿 is めん in 綿100%, 額 がく in その額、 and 札 さつ before a
+  stop. Before kana they are わた, ひたい and ふだ, as before.
+
+Before another kanji a tap is as it was.
+
+#### Measured
+
+What can change was found first. All 12,604 kanji of the dictionary were resolved and tapped before and after, in every setting that
+the code tells apart: before kana, before a stop and before a kanji, behind a stop, katakana and a digit. 29 have a new
+reading and 168 a new first entry. No span moved, so a tap on any other character is as it was. A sample of 126 whole
+sentences, tapped at every character, agrees.
+
+| population, by the index of Tatoeba                                |   size | before |  after |   won | lost |
+| ------------------------------------------------------------------ | -----: | -----: | -----: | ----: | ---: |
+| furigana, 2,000 sentences, by word                                 |  6,595 |  6,440 |  6,475 |    35 |    0 |
+| the same, 2,000 others                                             |  6,550 |  6,387 |  6,434 |    48 |    1 |
+| taps in the first, right entry first                               | 33,484 | 27,861 | 27,950 |    89 |    0 |
+| in the second                                                      | 33,466 | 27,651 | 27,722 |    73 |    2 |
+| furigana over the 29 kanji, all indexed sentences                  |  3,432 |    211 |  3,196 | 3,006 |   21 |
+| taps on the 168, at most 600 places a kanji, all indexed sentences |  9,380 |  2,902 |  7,318 | 4,455 |   39 |
+
+| population                                         |   size | changed |
+| -------------------------------------------------- | -----: | ------: |
+| surfaces of `test/corpus/bocchan.txt`              | 67,299 |      20 |
+| furigana on its pages                              |  7,783 |      52 |
+| its taps                                           | 37,411 |     145 |
+| furigana on 400,000 characters of the Aozora works | 78,157 |     652 |
+
+No surface gains or loses a reading. `yarn check:tap-consistency`: 98.2%, 111 pairs, as before. `yarn sweep:render`:
+26 of 100 chunks changed. Of the 722 kanji that are spelled for two words or more, one of them common, a tap before kana and
+the furigana differed on 138 and differ on 31, and before a stop on 107 and 22.
+
+#### Accepted, by name
+
+The 29 readings: 本, 歳, 詩, 円, 市, 文, 門, 案, 軍, 面, 字, 一, 真, 酸, 財, 素, 略, 各, 管, 京, 単, 総, 猟, 壕, 把, 宗, 途, 願 and 球.
+All were read, and the losses are:
+
+- **球 is きゅう, and no longer たま**: 12 lost, 3 won, in the furigana and on a tap. いい球を投げる is wrong now. The one ordinary
+  word that loses more than it wins. たま is 玉 first, as まる is 丸 before 円, and both levels are N3: no evidence
+  tells 球 from 円.
+- **歳 is さい also where it is とし**: 6 lost, 377 won, もう歳には勝てません. The furigana only. A tap has とし there.
+- **市 is し, also for a market**: 2 lost, 146 won, 市が立つ. **文 is ぶん, also for a letter**: 1 lost, 78 won.
+- **面 is めん and no longer つら**: 47 won in Tatoeba. In Bocchan all 8 places are つら, 面の皮, 面でも洗って, and are wrong now.
+- **願 is がん and no longer ねがい.** An earlier rule was rejected for this. But alone it is がん, 願をかける, and ねがい is
+  written 願い, a longer word that is as it was. It is in none of the sentences.
+- **途 is と and no longer みち**: 帰国の途につく. Old prose means みち, 他に途がない: all 9 places in the Aozora sample are lost.
+- **宗 is しゅう and no longer むね**: in old prose it is mostly the end or the front of a name, 吉宗 and 宗治, and
+  about 25 of 35 places in the Aozora sample were right.
+- **一 is いち, also where old prose has ひと**: 一ツ, 一ト言 and 一舟, about 30 of 152 there. 一ルーブリ, 一マイル and 新一郎 are won.
+- **各 is かく also for 各〻 おのおの**, 11 of 21 there. **素 is す also for もと**, カレーの素. **管 is かん also for くだ**, and
+  **京 is きょう also for みやこ**.
+
+Taps alone, where the furigana had the new reading before:
+
+- **空 is そら, also for から**: 6 lost, 168 won. **床 is ゆか, also for とこ**: 5 lost, 91 won, and all 7 places in Bocchan. The furigana has accepted
+  both. The tap kept から and とこ until now.
+- **陽 is よう and no longer ひ**, 陽が沈む: 4 lost, none won. The index files them under 日, so they are not in the 39. An
+  ordinary word, and a pure loss.
+- **里 is り and no longer さと**, 熊が里に下りる. The two indexed places are 100里 and 99里, so the counts show only wins, but alone
+  it is さと.
+- **術 is じゅつ, also for すべ**, 生きる術: 2 lost, 1 won, and the sentences without an index lose more.
+  These three have the shape of 敵 かたき, 席 むしろ and 気 ぎ, which are won: the older word is not marked common.
+- **画 is かく and no longer え**: 3 lost. In Tatoeba the index means が, and in Bocchan it is え, ターナーの画, 3 places.
+- **銭 is せん, also for ぜに**, おれの銭で: 3 of 6 in Bocchan. **斑 is むら and no longer まだら**, and **群 is ぐん and no longer むら** where
+  mostly むれ is meant.
+- **主 is ぬし and no longer あるじ**, この屋敷の主, and **理 is り and no longer ことわり**, 世の理.
+- **着 is ちゃく behind a noun, also for ぎ**: トレーニング着 is wrong now, シカゴ着 and 七時着 are won.
+- **Before a stop only**: 度 is たび, 節 ふし, 仏 ほとけ (日、英、仏、独), 元 もと (50元。), 印 しるし, 実 み (名より実。), and 山 やま and 船 ふね also in エベレスト山。 and スペイン船。, where they
+  were ど, せつ, ふつ, げん, いん, じつ, さん and せん. Before kana they had the new reading already.
+- One lost each: 件 くだん (150 won), 性 さが (10), 逆 さか (12), 兵 つわもの (4), 類 たぐい (24) and 面 おもて (46). 元 also lost 2 for another
+  entry that is read もと.
+
+**Not mended.** 方 stays かた: ほう is meant in 414 places and かた in 192, but both are N5 and own the kanji.
+No more tells 札 さつ, 度 ど, 値 ね and 側 がわ from ふだ, たび, あたい and そば. After a number 時, 年, 人 and 日 are じ, ねん, にん and にち, which counters shown mend and a
+lone kanji cannot. 的 has てき over it, also for まと. 骸, 蛤 and 肆 have から, かえる and し over them.
+
+#### Rejected
+
+Counted on every indexed place of a lone kanji, 88,614, resolved without its sentence. The rule gets 85,129 right, where it was 82,226, with
+2,924 won and 21 lost:
+
+- **Without the level**: 84,843. 文, 市, 字, 一 and 面 stay wrong.
+- **The level by twos**, as for verbs: 85,081. 面 stays つら.
+- **A suffix may win too**: 85,047, with 105 lost. 街 becomes がい, 勢 ぜい and 問 もん. These, and 取 とり, were the reason
+  to reject an earlier rule, and all but 願 stay as they were.
+- **An affix may win on its level**: the same number, but 毎 becomes まい and 未 み.
+- **The owner first, whatever is read kun**: 61,399. 人 becomes にん, 年 ねん and 心 しん.
+- **様 よう for さま**: it wins 16 and loses 6, but it is first a suffix, and in 21 more places behind a kanji it is さま.
+- **The furigana's word first on every tap.** 的 loses 33 for 1, and 肆, 骸 and 終 go to words that are spelled otherwise.
 
 ### ～ず / ～ずに deinflection
 
@@ -3470,6 +3593,9 @@ answer and nothing newly gains one.
 
 ### A kanji standing on its own is read kun
 
+(Since JTN-190 only where no word read on is the usual one: see "A lone kanji is the word it is the usual
+spelling of". 案, 円, 京, 一, 財 and 願 below are あん, えん, きょう, いち, ざい and がん now.)
+
 The ruby over 娘 said じょう where tapping it said むすめ. JMdict holds two
 common entries spelled 娘 — 1355930 じょう, the "-ess" suffix, and 1531190
 むすめ — and `batchLookup` picks one `DictMatch` per word by a rank before any
@@ -3483,7 +3609,7 @@ single character is normally part of a compound — and if the page meant a
 compound the surface would be longer. It is the preference
 `scoreSingleKanjiEntryForTap` has applied on the tap side since the single-kanji
 work, so the ruby and the tap agreed here, which was the whole of this defect. (Of two kun
-readings they can take different ones since JTN-199, 床 ゆか and とこ.)
+readings they took different ones from JTN-199 to JTN-190, 床 ゆか and とこ.)
 
 Measured with `yarn sweep:furigana` over all 67,299 corpus surfaces:
 **52 change, none gained a reading, none lost one.** Led by 人 じん → ひと,
@@ -3583,8 +3709,8 @@ characters, 彼の stands 1,151 times without a reading of the book's own, and 2
 - 一に is no longer いつに, which a tap on に in 十分の一に answered.
 - **何時か is いつか also where なんじか is meant**, 今何時か分かりますか, as it was before. Tatoeba's three
   are all なんじか, and in the Aozora works 5 mean いつか and 4 なんじか.
-- Over a lone kanji the furigana and the tap can read differently, ちょう and おさ over 長. They did
-  before, and 長の, 将に, 因に, 諸に, 天の, 具に, 宛も and 直と now show it.
+- Over a lone kanji the furigana and the tap can read differently, ちょう and おさ over 長 (both ちょう since
+  JTN-190). They did before, and 長の, 将に, 因に, 諸に, 天の, 具に, 宛も and 直と now show it.
 
 **Not mended:** 彼の地 still cuts 彼の地位 and 彼の地図, 彼のさん cuts 彼のさんざんな, and 何の様 and 何の道, which are
 どのよう and どのみち, cut 何の様子 and 何の道具. And 1に with a digit is still いつに on a
