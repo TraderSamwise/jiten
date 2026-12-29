@@ -254,7 +254,7 @@ function isClockCount(entry: ReaderDictEntry, { matchedText, after }: EntrySortC
 }
 
 /**
- * No JLPT term. A level says how hard a word is to learn, not which word the
+ * No JLPT term in the score; `sortByScoreAndUse` asks it only between equal verbs. A level says how hard a word is to learn, not which word the
  * sentence means, and paying 80 - level * 10 made the rarer reading win: 自ら
  * opened おのずから (N1) over みずから (N5), 止まらず gave とどまる (N2) over
  * とまる (N5). What is left is evidence about the text — commonness, whether
@@ -812,14 +812,14 @@ async function inOrderOfUse(
         return used ? [used] : [];
       })
       .sort(compareUsage);
-    usage.set(candidate, best.at(-1) ?? []);
+    if (best.length > 0) usage.set(candidate, best.at(-1)!);
   }
-  return commonerFirst(candidates, (candidate) => usage.get(candidate) ?? []);
+  return commonerFirst(candidates, (candidate) => usage.get(candidate) ?? null);
 }
 
 /**
  * 決まり, はめ and とき are nouns more often than the stem or the order that they also are, and
- * たいした is not たい and する.
+ * たいした is not たい and する. ～ず is of old prose, and みず is 水.
  */
 const NO_PLAIN_INFLECTION = new Set([
   "masu-stem",
@@ -827,6 +827,7 @@ const NO_PLAIN_INFLECTION = new Set([
   "imperative",
   "polite imperative",
   SURU_NOUN_REASON,
+  "without doing",
 ]);
 
 function isInterjection({ senses }: ReaderDictEntry): boolean {
@@ -842,11 +843,13 @@ function isInflectedRather(
   written: ReaderDictEntry,
   inflected: ReaderDictEntry,
   candidate: TapCandidate,
+  surface: string,
   before: string,
 ): boolean {
   if (entryInflects(written) || !entryInflects(inflected) || !inflected.common) return false;
   if (candidateIsGuess(candidate) || candidate.reasons.length === 0) return false;
   if (candidate.reasons.some((reason) => NO_PLAIN_INFLECTION.has(reason))) return false;
+  if (surface.endsWith("ず")) return false;
   const isHarder = (inflected.jlptLevel ?? 0) < (written.jlptLevel ?? 0);
   if (!isHarder && kanaFit(written) < kanaFit(inflected)) return true;
   return isInterjection(written) && /[\p{L}\p{N}ー]$/u.test(before);
@@ -855,6 +858,7 @@ function isInflectedRather(
 async function findInflectedRather(
   written: ReaderDictEntry,
   candidates: TapCandidate[],
+  surface: string,
   before: string,
   lookupOnce: LookupWord,
 ): Promise<TapCandidate | null> {
@@ -863,7 +867,7 @@ async function findInflectedRather(
     const inflected = entries.some(
       (entry) =>
         entryAdmitsTapInflection(candidate, entry) &&
-        isInflectedRather(written, entry, candidate, before),
+        isInflectedRather(written, entry, candidate, surface, before),
     );
     if (inflected) return candidate;
   }
@@ -1276,6 +1280,7 @@ async function lookupWordsOfSelection(
       : await findInflectedRather(
           written.entries[0],
           await inOrderOfUse(deinflect(trimmed), lookupOnce),
+          trimmed,
           prefix,
           lookupOnce,
         );
@@ -1285,7 +1290,7 @@ async function lookupWordsOfSelection(
           entryAdmitsTapInflection(rather, entry) &&
           !written.entries.some(({ id }) => id === entry.id),
       );
-      onResult(answer(inflected, rather.word, rather.reasons));
+      if (inflected.length > 0) onResult(answer(inflected, rather.word, rather.reasons));
     }
     onResult(written);
   }
@@ -1598,7 +1603,7 @@ export async function smartLookup(
     // Only the first character of a paragraph comes here, so nothing stands before it.
     const rather =
       written && !hasKanji(substr)
-        ? await findInflectedRather(written, inOrder, "", lookupOnce)
+        ? await findInflectedRather(written, inOrder, substr, "", lookupOnce)
         : null;
     const candidates = rather ? [rather, ...inOrder.filter((other) => other !== rather)] : inOrder;
     let literalMatched = false;
@@ -1849,6 +1854,7 @@ export async function smartLookupWithOffset(
             const rather = await findInflectedRather(
               sortedEntries[0],
               candidates,
+              substr,
               before,
               lookupOnce,
             );
