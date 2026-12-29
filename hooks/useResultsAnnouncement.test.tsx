@@ -10,7 +10,7 @@ vi.mock("@/lib/announce", () => ({ announce }));
 const Navigation = React.createContext<unknown>(null);
 vi.mock("expo-router", () => ({ useNavigation: () => React.useContext(Navigation) }));
 
-import { useResultsAnnouncement } from "./useResultsAnnouncement";
+import { useResultsAnnouncement, type Told } from "./useResultsAnnouncement";
 
 type Search = { query: string; count: number | null };
 
@@ -26,8 +26,9 @@ const navigationOf = (name: string) =>
       return () => delete onFocus[name];
     },
   });
-const Page = ({ query, count }: Search) => {
-  useResultsAnnouncement(query, count);
+const SHARED: Told = { result: null };
+const Page = ({ query, count, shared }: Search & { shared?: Told }) => {
+  useResultsAnnouncement(query, count, shared);
   return null;
 };
 
@@ -40,7 +41,7 @@ const draw = () => (
       .filter((name) => name !== "word")
       .map((name) => (
         <Navigation.Provider key={name} value={navigationOf(name)}>
-          <Page {...shown} />
+          <Page {...shown} shared={SHARED} />
         </Navigation.Provider>
       ))}
   </>
@@ -107,6 +108,31 @@ it("tells a result of two search pages once, also on the way back to the lower o
   goTo("search", "word");
   goTo("search");
   expect(told()).toEqual([]);
+});
+
+it("tells it once, whatever a page of another search does meanwhile", () => {
+  open("search", "word", "search above");
+  search("cat", 3);
+  wait();
+  expect(told()).toEqual(["3 results"]);
+  // A list in another tab, which opens without a search and then finds as many.
+  const list = (query: string, count: number | null) => (
+    <Navigation.Provider value={{ isFocused: () => true, addListener: () => () => {} }}>
+      <Page query={query} count={count} />
+    </Navigation.Provider>
+  );
+  const other = render(list("", null));
+  goTo("search");
+  expect(told()).toEqual([]);
+
+  goTo("search", "word");
+  search("dog", 2);
+  wait();
+  other.rerender(list("dog", 2));
+  wait();
+  expect(told()).toEqual(["2 results"]);
+  goTo("search");
+  expect(told()).toEqual(["2 results"]);
 });
 
 it("tells only the last of what changed under another page, and nothing once it is cleared", () => {

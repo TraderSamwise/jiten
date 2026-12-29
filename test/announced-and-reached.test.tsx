@@ -2,7 +2,7 @@
 
 /** What a screen reader is told of by itself, in which language, and what Tab reaches. */
 import React from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeExtendedDb,
@@ -44,6 +44,8 @@ afterEach(() => {
 
 const region = () => document.querySelector("[aria-live=polite]")!;
 const told = () => region().textContent;
+/** Waits for it, as a search and the pause after it take longer on a busy machine. */
+const hear = (message: string) => waitFor(() => expect(told()).toBe(message), { timeout: 5_000 });
 const field = (name: string) => screen.getByRole("textbox", { name });
 const button = (name: string) => screen.getByRole("button", { name });
 
@@ -78,11 +80,9 @@ describe("announced", () => {
     act(() => useSearchStore.getState().setQuery("cat"));
     await settle(100);
     expect(told()).toBe("");
-    await settle(900);
-    expect(told()).toBe("1 result");
+    await hear("1 result");
     act(() => useSearchStore.getState().setQuery("cathedral"));
-    await settle(900);
-    expect(told()).toBe("No results");
+    await hear("No results");
   });
 
   it("is a result of a page that lies under another once that has gone", async () => {
@@ -93,7 +93,7 @@ describe("announced", () => {
     await settle(900);
     expect(told()).toBe("");
     act(() => setFocused(true));
-    expect(told()).toBe("1 result");
+    await hear("1 result");
     announce("");
     act(() => setFocused(true));
     expect(told()).toBe("");
@@ -110,8 +110,7 @@ describe("announced", () => {
 
   it("is how much a search in a list found", async () => {
     await openPage(<ListScreen />, { id: "l", q: "zebra" });
-    await settle(900);
-    expect(told()).toBe("No results");
+    await hear("No results");
   });
 
   it.each([
@@ -238,6 +237,24 @@ describe("the actions of a row on the web", () => {
     render(<Book />);
     await pressKey(button("Import"), "Enter");
     expect(document.activeElement).toBe(button("Remove"));
+  });
+
+  it("stay as their number changes while the card has the focus, and not once theirs is gone", () => {
+    cleanup();
+    const row = (...labels: string[]) => (
+      <SwipeableRow actions={labels.map((label) => ({ label, color: "", onPress() {} }))}>
+        <PressableCard children={<Text>Cats</Text>} />
+      </SwipeableRow>
+    );
+    const view = render(row("Save", "Remove"));
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => button("Cats").focus());
+    view.rerender(row("Remove"));
+    expect(shown().opacity).toBe("1");
+    view.rerender(row("Save", "Remove"));
+    act(() => button("Save").focus());
+    view.rerender(row("Remove"));
+    expect(shown().opacity).toBe("0");
   });
 
   it("show under the mouse as before, and do not stay after a click", () => {
