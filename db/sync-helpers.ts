@@ -304,7 +304,6 @@ export async function deleteSelectedData(
 
     // Clear seeding flags so defaults can re-create if user wants
     if (categories.has("lists")) {
-      forgetBuiltInLists({ areGone: true });
       await tx.runAsync(
         `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'rtk_lessons_seeded')`,
       );
@@ -312,6 +311,7 @@ export async function deleteSelectedData(
   };
   // None of these tables is a parent. With foreign keys on, SQLite would still look at each row.
   await writeForSure(db, deleteHere, { anyParent: true });
+  if (categories.has("lists")) forgetBuiltInLists({ areGone: true });
 
   // Hard-delete append tables remotely (can't sync deletions for append-only). All at once, as
   // each waits minutes for a cloud that does not answer. Sessions are left to the next sync: this

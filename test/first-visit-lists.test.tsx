@@ -246,7 +246,40 @@ it("looks again if they are deleted while they are being made", async () => {
   expect(await countWords()).toBe(5);
 });
 
-it("keeps an open page as it is through a refresh from the cloud, and not once they are gone", async () => {
+it("saves the place in an open study session after a refresh from the cloud", async () => {
+  const rows = () => userDb.getAllAsync("SELECT id FROM list_entries ORDER BY position");
+  const pass = async () => {
+    // The label that rises from the button says the same.
+    fireEvent.click(screen.getAllByText("Pass")[0]);
+    await settle();
+    // The next card is up only as that ends, and takes no press for a moment.
+    await settle(350);
+  };
+  const place = async () =>
+    (await userDb.getFirstAsync<{ study_position: number }>(
+      "SELECT study_position FROM lists WHERE id = ?",
+      [BUILT_IN],
+    ))!.study_position;
+  await openPage(<StudyScreen />, { listId: BUILT_IN });
+  await settle(300);
+  await pass();
+  expect(await place()).toBe(1);
+  const before = await rows();
+  await act(async () => void (await resetLocalUserData(userDb)));
+  await settle(200);
+  await pass();
+  await pass();
+  expect(await place()).toBe(3);
+  expect(await rows()).toEqual(before);
+  closePage();
+  await openPage(<ListScreen />, { id: BUILT_IN });
+  await settle(200);
+  expect(text()).toMatch(/Study \(/);
+  expect(await rows()).toHaveLength(4);
+  expect(await rows()).not.toEqual(before);
+});
+
+it("draws an open page anew once the lists were deleted, and not if that failed", async () => {
   const Session = withBuiltInLists(
     () => {
       const [answers, setAnswers] = React.useState(0);
@@ -254,17 +287,19 @@ it("keeps an open page as it is through a refresh from the cloud, and not once t
     },
     { param: "listId", hasHeader: false },
   );
+  const deleteLists = () =>
+    act(() => deleteSelectedData(userDb, null, new Set(["lists"])).catch(() => {}));
   await openPage(<Session />, { listId: BUILT_IN });
   await settle(100);
   fireEvent.click(screen.getByText("Answers: 0"));
-  const release = holdWords();
-  await act(async () => void (await resetLocalUserData(userDb)));
+  await userDb.runAsync(
+    "CREATE TRIGGER refuse BEFORE DELETE ON app_flags BEGIN SELECT RAISE(ABORT, 'no'); END",
+  );
+  await deleteLists();
   await settle(100);
   expect(text()).toContain("Answers: 1");
-  await release();
-  expect(text()).toContain("Answers: 1");
-  expect(await countWords()).toBe(4);
-  await act(() => deleteSelectedData(userDb, null, new Set(["lists"])));
+  await userDb.runAsync("DROP TRIGGER refuse");
+  await deleteLists();
   await settle(200);
   expect(text()).toContain("Answers: 0");
 });

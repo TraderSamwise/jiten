@@ -45,15 +45,17 @@ function AfterPreparing({
   hasHeader: boolean;
   children: React.ReactNode;
 }) {
-  const lists = useBuiltInLists();
+  const deletions = useBuiltInListsStore((s) => s.deletions);
+  const [openedAt, setOpenedAt] = useState<number | null>(null);
+  // An open page keeps the words it has, also if a refresh from the cloud wants them made anew:
+  // a study session goes by the ids of their rows.
+  const isOpen = openedAt === deletions;
+  const lists = useBuiltInLists(!isOpen);
   const hasWords = useListsStore((s) => s.lists.some((l) => l.id === id && !!l.entryCount));
   // What failed may be another list, or a repair. The Lists page tells of it.
   const canOpen = lists.isReady || (!!lists.failure && hasWords);
-  // An open page stays while the lists are only made anew: it may have a session under way.
-  const deletions = useBuiltInListsStore((s) => s.deletions);
-  const [openedAt, setOpenedAt] = useState<number | null>(null);
-  if (canOpen && openedAt !== deletions) setOpenedAt(deletions);
-  if (canOpen || openedAt === deletions) return children;
+  if (canOpen && !isOpen) setOpenedAt(deletions);
+  if (canOpen || isOpen) return children;
   const preparing = (
     <View className="flex-1 items-center justify-center bg-background">
       <PreparingLists {...lists} />

@@ -47,29 +47,28 @@ export interface BuiltInLists {
  * Makes the built-in lists if they are not there, while the page is the open one.
  * Pages that ask at once take turns, and the later ones find them made.
  */
-export function useBuiltInLists(): BuiltInLists {
+export function useBuiltInLists(isNeeded = true): BuiltInLists {
   const userDb = useUserDb();
   const { dictDb } = useDatabase();
   const isReady = useBuiltInListsStore((s) => s.madeIn !== null && s.madeIn === userDb);
   const [isMaking, setIsMaking] = useState(false);
   const clears = useBuiltInListsStore((s) => s.clears);
-  const [failed, setFailed] = useState<{ why: string; clears: number } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
-      if (!userDb || isReady) return;
+      if (!userDb || isReady || !isNeeded) return;
       let isCurrent = true;
       const run = async () => {
+        setFailure(null);
         try {
           await prepare(userDb, dictDb, () => isCurrent && setIsMaking(true));
-          if (isCurrent) setFailed(null);
         } catch (err) {
           // On its way to another account or window, which starts anew.
           if (!isCurrent || isClosedUserDbConnectionError(err)) return;
           console.error("could not prepare the built-in lists:", err);
-          const why = `The built-in lists could not be prepared: ${reasonOf(err)}`;
-          setFailed({ why, clears: useBuiltInListsStore.getState().clears });
+          setFailure(`The built-in lists could not be prepared: ${reasonOf(err)}`);
         }
       };
       const task = InteractionManager.runAfterInteractions(run);
@@ -78,14 +77,9 @@ export function useBuiltInLists(): BuiltInLists {
         task.cancel();
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps -- the last two run it again
-    }, [userDb, dictDb, isReady, clears, attempt]),
+    }, [userDb, dictDb, isReady, isNeeded, clears, attempt]),
   );
 
-  const retry = useCallback(() => {
-    setFailed(null);
-    setAttempt((n) => n + 1);
-  }, []);
-  // One from before they were cleared may have been made good by another page since.
-  const failure = failed?.clears === clears ? failed.why : null;
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { isReady, isMaking, failure, retry };
 }
