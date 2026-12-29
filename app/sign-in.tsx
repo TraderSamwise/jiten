@@ -5,9 +5,10 @@ import { useRouter } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
+import { withClerk } from "@/lib/auth";
 import { useSafeGoBack } from "@/lib/navigation";
 
-export default function SignInScreen() {
+function SignInScreen() {
   const { signIn, setActive, isLoaded } = useSignIn();
   const router = useRouter();
   const goBack = useSafeGoBack("/dictionary");
@@ -183,3 +184,5 @@ export default function SignInScreen() {
     </KeyboardAvoidingView>
   );
 }
+
+export default withClerk(SignInScreen);

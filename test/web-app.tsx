@@ -88,6 +88,7 @@ createRoot(document.getElementById("root")).render(<ExpoRoot context={context} /
 const STUBS: Record<string, string> = {
   "@/db/user-provider": `export const useUserDb = () => null;`,
   "@/db/provider": `export const useDatabase = () => ({ extendedDb: null });`,
+  "@/lib/auth": `export const withClerk = (Page) => Page;`,
   "@/lib/hydrate-user-stores": `export const hydrateUserStores = async () => {};`,
   "@/lib/sentry": `export const captureException = () => {};`,
   "@/components/SyncButton": `export const SyncButton = () => null;`,
