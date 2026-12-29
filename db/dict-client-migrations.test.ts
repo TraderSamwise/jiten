@@ -145,37 +145,28 @@ describe("client migration integration (manual SQL)", () => {
 // ─── determineUpdateAction tests ───
 
 describe("determineUpdateAction", () => {
-  const mockManifest = {
-    version: 14,
-    url: "https://example.com/dictionary.db",
-    sizeBytes: 100000,
-  };
-
   it("returns 'none' when local version equals DICT_VERSION", () => {
-    const action = determineUpdateAction(DICT_VERSION, mockManifest);
+    const action = determineUpdateAction(DICT_VERSION);
     expect(action.type).toBe("none");
   });
 
   it("returns 'none' when local version exceeds DICT_VERSION", () => {
-    const action = determineUpdateAction(DICT_VERSION + 5, mockManifest);
+    const action = determineUpdateAction(DICT_VERSION + 5);
     expect(action.type).toBe("none");
   });
 
   it("returns 'full-download' when local version is null", () => {
-    const action = determineUpdateAction(null, mockManifest);
+    const action = determineUpdateAction(null);
     expect(action.type).toBe("full-download");
-    if (action.type === "full-download") {
-      expect(action.manifest).toBe(mockManifest);
-    }
   });
 
   it("returns 'full-download' when local version < DICT_BASE_VERSION", () => {
-    const action = determineUpdateAction(DICT_BASE_VERSION - 1, mockManifest);
+    const action = determineUpdateAction(DICT_BASE_VERSION - 1);
     expect(action.type).toBe("full-download");
   });
 
   it("returns 'full-download' when local version is far below base", () => {
-    const action = determineUpdateAction(1, mockManifest);
+    const action = determineUpdateAction(1);
     expect(action.type).toBe("full-download");
   });
 
@@ -187,7 +178,7 @@ describe("determineUpdateAction", () => {
     // localVersion >= DICT_BASE_VERSION && localVersion < DICT_VERSION → client-migration
     // Currently DICT_VERSION === DICT_BASE_VERSION === 14, so localVersion=14 → "none"
     if (DICT_VERSION > DICT_BASE_VERSION) {
-      const action = determineUpdateAction(DICT_BASE_VERSION, mockManifest);
+      const action = determineUpdateAction(DICT_BASE_VERSION);
       expect(action.type).toBe("client-migration");
       if (action.type === "client-migration") {
         expect(action.fromVersion).toBe(DICT_BASE_VERSION);
@@ -195,7 +186,7 @@ describe("determineUpdateAction", () => {
       }
     } else {
       // Both equal — localVersion === DICT_VERSION → "none"
-      const action = determineUpdateAction(DICT_BASE_VERSION, mockManifest);
+      const action = determineUpdateAction(DICT_BASE_VERSION);
       expect(action.type).toBe("none");
     }
   });

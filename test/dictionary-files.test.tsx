@@ -18,7 +18,16 @@ vi.mock("react-native", async () => {
   const React = await import("react");
   const mocked = await vi.importActual<Props>("./__mocks__/react-native");
   const box = ({ children }: Props) => React.createElement("div", null, children);
-  return { ...mocked, View: box, ScrollView: box, Pressable: box, Text: box, Switch: () => null };
+  const nothing = () => null;
+  return {
+    ...mocked,
+    View: box,
+    ScrollView: box,
+    Pressable: box,
+    Text: box,
+    Switch: nothing,
+    ActivityIndicator: nothing,
+  };
 });
 
 vi.mock("expo-file-system/legacy", async () => (await import("./native-files")).fileSystem);
@@ -50,14 +59,21 @@ vi.mock("@/lib/auth", () => ({
   useUser: () => ({}),
   useAccountDeletion: () => undefined,
 }));
-vi.mock("@/lib/version", () => ({ getVersionString: () => "" }));
+vi.mock("@/lib/version", () => ({ getVersionString: () => "", getVersionCode: () => "" }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => ({}) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => null }));
 vi.mock("@/lib/data-backup", () => ({}));
 vi.mock("@/lib/file-transfer", () => ({}));
 vi.mock("@/stores/settings", async () => {
   const { atom } = await import("jotai");
-  const names = ["theme", "showRomaji", "showPitchAccent", "showPitchAccentType", "dayResetHour"];
+  const names = [
+    "theme",
+    "showRomaji",
+    "showPitchAccent",
+    "showPitchAccentType",
+    "dayResetHour",
+    "dismissedDictUpdate",
+  ];
   return Object.fromEntries(names.map((name) => [`${name}Atom`, atom(0)]));
 });
 for (const name of ["DeleteDataModal", "HardSyncModal", "PitchAccent", "ProgressBar"])
@@ -79,6 +95,8 @@ vi.mock("@/components/ui/button", async () => {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import { DICT_BASE_VERSION, DICT_VERSION } from "@/db/dict-version";
+import { DictDownloadGate } from "@/components/DictDownloadGate";
+import { getStoredDictVersion } from "@/db/dict-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
 import { device, fileSystem, sqlite } from "./native-files";
 
@@ -193,6 +211,145 @@ const INSTALLED = {
   "ext-db-version": 1,
 };
 
+const SILENT = () => new Promise<never>(() => {});
+const THE_APP = <b>the app</b>;
+
+/** The dictionary is installed, as `label`, and full. `comeBack` leaves the app and returns to it. */
+function opensWithoutTheNetwork(label: string, comeBack: () => Promise<void>) {
+  const startApp = () => start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+  const isShown = () => screen.queryByText("the app") !== null;
+
+  it.each([
+    ["the network never answers", SILENT],
+    ["the answer never ends", async () => ({ ok: true, json: SILENT }) as unknown as Response],
+  ])("opens the dictionary though %s", async (_, answer) => {
+    vi.stubGlobal("fetch", answer);
+    startApp();
+    await waitFor(async () => expect((await labels()).dict).toBe(label));
+    expect(isShown()).toBe(true);
+  });
+
+  it("downloads in the background by a list that comes late", async () => {
+    const real = fetch;
+    await AsyncStorage.removeItem("strokes-db-version");
+    let answer = () => {};
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith(".json")) await new Promise<void>((resolve) => (answer = resolve));
+      return real(url);
+    });
+    startApp();
+    await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await settle();
+    expect(device.downloads).toEqual([]);
+    await act(async () => answer());
+    await waitFor(() => expect(jobs().strokes).toBe("ready"));
+    expect((await labels()).strokes).toBe("new strokes");
+  });
+
+  it("asks again for the list on the return to the app if it did not come", async () => {
+    const real = fetch;
+    vi.stubGlobal("fetch", async () => Response.error());
+    await AsyncStorage.removeItem("strokes-db-version");
+    startApp();
+    await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await settle();
+    vi.stubGlobal("fetch", real);
+    await comeBack();
+    await waitFor(() => expect(jobs().strokes).toBe("ready"));
+  });
+
+  it("offers an update beside the app, and keeps the old one if it fails", async () => {
+    manifest.version = DICT_VERSION + 1;
+    const whole = device.served[FILES.mini];
+    device.served[FILES.mini] = whole.subarray(0, whole.length - 1);
+    startApp();
+    await waitFor(() =>
+      expect(shown.current.downloadStatus).toMatchObject({
+        state: "needs-download",
+        update: { version: DICT_VERSION + 1 },
+      }),
+    );
+    expect(isShown()).toBe(true);
+    expect((await labels()).dict).toBe(label);
+
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus).toMatchObject({
+      state: "error",
+      update: { version: DICT_VERSION + 1 },
+    });
+    expect(isShown()).toBe(true);
+    expect((await labels()).dict).toBe(label);
+    expect(await getStoredDictVersion()).toBe(DICT_VERSION);
+
+    // The next start still has it.
+    cleanup();
+    startApp();
+    await waitFor(async () => expect((await labels()).dict).toBe(label));
+
+    device.served[FILES.mini] = whole;
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    await act(() => shown.current.startDownload());
+    expect((await labels()).dict).toBe("new mini");
+    expect(isShown()).toBe(true);
+    expect(shown.current.downloadStatus.state).toBe("ready");
+    expect(await getStoredDictVersion()).toBe(DICT_VERSION + 1);
+  });
+
+  it("downloads the full dictionary and the audio of an update only with the update", async () => {
+    manifest.version = DICT_VERSION + 1;
+    startApp();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    expect(device.downloads).toEqual([]);
+
+    await act(() => shown.current.startDownload());
+    await waitFor(async () => expect((await labels()).dict).toBe("new full"));
+    await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
+    expect(shown.current.downloadStatus.state).toBe("ready");
+  });
+
+  it("takes an update with the full dictionary, if that was still to come", async () => {
+    await AsyncStorage.removeItem("dict-db-full");
+    manifest.version = DICT_VERSION + 1;
+    startApp();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(async () => expect((await labels()).dict).toBe("new full"));
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("ready"));
+    expect(await getStoredDictVersion()).toBe(DICT_VERSION + 1);
+    expect(device.downloads).not.toContain(FILES.mini);
+  });
+
+  it("stays shut with a dictionary too old for this version, and says why", async () => {
+    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    startApp();
+    await screen.findByText(/This version of Jiten needs a newer dictionary/);
+    expect(isShown()).toBe(false);
+    await act(() => shown.current.startDownload());
+    expect((await labels()).dict).toBe("new mini");
+    await waitFor(() => expect(isShown()).toBe(true));
+  });
+
+  it("ends a first start in an error if the network never answers, and goes on from it", async () => {
+    const real = fetch;
+    await AsyncStorage.removeItem("dict-db-version");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      vi.stubGlobal("fetch", SILENT);
+      startApp();
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(shown.current.downloadStatus.state).toBe("error");
+      vi.stubGlobal("fetch", real);
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+}
+
 describe.each(["ios", "android"] as const)("on %s", (platform) => {
   const sqliteDir = () => path.join(device.root, "SQLite");
 
@@ -262,6 +419,8 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     act(() => app._simulateChange("active"));
     await settle();
   };
+
+  describe("before the network", () => opensWithoutTheNetwork("old full", comeBack));
 
   it.each([DICT_BASE_VERSION, DICT_VERSION - 1, DICT_VERSION])(
     "keeps the audio that an earlier build stored as version %i",
@@ -564,6 +723,14 @@ describe("in a browser", () => {
       idb.store(key, new Uint8Array(databaseBytes(`old ${key}`)));
     await setStored(INSTALLED);
     await AsyncStorage.removeItem("audio-db-version");
+  });
+
+  describe("before the network", () => {
+    beforeEach(async () => {
+      idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
+      await setStored({ "audio-db-version": DICT_VERSION });
+    });
+    opensWithoutTheNetwork("old dictionary", returnToTab);
   });
 
   it("downloads a file that there is no room for once, and says so", async () => {

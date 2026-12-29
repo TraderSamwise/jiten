@@ -3,6 +3,7 @@ import { View, Platform, ActivityIndicator } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { sizeToFetch } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import {
   EDIT_REFUSED_MESSAGE,
@@ -35,10 +36,6 @@ function FullScreenGate({ children }: { children: React.ReactNode }) {
       {children}
     </View>
   );
-}
-
-function formatBytes(bytes: number): string {
-  return `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 }
 
 /** Another visible window has the databases, so this one waits to be told. */
@@ -119,7 +116,7 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const hasInitError = downloadStatus.state === "error";
+  const hasInitError = downloadStatus.state === "error" && !downloadStatus.update;
 
   // Taken back from another window, and opening again.
   if (isDownloaded && !dictDb && !hasInitError) {
@@ -152,16 +149,12 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
         {downloadStatus.state === "needs-download" && (
           <>
             <Text className="text-sm text-muted-foreground text-center mb-4">
-              {downloadStatus.isUpdate
-                ? "A dictionary update is available with new features and data."
+              {downloadStatus.isOutdated
+                ? "This version of Jiten needs a newer dictionary than the one on this device. Your lists, books and reviews are kept."
                 : "The dictionary database needs to be downloaded before you can search."}
             </Text>
             <Button
-              label={
-                downloadStatus.isUpdate
-                  ? `Update Dictionary (${formatBytes(downloadStatus.manifest.compressedSizeBytes ?? downloadStatus.manifest.sizeBytes)})`
-                  : `Download Dictionary (${formatBytes(downloadStatus.manifest.miniCompressedSizeBytes || downloadStatus.manifest.miniSizeBytes || downloadStatus.manifest.compressedSizeBytes || downloadStatus.manifest.sizeBytes)})`
-              }
+              label={`Download Dictionary (${sizeToFetch(downloadStatus.manifest)})`}
               onPress={startDownload}
             />
           </>

@@ -23,6 +23,7 @@ import { env } from "@/lib/env";
 import { useSync } from "@/db/sync-provider";
 import { deleteDownloadedData, getAudioVersion } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
+import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { HardSyncModal } from "@/components/HardSyncModal";
 import { useUserDb } from "@/db/user-provider";
@@ -317,6 +318,8 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
       </Card>
+
+      <DictUpdateOffer />
 
       <Card className="mb-4">
         <CardTitle className="text-base">Updates</CardTitle>

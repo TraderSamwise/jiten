@@ -55,6 +55,7 @@ vi.mock("@/components/CounterCard", () => ({
   CounterCard: ({ counter }: any) => counter.counterId,
 }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
+vi.mock("@/components/DictUpdateOffer", () => ({ DictUpdateOffer: () => null }));
 vi.mock("@/db/search", () => ({
   searchDictionary: async (_db: unknown, query: string) => {
     await h.answer;

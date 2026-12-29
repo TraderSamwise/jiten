@@ -205,6 +205,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     {},
   );
   const runInitRef = useRef(() => {});
+  /** While a downloaded dictionary, small or full, takes the place of the installed one. */
+  const isReplacingDict = useRef(false);
+  /** The installed dictionary was too old for this version of the app. */
+  const isOutdated = useRef(false);
   /** Beside the stored note, which a phone without any room may refuse. */
   const toldOfNoRoom = useRef(false);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -215,6 +219,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  /** For a dictionary in place of the one that is open, if any. */
   const claimDictOpen = useCallback(() => {
     const claim: DictOpen = { overdue: false };
     dictOpenRef.current = claim;
@@ -282,7 +287,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Background data init — full dict upgrade + audio + extended DB. True if some of it failed.
+  // Background data init — full dict upgrade + audio + extended DB. True if some of it is still to come.
   const initBackgroundData = useCallback(
     async (m?: DictManifest) => {
       let failed = false;
@@ -362,8 +367,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       };
 
       // Full dictionary upgrade (replaces mini DB)
-      if (!isFull && m?.url) {
+      if (!isFull && m?.url && !isReplacingDict.current) {
         try {
+          isReplacingDict.current = true;
           let openedMini = dictOpenRef.current;
           await fetchFile("full-dict", (onProgress) =>
             downloadFullDictionary(
@@ -371,11 +377,16 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               onProgress,
               async () => void (openedMini = await openedOldDict()),
             ),
-          );
+          ).finally(() => (isReplacingDict.current = false));
           if (Platform.OS !== "web") openedMini = await openedOldDict();
 
           // Mark as full before opening so openDictDb() picks the right file
           await setDictFull();
+          // It is the published one, so there is no other update to offer.
+          if (await checkForUpdate(m)) {
+            await setLocalVersion(m.version);
+            if (dictDbRef.current) setDownloadStatus({ state: "ready" });
+          }
 
           // Open the full DB as a new handle (dictionary-full.db on native,
           // fresh in-memory copy on web). The old mini handle is never closed
@@ -402,7 +413,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       // Audio download first (smaller, immediately useful)
       try {
-        if (m?.audioUrl && !(await isAudioReady(m.version))) {
+        // The audio has the dictionary's version, and comes with it if there is an update.
+        const awaitsUpdate = !!m && (await checkForUpdate(m)) && (await hasInstalledAudioDb());
+        if (m?.audioUrl && !awaitsUpdate && !(await isAudioReady(m.version))) {
           await fetchFile("audio", (onProgress) => downloadAudio(m, onProgress));
           // Whatever is open predates the file just written.
           delete optionalOpensRef.current.audio;
@@ -482,7 +495,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           `This device has no room for: ${withoutRoom.join(", ")}. Free up some space, and Jiten will download it when you come back.`,
         );
       }
-      return failed;
+      // An update meanwhile put a small one in the place of the full one.
+      return failed || (!!m?.url && !(await isDictFull()));
     },
     [ensureOptionalDb, openClaimedDict, openedOldDict, updateBgItem],
   );
@@ -534,9 +548,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         // Reset so next visibility reacquire can re-trigger if needed
         bgInitStarted.current = false;
       })
-      .then((failed) => {
-        // A hand-over or a return during this run may have asked for what failed in it.
-        if (failed) maybeStartBackgroundDownloads();
+      .then((isUnfinished) => {
+        // A hand-over, a return or an update during this run may have asked for what it lacks.
+        if (isUnfinished) maybeStartBackgroundDownloads();
       });
   }, [initBackgroundData]);
 
@@ -562,114 +576,87 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     openRetryAttempt.current = 0;
   }, []);
 
+  /** What is published, or undefined if that is not to be had now: the next return asks again. */
+  const askForManifest = useCallback(
+    () =>
+      fetchManifest().catch((e) => {
+        // Silently, this would leave the app without its background tiers. Name the
+        // usual dev cause loudly so this isn't rediscovered from scratch (see README
+        // "Dev Server": web dev needs `yarn serve:dev` on :3001).
+        console.warn(
+          "[DB] Manifest fetch failed — using cached DBs, skipping background data upgrades. " +
+            "On web dev this usually means `yarn serve:dev` (localhost:3001) isn't running.",
+          e,
+        );
+        return undefined;
+      }),
+    [],
+  );
+
+  /** Starts the background downloads, and offers an update beside the open dictionary. */
+  const receiveManifest = useCallback(
+    async (m: DictManifest) => {
+      const isNewer = await checkForUpdate(m).catch(() => false);
+      manifestForBg.current = m;
+      setManifest(m);
+      maybeStartBackgroundDownloads();
+      if (isNewer && dictDbRef.current && !isReplacingDict.current)
+        setDownloadStatus({ state: "needs-download", manifest: m, update: m });
+    },
+    [maybeStartBackgroundDownloads],
+  );
+
+  /** For the start-up screen, without a dictionary that this version can open. */
+  const offerFirstDownload = useCallback(async () => {
+    try {
+      const m = await fetchManifest();
+      if (dictDbRef.current || isReplacingDict.current) return;
+      setManifest(m);
+      setDownloadStatus({
+        state: "needs-download",
+        manifest: m,
+        isOutdated: isOutdated.current,
+      });
+    } catch (err) {
+      if (dictDbRef.current || isReplacingDict.current) return;
+      console.error("[DB] Manifest fetch error:", err);
+      const detail = err instanceof Error ? err.message : String(err);
+      setDownloadStatus({
+        state: "error",
+        message: `Could not reach dictionary server: ${detail}`,
+      });
+    }
+    setIsReady(true);
+  }, []);
+
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
     let opening: DictOpen | null = null;
     // Handed over while it was opening, or given up as it took too long. The SQLite worker
     // takes one message at a time, so a hand-over, sent after the open, closes that copy too.
     const lostClaim = () => !!opening && dictOpenRef.current !== opening;
-    // An init that waited for the manifest may find that a later one did not have to.
-    // It leaves its manifest, which the other may have failed to get.
-    const claimOpening = (fetched?: DictManifest): DictOpen | null => {
-      if (dictDbRef.current || isDictOpening()) {
-        if (fetched) manifestForBg.current = fetched;
-        if (dictDbRef.current) maybeStartBackgroundDownloads();
-        return null;
-      }
-      return (opening = claimDictOpen());
-    };
     try {
-      const ready = await isDictReady();
+      const installed = await getStoredDictVersion();
+      const action = (await isDictReady())
+        ? ({ type: "none" } as const)
+        : determineUpdateAction(installed);
 
-      if (ready) {
-        // Check for updates before opening the DB
-        let fetchedManifest: DictManifest | undefined;
-        try {
-          const m = await fetchManifest();
-          fetchedManifest = m;
-          const hasUpdate = await checkForUpdate(m);
-          if (hasUpdate) {
-            // Block on update — gate will show download UI
-            setManifest(m);
-            setIsDownloaded(false);
-            setDownloadStatus({ state: "needs-download", manifest: m, isUpdate: true });
-            setIsReady(true);
-            return;
-          }
-        } catch (e) {
-          // A failed manifest fetch silently strands the app on its cached DBs —
-          // no background tier upgrades (strokes/extended). Name the usual dev
-          // cause loudly so this isn't rediscovered from scratch (see README
-          // "Dev Server": web dev needs `yarn serve:dev` on :3001).
-          console.warn(
-            "[DB] Manifest fetch failed — using cached DBs, skipping background data upgrades. " +
-              "On web dev this usually means `yarn serve:dev` (localhost:3001) isn't running.",
-            e,
-          );
-        }
+      // Only here must the user wait for the network: there is nothing this version can open.
+      if (action.type === "full-download") {
+        if (installed != null) isOutdated.current = true;
+        if (!isReplacingDict.current) await offerFirstDownload();
+        return;
+      }
 
-        const claim = claimOpening(fetchedManifest);
-        if (!claim) return;
+      const published = askForManifest();
+      if (!dictDbRef.current && !isDictOpening()) {
+        const claim = (opening = claimDictOpen());
+        if (action.type === "client-migration") setDownloadStatus({ state: "preparing" });
         const db = await openClaimedDict(claim);
-        openRetryAttempt.current = 0;
-        dictDbRef.current = db;
-        maybeStartBackgroundDownloads();
-        setDictDb(db);
-        setIsDownloaded(true);
-        setDownloadStatus({ state: "ready" });
-        setIsReady(true);
-
-        await initInstalledOptionalData();
-
-        // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
-        manifestForBg.current = fetchedManifest ?? manifestForBg.current;
-        maybeStartBackgroundDownloads();
-      } else {
-        // Dict is not at DICT_VERSION — check if we can apply client migrations
-        const localVersion = await getStoredDictVersion();
-        let fetchedManifest: DictManifest | undefined;
-        try {
-          const m = await fetchManifest();
-          fetchedManifest = m;
-          setManifest(m);
-        } catch (err) {
-          // Offline — if we have a local DB that needs migrations, we can
-          // still run them without the manifest
-          if (localVersion !== null) {
-            fetchedManifest = undefined;
-          } else {
-            console.error("[DB] Manifest fetch error:", err);
-            const detail = err instanceof Error ? err.message : String(err);
-            setIsReady(true);
-            setDownloadStatus({
-              state: "error",
-              message: `Could not reach dictionary server: ${detail}`,
-            });
-            return;
-          }
-        }
-
-        // Determine action: full download or client migration?
-        const action = fetchedManifest
-          ? determineUpdateAction(localVersion, fetchedManifest)
-          : localVersion !== null && localVersion < DICT_VERSION
-            ? ({
-                type: "client-migration",
-                fromVersion: localVersion,
-                toVersion: DICT_VERSION,
-              } as const)
-            : ({ type: "none" } as const);
-
         if (action.type === "client-migration") {
-          // Open DB, run lightweight client migrations, update version
-          const claim = claimOpening(fetchedManifest);
-          if (!claim) return;
-          setDownloadStatus({ state: "preparing" });
           console.log(
             `[DB] Running client migrations: v${action.fromVersion} → v${action.toVersion}`,
           );
-
-          const db = await openClaimedDict(claim);
           const finalVersion = await runClientDictMigrations(
             db,
             action.fromVersion,
@@ -688,41 +675,22 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // would have to grow the image, from running at all.
           await setLocalVersion(Platform.OS === "web" ? action.fromVersion : finalVersion);
           if (lostClaim()) return discard(db);
-
-          openRetryAttempt.current = 0;
-          dictDbRef.current = db;
-          maybeStartBackgroundDownloads();
-          setDictDb(db);
-          setIsDownloaded(true);
-          setDownloadStatus({ state: "ready" });
-          setIsReady(true);
-
-          await initInstalledOptionalData();
-
-          // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
-          manifestForBg.current = fetchedManifest ?? manifestForBg.current;
-          maybeStartBackgroundDownloads();
-        } else if (action.type === "full-download") {
-          setIsReady(true);
-          setDownloadStatus({ state: "needs-download", manifest: action.manifest });
-        } else {
-          // action.type === "none" — should not normally reach here,
-          // but handle gracefully by opening the DB
-          const claim = claimOpening(fetchedManifest);
-          if (!claim) return;
-          const db = await openClaimedDict(claim);
-          openRetryAttempt.current = 0;
-          dictDbRef.current = db;
-          maybeStartBackgroundDownloads();
-          setDictDb(db);
-          setIsDownloaded(true);
-          setDownloadStatus({ state: "ready" });
-          setIsReady(true);
-          await initInstalledOptionalData();
-          manifestForBg.current = fetchedManifest ?? manifestForBg.current;
-          maybeStartBackgroundDownloads();
         }
+
+        openRetryAttempt.current = 0;
+        dictDbRef.current = db;
+        maybeStartBackgroundDownloads();
+        setDictDb(db);
+        setIsDownloaded(true);
+        setDownloadStatus({ state: "ready" });
+        setIsReady(true);
+
+        await initInstalledOptionalData();
       }
+
+      // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
+      const m = (await published) ?? manifestForBg.current;
+      if (m) await receiveManifest(m);
     } catch (err) {
       if (lostClaim() || err instanceof DatabaseElsewhereError) return;
       if (dictDbRef.current || (dictOpenRef.current && !opening)) {
@@ -769,11 +737,14 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (opening) releaseDictOpen(opening);
     }
   }, [
+    askForManifest,
     claimDictOpen,
     initInstalledOptionalData,
     isDictOpening,
     maybeStartBackgroundDownloads,
+    offerFirstDownload,
     openClaimedDict,
+    receiveManifest,
     releaseDictOpen,
   ]);
 
@@ -791,6 +762,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   // The screen this is pressed on has already told of a refused edit.
   const takeDatabaseHere = useCallback(() => void takeAndReopen(), [takeAndReopen]);
 
+  /** Not if a start asks for it anyway. The request of the last start may still be under way. */
+  const askAgainForManifest = useCallback(async () => {
+    if (manifestForBg.current || !(dictDbRef.current || isDictOpening())) return;
+    const m = await askForManifest();
+    if (m) await receiveManifest(m);
+  }, [askForManifest, isDictOpening, receiveManifest]);
+
   useEffect(() => {
     runInitRef.current = runInit;
     runInit();
@@ -802,6 +780,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           console.log("[DB] App active, reacquiring dict DB...");
           cancelOpenRetry();
           runInit();
+        } else {
+          askAgainForManifest();
         }
         retryBackgroundDownloads();
       });
@@ -828,6 +808,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     // Reacquire DB when tab becomes visible again, and retry background downloads
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
+        askAgainForManifest();
         if (takeAndReopen()) alert("Change not saved", EDIT_REFUSED_MESSAGE);
         // Retry any incomplete background downloads on visibility reacquire
         retryBackgroundDownloads();
@@ -843,6 +824,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     };
   }, [
     runInit,
+    askAgainForManifest,
     retryBackgroundDownloads,
     takeAndReopen,
     takeDatabaseHere,
@@ -851,24 +833,15 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   const retryManifest = useCallback(async () => {
+    // One that does not open may have to be downloaded anew.
+    setIsDownloaded(false);
     setDownloadStatus({ state: "checking" });
-    try {
-      const m = await fetchManifest();
-      setManifest(m);
-      setDownloadStatus({ state: "needs-download", manifest: m });
-    } catch (err) {
-      console.error("[DB] Manifest fetch error:", err);
-      const detail = err instanceof Error ? err.message : String(err);
-      setDownloadStatus({
-        state: "error",
-        message: `Could not reach dictionary server: ${detail}`,
-      });
-    }
-  }, []);
+    await offerFirstDownload();
+  }, [offerFirstDownload]);
 
   const startDownload = useCallback(async () => {
     const m = manifest;
-    if (!m) return;
+    if (!m || isReplacingDict.current) return;
 
     let opening: DictOpen | null = null;
     const lostClaim = () => !!opening && dictOpenRef.current !== opening;
@@ -876,6 +849,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       setDownloadStatus({ state: "downloading", progress: 0 });
 
       let openedOld = dictOpenRef.current;
+      isReplacingDict.current = true;
       await downloadDictionary(
         m,
         (progress) => setDownloadStatus({ state: "downloading", progress }),
@@ -884,13 +858,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           setDownloadStatus({ state: "preparing" });
           openedOld = await openedOldDict();
         },
-      );
+      ).finally(() => (isReplacingDict.current = false));
       if (Platform.OS !== "web") openedOld = await openedOldDict();
 
       // Whoever came back meanwhile opens the new file, and says when it is ready.
       if (dictOpenRef.current && dictOpenRef.current !== openedOld) {
         manifestForBg.current = m;
-        maybeStartBackgroundDownloads();
         return;
       }
       setDownloadStatus({ state: "preparing" });
@@ -921,7 +894,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
       manifestForBg.current = m;
-      maybeStartBackgroundDownloads();
     } catch (err) {
       // Whoever takes the databases back starts from what was downloaded.
       if (err instanceof DatabaseElsewhereError || lostClaim() || isDatabaseElsewhere()) return;
@@ -933,9 +905,14 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           : err instanceof Error
             ? err.message
             : "Download failed",
+        // The one in use stays, so this is told beside the app.
+        update: dictDbRef.current ? m : undefined,
       });
     } finally {
       if (opening) releaseDictOpen(opening);
+      // What waited for this, such as the full dictionary, is due now.
+      if (bgInitEverRequested.current) bgInitRequested.current = true;
+      maybeStartBackgroundDownloads();
     }
   }, [
     claimDictOpen,

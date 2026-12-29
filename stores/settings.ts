@@ -69,6 +69,8 @@ export const defaultSettings = Object.freeze({
   flashcardButtonAnimation: true as boolean,
   dayResetHour: 3 as number,
   smartReviewDays: 7 as number | null,
+  /** The version that the user did not want for now, which is then offered in the settings only. */
+  dismissedDictUpdate: null as number | null,
 });
 
 export type AppSettings = typeof defaultSettings;
@@ -134,6 +136,9 @@ export const settingsAtom = unwrap(asyncSettingsAtom, (prev) => prev ?? defaultS
 
 // ─── Focused atoms ───
 
+export const dismissedDictUpdateAtom = focusAtom(settingsAtom, (o) =>
+  o.prop("dismissedDictUpdate"),
+);
 export const themeAtom = focusAtom(settingsAtom, (o) => o.prop("theme"));
 export const typingFuriganaModeAtom = focusAtom(settingsAtom, (o) => o.prop("typingFuriganaMode"));
 export const typingShowPitchAtom = focusAtom(settingsAtom, (o) => o.prop("typingShowPitch"));

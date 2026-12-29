@@ -700,22 +700,26 @@ describe("DatabaseProvider", () => {
 
         it("is replaced by an update, though the user stays on the tab", async () => {
           dictDownloadMocks.checkForUpdate.mockResolvedValue(true);
-          const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+          dictDownloadMocks.isDictFull.mockResolvedValue(true);
+          const { result } = await mountOpening();
+          await act(async () => finishOpens[0]());
           await waitFor(() => expect(result.current.downloadStatus.state).toBe("needs-download"));
           act(() => void result.current.startDownload());
-          dictDownloadMocks.fetchManifest.mockRejectedValueOnce(new Error("offline"));
+          // Another window takes the databases, and the open on the return never ends.
+          act(() => webLockMocks.release());
           await returnToTab();
-          await waitFor(() => expect(finishOpens).toHaveLength(1));
+          await waitFor(() => expect(finishOpens).toHaveLength(2));
           await act(async () => arrive());
           await act(() => vi.advanceTimersByTimeAsync(31_000));
           expect(storing).toBe(true);
+          dictDownloadMocks.checkForUpdate.mockResolvedValue(false);
           await act(async () => store());
-          await waitFor(() => expect(finishOpens).toHaveLength(2));
+          await waitFor(() => expect(finishOpens).toHaveLength(3));
 
-          await act(async () => finishOpens[0]());
-          expect(opened[0].closeAsync).toHaveBeenCalledOnce();
           await act(async () => finishOpens[1]());
-          expect(result.current.dictDb).toBe(opened[1]);
+          expect(opened[1].closeAsync).toHaveBeenCalledOnce();
+          await act(async () => finishOpens[2]());
+          expect(result.current.dictDb).toBe(opened[2]);
           expect(result.current.downloadStatus.state).toBe("ready");
         });
       });

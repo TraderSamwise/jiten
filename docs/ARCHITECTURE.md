@@ -1240,10 +1240,12 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 
 Background downloads are deferred until the first sync attempt completes. This ensures sync data is available before large downloads begin. Managed via `triggerBackgroundDownloads()` in the database provider, gated on `syncStatus` transitioning to `idle` or `error` with a non-null `lastSyncAt` or `lastError`. The sync provider uses a `bgDownloadsTriggered` ref to ensure it only fires once per mount.
 
+They also need the manifest, which nothing else waits for: an installed dictionary is opened at once, and what is published is asked at the same time (`askForManifest()`). The request, its body included, ends after 15 seconds. Without an answer the next return to the app asks again, and the downloads start whenever the manifest arrives.
+
 The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
-2. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most.
+2. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Installed audio is not replaced while an update of the dictionary is on offer, since the two belong together.
 3. **Strokes** — kanji stroke order data (~10MB)
 4. **Extended** — synonyms and names (~110MB)
 
@@ -1777,7 +1779,7 @@ The mini DB contains:
 - FTS indexes for glosses and kanji meanings
 - `dict_meta` table with version info
 
-On first install, users download only the mini DB (~13MB compressed). The full dictionary (~49MB compressed) downloads as the first background task. Once the full DB is ready, the provider swaps it in atomically (open new → swap refs → close old) and marks it via `dict-db-full` in AsyncStorage. If the download is interrupted (app close, network drop), it retries on next app foreground via the visibility handler.
+On first install, users download only the mini DB (~31MB; the compressed sizes in the manifest are not what is fetched). The full dictionary downloads as the first background task. Once the full DB is ready, the provider swaps it in atomically (open new → swap refs) and marks it via `dict-db-full` in AsyncStorage. If the download is interrupted (app close, network drop), it retries on next app foreground via the visibility handler.
 
 Words not in the mini DB show a placeholder message ("This entry will be available after the full dictionary downloads") in `WordDetail.tsx`.
 
@@ -1795,6 +1797,12 @@ Client devices compare their local version against both constants:
 | `== DICT_VERSION`                           | Ready, no action needed                      |
 | `>= DICT_BASE_VERSION` but `< DICT_VERSION` | Run client-side SQL migrations (no download) |
 | `< DICT_BASE_VERSION` or missing            | Full re-download from GitHub                 |
+
+Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file that this version can open. In the others the installed dictionary opens without waiting for the network.
+
+A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
+
+On web the copy that an update or the full dictionary replaces is not closed, as a query may still be reading it. It takes memory until the next reload.
 
 ```bash
 yarn check:dict   # Compare local vs published dict version
@@ -1819,7 +1827,7 @@ There are two types of dictionary updates:
 1. Create a build-time migration and run `yarn migrate:dict` (rebuilds mini DB + manifest)
 2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`
 3. Run `yarn publish:dict` to upload to GitHub (publishes both `dictionary.db` and `dictionary-mini.db`)
-4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background
+4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
 #### How migrations work with the mini DB
 

@@ -27,6 +27,7 @@ import React, { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
+import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { UserDatabaseProvider, useUserDb } from "@/db/user-provider";
@@ -47,7 +48,7 @@ function App() {
       if (userDb) window.app.onLeave?.(userDb);
     };
   }, [userDb]);
-  return <div>App</div>;
+  return <div>App<DictUpdateOffer /></div>;
 }
 
 createRoot(document.getElementById("root")).render(
@@ -84,6 +85,9 @@ const STUBS: Record<string, string> = {
       removeItem: async (key) => void stored.delete(key),
     };`,
   "@/lib/env": `export const env = { DICT_MANIFEST_URL: "https://example.com/dict-manifest.json" };`,
+  "@/stores/settings": `
+    import { atom } from "jotai";
+    export const dismissedDictUpdateAtom = atom(null);`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
   "@/lib/file-transfer": `export const saveAndShareFile = async (name, text) => void window.host.files.push(text);`,
 };
