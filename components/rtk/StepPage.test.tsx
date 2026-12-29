@@ -141,14 +141,17 @@ describe.each([
     },
   ],
 ])("%s", (_question, step, answerWrongly) => {
-  it("scrolls, and to its end after a wrong answer", async () => {
+  it("scrolls, and once to its end after a wrong answer", async () => {
     render(step);
     await grow();
     expect(scrollTo).not.toHaveBeenCalled();
     answerWrongly();
     await grow();
     expect(scroller(screen.getByText("Got it"))).not.toBeNull();
-    expect(scrollTo).toHaveBeenCalled();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    // As when the window gets narrower, while the learner reads the rest.
+    await grow();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 });
 

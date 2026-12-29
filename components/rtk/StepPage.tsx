@@ -10,6 +10,13 @@ interface Props {
 /** A step of the course that scrolls when it is taller than the window. Not for one to draw in. */
 export function StepPage({ showsEnd = false, children }: Props) {
   const page = useRef<ScrollView>(null);
+  const hasShownEnd = useRef(false);
+  /** Not before the page has grown, and once: the learner may have scrolled back since. */
+  const showEnd = () => {
+    if (!showsEnd || hasShownEnd.current) return;
+    hasShownEnd.current = true;
+    page.current?.scrollToEnd();
+  };
   return (
     <ScrollView
       ref={page}
@@ -18,8 +25,7 @@ export function StepPage({ showsEnd = false, children }: Props) {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
       alwaysBounceVertical={false}
-      // Only then is it as tall as its end.
-      onContentSizeChange={() => showsEnd && page.current?.scrollToEnd()}
+      onContentSizeChange={showEnd}
     >
       {children}
     </ScrollView>
