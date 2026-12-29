@@ -964,7 +964,9 @@ The same `hashUserId()` function is duplicated in `db/turso-client.ts` (client-s
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token does not expire and is kept on the device. If the server answers 401, because the token was revoked or is another account's, the client asks for a new one, for up to 10 seconds, and sends the request again. If there is none, the server's refusal is what the sync reports, and the client asks again after a minute at the earliest. If the new one is refused too, it stops asking until the client is made anew. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token lasts 7 days (`server/routes/tursoToken.ts`) and is kept on the device. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+
+The app asks with `?renews=1`. Builds from before 28 December 2026 go on with the first token they get, and theirs lasts 180 days. `test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
 
 **Client-side env vars**:
 
@@ -1237,7 +1239,7 @@ The queue drains in the `finally` block after the current sync completes. If tha
 
 A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. It gets 10 seconds, as Clerk goes on trying for minutes, and holds up nothing that waits in `withoutSync()`. A token that comes later is stored for the next try. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
 
-If the server refuses the token in use and no new one can be had, the sync fails with that refusal, "HTTP status 401", and is tried again at every tick too. A new token is asked for at most once a minute, as described under [Turso client](#turso-client-dbturso-clientts).
+If the server refuses the token in use and no new one can be had, the sync fails with the reason for that, and is tried again at every tick too. A server that gave none is asked at most once a minute, as described under [Turso client](#turso-client-dbturso-clientts).
 
 - No connection, which includes a request that timed out and Clerk giving no session token at the start of a sync: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
 - No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
@@ -1487,24 +1489,27 @@ shortens instead of failing the request.
 
 ### Quotas and entitlements
 
-Two counters guard AI spend, both in `api/_shared/rate-limit.ts`, both stored in a small
-shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`):
+Three counters guard AI spend, all in `api/_shared/rate-limit.ts`, all stored in a small
+shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked in this order:
 
 | Counter      | Table             | Limit                                                | Scope            |
 | ------------ | ----------------- | ---------------------------------------------------- | ---------------- |
-| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 500/day (capped at 10 000) | one Clerk user   |
+| Short window | `request_counts`  | 40 units a minute                                    | one Clerk user   |
+| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 200/day (capped at 10 000) | one Clerk user   |
 | Service-wide | `ai_global_usage` | `AI_GLOBAL_DAILY_QUOTA`, default 2000/day            | everyone, summed |
+
+A user's day is enough for 100 explained sentences, or 400 to 500 words in the games.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
 The service-wide counter exists because per-user limits bound nothing in aggregate: N
 accounts cost N x their limit.
 
-Both counters increment and test their limit in a **single conditional statement**, with
-`RETURNING` handing back the new total in the same round trip:
+All counters use the same **single conditional statement** (`add()`), which increments and
+tests the limit, with `RETURNING` handing back the new total in the same round trip:
 
 ```sql
-INSERT INTO ai_user_usage (user_id, day, count) VALUES (:userId, :day, :cost)
+INSERT INTO ai_user_usage (user_id, day, count) VALUES (:user_id, :day, :cost)
 ON CONFLICT(user_id, day) DO UPDATE SET count = count + :cost
 WHERE count + :cost <= :limit
 RETURNING count
@@ -1520,12 +1525,34 @@ process. Two deliberate behaviours:
 
 - **Fails closed.** If the counter database can't be reached, AI routes return 503 rather
   than running uncapped — every AI feature depends on it being up.
-- **Inert when unconfigured.** With the env vars unset (local dev, self-hosters) both checks
-  are skipped and log a warning once per process, meaning **no** limits are enforced. Setting
-  them is what arms this in production — worth verifying after any env change.
+- **Needs the counter database.** With the env vars unset the AI routes return 503. Only the
+  local dev server answers without counting (`allowUncountedAi()` in `server/dev.ts`), so
+  self-hosters need a libSQL database for the counters too.
 
-The per-user counter is consumed first, so a request the caller's own limit already refuses
-never spends from the shared budget.
+The caller's own limits come first, so a request they already refuse never spends from the
+shared budget.
+
+### Limits on other requests
+
+`countRequest()` counts these in `request_counts` too, in windows that begin at fixed times:
+
+| Route              | Limit in 10 minutes                    | Why this many                                                                                              |
+| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/api/turso-token` | 60 for a user                          | A device asks once a week, and every 30 seconds while a new account's database is still being made         |
+| `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
+
+- **The proxy** is only used by the website. What Vercel answers from its own copy never gets
+  to the function, so it is not counted. No address is stored, only a keyed hash that changes
+  each day. Rows of windows that are over are removed when a server process starts.
+- **Syncs and books do not depend on the counters**, nor wait for them for more than a second
+  or two.
+- **Every refusal is a 429** with `Retry-After`, and the app says when to try again. The day's AI
+  limits are put into words by `lib/api-error.ts`, the one for a minute by the server. `download()`
+  goes by `Retry-After` (`lib/try-again.ts`), as a site can refuse as well. A sync names no exact
+  time (`lib/turso-token.ts`): it is tried again by itself, and a new time would be a new banner.
+- **Why not Vercel's firewall.** Its rate limits cannot be set in `vercel.json`, which only knows
+  [`deny` and `challenge`](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules#configuration-in-verceljson),
+  and are [billed by use](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting#pricing).
 
 `entitlement(feature)` (`api/_shared/entitlements.ts`) is a real seam that currently allows
 everything; billing hooks in there without touching clients.

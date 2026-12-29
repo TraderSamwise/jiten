@@ -15,6 +15,7 @@ vi.mock("@libsql/client/web", () => ({
 
 const { ApiError } = await import("./auth");
 const {
+  allowUncountedAi,
   consumeDailyUserQuota,
   consumeGlobalDailyQuota,
   getDailyResetEpochSeconds,
@@ -78,7 +79,7 @@ describe("quota configuration", () => {
     vi.stubEnv("AI_DAILY_QUOTA", "7");
     expect(parseDailyLimit("ai")).toBe(7);
     vi.stubEnv("AI_DAILY_QUOTA", "invalid");
-    expect(parseDailyLimit("ai")).toBe(500);
+    expect(parseDailyLimit("ai")).toBe(200);
 
     vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "5000");
     expect(parseGlobalDailyLimit()).toBe(5000);
@@ -99,8 +100,8 @@ describe("consumeDailyUserQuota", () => {
     const result = await consumeDailyUserQuota("user_1", "reader_sentence_explain");
 
     expect(result).toEqual({
-      limit: 500,
-      remaining: 488,
+      limit: 200,
+      remaining: 188,
       resetAt: getDailyResetEpochSeconds(getUtcDay()),
       cost: 2,
     });
@@ -115,7 +116,7 @@ describe("consumeDailyUserQuota", () => {
     expect(stmt.sql).toMatch(/ON CONFLICT\(user_id, day\) DO UPDATE/);
     expect(stmt.sql).toMatch(/WHERE count \+ :cost <= :limit/);
     expect(stmt.sql).toMatch(/RETURNING count/);
-    expect(stmt.args).toMatchObject({ userId: "user_1", cost: 1, limit: 500 });
+    expect(stmt.args).toMatchObject({ user_id: "user_1", cost: 1, limit: 200 });
   });
 
   test("refuses once the day is full", async () => {
@@ -124,7 +125,7 @@ describe("consumeDailyUserQuota", () => {
 
     expect(error).toBeInstanceOf(QuotaExceededError);
     expect(error.status).toBe(429);
-    expect(error.quota).toMatchObject({ limit: 500, remaining: 0, cost: 1 });
+    expect(error.quota).toMatchObject({ limit: 200, remaining: 0, cost: 1 });
   });
 
   test("refuses a request that could not fit in an empty day", async () => {
@@ -145,11 +146,15 @@ describe("consumeDailyUserQuota", () => {
     expect(error.status).toBe(503);
   });
 
-  test("skips enforcement when the counter is not configured", async () => {
+  test("refuses when the counter is not configured, except for a developer", async () => {
     vi.stubEnv("TURSO_QUOTA_DB_URL", "");
+    await expect(consumeDailyUserQuota("user_1", "kanji_mnemonic")).rejects.toMatchObject({
+      status: 503,
+    });
+    allowUncountedAi();
     const result = await consumeDailyUserQuota("user_1", "kanji_mnemonic");
 
-    expect(result.limit).toBe(500);
+    expect(result.limit).toBe(200);
     expect(libsqlMocks.execute).not.toHaveBeenCalled();
   });
 });
@@ -199,15 +204,17 @@ describe("consumeGlobalDailyQuota", () => {
     expect(error.status).toBe(503);
   });
 
-  test("skips enforcement when the counter is not configured", async () => {
+  test("refuses when the counter is not configured, except for a developer", async () => {
     vi.stubEnv("TURSO_QUOTA_DB_TOKEN", "");
+    await expect(consumeGlobalDailyQuota(2)).rejects.toMatchObject({ status: 503 });
+    allowUncountedAi();
     await expect(consumeGlobalDailyQuota(2)).resolves.toBeNull();
     expect(libsqlMocks.execute).not.toHaveBeenCalled();
   });
 });
 
 describe("shared counter database", () => {
-  test("creates both tables once per process, not per request", async () => {
+  test("creates the tables once per process, not per request", async () => {
     mockCounter(1);
     await consumeDailyUserQuota("user_1", "kanji_mnemonic");
     await consumeGlobalDailyQuota(1);
