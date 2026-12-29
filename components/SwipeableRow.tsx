@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
-import { Pressable, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 
 export interface SwipeAction {
@@ -31,6 +32,7 @@ function WebRow({ actions, children }: SwipeableRowProps) {
             <Pressable
               key={action.label}
               onPress={action.onPress}
+              accessibilityLabel={action.label}
               className="h-8 w-8 items-center justify-center rounded-md"
               style={{ backgroundColor: action.color }}
             >

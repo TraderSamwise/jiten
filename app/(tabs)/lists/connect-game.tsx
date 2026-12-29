@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Pressable, useWindowDimensions, AppState } from "react-native";
+import { View, useWindowDimensions, AppState } from "react-native";
 import { useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useSafeGoBack } from "@/lib/navigation";
 import { useContainerWidth } from "@/lib/use-container-width";
@@ -11,6 +11,7 @@ import {
 } from "@/components/CustomHeaderScreen";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAtom } from "jotai";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -430,6 +431,7 @@ export default function ConnectGameScreen() {
                       <Pressable
                         key={kind}
                         onPress={() => toggleBubbleKind(kind)}
+                        selected={enabled}
                         className={`flex-1 items-center py-2 rounded-lg border ${
                           enabled ? "border-primary bg-primary/15" : "border-border bg-muted/30"
                         }`}

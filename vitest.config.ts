@@ -46,6 +46,10 @@ export default defineConfig({
       "@/lib/file-transfer": path.resolve(__dirname, "lib/file-transfer.web.ts"),
       "@/lib/apply-theme": path.resolve(__dirname, "lib/apply-theme.web.ts"),
       "@/": path.resolve(__dirname, "") + "/",
+      "@tradersamwise/jiten-reader-react-native/reader-view": path.resolve(
+        __dirname,
+        "packages/japanese-reader/src/reader-view.web.tsx",
+      ),
       "@tradersamwise/jiten-reader-react-native": path.resolve(
         __dirname,
         "packages/japanese-reader/src/index.ts",
@@ -70,6 +74,8 @@ export default defineConfig({
         "test/__mocks__/async-storage.ts",
       ),
       "@/lib/env": path.resolve(__dirname, "test/__mocks__/env.ts"),
+      // Its build holds JSX in a .js file, which is read even by a test that mocks it.
+      "expo-linear-gradient": path.resolve(__dirname, "test/__mocks__/expo-linear-gradient.ts"),
       "@sentry/react-native": path.resolve(__dirname, "test/__mocks__/sentry.ts"),
       // user-provider has platform-specific files (.native.tsx / .web.tsx) — use web for tests
       "./user-provider": path.resolve(__dirname, "db/user-provider.web.tsx"),

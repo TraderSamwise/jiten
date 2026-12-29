@@ -1,6 +1,7 @@
 import * as React from "react";
-import { View, Pressable } from "react-native";
+import { View } from "react-native";
 import { cn } from "@/lib/utils";
+import { Pressable } from "./pressable";
 import { Text } from "./text";
 
 export interface SegmentOption<T extends string> {
@@ -39,6 +40,7 @@ export function SegmentedControl<T extends string>({
             key={opt.value}
             className={cn(fullWidth ? "flex-1 px-3 py-2" : "px-3 py-1.5", selected && "bg-primary")}
             onPress={() => onChange(opt.value)}
+            selected={selected}
           >
             <Text
               className={cn(

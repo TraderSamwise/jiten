@@ -268,6 +268,7 @@ export default function SettingsScreen() {
                 size="sm"
                 label={opt.label}
                 onPress={() => handleThemeChange(opt.value)}
+                selected={active}
                 className="flex-1"
               />
             );

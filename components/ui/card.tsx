@@ -1,6 +1,7 @@
 import * as React from "react";
-import { View, type ViewProps, Pressable, type PressableProps } from "react-native";
+import { View, type ViewProps } from "react-native";
 import { cn } from "@/lib/utils";
+import { Pressable, type PressableProps } from "./pressable";
 import { Text } from "./text";
 
 const Card = React.forwardRef<View, ViewProps>(({ className, ...props }, ref) => (
