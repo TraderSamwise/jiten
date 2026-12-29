@@ -317,7 +317,7 @@ class StudyApp extends WebApp {
   /** By a dialog that takes the clicks, which one that fades out does not. */
   get isPageCovered() {
     const { getComputedStyle } = this.dom.window;
-    return [...this.document.querySelectorAll("body > div:not(#root) > div")].some((dialog) => {
+    return [...this.document.querySelectorAll("[aria-modal=true]")].some((dialog) => {
       const { position, pointerEvents } = getComputedStyle(dialog);
       return position === "fixed" && pointerEvents !== "none";
     });
@@ -335,9 +335,37 @@ class StudyApp extends WebApp {
     return { name: dialog.getAttribute("aria-label"), focused, around: around.length };
   }
 
+  get besideDialog() {
+    return this.document.querySelector<HTMLElement>("[data-testid=dialog-background]")!;
+  }
+
   async clickBesideDialog() {
-    this.document.querySelector<HTMLElement>("[data-testid=dialog-background]")!.click();
+    this.besideDialog.click();
     await this.settle();
+  }
+
+  /** Clicks what closes a dialog, and 250 ms later Fail, if the page takes that click. */
+  async doubleClickOverFail(name: string) {
+    // Not the label that floats up from it.
+    const fail = this.named("Fail").find((each) => each.matches("[tabindex]"))!;
+    const closes = name === BESIDE ? this.besideDialog : this.at(name);
+    // The clock of the app stands still, as a busy machine may take longer than that.
+    const clock = (this.dom.window as unknown as { Date: DateConstructor }).Date;
+    const { now } = clock;
+    const start = now();
+    clock.now = () => start;
+    closes.click();
+    clock.now = () => start + 250;
+    let clicks = 0;
+    for (let turn = 0; turn < 10; turn++) {
+      await wait(10);
+      if (this.isPageCovered) continue;
+      fail.click();
+      clicks++;
+    }
+    clock.now = now;
+    await this.settle();
+    return clicks;
   }
 
   /** The words that were answered, with 1 for right. */
@@ -357,6 +385,7 @@ async function open(mode = "simple_srs", change?: string, spelling?: Record<numb
   return app;
 }
 const SPACE = " ";
+const BESIDE = "beside it";
 
 // Side by side, as each has a window of its own and mostly waits.
 describe.concurrent("a key that is not the study page's", () => {
@@ -786,20 +815,42 @@ describe("the dialogs of the study page", () => {
     expect(app.isDialogOpen).toBe(false);
   });
 
-  it.each(["Options", "Statistics"])(
-    "keep a second click and a key off Fail (%s)",
-    async (entry) => {
-      const app = await open();
-      await app.key("Enter");
-      const fail = app.at("Fail");
-      await app.click("Settings");
-      app.at(entry).click();
-      for (const since = Date.now(); Date.now() - since < 300; await wait(0))
-        if (!app.isPageCovered) fail.click();
-      await app.key("1");
-      expect(await app.answers()).toEqual([]);
-    },
-  );
+  it.each([["Options"], ["Statistics"]])("take a second click themselves (%s)", async (entry) => {
+    const app = await open();
+    await app.key("Enter");
+    await app.click("Settings");
+    expect(await app.doubleClickOverFail(entry)).toBe(0);
+    expect(await app.answers()).toEqual([]);
+  });
+
+  it.each([
+    ["Cancel"],
+    [BESIDE],
+    ["Statistics", "Close"],
+    ["Statistics", BESIDE],
+    ["Options", "Cancel"],
+    ["Options", "Save"],
+    ["Options", BESIDE],
+  ])("rate nothing with the second click that closes them (%s, %s)", async (...way) => {
+    const app = await open();
+    await app.key("Enter");
+    await app.click("Settings");
+    if (way.length > 1) await app.click(way[0]);
+    expect(await app.doubleClickOverFail(way.at(-1)!)).toBeGreaterThan(0);
+    expect(await app.answers()).toEqual([]);
+    await app.click("Fail");
+    expect(await app.answers()).toEqual(["1:0"]);
+  });
+
+  it("rate nothing with the second click that closes the similar words", async () => {
+    const spelling = { 1: "待つ", 2: "持つ" };
+    const app = await open("simple_srs", "UPDATE srs_cards SET reps = 9, lapses = 8", spelling);
+    await app.key("Enter");
+    await app.key("1");
+    await app.dialog();
+    expect(await app.doubleClickOverFail("Dismiss")).toBeGreaterThan(0);
+    expect(await app.answers()).toEqual(["1:0"]);
+  });
 
   it("offers what is in the menu, and closes it beside that", async () => {
     const app = await open();
