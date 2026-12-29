@@ -311,6 +311,33 @@ query left alone. It gives the very same year (the third rule the scenario print
   the card could be due on its day again.
 - Cards already stored would keep the fault until their next answer.
 
+## An FSRS list begins ten new words a day (2026-12-29)
+
+An FSRS session loaded every unseen card, so a list of 2,000 words was one session of 2,000 new
+cards. Each of them comes back for months, so the limit is what sets the work of every later day.
+`yarn simulate:fsrs load`: a list without end, all that is due studied each evening for a year with
+the app's own scheduler and default steps. Reviews are cards that were due; answers also count new
+words and the learning steps. Mean of the seven days up to the day named:
+
+| new words a day | right | reviews a day by d30 | d90 | d365 | answers a day by d365 |
+| --------------- | ----- | -------------------- | --- | ---- | --------------------- |
+| 5               | 90%   | 15                   | 26  | 43   | 58                    |
+| 10              | 90%   | 28                   | 51  | 83   | 113                   |
+| 20              | 90%   | 62                   | 98  | 178  | 239                   |
+| 50              | 90%   | 149                  | 258 | 415  | 564                   |
+| 5               | 80%   | 25                   | 51  | 135  | 179                   |
+| 10              | 80%   | 42                   | 104 | 251  | 336                   |
+| 20              | 80%   | 94                   | 197 | 488  | 650                   |
+| 50              | 80%   | 237                  | 498 | 1236 | 1649                  |
+
+- **Why 10.** With nine in ten right a new word a day means about eight reviews a day after a year,
+  and at 80% about 25. Ten a day are then 83 or 251 reviews, twenty already 178 or 488. It is also
+  the number simple SRS begins with. Who wants more sets it, up to 500.
+- **Why a day and not a session**, as in simple SRS: FSRS plans by the study day, and with a number
+  for each session the load would go by how often the list is opened.
+- A card is right as often in the simulation whatever its age, and no day is missed. So the table
+  compares the settings, and is no forecast for a learner.
+
 ## FSRS counts study days (2026-12-29)
 
 This one is about the other scheduler. FSRS goes by whole days between two reviews, and `ts-fsrs`
@@ -327,7 +354,7 @@ device's clock and the reset hour that is set, and all answers and button labels
 - **No repair of stored cards.** They hold the real time of the last review, so the next answer
   counts right. The stability from an earlier wrong count stays, and later answers go on from it.
 
-`yarn simulate:fsrs`, 300 cards over a year, 90% right, studied within 90 minutes of an hour:
+`yarn simulate:fsrs days`, 300 cards over a year, 90% right, studied within 90 minutes of an hour:
 
 | studied at        | wrong count of days, before | taken for the same day | answers | after: wrong | answers |
 | ----------------- | --------------------------- | ---------------------- | ------- | ------------ | ------- |
