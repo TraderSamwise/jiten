@@ -1,9 +1,20 @@
 import { Platform } from "react-native";
 import type { AccessibilityActionEvent } from "react-native";
+import { Gesture, PointerType } from "react-native-gesture-handler";
+import { runOnJS } from "react-native-reanimated";
 import type { PressableProps } from "@/components/ui/pressable";
 
 /**
- * For a `Pressable` whose taps a gesture handler takes: what the keys and screen readers do. With
+ * A tap of a finger or the mouse. On the web gesture-handler takes Enter and Space anywhere inside
+ * for one as well, also in a text field and on a button that does the same by itself.
+ */
+export const pointerTap = (press: () => void) =>
+  Gesture.Tap().onEnd((e) => {
+    if (e.pointerType !== PointerType.KEY) runOnJS(press)();
+  });
+
+/**
+ * For a `Pressable` inside a `pointerTap`: what screen readers do, and the keys on the web. With
  * `onPress` a phone could answer one tap of a finger twice, once here and once in the gesture.
  */
 export function pressBesideGesture(

@@ -1,6 +1,7 @@
 /**
  * The keys of the study page in the web build: its real page among the tabs, a kanji's page and
- * the dictionary, with the real buttons, fields and dialogs of react-native-web.
+ * the dictionary, with the real buttons, fields and dialogs of react-native-web, and the real
+ * gestures, which listen to keys too.
  */
 import { JSDOM, VirtualConsole } from "jsdom";
 import { afterAll, describe, expect, it } from "vitest";
@@ -107,19 +108,8 @@ const REAL_PAGES: Record<string, string> = {
     export const interpolate = () => 0;
     export const Easing = { inOut: still, out: still, in: still };
     export { still as withTiming, still as withRepeat, still as withSequence, still as runOnJS };
-    export { still as cancelAnimation };`,
-  // The study page asks for the tap of a card as the second of two gestures.
-  "react-native-gesture-handler": `
-    const pan = new Proxy({}, { get: () => () => pan });
-    export const Gesture = {
-      Pan: () => pan,
-      Tap: () => ({ onEnd: (tap) => tap }),
-      Exclusive: (_, tap) => tap,
-    };
-    export const GestureDetector = ({ gesture, children }) => (
-      <div onClick={(e) => { e.stopPropagation(); gesture(); }}>{children}</div>
-    );
-    export { ScrollView } from "react-native";`,
+    export { still as cancelAnimation };
+    export const useEvent = () => null;`,
   "@shopify/flash-list": `export const FlashList = () => null;`,
 };
 
@@ -171,6 +161,12 @@ class StudyApp extends WebApp {
       userDb: db,
       spelling,
       setImmediate: (run: () => void) => setTimeout(run),
+    });
+    // Of which jsdom has none.
+    Object.assign(dom.window.Element.prototype, {
+      setPointerCapture() {},
+      releasePointerCapture() {},
+      hasPointerCapture: () => true,
     });
     script.runInContext(dom.getInternalVMContext());
     const app = new StudyApp(dom, db);
@@ -236,14 +232,18 @@ class StudyApp extends WebApp {
 
   /** Like a browser's, which moves the focus unless the page forbids it, and jsdom's does not. */
   async click(name: string) {
-    const target = this.at(name);
-    const { MouseEvent } = this.dom.window;
+    const { MouseEvent, PointerEvent, getComputedStyle } = this.dom.window;
+    let target = this.at(name);
+    while (getComputedStyle(target).pointerEvents === "none") target = target.parentElement!;
     const init = { bubbles: true, cancelable: true, detail: 1 };
+    const pointer = { ...init, pointerId: 1, pointerType: "mouse", button: 0 };
+    target.dispatchEvent(new PointerEvent("pointerdown", pointer));
     if (target.dispatchEvent(new MouseEvent("mousedown", init))) {
       const control = target.closest<HTMLElement>("[tabindex], input, textarea, a");
       if (control) control.focus();
       else (this.document.activeElement as HTMLElement).blur();
     }
+    target.dispatchEvent(new PointerEvent("pointerup", pointer));
     target.dispatchEvent(new MouseEvent("mouseup", init));
     target.dispatchEvent(new MouseEvent("click", init));
     await this.settle();
@@ -260,7 +260,10 @@ class StudyApp extends WebApp {
     // A browser clicks a real button at Enter going down, and at Space going up.
     const button = isFree ? target.closest("button") : null;
     if (key === "Enter") button?.click();
+    // The page draws what that did before the key goes up.
+    await wait(0);
     this.document.activeElement!.dispatchEvent(new KeyboardEvent("keyup", all));
+    await wait(0);
     if (key === SPACE) button?.click();
     await this.settle();
     return isFree;
@@ -671,6 +674,14 @@ describe.concurrent("the card for a screen reader and Tab", () => {
     expect(app.tabStops).toEqual(["Flag for review", "Details", "Show question"]);
     await app.key("Enter");
     expect(app.tabStops).toEqual(["Flag for review", "Details", "Show answer"]);
+  });
+
+  it("shows only the reading at the first Enter in the field, not the answer", async () => {
+    const app = await open("simple_srs", "UPDATE lists SET typing_mode = 1");
+    app.focus(app.field("Type reading"));
+    await app.key("Enter");
+    expect(app.heard).toContain("ね");
+    expect(app.heard).not.toContain("meaning1");
   });
 
   it.each(["Enter", SPACE])(

@@ -1,6 +1,12 @@
 import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { pressBesideGesture } from "./beside-gesture";
+import { pointerTap, pressBesideGesture } from "./beside-gesture";
+
+vi.mock("react-native-gesture-handler", () => ({
+  Gesture: { Tap: () => ({ onEnd: (end: unknown) => end }) },
+  PointerType: { MOUSE: 2, KEY: 3 },
+}));
+vi.mock("react-native-reanimated", () => ({ runOnJS: (run: unknown) => run }));
 
 const press = vi.fn();
 const previous = vi.fn();
@@ -13,6 +19,14 @@ afterEach(() => {
 /** What a double tap, or an action of the menu, comes to in react-native. */
 const act = (props: ReturnType<typeof pressBesideGesture>, actionName: string) =>
   props.onAccessibilityAction!({ nativeEvent: { actionName } } as never);
+
+it("is no tap when gesture-handler makes one of a key", () => {
+  const end = pointerTap(press) as unknown as (event: { pointerType: number }) => void;
+  end({ pointerType: 3 });
+  expect(press).not.toHaveBeenCalled();
+  end({ pointerType: 2 });
+  expect(press).toHaveBeenCalledTimes(1);
+});
 
 it.each(["ios", "android"] as const)("leaves the finger to the gesture on %s", (os) => {
   Platform.OS = os;

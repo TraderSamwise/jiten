@@ -30,7 +30,7 @@ import {
   shownFaces,
   sortFaces,
 } from "@/lib/card-faces";
-import { pressBesideGesture } from "@/lib/beside-gesture";
+import { pointerTap, pressBesideGesture } from "@/lib/beside-gesture";
 import { viewportPosition } from "@/lib/viewport-position";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -876,7 +876,7 @@ const StudyCardView = React.memo(
               <Check key={ci} size={14} className="text-green-500" style={{ marginRight: -4 }} />
             ))}
             {onMarkForReview && (
-              <GestureDetector gesture={Gesture.Tap().onEnd(() => runOnJS(onMarkForReview)())}>
+              <GestureDetector gesture={pointerTap(onMarkForReview)}>
                 <View style={{ marginVertical: -8, marginLeft: 2, marginRight: -8 }}>
                   <Control
                     pressedBy="keys"
@@ -898,7 +898,7 @@ const StudyCardView = React.memo(
                 </View>
               </GestureDetector>
             )}
-            <GestureDetector gesture={Gesture.Tap().onEnd(() => runOnJS(onInfoPress)())}>
+            <GestureDetector gesture={pointerTap(onInfoPress)}>
               <View style={{ marginVertical: -8, marginLeft: 2, marginRight: -8 }}>
                 <Control
                   pressedBy="keys"
@@ -2988,7 +2988,7 @@ function StudyScreen() {
     cursorCardRef.current?.toggle();
   }
 
-  const tapGesture = useMemo(() => Gesture.Tap().onEnd(() => runOnJS(handleTapGesture)()), []);
+  const tapGesture = useMemo(() => pointerTap(handleTapGesture), []);
 
   const composedGesture = useMemo(
     () => Gesture.Exclusive(panGesture, tapGesture),

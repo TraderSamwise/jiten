@@ -105,9 +105,10 @@ vi.mock("react-native-gesture-handler", async () => {
   }
   return {
     GestureHandlerRootView: ({ children }: { children: React.ReactNode }) => children,
+    PointerType: { KEY: 3 },
     Gesture: {
       Pan: () => pan,
-      Tap: () => ({ onEnd: (onTap: () => void) => onTap }),
+      Tap: () => ({ onEnd: (onTap: (event: object) => void) => () => onTap({}) }),
       Exclusive: (_pan: unknown, onTap: () => void) => onTap,
     },
     ScrollView: ({ children }: { children: React.ReactNode }) =>
