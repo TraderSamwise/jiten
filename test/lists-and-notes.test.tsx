@@ -414,6 +414,39 @@ describe("the list page", () => {
     expect(document.body.textContent).not.toContain("could not");
   });
 
+  it("still says that words are missing after a sync that changed nothing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(150);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    fireEvent.click(screen.getByText("more"));
+    await screen.findByText(/More of the list could not be loaded/);
+    h.lookup = undefined;
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    expect(words()).toHaveLength(100);
+    expect(document.body.textContent).toContain("More of the list could not be loaded");
+  });
+
+  it("says nothing of a failed page that a sync has made needless", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(101);
+    let fail = (_: Error) => {};
+    h.lookup = new Promise<void>((_, reject) => (fail = reject));
+    fireEvent.click(screen.getByText("more"));
+    await settle();
+    h.lookup = undefined;
+    await removeWord(101);
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    fail(new Error("disk I/O error"));
+    await settle();
+    expect(words()).toHaveLength(100);
+    expect(document.body.textContent).not.toContain("could not");
+  });
+
   it("says that a search failed, and tries again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await open(3);

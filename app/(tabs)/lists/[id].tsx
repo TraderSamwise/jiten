@@ -317,7 +317,6 @@ export default function ListDetailScreen() {
       await reading;
       if (gen !== loadGenRef.current) return;
       setWordsFailure(null);
-      setMoreFailure(null);
     } catch (err) {
       // What is on the screen stays there if it could only not be refreshed.
       if (gen !== loadGenRef.current) return;
@@ -363,6 +362,7 @@ export default function ListDetailScreen() {
     }
 
     if (rows.length === 0) {
+      setMoreFailure(null);
       setHasKanji(false);
       allRowsRef.current = rows;
       setTotalCount(0);
@@ -384,6 +384,7 @@ export default function ListDetailScreen() {
     );
     const resolved = await resolvePageItems(dictDb, firstPage);
     if (gen !== loadGenRef.current) return;
+    setMoreFailure(null);
     setHasKanji(kanjiPresent);
     allRowsRef.current = rows;
     setTotalCount(rows.length);
@@ -420,15 +421,16 @@ export default function ListDetailScreen() {
     const resolved = await resolvePageItems(dictDb, nextPage)
       .catch((err) => {
         console.error("[ListDetail] could not load more of the list", err);
+        if (allRowsRef.current !== rows) return;
         setMoreFailure(`More of the list could not be loaded: ${reasonOf(err)}`);
       })
       .finally(() => {
         setLoadingMore(false);
         loadingMoreRef.current = false;
       });
-    if (!resolved) return;
     // The rows changed meanwhile, so the next page is another one.
     if (allRowsRef.current !== rows) return loadMore();
+    if (!resolved) return;
     loadedCountRef.current += nextPage.length;
     setItems((prev) => [...prev, ...resolved]);
   }, []);
