@@ -11,11 +11,13 @@ import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { hasNameFreqColumn } from "./ext-columns";
 import {
+  bareKunReadings,
   commonerFirst,
   compareUsage,
   nounReadingUsage,
   usageOf,
   usageOfForm,
+  wordOfLoneKanji,
   type Usage,
 } from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
@@ -229,13 +231,7 @@ async function batchLookupCounters(
   return result;
 }
 
-/**
- * The kun readings of each of these kanji, as bare kana.
- *
- * KANJIDIC writes okurigana after a dot (おく.れる) and prefixes/suffixes with
- * a hyphen, and a word's kana form carries neither, so both are stripped
- * before the comparison.
- */
+/** The kun readings of each of these kanji, as bare kana. */
 async function loadKunReadings(
   dictDb: ReaderSqlDb,
   literals: string[],
@@ -244,12 +240,7 @@ async function loadKunReadings(
   if (literals.length === 0) return byLiteral;
   for (let i = 0; i < literals.length; i += BATCH_SIZE) {
     for (const kanji of await getKanjiBatchAsync(dictDb, literals.slice(i, i + BATCH_SIZE))) {
-      const readings = new Set<string>();
-      for (const reading of kanji.readingsKun) {
-        const bare = reading.split(".")[0].replace(/-/g, "");
-        if (bare) readings.add(bare);
-      }
-      byLiteral.set(kanji.literal, readings);
+      byLiteral.set(kanji.literal, bareKunReadings(kanji.readingsKun));
     }
   }
   return byLiteral;
@@ -394,13 +385,6 @@ async function batchLookup(
   // Phase C: For each search word, pick best entry
   const result = new Map<string, DictMatch>();
 
-  // A bare kanji standing on its own is read kun far more often than on: an
-  // on reading of a single character is normally part of a compound, and if
-  // the page meant a compound the surface would be longer. Without this the
-  // ruby fell to whichever row came back first whenever the other terms tied,
-  // which put じょう over 娘, ぜい over 勢, もん over 問 and がん over 願 — and
-  // it is the same preference `scoreSingleKanjiEntryForTap` applies when a tap
-  // lands on a lone kanji. Two kun readings can still differ, 床 ゆか here and とこ there.
   const kunReadingsByLiteral = await loadKunReadings(
     dictDb,
     [...wordToEntryIds.keys()].filter((word) => [...word].length === 1 && isKanji(word)),
@@ -420,8 +404,10 @@ async function batchLookup(
   const entriesOf = (word: string) => (wordToEntryIds.get(word) ?? []).map(spelledAs);
 
   for (const word of searchWords) {
-    const ids = withoutWordAndParticle(word, entriesOf(word), entriesOf).map(({ id }) => id);
+    const entries = withoutWordAndParticle(word, entriesOf(word), entriesOf);
     const kunReadings = kunReadingsByLiteral.get(word);
+    const loneWord = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
+    const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
     let bestMatch: DictMatch | null = null;
     let bestRank = -1;
     let bestNoun: { match: DictMatch; usage: Usage } | null = null;
@@ -440,12 +426,9 @@ async function batchLookup(
       // ふたたび, whose headword is 再び; both are common, so without this the
       // tie fell to whichever row came back first. The tap ranking has carried
       // the same term since 3046072.
-      // Only for a compound. Every single-kanji entry is headed by its own
-      // kanji, so the term carries no information there and just reorders —
-      // it turned 勢 from いきおい into ぜい and 取 from とり into しゅ.
+      // Only for a compound: a lone kanji is settled by `wordOfLoneKanji`.
       const headsEntry = [...word].length > 1 && kanjiTexts[0] === word;
-      const readsKun = kunReadings?.has(kana) ?? false;
-      const rank = (common ? 4 : 0) + (readsKun ? 2 : 0) + (headsEntry ? 1 : 0);
+      const rank = (common ? 2 : 0) + (headsEntry ? 1 : 0);
 
       const usage = usageOf(spelledAs(id), word);
       const nounUsage = nounReadingUsage(spelledAs(id), word);
