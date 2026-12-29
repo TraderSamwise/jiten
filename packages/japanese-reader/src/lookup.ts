@@ -87,6 +87,8 @@ interface TapCandidate {
   reasons: string[];
   spelledKanji?: string;
   particleSwapped?: boolean;
+  /** `word` is the span in the dictionary's digits, and is scored as spelled that way. */
+  inDigits?: boolean;
   /** A rule on the way here was a guess — see `DeinflectRule.guess`. */
   guessed?: boolean;
   /** What an entry for `word` must be for the path that reached it to be real. */
@@ -182,6 +184,15 @@ function asNameLookupResult(result: LookupResult): LookupResult {
 
 function normalizeDigitsToKanji(text: string): string {
   return text.replace(/[0-9\uff10-\uff19]/g, (ch) => DIGIT_TO_KANJI[ch] ?? ch);
+}
+
+/**
+ * 20歳 as ２０歳, which is how the dictionary spells a number of two digits. Nothing where
+ * it is the end of a longer number, 10年 in 2010年, or an ordinal, 10代 in 第10代.
+ */
+function inDictionaryDigits(span: string, before: string): string | null {
+  if (!/^[1-9][0-9][^0-9]/.test(span) || /(第|[0-9０-９][.,．，]?)$/.test(before)) return null;
+  return span.replace(/[0-9]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) + 0xfee0));
 }
 
 // The kanji, never the kana: との is how 十幅 is read, and matching on the reading
@@ -1475,6 +1486,13 @@ export async function smartLookupWithOffset(
 
   const kanjiCache = new Map<string, KanjiReadingRecord>();
   const { lookupOnce, prefetch } = makeEntryCache(dictDb);
+  // 10人 cuts 人気 in 10人気. A counter or suffix is not cut: 30分|間, 11時|半.
+  const lookupCuttable = async (words: string[]) => {
+    const found = await lookupExactJapaneseMany(dictDb, words);
+    const isTail = (entry: ReaderDictEntry) =>
+      entry.senses.every(({ partOfSpeech: tags }) => tags?.every((tag) => /^(ctr|suf)$/.test(tag)));
+    return new Map([...found].map(([word, entries]) => [word, entries.filter((e) => !isTail(e))]));
+  };
 
   /**
    * Spellings of `substr` with its one kanji written as a reading instead.
@@ -1544,6 +1562,13 @@ export async function smartLookupWithOffset(
       const substr = text.slice(start, start + len);
       if (startsInHiraganaAndReachesKatakana(substr)) continue;
       const candidates: TapCandidate[] = [...deinflect(substr)];
+      const inDigits = inDictionaryDigits(substr, text.slice(0, start));
+      if (inDigits && (await lookupOnce(inDigits)).length > 0) {
+        // Only what follows: 今1 of 今10時 would count as 今一.
+        if (!(await spanCutsAWord(text.slice(start), 0, len, lookupCuttable))) {
+          candidates.push({ word: inDigits, reasons: [], inDigits: true });
+        }
+      }
       for (const variant of particleVariants(substr)) {
         candidates.push({ word: variant, reasons: [], particleSwapped: true });
       }
@@ -1600,9 +1625,10 @@ export async function smartLookupWithOffset(
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
         if (entries.length > 0) {
+          const surface = candidate.inDigits ? candidate.word : substr;
           let sortedEntries = sortEntriesForMatchedSurface(
             entries,
-            substr,
+            surface,
             text.slice(start + len),
             counterHints.get(substr),
           );
@@ -1630,7 +1656,7 @@ export async function smartLookupWithOffset(
           // 駆られる too — two pills saying the same thing. Appended, never
           // promoted, so `entries[0]` and every tap answer stay where they are.
           const result: LookupResult = {
-            matchedText: substr,
+            matchedText: surface,
             entries: sortedEntries,
             deinflectReasons: candidate.reasons,
             matchStart: start,
@@ -1722,7 +1748,9 @@ export async function smartLookupWithOffset(
     }
   }
 
-  return bestOverall ? [asWordLookupResult(bestOverall.result)] : [];
+  if (!bestOverall) return [];
+  const { result, start, length } = bestOverall;
+  return [asWordLookupResult({ ...result, matchedText: text.slice(start, start + length) })];
 }
 
 export async function autoLookup(
