@@ -24,8 +24,12 @@ const dictDb = {
   getFirstAsync: async () => null,
 } as unknown as SQLite.SQLiteDatabase;
 
+/** Two lessons, as a file tells built-in lists by their being made along with others. */
 const frames = new Map(
-  KANJI.map((literal, i) => [literal, { index: i + 1, keyword: null, lesson: 1 }]),
+  [...KANJI, "木"].map((literal, i) => [
+    literal,
+    { index: i + 1, keyword: null, lesson: i < KANJI.length ? 1 : 2 },
+  ]),
 );
 
 const N5 = makeDefaultListId("JLPT N5 Kanji");
