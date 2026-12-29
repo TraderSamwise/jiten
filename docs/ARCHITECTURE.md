@@ -1854,10 +1854,12 @@ study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-
   review was today, no day lay between its last two answers (`elapsed_days` 0) and it was never
   forgotten (`lapses` 0, which says nothing of a card once studied in simple SRS). A review stored
   here goes before that: a first one of today says yes, one of an earlier day no
-- **What that gets wrong:** a word begun on another device on an earlier day, left in its learning
-  step overnight and answered twice today counts as begun today, so there is one new word less. So
-  do one that was once studied in simple SRS and is forgotten and learned again on another device
-  today, and the words of an imported file whose history was made on the same day
+- **What that gets wrong.** A day has fewer new words than it should for: a word begun on another
+  device on an earlier day, left in its learning step overnight and answered twice today; one once
+  studied in simple SRS that is forgotten and answered again today, if no older review of it is
+  here; and the words of an imported file whose history was made on the same day. It has more for a
+  word begun today on another device if it was begun here before its progress was reset, or if it
+  was failed in simple SRS and that was then reset or left out by an export
 - Due cards come first, then the new words in the order of the list. When these are used up and
   nothing is due or awaited, the end of the session offers as many again. That adds to today's limit
   on this device only, noted in `app_flags` (`extra_new_words`)

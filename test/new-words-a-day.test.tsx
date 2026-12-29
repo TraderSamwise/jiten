@@ -228,6 +228,7 @@ describe("a word begun today", () => {
     ["in its first step", { state: 1, reps: 1 }, 2],
     ["learned", {}, 2],
     ["learned, and failed in simple SRS before", { lapses: 2, simple_stage: 1 }, 2],
+    ["learned, and last failed in simple SRS", { lapses: 1, simple_stage: 0 }, 2],
     ["reviewed, begun some day before", { reps: 5, elapsed_days: 6 }, 3],
     ["forgotten", { state: 3, reps: 5, lapses: 1, elapsed_days: 6 }, 3],
     ["forgotten and learned again", { reps: 6, lapses: 1 }, 3],
