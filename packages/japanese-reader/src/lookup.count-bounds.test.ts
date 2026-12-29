@@ -1,5 +1,5 @@
 /**
- * Where a count ends, and which of its readings comes first.
+ * Where a count ends, and furigana for every way to write it.
  *
  * The counter table paid a counted form 420 on a tap, wherever it stood. So 五人
  * won inside 十五人, and a row for 二時 would win inside 二時間. The rows below are
@@ -22,10 +22,6 @@ afterAll(() => {
 const ROWS = [
   { combined_kanji: "二時", reading: "にじ" },
   { combined_kanji: "二時間", reading: "にじかん" },
-  { combined_kanji: "二分", reading: "にふん" },
-  { combined_kanji: "三分", reading: "さんぷん" },
-  { combined_kanji: "十分", reading: "じゅっぷん" },
-  { combined_kanji: "何色", reading: "なんしょく" },
 ];
 
 const wrap = (db: Database.Database) => ({
@@ -65,19 +61,6 @@ describe.skipIf(!hasBothDbs)("a count cut out of a longer one", () => {
     expect((await tap("|3年間も"))[0]).toBe("3年");
     expect((await tap("生徒が|五人いる"))[0]).toBe("五人");
     expect((await tap("第|二回の"))[0]).toBe("二回");
-  });
-});
-
-describe.skipIf(!hasBothDbs)("two words written like one count", () => {
-  it.each([
-    ["|二時に着く", "二時", "にじ"],
-    ["|三分待つ", "三分", "さんぷん"],
-    ["もう|十分だ", "十分", "じゅうぶん"],
-    ["国を|二分する", "二分する", "にぶん"],
-    ["|2分待つ", "2分", "にふん"],
-    ["|何色が好き", "何色", "なにいろ"],
-  ])("in %s", async (marked, span, reading) => {
-    expect(await tap(marked)).toEqual([span, reading]);
   });
 });
 

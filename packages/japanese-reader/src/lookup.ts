@@ -36,8 +36,6 @@ export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 interface CounterHint {
   /** Every counted form the surface can spell: いっかい is both 一回 and 一階. */
   countedForms: ReadonlySet<string>;
-  /** How the table reads the kanji or digits on the page, if it has one reading. */
-  reading?: string;
 }
 
 interface EntrySortContext {
@@ -230,12 +228,6 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // spelling of 自ずから/おのずから.
   if (isHeadwordEntrySurface(entry, context.matchedText)) score += 60;
 
-  // 二時 is ふたとき as well as にじ. In kanji commonness still pays more, so 十分 stays
-  // じゅうぶん; in digits the count wins, as in the furigana: 2分 is にふん, not にぶん.
-  if (entry.kana.some((kana) => kana.text === context.counterHint?.reading)) {
-    score += /[0-9０-９]/.test(context.matchedText) ? 200 : 80;
-  }
-
   if (isCounterEntry(entry)) {
     score -= 240;
     if (context.counterHint && isCounterSurfaceMatch(entry, context.counterHint)) {
@@ -389,13 +381,7 @@ async function buildCounterHintMap(
     const written = rows.filter((row) => row.combined_kanji === normalized);
     const spelled = written.length > 0 ? written : rows.filter((row) => row.reading === hiragana);
     if (spelled.length === 0) continue;
-    // 何 is left to the dictionary: 何色 is なにいろ more often than なんしょく.
-    const readings = new Set(written.map((row) => row.reading));
-    const [reading] = readings.size === 1 && !normalized.startsWith("何") ? readings : [];
-    hints.set(surface, {
-      countedForms: new Set(spelled.map((row) => row.combined_kanji)),
-      reading,
-    });
+    hints.set(surface, { countedForms: new Set(spelled.map((row) => row.combined_kanji)) });
   }
 
   return hints;
