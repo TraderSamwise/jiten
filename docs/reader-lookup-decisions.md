@@ -2144,6 +2144,8 @@ Accepted:
 - `※［＃「※」は底本では「…、U+775C」］` in a text file shows the character of the correction.
   None of the files has one. In the XHTML such a note is told apart.
 - A character that the font of a device lacks shows as an empty box where `※` was.
+- A note with no end takes in text up to a later `］` in its line that has no `［`. Damaged text
+  only, and none of the books has it. Thousands of such notes in one line are slow to read.
 - `※` stays where a note names no code, though its description is dropped.
 
 ## Rejected

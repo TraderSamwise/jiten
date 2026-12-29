@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { STARTER_BOOK_CONTENT } from "../../../lib/starter-book-content";
 import { bookTextToHtml } from "./aozora-parser";
-import type { TextFormat } from "./book-notation";
+import { readLine, textOf, type TextFormat } from "./book-notation";
 import { lengthBeforeBars, placeNow } from "./former-places";
 import {
   parseBookContent,
@@ -74,6 +74,35 @@ test("text of any kind is counted as the page counts it, wherever it is cut", ()
     expect(shown(text), `${format}: ${text}`).toBe(model.totalChars);
     expect(shown(slice.text), `${format} at ${at}: ${text}`).toBe(slice.endChar - slice.charOffset);
     expect(slice.charOffset).toBeLessThanOrEqual(at);
+  }
+});
+
+/** What a note takes with it is missing on the page and in the count alike. */
+test("a note is taken out whole, and nothing else is, whatever is around it", () => {
+  const SHOWN = ["あ。", "［", "］", "［い", "う］", "「［え］」", "「", "」", "山と"];
+  const NOTES = [
+    "［＃改ページ］",
+    "［＃「あ」に傍点］",
+    "［＃「［」はママ］",
+    "［＃「］」はママ］",
+    "［＃「［い」はママ］",
+    "［＃「う］」は底本では「う」］",
+    "［＃「う」は底本では「う］」］",
+    "［＃「［え］」は中見出し］",
+    "［＃「※［＃「石」、U+25954］」に傍点］",
+    "［＃「［※［＃「石」、U+25954］］」に傍点］",
+  ];
+  let seed = 1;
+  const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+  for (let i = 0; i < 3000; i++) {
+    let text = "";
+    let shown = "";
+    for (let left = 2 + random(10); left > 0; left--) {
+      const bit = random(2) ? SHOWN[random(SHOWN.length)] : "";
+      text += bit || NOTES[random(NOTES.length)];
+      shown += bit;
+    }
+    expect(textOf(readLine(text, "aozora")), text).toBe(shown);
   }
 });
 
