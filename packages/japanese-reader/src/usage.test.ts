@@ -299,6 +299,9 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["側", "そば"],
     ["縁", "ふち"],
     ["気に入る", "きにい"],
+    ["心中", "しんちゅう"],
+    ["心中する", "しんじゅう"],
+    ["出来する", "しゅったい"],
   ])("the furigana of %s is %s", async (surface, reading) => {
     const furigana = await resolveFuriganaBatch([surface], wrap(dict!), wrap(ext!));
     expect(furigana[surface]?.reading).toBe(reading);

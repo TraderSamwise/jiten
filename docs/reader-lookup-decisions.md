@@ -590,7 +590,7 @@ What it does not do:
   and stays first.
 - **Nouns are not told apart.** In kana a verb goes before them, 良い before 宵. In kanji they keep
   their place: 向う is むこう and not 向かう, which was settled above. The furigana tells two nouns apart,
-  by the rule of the next section.
+  by the rule of "The furigana of a noun is first the usual word".
 - 居る is marked as a rare spelling of いる only because いる is mostly in kana. It counts as usual, or
   居た would be おった.
 
@@ -727,6 +727,10 @@ spellings have such a tie, 63 of them compounds. The tie is now settled by this 
 The resolver's rank comes first as before, so a lone kanji is still kun. A noun and a verb do not
 trade places, and neither do two words that are not common.
 
+**Only a word as it is written.** With する or with a number in digits the old choice stays, since it can be
+the other word: 心中 is しんちゅう and 心中する しんじゅうする, 出来 でき and 出来する しゅったいする, 一行 いっこう and 1行 いちぎょう.
+Longer words that take their level from the word in front keep it too, 主な and 下手すると.
+
 **Only the furigana.** The order of a tap's entries is as it was. See "Rejected".
 
 #### Measured
@@ -767,25 +771,32 @@ change loses and wins:
 - **故郷 is こきょう and no longer ふるさと**: 62 lost, 3 won. Half of all the losses, and the index may be stricter
   than a reader: both readings are in use, and the 14 places in the Aozora sample can be read either way.
   ふるさと is mostly in kana (step 3) and has the lower level (step 4).
-- **寒気 is かんき, not さむけ**: 10 lost, 1 won. 寒気がする is wrong now. Only the level tells the two apart.
+- **寒気 is かんき, not さむけ**: 10 lost, 1 won. 寒気がする is wrong now.
 - **何時 is なんじ, also where it is いつ**: 15 lost, 160 won. 何時帰るか. The index also has いつ for some that are なんじ.
 - **市場 is しじょう, also for a market in a town**: 13 lost, 48 won. **空 is そら, also for から**: 11 lost, 172 won. 空の箱.
 - **床 is ゆか, also for a bed**: 5 lost, 95 won. 床につく is a word of its own and stays とこ. Old prose means the bed
   more often: all 7 places in Bocchan, and about half of 23 in the Aozora sample.
 - **一行 is いっこう, also for a line of text**: none lost and 44 won, but one lost in Bocchan and one in the Aozora
-  sample.
+  sample. It is wrong in 一行目, 最後の一行 and 一行空ける, which Tatoeba does not have. The counter table was not made
+  the first choice because of 一行目 (see "2時 is two o'clock before it is a four-hour watch"). Here the party of people is
+  the more frequent by far. The table says いっこう too, so with counters shown 一行 is a counter now, and has its
+  furigana at every level.
 - **共 is とも, and ども behind a noun is wrong now**: 小僧共 in Bocchan, and けれ共 and あっし共 in 8 of 9 places in the
   Aozora sample. Without step 1 it would be right, and 通り wrong.
 - **面 is つら and no longer おもて**: 1 lost. Right in all 8 places in Bocchan, 面の皮. In the Aozora sample about as
   many are lost, 武蔵の面, as won. Modern text means めん, 47 times, which it gets neither way.
-- **人事 is ひとごと, not じんじ**: 1 lost. **疎か is おろか, not おろそか**: in none of the texts, and wrong in 疎かにする. Both
-  have the wrong word at the higher level. 人事部 is right.
-- One lost each: 直に じきに for じかに (5 won), 出来 for しゅったい in 重版出来 (8 won), 心中 しんちゅう for しんじゅう (1 won), 細々 ほそぼそ
+- **人事 is ひとごと, not じんじ**: 1 lost. Wrong alone and in 人事担当者 and 人事権. 人事部, 人事課 and 人事制度 are words of
+  their own and right.
+- **疎か is おろか, not おろそか**: in none of the texts, and wrong in 疎かになる. 疎かにする is a word of its own and right.
+- These three lose by the level alone, and the levels mislead here. That of さむけ (N1) is from another list than
+  that of かんき (N2), though さむけ has the better rank, 5,974 to 11,526. おろか and ひとごと have the level of the word
+  in any spelling, and are seldom written 疎か and 人事.
+- **直に is じきに, not じかに**: 1 lost, 5 won. 直に触れる is wrong now.
+- One lost each: 出来 for しゅったい in 重版出来 (8 won), 心中 しんちゅう for しんじゅう (1 won), 細々 ほそぼそ
   for こまごま (1 won), and in the Aozora sample 罰 ばつ for ばち (7 won), 緒 お for いとぐち and 背 せ for せい. 何分 なんぷん for なにぶん lost
   2 of 3 there, and won 9.
 
-The level shown is that of the new word: 秋 is N5 and was N3, and 何時 N3 and was N5. Two longer words
-without a level take it from there, 何時から N3 and 否む N4, and keep their reading.
+The level shown is that of the new word: 秋 is N5 and was N3, and 何時 N3 and was N5.
 
 The other new readings are better, 下手, 秋, 数, 象, 甲, 経, 兵, 長, 祖, 盤, 菌, 仮名, 人前, 守り, 和やか, 主, 刻々, 刻刻, 相対, 段段, 数数, 一一, 否 and 脊, or
 no worse, 何方 どなた, 如何 いかが, 細細 ほそぼそ, 虚 そら and 斗 と.
@@ -1066,7 +1077,8 @@ is the commoner reading. 真直's true answer, まっすぐ, is unreachable eith
 76 multi-character spellings in the dictionary head two or more common entries,
 so that many surfaces are still decided by row order. Not a problem anyone has
 reported; recorded so the next person knows the term is a tiebreak, not a sort.
-(It was reported later, for 出来 and 下手: "The furigana of a noun is first the usual word".)
+(It was reported later, for 出来 and 下手. The furigana no longer goes by row order there: see "The furigana
+of a noun is first the usual word".)
 
 **Source ruby.** An imported EPUB brings its own `<ruby>`, and a surface could
 match across one: 拍手`<ruby>`喝采`<rt>`かっさい`</rt></ruby>` matches 拍手喝采.
@@ -3364,7 +3376,8 @@ A lone kanji is read kun far more often than on, because an on reading of a
 single character is normally part of a compound — and if the page meant a
 compound the surface would be longer. It is the preference
 `scoreSingleKanjiEntryForTap` has applied on the tap side since the single-kanji
-work, so the ruby and the tap now agree, which is the whole of this defect.
+work, so the ruby and the tap agreed here, which was the whole of this defect. (Of two kun
+readings they can take different ones since JTN-199, 床 ゆか and とこ.)
 
 Measured with `yarn sweep:furigana` over all 67,299 corpus surfaces:
 **52 change, none gained a reading, none lost one.** Led by 人 じん → ひと,
@@ -3403,8 +3416,8 @@ to be the usual spelling of a common entry. Four things stay:
 - **An entry read as the two are**: なんの for 何の, where どの goes.
 - **An entry read as the word is without the particle**: にわか for 俄か, beside 俄.
 - **An entry read as the first common entry that the word heads**, with the particle: いつか for 何時か.
-  何時 is a rare spelling of いつ and the usual one of なんじ, but いつ is the entry it heads first, and
-  what the furigana puts over it. So do 何方も, 何方へ and 如何か stay.
+  何時 is a rare spelling of いつ and the usual one of なんじ, but いつ is the entry it heads first. (The
+  furigana puts なんじ over 何時 alone, since JTN-199.) So do 何方も, 何方へ and 如何か stay.
 
 The same あの is in 彼の人, which the dictionary lists under あの人, and it took 彼の人生 apart as あのひと
 and なま. Where nothing is left of 彼の, a longer entry goes too in two cases:
@@ -3464,7 +3477,7 @@ characters, 彼の stands 1,151 times without a reading of the book's own, and 2
 - 一に is no longer いつに, which a tap on に in 十分の一に answered.
 - **何時か is いつか also where なんじか is meant**, 今何時か分かりますか, as it was before. Tatoeba's three
   are all なんじか, and in the Aozora works 5 mean いつか and 4 なんじか.
-- Over a lone kanji the furigana and the tap can read differently, たけ and おさ over 長. They did
+- Over a lone kanji the furigana and the tap can read differently, ちょう and おさ over 長. They did
   before, and 長の, 将に, 因に, 諸に, 天の, 具に, 宛も and 直と now show it.
 
 **Not mended:** 彼の地 still cuts 彼の地位 and 彼の地図, 彼のさん cuts 彼のさんざんな, and 何の様 and 何の道, which are
