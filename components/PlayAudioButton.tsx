@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Pressable } from "react-native";
 import { Volume2 } from "@/lib/icons";
 import { useDatabase } from "@/db/provider";
 import { playEntryAudio } from "@/lib/audio";
+import { Pressable } from "@/components/ui/pressable";
 
 interface PlayAudioButtonProps {
   entryId: number;
@@ -36,7 +36,7 @@ export function PlayAudioButton({ entryId, size = 20 }: PlayAudioButtonProps) {
   }
 
   return (
-    <Pressable onPress={handlePress} hitSlop={8} className="p-1">
+    <Pressable onPress={handlePress} hitSlop={8} className="p-1" accessibilityLabel="Play audio">
       <Volume2 size={size} className={playing ? "text-primary" : "text-muted-foreground"} />
     </Pressable>
   );

@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   /** Where the router was sent. */
   visited: [] as string[],
+  /** What the pages of the book in the web view tell the app. */
+  tellFromBook: (_message: string) => {},
 }));
 
 vi.mock("react-native", async () => ({
@@ -117,7 +119,10 @@ vi.mock("expo-router", () => {
   };
 });
 vi.mock("@tradersamwise/jiten-reader-react-native/reader-view", () => ({
-  ReaderView: () => <article />,
+  ReaderView: ({ onMessage }: { onMessage: (message: string) => void }) => {
+    h.tellFromBook = onMessage;
+    return <article />;
+  },
 }));
 vi.mock("@/lib/icons", () => {
   const source = readFileSync(path.resolve(__dirname, "../lib/icons.ts"), "utf8");
@@ -225,7 +230,7 @@ export async function openDatabases(): Promise<UserDb> {
     dictDb,
     extendedDb: queries(new Database(":memory:")),
     strokesDb: queries(new Database(":memory:")),
-    audioDb: null,
+    audioDb: { getFirstAsync: async () => ({}) },
     optionalDataSource: {},
     isReady: true,
     backgroundStatus: [],
@@ -273,6 +278,12 @@ export function closePage() {
   h.visited = [];
 }
 
+/** A tap on the percentage at the foot of a book. */
+export async function tapPercentage() {
+  h.tellFromBook(JSON.stringify({ type: "percentTap" }));
+  await settle();
+}
+
 /** Where the router was sent since this was last asked. */
 export const visited = () => h.visited.splice(0);
 
@@ -283,9 +294,11 @@ export const visited = () => h.visited.splice(0);
 export async function pressKey(target: HTMLElement, key: "Enter" | " ") {
   target.focus();
   if (document.activeElement !== target) throw new Error("It cannot have the focus");
-  const isClicked = fireEvent.keyDown(target, { key }) && target.matches("button, a");
-  if (isClicked && key === "Enter") fireEvent.click(target);
+  // Also the button around it, which is why a button may hold no other control.
+  const button = target.closest("button");
+  const isFree = fireEvent.keyDown(target, { key });
+  if (button && isFree && key === "Enter") fireEvent.click(button);
   fireEvent.keyUp(document.activeElement!, { key });
-  if (isClicked && key === " " && target.matches("button")) fireEvent.click(target);
+  if (button && isFree && key === " ") fireEvent.click(button);
   await settle();
 }

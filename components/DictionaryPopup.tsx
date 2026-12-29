@@ -14,7 +14,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { EntrySummary } from "@/components/EntrySummary";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
-import { pageSpellingNote } from "@/lib/entry-surface";
+import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, ChevronLeft, ChevronRight, X } from "@/lib/icons";
 import { useBookmarkStore } from "@/stores/bookmarks";
@@ -643,6 +643,9 @@ export function DictionaryPopup({
       </View>
     );
 
+    const headword =
+      displayKanjiForSurface(panelEntry?.kanji ?? [], panelWordResult.matchedText) ??
+      panelEntry?.kana[0]?.text;
     const openWord =
       panelEntry && options?.allowNavigate
         ? () => router.push(`/reader/word/${panelEntry.id}`)
@@ -722,7 +725,7 @@ export function DictionaryPopup({
               <Pressable
                 pressedBy="keys"
                 className="absolute h-full w-full"
-                accessibilityLabel={`Open ${panelEntry.kanji[0]?.text ?? panelEntry.kana[0].text}`}
+                accessibilityLabel={`Open ${headword}`}
                 onPress={openWord}
               />
             )}

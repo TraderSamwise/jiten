@@ -11,6 +11,7 @@ import {
   openPage,
   pressKey,
   settle,
+  tapPercentage,
   visited,
   type UserDb,
 } from "./real-pages";
@@ -25,12 +26,14 @@ import LibraryScreen from "@/app/(tabs)/reader/index";
 import SettingsScreen from "@/app/(tabs)/settings";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
+import { GlossGroupCard } from "@/components/GlossGroupCard";
 import { Button } from "@/components/ui/button";
 import { PressableCard } from "@/components/ui/card";
 import { Pressable } from "@/components/ui/pressable";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
+import type { DictEntry } from "@/db/types";
 import { useListsStore } from "@/stores/lists";
 import { useSearchStore } from "@/stores/search";
 import { readerBookmarkHighlightsAtom } from "@/stores/settings";
@@ -45,6 +48,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const cat: DictEntry = {
+  id: 1,
+  common: true,
+  jlptLevel: null,
+  kanji: [{ text: "猫", common: true, tags: [] }],
+  kana: [{ text: "ねこ", romaji: null, common: true, tags: [] }],
+  senses: [],
+  pitchAccents: [],
+};
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const chosen = () =>
   screen.getAllByRole("button", { pressed: true }).map((each) => each.textContent);
@@ -154,6 +166,25 @@ describe("a card in My Lists", () => {
   it("has no control inside a button", () => {
     expect(document.querySelector("[tabindex='0'] :is(button, input, [tabindex='0'])")).toBeNull();
   });
+});
+
+it("a search result is opened, and its word is spoken, each by its own button", async () => {
+  await openPage(<GlossGroupCard group={{ gloss: "cat", entries: [cat] }} />);
+  const [open, speak] = screen.getAllByRole("button");
+  expect(open.contains(speak)).toBe(false);
+  await pressKey(speak, " ");
+  await pressKey(speak, "Enter");
+  expect(visited()).toEqual([]);
+  await pressKey(button("cat, 猫"), " ");
+  expect(visited()).toEqual(["/dictionary/word/1"]);
+});
+
+it("the slider of a book can be closed without a finger", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  await tapPercentage();
+  expect(screen.getByText("0%")).toBeTruthy();
+  await pressKey(button("Close"), " ");
+  expect(screen.queryByText("0%")).toBeNull();
 });
 
 describe("a day of the flags", () => {
@@ -268,17 +299,7 @@ describe("the chosen one is told, not only coloured", () => {
 
   it("of the words that were looked up, the one of which is opened by its own button", async () => {
     const word = (id: number, text: string): LookupResult => ({
-      entries: [
-        {
-          id,
-          common: true,
-          jlptLevel: null,
-          kanji: [{ text, common: true, tags: [] }],
-          kana: [{ text: "かな", romaji: null, common: true, tags: [] }],
-          senses: [],
-          pitchAccents: [],
-        },
-      ],
+      entries: [{ ...cat, id, kanji: [{ text, common: true, tags: [] }] }],
       matchedText: text,
       deinflectReasons: [],
     });

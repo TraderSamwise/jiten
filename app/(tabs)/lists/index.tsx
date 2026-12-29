@@ -305,7 +305,7 @@ export default function ListsIndexScreen() {
             selectTextOnFocus
           />
         ) : (
-          <Pressable pressedBy="keys" onPress={open}>
+          <Pressable pressedBy="keys" className="active:opacity-80" onPress={open}>
             <CardTitle>{item.name}</CardTitle>
           </Pressable>
         )}

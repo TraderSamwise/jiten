@@ -2,6 +2,7 @@ import React from "react";
 import { View } from "react-native";
 import { useRouter } from "expo-router";
 import { PressableCard } from "@/components/ui/card";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { PitchAccent } from "@/components/PitchAccent";
 import { PlayAudioButton } from "@/components/PlayAudioButton";
@@ -47,8 +48,14 @@ export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: Glos
     const accents = kana ? entry.pitchAccents.filter((pa) => pa.reading === kana.text) : [];
 
     return (
-      <PressableCard className="mb-2" onPress={handlePress}>
-        <Text className="text-base font-bold text-foreground">{group.gloss}</Text>
+      <PressableCard className="mb-2" pressedBy="pointer" onPress={handlePress}>
+        <Pressable
+          pressedBy="keys"
+          accessibilityLabel={`${group.gloss}, ${kanjiText ?? kana?.text}`}
+          onPress={handlePress}
+        >
+          <Text className="text-base font-bold text-foreground">{group.gloss}</Text>
+        </Pressable>
         <View className="flex-row items-start justify-between gap-3 mt-1">
           <View className="flex-1">
             {entry.common ? (
