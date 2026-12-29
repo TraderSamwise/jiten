@@ -1,16 +1,22 @@
 /** Clerk's own check of a session token. Only the network under it is faked. */
+import { generateKeyPairSync, sign } from "node:crypto";
+
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { verifyClerkToken } from "./auth";
 
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 /** Clerk remembers a key by its id, so each test signs with another one. */
 let keys = 0;
 const token = (expiresIn: number) => {
   const now = Math.floor(Date.now() / 1000);
   const payload = { sub: "user", iat: now - 60, nbf: now - 60, exp: now + expiresIn };
-  return `${part({ alg: "RS256", typ: "JWT", kid: `key-${++keys}` })}.${part(payload)}.c2ln`;
+  const signed = `${part({ alg: "RS256", typ: "JWT", kid: `key-${++keys}` })}.${part(payload)}`;
+  return `${signed}.${sign("sha256", Buffer.from(signed), privateKey).toString("base64url")}`;
 };
+const keyOfThisToken = async () =>
+  Response.json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: `key-${keys}` }] });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -62,9 +68,16 @@ test.each([
   });
 });
 
+test("a session that is signed with the key and has time left is accepted", async () => {
+  expect(await check(token(60), keyOfThisToken)).toBeNull();
+});
+
+test("a session with another signature has to be signed in again", async () => {
+  const forged = token(60).replace(/[^.]+$/, "c2ln");
+  expect(await check(forged, keyOfThisToken)).toMatchObject({ status: 401 });
+});
+
 test("a session that has expired has to be signed in again", async () => {
-  const keyOfThisToken = async () =>
-    Response.json({ keys: [{ kid: `key-${keys}`, kty: "RSA", n: "AQAB", e: "AQAB" }] });
   expect(await check(token(-30), keyOfThisToken)).toMatchObject({ status: 401 });
   const [[error]] = vi.mocked(console.error).mock.calls.map((call) => call.slice(1));
   expect(error).toMatchObject({ reason: "token-expired" });
