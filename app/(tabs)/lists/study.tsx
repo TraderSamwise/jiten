@@ -49,6 +49,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Pressable } from "@/components/ui/pressable";
+import { TapArea } from "@/components/ui/tap-area";
 import { RATING_COLORS } from "@/components/rating-colors";
 import { PENDING_LETTER } from "@/components/typing-colors";
 import { Text } from "@/components/ui/text";
@@ -202,10 +203,12 @@ function generateId(): string {
 // --- Self-contained typing input component ---
 function TypingInput({
   entry,
+  inputRef,
   onComplete,
   frontFaceIsKanji,
 }: {
   entry: DictEntry;
+  inputRef: React.RefObject<TextInput | null>;
   onComplete: (wasCorrect: boolean) => void;
   frontFaceIsKanji: boolean;
 }) {
@@ -215,7 +218,6 @@ function TypingInput({
   const [isKanaInput, setIsKanaInput] = useState(false);
   /** The input, while it is a whole reading that could still go on. */
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
-  const inputRef = useRef<TextInput>(null);
 
   const displayText = getDisplayText(entry);
   const evaluate = (raw: string, isKana: boolean) =>
@@ -534,6 +536,7 @@ interface StudyCardViewProps {
 
 interface StudyCardViewHandle {
   toggle: () => void;
+  focusField: () => void;
 }
 
 const StudyCardView = React.memo(
@@ -622,7 +625,10 @@ const StudyCardView = React.memo(
       if (!wasFlipped) onFlip();
     }
 
-    React.useImperativeHandle(ref, () => ({ toggle }));
+    /** Of the field of the card, if it has one. */
+    const inputRef = useRef<TextInput>(null);
+    const focusField = () => inputRef.current?.focus();
+    React.useImperativeHandle(ref, () => ({ toggle, focusField }));
 
     const frontFaceStyle = useAnimatedStyle(() => {
       const rotateX = interpolate(flipProgress.value, [0, 0.5], [0, 90]);
@@ -760,15 +766,19 @@ const StudyCardView = React.memo(
               keyword={clozeKeyword}
               story={mnemonicData.mnemonic}
               primitives={mnemonicData.primitives}
+              inputRef={inputRef}
               onComplete={handleTypingComplete}
             />
           ) : isTyping && frontIsKanji && item.kind === "entry" ? (
-            <TypingInput
-              key={item.entry.id}
-              entry={item.entry}
-              frontFaceIsKanji
-              onComplete={handleTypingComplete}
-            />
+            <TapArea onTap={focusField}>
+              <TypingInput
+                key={item.entry.id}
+                entry={item.entry}
+                inputRef={inputRef}
+                frontFaceIsKanji
+                onComplete={handleTypingComplete}
+              />
+            </TapArea>
           ) : (
             <>
               {primaryFront &&
@@ -783,12 +793,15 @@ const StudyCardView = React.memo(
                 })}
               {isTyping && item.kind === "entry" && (
                 <View className="mt-6 items-center w-full px-4">
-                  <TypingInput
-                    key={item.entry.id}
-                    entry={item.entry}
-                    frontFaceIsKanji={false}
-                    onComplete={handleTypingComplete}
-                  />
+                  <TapArea onTap={focusField}>
+                    <TypingInput
+                      key={item.entry.id}
+                      entry={item.entry}
+                      inputRef={inputRef}
+                      frontFaceIsKanji={false}
+                      onComplete={handleTypingComplete}
+                    />
+                  </TapArea>
                 </View>
               )}
             </>
@@ -1219,6 +1232,8 @@ function StudyScreen() {
   const [menuVisible, setMenuVisible] = useState(false);
   const [menuKey, setMenuKey] = useState(0);
   const isMenuDialogOpen = settingsVisible || statsVisible;
+  /** The dialog keeps the focus from the field that a new option brings, until it is gone. */
+  const areOptionsSavedRef = useRef(false);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLongPressRef = useRef(false);
   const [longPressActive, setLongPressActive] = useState(false);
@@ -1226,7 +1241,9 @@ function StudyScreen() {
   const [floatingRatings, setFloatingRatings] = useState<FloatingRating[]>([]);
   const floatingKeyRef = useRef(0);
   const failButtonRef = useRef<View>(null);
+  const hardButtonRef = useRef<View>(null);
   const passButtonRef = useRef<View>(null);
+  const easyButtonRef = useRef<View>(null);
   const revealTimeRef = useRef(0);
   const sessionRef = useRef(newSession());
   const cursorCardRef = useRef<StudyCardViewHandle>(null);
@@ -1966,8 +1983,14 @@ function StudyScreen() {
           : which === "easy"
             ? "#3b82f6"
             : "#22c55e";
-    const ref = which === "fail" ? failButtonRef : passButtonRef;
-    measureInViewport(ref.current, (x, y, width) => {
+    const button =
+      which === "fail"
+        ? failButtonRef.current
+        : which === "hard"
+          ? hardButtonRef.current
+          : // With two buttons, Pass held down is the one for Easy.
+            (which === "easy" && easyButtonRef.current) || passButtonRef.current;
+    measureInViewport(button, (x, y, width) => {
       const key = ++floatingKeyRef.current;
       setFloatingRatings((prev) => [...prev, { key, label, color, x: x + width / 2, y: y }]);
     });
@@ -2049,7 +2072,7 @@ function StudyScreen() {
   }
 
   async function handleFail(fromReRate = false) {
-    flashRating("fail");
+    if (!fromReRate) flashRating("fail");
     // Cancel voice auto-advance if pending
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
@@ -2135,7 +2158,7 @@ function StudyScreen() {
   }
 
   async function handlePass(isLongPress: boolean, fromReRate = false) {
-    flashRating(isLongPress ? "easy" : "pass");
+    if (!fromReRate) flashRating(isLongPress ? "easy" : "pass");
     // Cancel voice auto-advance if pending
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
@@ -2226,7 +2249,7 @@ function StudyScreen() {
   }
 
   async function handleHard(fromReRate = false) {
-    flashRating("hard");
+    if (!fromReRate) flashRating("hard");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
@@ -2281,7 +2304,7 @@ function StudyScreen() {
   }
 
   async function handleEasy(fromReRate = false) {
-    flashRating("easy");
+    if (!fromReRate) flashRating("easy");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
@@ -3395,6 +3418,7 @@ function StudyScreen() {
               )}
             </Pressable>
             <Pressable
+              ref={hardButtonRef}
               onPress={() => rate(() => handleHard())}
               className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.hard}`}
             >
@@ -3414,6 +3438,7 @@ function StudyScreen() {
               )}
             </Pressable>
             <Pressable
+              ref={easyButtonRef}
               onPress={() => rate(() => handleEasy())}
               className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.easy}`}
             >
@@ -3636,9 +3661,16 @@ function StudyScreen() {
           setSettingsVisible(false);
           if (requiresReload) reloadQueue();
         }}
+        onDismiss={() => {
+          if (areOptionsSavedRef.current) cursorCardRef.current?.focusField();
+          areOptionsSavedRef.current = false;
+        }}
         listId={listId!}
         list={list}
-        onSaved={(updates) => setLocalList((l) => l && { ...l, ...updates })}
+        onSaved={(updates) => {
+          areOptionsSavedRef.current = true;
+          setLocalList((l) => l && { ...l, ...updates });
+        }}
       />
 
       <StudyStatisticsModal

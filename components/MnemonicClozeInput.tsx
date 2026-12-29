@@ -3,6 +3,7 @@ import { TextInput, View } from "react-native";
 
 import { MnemonicText } from "@/components/MnemonicText";
 import { Pressable } from "@/components/ui/pressable";
+import { TapArea } from "@/components/ui/tap-area";
 import { Text } from "@/components/ui/text";
 import { announceAnswer } from "@/lib/announce-answer";
 import { useDatabase } from "@/db/provider";
@@ -15,6 +16,7 @@ interface Props {
   /** The learner's own story. The caller has already checked it can be clozed. */
   story: string;
   primitives: KanjiPrimitive[];
+  inputRef: React.RefObject<TextInput | null>;
   /** Fires once, with whether they recalled the keyword. */
   onComplete: (wasCorrect: boolean) => void;
 }
@@ -24,11 +26,10 @@ interface Props {
  * blanked. Reading a mnemonic is recognition; producing the word it was built
  * to retrieve is recall, and that is the half that strengthens the hook.
  */
-export function MnemonicClozeInput({ keyword, story, primitives, onComplete }: Props) {
+export function MnemonicClozeInput({ keyword, story, primitives, inputRef, onComplete }: Props) {
   const { strokesDb } = useDatabase();
   const [typed, setTyped] = useState("");
   const [synonyms, setSynonyms] = useState<string[]>([]);
-  const inputRef = useRef<TextInput>(null);
   const answered = useRef(false);
 
   useEffect(() => {
@@ -79,7 +80,7 @@ export function MnemonicClozeInput({ keyword, story, primitives, onComplete }: P
         />
       </View>
 
-      <View className="mt-4 flex-row items-center gap-2">
+      <TapArea onTap={() => inputRef.current?.focus()} className="mt-4 flex-row items-center gap-2">
         <TextInput
           ref={inputRef}
           className="flex-1 rounded-lg bg-secondary/50 px-3 py-2 text-base text-foreground"
@@ -93,15 +94,19 @@ export function MnemonicClozeInput({ keyword, story, primitives, onComplete }: P
           returnKeyType="done"
           onSubmitEditing={check}
         />
-        <Pressable onPress={check} className="rounded-lg bg-primary px-4 py-2 active:opacity-80">
-          <Text className="text-sm font-semibold text-primary-foreground">Check</Text>
-        </Pressable>
-      </View>
+        <TapArea onTap={check}>
+          <Pressable onPress={check} className="rounded-lg bg-primary px-4 py-2 active:opacity-80">
+            <Text className="text-sm font-semibold text-primary-foreground">Check</Text>
+          </Pressable>
+        </TapArea>
+      </TapArea>
 
       {/* The card's own back is the answer, so giving up just turns it over. */}
-      <Pressable onPress={() => answer(false)} className="mt-2 items-center py-1 active:opacity-70">
-        <Text className="text-xs text-muted-foreground">Give up</Text>
-      </Pressable>
+      <TapArea onTap={() => answer(false)} className="mt-2">
+        <Pressable onPress={() => answer(false)} className="items-center py-1 active:opacity-70">
+          <Text className="text-xs text-muted-foreground">Give up</Text>
+        </Pressable>
+      </TapArea>
     </View>
   );
 }
