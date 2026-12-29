@@ -25,6 +25,8 @@ import { DEFAULT_NEW_PER_SESSION } from "@/stores/simple-srs";
 interface FlashcardSettingsModalProps {
   visible: boolean;
   onClose: (requiresReload?: boolean) => void;
+  /** As a `Dialog` has it. */
+  onDismiss?: () => void;
   listId: string;
   onStartStudy?: () => void;
   /** The list when it is kept out of the lists store (a flagged or smart review). */
@@ -78,6 +80,7 @@ function Choice({ label, selected, onPress, disabled, className }: ChoiceProps) 
 export function FlashcardSettingsModal({
   visible,
   onClose,
+  onDismiss,
   listId,
   onStartStudy,
   list: listOutsideStore,
@@ -282,6 +285,7 @@ export function FlashcardSettingsModal({
     <Dialog
       visible={visible}
       onClose={() => onClose(false)}
+      onDismiss={onDismiss}
       title="Flashcard Settings"
       actions={
         <View className="flex-row gap-2">

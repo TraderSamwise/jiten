@@ -44,6 +44,11 @@ vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
 
+vi.mock("@/components/ui/tap-area", () => ({
+  focusField: () => {},
+  TapArea: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}));
+
 vi.mock("@/components/MnemonicText", () => ({
   MnemonicText: ({ mnemonic }: { mnemonic?: string | null }) => <span>{`SHOWN:${mnemonic}`}</span>,
 }));
@@ -68,6 +73,7 @@ function mount(props: Partial<React.ComponentProps<typeof MnemonicClozeInput>> =
       keyword="parent"
       story={STORY}
       primitives={[]}
+      inputRef={{ current: null }}
       onComplete={onComplete}
       {...props}
     />,
