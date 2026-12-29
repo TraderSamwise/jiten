@@ -13,6 +13,7 @@ vi.mock("react-native", () => ({
     <button onClick={onPress}>{children}</button>
   ),
 }));
+vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
 vi.mock("react-native-svg", () => ({
   default: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Rect: ({ fill, onPress }: { fill?: string; onPress?: () => void }) => (

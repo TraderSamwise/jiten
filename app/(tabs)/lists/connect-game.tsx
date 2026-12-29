@@ -453,7 +453,7 @@ export default function ConnectGameScreen() {
                 </View>
               </View>
 
-              {notice && <Text className="text-sm text-red-400 text-center">{notice}</Text>}
+              {notice && <Text className="text-sm text-destructive text-center">{notice}</Text>}
 
               {/* High score */}
               {highScore != null && (

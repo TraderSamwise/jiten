@@ -769,11 +769,12 @@ export default function MyScreen() {
 
 A dialog in the middle of the window is a `Dialog`. It is never taller than the window: its content scrolls between the title and what it gets as `actions`, which stay in view. On web it is at most 500px wide.
 
-- **The background is beside the content, never around it.** A `Pressable` is one accessibility element, and iOS does not offer what is inside one: VoiceOver would read the whole dialog as one button that closes it. A dialog that is placed otherwise (`FuriganaPinSheet`, `BookmarkPopover`, the menu of the study screen) uses `DialogBackground` in its own `Modal`, with `z-10` on its content.
+- **The background is beside the content, never around it.** A `Pressable` is one accessibility element, and iOS does not offer what is inside one: VoiceOver would read the whole dialog as one button that closes it. A dialog that is placed otherwise (`FuriganaPinSheet`, `BookmarkPopover`, the menus of a list and of the study screen) uses `DialogBackground` in its own `Modal`, with `z-10` on its content.
 - **Escape and the focus trap on web are those of react-native-web's `Modal`.** It gives the first focus to the first element that takes it, also one with a `tabindex` of -1. So the title comes first and has one, and the background comes last and has none. Chrome also lets a part that scrolls take the focus, so the title stands before that and not in it.
+- **The menu of a list has gone before its entries act**, in `onDismiss`, as some open a dialog. iOS can fail to present one while another is being dismissed, and on web the focus first goes back to the menu's button, where that dialog then returns it. Android never calls `onDismiss`, so there they act at once.
 - Only where no button closes the dialog is the background offered to a keyboard and a screen reader, as "Close".
 
-`components/dialogs.test.tsx` holds the dialogs that are components of their own to this; add a new one to its list. `test/study-keys.test.ts` looks at the name, the first focus and the background of the two that are part of the study screen. jsdom has no layout, so look at a small window (1366x650, 375x667) after a change to the styles.
+`components/dialogs.test.tsx` holds the dialogs that are components of their own to this; add a new one to its list. `test/study-keys.test.ts` looks at the name, the first focus and the background of the two that are part of the study screen, and `test/list-menu.test.tsx` at the menu of a list. jsdom has no layout, so look at a small window (1366x650, 375x667) after a change to the styles.
 
 ### Key files
 
@@ -792,6 +793,7 @@ Use `Pressable` from `components/ui/pressable.tsx`, not the one of react-native.
 - **A button holds no other control.** A browser would press the outer one at a space typed into a field inside, and VoiceOver does not see what is inside. An area with controls in it is `pressedBy="pointer"`: it takes taps and nothing else. A part of it without controls, mostly its title, is `pressedBy="keys"` and does the same for the keyboard and screen readers. See the cards in `app/(tabs)/lists/index.tsx`.
 - **A backdrop is `pressedBy="pointer"` too**, if something else closes what lies on it. If nothing does, it is a button named "Close", beside what lies on it and not around it.
 - **An icon by itself needs an `accessibilityLabel`**, and so does a sign such as "+" and every text field, as a placeholder goes away. The same control has the same name everywhere: "Back", "Close", "Bookmark", "Settings". `SwitchRow` names its switch after the text beside it, and `SegmentedControl` asks for a `label` of the whole.
+- **An error is `text-destructive`**, not a red of its own. It has 4.5 to 1 on the page, on a panel and on the navigation bar, in light and in dark, but not on the tint of a bookmark. `ErrorScreen` and `DbRecoveryScreen` draw themselves with colours of their own. In dark `text-destructive` is a lighter red than `bg-destructive` and `border-destructive` (see `textColor` in `tailwind.config.js`). `test/contrast.test.tsx` measures these pairs.
 
 `test/control-names.test.tsx` opens every main page and fails on a control without a role or a name. A new page belongs in its list. `test/real-pages.tsx` draws the real pages with react-native-web in jsdom, and `pressKey` does what a browser does with Enter and Space.
 

@@ -259,6 +259,46 @@ is new or moved in the table. Bocchan and the two stories hold none of the readi
 - In digits the count wins over a longer word: 1円玉, 1円札, 5月病 and 5月雨 answer 1円 and
   5月 once the table has 円 and 月.
 
+### Rejected: a longer word over a count in digits
+
+1日中, 3年生 and 2人組 written with digits answer 1日, 3年 and 2人 on the number, where the
+kanji spelling answers the whole word. So do 1円玉 and 5月病 with the corrected counter table.
+Of the 4,993 dictionary spellings that begin with a number up to 99, 389 stop at a count or
+another shorter word with that table. This is accepted. Another 314 begin with a two-digit
+number and answer only digits, 20歳 as 20, which is a separate fault this section does not
+settle.
+
+Two attempts failed:
+
+- **Letting the longer word win** broke 12月3日月曜日, 平成3年生まれ, もう1年生活した,
+  1日中国にいた, 3本足りない and 1回生まれ変わる.
+- **The same, unless a common word starts at its last kanji and runs past it.** That keeps
+  all six. It fails where the last kanji is the whole next word: 1人|前に出た, 2人|前に座る,
+  3日|熱が出た, 1日|目を閉じていた and 2日|間が空いた are right today and answered 1人前, 2人前,
+  3日熱, 1日目 and 2日間. It also fails where the next word is not marked common, as in
+  3人|称えた and 1歩|先立つ.
+
+Taps on the number, right answers, with the corrected table and with the published one in
+brackets:
+
+| sentences                          | today   | second attempt | any word, not only a common one | only common longer words |
+| ---------------------------------- | ------- | -------------- | ------------------------------- | ------------------------ |
+| 49 with the longer word meant      | 5 (9)   | 49 (49)        | 47 (47)                         | 25 (29)                  |
+| 59 with a next word that runs on   | 55 (49) | 53 (47)        | 55 (49)                         | 55 (49)                  |
+| 20 with one kanji as the next word | 20 (20) | 2 (2)          | 10 (10)                         | 17 (17)                  |
+
+Spelling cannot settle it: 3日熱が出た is a fever for three days or a three-day fever, and
+what follows is the same. Asking also that no particle except の follows does not help
+either: it keeps 19 of the 20 but finds only 27 of the 49 longer words, and loses
+木が1本|道の脇に立っている and 3日|熱のため休んだ. The kanji
+spelling has the same fault, 一人前に出た answers 一人前.
+
+With the numbers of the Bocchan excerpt rewritten as digits, 80 of 1,104 taps changed with the
+corrected table. In 22 a longer word replaced a count, 20 times 1人で for 1人, and two of those
+are doubtful: 船頭は1人で says there was one boatman. In the other 58 the answer today is a
+bare number or a piece after it, as in 1番 and 1応. Two of them went from 三 and 股 to 三股, a
+forked stick, in 3股半, three and a half strides. The kanji spelling already answers so.
+
 ### A tap's entries rank by which one the spelling heads
 
 JMdict lists an entry's spellings most-prevalent first, so a surface that is an
