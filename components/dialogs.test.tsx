@@ -7,6 +7,7 @@
  */
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Dimensions } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
@@ -297,6 +298,9 @@ it("scrolls the lists of the bookmark menu, and not the button that adds one", a
       [`list${i}`, `List ${i}`],
     );
   focusLikeChrome();
+  // The window of jsdom has no height, so no room for a menu.
+  const phone = { width: 375, height: 667, scale: 1, fontScale: 1 };
+  vi.spyOn(Dimensions, "get").mockReturnValue(phone);
   const shown = await open(<BookmarkPopover {...always} entryId={7} />);
   expect(document.activeElement!.textContent).toBe("New List...");
   const last = await screen.findByText("List 29");
