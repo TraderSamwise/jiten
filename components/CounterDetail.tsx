@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { View, ScrollView, ActivityIndicator } from "react-native";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
 import { EntryCard } from "@/components/EntryCard";
@@ -84,7 +85,9 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
     if (absence) {
       return (
         <View className="flex-1 items-center justify-center p-6 bg-background">
-          <Text className="text-lg text-muted-foreground text-center">{absence}</Text>
+          <AnnouncedText className="text-lg text-muted-foreground text-center">
+            {absence}
+          </AnnouncedText>
         </View>
       );
     }

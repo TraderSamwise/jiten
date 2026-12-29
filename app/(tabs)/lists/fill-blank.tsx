@@ -200,7 +200,7 @@ export default function FillBlankScreen() {
     else setIncorrectCount((c) => c + 1);
     setChosenIndex(index);
     const { surface, reading } = round.options[round.answerIndex];
-    announceAnswer(isCorrect, `${surface}, ${reading}`);
+    announceAnswer(isCorrect, surface === reading ? surface : `${surface}, ${reading}`);
 
     if (drizzleDb && listId) {
       if (!sessionDirtyRef.current) {

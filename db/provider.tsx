@@ -54,6 +54,7 @@ import {
   onReleaseRequested,
   takeDatabase,
 } from "./web-lock";
+import { announce } from "@/lib/announce";
 import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
 
@@ -941,6 +942,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         // The one in use stays, so this is told beside the app.
         update: dictDbRef.current ? m : undefined,
       });
+      // Here and not where it is shown, which comes and goes with the start page of the search.
+      if (dictDbRef.current) announce("The dictionary was not updated.");
     } finally {
       if (opening) releaseDictOpen(opening);
       // What waited for this, such as the full dictionary, is due now.

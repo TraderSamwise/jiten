@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   userDb: null as unknown,
   databases: {} as Record<string, unknown>,
   params: {} as Record<string, string>,
+  isFocused: true,
   /** Where the router was sent. */
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
@@ -99,7 +100,7 @@ vi.mock("expo-router", () => {
     setOptions: ({ headerRight }: { headerRight?: () => React.ReactNode }) =>
       headers.forEach((show) => show(headerRight?.())),
     getState: () => ({ routes: [{ key: "1", name: "index" }] }),
-    isFocused: () => true,
+    isFocused: () => h.isFocused,
     setParams() {},
   };
   return {
@@ -281,12 +282,23 @@ export async function openPage(page: React.ReactElement, params: Record<string, 
 export function closePage() {
   cleanup();
   h.visited = [];
+  h.isFocused = true;
 }
 
 /** A tap on the percentage at the foot of a book. */
 export async function tapPercentage() {
   h.tellFromBook(JSON.stringify({ type: "percentTap" }));
   await settle();
+}
+
+/** Whether the page is the one on top, or another lies over it. */
+export function setFocused(isFocused: boolean) {
+  h.isFocused = isFocused;
+}
+
+/** As while another window still had it. */
+export function closeExtendedDb() {
+  h.databases = { ...h.databases, extendedDb: null };
 }
 
 /** Where the router was sent since this was last asked. */

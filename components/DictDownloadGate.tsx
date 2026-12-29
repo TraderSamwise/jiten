@@ -51,7 +51,9 @@ function OpenElsewhere({ onUseHere }: { onUseHere: () => void }) {
           Jiten is open in another window.
         </Text>
         {editRefused && (
-          <Text className="text-sm text-destructive text-center mb-2">{EDIT_REFUSED_MESSAGE}</Text>
+          <AnnouncedText className="text-sm text-destructive text-center mb-2">
+            {EDIT_REFUSED_MESSAGE}
+          </AnnouncedText>
         )}
         <Text className="text-sm text-muted-foreground text-center mb-4">
           Only one window can use it at a time. To go on in this one, tap Use Jiten here.

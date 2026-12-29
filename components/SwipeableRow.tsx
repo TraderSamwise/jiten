@@ -27,8 +27,11 @@ function WebRow({ actions, children }: SwipeableRowProps) {
       // @ts-expect-error - web-only mouse events
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      // Not after a click, which would leave the buttons behind once the mouse is gone.
-      onFocus={(e) => setHasKeyFocus((e.target as unknown as Element).matches(":focus-visible"))}
+      // Not after a click, which would leave the buttons behind once the mouse is gone. A field
+      // is always `:focus-visible`.
+      onFocus={(e) =>
+        setHasKeyFocus((e.target as unknown as Element).matches("button:focus-visible"))
+      }
       onBlur={() => setHasKeyFocus(false)}
     >
       {children}
@@ -39,9 +42,10 @@ function WebRow({ actions, children }: SwipeableRowProps) {
           style={{ opacity: isShown ? 1 : 0 }}
           pointerEvents={isShown ? "auto" : "none"}
         >
-          {actions.map((action) => (
+          {actions.map((action, index) => (
             <Pressable
-              key={action.label}
+              // By place, so that the focus stays on "Import" as it becomes "Remove".
+              key={index}
               onPress={action.onPress}
               accessibilityLabel={action.label}
               className="h-8 w-8 items-center justify-center rounded-md"

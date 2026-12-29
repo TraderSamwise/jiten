@@ -124,7 +124,7 @@ function RadicalSearchView() {
   }, [dictDb, isReady, selectedRadicals, attempt, begin, fail]);
   useResultsAnnouncement(
     selectedRadicals.join(""),
-    isSearching || failed ? null : kanjiResults.length,
+    !isReady || !dictDb || isSearching || failed ? null : kanjiResults.length,
   );
 
   return (
@@ -391,7 +391,9 @@ export default function SearchScreen() {
     names: nameResults.length,
     counter: counterResults.length,
   }[searchMode];
-  useResultsAnnouncement(query, isSearching || failed ? null : shownCount);
+  const isSearchable =
+    isReady && (searchMode === "names" || searchMode === "counter" ? extendedDb : dictDb);
+  useResultsAnnouncement(query, !isSearchable || isSearching || failed ? null : shownCount);
 
   const renderItem = useCallback(
     ({ item, section }: { item: DictEntry | GlossGroup; section: Section }) => {

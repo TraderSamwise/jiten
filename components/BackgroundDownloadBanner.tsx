@@ -144,7 +144,7 @@ export function BackgroundDownloadBanner() {
           ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`
           : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${activeItem!.label}... ${Math.round(activeItem!.progress * 100)}%`;
 
-  const Label = showError || showSignedOut ? AnnouncedText : Text;
+  const Label = !isWaiting && (showError || showSignedOut) ? AnnouncedText : Text;
   const barColor = showError ? "bg-destructive" : showSignedOut ? "bg-blue-500" : "bg-primary";
 
   return (

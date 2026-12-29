@@ -5,10 +5,12 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  closeExtendedDb,
   closePage,
   openDatabases,
   openPage,
   pressKey,
+  setFocused,
   settle,
   visited,
   type UserDb,
@@ -81,6 +83,24 @@ describe("announced", () => {
     act(() => useSearchStore.getState().setQuery("cathedral"));
     await settle(900);
     expect(told()).toBe("No results");
+  });
+
+  it("is no result of a page that lies under another", async () => {
+    await openPage(<DictionaryScreen />);
+    act(() => useSearchStore.getState().setSearchMode("kanji"));
+    setFocused(false);
+    act(() => useSearchStore.getState().setQuery("cat"));
+    await settle(900);
+    expect(told()).toBe("");
+  });
+
+  it("is no result of names while there is nothing to search them in", async () => {
+    closeExtendedDb();
+    await openPage(<DictionaryScreen />);
+    act(() => useSearchStore.getState().setSearchMode("names"));
+    act(() => useSearchStore.getState().setQuery("たなか"));
+    await settle(900);
+    expect(told()).toBe("");
   });
 
   it("is how much a search in a list found", async () => {
@@ -200,6 +220,19 @@ describe("the actions of a row on the web", () => {
     expect([shown().opacity, shown().pointerEvents]).toEqual(["1", "auto"]);
     act(() => button("Remove").blur());
     expect(shown().opacity).toBe("0");
+  });
+
+  it("keep the focus on a button that becomes another", async () => {
+    cleanup();
+    const Book = () => {
+      const [isSaved, setIsSaved] = React.useState(false);
+      const label = isSaved ? "Remove" : "Import";
+      const onPress = () => setIsSaved(!isSaved);
+      return <SwipeableRow actions={[{ label, color: "", onPress }]} children={null} />;
+    };
+    render(<Book />);
+    await pressKey(button("Import"), "Enter");
+    expect(document.activeElement).toBe(button("Remove"));
   });
 
   it("show under the mouse as before, and do not stay after a click", () => {
