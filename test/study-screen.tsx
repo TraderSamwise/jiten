@@ -78,6 +78,12 @@ vi.mock("react-native", async () => {
         children,
       ),
     useWindowDimensions: () => ({ width: 400, height: 800 }),
+    InteractionManager: {
+      runAfterInteractions: (run: () => void) => {
+        run();
+        return { cancel() {} };
+      },
+    },
   };
 });
 
@@ -136,6 +142,10 @@ vi.mock("@/components/CustomHeaderScreen", () => ({
   HeaderPlaceholder: () => null,
   NavigatingOverlay: () => null,
   useWebBackdrop: () => ({}),
+}));
+vi.mock("@/lib/seed-default-lists", async (original) => ({
+  ...(await original<object>()),
+  seedDefaultListsIfNeeded: async () => false,
 }));
 vi.mock("@/components/PitchAccent", () => ({ PitchAccent: () => null, splitMorae: () => [] }));
 vi.mock("@/components/MnemonicText", () => ({ MnemonicText: () => null }));

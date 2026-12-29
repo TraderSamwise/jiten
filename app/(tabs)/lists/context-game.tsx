@@ -28,6 +28,7 @@ import {
   NavigatingOverlay,
   useWebBackdrop,
 } from "@/components/CustomHeaderScreen";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { SentenceView } from "@/components/context-game/SentenceView";
 import { Button } from "@/components/ui/button";
@@ -97,7 +98,7 @@ interface RoundAnswer {
   statuses: CharStatus[];
 }
 
-export default function ContextGameScreen() {
+function ContextGameScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
@@ -913,3 +914,5 @@ export default function ContextGameScreen() {
     </CustomHeaderScreen>
   );
 }
+
+export default withBuiltInLists(ContextGameScreen, { param: "listId", hasHeader: false });

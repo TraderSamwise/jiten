@@ -15,6 +15,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { X } from "@/lib/icons";
 import { useDatabase } from "@/db/provider";
@@ -54,7 +55,7 @@ const BUBBLE_KIND_LABELS = [
   ["meaning", "Definition"],
 ] as const;
 
-export default function ConnectGameScreen() {
+function ConnectGameScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const { markDirty } = useSync();
@@ -500,3 +501,5 @@ export default function ConnectGameScreen() {
     </GestureHandlerRootView>
   );
 }
+
+export default withBuiltInLists(ConnectGameScreen, { param: "listId", hasHeader: false });

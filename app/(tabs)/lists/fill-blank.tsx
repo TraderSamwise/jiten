@@ -8,6 +8,7 @@ import {
   NavigatingOverlay,
   useWebBackdrop,
 } from "@/components/CustomHeaderScreen";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { BlankSentence } from "@/components/fill-blank/BlankSentence";
 import { ChoiceGrid } from "@/components/fill-blank/ChoiceGrid";
@@ -48,7 +49,7 @@ const REVIEW_PAUSE_MS = 1800;
 
 type Phase = "select" | "loading" | "playing" | "done";
 
-export default function FillBlankScreen() {
+function FillBlankScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
@@ -442,3 +443,5 @@ export default function FillBlankScreen() {
     </CustomHeaderScreen>
   );
 }
+
+export default withBuiltInLists(FillBlankScreen, { param: "listId", hasHeader: false });

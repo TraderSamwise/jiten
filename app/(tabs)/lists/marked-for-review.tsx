@@ -14,6 +14,7 @@ import { getEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
 import { useListsStore } from "@/stores/lists";
 import { useTabRouter, useSafeGoBack } from "@/lib/navigation";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScreen";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
@@ -31,7 +32,7 @@ import {
 } from "@/lib/review-marks";
 import type { DictEntry, KanjiCharacter } from "@/db/types";
 
-export default function MarkedForReviewScreen() {
+function MarkedForReviewScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const router = useRouter();
   const tabRouter = useTabRouter();
@@ -381,3 +382,5 @@ export default function MarkedForReviewScreen() {
     </CustomHeaderScreen>
   );
 }
+
+export default withBuiltInLists(MarkedForReviewScreen, { param: "listId", hasHeader: false });

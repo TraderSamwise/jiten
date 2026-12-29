@@ -15,6 +15,7 @@ import { useContainerWidth } from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { MnemonicClozeInput } from "@/components/MnemonicClozeInput";
 import { shouldAskAsCloze } from "@/lib/rtk-cloze";
 import { cardsIn, rtkReviewScope, singleList, type ListScope } from "@/lib/list-scope";
@@ -1113,7 +1114,7 @@ function getCardStats(srsCard: SrsCardRow | undefined, mode: FlashcardMode): str
 }
 
 // Lightweight shell -- defers mounting the heavy study UI until after nav animation
-export default function StudyScreenShell() {
+function StudyScreenShell() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -3650,3 +3651,5 @@ function StudyScreen() {
     </CustomHeaderScreen>
   );
 }
+
+export default withBuiltInLists(StudyScreenShell, { param: "listId", hasHeader: false });

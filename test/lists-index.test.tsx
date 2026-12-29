@@ -33,6 +33,7 @@ vi.mock("react-native", () => {
     ),
     Pressable: Box,
     TextInput: () => null,
+    ActivityIndicator: () => null,
     RefreshControl: ({ refreshing, onRefresh }: { refreshing: boolean; onRefresh: () => void }) => (
       <button onClick={onRefresh}>{refreshing ? "refreshing" : "refresh"}</button>
     ),
@@ -74,6 +75,8 @@ vi.mock("@/components/ui/card", () => {
   const Card = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return { PressableCard: Card, CardTitle: Card, CardDescription: Card };
 });
+vi.mock("@/components/CustomHeaderScreen", () => ({ CustomHeaderScreen: () => null }));
+vi.mock("@/lib/navigation", () => ({}));
 vi.mock("@/components/ProgressBar", () => ({ StudyProgressBar: () => null }));
 vi.mock("@/components/SyncChoiceModal", () => ({
   SyncChoiceModal: ({ onChoice }: { onChoice: (choice: string) => void }) => {

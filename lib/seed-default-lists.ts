@@ -242,14 +242,6 @@ export async function seedRtkLessonsIfNeeded(
   );
   if (flag) return false;
 
-  // Check if heisig_lesson column exists before seeding
-  try {
-    await dictDb.getFirstAsync("SELECT heisig_lesson FROM kanji_characters LIMIT 1");
-  } catch {
-    // Column doesn't exist in this dict version — skip silently
-    return false;
-  }
-
   const now = new Date().toISOString();
 
   for (let lesson = 1; lesson <= RTK_LESSON_COUNT; lesson++) {
@@ -295,16 +287,10 @@ async function seedVocabLists(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDataba
   const now = new Date().toISOString();
 
   for (const def of VOCAB_LIST_DEFS) {
-    let entries: { id: number }[];
-    try {
-      entries = await dictDb.getAllAsync<{ id: number }>(
-        `SELECT id FROM entries WHERE jlpt_level = ? ORDER BY priority DESC`,
-        [def.jlptLevel],
-      );
-    } catch {
-      // jlpt_level column may not exist in older dict DBs — skip
-      return;
-    }
+    const entries = await dictDb.getAllAsync<{ id: number }>(
+      `SELECT id FROM entries WHERE jlpt_level = ? ORDER BY priority DESC`,
+      [def.jlptLevel],
+    );
 
     if (entries.length === 0) continue;
 

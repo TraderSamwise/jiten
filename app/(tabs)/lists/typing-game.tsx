@@ -31,6 +31,7 @@ import { SwitchRow } from "@/components/ui/switch-row";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { measureInViewport } from "@/lib/viewport-position";
 import { FloatingLabel } from "@/components/FloatingLabel";
@@ -387,7 +388,7 @@ function GlowOverlay() {
 
 // ─── Main Screen ───
 
-export default function TypingGameScreen() {
+function TypingGameScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
   // The built-in lists have the same id for everyone, and a game is one account's.
   const { userId } = useAuth();
@@ -1225,3 +1226,5 @@ export default function TypingGameScreen() {
     </CustomHeaderScreen>
   );
 }
+
+export default withBuiltInLists(TypingGameScreen, { param: "listId", hasHeader: false });
