@@ -1,6 +1,7 @@
 /** What every AI request does when no usable answer comes: it ends, and says what to do. */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { setAiConsent } from "./ai-consent";
 import { requestContextSentences } from "./context-sentences";
 import { requestFillBlankQuestions } from "./fill-blank";
 import { requestKanjiMnemonic } from "./kanji-mnemonic-ai";
@@ -67,14 +68,70 @@ async function messageOf(request: Promise<unknown>): Promise<string> {
   return Promise.race([outcome, waiting]);
 }
 
-beforeEach(() => void vi.useFakeTimers());
+let isAllowed: boolean;
+/** What the user says when asked. */
+let ask: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
+let signOut: () => void;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  isAllowed = true;
+  ask = vi.fn(async () => false);
+  signOut = setAiConsent({ isAllowed: () => isAllowed, ask });
+});
 afterEach(() => {
+  signOut();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe.each(REQUESTS)("%s", (_name, request) => {
   const tooLong = /took too long.*Try again/;
+
+  describe("without the user's yes", () => {
+    const fetchMock = vi.fn(silent);
+    beforeEach(() => {
+      isAllowed = false;
+      fetchMock.mockClear();
+      vi.stubGlobal("fetch", fetchMock);
+    });
+    afterEach(() => expect(fetchMock).not.toHaveBeenCalled());
+
+    test("sends nothing while the question is open, however long that is", async () => {
+      ask.mockImplementation(never);
+      expect(await messageOf(request(signedIn))).toBe("still waiting");
+    });
+
+    test("sends nothing after a no, and asks again the next time", async () => {
+      expect(await messageOf(request(signedIn))).toMatch(/nothing was sent/);
+      expect(await messageOf(request(signedIn))).toMatch(/nothing was sent/);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    test("sends nothing if it is taken back before the request is on its way", async () => {
+      isAllowed = true;
+      const token = async () => {
+        isAllowed = false;
+        return "token";
+      };
+      expect(await messageOf(request(token))).toMatch(/nothing was sent/);
+    });
+
+    test("does not ask someone who is signed out", async () => {
+      signOut();
+      expect(await messageOf(request(signedIn))).toMatch(/^Sign in/);
+      expect(ask).not.toHaveBeenCalled();
+    });
+  });
+
+  test("is sent once the user says yes", async () => {
+    isAllowed = false;
+    ask.mockImplementation(async () => (isAllowed = true));
+    const fetchMock = vi.fn(silent);
+    vi.stubGlobal("fetch", fetchMock);
+    await messageOf(request(signedIn));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   const noConnection = /check your internet connection and try again/i;
 
   test("ends when the server is silent", async () => {

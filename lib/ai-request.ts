@@ -1,3 +1,4 @@
+import { assertAiAllowed, NO_ACCOUNT, requireAiConsent } from "./ai-consent";
 import { AI_TOO_SLOW, AiQuotaError, AiUnusableResponseError } from "./ai-errors";
 import { createApiClient } from "./api-client";
 import { getApiErrorMessage } from "./api-error";
@@ -7,9 +8,6 @@ import { withLimit } from "./with-limit";
 const REQUEST_TIMEOUT_MS = 70_000;
 
 const NO_CONNECTION = "Could not reach Jiten. Check your internet connection and try again.";
-/** Clerk has no token for someone who is offline either, so this has to serve both. */
-const NO_TOKEN =
-  "Sign in to use this. If you are signed in, check your internet connection and try again.";
 
 export interface AiAccess {
   apiBaseUrl?: string;
@@ -17,7 +15,8 @@ export interface AiAccess {
 }
 
 /**
- * Sends one request to an AI route and returns the body of its answer. Always ends, and
+ * Sends one request to an AI route and returns the body of its answer. The only way there, so
+ * that nothing is sent before the user allows it. Always ends once the user has answered, and
  * throws an error whose message can be shown as it is. `failure` is for an answer without one.
  */
 export async function requestAi(
@@ -29,6 +28,7 @@ export async function requestAi(
   ) => Promise<{ ok: boolean; json: () => Promise<unknown> }>,
 ): Promise<unknown> {
   if (!apiBaseUrl) throw new Error("API base URL is not configured.");
+  await requireAiConsent();
 
   // AbortController + timer rather than AbortSignal.timeout: React Native
   // polyfills the controller but not that static factory.
@@ -40,9 +40,10 @@ export async function requestAi(
       console.warn("[ai] no session token", err);
       return null;
     });
-    if (!token) throw new Error(NO_TOKEN);
+    if (!token) throw new Error(NO_ACCOUNT);
     hasToken = true;
 
+    assertAiAllowed();
     const client = createApiClient(apiBaseUrl, token);
     const response = await send(client, { init: { signal: controller.signal } }).catch((err) => {
       console.warn("[ai] the request did not get through", err);
@@ -64,6 +65,6 @@ export async function requestAi(
   return withLimit(exchange(), REQUEST_TIMEOUT_MS, () => controller.abort()).catch((err) => {
     if (!controller.signal.aborted) throw err;
     // Clerk tries for longer than this to renew a sign-in, and the AI was not asked by then.
-    throw new Error(hasToken ? AI_TOO_SLOW : NO_TOKEN);
+    throw new Error(hasToken ? AI_TOO_SLOW : NO_ACCOUNT);
   });
 }

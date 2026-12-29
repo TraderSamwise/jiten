@@ -84,11 +84,9 @@ export const wordsContextRoute = new Hono<{ Variables: AppVariables }>().post(
   rateLimit("word_context_sentences"),
   async (c) => {
     const input = c.req.valid("json");
-    const userId = c.get("userId");
 
     const result = await createStructuredJson({
       logPrefix: "word-context-sentences",
-      userId,
       model: MODEL,
       instructions: INSTRUCTIONS,
       input: {

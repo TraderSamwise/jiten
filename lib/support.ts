@@ -1,0 +1,19 @@
+import { Linking } from "react-native";
+
+import { alert } from "@/lib/confirm";
+
+export const SUPPORT_EMAIL = "support@jiten.tokyo";
+
+/** Opens a mail for the user to send, or says where to write if there is no app for it. */
+export async function writeToSupport(subject = "", body = ""): Promise<void> {
+  const query = [
+    subject && `subject=${encodeURIComponent(subject)}`,
+    body && `body=${encodeURIComponent(body)}`,
+  ].filter(Boolean);
+  try {
+    await Linking.openURL(`mailto:${SUPPORT_EMAIL}${query.length ? `?${query.join("&")}` : ""}`);
+  } catch (err) {
+    console.warn("[support] could not open a mail", err);
+    alert("No mail app", `Your mail app could not be opened. Please write to ${SUPPORT_EMAIL}.`);
+  }
+}

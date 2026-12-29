@@ -41,6 +41,7 @@ vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ markDirty() {}, replaceWithCloud: () => new Promise(() => {}) }),
 }));
 
+import { AiConsentDialog } from "@/components/AiConsent";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { ExportListModal } from "@/components/ExportListModal";
@@ -75,6 +76,11 @@ interface Case {
   isCentred?: false;
 }
 const CASES: Case[] = [
+  {
+    name: "Use AI features?",
+    dialog: <AiConsentDialog {...always} onAllow={() => {}} />,
+    actions: ["Not now", "Allow"],
+  },
   {
     name: "Existing Local Data",
     dialog: <SyncChoiceModal visible onChoice={onChoice} />,

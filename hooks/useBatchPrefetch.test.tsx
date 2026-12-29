@@ -2,11 +2,14 @@
  * @vitest-environment jsdom
  */
 import { renderHook, waitFor, act, cleanup } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AiQuotaError } from "@/lib/ai-errors";
+import { setAiConsent } from "@/lib/ai-consent";
+import { AiNotAllowedError, AiQuotaError } from "@/lib/ai-errors";
+import { allowAi } from "@/test/ai-allowed";
 import { useBatchPrefetch } from "./useBatchPrefetch";
 
+beforeEach(() => void allowAi());
 afterEach(cleanup);
 
 /** Each item becomes one round, so round counts are easy to reason about. */
@@ -95,6 +98,36 @@ describe("useBatchPrefetch", () => {
 
     await waitFor(() => expect(second).toHaveBeenCalledTimes(1));
     expect(result.current.rounds).toEqual(["1", "2", "new-3", "new-4"]);
+  });
+
+  it("takes a no for the whole game, and does not ask twice", async () => {
+    const fetchBatch = vi.fn().mockRejectedValue(new AiNotAllowedError());
+    const { result } = renderPump(fetchBatch);
+    await act(async () => {
+      await expect(result.current.start(items)).rejects.toThrow("nothing was sent");
+    });
+    await act(async () => result.current.ensureAhead(4));
+    expect(fetchBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops, without a question, once AI is switched off during a game", async () => {
+    let isAllowed = true;
+    const ask = vi.fn(async () => true);
+    setAiConsent({ isAllowed: () => isAllowed, ask });
+    const fetchBatch = vi.fn(async (batch: number[]) => batch.map(String));
+    const { result } = renderPump(fetchBatch);
+    await act(async () => void (await result.current.start(items)));
+    isAllowed = false;
+    await act(async () => result.current.ensureAhead(4));
+    await act(async () => result.current.ensureAhead(6));
+    expect(fetchBatch).toHaveBeenCalledTimes(1);
+    expect(ask).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({
+      rounds: ["1", "2"],
+      hasMore: false,
+      quotaExhausted: false,
+      error: expect.stringContaining("nothing was sent"),
+    });
   });
 
   it("stops the queue when the quota is spent", async () => {

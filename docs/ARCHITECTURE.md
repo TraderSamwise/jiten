@@ -1480,6 +1480,16 @@ authMiddleware → entitlement(feature) → maxBodyBytes(limit) → jsonBody(sch
 | `/api/words/context-sentences` | `wordsContext.ts`   | 2          | Sentences for **up to 5 words**, for Read in Context                                  |
 | `/api/words/fill-blank`        | `wordsFillBlank.ts` | 2          | Cloze questions for **up to 4 words**, each with a candidate pool for its distractors |
 
+Nothing goes to an AI route before the user allows it. `requestAi()` (`lib/ai-request.ts`) is the
+only way there and first calls `requireAiConsent()` (`lib/ai-consent.ts`), which `AiConsent`
+(`components/AiConsent.tsx`, in the root layout) answers with a dialog. "Allow" is kept in the
+settings on the device per account (`aiAllowedUserIds`) and can be taken back in Settings. "Not now"
+is kept nowhere: the request ends in an `AiNotAllowedError`, which is never retried, and the next
+use asks again. Of a game only Start asks. The batches after it come by themselves and stop if AI
+was switched off meanwhile. The dialog names everything that is sent, so it changes with the
+requests. The server sends OpenAI no user id. Under an answer goes a `ReportAiAnswer`, which opens a
+mail to support with the answer in it; the kanji stories have none yet.
+
 Request schemas live in `lib/api-contract.ts` — shared by the routes and, through
 `hc<AppType>`, by the typed RPC client (`lib/api-client.ts`). The zod helpers **truncate**
 rather than reject (`reqTrimmed`, `optTrimmed`, `trimmedArray`), so an over-long field
@@ -1593,11 +1603,11 @@ sessions. Consequences worth knowing before changing it:
   thrown away.
 - Failure classes are distinguished so quota is never spent twice on a settled answer.
   `AiQuotaError` and `AiUnusableResponseError` (a 200 whose sentences were all unplayable),
-  both in `lib/ai-errors.ts`, are never retried; a transient failure is retried once.
+  in `lib/ai-errors.ts`, are never retried; a transient failure is retried once.
 - Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
-  after 70s, the sign-in and the reading of the answer included, and what it throws is a
-  sentence for the user. Clerk has no token for someone who is offline, so a missing token
-  names the connection as well as the sign-in.
+  after 70s, the sign-in and the reading of the answer included but not the question whether AI may
+  be used, and what it throws is a sentence for the user. Clerk has no token for someone who is
+  offline, so a missing token names the connection as well as the sign-in.
 
 ### Prefetch pump (`hooks/useBatchPrefetch.ts`)
 

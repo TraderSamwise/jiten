@@ -30,6 +30,7 @@ import {
 } from "@/components/CustomHeaderScreen";
 import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
+import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { SentenceView } from "@/components/context-game/SentenceView";
 import { Button } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
@@ -823,6 +824,13 @@ function ContextGameScreen() {
                                 Writing the next sentence...
                               </Text>
                             </View>
+                          )}
+                          {item && isCurrent && (
+                            <ReportAiAnswer
+                              about={item.sentence.targetSurface}
+                              answer={item.sentence}
+                              className="mt-4 self-center"
+                            />
                           )}
                         </GestureScrollView>
                       </View>
