@@ -2120,6 +2120,71 @@ describe("taking everything from the cloud again", () => {
   });
 });
 
+describe("the texts of many books", () => {
+  const TEXT = "本文".repeat(500);
+  const addBook = ({ db }: Device, id: string) =>
+    db.runAsync(
+      "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      [id, id, TEXT, now(), now()],
+    );
+  /** How many characters of text a sync of the device reads from its database. */
+  async function readBySync(device: Device) {
+    let read = 0;
+    const noted = <T>(rows: T[]) => {
+      read += JSON.stringify(rows).split(TEXT).length - 1;
+      return rows;
+    };
+    const watched = withStatements(device.db, (db) => ({
+      getAllAsync: async (sql, params) => noted(await db.getAllAsync(sql, params)),
+      getFirstAsync: async (sql, params) => noted([await db.getFirstAsync(sql, params)])[0] as any,
+    }));
+    pass(1000);
+    expect(await device.sync(watched, connect(server))).toMatchObject({ ok: true });
+    pass(1000);
+    return read;
+  }
+
+  it("are only read when they have to be sent", async () => {
+    const [a, b] = devices;
+    for (const id of ["1", "2", "3"]) await addBook(a, id);
+    expect(await readBySync(a)).toBe(3);
+    expect(await readBySync(a)).toBe(0);
+    await syncOn(b);
+    expect(await readBySync(b)).toBe(0);
+    await addBook(a, "4");
+    expect(await readBySync(a)).toBe(1);
+    await syncOn(b);
+    expect(await count(b, `books WHERE raw_content = '${TEXT}'`)).toBe(4);
+  });
+
+  it("are part of the progress, which ends with the last request", async () => {
+    const [a, b] = devices;
+    for (let i = 0; i < 20; i++) await addBook(a, `${i}`);
+    for (const device of [a, b]) {
+      const shown: number[] = [];
+      const atRequest: number[] = [];
+      const labels: string[] = [];
+      const turso = connect(server, () => {
+        atRequest.push(shown.at(-1) ?? 0);
+        return false;
+      });
+      pass(1000);
+      const onProgress = (progress: number) => void shown.push(progress);
+      const onLabel = (label: string) => void labels.push(label);
+      expect(await device.sync(device.db, turso, { onProgress, onLabel })).toMatchObject({
+        ok: true,
+      });
+      expect(atRequest.length).toBeGreaterThan(20);
+      expect(Math.max(...atRequest)).toBeLessThan(1);
+      expect(new Set(atRequest.slice(-15)).size).toBeGreaterThan(10);
+      expect(shown).toEqual([...shown].sort((x, y) => x - y));
+      expect(shown.at(-1)).toBe(1);
+      expect(labels.at(-2)).toBe(device === a ? "Uploading texts..." : "Downloading texts...");
+      expect(labels.at(-1)).toBe("");
+    }
+  });
+});
+
 describe.each([
   ["web", createTestDb],
   ["native", createNativeTestDb],

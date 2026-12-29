@@ -166,6 +166,7 @@ export interface WordList {
   studyProgress?: { learned: number; learning: number; unlearned: number };
 }
 
+/** As the library lists it, without its text. */
 export interface Book {
   id: string;
   title: string;
@@ -173,8 +174,6 @@ export interface Book {
   aozoraId: number | null;
   sourceId: string | null;
   source: "aozora" | "import" | "syosetu" | "article";
-  rawContent: string | null;
-  htmlContent: string | null;
   charOffset: number;
   totalChars: number;
   fontSize: number;
