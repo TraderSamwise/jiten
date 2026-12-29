@@ -212,6 +212,18 @@ function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): bo
 }
 
 /**
+ * Whether the page writes this entry's hour or minutes. The dictionary heads those with
+ * digits, ２時 for にじ, and にぶん and ふたとき won as the headwords of 二分 and 二時. In
+ * kanji only 時: 四分 is a quarter as well. Common entries need no help: 1日 is いちにち.
+ */
+function isClockCount(entry: ReaderDictEntry, matchedText: string): boolean {
+  if (entry.common || !/^[０-９]+[^０-９]/.test(entry.kanji[0]?.text ?? "")) return false;
+  if (!/[0-9０-９]|時$/.test(matchedText)) return false;
+  const written = normalizeDigitsToKanji(matchedText);
+  return entry.kanji.some((kanji) => normalizeDigitsToKanji(kanji.text) === written);
+}
+
+/**
  * No JLPT term. A level says how hard a word is to learn, not which word the
  * sentence means, and paying 80 - level * 10 made the rarer reading win: 自ら
  * opened おのずから (N1) over みずから (N5), 止まらず gave とどまる (N2) over
@@ -227,6 +239,7 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // as someone else's variant: 自ら is the headword of みずから but only a second
   // spelling of 自ずから/おのずから.
   if (isHeadwordEntrySurface(entry, context.matchedText)) score += 60;
+  if (isClockCount(entry, context.matchedText)) score += 200;
 
   if (isCounterEntry(entry)) {
     score -= 240;

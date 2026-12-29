@@ -1,5 +1,5 @@
 /**
- * Where a count ends, and furigana for every way to write it.
+ * Where a count ends, which word it is, and furigana for every way to write it.
  *
  * The counter table paid a counted form 420 on a tap, wherever it stood. So 五人
  * won inside 十五人, and a row for 二時 would win inside 二時間. The rows below are
@@ -61,6 +61,21 @@ describe.skipIf(!hasBothDbs)("a count cut out of a longer one", () => {
     expect((await tap("|3年間も"))[0]).toBe("3年");
     expect((await tap("生徒が|五人いる"))[0]).toBe("五人");
     expect((await tap("第|二回の"))[0]).toBe("二回");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("two words written like one count", () => {
+  it.each([
+    ["午後|二時に会おう", "二時", "にじ"],
+    ["|2時まで", "2時", "にじ"],
+    ["ちょうど|2分だった", "2分", "にふん"],
+    ["徒歩|5分です", "5分", "ごふん"],
+    ["|四分の一を", "四分", "しぶん"],
+    ["天下を|三分した", "三分した", "さんぶん"],
+    ["もう|十分だ", "十分", "じゅうぶん"],
+    ["|1日中", "1日", "いちにち"],
+  ])("in %s", async (marked, span, reading) => {
+    expect(await tap(marked)).toEqual([span, reading]);
   });
 });
 
