@@ -6,7 +6,10 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { stubXhr } from "@/test/xhr-over-fetch";
 
-vi.hoisted(() => ((globalThis as any).__DEV__ = false));
+const h = vi.hoisted(() => {
+  (globalThis as any).__DEV__ = false;
+  return { params: {} as object };
+});
 
 type Box = { children?: React.ReactNode };
 vi.mock("react-native", () => ({
@@ -28,7 +31,7 @@ vi.mock("@/hooks/useDownloadedBooks", () => {
 });
 vi.mock("expo-router", () => {
   const router = { setParams: () => {}, push: () => {} };
-  return { useRouter: () => router, useLocalSearchParams: () => ({ ncode: "n1", title: "山" }) };
+  return { useRouter: () => router, useLocalSearchParams: () => h.params };
 });
 
 import BrowseSyosetuScreen from "@/app/(tabs)/reader/browse-syosetu";
@@ -37,6 +40,7 @@ import NovelSyosetuScreen from "@/app/(tabs)/reader/novel-syosetu";
 const REFUSED = /Syosetu does not let the website open its novels\. .* Jiten app for iPhone\./;
 
 beforeEach(() => {
+  h.params = { ncode: "n1", title: "山" };
   stubXhr();
   vi.stubGlobal("fetch", async () => new Response(null, { status: 403 }));
 });
@@ -53,4 +57,10 @@ it("says so where novels are searched for", () => {
 it("says so when one is opened all the same", async () => {
   render(<NovelSyosetuScreen />);
   await waitFor(() => expect(screen.getByText(REFUSED)).toBeTruthy());
+});
+
+it("says so if a link names no novel", () => {
+  h.params = {};
+  render(<NovelSyosetuScreen />);
+  expect(screen.getByText("This link does not name a novel.")).toBeTruthy();
 });

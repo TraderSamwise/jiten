@@ -84,6 +84,8 @@ interface DatabaseContextType {
   startDownload: () => Promise<void>;
   retryManifest: () => Promise<void>;
   triggerBackgroundDownloads: () => void;
+  /** For the user, who wants what has failed tried again now. */
+  retryBackgroundDownloads: () => void;
   /** Web: move the databases here from the window that has them. */
   takeDatabaseHere: () => void;
 }
@@ -105,6 +107,7 @@ const DatabaseContext = createContext<DatabaseContextType>({
   startDownload: async () => {},
   retryManifest: async () => {},
   triggerBackgroundDownloads: () => {},
+  retryBackgroundDownloads: () => {},
   takeDatabaseHere: () => {},
 });
 
@@ -782,6 +785,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     if (m) await receiveManifest(m);
   }, [askForManifest, isDictOpening, receiveManifest]);
 
+  const retryDownloadsNow = useCallback(() => {
+    askAgainForManifest();
+    retryBackgroundDownloads();
+  }, [askAgainForManifest, retryBackgroundDownloads]);
+
   useEffect(() => {
     runInitRef.current = runInit;
     runInit();
@@ -964,6 +972,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         startDownload,
         retryManifest,
         triggerBackgroundDownloads,
+        retryBackgroundDownloads: retryDownloadsNow,
         takeDatabaseHere,
       }}
     >

@@ -100,6 +100,13 @@ async function share(preprocessingResults: unknown) {
   return h.db.getFirstAsync("SELECT * FROM books");
 }
 
+it("takes the first of each parameter that a link repeats", async () => {
+  h.params = { title: ["題", "x"], content: [LONG, "x"], url: [URL_OF_PAGE, "x"] } as any;
+  render(<ImportArticleScreen />);
+  await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
+  expect(await h.db.getFirstAsync("SELECT * FROM books")).toMatchObject({ title: "題" });
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});

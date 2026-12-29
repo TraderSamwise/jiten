@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View, SectionList, ActivityIndicator, Pressable, ScrollView } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
@@ -9,6 +9,10 @@ import { GlossGroupCard } from "@/components/GlossGroupCard";
 import { KanjiCard } from "@/components/KanjiCard";
 import { NameCard } from "@/components/NameCard";
 import { CounterCard } from "@/components/CounterCard";
+import { DataNotReady } from "@/components/DataNotReady";
+import { LoadFailed } from "@/components/LoadFailed";
+import { useTextParams } from "@/hooks/useTextParams";
+import { reasonOf } from "@/lib/reason-of";
 import { useSearchStore } from "@/stores/search";
 import { useDatabase } from "@/db/provider";
 import { searchDictionary } from "@/db/search";
@@ -37,6 +41,34 @@ function isSingleKanji(input: string): boolean {
   );
 }
 
+/** Why something could not be read, in its place, until it is read again: `begin()`. */
+function useFailure(what: string, onRetry?: () => void) {
+  const [attempt, setAttempt] = useState(0);
+  const [failure, setFailure] = useState<string | null>(null);
+  const begin = useCallback(() => setFailure(null), []);
+  const fail = useCallback(
+    (err: unknown) => {
+      console.error(`${what}:`, err);
+      setFailure(`${what}: ${reasonOf(err)}`);
+    },
+    [what],
+  );
+  const retry = () => {
+    onRetry?.();
+    setAttempt((count) => count + 1);
+  };
+  return {
+    attempt,
+    begin,
+    fail,
+    failed: failure && <LoadFailed message={failure} onRetry={retry} />,
+  };
+}
+
+/** A search tried again begins a moment later, and nothing was found only once it has ended. */
+const useSearchFailure = () =>
+  useFailure("The search failed", () => useSearchStore.getState().setIsSearching(true));
+
 // ─── Radical Mode View ───
 
 function RadicalSearchView() {
@@ -48,15 +80,23 @@ function RadicalSearchView() {
   const isSearching = useSearchStore((s) => s.isSearching);
   const setIsSearching = useSearchStore((s) => s.setIsSearching);
   const [allRadicals, setAllRadicals] = useState<string[]>([]);
+  const grid = useFailure("The components could not be loaded");
+  const { attempt, begin, fail, failed } = useSearchFailure();
 
   useEffect(() => {
     if (!dictDb || !isReady) return;
+    let dropped = false;
+    grid.begin();
     getAllRadicalsAsync(dictDb)
-      .then(setAllRadicals)
-      .catch(() => {});
-  }, [dictDb, isReady]);
+      .then((radicals) => !dropped && setAllRadicals(radicals))
+      .catch((err) => !dropped && grid.fail(err));
+    return () => {
+      dropped = true;
+    };
+  }, [dictDb, isReady, grid.attempt, grid.begin, grid.fail]);
 
   useEffect(() => {
+    begin();
     if (!dictDb || !isReady) return;
 
     if (selectedRadicals.length === 0) {
@@ -71,14 +111,18 @@ function RadicalSearchView() {
     setIsSearching(true);
     searchByRadicalsAsync(dictDb, selectedRadicals)
       .then(show)
-      .catch(() => show([]));
+      .catch((err) => {
+        show([]);
+        if (!dropped) fail(err);
+      });
     return () => {
       dropped = true;
     };
-  }, [dictDb, isReady, selectedRadicals]);
+  }, [dictDb, isReady, selectedRadicals, attempt, begin, fail]);
 
   return (
     <View className="flex-1">
+      {grid.failed}
       {/* Radical grid */}
       <ScrollView
         className="max-h-48 border-b border-border"
@@ -118,7 +162,9 @@ function RadicalSearchView() {
         keyboardShouldPersistTaps="always"
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
         ListEmptyComponent={
-          selectedRadicals.length > 0 && !isSearching ? (
+          failed ? (
+            failed
+          ) : selectedRadicals.length > 0 && !isSearching ? (
             <View className="items-center pt-10">
               <Text className="text-muted-foreground">No kanji found</Text>
             </View>
@@ -153,6 +199,7 @@ export default function SearchScreen() {
   const counterResults = useSearchStore((s) => s.counterResults);
   const setCounterResults = useSearchStore((s) => s.setCounterResults);
   const setOpenedKanji = useSearchStore((s) => s.setOpenedKanji);
+  const { attempt, begin, fail, failed } = useSearchFailure();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchGenRef = useRef(0);
   /** For a search that the field, the mode or the dictionary has moved on from. */
@@ -163,7 +210,7 @@ export default function SearchScreen() {
   // The flag is shared with a dictionary screen below this one, whose search has ended.
   useEffect(() => () => setIsSearching(false), [setIsSearching]);
   const router = useRouter();
-  const params = useLocalSearchParams<{ q?: string }>();
+  const params = useTextParams<{ q?: string }>();
   const initializedRef = useRef(false);
 
   // Seed store from URL query param on mount (for deep links)
@@ -177,6 +224,7 @@ export default function SearchScreen() {
   // Normal mode search
   useEffect(() => {
     if (searchMode !== "normal") return;
+    begin();
     if (!dictDb || !isReady) return;
 
     if (!query.trim()) {
@@ -195,7 +243,7 @@ export default function SearchScreen() {
         setResults(searchResults);
       } catch (err) {
         if (gen !== searchGenRef.current) return;
-        console.error("Search error:", err);
+        fail(err);
         setResults({ japanese: [], english: [] });
       }
       setIsSearching(false);
@@ -203,11 +251,12 @@ export default function SearchScreen() {
     }, 200);
 
     return dropSearch;
-  }, [dictDb, extendedDb, isReady, query, searchMode]);
+  }, [dictDb, extendedDb, isReady, query, searchMode, attempt, begin, fail]);
 
   // Kanji mode search
   useEffect(() => {
     if (searchMode !== "kanji") return;
+    begin();
     if (!dictDb || !isReady) return;
 
     const trimmed = query.trim();
@@ -230,7 +279,7 @@ export default function SearchScreen() {
         })
         .catch((err) => {
           if (gen !== searchGenRef.current) return;
-          console.error("Kanji lookup error:", err);
+          fail(err);
           setKanjiResults([]);
         });
       return dropSearch;
@@ -245,17 +294,18 @@ export default function SearchScreen() {
         setKanjiResults(results);
       } catch (err) {
         if (gen !== searchGenRef.current) return;
-        console.error("Kanji search error:", err);
+        fail(err);
         setKanjiResults([]);
       }
     }, 200);
 
     return dropSearch;
-  }, [dictDb, isReady, query, searchMode]);
+  }, [dictDb, isReady, query, searchMode, attempt, begin, fail]);
 
   // Names mode search
   useEffect(() => {
     if (searchMode !== "names") return;
+    begin();
     if (!extendedDb || !isReady) return;
 
     const trimmed = query.trim();
@@ -273,17 +323,18 @@ export default function SearchScreen() {
         setNameResults(results);
       } catch (err) {
         if (gen !== searchGenRef.current) return;
-        console.error("Name search error:", err);
+        fail(err);
         setNameResults([]);
       }
     }, 200);
 
     return dropSearch;
-  }, [extendedDb, isReady, query, searchMode, nameFilter]);
+  }, [extendedDb, isReady, query, searchMode, nameFilter, attempt, begin, fail]);
 
   // Counter mode search
   useEffect(() => {
     if (searchMode !== "counter") return;
+    begin();
     if (!extendedDb || !isReady) return;
 
     const trimmed = query.trim();
@@ -301,13 +352,13 @@ export default function SearchScreen() {
         setCounterResults(results);
       } catch (err) {
         if (gen !== searchGenRef.current) return;
-        console.error("Counter search error:", err);
+        fail(err);
         setCounterResults([]);
       }
     }, 200);
 
     return dropSearch;
-  }, [extendedDb, isReady, query, searchMode]);
+  }, [extendedDb, isReady, query, searchMode, attempt, begin, fail]);
 
   const sections = useMemo<Section[]>(() => {
     if (searchMode !== "normal") return [];
@@ -379,7 +430,9 @@ export default function SearchScreen() {
           renderItem={({ item }) => <KanjiCard kanji={item} />}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
-            query.trim() && !isSearching ? (
+            failed ? (
+              failed
+            ) : query.trim() && !isSearching ? (
               <View className="items-center pt-10">
                 <Text className="text-muted-foreground">No kanji found</Text>
               </View>
@@ -401,11 +454,9 @@ export default function SearchScreen() {
   if (searchMode === "names") {
     if (!extendedDb) {
       return (
-        <View className="flex-1 items-center justify-center bg-background px-8">
+        <View className="flex-1 items-center justify-center bg-background">
           <Text className="text-2xl">名前</Text>
-          <Text className="mt-2 text-center text-muted-foreground">
-            Name search will be available once extended data finishes downloading.
-          </Text>
+          <DataNotReady what="Name search" file="extended" />
         </View>
       );
     }
@@ -452,7 +503,9 @@ export default function SearchScreen() {
           keyboardShouldPersistTaps="always"
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
-            query.trim() && !isSearching ? (
+            failed ? (
+              failed
+            ) : query.trim() && !isSearching ? (
               <View className="items-center pt-10">
                 <Text className="text-muted-foreground">No names found</Text>
               </View>
@@ -472,11 +525,9 @@ export default function SearchScreen() {
   if (searchMode === "counter") {
     if (!extendedDb) {
       return (
-        <View className="flex-1 items-center justify-center bg-background px-8">
+        <View className="flex-1 items-center justify-center bg-background">
           <Text className="text-2xl">数え方</Text>
-          <Text className="mt-2 text-center text-muted-foreground">
-            Counter search will be available once extended data finishes downloading.
-          </Text>
+          <DataNotReady what="Counter search" file="extended" />
         </View>
       );
     }
@@ -496,7 +547,9 @@ export default function SearchScreen() {
           keyboardShouldPersistTaps="always"
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
-            query.trim() && !isSearching ? (
+            failed ? (
+              failed
+            ) : query.trim() && !isSearching ? (
               <View className="items-center pt-10">
                 <Text className="text-muted-foreground">No counters found</Text>
               </View>
@@ -537,7 +590,9 @@ export default function SearchScreen() {
         initialNumToRender={15}
         windowSize={5}
         ListEmptyComponent={
-          query.trim() && !isSearching ? (
+          failed ? (
+            failed
+          ) : query.trim() && !isSearching ? (
             <View className="items-center pt-10">
               <Text className="text-muted-foreground">No results found</Text>
             </View>

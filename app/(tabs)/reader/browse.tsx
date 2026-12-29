@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter } from "expo-router";
+import { useTextParams } from "@/hooks/useTextParams";
 import { Text } from "@/components/ui/text";
 import { Input } from "@/components/ui/input";
 import { LoadFailed } from "@/components/LoadFailed";
@@ -33,7 +34,7 @@ let cached: Found | null = null;
 
 export default function BrowseAozoraScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ q?: string }>();
+  const params = useTextParams<{ q?: string }>();
   const { copies, downloading, lookUp, open, save } = useDownloadedBooks("aozora");
   const initialQ = params.q ?? "";
   const [query, setQuery] = useState(initialQ);

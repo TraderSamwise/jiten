@@ -34,6 +34,7 @@ const h = vi.hoisted(() => {
     // Null is "this frame has no story"; a test can give it one to reach cloze.
     story: null as string | null,
     glyphOrigin: null as string | null,
+    unreadable: false,
     noteLoaded: true,
     noteUnreadable: false,
     reload: vi.fn(),
@@ -111,6 +112,12 @@ vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
 
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button onClick={onPress}>{label}</button>
+  ),
+}));
+
 vi.mock("@/components/CustomHeaderScreen", () => ({
   CustomHeaderScreen: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -135,7 +142,10 @@ vi.mock("@/db/kanji-search", () => ({ getSynonymsForKeywordAsync: async () => []
 
 /** One read per node rather than one per frame — see db/rtk-frames.ts. */
 vi.mock("@/db/rtk-frames", () => ({
-  loadUnitFrames: async () => (h.only ? h.frames.slice(0, h.only) : h.frames),
+  loadUnitFrames: async () => {
+    if (h.unreadable) throw new Error("disk I/O error");
+    return h.only ? h.frames.slice(0, h.only) : h.frames;
+  },
   // Deferred like the lookalikes, so "the tiles are not in yet" is a state the
   // test passes through rather than one it skips over.
   loadDecoyPieces: async () => h.pieces,
@@ -327,6 +337,7 @@ import LearnNodeScreen from "@/app/(tabs)/learn/node";
 afterEach(() => {
   cleanup();
   h.only = null;
+  h.unreadable = false;
   h.noStrokes = false;
   h.strokesStatus = null;
   h.crown = 1;
@@ -365,6 +376,17 @@ describe("before the options have loaded", () => {
     // Crown 1 starts at recognise, on the node's first frame.
     expect((await screen.findByText(/^DRILL:/)).textContent).toBe("DRILL:kanji:一");
   });
+});
+
+it("says that the lesson could not be read, and tries again", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  h.unreadable = true;
+  render(<LearnNodeScreen />);
+  await screen.findByText("The lesson could not be loaded: disk I/O error");
+  expect(screen.queryByText("loading")).toBeNull();
+  h.unreadable = false;
+  fireEvent.click(screen.getByText("Try again"));
+  await screen.findByText(/^DRILL:/);
 });
 
 describe("answering a question", () => {

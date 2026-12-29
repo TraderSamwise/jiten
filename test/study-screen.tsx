@@ -14,7 +14,7 @@ import type { DictEntry, FlashcardMode, SrsCardRow, WordList } from "@/db/types"
 
 const h = vi.hoisted(() => ({
   userDb: null as unknown,
-  listId: "list",
+  listId: "list" as string | undefined,
   markDirty: () => {},
   noteClock: () => {},
   goBack: () => {},
@@ -377,6 +377,13 @@ export async function holdDictionary(held: boolean) {
   h.dictDb = held ? {} : null;
   redraw();
   await settle();
+}
+
+/** As an address without the list opens it. */
+export async function openStudyOfNoList() {
+  h.userDb = createTestDb();
+  h.listId = undefined;
+  await openScreen(StudyScreen);
 }
 
 export const openStudy = () => openScreen(StudyScreen);

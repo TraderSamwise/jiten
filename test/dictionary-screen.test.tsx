@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSearchStore, type SearchMode } from "@/stores/search";
 
 const h = vi.hoisted(() => ({
-  databases: { dictDb: null as unknown, extendedDb: null as unknown, isReady: true },
+  databases: { dictDb: null as unknown, extendedDb: null as unknown, isReady: true } as object,
+  params: {} as object,
   push: null as unknown as (path: string) => void,
   /** What every query waits for before it answers. */
   answer: Promise.resolve(),
@@ -22,6 +23,7 @@ vi.mock("react-native", () => {
       <button onClick={onPress}>{children}</button>
     ),
     ActivityIndicator: () => <i>busy</i>,
+    Platform: { OS: "web" },
     SectionList: ({ sections, ListEmptyComponent }: any) => (
       <div>
         {sections.length === 0
@@ -42,10 +44,13 @@ vi.mock("@shopify/flash-list", () => ({
 }));
 vi.mock("expo-router", () => {
   const router = { push: (path: string) => h.push(path), setParams() {} };
-  return { useRouter: () => router, useLocalSearchParams: () => ({}) };
+  return { useRouter: () => router, useLocalSearchParams: () => h.params };
 });
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+}));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
 }));
 vi.mock("@/components/EntryCard", () => ({ EntryCard: () => null }));
 vi.mock("@/components/GlossGroupCard", () => ({ GlossGroupCard: () => null }));
@@ -75,6 +80,7 @@ vi.mock("@/db/counter-search", () => ({
   },
 }));
 
+import { noteNotStored, NotStoredError } from "@/db/not-stored";
 import SearchScreen from "@/app/(tabs)/dictionary/index";
 
 /** Two radicals, 猫 with the first of them, and 犬 for any other search. */
@@ -121,6 +127,7 @@ function hold(): () => Promise<void> {
 beforeEach(() => {
   vi.useFakeTimers();
   h.databases = { dictDb: dictionary(), extendedDb: {}, isReady: true };
+  h.params = {};
   h.answer = Promise.resolve();
   h.push = push.mockClear();
 });
@@ -141,6 +148,33 @@ describe.each([
     await type("neko");
     expect(text()).toContain(result);
     expect(text()).not.toContain("busy");
+  });
+
+  it("says that it failed, and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(mode);
+    h.answer = Promise.reject(new Error("disk I/O error"));
+    h.answer.catch(() => {});
+    await type("neko");
+    expect(text()).toContain("The search failed: disk I/O error");
+    expect(text()).not.toMatch(/No .* found|busy/);
+    // Whatever other data opens meanwhile.
+    h.databases =
+      mode === "kanji"
+        ? { ...h.databases, extendedDb: {} }
+        : mode === "normal"
+          ? h.databases
+          : { ...h.databases, dictDb: dictionary() };
+    page.rerender(<SearchScreen />);
+    await settle();
+    expect(text()).toContain("The search failed: disk I/O error");
+    h.answer = Promise.resolve();
+    fireEvent.click(screen.getByText("Try again"));
+    expect(text()).toContain("busy");
+    expect(text()).not.toMatch(/No .* found/);
+    await settle();
+    expect(text()).toContain(result);
+    expect(text()).not.toContain("failed");
   });
 
   it("shows nothing once the field was cleared", async () => {
@@ -300,4 +334,82 @@ describe("a search for a single kanji", () => {
     await type("猫");
     expect(push).toHaveBeenCalledTimes(2);
   });
+});
+
+it("says that a search by component failed, and tries again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await open("radical");
+  h.answer = Promise.reject(new Error("disk I/O error"));
+  h.answer.catch(() => {});
+  act(() => store().setSelectedRadicals(["艹"]));
+  await settle();
+  expect(text()).toContain("The search failed: disk I/O error");
+  h.answer = Promise.resolve();
+  fireEvent.click(screen.getByText("Try again"));
+  await settle();
+  expect(text()).toContain("猫");
+});
+
+it("says that the components could not be read, and tries again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const readable = dictionary();
+  let isReadable = false;
+  const getAllAsync = async (sql: string, params?: unknown[]) => {
+    if (!isReadable && sql.includes("DISTINCT radical FROM")) throw new Error("disk I/O error");
+    return readable.getAllAsync(sql, params);
+  };
+  h.databases = { ...h.databases, dictDb: { ...readable, getAllAsync } };
+  await open("radical");
+  act(() => store().setSelectedRadicals(["艹"]));
+  await settle();
+  expect(text()).toContain("The components could not be loaded: disk I/O error");
+  expect(text()).toContain("猫");
+  isReadable = true;
+  fireEvent.click(screen.getByText("Try again"));
+  await settle();
+  expect(text()).toContain("田");
+  expect(text()).toContain("猫");
+  expect(text()).not.toMatch(/could not|busy/);
+});
+
+it("says why the data of names is not tried again in this tab", async () => {
+  h.databases = {
+    dictDb: dictionary(),
+    extendedDb: null,
+    isReady: true,
+    backgroundStatus: [{ key: "extended", state: "error" }],
+  };
+  noteNotStored("extended", "Extended data", new NotStoredError(new RangeError("too big")));
+  await open("names");
+  expect(text()).toContain("not enough memory for it. Close other tabs");
+  expect(screen.queryByText("Try again")).toBeNull();
+  sessionStorage.clear();
+});
+
+it.each(["names", "counter"] as const)(
+  "says in %s mode whether its data is still to come or could not be loaded",
+  async (mode) => {
+    const retryBackgroundDownloads = vi.fn();
+    const without = (state: string) => ({
+      dictDb: dictionary(),
+      extendedDb: null,
+      isReady: true,
+      backgroundStatus: [{ key: "extended", state }],
+      retryBackgroundDownloads,
+    });
+    h.databases = without("downloading");
+    const page = await open(mode);
+    expect(text()).toContain("once its data is downloaded");
+    h.databases = without("error");
+    page.rerender(<SearchScreen />);
+    expect(text()).toContain("its data could not be loaded");
+    fireEvent.click(screen.getByText("Try again"));
+    expect(retryBackgroundDownloads).toHaveBeenCalledOnce();
+  },
+);
+
+it("takes the first of two searches in an address", async () => {
+  h.params = { q: ["neko", "inu"] };
+  await open("normal");
+  expect(text()).toContain("word neko");
 });

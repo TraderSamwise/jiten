@@ -1,0 +1,46 @@
+// @vitest-environment jsdom
+
+/** The sign-in and sign-up pages before Clerk has loaded, as without a connection. */
+import React from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ goBack: () => {} }));
+vi.mock("react-native", () => {
+  const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  return {
+    View: Box,
+    KeyboardAvoidingView: Box,
+    TextInput: () => null,
+    Platform: { OS: "web" },
+  };
+});
+vi.mock("@/components/ui/text", () => ({
+  Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+}));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
+}));
+vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => h.goBack }));
+vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
+vi.mock("@clerk/clerk-expo", () => ({
+  useSignIn: () => ({ isLoaded: false }),
+  useSignUp: () => ({ isLoaded: false }),
+}));
+
+import SignInScreen from "@/app/sign-in";
+import SignUpScreen from "@/app/sign-up";
+
+afterEach(cleanup);
+
+it.each([
+  ["Sign In", SignInScreen],
+  ["Sign Up", SignUpScreen],
+])("%s says that it is not ready, and there is a way back", (label, Screen) => {
+  h.goBack = vi.fn();
+  render(<Screen />);
+  fireEvent.click(screen.getByText(label));
+  expect(screen.getByText(/The sign-in service has not loaded.*connection/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Back"));
+  expect(h.goBack).toHaveBeenCalledOnce();
+});

@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
 import { CommonActions } from "@react-navigation/native";
 import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
+import { useTextParams } from "@/hooks/useTextParams";
 import { importArticle } from "@/lib/article-import";
 import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
@@ -16,7 +17,7 @@ type LinkParams = Record<string, string>;
 
 /** Another article shared while this screen is open only changes its parameters. */
 export default function ImportArticleScreen() {
-  const params = useLocalSearchParams<LinkParams>();
+  const params = useTextParams<LinkParams>();
   return <ImportArticle key={JSON.stringify(params)} params={params} />;
 }
 

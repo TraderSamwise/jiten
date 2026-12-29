@@ -18,6 +18,7 @@ import { createTestDb } from "./test-db";
 const h = vi.hoisted(() => ({
   userDb: null as unknown as WrappedUserDb,
   dictDb: { missing: 0 },
+  params: {} as object,
   lastSyncAt: null as string | null,
   markDirty: vi.fn(),
   focus: [] as (() => void)[],
@@ -96,7 +97,7 @@ const useFocusEffect = (effect: () => void) => {
 };
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => void) => useFocusEffect(effect),
-  useLocalSearchParams: () => ({ id: "one" }),
+  useLocalSearchParams: () => h.params,
   useNavigation: () => ({ setOptions() {} }),
   useRouter: () => ({ push() {}, setParams() {} }),
 }));
@@ -105,9 +106,18 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 vi.mock("@shopify/flash-list", () => ({
-  FlashList: ({ data, renderItem, onEndReached, ListHeaderComponent }: any) => (
+  FlashList: ({
+    data,
+    renderItem,
+    onEndReached,
+    ListHeaderComponent,
+    ListEmptyComponent,
+    ListFooterComponent,
+  }: any) => (
     <div>
       {ListHeaderComponent}
+      {data.length === 0 && ListEmptyComponent}
+      {ListFooterComponent}
       {data.map((item: any, i: number) => (
         <div key={i}>{renderItem({ item })}</div>
       ))}
@@ -237,6 +247,7 @@ import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { useQuickBookmark, useQuickBookmarkKanji } from "@/hooks/useQuickBookmark";
 import { setLastUsedListId } from "@/lib/quick-bookmark";
+import { useListSortMode } from "@/stores/list-sort";
 import { useListsStore } from "@/stores/lists";
 
 const AT = "2026-01-01T00:00:00.000Z";
@@ -277,6 +288,7 @@ beforeEach(async () => {
   h.userDb = createTestDb();
   h.dictDb = { missing: 0 };
   h.os = "ios";
+  h.params = { id: "one" };
   h.focus = [];
   h.lastSyncAt = null;
   h.lookup = h.searching = undefined;
@@ -308,6 +320,150 @@ describe("the list page", () => {
     await act(async () => h.focus.at(-1)!());
     await settle();
   };
+
+  it.each([
+    ["was deleted", "UPDATE lists SET deleted_at = '2026-01-02'"],
+    ["is unknown", "DELETE FROM lists"],
+  ])("says so if the list %s, and offers nothing to study", async (_, lose) => {
+    await h.userDb.runAsync(lose);
+    useListsStore.setState({ lists: [] });
+    await show(<ListDetailScreen />);
+    await screen.findByText(/This list does not exist/);
+    expect(document.body.textContent).not.toMatch(/Study|Games|empty/);
+    // It may still come with a sync.
+    await h.userDb.runAsync("DELETE FROM lists");
+    await addList("one", "One");
+    await act(() => useListsStore.getState().load(h.userDb));
+    await screen.findByText(/This list is empty/);
+  });
+
+  it("says that the words could not be read, and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await addWord(1);
+    await useListsStore.getState().load(h.userDb);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    await show(<ListDetailScreen />);
+    await screen.findByText("The list could not be loaded: disk I/O error");
+    expect(document.body.textContent).not.toMatch(/Loading|empty/);
+    h.lookup = undefined;
+    fireEvent.click(screen.getByText("Try again"));
+    await waitFor(() => expect(words()).toEqual([1]));
+    expect(document.body.textContent).not.toContain("could not be loaded");
+  });
+
+  it("shows the words that a sync then loads in the place of the failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await addWord(1);
+    await useListsStore.getState().load(h.userDb);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    const page = await show(<ListDetailScreen />);
+    await screen.findByText(/could not be loaded/);
+    h.lookup = undefined;
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await waitFor(() => expect(words()).toEqual([1]));
+  });
+
+  it("shows what it has if a sync's reload fails in the place of a new order", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(3);
+    const { result: order } = renderHook(() => useListSortMode("one"));
+    const release = hold("lookup");
+    await act(async () => order.current[1]("added"));
+    await settle();
+    expect(document.body.textContent).toContain("Loading list...");
+    await addWord(4);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    release();
+    await settle();
+    expect(words()).toEqual([1, 2, 3]);
+    await act(async () => order.current[1]("list"));
+  });
+
+  it("says that more words could not be read, and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await open(150);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    fireEvent.click(screen.getByText("more"));
+    await screen.findByText("More of the list could not be loaded: disk I/O error");
+    h.lookup = undefined;
+    fireEvent.click(screen.getByText("Try again"));
+    await waitFor(() => expect(words()).toHaveLength(150));
+    expect(document.body.textContent).not.toContain("could not");
+  });
+
+  it("forgets that more words could not be read once a sync has loaded them all", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(101);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    fireEvent.click(screen.getByText("more"));
+    await screen.findByText(/More of the list could not be loaded/);
+    h.lookup = undefined;
+    await removeWord(101);
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    expect(words()).toHaveLength(100);
+    expect(document.body.textContent).not.toContain("could not");
+  });
+
+  it("still says that words are missing after a sync that changed nothing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(150);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    fireEvent.click(screen.getByText("more"));
+    await screen.findByText(/More of the list could not be loaded/);
+    h.lookup = undefined;
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    expect(words()).toHaveLength(100);
+    expect(document.body.textContent).toContain("More of the list could not be loaded");
+  });
+
+  it("says nothing of a failed page that a sync has made needless", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(101);
+    let fail = (_: Error) => {};
+    h.lookup = new Promise<void>((_, reject) => (fail = reject));
+    fireEvent.click(screen.getByText("more"));
+    await settle();
+    h.lookup = undefined;
+    await removeWord(101);
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    fail(new Error("disk I/O error"));
+    await settle();
+    expect(words()).toHaveLength(100);
+    expect(document.body.textContent).not.toContain("could not");
+  });
+
+  it("says that a search failed, and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await open(3);
+    h.searching = Promise.reject(new Error("disk I/O error"));
+    h.searching.catch(() => {});
+    fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: "x" } });
+    await screen.findByText("The search failed: disk I/O error");
+    h.searching = undefined;
+    fireEvent.click(screen.getByText("Try again"));
+    await waitFor(() => expect(words()).toEqual([1, 2]));
+  });
+
+  it("takes the first of two searches in an address", async () => {
+    h.params = { id: "one", q: ["a", "b"] };
+    await open(3, 2);
+    expect((screen.getByPlaceholderText(/Search/) as HTMLInputElement).value).toBe("a");
+  });
 
   it("offers to study a word that is due later today, but not one still being learned", async () => {
     vi.useFakeTimers({ now: new Date(2026, 2, 10, 10), toFake: ["Date"] });

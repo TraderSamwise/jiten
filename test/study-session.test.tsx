@@ -15,6 +15,7 @@ import {
   look,
   openBench,
   openStudy,
+  openStudyOfNoList,
   press,
   settle,
   shown,
@@ -1193,4 +1194,9 @@ describe("words of the list that have no card", () => {
     await press(/^Pass/);
     expect(await bench.cards()).toHaveLength(1);
   });
+});
+
+it("says so if the address names no list", async () => {
+  await openStudyOfNoList();
+  expect(has("That study session could not be opened.")).toBe(true);
 });

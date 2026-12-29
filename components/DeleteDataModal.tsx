@@ -12,10 +12,9 @@ import { changeDataOwner } from "@/db/data-owner";
 import { endSyncPause, pauseSync } from "@/db/sync-pause";
 import type { WrappedUserDb } from "@/db/user-db";
 import { UnclearAccountError, type AccountDeletion } from "@/lib/delete-account";
+import { reasonOf } from "@/lib/reason-of";
 
 const CATEGORY_KEYS = Object.keys(DATA_CATEGORIES);
-
-const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 interface DeleteDataModalProps {
   visible: boolean;
