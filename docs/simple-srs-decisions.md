@@ -354,7 +354,7 @@ device's clock and the reset hour that is set, and all answers and button labels
 - **No repair of stored cards.** They hold the real time of the last review, so the next answer
   counts right. The stability from an earlier wrong count stays, and later answers go on from it.
 
-`yarn simulate:fsrs`, 300 cards over a year, 90% right, studied within 90 minutes of an hour:
+`yarn simulate:fsrs days`, 300 cards over a year, 90% right, studied within 90 minutes of an hour:
 
 | studied at        | wrong count of days, before | taken for the same day | answers | after: wrong | answers |
 | ----------------- | --------------------------- | ---------------------- | ------- | ------------ | ------- |
