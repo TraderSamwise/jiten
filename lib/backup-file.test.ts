@@ -16,6 +16,8 @@ const phone = vi.hoisted(() => ({
   free: Infinity,
   os: "ios",
   action: "sharedAction",
+  shareError: null as object | null,
+  isReadOnly: false,
   shared: [] as string[],
   share: (_uri: string) => {},
 }));
@@ -41,6 +43,8 @@ vi.mock("expo-file-system", async () => {
       return files.statSync(this.at).size;
     }
     create({ overwrite }: { overwrite: boolean }) {
+      // As on iOS, which does not say so.
+      if (phone.isReadOnly) return;
       files.writeFileSync(this.at, "", { flag: overwrite ? "w" : "wx" });
     }
     open() {
@@ -81,13 +85,18 @@ vi.mock("react-native", () => ({
   },
   Share: {
     dismissedAction: "dismissedAction",
-    share: async ({ url }: { url: string }) => (phone.share(url), { action: phone.action }),
+    share: async ({ url }: { url: string }) => {
+      if (phone.shareError) throw phone.shareError;
+      phone.share(url);
+      return { action: phone.action };
+    },
   },
 }));
 
 beforeEach(() => {
   phone.cache = fs.mkdtempSync(path.join(tmpdir(), "jiten-cache-"));
   Object.assign(phone, { free: Infinity, os: "ios", action: "sharedAction", shared: [] });
+  Object.assign(phone, { shareError: null, isReadOnly: false });
   phone.share = (uri) => void phone.shared.push(fs.readFileSync(fileURLToPath(uri), "utf8"));
 });
 afterEach(() => {
@@ -217,6 +226,18 @@ describe("on a phone", () => {
     };
     await saveOnPhone("a.json", pieces(), "application/json");
     expect(seen).toEqual([["unfinished-export"]]);
+  });
+
+  it("says why, if the file cannot be made or shared", async () => {
+    phone.isReadOnly = true;
+    const saving = () => saveOnPhone("a.json", ["[]"], "application/json");
+    await expect(saving()).rejects.toThrow("no such file or directory, open");
+    phone.isReadOnly = false;
+    // React Native rejects with the native error as a plain object.
+    phone.shareError = { code: "ECOCOA", message: "The app could not take the file." };
+    const err = await saving().catch((reason: unknown) => reason);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe("The app could not take the file.");
   });
 
   it("says so when the user closes the share sheet", async () => {

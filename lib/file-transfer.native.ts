@@ -13,7 +13,9 @@ export async function saveAndShareFile(
 
   // Only the first says whether the user closed the share sheet without a choice.
   if (Platform.OS === "ios") {
-    const { action } = await Share.share({ url: file.uri });
+    const { action } = await Share.share({ url: file.uri }).catch((err) => {
+      throw new Error(err?.message ?? String(err)); // It is no `Error`.
+    });
     if (action === Share.dismissedAction)
       throw new Error("The export was cancelled, so no file was saved.");
   } else {
@@ -41,7 +43,7 @@ function writeWhole(file: File, pieces: Iterable<string>) {
     if (unfinished.size !== length) throw new Error("The file could not be written whole.");
     unfinished.move(file);
   } catch (err) {
-    unfinished.delete();
+    if (unfinished.exists) unfinished.delete();
     throw err;
   }
 }
