@@ -33,6 +33,7 @@ import { announceAnswer } from "@/lib/announce-answer";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
+import { measureInViewport } from "@/lib/viewport-position";
 import { FloatingLabel } from "@/components/FloatingLabel";
 import { PENDING_LETTER } from "@/components/typing-colors";
 import { X, Settings } from "@/lib/icons";
@@ -252,7 +253,7 @@ function WordBlock({
     }
 
     if (!wasCompleted && onCoinSpawn) {
-      blockRef.current?.measureInWindow((x, y, w) => {
+      measureInViewport(blockRef.current, (x, y, w) => {
         onCoinSpawn({
           key: entry.id,
           gloss: getEnglishGloss(entry),

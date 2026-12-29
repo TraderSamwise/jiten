@@ -30,7 +30,7 @@ import {
   sortFaces,
 } from "@/lib/card-faces";
 import { pointerTap, pressBesideGesture } from "@/lib/beside-gesture";
-import { viewportPosition } from "@/lib/viewport-position";
+import { measureInViewport, viewportPosition } from "@/lib/viewport-position";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   CustomHeaderScreen,
@@ -1339,9 +1339,10 @@ function StudyScreen() {
     }
   }, [cursor]);
 
+  // It comes up again as the menu or a dialog closes, whose second click may land on a rating button.
   useEffect(() => {
     shownAtRef.current = Date.now();
-  }, [cursor, displayItem]);
+  }, [cursor, displayItem, menuVisible, settingsVisible, statsVisible, confusedWordsVisible]);
 
   const summaryModeRef = useRef(askedMode);
   summaryModeRef.current = () => (list?.mnemonicCloze ? "rtk_cloze" : askedMode());
@@ -1966,7 +1967,7 @@ function StudyScreen() {
             ? "#3b82f6"
             : "#22c55e";
     const ref = which === "fail" ? failButtonRef : passButtonRef;
-    ref.current?.measureInWindow((x, y, width, height) => {
+    measureInViewport(ref.current, (x, y, width) => {
       const key = ++floatingKeyRef.current;
       setFloatingRatings((prev) => [...prev, { key, label, color, x: x + width / 2, y: y }]);
     });
@@ -2011,11 +2012,9 @@ function StudyScreen() {
     return id;
   }
 
-  /** For a tap or a key, whose second one may land when the next card is already up. */
+  /** For a tap or a key, whose second one may land when the next card, or this one again, is up. */
   function rate(handler: () => Promise<void>) {
     if (Math.abs(Date.now() - shownAtRef.current) < STRAY_TAP_MS) return;
-    // On web it takes the clicks a moment after it is there, and the keys once it has faded in.
-    if (isMenuDialogOpen) return;
     answer(handler);
   }
 
@@ -2902,8 +2901,8 @@ function StudyScreen() {
 
   function leaveMenu(open: () => void) {
     setMenuVisible(false);
-    // Gone in the step in which the dialog comes, or a second click would rate the card. The gear
-    // has the focus again by then, and the dialog gives it back to what had it.
+    // Gone in the step in which the dialog comes: the gear has the focus again by then, and the
+    // dialog gives it back to what had it.
     if (Platform.OS === "web") setMenuKey((key) => key + 1);
     open();
   }

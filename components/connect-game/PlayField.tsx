@@ -7,6 +7,7 @@ import { SwipeTrail } from "./SwipeTrail";
 import { ScoreHUD } from "./ScoreHUD";
 import { FloatingLabel } from "@/components/FloatingLabel";
 import type { Bubble, BubbleKind, GameState } from "@/lib/connect-game/types";
+import { measureInViewport } from "@/lib/viewport-position";
 import { evaluateSwipe } from "@/lib/connect-game/matcher";
 import { applyMatch, handleInvalidSwipe } from "@/lib/connect-game/engine";
 
@@ -45,6 +46,7 @@ interface PlayFieldProps {
   onStateChange: () => void;
 }
 
+/** Has to be right in the page, from whose edges phones place what floats over the field. */
 export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
   const [fieldSize, setFieldSize] = useState({ width: 0, height: 0 });
   const [trailPoints, setTrailPoints] = useState<{ x: number; y: number }[]>([]);
@@ -53,6 +55,7 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
   const [invalidTicks, setInvalidTicks] = useState<Record<string, number>>({});
   const [reveals, setReveals] = useState<RevealItem[]>([]);
   const revealKeyRef = useRef(0);
+  const fieldRef = useRef<View>(null);
   const collectedRef = useRef<Set<string>>(new Set());
   const debounceRef = useRef(false);
 
@@ -116,8 +119,10 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
           );
           const text = getMissingKindText(state, match.entryId, matchedKinds);
           if (text) {
-            const key = ++revealKeyRef.current;
-            setReveals((prev) => [...prev, { key, text, x: lastX, y: lastY }]);
+            measureInViewport(fieldRef.current, (x, y) => {
+              const key = ++revealKeyRef.current;
+              setReveals((prev) => [...prev, { key, text, x: x + lastX, y: y + lastY }]);
+            });
           }
         }
       } else if (isInvalid) {
@@ -181,52 +186,54 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
   }, []);
 
   return (
-    <View className="flex-1">
-      <ScoreHUD state={state} />
+    <>
+      <View className="flex-1">
+        <ScoreHUD state={state} />
 
-      <GestureDetector gesture={panGesture}>
-        <View className="flex-1 bg-background" onLayout={onLayout}>
-          {fieldSize.width > 0 &&
-            state.bubbles.map((bubble) => (
-              <BubbleView
-                key={bubble.id}
-                bubble={bubble}
-                fieldWidth={fieldSize.width}
-                fieldHeight={fieldSize.height}
-                now={now}
-                invalidTick={invalidTicks[bubble.id]}
-                pitchAccent={
-                  bubble.kind === "reading"
-                    ? state.entries
-                        .get(bubble.entryId)
-                        ?.pitchAccents.find((pa) => pa.reading === bubble.text)
-                    : undefined
-                }
+        <GestureDetector gesture={panGesture}>
+          <View ref={fieldRef} className="flex-1 bg-background" onLayout={onLayout}>
+            {fieldSize.width > 0 &&
+              state.bubbles.map((bubble) => (
+                <BubbleView
+                  key={bubble.id}
+                  bubble={bubble}
+                  fieldWidth={fieldSize.width}
+                  fieldHeight={fieldSize.height}
+                  now={now}
+                  invalidTick={invalidTicks[bubble.id]}
+                  pitchAccent={
+                    bubble.kind === "reading"
+                      ? state.entries
+                          .get(bubble.entryId)
+                          ?.pitchAccents.find((pa) => pa.reading === bubble.text)
+                      : undefined
+                  }
+                />
+              ))}
+
+            {/* Swipe trail */}
+            {fieldSize.width > 0 && (
+              <SwipeTrail
+                points={trailPoints}
+                width={fieldSize.width}
+                height={fieldSize.height}
+                isActive={isSwipeActive}
               />
-            ))}
+            )}
+          </View>
+        </GestureDetector>
+      </View>
 
-          {/* Swipe trail */}
-          {fieldSize.width > 0 && (
-            <SwipeTrail
-              points={trailPoints}
-              width={fieldSize.width}
-              height={fieldSize.height}
-              isActive={isSwipeActive}
-            />
-          )}
-
-          {/* Reveal missing kind on match (pairs mode) */}
-          {reveals.map((r) => (
-            <FloatingLabel
-              key={r.key}
-              text={r.text}
-              screenX={r.x}
-              screenY={r.y}
-              onDone={() => removeReveal(r.key)}
-            />
-          ))}
-        </View>
-      </GestureDetector>
-    </View>
+      {/* Reveal missing kind on match (pairs mode) */}
+      {reveals.map((r) => (
+        <FloatingLabel
+          key={r.key}
+          text={r.text}
+          screenX={r.x}
+          screenY={r.y}
+          onDone={() => removeReveal(r.key)}
+        />
+      ))}
+    </>
   );
 }

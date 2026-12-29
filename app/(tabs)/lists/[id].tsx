@@ -12,6 +12,7 @@ import {
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useNavigation, useRouter, useFocusEffect } from "expo-router";
 import { useTabRouter } from "@/lib/navigation";
+import { measureInViewport } from "@/lib/viewport-position";
 import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
@@ -202,9 +203,8 @@ export default function ListDetailScreen() {
   }
 
   function openMenu() {
-    // Not `measureInWindow`, which on Android leaves out the status bar that a `Modal` starts under.
-    pageRef.current?.measure((_x, _y, width, _height, pageX, pageY) => {
-      setMenuPlace({ top: pageY + 4, right: Dimensions.get("window").width - pageX - width + 16 });
+    measureInViewport(pageRef.current, (x, y, width) => {
+      setMenuPlace({ top: y + 4, right: Dimensions.get("window").width - x - width + 16 });
       setMenuVisible(true);
     });
   }

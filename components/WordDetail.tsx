@@ -6,13 +6,13 @@ import {
   Platform,
   InteractionManager,
   ActivityIndicator,
-  Dimensions,
 } from "react-native";
 import { useNavigation } from "expo-router";
 import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
+import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,9 +64,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const { handlePress, handleLongPress, popoverVisible, dismissPopover, onListToggled } =
     useQuickBookmark(entryId, isBookmarked);
   const bookmarkRef = useRef<View>(null);
-  const [bookmarkAnchor, setBookmarkAnchor] = useState<
-    { top: number; right: number } | undefined
-  >();
+  const [menuButton, setMenuButton] = useState<MenuButton>();
   const [wordParts, setWordParts] = useState<LookupResult[]>([]);
   const [counters, setCounters] = useState<
     {
@@ -82,9 +80,8 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const examplesRequest = useRef(0);
 
   function measureAndRun(callback: () => void) {
-    bookmarkRef.current?.measureInWindow((x, y, width, height) => {
-      const screenWidth = Dimensions.get("window").width;
-      setBookmarkAnchor({ top: y + height + 4, right: screenWidth - x - width });
+    measureMenuButton(bookmarkRef.current, (button) => {
+      setMenuButton(button);
       callback();
     });
   }
@@ -496,10 +493,10 @@ export function WordDetail({ entryId }: WordDetailProps) {
         visible={popoverVisible}
         onClose={() => {
           dismissPopover();
-          setBookmarkAnchor(undefined);
+          setMenuButton(undefined);
         }}
         entryId={entryId}
-        anchorPosition={bookmarkAnchor}
+        button={menuButton}
         onListToggled={onListToggled}
       />
     </ScrollView>
