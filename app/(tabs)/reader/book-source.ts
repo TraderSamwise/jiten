@@ -1,13 +1,12 @@
-import { barsNotCounted, parseStoredBook } from "@tradersamwise/jiten-reader-core";
+import { lengthBeforeBars } from "@tradersamwise/jiten-reader-core";
 import type { ReaderBookRecord, ReaderBookSource } from "@tradersamwise/jiten-reader-react-native";
 
 /** Until March 2026 a place was the share of the book read, in `scroll_position`. */
 function readPlace(row: any): Pick<ReaderBookRecord, "charOffset" | "totalChars"> {
   if (row.char_offset || !row.scroll_position || !row.raw_content)
     return { charOffset: row.char_offset ?? 0, totalChars: row.total_chars ?? 0 };
-  const model = parseStoredBook(row.source, row.raw_content);
   // In the count of then, which the reader converts with the place.
-  const totalChars = model.totalChars - barsNotCounted(model);
+  const totalChars = lengthBeforeBars(row.source, row.raw_content);
   return { charOffset: Math.round(row.scroll_position * totalChars), totalChars };
 }
 

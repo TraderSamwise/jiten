@@ -1,4 +1,6 @@
 export * from "./aozora-parser";
+export * from "./book-notation";
+export * from "./former-places";
 export * from "./html-text";
 export * from "./reader-html";
 export * from "./reader-model";

@@ -301,12 +301,35 @@ test("a book with notes on its words shows each word once, and skips nothing", a
   expect(page.elements).toEqual(["P", "EM"]);
 });
 
-/** The page shows these brackets, which the model does not count, so it is three ahead. */
-test("a slice that starts before the end of the page takes its place there", async () => {
-  const lead = `と《み》${"あ".repeat(SLICE - 1)}`;
-  const page = await readThrough(`${lead}犬鳥｜山猫《やまねこ》${REST}`, "import");
-  // Three characters on is inside the group, so the slice starts at 山, two on.
-  expect(page.text).toBe(`と《み》${"あ".repeat(SLICE - 2)}山猫${REST}`);
+/** JTN-141: the page showed names in brackets that the model did not count, and skipped as much. */
+describe("a book with names in brackets", () => {
+  const lines = (line: string) => Array.from({ length: 150 }, () => line).join("\n");
+
+  test.each([
+    ["import", "彼は《火の技》を使い、《》と《終。", "彼は《火の技》を使い、《》と《終。"],
+    ["import", "彼は固有技能《鑑定》を使う。", "彼は固有技能を使う。"],
+    ["syosetu", "固有技能《鑑定》を使う｜山猫《やまねこ》。", "固有技能《鑑定》を使う山猫。"],
+    ["article", "代表作《睡蓮》と《橋》を見た。", "代表作《睡蓮》と《橋》を見た。"],
+    ["article", "［＃注］　一｜二、［＃「二」に傍点］", "［＃注］　一｜二、［＃「二」に傍点］"],
+  ] as const)("%s: %s is read to its end", async (source, line, shown) => {
+    const page = await readThrough(lines(line), source);
+    expect(page.atEnd).toBe(true);
+    expect(page.text).toBe(shown.repeat(150));
+    const place = shown.length * 120 + 2;
+    expect((await page.lookAfterJumpTo(place)).at).toBe(shown.repeat(2).slice(2, 7));
+  });
+
+  test("opens where it did if saved before they were counted", async () => {
+    const line = "彼は《技》を使う。";
+    const counted = line.length - 3;
+    const back = (SLICE / 3) * 10;
+    const page = await readThrough(`${lines(line)}\n`.repeat(8), "syosetu", {
+      charOffset: counted * 200 + back,
+      totalChars: counted * 1200,
+    });
+    expect(page.openedAt).toBe(line.length * 200 + back);
+    expect(page.saves[0]).toMatchObject({ totalChars: line.length * 1200 });
+  });
 });
 
 test.each([

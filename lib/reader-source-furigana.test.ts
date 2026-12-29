@@ -5,7 +5,6 @@
  * so we duplicate the logic here for unit testing.
  */
 import { describe, it, expect } from "vitest";
-import { hasAozoraMarkup } from "@tradersamwise/jiten-reader-core";
 import { stripRubyTags } from "../packages/japanese-reader/src/furigana";
 import type {
   FuriganaMatchLevel,
@@ -13,10 +12,6 @@ import type {
 } from "../packages/japanese-reader/src/furigana-types";
 
 // ── Duplicated helpers (same logic as [bookId].tsx) ──
-
-function bookHasSourceFurigana(rawContent: string): boolean {
-  return /<ruby[\s>]/.test(rawContent) || hasAozoraMarkup(rawContent);
-}
 
 function hasFuriganaActive(
   sourceDefault: boolean,
@@ -55,28 +50,6 @@ const anyKanjiN3Only: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, bool
 };
 
 // ── Tests ──
-
-describe("bookHasSourceFurigana", () => {
-  it("detects Aozora 《》 markup", () => {
-    expect(bookHasSourceFurigana("坐《すわ》っている")).toBe(true);
-  });
-
-  it("detects XHTML <ruby> tags", () => {
-    expect(bookHasSourceFurigana("<ruby>漢字<rt>かんじ</rt></ruby>")).toBe(true);
-  });
-
-  it("detects Aozora annotations ［＃", () => {
-    expect(bookHasSourceFurigana("text ［＃改ページ］")).toBe(true);
-  });
-
-  it("returns false for plain text", () => {
-    expect(bookHasSourceFurigana("これは普通のテキストです")).toBe(false);
-  });
-
-  it("returns false for empty string", () => {
-    expect(bookHasSourceFurigana("")).toBe(false);
-  });
-});
 
 describe("hasFuriganaActive", () => {
   describe("book WITH source furigana", () => {
