@@ -396,6 +396,31 @@ more — 1500 taps, 159 distinct, including everything above plus 時, なんて
 — but regresses the particle と to 戸 on **118 taps**, plus 時 とき → じ and 二十
 → はたち. Dropping the term outright keeps the wins without that.
 
+### New JLPT levels move no tap and no reading, only what is shown
+
+Dictionary version 27 changes the level of 303 words and 39 kanji. The level is in no score, so
+the words, their order and the readings stay. It decides the badge on the tapped word and, for a
+reader who shows furigana only from a level on, which words have it.
+
+Measured with the old and the new levels in the same dictionary. Only text with a changed word
+can differ, so the taps were picked near one, and 3,500 unfiltered taps showed that this misses
+none.
+
+| Measured                                      |      n | Other word, order or reading | Other level |
+| --------------------------------------------- | -----: | ---------------------------: | ----------: |
+| Taps in Bocchan, near a changed word          |  3,500 |                            0 |          89 |
+| Taps in 6,000 sentences of Tatoeba, likewise  |  2,500 |                            0 |          76 |
+| Furigana surfaces, the whole of Bocchan       | 19,887 |                            0 |         681 |
+| Furigana surfaces, 1,000 sentences of Tatoeba |  9,478 |                            0 |         278 |
+
+Of the 3,568 readings that Bocchan shows for words of N3 and harder, 21 go and 26 come. For words
+of N4 and harder it is 7 and 10 of 4,959, for N2 and harder 20 and 24 of 2,303, for kanji of N3 and
+harder 22 and 15 of 1,445. Most follow the level: 癖 is N4 now, 分 (ふん) N5.
+
+**Accepted:** three wrong readings are shown to more readers, as the rare word they come from is no
+longer N4 but N2: 出来 しゅったい (5 in Bocchan), 下手 したて (2) and 埋める うずめる (2). The reading
+was chosen before too. It is an error of the resolver, and the wrong level hid it.
+
 ### A word in kana is first the one written so
 
 A tap on the particle は answered 歯 "tooth", に 荷 "load", こと 琴 "koto", で 出 and
