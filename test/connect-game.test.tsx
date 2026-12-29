@@ -75,6 +75,20 @@ it("does not count a pause as time played when the game is ended from it", async
   expect(duration_ms).toBeLessThan(4000);
 });
 
+it("shows and stores no time below zero when the clock is set back", async () => {
+  getDefaultStore().set(connectGameModeAtom, "zen");
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(ConnectGameScreen);
+  await press("Start");
+  await wait(3000);
+  vi.setSystemTime(Date.now() - 2 * 3_600_000);
+  await press("X");
+  expect(has("Game Over")).toBe(true);
+  expect(has(/-\d/)).toBe(false);
+  expect(await db.getAllAsync("SELECT duration_ms FROM game_scores")).toEqual([{ duration_ms: 0 }]);
+});
+
 it("keeps the player's pause when the app comes back, and lifts its own", async () => {
   await openBench({ mode: "srs", words: 4 });
   await openScreen(ConnectGameScreen);

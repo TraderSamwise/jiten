@@ -446,6 +446,13 @@ export async function press(label: string | RegExp) {
   await settle();
 }
 
+/** Taps the flag of the card in view; `press` would find that of the card under it. */
+export async function pressFlag() {
+  await look();
+  fireEvent.click(screen.getAllByText("Flag")[0]);
+  await settle();
+}
+
 /** Taps answered one after the other, with nothing drawn in between. */
 export async function slowTaps(...labels: (string | RegExp)[]) {
   await look();

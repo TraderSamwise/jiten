@@ -10,6 +10,7 @@
  */
 
 import type { SQLiteDatabase } from "expo-sqlite";
+import { CORRECT_STROKE_COUNTS_SQL } from "./stroke-count-corrections";
 
 export interface ClientDictMigration {
   version: number;
@@ -74,6 +75,13 @@ export const CLIENT_DICT_MIGRATIONS: ClientDictMigration[] = [
     // there: the index exists to spare a phone the cold page reads out of a
     // 120 MB file, and web has already paid for the whole dict in RAM, where
     // scanning 3,000 Heisig-indexed rows is not worth a boot failure.
+    inMemorySafe: false,
+  },
+  {
+    // Web keeps the wrong counts until the next published dict.
+    version: 26,
+    description: "Correct the stroke count of 84 kanji",
+    sql: [CORRECT_STROKE_COUNTS_SQL],
     inMemorySafe: false,
   },
 ];

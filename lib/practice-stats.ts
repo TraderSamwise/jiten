@@ -8,9 +8,10 @@ import { getDayLabel, getLogicalToday, shiftDay, sqlDayExpr } from "./day-bounda
  * card lay turned over for hours. See "Practice statistics" in docs/ARCHITECTURE.md.
  */
 export const ANSWER_LIMIT_MS = 60_000;
-const ANSWER_MS = `MIN(response_ms, ${ANSWER_LIMIT_MS})`;
+// Earlier builds stored a time below zero if the clock was set back meanwhile.
+const ANSWER_MS = `CASE WHEN response_ms >= 0 THEN MIN(response_ms, ${ANSWER_LIMIT_MS}) END`;
 /** Of a session, whose stored duration says how long its screen was open. */
-const SESSION_MS = `MIN(duration_ms, total_items * ${ANSWER_LIMIT_MS})`;
+const SESSION_MS = `MAX(0, MIN(duration_ms, total_items * ${ANSWER_LIMIT_MS}))`;
 
 /** An answer's event is stored right after its review, and no card returns sooner than in a minute. */
 const EVENT_FOLLOWS_WITHIN = "+30 seconds";

@@ -110,7 +110,7 @@ function databaseBytes(label: string): Buffer {
   db.exec(`
     CREATE TABLE word (label TEXT); INSERT INTO word VALUES ('${label}');
     CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT);
-    CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER)`);
+    CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER, stroke_count INTEGER)`);
   db.close();
   const bytes = fs.readFileSync(file);
   fs.rmSync(file);

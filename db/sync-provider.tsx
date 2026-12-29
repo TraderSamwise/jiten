@@ -128,6 +128,10 @@ export function shouldSyncOnTick(tick: number, isDirty: boolean, forceEveryN: nu
   return isDirty || tick >= forceEveryN;
 }
 
+/** Less than no time has passed if the clock was set back, and then nobody knows how much. */
+const isRecent = (elapsedMs: number, withinMs = SYNC_INTERVAL_MS) =>
+  elapsedMs >= 0 && elapsedMs < withinMs;
+
 /** Pure decision: what should happen on app state change? */
 export function getStateChangeAction(
   state: "active" | "background",
@@ -136,7 +140,7 @@ export function getStateChangeAction(
   syncIntervalMs: number,
 ): "visible" | "silent" | "skip" {
   if (state === "active") {
-    return isDirty || elapsedMs >= syncIntervalMs ? "visible" : "skip";
+    return isDirty || !isRecent(elapsedMs, syncIntervalMs) ? "visible" : "skip";
   }
   // Going to background
   return isDirty ? "silent" : "skip";
@@ -321,7 +325,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       } else {
         // Skip if last sync was within the sync interval
         const elapsed = lastSyncRow ? Date.now() - new Date(lastSyncRow.value).getTime() : Infinity;
-        if (elapsed < SYNC_INTERVAL_MS) {
+        if (isRecent(elapsed)) {
           // Deleting data needs the client before the next sync does.
           requireNoSyncPause(userDb)
             .then(connect)

@@ -6,6 +6,7 @@
  */
 
 import * as fs from "fs";
+import { STROKE_COUNT_CORRECTIONS } from "../../db/stroke-count-corrections";
 
 export interface KanjidicEntry {
   literal: string;
@@ -109,7 +110,7 @@ export function parseKanjidic(jsonPath: string): Map<string, KanjidicEntry> {
     result.set(ch.literal, {
       literal: ch.literal,
       grade: ch.misc.grade ?? null,
-      strokeCount: ch.misc.strokeCounts[0] || 0,
+      strokeCount: STROKE_COUNT_CORRECTIONS.get(ch.literal) ?? (ch.misc.strokeCounts[0] || 0),
       frequencyRank: ch.misc.frequency ?? null,
       jlptOld,
       jlptLevel: null, // Derived from word JLPT data by migration 017

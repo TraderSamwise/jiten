@@ -46,6 +46,13 @@ describe("saveGameScore", () => {
     expect(rows[0].score).toBe(250);
   });
 
+  test("stores no time below zero", async () => {
+    await saveGameScore(db, makeScore({ durationMs: -7_184_000 }));
+    expect(await rawDb.getAllAsync("SELECT duration_ms FROM game_scores")).toEqual([
+      { duration_ms: 0 },
+    ]);
+  });
+
   test("inserts multiple scores", async () => {
     await saveGameScore(db, makeScore({ score: 100 }));
     await saveGameScore(db, makeScore({ score: 200 }));

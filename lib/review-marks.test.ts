@@ -88,14 +88,37 @@ describe("markForReview", () => {
   });
 });
 
+describe("changes made at once", () => {
+  const stored = async () => (await rawDb.getAllAsync("SELECT id FROM review_marks")).length;
+
+  test("end as the last one says", async () => {
+    void markForReview(db, 1001, null, "list-1", 3);
+    await unmarkForReview(db, 1001, null, 3);
+    expect(await stored()).toBe(0);
+    void markForReview(db, 1001, null, "list-1", 3);
+    void unmarkForReview(db, 1001, null, 3);
+    await markForReview(db, 1001, null, "list-1", 3);
+    expect(await stored()).toBe(1);
+  });
+
+  test("go on after one that failed, which its caller hears of", async () => {
+    await rawDb.runAsync("ALTER TABLE review_marks RENAME TO away");
+    const failed = markForReview(db, 1001, null, "list-1", 3);
+    await expect(failed).rejects.toThrow();
+    await rawDb.runAsync("ALTER TABLE away RENAME TO review_marks");
+    await markForReview(db, 1001, null, "list-1", 3);
+    expect(await stored()).toBe(1);
+  });
+});
+
 // ─── unmarkForReview ───
 
 describe("removeMark", () => {
   test("removes only that mark, and says whether it was there", async () => {
     const id = await markForReview(db, 1001, null, "list-1", 3);
     await markForReview(db, 1002, null, "list-1", 3);
-    expect(await removeMark(db, id!)).toBe(true);
-    expect(await removeMark(db, id!)).toBe(false);
+    expect(await removeMark(db, id!)).toBe(new Date().toISOString());
+    expect(await removeMark(db, id!)).toBeNull();
     expect(await isMarkedToday(db, 1002, null, 3)).toBe(true);
   });
 });
@@ -129,6 +152,17 @@ describe("unmarkForReview", () => {
 
     const rows = await rawDb.getAllAsync("SELECT * FROM review_marks");
     expect(rows).toHaveLength(1); // old mark remains
+  });
+
+  test("removes the mark of an earlier day it is told of, and none before that", async () => {
+    for (const day of ["15", "16", "17"]) {
+      vi.setSystemTime(new Date(`2026-06-${day}T15:00:00Z`));
+      await markForReview(db, 1001, null, "list-1", 3);
+    }
+    await unmarkForReview(db, 1001, null, 3, new Date("2026-06-16T20:00:00Z"));
+    expect(await rawDb.getAllAsync("SELECT marked_at FROM review_marks")).toEqual([
+      { marked_at: "2026-06-15T15:00:00.000Z" },
+    ]);
   });
 
   test("handles kanji entries", async () => {

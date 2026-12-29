@@ -550,8 +550,9 @@ Expo Router syncs React Navigation state to browser history via `useLinking.js`.
 
 **The browser's buttons** (`lib/browser-history.ts`): a `popstate` listener comes before expo-router's and stops the event, so no stored state is restored (problem 3). It is added as the module loads, with the root layout, since expo-router adds its own in an effect. The order is what counts: Chrome calls the listeners of `window` in the order they were added and ignores `capture` there, while jsdom calls those with `capture` first. `components/BrowserHistory.tsx` only hands it the router. The listener opens the address that the browser has moved to:
 
-- Back to a page that is still in the open tab's stack (`pagesAbove()`) pops the pages above it, so it is as it was left.
-- Forward within the open tab pushes the page, so that the one below stays.
+- Back to a page that is still in the open tab's stack (`pagesAbove()`) pops the pages above it, so it is as it was left. So does back from the sign-up to the sign-in, which are in the stack around the tabs.
+- A step to the page that is open goes on by one more. On a switch between tabs expo-router may write the address over the entry of the tab that was left, instead of adding one, and then two entries next to each other are of the same page. Such a step never goes onto the exit guard, nor on among the entries from before a reload, whose numbers are not known.
+- Forward within the open tab, or from the sign-in to the sign-up, pushes the page, so that the one below stays.
 - Anything else, such as a page in another tab or one that is gone, is opened with `router.replace()`.
 
 expo-router answers each of these by moving the browser, which has moved already. So the module stands between the two: it numbers the history entries, and `history.go()` and `pushState()` leave the browser where it is when they are the answer to a step of the user's.
@@ -878,7 +879,7 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 Uses Clerk (`@clerk/clerk-expo`) for email + password auth with optional email verification / MFA. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
-Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state.
+Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
@@ -1127,11 +1128,11 @@ The sync system follows these rules exactly:
 2. **Sync loop** — A single `setInterval` at `SYNC_INTERVAL_MS` (30s). Each tick increments a counter. If dirty, or if the last sync did not get through, syncs silently. Every `FORCE_SYNC_EVERY_N` ticks (10 = 5 min), syncs unconditionally (catches remote-only changes). Both constants are factored out at the top of the file.
 3. **Visible sync triggers** — Importing, creating, or deleting lists/books calls `triggerSync()` for immediate visible sync.
 4. **markDirty actions** — Adding/removing a word from a list, changing ebook page (scroll), finishing a game, rating an SRS card, saving kanji notes, changing flashcard settings, clearing SRS statistics, renaming a list.
-5. **Foreground handler** — On app return to foreground: if dirty OR elapsed since last sync >= `SYNC_INTERVAL_MS`, visible sync. Otherwise skip.
+5. **Foreground handler** — On app return to foreground: if dirty OR elapsed since last sync >= `SYNC_INTERVAL_MS`, visible sync. Otherwise skip. A last sync in the future, as after the clock was set back, counts as long ago.
 6. **Background handler** — On app going to background: if dirty, attempt silent sync (fire-and-forget).
 7. **Any sync clears dirty** — After any successful sync (loop, explicit, foreground), `dirtyRef` and persisted `sync_dirty` are cleared, unless something was marked changed while it ran.
 8. **A sync resets the loop timer** — After a success, and after a failure that was announced so that its banner stays for its 15 seconds, `resetInterval()` restarts the loop countdown and resets the tick counter.
-9. **App load** — Init effect checks persisted `sync_dirty` flag (→ visible sync) and `last_sync_at` elapsed time (→ visible sync if > `SYNC_INTERVAL_MS`).
+9. **App load** — Init effect checks persisted `sync_dirty` flag (→ visible sync) and `last_sync_at` elapsed time (→ visible sync if > `SYNC_INTERVAL_MS`, or if it lies in the future).
 10. **Size-1 queue** — If a sync is in progress, exactly one more can be queued. `asked` is sticky-true, `silent` is sticky-false. Queue drains in `finally`, or most often shares the failure of a sync that found no connection.
 
 #### What calls what
@@ -1620,7 +1621,7 @@ The app uses a configurable "day reset hour" (default 3am, range 0–6) to defin
 
 - **SRS due cutoff** — both Simple SRS and FSRS show all cards due before the next reset hour as "due today". A card due at 11pm tonight shows as due even if you study at 9am. This matches expected's behavior of showing all cards due within the current day, so time-of-day doesn't affect which cards appear.
 - **Stats and streaks** — daily activity, streaks, and heatmap data bin by logical day.
-- **Review marks** — marks are deduplicated per logical day.
+- **Review marks** — marks are deduplicated per logical day. The study screen remembers since when each word is flagged, so that taking a flag off also removes the mark of an evening before.
 
 All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 
@@ -1664,6 +1665,7 @@ A list studied in order (`add_order`) has no schedule, only the learner's place 
 - **New cards:** opening an FSRS session gives every word a card, so a card in state 0 counts as new, like a word without one
 - **Reset Progress** (below the statistics of a list) resets the schedule of the list's cards, or the place in a list studied in order. Events, reviews and session summaries stay, as they do for a deleted list, and so do the streak, the activity and the leeches. No scheduler reads the reviews
 - **One answer counts as 60 seconds at most** (`ANSWER_LIMIT_MS`), and a session as 60 seconds for each answer. A card turned over and answered 8 hours later counted as 8 hours of practice. The limit applies as the statistics are read, so it also corrects what is already stored, and `response_ms` and `duration_ms` keep what was measured (the sync needs the latter to tell when a session ended)
+- **No time below zero.** If the clock is set back while a card is open, the answer is stored without a time and a session lasts 0 at least. Rows stored below zero before that count as 0 when they are read
 - **Why 60.** Answer times never leave the device, so there is no set of real ones to measure, and the limit follows from what an answer consists of. For flashcards the time runs only from turning the card over to rating it. For typing it runs from the question: of the 22,575 readings in `data/jlpt-words.csv` the median has 4 kana, 99% have at most 9 and the longest has 22, which is 22 seconds at a slow one kana a second. The slowest is writing a kanji: of the 3,165 in `data/rtk-primitives.json` the median has 11 strokes, 99% have at most 21 and the longest has 29, so 21 to 29 seconds at one stroke a second. 60 seconds leaves twice that for recalling it, and an answer left lying costs a minute, not a day
 
 ### Simple SRS (`stores/simple-srs.ts`)
@@ -1701,7 +1703,8 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     inside `loadQueue`, less the unseen cards this session has already answered — so
     "Continue Studying" tops the session up to the cap rather than granting another one.
     Smart Review and the flagged-cards list are exempt (`isEphemeralListId`), since both are
-    assembled on purpose and are entirely new
+    assembled on purpose and are entirely new. Only answers since the reset hour count: a
+    session that runs over it gets the new day's cards, but not again what it finished since
   - The due pool is loaded in two parts: graduated cards due today, uncapped — that is the
     real review load — and cards still in learning, capped at `learningCapFor()` (three
     times `new_per_session`), ordered most-recently-answered first and placed at the head
@@ -1877,6 +1880,10 @@ Guidelines for client migrations:
 - Off web they start from the version in the file's own `dict_meta`. The full dictionary is migrated as it is installed, since the version the app stores is the mini one's
 - On web nothing is saved: those marked `inMemorySafe` run again at each launch
 - Test with `yarn test` (migration runner has dedicated vitest coverage)
+
+#### Stroke counts
+
+They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 24 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. That of 參 has two strokes stored twice, and the count of 耂 is that of 老. So do not take the count from the diagrams alone.
 
 #### jiten-data public repo
 

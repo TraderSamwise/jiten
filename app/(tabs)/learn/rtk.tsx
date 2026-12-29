@@ -190,7 +190,7 @@ function ReviewPane({
         <Text className="mt-1 text-sm text-muted-foreground">
           {counts.unseen > 0
             ? `${counts.unseen} crowned frame${counts.unseen === 1 ? "" : "s"} waiting to be scheduled`
-            : nextCardLine(counts.nextDueAt, counts.dueThrough)}
+            : nextCardLine(counts.nextDueAt, counts.dueThrough, dayResetHour)}
         </Text>
         <Text className="mt-2 text-xs text-muted-foreground">
           {Math.min(counts.scheduled, RTK_PATH_FRAME_COUNT)} of {RTK_PATH_FRAME_COUNT} frames carded

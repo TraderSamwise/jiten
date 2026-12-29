@@ -23,6 +23,7 @@ vi.mock("@/components/ui/button", () => ({
 }));
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => h.goBack }));
 vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
+vi.mock("@/lib/auth", () => ({ withClerk: (Page: React.ComponentType) => Page }));
 vi.mock("@clerk/clerk-expo", () => ({
   useSignIn: () => ({ isLoaded: false }),
   useSignUp: () => ({ isLoaded: false }),

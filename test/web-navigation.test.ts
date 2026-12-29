@@ -226,6 +226,70 @@ describe("the browser's back and forward buttons", () => {
     expect(app.entries).toBe(entries);
   });
 
+  it.each([
+    ["/lists/L1", "Lists", "Learn"],
+    ["/settings", "Settings", "Learn"],
+  ])("leave %s at once after another tab was opened from it", async (page, tab, other) => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push(page));
+    await app.press(other);
+    await app.press(tab);
+    expect(app.page).toBe(`${page} 0`);
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+    await app.browserGoes(1);
+    expect([app.address, app.page]).toEqual([page, `${page} 0`]);
+  });
+
+  it("do not leave the app where the first page was opened again", async () => {
+    app = await WebApp.open("/lists/L1", "/elsewhere");
+    await app.press("Tap");
+    await app.press("Learn");
+    await app.press("Lists");
+    for (let i = 0; i < 2; i++) {
+      await app.browserGoes(-1);
+      expect([app.address, app.page]).toEqual(["/lists/L1", "/lists/L1 1"]);
+    }
+  });
+
+  it("do not leave the app at the first step too many after a jump to before a reload", async () => {
+    // The first is the guard of that time.
+    app = await WebApp.open("/lists/L1", "/elsewhere", ["/lists", "/lists", "/lists/L1"]);
+    for (const id of [1, 2, 3]) await app.follow((router) => router.pushWord(id));
+    await app.browserGoes(-5);
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+    await app.browserGoes(-1);
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+
+  it("go forward to the sign-up and leave the sign-in below it", async () => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push("/sign-in"));
+    await app.press("Tap");
+    await app.follow((router) => router.push("/sign-up"));
+    await app.browserGoes(-1);
+    await app.browserGoes(1);
+    expect(app.address).toBe("/sign-up");
+    await app.press("Back");
+    expect([app.address, app.page]).toEqual(["/sign-in", "/sign-in 1"]);
+    await app.press("Leave");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+
+  it.each(["/lists/L1", "/sign-in"])(
+    "lead from sign-up, begun on %s, to the sign-in as it was left",
+    async (from) => {
+      app = await WebApp.open(from);
+      if (from !== "/sign-in") await app.follow((router) => router.push("/sign-in"));
+      await app.press("Tap");
+      await app.follow((router) => router.push("/sign-up"));
+      await app.browserGoes(-1);
+      expect([app.address, app.page]).toEqual(["/sign-in", "/sign-in 1"]);
+      await app.press("Leave");
+      expect(app.address).toBe(from === "/sign-in" ? "/lists" : from);
+    },
+  );
+
   it("do not leave the app at the first step too many", async () => {
     app = await WebApp.open("/lists/L1", "/elsewhere");
     await app.browserGoes(-1);
