@@ -51,10 +51,10 @@ function replaceGaiji(xhtml: string, character: (note: string) => string): strin
 
 /**
  * The text of a book as Aozora Bunko publishes it, which is XHTML even when it
- * has no ruby, in the notation of Aozora's own text.
+ * has no ruby, in the notation of Aozora's own text, or with no more than ※ for a gaiji.
  */
-export function aozoraXhtmlToText(xhtml: string): string {
-  return htmlToText(replaceGaiji(xhtml, (note) => `※${note}`));
+export function aozoraXhtmlToText(xhtml: string, { gaijiNotes = true } = {}): string {
+  return htmlToText(replaceGaiji(xhtml, (note) => (gaijiNotes ? `※${note}` : "※")));
 }
 
 const NO_SPAN = "(?:(?!</?span)[\\s\\S])*";
@@ -64,7 +64,7 @@ const NOTE_TAG = `<span class="notes">${NO_SPAN}(?:<span[^>]*>${NO_SPAN}</span\\
 export const NOTE_TAGS = new RegExp(NOTE_TAG, "gi");
 /** The notes on a ※ in a word with a reading come after all of the word. */
 const WITH_NOTES = new RegExp(
-  `(<ruby\\b(?:(?!</ruby)[\\s\\S])*</ruby\\s*>|※)((?:${NOTE_TAG})+)`,
+  `(<ruby\\b(?:(?!</?ruby\\b)[\\s\\S])*</ruby\\s*>|※)((?:${NOTE_TAG})+)`,
   "gi",
 );
 

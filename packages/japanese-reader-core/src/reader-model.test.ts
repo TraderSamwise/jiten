@@ -50,7 +50,16 @@ const TEXTS: [string, TextFormat, string][] = [
 /** Bits of notation in every order, whole and broken. The same ones each time. */
 test("text of any kind is counted as the page counts it, wherever it is cut", () => {
   const BITS = [..."犬あ《》｜|［＃］※　\n「。」<&;"].concat(
-    ["《いぬ》", "※［＃「x」］", "［＃「あ」に傍点］", "［＃改ページ］", "［＃3字下げ］"],
+    [
+      "《いぬ》",
+      "※［＃「x」］",
+      "※［＃「石」、U+25954］",
+      "［＃「［あ］」は見出し］",
+      "「［」",
+      "［＃「あ」に傍点］",
+      "［＃改ページ］",
+      "［＃3字下げ］",
+    ],
     ["［＃字下げ終わり］", "[#改ページ]", "\0", "𠮟", "&amp;", "<b>"],
   );
   let seed = 1;
@@ -140,6 +149,13 @@ test("a described character stays with its reading, whichever side of it is cut"
   expect(sliceContent(model, 3, 1, 0)).toMatchObject({ charOffset: 3, endChar: 4, text: "あ" });
 });
 
+test("a gaiji of two units is never cut in half", () => {
+  const gaiji = "※［＃「石」、U+25954］";
+  const model = parseBookContent(`あ${gaiji}い`, "aozora");
+  expect(sliceContent(model, 0, 2, 0)).toMatchObject({ text: `あ${gaiji}`, endChar: 3 });
+  expect(sliceContent(model, 2, 2, 0)).toMatchObject({ text: `${gaiji}い`, charOffset: 1 });
+});
+
 test("a word keeps its emphasis note when the cut is between them", () => {
   const model = parseBookContent(
     "は※［＃「x」］《が》［＃「※」に傍点］とつうや［＃「つうや」に傍点］は",
@@ -216,6 +232,19 @@ describe("a place that an earlier version saved", () => {
       // As the page counted it since, which can differ a little from the count here.
       expect(now(text, expected, today * 20 + 1, 0, "aozora")).toBe(expected);
     });
+  });
+
+  test("in a download whose only notation is a gaiji, of which nothing was taken off", () => {
+    const gaiji = '<img class="gaiji" alt="※(「石」、U+25954)" />';
+    const text = `　一の番。<br />\n${`犬と${gaiji}。<br />\n`.repeat(20)}底本：「あ」<br />\n入力：い`;
+    const model = parseStoredBook("aozora", text);
+    // ※ was one character, and what is there now is two units.
+    const [first, line] = ["　一の番。".length, "犬と※。".length];
+    const then = first + line * 20 + "底本：「あ」入力：い".length;
+    expect(model.rawText.startsWith("　一の番。")).toBe(true);
+    expect(model.totalChars).toBe(then + 20);
+    expect(now(text, first + line * 12, then, 0, "aozora")).toBe(first + (line + 1) * 12);
+    expect(now(text, then, then, 0, "aozora")).toBe(then + 20);
   });
 
   test("in the count of then, which took part of a note in a note for text", () => {

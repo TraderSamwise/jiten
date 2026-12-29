@@ -75,6 +75,8 @@ function boot(html: string) {
     loadedEndChar: field("loadedEndChar"),
     totalChars: field("totalChars"),
     canonicalCharOffset: -1,
+    // Left over from the page before, it would say that this one shows the end.
+    paginated: false,
     totalPages: 1,
     columnWidth: 10,
   });

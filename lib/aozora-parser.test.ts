@@ -110,6 +110,15 @@ describe("Emphasis dots (bouten)", () => {
     );
   });
 
+  test.each([
+    ["text in brackets", "［第一章］［＃「［第一章］」は中見出し］あ", "［第一章］あ"],
+    ["a note in a note", "石［＃「※［＃「※［＃「石」、U+25954］」、U+25954］」に傍点］あ", "石あ"],
+    ["one bracket", "［あ［＃「［」はママ］い［う］え］［＃「］」はママ］", "［あい［う］え］"],
+    ["one bracket, not in quotes", "あ［＃［はママ］い［う］え", "あい［う］え"],
+  ])("a note that quotes %s is not shown, and what follows is", (_name, text, shown) => {
+    expect(parseAozoraToHtml(text)).toBe(`<p>${shown}</p>`);
+  });
+
   test("a note with its word elsewhere adds nothing", () => {
     expect(parseAozoraToHtml("［＃「重要」に傍点］な事だ")).toBe("<p>な事だ</p>");
   });

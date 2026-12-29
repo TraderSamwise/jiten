@@ -142,6 +142,13 @@ describe("describedCharacter", () => {
     ["［＃「口＋它」、470-10］", "※"],
     ["［＃「口＋它」、165-1-12］", "※"],
     ["［＃「口＋它」、U+FFFFFF］", "※"],
+    ["［＃「口＋它」、U+110000］", "※"],
+    ["［＃「口＋它」、U+0041］", "※"],
+    ["［＃「口＋它」、U+009F］", "※"],
+    ["［＃「口＋它」、U+D800］", "※"],
+    ["［＃「口＋它」、U+FDD0］", "※"],
+    ["［＃「口＋它」、U+FFFF］", "※"],
+    ["［＃「口＋它」、U+2FFFE］", "※"],
     ["［＃「口＋它」、1-99-99］", "※"],
     ["", "※"],
   ])("%s is %s", (note, character) => {
@@ -178,8 +185,24 @@ describe("showAozoraMarkup", () => {
       `一※${note("「石」、U+25954、1-2")}${note(`「※${note("「石」、U+25954、1-2")}」に「二」の注記`)}三`,
       "一𥥔三",
     ],
+    [
+      "a word whose ruby has no end takes no notes from one after it",
+      `<ruby>※<rt>よみ</rt>と${ruby("※")}${note("「石」、U+25954、1-2")}`,
+      `<ruby>※<rt>よみ</rt>と${ruby("𥥔")}`,
+    ],
     ["and so are other pictures", '一<img class="illustration" src="a.png" alt="図" />', "一"],
   ])("%s", (_name, html, shown) => {
     expect(showAozoraMarkup(html)).toBe(shown);
   });
+
+  it.each(["U+003C", "U+0026", "U+003E"])("no character of markup comes from %s", (code) => {
+    const picture = `<img class="gaiji" alt="※(「石」、${code})" />`;
+    for (const gaiji of [picture, `※${note(`「石」、${code}`)}`, `${ruby("※")}${note(code)}`])
+      expect(showAozoraMarkup(`${gaiji}svg onload=x`)).toMatch(/※.*svg onload=x$/);
+  });
+
+  it("reads many words with no end in a moment", () => {
+    const html = "<ruby>石<rt>いし".repeat(20_000);
+    expect(showAozoraMarkup(html)).toBe(html);
+  }, 5_000);
 });

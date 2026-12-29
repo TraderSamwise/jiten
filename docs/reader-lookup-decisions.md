@@ -2104,9 +2104,10 @@ showed a broken image, and any other book `※`. A book with ruby also printed t
 
 Most notes name the character by its code, `U+25954` or `第3水準1-88-85`, and that character is
 now on the page. The second is a place in JIS X 0213. `gaiji-table.ts` has its rows without
-the kanji that Shift_JIS has, 4,935 characters in 21 KB. No other note is shown, also if it
-quotes a word with a note of its own. In the XHTML, the note on a `※` in a word with ruby
-comes after the whole word.
+the kanji that Shift_JIS has, 4,935 characters in 21 KB. A code that is no character, or one
+of ASCII, leaves `※`, so no note can put a tag into the page. No other note is shown, also if
+it quotes text in brackets or a word with a note of its own. In the XHTML, the note on a `※`
+in a word with ruby comes after the whole word.
 
 All that the page shows, in six books with ruby, one without and two text files:
 
@@ -2127,11 +2128,21 @@ markup of then and counted again without them. Of up to 60 places in each book, 
 the same text; one inside a note opens where the note was. In the text files all of 159
 places do, counted as the page of then did, which took a kanji of two units for one `※`.
 
+The hook saves a place only together with the length it was counted in, for such a book too.
+It used to save the length that the page reports, by itself, and later a place without one.
+With a row that an old version sent in between, that gave a place of one count and the length
+of the other, which was then converted for nothing. The model counts these books as the page
+does, with furigana on and off, so the page's report is not needed.
+
 Accepted:
 
 - A device that has not updated opens a new place in a book with ruby too early, by the notes
-  before it: at most 715 of 43,530 characters in 61619 and 1,587 of 309,714 in 1317. Sent back
-  without being read, it stays there. Books without notes are not affected.
+  before it: at most 715 of 43,530 characters in 61619 and 1,631 of 309,714 in 1317. It also
+  saves its own length on opening, so the updated device converts that place again. That adds
+  up each time the book goes to and fro, to 3,575 and about 8,000 after five rounds, and ends
+  when both devices have updated. Books without notes are not affected.
+- `※［＃「※」は底本では「…、U+775C」］` in a text file shows the character of the correction.
+  None of the files has one. In the XHTML such a note is told apart.
 - A character that the font of a device lacks shows as an empty box where `※` was.
 - `※` stays where a note names no code, though its description is dropped.
 

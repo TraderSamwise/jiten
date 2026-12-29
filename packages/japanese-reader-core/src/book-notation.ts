@@ -18,8 +18,12 @@ export interface Piece {
   note?: string;
 }
 
-/** A note can quote text that has notes, ［＃「※［＃「口＋它」、第3水準1-14-88］」に傍点］. */
-const NOTE = "［＃(?:[^［］]|［(?!＃)|［＃[^［］]*］)*］|\\[#改ページ\\]";
+/** Text in brackets that can quote more of it, as 「［第一章］」 or 「※［＃「口＋它」、第3水準1-14-88］」 do. */
+const BRACKETS = "［(?:[^［］]|［[^［］]*］)*］";
+/** 「［」 in a note is about that bracket, which has no other end. */
+const WHOLE_NOTE = `［＃(?:「[［］]」|(?!「[［］]」)[^［］]|${BRACKETS})*］`;
+/** One whose brackets do not match ends as soon as it can, or it would take in text after it. */
+const NOTE = `${WHOLE_NOTE}|(?!${WHOLE_NOTE})［＃(?:[^［］]|［(?!＃)|［＃[^［］]*］)*］|\\[#改ページ\\]`;
 const KANJI = "[々〆ヶ\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff\\u{20000}-\\u{3ffff}]";
 
 /**

@@ -1,9 +1,4 @@
-import {
-  hasAozoraMarkup,
-  NOTE_TAGS,
-  showAozoraMarkup,
-  stripAozoraBoilerplate,
-} from "./aozora-parser";
+import { NOTE_TAGS, showAozoraMarkup } from "./aozora-parser";
 import { readLine } from "./book-notation";
 import {
   parseBookContent,
@@ -62,8 +57,8 @@ const WITHOUT_BARS: FormerCount = {
 
 /** The text of a book as those versions took it, if they found notation in it. */
 function formerModel(source: string, rawContent: string): TextModel | null {
-  const text = storedText(source, rawContent);
-  return hasAozoraMarkup(text) ? parseBookContent(stripAozoraBoilerplate(text), "aozora") : null;
+  const { text, format } = storedText(source, rawContent);
+  return format === "aozora" ? parseBookContent(text, format) : null;
 }
 
 function formerLength({ rawText }: TextModel, { counted }: FormerCount): number {
@@ -132,8 +127,9 @@ function formerPageIndex({ rawText }: TextModel, from: number, length: number): 
 }
 
 /**
- * Where a place is now in a book with ruby of its own. Versions before JTN-143 showed the notes in it, and
- * counted them, as the page counts all of such a book. The length tells which count it was.
+ * Where a place is now in a book with ruby of its own. Versions before JTN-143 showed the
+ * notes in it, and counted them, as the page counts all of such a book. The length tells
+ * which count it was.
  */
 function placeInMarkup(model: TextModel, rawContent: string, place: number, length: number) {
   const former = parseBookContent(storedMarkup(rawContent), "html");

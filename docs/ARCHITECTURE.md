@@ -279,7 +279,7 @@ Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split int
 Handles format-aware text measurement and slicing for streaming pagination:
 
 - `parseBookContent()` → `TextModel` with total visible char count
-- Readings, notes and the `｜` before a word with a reading are not counted. Any other bar or bracket is on the page and counts. Places that were saved when some of those were not counted are converted by `placeNow()` (`former-places.ts`) once, when the book is opened: a book whose stored length is not today's was counted differently
+- Readings, notes and the `｜` before a word with a reading are not counted. Any other bar or bracket is on the page and counts. Places that were saved when some of those were not counted are converted by `placeNow()` (`former-places.ts`) once, when the book is opened: a book whose stored length is not today's was counted differently. So a place is always saved with the length it was counted in, and neither without the other
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping,
   and keeps a paragraph of up to 1,000 characters whole (a longer one is cut between sentences)

@@ -116,9 +116,19 @@ export function storedMarkup(rawContent: string): string {
   return keepBookMarkup(rawContent).replace(/\r\n?/g, "\n");
 }
 
-/** A book's text without its markup, if it is an Aozora download, which is XHTML. */
-export function storedText(source: string, rawContent: string): string {
-  return source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
+/**
+ * A book's text without its markup, if it is an Aozora download, which is XHTML, and without
+ * what Aozora puts around it, if it is in its notation. Gaiji are no sign of that: they were
+ * only ※ before JTN-143, and what is taken off must stay the same for the places saved then.
+ */
+export function storedText(source: string, rawContent: string) {
+  const isDownload = source === "aozora";
+  const text = isDownload ? aozoraXhtmlToText(rawContent) : rawContent;
+  const format: TextFormat = hasAozoraMarkup(text) ? "aozora" : "plain";
+  const strip =
+    format === "aozora" &&
+    (!isDownload || hasAozoraMarkup(aozoraXhtmlToText(rawContent, { gaijiNotes: false })));
+  return { text: strip ? stripAozoraBoilerplate(text) : text, format };
 }
 
 /** The text of a book as it is stored, in the form its places are counted in. */
@@ -130,10 +140,8 @@ export function parseStoredBook(source: string, rawContent: string): TextModel {
   // What comes from a web page has each reading marked, so any other bracket is text.
   if (source === "syosetu" || source === "article")
     return parseBookContent(rawContent, hasReadings(rawContent) ? "marked" : "plain");
-  const text = storedText(source, rawContent);
-  return hasAozoraMarkup(text)
-    ? parseBookContent(stripAozoraBoilerplate(text), "aozora")
-    : parseBookContent(text, "plain");
+  const { text, format } = storedText(source, rawContent);
+  return parseBookContent(text, format);
 }
 
 /** The number of the last line of which this is true, as it is of all before it, or -1. */
@@ -330,11 +338,13 @@ function cutAt(
   const moveTo = (from: number, to: number) =>
     cutAt(model, edge === "end" ? to : from, edge, longest);
 
-  // A word and its reading are one.
-  const word = pieces.find(({ start, end, word }) => word && start < at && at < end);
-  if (word) {
-    const from = place - shownBetween(pieces, word.start, at);
-    return moveTo(from, from + word.text.length);
+  // A word and its reading are one, and so is a note with the gaiji it describes.
+  const whole = pieces.find(
+    ({ start, end, text }) => text.length !== end - start && start < at && at < end,
+  );
+  if (whole) {
+    const from = place - shownBetween(pieces, whole.start, at);
+    return moveTo(from, from + whole.text.length);
   }
   // What is not counted stays with the text before it, so the place is the same:
   // the notes that end a line, and those on a word.
