@@ -326,6 +326,17 @@ describe("the quick way on", () => {
     expect(await screen.findByText("Nothing to review yet")).toBeTruthy();
   });
 
+  it("does not say that nothing is due today while a card comes back later in the day", async () => {
+    h.counts = {
+      ...{ due: 0, unseen: 0, scheduled: 12 },
+      nextDueAt: "2026-03-11T10:08:00.000Z",
+      dueThrough: "2026-03-12T02:00:00.000Z",
+    };
+    render(<RtkScreen />);
+    fireEvent.click(screen.getByText("Review"));
+    expect(await screen.findByText("Nothing due now")).toBeTruthy();
+  });
+
   it("counts what is due again when the app comes back to the front, and after a sync", async () => {
     h.counts = { ...h.counts, scheduled: 12 };
     const { rerender } = render(<RtkScreen />);

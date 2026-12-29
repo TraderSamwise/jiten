@@ -452,6 +452,46 @@ describe("a learning card whose step ends later in the study day", () => {
     expect(has("1 card waiting")).toBe(true);
   });
 
+  describe("that runs over the reset hour", () => {
+    beforeEach(() => useStudyClock("2026-05-14T02:59:30"));
+
+    it("comes back while the session goes on", async () => {
+      await openBench({ mode: "srs", words: 4 });
+      await openStudy();
+      await press(/^Fail/); // word 1, back at 3:00:30
+      await press(/^Pass/);
+      expect(shown()).toBe(3);
+      await wait(MINUTE);
+      await press(/^Pass/);
+      expect(shown()).toBe(1);
+    });
+
+    it("is waited for if the new day began before the others were done", async () => {
+      await openBench({ mode: "srs", words: 2 });
+      await openStudy();
+      await press(/^Pass/); // word 1, back at 3:09:30
+      await wait(MINUTE);
+      await press(/^Pass/);
+      expect([waiting(), has("2 cards waiting"), has(/^(9m 0s|8m \d+s)$/)]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+
+    it("does not hold the session, nor come up once it has ended", async () => {
+      await openBench({ mode: "srs", words: 2 });
+      await openStudy();
+      await press(/^Pass/);
+      await press(/^Pass/);
+      expect(has("All done!")).toBe(true);
+      await wait(20 * MINUTE);
+      expect(has("All done!")).toBe(true);
+      await press("Continue Studying");
+      expect(shown()).toBe(1);
+    });
+  });
+
   it("sets no timer if the screen was left while its cards were read", async () => {
     const bench = await openBench({ mode: "srs", words: 1 });
     await inLearning(bench, 8);

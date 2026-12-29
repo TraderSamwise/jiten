@@ -56,7 +56,7 @@ export async function ensureRtkReviewList(userDb: WrappedUserDb): Promise<void> 
 }
 
 export interface RtkReviewCounts {
-  /** Cards the session will ask today because they are due. */
+  /** Cards the session can ask at once because they are due. */
   due: number;
   /** Graduated frames FSRS has never shown. */
   unseen: number;
@@ -81,10 +81,10 @@ export interface RtkReviewCounts {
 }
 
 /**
- * What Review will actually ask, counted the way the engine queues it: a
- * learning card is due against the clock, a review card against the end of the
- * logical day, and a new card is one FSRS has never rated. Counting all three
- * against the end of the day would promise cards the session then withholds.
+ * What Review can ask at once: a learning card is due against the clock, a
+ * review card against the end of the logical day, and a new card is one FSRS
+ * has never rated. A learning card whose step ends later today is waited for in
+ * the session; the pane says when that is (`nextDueAt`).
  *
  * One statement, conditional aggregates: five would bind the 56 ids five times
  * and walk the table five times, on a screen that reloads on every focus.

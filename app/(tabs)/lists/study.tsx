@@ -1002,6 +1002,7 @@ function getQueueItemId(item: QueueItem): string {
 
 /** Too short to have read a card, and longer than between the taps of a double tap. */
 const STRAY_TAP_MS = 300;
+const DAY_MS = 86_400_000;
 
 interface SrsSnapshot {
   due: string;
@@ -1396,7 +1397,10 @@ function StudyScreen() {
   }
 
   useEffect(() => {
-    if (sessionPhase === "done") storeSummary();
+    if (sessionPhase !== "done") return;
+    // Those left end their step after the study day, and the session is over.
+    clearAllTimers();
+    storeSummary();
   }, [sessionPhase]);
 
   // Clear learning timers on unmount, and let a load under way set no more
@@ -1713,28 +1717,29 @@ function StudyScreen() {
       moveCursor(nextPending);
     } else if (sessionMode === "srs" && isCardReturning()) {
       // FSRS: learning cards still on timers — show waiting screen
+      updateTimerState(); // A new study day may have more of them.
       setSessionPhase("waiting");
     } else {
       setSessionPhase("done");
     }
   }
 
-  function updateTimerState() {
-    const timers = pendingTimersRef.current;
-    setPendingTimerCount(timers.size);
-    if (timers.size === 0) {
-      setNextTimerDue(null);
-      return;
-    }
-    let earliest: Date | null = null;
-    for (const [, { due }] of timers) {
-      if (!earliest || due < earliest) earliest = due;
-    }
-    setNextTimerDue(earliest);
+  /** When the cards on their timers come back, as far as the session waits for them: today. */
+  function returnsToday(): Date[] {
+    const dayEnd = getEndOfLogicalDay(dayResetHour);
+    return [...pendingTimersRef.current.values()].map(({ due }) => due).filter((d) => d < dayEnd);
   }
 
-  /** Whether a learning card is on its timer, or being read to come back. */
-  const isCardReturning = () => pendingTimersRef.current.size + returningRef.current.size > 0;
+  function updateTimerState() {
+    const returns = returnsToday();
+    setPendingTimerCount(returns.length);
+    setNextTimerDue(
+      returns.length > 0 ? new Date(Math.min(...returns.map((due) => due.getTime()))) : null,
+    );
+  }
+
+  /** Whether a learning card comes back today, or is being read to come back. */
+  const isCardReturning = () => returnsToday().length + returningRef.current.size > 0;
 
   function cancelCardReturn(cardId: string) {
     returningRef.current.delete(cardId);
@@ -1745,12 +1750,12 @@ function StudyScreen() {
     updateTimerState();
   }
 
-  /** Has a learning card come back as its step ends, if that is in this study day. */
+  /** Has a learning card come back as its step ends, if the session still goes on by then. */
   function scheduleCardReturn(cardId: string, dueDate: Date) {
     cancelCardReturn(cardId);
-    if (dueDate >= getEndOfLogicalDay(dayResetHour)) return;
 
     const delay = dueDate.getTime() - Date.now();
+    if (delay >= DAY_MS) return; // No step is as long, and a timer can hold 24 days at most.
     if (delay <= 0) {
       // Already due — insert immediately
       insertPendingCard(cardId, dueDate);
@@ -1968,7 +1973,7 @@ function StudyScreen() {
             [...inScope.args, dueCutoffISO],
           );
           const reviewRows = await userDb.getAllAsync<SrsCardRow>(
-            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 2 AND due <= ? AND deleted_at IS NULL ORDER BY due ASC`,
+            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 2 AND due < ? AND deleted_at IS NULL ORDER BY due ASC`,
             [...inScope.args, dueCutoffISO],
           );
           const allDueRows = [...learningRows.filter((row) => row.due <= nowISO), ...reviewRows];
