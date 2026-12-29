@@ -14,6 +14,7 @@ import {
   commonerFirst,
   compareUsage,
   kanaFit,
+  nounReadingUsage,
   sortByScoreAndUse,
   usageOf,
   usageOfForm,
@@ -105,6 +106,56 @@ describe("which of two words a page more likely means", () => {
     expect(usageOf(entry({ jlpt: 5, tags: ["n"], kanji: ["向う"] }), "向う")).toBeNull();
     const iru = { jlpt: 5, kanji: ["居る"], uk: 0 };
     expect(commoner(iru, { jlpt: 3, kanji: ["居る*"], uk: 0 }, "居る")).toBe(true);
+  });
+
+  it("orders the readings of a noun in kanji, one kind of evidence before the next", () => {
+    const likelier = (word: string, a: Shape, b: Shape) =>
+      compareUsage(
+        nounReadingUsage(entry({ tags: ["n"], ...a }), word)!,
+        nounReadingUsage(entry({ tags: ["n"], ...b }), word)!,
+      ) > 0;
+    const toori = { jlpt: 3, kanji: ["通り*"] };
+    expect(likelier("通り", toori, { jlpt: 4, kanji: ["通り*"], tags: ["n-suf"] })).toBe(true);
+    const nanji = { jlpt: 3, kanji: ["何時*"] };
+    expect(likelier("何時", nanji, { jlpt: 5, kanji: ["何時"], uk: 0 })).toBe(true);
+    const chuujitsu = { jlpt: 1, kanji: ["忠実*"] };
+    expect(likelier("忠実", chuujitsu, { ...chuujitsu, jlpt: 2, uk: 0 })).toBe(true);
+    const jinji = { jlpt: 2, kanji: ["人事*"] };
+    expect(likelier("人事", jinji, { jlpt: 3, kanji: ["人事*", "他人事*"] })).toBe(true);
+    const heta = { jlpt: 5, kanji: ["下手*"] };
+    expect(likelier("下手", heta, { jlpt: 2, kanji: ["下手*"] })).toBe(true);
+  });
+
+  it("goes by the first sense for a word that needs another", () => {
+    const orosoka = entry({ jlpt: 1, kanji: ["疎か*"], tags: ["adj-na"], uk: 0 });
+    const [literal] = orosoka.senses;
+    const orokaOf = (first: string[]) => ({
+      ...orosoka,
+      jlptLevel: 3,
+      senses: [{ ...literal, partOfSpeech: first }, literal],
+    });
+    const compare = (first: string[]) =>
+      compareUsage(nounReadingUsage(orosoka, "疎か")!, nounReadingUsage(orokaOf(first), "疎か")!);
+    expect(compare(["exp"])).toBeGreaterThan(0);
+    expect(compare(["n", "suf"])).toBeLessThan(0);
+    expect(compare([])).toBeLessThan(0);
+  });
+
+  it("does not hold kana or another spelling against a lone kanji", () => {
+    const soba = { kanji: ["側*"], tags: ["n"] };
+    expect(nounReadingUsage(entry({ ...soba, uk: 0 }), "側")).toEqual(
+      nounReadingUsage(entry(soba), "側"),
+    );
+    expect(nounReadingUsage(entry({ ...soba, kanji: ["目*", "眼*"] }), "眼")).toEqual(
+      nounReadingUsage(entry({ ...soba, kanji: ["眼*"] }), "眼"),
+    );
+  });
+
+  it("gives no reading of a noun for a verb, a rare word or kana", () => {
+    expect(nounReadingUsage(entry({ kanji: ["向かう*"] }), "向かう")).toBeNull();
+    expect(nounReadingUsage(entry({ kanji: ["花*"], tags: ["n"] }), "はな")).toBeNull();
+    const rare = { ...entry({ kanji: ["下手*"], tags: ["n"] }), common: false };
+    expect(nounReadingUsage(rare, "下手")).toBeNull();
   });
 
   it("leaves a candidate without a word on its place", () => {
@@ -239,6 +290,11 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     }
   });
 
+  it("a tap keeps the order of two nouns that the furigana tells apart", async () => {
+    const [top] = await smartLookupWithOffset("いい出来だ。", 2, wrap(dict!), wrap(ext!));
+    expect(top.entries.slice(0, 2).map(({ kana }) => kana[0].text)).toEqual(["しゅったい", "でき"]);
+  });
+
   it.each([
     ["行った", "い"],
     ["行って", "い"],
@@ -267,6 +323,26 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["解いた", "と"],
     ["向う", "むこ"],
     ["如く", "ごと"],
+    ["出来", "でき"],
+    ["下手", "へた"],
+    ["市場", "しじょう"],
+    ["何時", "なんじ"],
+    ["空", "そら"],
+    ["床", "ゆか"],
+    ["秋", "あき"],
+    ["忠実", "ちゅうじつ"],
+    ["人事", "じんじ"],
+    ["疎か", "おろそ"],
+    ["大家", "たいか"],
+    ["正面", "しょうめん"],
+    ["通り", "とお"],
+    ["主な", "おも"],
+    ["側", "そば"],
+    ["縁", "ふち"],
+    ["気に入る", "きにい"],
+    ["心中", "しんちゅう"],
+    ["心中する", "しんじゅう"],
+    ["出来する", "しゅったい"],
   ])("the furigana of %s is %s", async (surface, reading) => {
     const furigana = await resolveFuriganaBatch([surface], wrap(dict!), wrap(ext!));
     expect(furigana[surface]?.reading).toBe(reading);

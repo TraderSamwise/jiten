@@ -10,7 +10,14 @@ import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { hasNameFreqColumn } from "./ext-columns";
-import { commonerFirst, compareUsage, usageOf, usageOfForm, type Usage } from "./usage";
+import {
+  commonerFirst,
+  compareUsage,
+  nounReadingUsage,
+  usageOf,
+  usageOfForm,
+  type Usage,
+} from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 import {
   classifyReaderReadingPattern,
@@ -156,6 +163,11 @@ export interface DictMatch {
   formUsage: Usage | null;
   /** What the entry inflects as, to tell 解る from 解く at 解った. */
   typeMask: number;
+  /**
+   * The likelier of equal nouns, where the page has the word and nothing on it. With する or
+   * a digit it can be the other: 心中 is しんちゅう, but 心中する しんじゅうする and 1行 mostly a line.
+   */
+  asWritten?: DictMatch;
 }
 
 interface CounterMatch {
@@ -388,7 +400,7 @@ async function batchLookup(
   // ruby fell to whichever row came back first whenever the other terms tied,
   // which put じょう over 娘, ぜい over 勢, もん over 問 and がん over 願 — and
   // it is the same preference `scoreSingleKanjiEntryForTap` applies when a tap
-  // lands on a lone kanji, so the ruby and the tap now agree.
+  // lands on a lone kanji. Two kun readings can still differ, 床 ゆか here and とこ there.
   const kunReadingsByLiteral = await loadKunReadings(
     dictDb,
     [...wordToEntryIds.keys()].filter((word) => [...word].length === 1 && isKanji(word)),
@@ -412,6 +424,9 @@ async function batchLookup(
     const kunReadings = kunReadingsByLiteral.get(word);
     let bestMatch: DictMatch | null = null;
     let bestRank = -1;
+    let bestNoun: { match: DictMatch; usage: Usage } | null = null;
+    const isLikelier = (usage: Usage | null, best: Usage | null | undefined) =>
+      !!usage && !!best && compareUsage(usage, best) > 0;
 
     for (const id of ids) {
       const kana = entryKana.get(id)?.[0];
@@ -433,30 +448,29 @@ async function batchLookup(
       const rank = (common ? 4 : 0) + (readsKun ? 2 : 0) + (headsEntry ? 1 : 0);
 
       const usage = usageOf(spelledAs(id), word);
-      const isLikelier =
-        rank === bestRank &&
-        !!usage &&
-        !!bestMatch?.usage &&
-        compareUsage(usage, bestMatch.usage) > 0;
-      if (rank > bestRank || isLikelier) {
-        bestMatch = {
-          kanjiForm,
-          kanaForm: kana,
-          common,
-          commonForm: commonForms.has(`${id}\u0000${kanjiForm}`),
-          jlptLevel: entryJlpt.get(id) ?? null,
-          irregularReading: entryIrregular.get(id) ?? false,
-          usage,
-          formUsage: usageOfForm(spelledAs(id), word),
-          typeMask: posTagsToTypeMask(
-            (entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech),
-          ),
-        };
-        bestRank = rank;
-      }
+      const nounUsage = nounReadingUsage(spelledAs(id), word);
+      const match: DictMatch = {
+        kanjiForm,
+        kanaForm: kana,
+        common,
+        commonForm: commonForms.has(`${id}\u0000${kanjiForm}`),
+        jlptLevel: entryJlpt.get(id) ?? null,
+        irregularReading: entryIrregular.get(id) ?? false,
+        usage,
+        formUsage: usageOfForm(spelledAs(id), word),
+        typeMask: posTagsToTypeMask(
+          (entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech),
+        ),
+      };
+      const isTied = rank === bestRank;
+      if (rank > bestRank) bestNoun = nounUsage && { match, usage: nounUsage };
+      else if (isTied && nounUsage && isLikelier(nounUsage, bestNoun?.usage))
+        bestNoun = { match, usage: nounUsage };
+      if (rank > bestRank || (isTied && isLikelier(usage, bestMatch?.usage))) bestMatch = match;
+      bestRank = Math.max(rank, bestRank);
     }
 
-    if (bestMatch) result.set(word, bestMatch);
+    if (bestMatch) result.set(word, { ...bestMatch, asWritten: bestNoun?.match });
   }
 
   return result;
@@ -828,7 +842,10 @@ export async function resolveFuriganaBatch(
       if (bestWordMatch) break;
       for (const { word, guessed } of deinflected) {
         if (guessed !== pass) continue;
-        const match = lookupMap.get(word);
+        const found = lookupMap.get(word);
+        // 空でき is mostly 空で and きらきら, not the stem of 空できる.
+        const isAsWritten = surface === word || surface === `${word}でき`;
+        const match = (isAsWritten && found?.asWritten) || found;
         if (!match || !match.kanaForm) continue;
         const score = scoreFuriganaWordMatch(surface, match, word);
         if (!bestWordMatch || score > bestWordMatch.score) {
