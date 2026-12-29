@@ -620,9 +620,9 @@ const costOf = (reasons: string[]) =>
 const MAX_CONJUGATED_LENGTH = 40;
 
 /**
- * Add the words `text` is a conjugation of; `beginnings` is the score of those that begin with
- * it. An entry can be in `matches` as well, and its better score counts. The part-of-speech check keeps out nouns that merely share the kana: 行った
- * is 行く and 行う, but した is not 汁.
+ * Add the words `text` is a conjugation of. `beginnings` is the score of those that begin with it.
+ * An entry can be in `matches` too; its better score counts. The part-of-speech check keeps out
+ * nouns that merely share the kana: 行った is 行く and 行う, but した is not 汁.
  */
 async function addDictionaryForms(
   db: SQLite.SQLiteDatabase,

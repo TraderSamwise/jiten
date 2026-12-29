@@ -212,7 +212,8 @@ First word right, in % of the queries (by use), with the levels of dictionary ve
 | Kanji                 | 2,418 | 99.5 (99.6) | 99.6 (99.6) |   1 |    0 |
 
 All other figures of this section are with the levels before version 27, which the web keeps until the
-next published dictionary. The losses named below are the same with both. The changes one by one:
+next published dictionary. The losses named below are the same words with both; a few places and counts
+differ by one or two. The changes one by one:
 
 | Query                 | Before      | Fewer rules first | Above beginnings | All         |
 | --------------------- | ----------- | ----------------- | ---------------- | ----------- |
@@ -263,10 +264,10 @@ found in it also where more words begin with the query than the search looks at.
   one of its family: よばれ gives 呼ぶ before 呼ばれる. In these it is another word:
   きけ 聞く before 危険, もんだ 揉む before 問題, とけ とく before 時計, いろい 要る before 色々, つめた 詰める before
   冷たい, だいた 抱く before 大体, ふるさ 古い before 故郷, うった 売る before 訴える, わたした 渡す before 私たち,
-  すみませ 住む before すみません, すいませ 吸う before すいません, つづけ 続く before 続ける, たいて 炊く before 大抵,
+  すみませ 住む before すみません, すいませ 吸う before すいません, つづけ 続く before 続ける, おえ 追う before 終える, たいて 炊く before 大抵,
   いった 行く before 一体, にた and にたい 似る before に対して, ひて 干る before 否定, はって 張る before 発展,
   おどろい 踊る before 驚いたことに, になって 担う before になって初めて, あらさ 荒い before 粗探し.
-- **While typing, these leave the first five** for the forms of verbs, in kana (place before and after):
+- **While typing, these leave the first five** for the forms of verbs (place before and after):
   - after two: いけない (4, 6), いたい (3, 6), いたす (5, 8), うちゅう (5, 8), おいしい (5, 9), おきる (5, 6), かれら (3, 6),
     きたく (5, 7), こぎって (5, 6), これら (5, 6), さけぶ (5, 9), すれば (4, 7), それから (3, 6), それで (5, 8), つぎつぎ (4, 7),
     つめたい (4, 8), とけい (1, 7), なくす (5, 7), なければ (4, 6), なれる (5, 7), のみもの (5, 6), ふける (5, 9),
@@ -275,6 +276,8 @@ found in it also where more words begin with the query than the search looks at.
     たったいま (2, 8), たとえば (3, 9), ついていく (3, 10), ついてくる (2, 9), どうじに (5, 6), はいたつ (4, 7),
     はなしあう (3, 6), はなしかた (5, 8), ほうりつ (5, 6), もうしこむ (5, 6), もっていく (3, 7), もってくる (2, 6)
   - after four: かえってくる (2, 6), ついていく (1, 9), ましょうか (5, 6)
+  - in letters, besides words of these lists: "itari" イタリア (2, 6), "imasu" いますぐ (4, 7), "deki" できごと
+    (5, 6), "enji" エンジン (5, 6), "moushi" もうしわけありません (5, 6)
 
 ### Not mended
 
