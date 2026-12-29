@@ -102,12 +102,14 @@ describe.skipIf(!hasBothDbs)("a drag asks what an inflection can belong to", () 
     expect((await answers("きゅうかく", "犬の", "をみる"))[0]).toBe("きゅうかく 嗅覚");
   });
 
-  // Their tags do not say how they inflect.
+  // Their tags do not say how they inflect, or not that they do.
   it.each([
     ["信ずれば救われる", "信ずれば 信ずる"],
     ["理解し得た", "し得た し得る"],
     ["人気のあった店", "人気のあった 人気のある"],
     ["元気そうでした", "そうでした そうです"],
+    ["まだ学生でしてね", "でして です"],
+    ["どうすればいいかさんざん悩んだ", "さんざん 散々"],
   ])("keeps %s", async (text, expected) => {
     expect(await answers(text)).toContain(expected);
   });

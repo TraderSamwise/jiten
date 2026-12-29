@@ -91,8 +91,8 @@ interface TapCandidate {
   entryMask?: number;
 }
 
-/** でした, でしたら and でしたり: all that です becomes. */
-const COPULA_PAST_REASONS = new Set(["past", "conditional", "tari"]);
+/** でした, でして, でしたら and でしたり: the forms です has. */
+const COPULA_REASONS = new Set(["past", "te-form", "conditional", "tari"]);
 
 /**
  * Whether the entry can be the part of speech the deinflection needed.
@@ -114,10 +114,10 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
   const entryMask = posTagsToTypeMask(tags);
   if (entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0) return true;
-  // です has no verb class, yet でした is its past. Only its past: the rules read it
-  // as a godan verb, and 英語でしましょう would be its polite volitional.
+  // です has no verb class, yet でした is its past. Only its own forms: the rules read
+  // it as a godan verb, and 英語でしましょう would be its polite volitional.
   if (candidate.word.endsWith("です")) {
-    return candidate.reasons.every((reason) => COPULA_PAST_REASONS.has(reason));
+    return candidate.reasons.every((reason) => COPULA_REASONS.has(reason));
   }
   return tags.includes("cop") && candidate.word.endsWith("ます");
 }
@@ -126,17 +126,17 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
  * An entry that inflects, but whose tags do not say how: 信ずる is `vz` and し得る
  * `v2a-s`, which the mask does not know, and the phrase 金になる is only `exp,adj-f`.
  */
-function entryInflectsUnlabelled(entry: ReaderDictEntry): boolean {
+function entryInflectsUnlabelled(entry: ReaderDictEntry, word: string): boolean {
   const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
-  if (tags.includes("vz") || tags.includes("v2a-s")) return true;
-  const rest = tags.filter((tag) => tag !== "adj-f" && tag !== "int");
+  if (tags.includes("vz")) return true;
+  if (tags.includes("v2a-s")) return /.得る$/.test(word);
+  const rest = tags.filter((tag) => tag !== "adj-f");
   return tags.includes("exp") && posTagsToTypeMask(rest) === ANY_TYPE_MASK;
 }
 
 /**
  * The entries a drag may answer for a candidate: what the tap accepts, and the
- * unlabelled ones. A tap refuses those, because it also has to guess the span and
- * いいか would take どうしていいかさっぱり as いいかさ.
+ * unlabelled ones, which a drag always took.
  */
 async function entriesForSelection(
   dictDb: ReaderSqlDb,
@@ -146,7 +146,7 @@ async function entriesForSelection(
   return entriesAGuessMayLandOn(candidate, entries).filter(
     (entry) =>
       entryAdmitsTapInflection(candidate, entry) ||
-      (!candidate.word.endsWith("です") && entryInflectsUnlabelled(entry)),
+      (!candidate.word.endsWith("です") && entryInflectsUnlabelled(entry, candidate.word)),
   );
 }
 

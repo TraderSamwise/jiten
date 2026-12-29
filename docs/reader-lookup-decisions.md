@@ -162,9 +162,10 @@ in a full run of the first rule.
   on its first word, because a drag only looks up counter readings from the first
   character it is sent, ten before the selection. With nothing in front,
   きゅうかくをみる answered 嗅覚 and then 球界: 35 of 1,356 such selections, and
-  none of 13,677 taken from running text. A drag over exactly one word always
-  gets that word first; only the order of homophones can differ, ごう 号 before
-  合. The cause is fixed under "A drag asks for the word class too".
+  none of 13,677 taken from running text. A drag over exactly one word of
+  two characters or more always gets that word first; only the order of
+  homophones can differ, ごう 号 before 合. The cause is fixed under "A drag asks
+  for the word class too".
 
 Rejected on the way: no bonus for kana at all loses ろくにん, さんそく and
 いちばんめ; paying every word marked "usually kana" loses 休暇, 散歩 and 五つ.
@@ -1365,7 +1366,7 @@ characters either side that the reader sends:
 | selection                | count  | any answer changes | first answer changes |
 | ------------------------ | ------ | ------------------ | -------------------- |
 | exactly one word         | 2,203  | 59                 | 0                    |
-| several words, or a part | 11,474 | 816                | 259                  |
+| several words, or a part | 11,474 | 817                | 260                  |
 
 | selected                   | was  | now             |
 | -------------------------- | ---- | --------------- |
@@ -1382,15 +1383,20 @@ another: 盛る for もなかった becomes 最中.
 **What the tags do not say, a drag still takes.** 信ずる is `vz` and し得る `v2a-s`,
 which the mask does not know, and 人気のある, 金になる and some hundred phrases are
 tagged as an expression and an adjective, never as a verb. Asked strictly,
-信ずれば became 信 and ずる. The tap goes on refusing them: it also guesses the
-span, and いいか took どうしていいかさっぱり as いいかさ.
+信ずれば became 信 and ずる. The tap goes on refusing them, as it always did.
+Archaic verb classes (`v4*`, most of `v2*`) are refused on both.
 
 **The tap changes for です.** It is tagged as the copula and as no verb class, so
-the question refused it: 山奥でした answered 出, and そうでした 総出. The past of a
-word in です is now let through, and nothing else of it, because the rules read
-です as a godan verb and 英語でしましょう became its volitional. 33 taps change in
-the two texts, all でした, all right. `check:tap-consistency` stays at
-98.2% / 112.
+the question refused it: 山奥でした answered 出, and そうでした 総出. The four forms
+a word in です has, でした, でして, でしたら and でしたり, are now let through, and no
+other, because the rules read です as a godan verb and 英語でしましょう became its
+volitional. 33 taps change in the two texts, all でした, all right. The cost: the
+でして of 外でしてはいけない and 日本語でして answers です, where it answered 出.
+Both are wrong. `check:tap-consistency` stays at 98.2% / 112.
+
+**ございます is left out of that.** A drag over ございました answers 御座る, the older
+form of the same word. Letting it through gives 御座います there, and makes a tap on
+ございません stop before the ん, as the imperative ございませ.
 
 **Rejected: the word as written always beats an inflected one.** It also fixes
 嗅覚, and moves 474 of 11,034 selections, mostly the wrong way: いて becomes 射手,
