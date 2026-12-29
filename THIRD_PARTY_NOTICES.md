@@ -58,8 +58,6 @@ The pitch accent notation was provided by Uros O. through the free database **Ka
 
 Keyword synonyms are derived from Princeton University's **WordNet**.
 
-> WordNet Release 3.0
->
 > This software and database is being provided to you, the LICENSEE, by
 > Princeton University under the following license. By obtaining, using
 > and/or copying this software and database, you agree that you have
@@ -73,7 +71,7 @@ Keyword synonyms are derived from Princeton University's **WordNet**.
 > documentation, including modifications that you make for internal
 > use or for distribution.
 >
-> WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved.
+> WordNet 3.1 Copyright 2011 by Princeton University. All rights reserved.
 >
 > THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON
 > UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR

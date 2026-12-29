@@ -35,8 +35,8 @@ it("opens a mail to support with the answer in it", async () => {
 
 it("keeps the link short, with both what was asked and the answer in it", async () => {
   const mail = await report("長".repeat(9000), "問".repeat(9000));
-  expect(mail.href.length).toBeLessThan(6500);
-  expect(mail.searchParams.get("body")).toMatch(/About: 問{100,}\.\.\.\n\n長{100,}\.\.\.$/);
+  expect(mail.href.length).toBeLessThan(2000);
+  expect(mail.searchParams.get("body")).toMatch(/About: 問{40,}\.\.\.\n\n長{100,}\.\.\.$/);
 });
 
 it("does not trip over half a character, nor cut one in half", async () => {

@@ -1,13 +1,18 @@
 import React from "react";
+import { Platform } from "react-native";
 
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { SUPPORT_EMAIL, writeToSupport } from "@/lib/support";
 import { cn } from "@/lib/utils";
 
-/** Of the link, in which a Japanese character takes nine: mail apps can drop a very long one. */
-const MAX_ABOUT_LENGTH = 1500;
-const MAX_ANSWER_LENGTH = 4500;
+/**
+ * Of the link, in which a Japanese character takes nine. Browsers on Windows drop one of more than
+ * about 2,000 without a word. On a phone there is room for more.
+ */
+const MAX_LENGTH = Platform.OS === "web" ? 1600 : 6000;
+const MAX_ABOUT_LENGTH = MAX_LENGTH / 4;
+const MAX_ANSWER_LENGTH = MAX_LENGTH - MAX_ABOUT_LENGTH;
 
 /** As much of a text as fits into this length of a link, and all of it that a link can have. */
 function fit(text: string, maxLength: number): string {
