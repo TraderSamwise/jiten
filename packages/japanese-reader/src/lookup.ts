@@ -245,8 +245,10 @@ function isClockCount(entry: ReaderDictEntry, { matchedText, after }: EntrySortC
 /**
  * How well a surface in kana fits an entry: は is the particle, which has no kanji, before
  * it is 歯. Below 20, the least any other evidence is worth, so it only orders equal entries.
+ * Only for common words: rare ones are marked too, and リッパ is 立派, not a seam ripper.
  */
 function scoreKanaSpelling(entry: ReaderDictEntry): number {
+  if (!entry.common) return 0;
   if (entry.kanji.length === 0) return 10;
   const usuallyKana = entry.senses.findIndex((sense) => /\buk\b/.test(sense.misc ?? ""));
   if (usuallyKana === 0) return 10;

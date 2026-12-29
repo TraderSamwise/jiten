@@ -46,6 +46,11 @@ describe.skipIf(!hasBothDbs)("the first entry of a kana word in a sentence", () 
     ["猫が庭に[い]ました", "いました: 居る to be (of animate objects)"],
     // Only a later sense of 見る and 来る is marked as usually in kana, and none of 看る.
     ["空を[み]たら晴れていた", "みたら: 見る to see"],
+    ["デンデンムシ[ガ]　アリマシタ", "ガ: が indicates the subject of a sentence"],
+    // Rare entries that are spelled so in katakana: リッパー "seam ripper" and 野老 "yam".
+    ["とても[リ]ッパな家だ", "リッパ: 立派 splendid"],
+    ["友達の[ト]コロへ行く", "トコロ: 所 place"],
+    ["[ち]ょうちんに火をつける", "ちょうちん: 提灯 paper lantern"],
   ])("%s", async (marked, answer) => {
     expect(await tap(marked)).toBe(answer);
   });
@@ -79,10 +84,16 @@ describe.skipIf(!hasBothDbs)("the first entry of a kana word in a sentence", () 
 
 /** Runs without the dictionaries, so in CI too. */
 describe("the order of entries that share a kana spelling", () => {
-  type Row = { gloss: string; kanji?: string; common?: boolean; misc?: (string | null)[] };
+  type Row = {
+    gloss: string;
+    kanji?: string;
+    kana?: string[];
+    common?: boolean;
+    misc?: (string | null)[];
+  };
 
-  /** The glosses of a tap on か, where the entries are numbered in the order given. */
-  const order = async (rows: Row[]) => {
+  /** The glosses of a tap on か or カ, where the entries are numbered in the order given. */
+  const order = async (rows: Row[], surface = "か") => {
     const db = new Database(":memory:");
     db.exec(`
       CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
@@ -91,10 +102,12 @@ describe("the order of entries that share a kana spelling", () => {
       CREATE TABLE senses (entry_id INTEGER, part_of_speech TEXT, glosses TEXT, field TEXT, misc TEXT, info TEXT);
       CREATE TABLE pitch_accents (entry_id INTEGER, reading TEXT, pitch_number INTEGER);
     `);
-    rows.forEach(({ gloss, kanji, common = true, misc = [null] }, i) => {
+    rows.forEach(({ gloss, kanji, kana = ["か"], common = true, misc = [null] }, i) => {
       db.prepare("INSERT INTO entries VALUES (?, ?, NULL)").run(i, Number(common));
       if (kanji) db.prepare("INSERT INTO kanji VALUES (?, ?, 1, NULL)").run(i, kanji);
-      db.prepare("INSERT INTO kana VALUES (?, 'か', 'ka', 1, NULL)").run(i);
+      for (const text of kana) {
+        db.prepare("INSERT INTO kana VALUES (?, ?, 'ka', 1, NULL)").run(i, text);
+      }
       for (const tag of misc) {
         db.prepare("INSERT INTO senses VALUES (?, '[\"n\"]', ?, NULL, ?, NULL)").run(
           i,
@@ -103,7 +116,7 @@ describe("the order of entries that share a kana spelling", () => {
         );
       }
     });
-    const [top] = await smartLookupWithOffset("。か。", 1, wrap(db));
+    const [top] = await smartLookupWithOffset(`。${surface}。`, 1, wrap(db));
     db.close();
     return top.entries.map((entry) => entry.senses[0].glosses[0].text);
   };
@@ -124,5 +137,14 @@ describe("the order of entries that share a kana spelling", () => {
       { gloss: "suffix", common: false },
     ];
     expect(await order(rows)).toEqual(["mosquito", "suffix"]);
+  });
+
+  it("does not put a rare word in katakana before a common one in hiragana", async () => {
+    const rows = [
+      { gloss: "mosquito", kanji: "蚊" },
+      { gloss: "yam", kanji: "薯", kana: ["いも", "カ"], common: false, misc: ["uk"] },
+      { gloss: "question" },
+    ];
+    expect(await order(rows, "カ")).toEqual(["question", "mosquito", "yam"]);
   });
 });

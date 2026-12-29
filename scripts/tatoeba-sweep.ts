@@ -62,6 +62,8 @@ function readSentences(dir: string): { text: string; index: string }[] {
 }
 
 async function sweep() {
+  const [folder, out] = [arg("--sentences"), arg("--out")];
+  if (!folder || !out) throw new Error("Give --sentences <dir> and --out <file>.");
   const dict = new Database(DICT_DB_PATH, { readonly: true });
   const ext = new Database(EXT_DB_PATH, { readonly: true });
   const wrap = (db: Database.Database): ReaderSqlDb => ({
@@ -96,7 +98,7 @@ async function sweep() {
 
   const [shard, shards] = arg("--shard", "0/1").split("/").map(Number);
   const picked = sample(
-    readSentences(arg("--sentences")),
+    readSentences(folder),
     Number(arg("--count", "2000")),
     Number(arg("--seed", "185")),
   );
@@ -133,7 +135,7 @@ async function sweep() {
       }
     }
   }
-  writeFileSync(arg("--out"), rows.map((row) => `${row}\n`).join(""));
+  writeFileSync(out, rows.map((row) => `${row}\n`).join(""));
   const agreeing = rows.filter((row) => row.split("\t")[2] === "right").length;
   console.log(`${rows.length} taps, ${agreeing} as in the index`);
 }
@@ -145,7 +147,8 @@ function diff(beforePath: string, afterPath: string) {
       .split("\n")
       .map((row) => row.split("\t")),
   );
-  if (before.length !== after.length) throw new Error("The two runs are not of the same taps.");
+  const taps = (rows: string[][]) => rows.map(([tap, piece]) => `${tap}\t${piece}`).join("\n");
+  if (taps(before) !== taps(after)) throw new Error("The two runs are not of the same taps.");
   const right = (rows: string[][]) => rows.filter((row) => row[2] === "right").length;
   console.log(`${before.length} taps, as in the index ${right(before)} -> ${right(after)}`);
   const changes = new Map<string, { count: number; example: string }>();
