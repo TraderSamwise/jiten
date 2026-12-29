@@ -33,7 +33,7 @@ describe("saving progress in a book", () => {
   it("counts a place anew without dating it, but only in the row it was read from", async () => {
     const opened = source();
     await opened.loadBook("b1");
-    const recount = { bookId: "b1", charOffset: 410, totalChars: 1000, isRecount: true } as const;
+    const recount = { bookId: "b1", charOffset: 410, totalChars: 1000, isDerived: true } as const;
     await opened.saveProgress(recount);
     const row = () => db.getFirstAsync("SELECT char_offset, updated_at FROM books");
     expect(await row()).toEqual({ char_offset: 410, updated_at: "2026-01-01" });

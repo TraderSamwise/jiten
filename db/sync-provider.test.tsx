@@ -562,6 +562,18 @@ describe("SyncProvider", () => {
     expect(noted).toEqual({ key: "removed_book:book" });
   });
 
+  it("tells the pages of rows that came instead of what it sent", async () => {
+    mockSync.mockResolvedValue({ ok: true, pulled: 0, pushed: 1 });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    await advance(1000);
+    expect(result.current.lastPullAt).toBeNull();
+    mockSync.mockResolvedValue({ ok: true, pulled: 1, pushed: 0 });
+    await act(async () => void result.current.triggerSync());
+    await settle();
+    expect(result.current.lastPullAt).not.toBeNull();
+  });
+
   it("tells the pages of rows it has pulled, also if the rest of the sync then fails", async () => {
     mockSync.mockResolvedValue({ ok: false, error: "full", pulled: 0, pushed: 0 });
     const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });

@@ -193,7 +193,7 @@ describe("a book that ships its own ruby", () => {
     await open();
     expect(book).toMatchObject({ charOffset: 640, totalChars: PAGE_CHARS, readComplete: true });
     expect(saves).toEqual([
-      { bookId: "b1", charOffset: 640, totalChars: PAGE_CHARS, isRecount: true },
+      { bookId: "b1", charOffset: 640, totalChars: PAGE_CHARS, isDerived: true },
     ]);
   });
 

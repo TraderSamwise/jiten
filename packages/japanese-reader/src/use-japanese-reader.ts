@@ -481,6 +481,8 @@ export function useJapaneseReader({
   const pendingReadCompleteRef = useRef(false);
   const lastPersistedCharOffsetRef = useRef(0);
   const lastPersistedReadCompleteRef = useRef(false);
+  /** Whether a place reached here has been saved, not only the one the book opened at. */
+  const wasSavedHereRef = useRef(false);
   const progressFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const highlightPlacementRequestRef = useRef(0);
   const pendingTapTooltipRef = useRef<{
@@ -1311,11 +1313,19 @@ export function useJapaneseReader({
       return;
     }
 
+    // A book opened at its end is finished without a page being turned. At its start it is all
+    // on one page, and has no other place that could be lost.
+    const isDerived =
+      !wasSavedHereRef.current &&
+      charOffset > 0 &&
+      charOffset === lastPersistedCharOffsetRef.current;
+    if (!isDerived) wasSavedHereRef.current = true;
     await bookSource.saveProgress({
       bookId,
       charOffset,
       readComplete,
       totalChars: totalCharsRef.current,
+      ...(isDerived && { isDerived }),
     });
     lastPersistedCharOffsetRef.current = charOffset;
     lastPersistedReadCompleteRef.current = readComplete;
@@ -1410,6 +1420,11 @@ export function useJapaneseReader({
 
         setMissingBook(false);
         setBook(nextBook);
+        // One that is open already keeps the size its page has.
+        if (!isOpen(rawContent)) {
+          fontSizeRef.current = nextBook.fontSize;
+          setFontSize(nextBook.fontSize);
+        }
 
         // Before the first render: a page painted without them would have to
         // be thrown away and painted again.
@@ -1454,14 +1469,13 @@ export function useJapaneseReader({
         const activeLoad = load;
         const saveConvertedPlace = async (charOffset: number, totalChars: number) => {
           if (nextBook.totalChars === totalChars && nextBook.charOffset === charOffset) return;
-          await bookSource.saveProgress({ bookId, charOffset, totalChars, isRecount: true });
+          await bookSource.saveProgress({ bookId, charOffset, totalChars, isDerived: true });
         };
         // Only with the document that shows it: until then the place is that of the page before.
         const takePlace = (charOffset: number, totalChars: number) => {
           scrollPosRef.current = charOffset;
           totalCharsRef.current = totalChars;
-          fontSizeRef.current = nextBook.fontSize;
-          setFontSize(nextBook.fontSize);
+          wasSavedHereRef.current = false;
           lastPersistedCharOffsetRef.current = charOffset;
           lastPersistedReadCompleteRef.current = !!nextBook.readComplete;
           pendingReadCompleteRef.current = !!nextBook.readComplete;
@@ -1492,7 +1506,7 @@ export function useJapaneseReader({
             hasFurigana: hasFuri,
           });
           const readerHtml = generateReaderHtml(content, {
-            fontSize: nextBook.fontSize,
+            fontSize: fontSizeRef.current,
             isDark: currentIsDark,
             targetLocalChar: charOffset,
             sliceId: bootSlice.id,
@@ -1519,7 +1533,7 @@ export function useJapaneseReader({
             hasSource,
             pins.size > 0,
           );
-          const cpp = calcCharsPerPage(screen.width, screen.height, nextBook.fontSize, hasFuri);
+          const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
 
           const charOffset = placeNow(model, nextBook.source, rawContent, nextBook, cpp * 10);
           const from = Math.max(0, charOffset - cpp * 10);
@@ -1558,10 +1572,12 @@ export function useJapaneseReader({
             onStage: (stage) => updateReaderLoadStage(activeLoad.token, activeLoad.stages, stage),
           });
           if (overtaken()) return;
+          await saveConvertedPlace(charOffset, model.totalChars);
+          if (overtaken()) return;
           const bootSlice = newSlice({ startChar, endChar, html: sliceHtml, hasFurigana: hasFuri });
 
           const readerHtml = generateReaderHtml(sliceHtml, {
-            fontSize: nextBook.fontSize,
+            fontSize: fontSizeRef.current,
             isDark: currentIsDark,
             targetLocalChar,
             sliceId: bootSlice.id,
@@ -1571,8 +1587,6 @@ export function useJapaneseReader({
             hasFurigana: hasFuri,
             pageAnimations: currentPageAnimations,
           });
-          await saveConvertedPlace(charOffset, model.totalChars);
-          if (overtaken()) return;
           // The document reports its position only once it has laid itself out.
           takePlace(charOffset, model.totalChars);
           appliedTransformSettingsRef.current = transformSnapshot;
@@ -1690,6 +1704,13 @@ export function useJapaneseReader({
   useEffect(() => {
     return () => void flushReadingProgress();
   }, [flushReadingProgress]);
+
+  // After that last save, as a jump still being rendered can fail later and be saved again.
+  useEffect(() => {
+    return () => {
+      loadedBookSignatureRef.current = null;
+    };
+  }, []);
 
   const closeLookupPopup = useCallback(() => {
     highlightPlacementRequestRef.current += 1;
@@ -2132,7 +2153,8 @@ export function useJapaneseReader({
       if (totalChars <= 0) return;
       const charOffset = Math.round((percent / 100) * totalChars);
       if (modelRef.current) {
-        await reloadAtChar({ jumpTo: charOffset });
+        // Where it was going may have been saved already, and it may fail.
+        await reloadAtChar({ jumpTo: charOffset }).finally(() => scheduleReadingProgressFlush());
       } else if (sliceRef.current) {
         // Under a new id, so that what the page reports before it moves is ignored.
         scrollPosRef.current = charOffset;
@@ -2140,7 +2162,7 @@ export function useJapaneseReader({
         postReload(newSlice(sliceRef.current), charOffset);
       }
     },
-    [newSlice, postReload, reloadAtChar],
+    [newSlice, postReload, reloadAtChar, scheduleReadingProgressFlush],
   );
 
   return {

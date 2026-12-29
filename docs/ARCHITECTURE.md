@@ -419,7 +419,7 @@ Reading position is persisted as an absolute char offset. On resume, `alignToTar
 
 ### The place in a book
 
-`useJapaneseReader()` saves the place through `saveProgress()` of the book source (`app/(tabs)/reader/book-source.ts`). A place that has not changed is never saved, as each save dates the row, and the newest row wins on every device.
+`useJapaneseReader()` saves the place through `saveProgress()` of the book source (`app/(tabs)/reader/book-source.ts`). A place that has not changed is not saved as an edit, as that dates the row, and the newest row wins on every device.
 
 - **A quarter of a second after a page is turned** (`READ_PROGRESS_FLUSH_MS`). Pages turned meanwhile do not start the wait anew, and are one save. The sync still runs at most every 30 seconds.
 - **At once when the app leaves the front.** `AppState` says so on a phone, and on web for a tab that is hidden or closed. A tab that closes or is loaded again is gone before the write ends, since expo-sqlite takes several messages to its worker for one. So a reload can lose what the last quarter of a second changed.
@@ -428,9 +428,9 @@ Reading position is persisted as an absolute char offset. On resume, `alignToTar
 
 The book source is `null` until the user's database is open, and the reader waits for it. Only a database that is open can say that a book is missing, which leads to the library. If a link comes before the library has made the starter book, `loadBook()` makes it.
 
-The page makes a new book source as soon as a sync has brought rows (`lastPullAt`). If the place is another now, and none is unsaved here, the book opens again at that place. Otherwise the next page turned in a tab that was left open would win over what was read on another device since.
+The page makes a new book source whenever a sync has brought rows (`lastPullAt`). If the place is another now, and none is unsaved here, the book opens again at that place. Otherwise the next page turned in a tab that was left open would win over what was read on another device since.
 
-For the same reason opening a book does not date its row: a tab that the browser opens again is there before the first sync. That goes for `markOpened()`, so other devices hear that a book was opened only with the next change to it. It also goes for a place that is counted anew on opening (`isRecount`), as in a book that was never opened or was last read in a build that counted otherwise. Each device can do that by itself. It is stored only if the row is still the one that it was read from.
+For the same reason opening a book does not date its row: a tab that the browser opens again is there before the first sync. That goes for `markOpened()`, so other devices hear that a book was opened only with the next change to it. It also goes for what is only worked out on opening (`isDerived`): a place that is counted anew, as in a book that was never opened or was last read in a build that counted otherwise, and that the end is on the page the book opens at. Each device can do that by itself. It is stored only if the row is still the one that it was read from.
 
 ### Reader settings (`stores/settings.ts`)
 

@@ -85,7 +85,7 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
       for (const [key, value] of Object.entries(progress)) {
         if (value !== undefined && key !== "bookId") Object.assign(book, { [key]: value });
       }
-      if (progress.isRecount) await recounts.held;
+      if (progress.isDerived) await recounts.held;
     },
   };
   let props = { settings: { ...SETTINGS, pageAnimations }, source: bookSource };
@@ -293,7 +293,7 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
 
   test("2: a finished book whose place is converted is saved once, on opening", async () => {
     const reader = await open({ rawContent, charOffset: 1300, totalChars: 1, readComplete: true });
-    expect(reader.saves).toEqual([expect.objectContaining({ isRecount: true })]);
+    expect(reader.saves).toEqual([expect.objectContaining({ isDerived: true })]);
     Object.assign(reader.book, { charOffset: 300 });
     expect(await reader.close()).toMatchObject({ charOffset: 300, readComplete: true });
   });
@@ -495,6 +495,33 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect(reader.book.charOffset).toBe(700 + PAGE);
   });
 
+  test("shows its end on opening, which finishes it but is no edit", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE });
+    reader.goTo("background");
+    await reader.settle();
+    expect(reader.saves).toEqual([
+      expect.objectContaining({ readComplete: true, isDerived: true }),
+    ]);
+    reader.back();
+    await reader.settle();
+    await reader.close();
+    expect(reader.saves).toHaveLength(2);
+    expect(reader.saves[1].isDerived).toBeUndefined();
+  });
+
+  test("a font size chosen while another place is opened stays", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    const release = reader.holdRecounts();
+    Object.assign(reader.book, { charOffset: 1050, totalChars: 1 });
+    reader.readAgain();
+    await reader.think();
+    reader.setFontSize(20);
+    release();
+    await reader.think();
+    expect(reader.hook.result.current).toMatchObject({ fontSize: 20 });
+    expect(reader.hook.result.current.html).toContain("font-size: 20px");
+  });
+
   test("stays with a page turned while what a sync brought is being opened", async () => {
     const reader = await open({ rawContent, charOffset: 700 });
     const release = reader.holdRecounts();
@@ -549,6 +576,25 @@ describe("a book source that is still to come", () => {
     act(async () => {
       for (let i = 0; i < 50; i++) await Promise.resolve();
     });
+  test("a book's font size is known as soon as the book is", async () => {
+    const list = () => new Promise<Map<string, string>>(() => {});
+    const furiganaPins = { list, set: vi.fn(), clear: vi.fn(), clearAll: vi.fn() };
+    const backend = { ...BACKEND, furiganaPins };
+    const bookSource = holding({ ...BOOK, fontSize: 30 });
+    const hook = renderHook(() =>
+      useJapaneseReader({
+        bookId: "b1",
+        bookSource,
+        backend,
+        settings: SETTINGS,
+        settingsActions: SETTINGS_ACTIONS,
+        isDark: true,
+      }),
+    );
+    await think();
+    expect(hook.result.current.html).toBeNull();
+    expect(hook.result.current.createSettingsDraft().fontSize).toBe(30);
+  });
   const holding = (book: ReaderBookRecord | null): ReaderBookSource => ({
     loadBook: async () => book,
     saveProgress: async () => {},

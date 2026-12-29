@@ -261,6 +261,7 @@ describe.each([
       extendedDb: ReaderSqlDb | null;
       settings: JapaneseReaderSettings;
       dictDb?: ReaderSqlDb | null;
+      source?: ReaderBookSource;
     };
 
     const hook = renderHook(
@@ -272,7 +273,7 @@ describe.each([
         };
         return useJapaneseReader({
           bookId: "b1",
-          bookSource,
+          bookSource: props.source ?? bookSource,
           backend,
           settings: props.settings,
           settingsActions: SETTINGS_ACTIONS,
@@ -337,6 +338,11 @@ describe.each([
         hook.unmount();
         await settle();
         return saved.at(-1)?.charOffset;
+      },
+      /** As the app does once a sync has brought rows. */
+      replaceSource: async () => {
+        hook.rerender({ extendedDb, settings, dictDb: openedWith, source: { ...bookSource } });
+        await settle();
       },
       /** Everything repainted so far, oldest first. */
       repaints: () => posted.filter((message) => message.type === "reloadContent"),
@@ -1092,6 +1098,15 @@ describe.each([
       test("is not waited for by an app put in the background, and undone if the jump fails", async () => {
         const { reader, finish } = await openMidJump();
         act(() => app._simulateChange("background"));
+        expect(reader.saved.at(-1)?.charOffset).toBe(JUMPED_TO);
+        await finish({ failing: true });
+        await elapse();
+        expect(reader.saved.at(-1)?.charOffset).toBe(TURNED_TO);
+      });
+
+      test("is undone if a jump fails that was saved as the book source was replaced", async () => {
+        const { reader, finish } = await openMidJump();
+        await reader.replaceSource();
         expect(reader.saved.at(-1)?.charOffset).toBe(JUMPED_TO);
         await finish({ failing: true });
         await elapse();

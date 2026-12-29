@@ -48,12 +48,18 @@ export function createJitenReaderBookSource(
       loadedVersion = row?.updated_at ?? null;
       return row ? parseReaderBookRow(row) : null;
     },
-    async saveProgress({ bookId, charOffset, totalChars, readComplete, isRecount }) {
-      if (isRecount) {
+    async saveProgress({ bookId, charOffset, totalChars, readComplete, isDerived }) {
+      if (isDerived) {
         // A newer row that a sync brought meanwhile keeps its own place.
         await userDb.runAsync(
-          "UPDATE books SET char_offset = ?, scroll_position = 0, total_chars = ? WHERE id = ? AND updated_at = ?",
-          [charOffset, totalChars, bookId, loadedVersion],
+          "UPDATE books SET char_offset = ?, scroll_position = 0, total_chars = ?, read_complete = COALESCE(?, read_complete) WHERE id = ? AND updated_at = ?",
+          [
+            charOffset,
+            totalChars,
+            readComplete == null ? null : Number(readComplete),
+            bookId,
+            loadedVersion,
+          ],
         );
         return;
       }
