@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   userDb: null as unknown,
   dictDb: {},
   listId: undefined as string | undefined,
+  lastSyncAt: null as string | null,
   /** Lookups in the dictionary, each waiting to be let through. */
   lookups: [] as { ids: number[]; answer: () => void }[],
 }));
@@ -61,7 +62,7 @@ vi.mock("@/components/EntrySummary", () => ({
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ dictDb: h.dictDb }) }));
-vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ lastSyncAt: null }) }));
+vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ lastSyncAt: h.lastSyncAt }) }));
 vi.mock("@/db/search", () => ({
   getEntries: (_db: unknown, ids: number[]) =>
     new Promise((resolve) =>
@@ -91,6 +92,7 @@ beforeEach(async () => {
   h.userDb = db;
   h.listId = undefined;
   h.lookups = [];
+  h.lastSyncAt = null;
   await db.runAsync(
     "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', '', '', '')",
   );
@@ -218,6 +220,65 @@ describe("the statistics screen", () => {
     fireEvent.click(screen.getByText("Try again"));
     await settle();
     expect(text()).toContain("No activity yet");
+  });
+
+  it("shows the rest before the leeches, and stays as it is while it loads again", async () => {
+    at("Asia/Tokyo", "2026-05-14T12:00:00");
+    h.listId = "l";
+    await db.runAsync(
+      "INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES ('e', 'l', 7, '')",
+    );
+    const fail = (n: number) =>
+      db.runAsync(
+        `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, reviewed_at)
+         VALUES (?, 7, 'l', 'flashcard', 0, ?)`,
+        [`${n}`, new Date(Date.now() - n * 60_000).toISOString()],
+      );
+    for (let n = 0; n < 8; n++) await fail(n);
+    // The query for the leeches waits to be let through.
+    let letThrough = () => {};
+    const hold = () => new Promise<void>((resolve) => (letThrough = resolve));
+    let held = hold();
+    h.userDb = {
+      ...db,
+      getAllAsync: async (sql: string, params?: any[]) => {
+        if (sql.includes("totalAttempts")) await held;
+        return db.getAllAsync(sql, params);
+      },
+    };
+    const view = render(<StatsScreen />);
+    await settle();
+    expect(text()).toContain("8reviews");
+    expect(text()).not.toContain("Leeches");
+    expect(text()).not.toContain("No trouble spots");
+    letThrough();
+    await settle();
+    for (const { answer } of h.lookups) answer();
+    await settle();
+    expect(text()).toContain("Leeches#70% (8 tries)");
+
+    held = hold();
+    await fail(8);
+    h.lastSyncAt = "2026-05-14T03:00:00.000Z";
+    view.rerender(<StatsScreen />);
+    expect(text()).toContain("8reviews");
+    expect(text()).toContain("Leeches#70% (8 tries)");
+    await settle();
+    expect(text()).toContain("9reviews");
+    expect(text()).toContain("Leeches#70% (8 tries)");
+    letThrough();
+    await settle();
+    for (const { answer } of h.lookups) answer();
+    await settle();
+    expect(text()).toContain("Leeches#70% (9 tries)");
+
+    // Of another list nothing is shown but its own.
+    held = hold();
+    fireEvent.click(screen.getByText("All Lists"));
+    expect(text()).toContain("Loading stats...");
+    await settle();
+    expect(text()).toContain("9reviews");
+    expect(text()).not.toContain("Leeches");
   });
 
   it("says that the due cards could not be counted, and counts them on another try", async () => {

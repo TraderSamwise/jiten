@@ -375,7 +375,9 @@ describe("a database damaged by an earlier build", () => {
       await repairOnce(worker);
     });
     const seen = new Set<boolean>();
-    for (let cut = 0; cut <= changes.length; cut += Math.ceil(changes.length / 40)) {
+    const step = Math.ceil(changes.length / 40);
+    const cuts = Array.from({ length: 40 }, (_, i) => Math.min(i * step, changes.length));
+    for (const cut of new Set([...cuts, changes.length])) {
       const left = before.copy();
       for (const change of changes.slice(0, cut)) left.apply(change);
       await onWorker(left, async (worker) => {

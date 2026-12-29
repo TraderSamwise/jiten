@@ -2435,11 +2435,14 @@ function StudyScreen() {
     const entryIds = rows.map((r: { entry_id: number }) => r.entry_id);
     if (entryIds.length === 0) return null;
 
+    // Both looks for confusions need all of them, which are many in a big list.
+    let loading: Promise<DictEntry[]> | undefined;
+    const loadListEntries = () => (loading ??= getEntries(dictDb, entryIds));
     const results = await findConfusedWords(
       entry,
       entryIds,
       (literal, limit) => getSimilarKanjiAsync(dictDb, literal, limit),
-      (ids) => getEntries(dictDb, ids),
+      loadListEntries,
     );
 
     // Record the check timestamp regardless of results
@@ -2471,8 +2474,8 @@ function StudyScreen() {
     }
 
     // Meaning-based confusion detection (no reps/lapses gate -- cheap and useful early)
-    const listEntries = await getEntries(dictDb, entryIds).catch((err) => {
-      // What is recorded above still has to be known to whoever takes the answer back.
+    const listEntries = await loadListEntries().catch((err) => {
+      // The check noted above still has to be known to whoever takes the answer back.
       console.warn("could not look for confused meanings:", err);
       return [];
     });

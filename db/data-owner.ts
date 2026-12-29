@@ -76,17 +76,25 @@ async function noteSessionsWithoutOwner(db: WrappedUserDb): Promise<void> {
   if (!owner || owner === SIGNED_OUT) await noteOwnSessions(db);
 }
 
-/** Do away with what the next owner must not have and record that owner: all of it or nothing. */
+/**
+ * Do away with what the next owner must not have and record that owner: all of it or nothing.
+ * `clear` has to name every table, as nothing goes along with a row that it deletes.
+ */
 export async function changeDataOwner(
   db: WrappedUserDb,
   owner: string | null,
   clear: (tx: WrappedUserDb) => Promise<void>,
 ): Promise<void> {
-  await writeForSure(db, async (tx) => {
-    await clear(tx);
-    if (owner) await noteSessionsWithoutOwner(tx);
-    if (owner) await setSyncMeta(tx, DATA_OWNER_KEY, owner);
-    else await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
-  });
+  await writeForSure(
+    db,
+    async (tx) => {
+      await clear(tx);
+      if (owner) await noteSessionsWithoutOwner(tx);
+      if (owner) await setSyncMeta(tx, DATA_OWNER_KEY, owner);
+      else await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [DATA_OWNER_KEY]);
+    },
+    // Else SQLite looks at each row on its own: seconds for some hundred thousand reviews.
+    { anyParent: true },
+  );
   await AsyncStorage.removeItem(OLD_KEY);
 }
