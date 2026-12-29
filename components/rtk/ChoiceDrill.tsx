@@ -3,6 +3,7 @@ import { Pressable, View } from "react-native";
 
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
+import { StepPage } from "@/components/rtk/StepPage";
 import { Text } from "@/components/ui/text";
 import type { KanjiPrimitive } from "@/db/types";
 import { buildChoices, type Choice } from "@/lib/rtk-distractors";
@@ -104,7 +105,7 @@ export function ChoiceDrill({
   );
 
   return (
-    <View className="flex-1 p-4">
+    <StepPage showsEnd={answered && picked?.literal !== frame.literal}>
       <Text className="text-center text-xs text-muted-foreground">
         {prompt === "kanji" ? "What does this mean?" : "Which one is this?"}
       </Text>
@@ -176,6 +177,6 @@ export function ChoiceDrill({
           </Pressable>
         </View>
       ) : null}
-    </View>
+    </StepPage>
   );
 }

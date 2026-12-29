@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Pressable, View } from "react-native";
 
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
+import { StepPage } from "@/components/rtk/StepPage";
 import { Text } from "@/components/ui/text";
 import type { KanjiPrimitive } from "@/db/types";
 import {
@@ -131,7 +132,7 @@ export function AssembleDrill({
   const shown = keyword ?? frame.keyword;
 
   return (
-    <View className="flex-1 p-4">
+    <StepPage showsEnd={verdict === "wrong"}>
       <Text className="text-center text-xs text-muted-foreground">
         Tap its parts, in writing order
       </Text>
@@ -181,6 +182,6 @@ export function AssembleDrill({
           </Pressable>
         </View>
       ) : null}
-    </View>
+    </StepPage>
   );
 }
