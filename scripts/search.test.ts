@@ -113,7 +113,6 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       ["花", "はな"],
       ["木", "き"],
       ["火", "ひ"],
-      ["石", "いし"],
       ["金", "かね"],
       ["車", "くるま"],
       ["手", "て"],
@@ -122,6 +121,35 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       const results = await searchDictionary(db, kanji);
       expectFirstKanji(results, kanji);
       expectFirstKana(results, kana);
+    });
+  });
+
+  describe("Words that are spelled the same", () => {
+    test.each([
+      ["は", "は"],
+      ["と", "と"],
+      ["いえ", "家"],
+      ["いる", "居る"],
+      ["かみ", "紙"],
+      ["ha", "は"],
+      ["kami", "紙"],
+    ])("'%s' → %s first", async (query, word) => {
+      const [first] = await searchDictionary(db, query);
+      expect(first.kanjiTexts[0] ?? first.kanaTexts[0]).toBe(word);
+    });
+
+    test.each([
+      ["彼", "かれ"],
+      ["力", "ちから"],
+      ["頭", "あたま"],
+    ])("'%s' → %s first", async (query, reading) => {
+      expect((await searchDictionary(db, query))[0].kanaTexts[0]).toBe(reading);
+    });
+
+    // The dictionary has the unit こく at level 5 and いし at 4.
+    test("'石' → いし only second", async () => {
+      const words = await searchDictionary(db, "石");
+      expect(words.slice(0, 2).map((word) => word.kanaTexts[0])).toEqual(["こく", "いし"]);
     });
   });
 
@@ -367,9 +395,8 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, query), "次第");
     });
 
-    test("'text' → 本文, 条文", async () => {
-      const [first, second] = await searchDictionary(db, "text");
-      expect([first.kanjiTexts[0], second.kanjiTexts[0]].sort()).toEqual(["本文", "条文"].sort());
+    test("'text' → テキスト, which means just that", async () => {
+      expectFirstKana(await searchDictionary(db, "text"), "テキスト");
     });
 
     test("'cat' → 猫", async () => {
@@ -388,8 +415,9 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, "flower"), "花");
     });
 
-    test("'money' → 金", async () => {
-      expectFirstKanji(await searchDictionary(db, "money"), "金");
+    test("'money' → お金, then 金", async () => {
+      const [first, second] = await searchDictionary(db, "money");
+      expect([first.kanjiTexts[0], second.kanjiTexts[0]]).toEqual(["お金", "金"]);
     });
 
     test("'dream' → 夢", async () => {
