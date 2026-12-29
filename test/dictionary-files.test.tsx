@@ -380,6 +380,15 @@ function followsTheFlag(device_: {
     expect(device.downloads).toEqual([FILES.audio, FILES.course, FILES.extended]);
   });
 
+  it("does not hold up the others if it cannot be deleted", async () => {
+    await downloadCourseDb(FILES.course, 1);
+    await AsyncStorage.removeItem("strokes-db-version");
+    const remove = vi.spyOn(AsyncStorage, "removeItem").mockReturnValue(new Promise(() => {}));
+    await begin();
+    await waitFor(() => expect(jobs().strokes).toBe("ready"));
+    expect(remove).toHaveBeenCalledWith("course-db-version");
+  });
+
   it("deletes one that was left behind by a start that broke off", async () => {
     await downloadCourseDb(FILES.course, 1);
     expect(stored()).toBe(true);

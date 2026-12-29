@@ -59,6 +59,16 @@ export function makeDefaultListId(name: string): string {
   return "default-" + name.toLowerCase().replace(/\s+/g, "-");
 }
 
+const BUILT_IN_NAMES = new Map(
+  [
+    ...KANJI_LIST_DEFS.map(({ name }) => name),
+    ...VOCAB_LIST_DEFS.map(({ name }) => name),
+    ...Array.from({ length: RTK_LESSON_COUNT }, (_, i) => `RTK Lesson ${i + 1}`),
+  ].map((name) => [makeDefaultListId(name), name]),
+);
+/** The name of a built-in list, or undefined if that is no id of one. */
+export const builtInListName = (id: string) => BUILT_IN_NAMES.get(id);
+
 /** Built-in lists of these names, and whether the id is the one `makeDefaultListId()` gives. */
 const NAMED = "is_default = 1 AND name IN (SELECT value FROM json_each(?))";
 const HAS_FIXED_ID = "id = 'default-' || replace(lower(name), ' ', '-')";

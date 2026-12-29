@@ -75,6 +75,11 @@ export default function ListsIndexScreen() {
       animatedMaxHeight.value = withTiming(0, { duration: 250 });
     }
   }, [defaultsExpanded, defaultsReady, expandedMaxHeight]);
+  // More can come while they are open, as the lessons do with the course.
+  useEffect(() => {
+    if (defaultsExpanded) animatedMaxHeight.value = expandedMaxHeight;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toggling has its own animation
+  }, [expandedMaxHeight]);
 
   const handleRefresh = useCallback(async () => {
     if (syncStatus === "disabled") {

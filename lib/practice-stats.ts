@@ -216,12 +216,20 @@ export async function getTopConfusionPairs(
       [listId, listId, limit],
     );
   }
+  // A pair does not say where it was mixed up, but each time does.
   return userDb.getAllAsync<ConfusionPairResult>(
     `SELECT entry_id_a as entryIdA, entry_id_b as entryIdB,
             kanji_literal_a as kanjiLiteralA, kanji_literal_b as kanjiLiteralB,
-            confusion_type as confusionType, confusion_count as confusionCount,
+            confusion_type as confusionType,
+            confusion_count - COALESCE(left_out.times, 0) as confusionCount,
             last_confused_at as lastConfusedAt
-     FROM confusion_pairs WHERE deleted_at IS NULL ORDER BY confusion_count DESC LIMIT ?`,
+     FROM confusion_pairs LEFT JOIN (
+       SELECT entry_id_a as a, entry_id_b as b, kanji_literal_a as kanji_a,
+              kanji_literal_b as kanji_b, confusion_type as type, COUNT(*) as times
+       FROM confusion_events WHERE NOT (${inScope().clause}) GROUP BY 1, 2, 3, 4, 5
+     ) left_out ON a = entry_id_a AND b = entry_id_b AND type = confusion_type
+       AND kanji_a IS kanji_literal_a AND kanji_b IS kanji_literal_b
+     WHERE deleted_at IS NULL AND confusionCount > 0 ORDER BY confusionCount DESC LIMIT ?`,
     [limit],
   );
 }

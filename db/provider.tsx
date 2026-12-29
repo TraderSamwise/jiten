@@ -227,14 +227,6 @@ const PENDING_COURSE: BackgroundDownloadItem = {
   progress: 0,
 };
 
-/** One at a time: a course on its way is whole or gone before it is taken away. */
-let lastCourseTurn: Promise<unknown> = Promise.resolve();
-function inCourseTurn(work: () => Promise<void>): Promise<void> {
-  const turn = lastCourseTurn.then(work);
-  lastCourseTurn = turn.catch(() => {});
-  return turn;
-}
-
 export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [dictDb, setDictDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [audioDb, setAudioDb] = useState<SQLite.SQLiteDatabase | null>(null);
@@ -268,6 +260,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const runInitRef = useRef(() => {});
   /** While a downloaded dictionary, small or full, takes the place of the installed one. */
   const isReplacingDict = useRef<"update" | "full" | false>(false);
+  /** One at a time: a course on its way is whole or gone before it is taken away. */
+  const lastCourseTurn = useRef<Promise<unknown>>(Promise.resolve());
+  const inCourseTurn = useCallback((work: () => Promise<void>): Promise<void> => {
+    const turn = lastCourseTurn.current.then(work);
+    lastCourseTurn.current = turn.catch(() => {});
+    return turn;
+  }, []);
   /** Counts the requests of the start-up screen, and their answers. */
   const firstOffers = useRef(0);
   /** The installed dictionary was too old for this version of the app. */
@@ -503,12 +502,15 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       /** Looked at between the others, as it is small and may be wanted only since a moment. */
       const isCourseWanted = OPTIONAL_FILES.course.isWanted!;
       let couldTakeCourse = true;
-      const takeCourse = () =>
-        inCourseTurn(async () => {
-          if (!couldTakeCourse || !isCourseWanted()) return;
+      const takeCourse = async () => {
+        // Not even in turn: whoever has no course does not wait for one to be deleted.
+        if (!couldTakeCourse || !isCourseWanted()) return;
+        await inCourseTurn(async () => {
+          if (!isCourseWanted()) return;
           couldTakeCourse = !!m?.course && (await takePart("course", m.course));
           if (!couldTakeCourse) updateBgItem("course", { state: "error", progress: 0 });
         });
+      };
 
       await takeCourse();
 
@@ -560,7 +562,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         !(await isCourseReady(m.course.version));
       return failed || lacksCourse || (!!m?.url && !(await isDictFull()));
     },
-    [ensureOptionalDb, openClaimedDict, openedOldDict, updateBgItem],
+    [ensureOptionalDb, inCourseTurn, openClaimedDict, openedOldDict, updateBgItem],
   );
 
   /** Does not throw: a file that does not open must not keep the others from it. */
@@ -864,7 +866,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     inCourseTurn(async () => {
       if (!isFeatureOn("rtk")) await removeCourseDb();
     }).catch((err) => console.warn("[DB] Could not delete the course:", err));
-  }, [hasRtk, retryDownloadsNow]);
+  }, [hasRtk, inCourseTurn, retryDownloadsNow]);
 
   useEffect(() => {
     runInitRef.current = runInit;
