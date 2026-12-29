@@ -67,7 +67,7 @@ export function GameSelectScreen({
       />
 
       {notEnough && (
-        <Text className="text-sm text-red-400 text-center mb-4">
+        <Text className="text-sm text-destructive text-center mb-4">
           Need at least {minEntries} {minEntries === 1 ? "entry" : "entries"} to play
         </Text>
       )}

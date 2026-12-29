@@ -120,7 +120,7 @@ function SignInScreen() {
               onSubmitEditing={handleSignIn}
             />
 
-            {error ? <Text className="text-red-500 text-sm mb-3">{error}</Text> : null}
+            {error ? <Text className="text-destructive text-sm mb-3">{error}</Text> : null}
 
             <Button
               label={loading ? "Signing in..." : "Sign In"}
@@ -153,7 +153,7 @@ function SignInScreen() {
               onSubmitEditing={handleVerify}
             />
 
-            {error ? <Text className="text-red-500 text-sm mb-3">{error}</Text> : null}
+            {error ? <Text className="text-destructive text-sm mb-3">{error}</Text> : null}
 
             <Button
               label={loading ? "Verifying..." : "Verify"}
