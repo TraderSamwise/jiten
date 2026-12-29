@@ -159,6 +159,22 @@ describe.each(["web", "android"])("without articles on %s", (os) => {
   });
 });
 
+it("reads no text to show the books", async () => {
+  h.os = "web";
+  await add("book", "import");
+  let read = "";
+  const { getAllAsync } = h.db;
+  h.db.getAllAsync = async (...args: unknown[]) => {
+    const rows = await getAllAsync(...args);
+    read += JSON.stringify(rows);
+    return rows;
+  };
+  render(library());
+  expect((await screen.findByTestId("book")).textContent).toContain("題 book");
+  expect(read).toContain("題 book");
+  expect(read).not.toContain("本文");
+});
+
 it("keeps the switch on an iPhone that has no articles", async () => {
   h.os = "ios";
   render(library());

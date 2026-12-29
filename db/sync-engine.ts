@@ -558,14 +558,19 @@ export async function fetchText(
 }
 
 /** Fetch what is missing here. Returns how many there were. */
-async function pullLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<number> {
+async function pullLargeColumns(
+  localDb: WrappedUserDb,
+  turso: Client,
+  onProgress?: (progress: number) => void,
+): Promise<number> {
   let pulled = 0;
   for (const column of LARGE_COLUMNS) {
     const { name, pk, col, where } = column;
     const missingLocal = await localDb.getAllAsync<Record<string, any>>(
       `SELECT ${pk} FROM ${name} WHERE ${col} IS NULL ${where}`,
     );
-    for (const row of missingLocal) {
+    for (const [i, row] of missingLocal.entries()) {
+      onProgress?.(i / missingLocal.length);
       const id = row[pk];
       const val = await fetchText(turso, column, id);
       if (!val) continue;
@@ -582,13 +587,17 @@ async function pullLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<
 }
 
 /** Send what is missing there. */
-async function pushLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<void> {
+async function pushLargeColumns(
+  localDb: WrappedUserDb,
+  turso: Client,
+  onProgress?: (progress: number) => void,
+): Promise<void> {
   const PK_CHUNK = 500;
   for (const { name, pk, col, where } of LARGE_COLUMNS) {
     const localRows = await localDb.getAllAsync<Record<string, any>>(
-      `SELECT ${pk}, ${col} FROM ${name} WHERE ${col} IS NOT NULL ${where}`,
+      `SELECT ${pk} FROM ${name} WHERE ${col} IS NOT NULL ${where}`,
     );
-    const ids = localRows.map((r) => r[pk]);
+    const ids = localRows.map((r) => String(r[pk]));
     const remoteHas = new Set<string>();
     for (let i = 0; i < ids.length; i += PK_CHUNK) {
       const chunk = ids.slice(i, i + PK_CHUNK);
@@ -598,9 +607,14 @@ async function pushLargeColumns(localDb: WrappedUserDb, turso: Client): Promise<
       });
       for (const row of result.rows) remoteHas.add(String(row[pk] ?? row[0]));
     }
-    for (const row of localRows) {
-      const id = String(row[pk]);
-      if (remoteHas.has(id)) continue;
+    const missing = ids.filter((id) => !remoteHas.has(id));
+    for (const [i, id] of missing.entries()) {
+      onProgress?.(i / missing.length);
+      const row = await localDb.getFirstAsync<Record<string, any>>(
+        `SELECT ${col} FROM ${name} WHERE ${pk} = ? AND ${col} IS NOT NULL ${where}`,
+        [id],
+      );
+      if (!row) continue; // Removed meanwhile.
       console.log(`[Sync] pushing blob ${name}.${col}: ${id}`);
       await turso.execute({
         // Another device may have sent its own by the time this arrives.
@@ -766,7 +780,7 @@ export async function sync(
       await pullRows(run, table, [...keys], (n) => {
         keys.splice(0, n);
         for (const row of run.refused) found?.refused.add(row);
-        onProgress?.(0.1 + (0.4 * (done += n)) / wanted);
+        onProgress?.(0.1 + (0.3 * (done += n)) / wanted);
       });
     }
     if (found) {
@@ -777,7 +791,7 @@ export async function sync(
     }
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
-    onProgress?.(0.5);
+    onProgress?.(0.4);
 
     // 3. Send what is newer here. A compare has found everything up to its start.
     if (unsent) throw unsent.reason;
@@ -813,7 +827,7 @@ export async function sync(
           if (left) push.set(table.name, left);
         }
       };
-      const sent = await send(run, outgoing, (p) => onProgress?.(0.5 + p * 0.5), onTaken);
+      const sent = await send(run, outgoing, (p) => onProgress?.(0.4 + p * 0.3), onTaken);
       await localDb.runAsync("DELETE FROM sync_meta WHERE key = ?", [LOSING_PAIRS_KEY]);
       for (const table of MUTABLE_TABLES) {
         const left = sent.left.filter((row) => row.table === table);
@@ -836,13 +850,21 @@ export async function sync(
     lastFound.forget(turso);
     // This device holds all that the server had then. A restore goes by it.
     if (known === version) await setSyncMeta(localDb, LAST_PULLED_AT_KEY, startedAt);
-    onProgress?.(1);
-    onLabel?.("");
+    onProgress?.(0.7);
     log(`pushed ${pushed} rows`);
 
     // 4. Large columns, synced once rather than with every change to their row
-    const pulled = run.pulled + (await pullLargeColumns(localDb, turso));
-    await pushLargeColumns(localDb, turso);
+    const texts = await pullLargeColumns(localDb, turso, (p) => {
+      onLabel?.("Downloading texts...");
+      onProgress?.(0.7 + p * 0.15);
+    });
+    const pulled = run.pulled + texts;
+    await pushLargeColumns(localDb, turso, (p) => {
+      onLabel?.("Uploading texts...");
+      onProgress?.(0.85 + p * 0.15);
+    });
+    onProgress?.(1);
+    onLabel?.("");
     if (newlyRefused(run) > MAX_REFUSED_ROWS)
       throw new Error(`Sync could not write ${newlyRefused(run)} rows`);
 

@@ -31,6 +31,10 @@ import type { Book } from "@/db/types";
 
 const STALE_DAYS = 30;
 
+/** Not the texts, which are long, and which only the reader needs. */
+const BOOK_COLUMNS = `id, title, author, aozora_id, source_id, source, char_offset, total_chars,
+  font_size, created_at, updated_at, last_read_at, source_url, image_url, saved, read_complete`;
+
 function parseBookRow(row: any): Book {
   return {
     id: row.id,
@@ -39,8 +43,6 @@ function parseBookRow(row: any): Book {
     aozoraId: row.aozora_id ?? null,
     sourceId: row.source_id ?? null,
     source: row.source ?? "import",
-    rawContent: row.raw_content ?? null,
-    htmlContent: row.html_content ?? null,
     charOffset: row.char_offset ?? 0,
     totalChars: row.total_chars ?? 0,
     fontSize: row.font_size ?? 22,
@@ -53,8 +55,6 @@ function parseBookRow(row: any): Book {
     readComplete: row.read_complete ?? 0,
   };
 }
-
-export { parseBookRow };
 
 export default function LibraryScreen() {
   const router = useRouter();
@@ -77,7 +77,8 @@ export default function LibraryScreen() {
       console.log("[Reader] loadBooks: querying books...");
       // Load both saved and unsaved (but not deleted)
       const rows = await userDb.getAllAsync<any>(
-        "SELECT * FROM books WHERE deleted_at IS NULL ORDER BY last_read_at DESC NULLS LAST, created_at DESC",
+        `SELECT ${BOOK_COLUMNS} FROM books WHERE deleted_at IS NULL
+         ORDER BY last_read_at DESC NULLS LAST, created_at DESC`,
       );
       console.log(`[Reader] loadBooks: got ${rows.length} books`);
       setBooks(rows.map(parseBookRow));
