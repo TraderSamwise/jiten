@@ -426,7 +426,7 @@ hid it.
   also for a reader who shows words of N4 or N3 and harder: 7 of the 1,000 sentences of Tatoeba.
   In Bocchan most are right, as it writes 要る so. It is はい since the section named above.
 - 出来 しゅったい for でき (5 in Bocchan) and でか in 出来そうもない (1), 下手 したて for へた (2 in Bocchan,
-  1 in Tatoeba), 埋める うずめる for うめる (2), 縁 ふち for えん (1).
+  1 in Tatoeba), 埋める うずめる for うめる (2), 縁 ふち for えん (1). All but 縁 are mended in the next sections.
 
 ### A word in kana is first the one written so
 
@@ -589,7 +589,8 @@ What it does not do:
 - **Only candidates of one ending trade places.** される is a verb of its own in されて and する in one step more,
   and stays first.
 - **Nouns are not told apart.** In kana a verb goes before them, 良い before 宵. In kanji they keep
-  their place: 向う is むこう and not 向かう, which was settled above.
+  their place: 向う is むこう and not 向かう, which was settled above. The furigana tells two nouns apart,
+  by the rule of the next section.
 - 居る is marked as a rare spelling of いる only because いる is mostly in kana. It counts as usual, or
   居た would be おった.
 
@@ -709,6 +710,102 @@ Won and lost are pieces in all the sentences, against 23,096 and 843:
   whole file for every reader.
 - **Nouns by the same evidence**: 24,959 and 4,172. ない goes from 無い to the auxiliary, 2,544 pieces.
 - **Stems and orders against nouns too**: 23,961 and 2,015. とき 時 becomes とく, 1,127 pieces.
+
+### The furigana of a noun is first the usual word
+
+出来 had しゅったい over it, 下手 したて, 市場 いちば, 空 から, 秋 とき and 数 しばしば (JTN-199). Two common nouns can
+have one spelling, and where the resolver's rank was equal, the lower entry number won. 141
+spellings have such a tie, 63 of them compounds. The tie is now settled by this evidence
+(`nounReadingUsage`), asked in this order:
+
+1. **Not only an affix.** 通り is とおり, and どおり only behind another word.
+2. **Spelled so.** The spelling is marked common for this word: 何時 is なんじ, and いつ only as a rare spelling.
+3. **Not a word of kana**, for a compound: 忠実 is ちゅうじつ, since まめ is mostly in kana. A lone kanji is not
+   asked. 側 is mostly read そば, though そば is mostly in kana.
+4. **The JLPT level**, step by step: でき N3 before しゅったい N2, へた N5 before したて N2. For verbs it counts by twos.
+
+The resolver's rank comes first as before, so a lone kanji is still kun. A noun and a verb do not
+trade places, and neither do two words that are not common.
+
+**Only the furigana.** The order of a tap's entries is as it was. See "Rejected".
+
+#### Measured
+
+The index of Tatoeba gives the reading of these words. The furigana was painted on every indexed
+sentence with a word that the change or one of its steps can touch, 2,134 of 152,571:
+
+| rule                     | won, against no rule | lost |
+| ------------------------ | -------------------: | ---: |
+| **as it is**             |                  909 |  122 |
+| without step 1           |                  920 |  427 |
+| without step 2           |                  773 |  161 |
+| without step 3           |                  904 |  157 |
+| without step 4           |                  421 |   78 |
+| step 4 by twos, as verbs |                  747 |  115 |
+
+| population                                         |   size | changed |
+| -------------------------------------------------- | -----: | ------: |
+| spellings of two or more entries                   |  3,607 |      48 |
+| surfaces of `test/corpus/bocchan.txt`              | 67,299 |      29 |
+| furigana on its pages                              |  7,783 |      32 |
+| furigana on 400,000 characters of the Aozora works | 78,157 |     425 |
+
+In two samples of 2,000 Tatoeba sentences, by word: 6,428 of 6,595 right before and 6,440 after, 14 won and 2
+lost, and 6,382 of 6,550 before and 6,386 after, 7 won and 3 lost. No surface gains or loses a reading. Of
+the 32 on Bocchan's pages 23 are right now, and 9 were right and are wrong. Of the 425 in the Aozora sample
+about 40 were right and are wrong, and more are wrong both times, mostly inside names, 長良川 and 甲賀.
+`yarn check:tap-consistency`: 98.2%, 111 pairs, as before. `yarn sweep:render`: 23 of 100 chunks changed, by the
+readings above.
+
+The exact level is much the better for nouns: by twos 出来 and 床 stay as they were.
+
+#### Accepted, by name
+
+All 48 spellings with a new reading were read. The counts are words in the sentences that the
+change loses and wins:
+
+- **故郷 is こきょう and no longer ふるさと**: 62 lost, 3 won. Half of all the losses, and the index may be stricter
+  than a reader: both readings are in use, and the 14 places in the Aozora sample can be read either way.
+  ふるさと is mostly in kana (step 3) and has the lower level (step 4).
+- **寒気 is かんき, not さむけ**: 10 lost, 1 won. 寒気がする is wrong now. Only the level tells the two apart.
+- **何時 is なんじ, also where it is いつ**: 15 lost, 160 won. 何時帰るか. The index also has いつ for some that are なんじ.
+- **市場 is しじょう, also for a market in a town**: 13 lost, 48 won. **空 is そら, also for から**: 11 lost, 172 won. 空の箱.
+- **床 is ゆか, also for a bed**: 5 lost, 95 won. 床につく is a word of its own and stays とこ. Old prose means the bed
+  more often: all 7 places in Bocchan, and about half of 23 in the Aozora sample.
+- **一行 is いっこう, also for a line of text**: none lost and 44 won, but one lost in Bocchan and one in the Aozora
+  sample.
+- **共 is とも, and ども behind a noun is wrong now**: 小僧共 in Bocchan, and けれ共 and あっし共 in 8 of 9 places in the
+  Aozora sample. Without step 1 it would be right, and 通り wrong.
+- **面 is つら and no longer おもて**: 1 lost. Right in all 8 places in Bocchan, 面の皮. In the Aozora sample about as
+  many are lost, 武蔵の面, as won. Modern text means めん, 47 times, which it gets neither way.
+- **人事 is ひとごと, not じんじ**: 1 lost. **疎か is おろか, not おろそか**: in none of the texts, and wrong in 疎かにする. Both
+  have the wrong word at the higher level. 人事部 is right.
+- One lost each: 直に じきに for じかに (5 won), 出来 for しゅったい in 重版出来 (8 won), 心中 しんちゅう for しんじゅう (1 won), 細々 ほそぼそ
+  for こまごま (1 won), and in the Aozora sample 罰 ばつ for ばち (7 won), 緒 お for いとぐち and 背 せ for せい. 何分 なんぷん for なにぶん lost
+  2 of 3 there, and won 9.
+
+The level shown is that of the new word: 秋 is N5 and was N3, and 何時 N3 and was N5. Two longer words
+without a level take it from there, 何時から N3 and 否む N4, and keep their reading.
+
+The other new readings are better, 下手, 秋, 数, 象, 甲, 経, 兵, 長, 祖, 盤, 菌, 仮名, 人前, 守り, 和やか, 主, 刻々, 刻刻, 相対, 段段, 数数, 一一, 否 and 脊, or
+no worse, 何方 どなた, 如何 いかが, 細細 ほそぼそ, 虚 そら and 斗 と.
+
+**Not mended.** 縁 alone stays ふち: えん is not marked common, and the examples are even, 4 and 4. 上下 stays
+うえした where じょうげ is meant, and 柄 え for がら: nothing above separates them. 本 もと and 僕 しもべ are no ties: a lone
+kanji is read kun, which is another matter.
+
+#### Rejected
+
+- **Another common spelling as evidence against a word**, ひとごと being also 他人事. It wins back 人事 and
+  大家 and nothing else.
+- **A na-adjective before a noun**, for 主 おも. 主な and 主に are words of their own and right without it, and 主
+  alone is ぬし in 声の主.
+- **Step 3 for a lone kanji too**: 側 becomes がわ. In all the sentences that is right 39 times and wrong 34,
+  but in the two samples it lost 4 and won none, and about 13 to 8 in the Aozora sample. 丈 becomes たけ, and
+  それ丈け is だけ.
+- **The number of senses after the level**: 上下 and 柄 become right, 一足 and 紅葉 wrong.
+- **The same order for a tap.** Tried on every tap on such a word in the two samples: 24 won and 15 lost, 時
+  とき 5 times to じ "hour", and 何時, 市場, 人事, 故郷 and 細々 2 each. No pure gain, and a tap shows both words.
 
 ### ～ず / ～ずに deinflection
 
@@ -969,6 +1066,7 @@ is the commoner reading. 真直's true answer, まっすぐ, is unreachable eith
 76 multi-character spellings in the dictionary head two or more common entries,
 so that many surfaces are still decided by row order. Not a problem anyone has
 reported; recorded so the next person knows the term is a tiebreak, not a sort.
+(It was reported later, for 出来 and 下手: "The furigana of a noun is first the usual word".)
 
 **Source ruby.** An imported EPUB brings its own `<ruby>`, and a surface could
 match across one: 拍手`<ruby>`喝采`<rt>`かっさい`</rt></ruby>` matches 拍手喝采.
