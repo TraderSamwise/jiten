@@ -355,6 +355,8 @@ class StudyApp extends WebApp {
     const start = now();
     clock.now = () => start;
     closes.click();
+    // React sees to that click first.
+    await wait(0);
     clock.now = () => start + 250;
     let clicks = 0;
     for (let turn = 0; turn < 10; turn++) {
