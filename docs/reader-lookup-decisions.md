@@ -893,7 +893,8 @@ or a letter, for the first word of a paragraph and for a drag. A tap knows what 
 shows both words, so it has five exceptions:
 
 - **A suffix needs a noun in front**, mostly in kanji or katakana: 氏 is し in ブラウン氏は. 的 is まと in この的を.
-- **A suffix that has one stays first**: 共 is ども in バカ共が, 人 じん in ウクライナ人。 and 街 がい in 5番街。
+- **A suffix that has one stays first**: 共 is ども in バカ共が, 人 じん in ウクライナ人。 and 街 がい in 5番街。 It costs
+  三人共 とも and 港街。 まち, which stay as they were.
 - **A counter needs a number in front**: 歳 is さい in ７歳, and とし in いい歳.
 - **A rare word stays before a common one that is mostly spelled otherwise**: 骸 is むくろ and not から, 蛤 はまぐり and not かえる.
 - **Two words that both own the kanji on one level keep their order**: 綿 is めん in 綿100%, 額 がく in その額、 and 札 さつ before a
@@ -957,14 +958,14 @@ Taps alone, where the furigana had the new reading before:
 - **里 is り and no longer さと**, 熊が里に下りる. The two indexed places are 100里 and 99里, so the counts show only wins, but alone
   it is さと.
 - **術 is じゅつ, also for すべ**, 生きる術: 2 lost, 1 won, and the sentences without an index lose more.
-  These three have the shape of 敵 かたき, 席 むしろ and 気 ぎ, which are won: the kun word is not marked common.
+  These three have the shape of 敵 かたき, 席 むしろ and 気 ぎ, which are won: the older word is not marked common.
 - **画 is かく and no longer え**: 3 lost. In Tatoeba the index means が, and in Bocchan it is え, ターナーの画, 3 places.
 - **銭 is せん, also for ぜに**, おれの銭で: 3 of 6 in Bocchan. **斑 is むら and no longer まだら**, and **群 is ぐん and no longer むら** where
   mostly むれ is meant.
 - **主 is ぬし and no longer あるじ**, この屋敷の主, and **理 is り and no longer ことわり**, 世の理.
 - **着 is ちゃく behind a noun, also for ぎ**: トレーニング着 is wrong now, シカゴ着 and 七時着 are won.
-- **Before a stop only**: 度 is たび, 節 ふし, 仏 ほとけ (日、英、仏、独), 元 もと (50元。), and 山 やま and 船 ふね also in エベレスト山。 and スペイン船。, where they
-  were ど, せつ, ふつ, げん, さん and せん. Before kana they had the new reading already.
+- **Before a stop only**: 度 is たび, 節 ふし, 仏 ほとけ (日、英、仏、独), 元 もと (50元。), 印 しるし, 実 み (名より実。), and 山 やま and 船 ふね also in エベレスト山。 and スペイン船。, where they
+  were ど, せつ, ふつ, げん, いん, じつ, さん and せん. Before kana they had the new reading already.
 - One lost each: 件 くだん (150 won), 性 さが (10), 逆 さか (12), 兵 つわもの (4), 類 たぐい (24) and 面 おもて (46). 元 also lost 2 for another
   entry that is read もと.
 
