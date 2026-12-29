@@ -23,6 +23,7 @@ import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
 import { loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
+import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
   getFaceText,
   getKanjiFaceText,
@@ -1215,6 +1216,8 @@ function StudyScreen() {
    */
   const unresolvableIdsRef = useRef<Set<string>>(new Set());
   const [unresolvableCount, setUnresolvableCount] = useState(0);
+  /** FSRS: how many new words beyond today's the end of the session offers. */
+  const [moreNewWords, setMoreNewWords] = useState(0);
   /**
    * Unseen cards this session has answered, which spend its allowance. Ids, not
    * a count: re-rating a card re-applies the same answer, and the deque keeps
@@ -1850,6 +1853,24 @@ function StudyScreen() {
     setNextTimerDue(null);
   }
 
+  /** Goes on after the end of a session. */
+  function continueStudying() {
+    setSessionPhase("studying");
+    startSession();
+    reloadQueue();
+  }
+
+  async function studyMoreNewWords() {
+    if (!userDb || !listId) return;
+    try {
+      await allowMoreNewWords(userDb, listId, dayResetHour, moreNewWords);
+      continueStudying();
+    } catch (err) {
+      console.error("could not add new words:", err);
+      alert("Not added", "The new words could not be added. Try again.");
+    }
+  }
+
   function startSession() {
     sessionRef.current = newSession();
     setReviewedCount(0);
@@ -1983,11 +2004,23 @@ function StudyScreen() {
           );
 
           const dueItems = await resolveCards(allDueRows);
-          const newItems = await resolveCards(newRows);
+          // The kanji course is reviewed as a whole, without the limits of its lessons.
+          const { left, perDay } = scope.multi
+            ? { left: Infinity, perDay: 0 }
+            : await readNewWordsLeft(userDb, listId, dayResetHour);
+          const newItems: QueueItem[] = [];
+          let taken = 0;
+          // Again for those the dictionary lacks, or they would use up every day's.
+          while (newItems.length < left && taken < newRows.length) {
+            const next = newRows.slice(taken, taken + left - newItems.length);
+            taken += next.length;
+            newItems.push(...(await resolveCards(next)));
+          }
           // Their step is not over yet. A timer brings them, and those of today are waited for.
           const laterItems = await resolveCards(learningRows.filter((row) => row.due > nowISO));
           const awaited = laterItems.filter((item) => item.srsCard!.due < dueCutoffISO);
           if (load !== loadsRef.current) return;
+          setMoreNewWords(Math.min(perDay, newRows.length - taken));
           if (dueItems.length > 0 || newItems.length > 0) {
             setSessionPhase("studying");
           } else {
@@ -3220,6 +3253,7 @@ function StudyScreen() {
   }
 
   if (sessionPhase === "done") {
+    const isOfferingMore = sessionMode === "srs" && moreNewWords > 0;
     return (
       <CustomHeaderScreen>
         <HeaderPlaceholder py="py-2" spacerHeight={40} />
@@ -3232,21 +3266,27 @@ function StudyScreen() {
               ? `You reviewed ${reviewedCount} card${reviewedCount === 1 ? "" : "s"}.`
               : sessionMode === "add_order"
                 ? "You've studied all cards in this list. You can reset your position in settings."
-                : "No cards are due and no new cards remain."}
+                : isOfferingMore
+                  ? "No cards are due, and today's new words are done."
+                  : "No cards are due and no new cards remain."}
           </Text>
           {unresolvableCount > 0 && (
             <Text className="text-sm text-muted-foreground text-center mb-2">
               {`${unresolvableCount} card${unresolvableCount === 1 ? "" : "s"} could not be shown: the installed dictionary does not have ${unresolvableCount === 1 ? "its entry" : "their entries"}.`}
             </Text>
           )}
+          {isOfferingMore && (
+            <Button
+              className="mt-4"
+              label={`Study ${moreNewWords} more new word${moreNewWords === 1 ? "" : "s"}`}
+              onPress={studyMoreNewWords}
+            />
+          )}
           <Button
-            className="mt-4"
+            className={isOfferingMore ? "mt-2" : "mt-4"}
+            variant={isOfferingMore ? "outline" : "default"}
             label="Continue Studying"
-            onPress={() => {
-              setSessionPhase("studying");
-              startSession();
-              reloadQueue();
-            }}
+            onPress={continueStudying}
           />
           <Button
             className="mt-2"

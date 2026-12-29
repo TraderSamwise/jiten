@@ -1805,6 +1805,30 @@ Full FSRS 5.0 implementation via `ts-fsrs`. Uses the same logical day cutoff for
 a card only through `reviewCard()` and `previewIntervals()` (`stores/srs.ts`), which have it count
 study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-days-2026-12-29).
 
+**New words a day (`db/new-words.ts`):**
+
+- An FSRS list begins at most `lists.new_per_session` new words a study day, 10 by default. It is the
+  same column that simple SRS takes for each session, with its own label in the settings. A list
+  switched between the two modes keeps its number
+- **Counted are the words of the list that had their first answer in this study day**, on any screen,
+  and on any device whose cards a sync has brought. A word whose first answer is taken back, or
+  whose progress is reset, is new again. One removed from the list since still counts
+- **Reviews do not sync, so a card itself has to tell** that it was begun today elsewhere: its last
+  review was today, no day lay between its last two answers (`elapsed_days` 0) and it was never
+  forgotten (`lapses` 0). A review stored here goes before that: a first one of today says yes, one
+  of an earlier day no
+- **What that gets wrong:** a word begun on another device on an earlier day, left in its learning
+  step overnight and answered there twice today counts as begun today, so there is one new word
+  less. So do the words of an imported file whose history was made on the same day
+- Due cards come first, then the new words in the order of the list. When these are used up and
+  nothing is due or awaited, the end of the session offers as many again. That adds to today's limit
+  on this device only, noted in `app_flags` (`extra_new_words`)
+- The list page and `DueCardsSection` count the new words a session would ask (`countNewWordsToday()`),
+  the latter under today only. Study stays on while a list has any new word left, or nobody could
+  get to the offer of more
+- **No limit** for the review of the whole kanji course, nor for flagged words and Smart Review. A
+  lesson opened as a list has one, and words begun in the review of the course count in it
+
 **Learning steps in a session (`app/(tabs)/lists/study.tsx`):**
 
 - A card in a learning step comes back on a timer, behind the card in view. When nothing else is
