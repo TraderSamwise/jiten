@@ -154,6 +154,32 @@ describe("the browser's back and forward buttons", () => {
     expect([app.address, app.page]).toEqual(["/dictionary?q=cat", "/dictionary 1"]);
   });
 
+  it.each([
+    ["", false],
+    [", also once the component was mounted again", true],
+  ])("bring back what is below, and mount nothing anew%s", async (_, again) => {
+    app = await WebApp.open("/dictionary");
+    await app.search("食べる");
+    await app.press("Tap");
+    await app.follow((router) => router.pushWord(1));
+    await app.press("Tap");
+    await app.follow((router) => router.pushKanji("食"));
+    const { entries } = app;
+    if (again) await app.mountHistoryAgain();
+    const pages = [];
+    for (const step of [-1, 1, "back", "back"] as const) {
+      await (step === "back" ? app.press("back") : app.browserGoes(step));
+      pages.push(app.page);
+    }
+    expect(pages).toEqual([
+      "/dictionary/word/1 1",
+      "/dictionary/kanji/食 0",
+      "/dictionary/word/1 1",
+      "/dictionary 1",
+    ]);
+    expect(app.entries).toBe(entries);
+  });
+
   it("do not leave the app at the first step too many", async () => {
     app = await WebApp.open("/lists/L1", "/elsewhere");
     await app.browserGoes(-1);

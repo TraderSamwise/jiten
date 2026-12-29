@@ -62,7 +62,9 @@ function Page() {
 function Root() {
   const [hasFonts, setHasFonts] = useState(false);
   useEffect(() => setHasFonts(true), []);
-  return hasFonts && <><BrowserHistory /><Stack /></>;
+  const [mount, setMount] = useState(0);
+  window.mountHistoryAgain = () => setMount(mount + 1);
+  return hasFonts && <><BrowserHistory key={mount} /><Stack /></>;
 }
 const modules = {
   "./_layout.tsx": { default: Root },
@@ -154,6 +156,18 @@ const bundle = () =>
     },
   }).then((result) => new Script(result.outputFiles[0].text)));
 
+/**
+ * Chrome calls the `popstate` listeners of `window` in the order they were added, whatever
+ * `capture` says. jsdom would call those with `capture` first.
+ */
+function callInChromesOrder(window: Window) {
+  for (const name of ["addEventListener", "removeEventListener"] as const) {
+    const change = window[name].bind(window) as (...args: unknown[]) => void;
+    window[name] = (type: string, listener: unknown, options?: boolean | object) =>
+      change(type, listener, type === "popstate" ? false : options);
+  }
+}
+
 /** A browser tab, opened by a link. */
 export class WebApp {
   private constructor(private readonly dom: JSDOM) {}
@@ -174,6 +188,7 @@ export class WebApp {
       dom.window.history.replaceState(null, "", before);
       dom.window.history.pushState(null, "", address);
     }
+    callInChromesOrder(dom.window as unknown as Window);
     script.runInContext(dom.getInternalVMContext());
     const app = new WebApp(dom);
     for (let i = 0; i < 8 && app.visible("main").length === 0; i++) await app.settle();
@@ -194,6 +209,11 @@ export class WebApp {
       before = now;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
+  }
+
+  /** How long the browser's history is. */
+  get entries(): number {
+    return this.dom.window.history.length;
   }
 
   get address(): string {
@@ -249,6 +269,11 @@ export class WebApp {
   /** As a page does that links to another. */
   async follow(link: (router: any) => void) {
     link((this.dom.window as any).router);
+    await this.settle();
+  }
+
+  async mountHistoryAgain() {
+    (this.dom.window as any).mountHistoryAgain();
     await this.settle();
   }
 

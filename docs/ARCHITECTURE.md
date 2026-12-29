@@ -548,13 +548,13 @@ Expo Router syncs React Navigation state to browser history via `useLinking.js`.
 
 #### How it's solved
 
-**The browser's buttons** (`components/BrowserHistory.tsx`): a capture-phase `popstate` listener comes before expo-router's and stops the event, so no stored state is restored (problem 3). Instead it opens the address that the browser has moved to:
+**The browser's buttons** (`lib/browser-history.ts`): a `popstate` listener comes before expo-router's and stops the event, so no stored state is restored (problem 3). It is added as the module loads, with the root layout, since expo-router adds its own in an effect. The order is what counts: Chrome calls the listeners of `window` in the order they were added and ignores `capture` there, while jsdom calls those with `capture` first. `components/BrowserHistory.tsx` only hands it the router. The listener opens the address that the browser has moved to:
 
 - Back to a page that is still in the open tab's stack (`pagesAbove()`) pops the pages above it, so it is as it was left.
 - Forward within the open tab pushes the page, so that the one below stays.
 - Anything else, such as a page in another tab or one that is gone, is opened with `router.replace()`.
 
-expo-router answers each of these by moving the browser, which has moved already. So the component stands between the two: it numbers the history entries, and `history.go()` and `pushState()` leave the browser where it is when they are the answer to a step of the user's.
+expo-router answers each of these by moving the browser, which has moved already. So the module stands between the two: it numbers the history entries, and `history.go()` and `pushState()` leave the browser where it is when they are the answer to a step of the user's.
 
 An event of the app's own step is left alone. `useSafeGoBack` pops a page, and expo-router then calls `history.go()`. The browser can land on an entry with another address, which expo-router corrects right after. Opening that address would lose what is on the page, such as a study session. Such a step never goes further back than the first entry of the app.
 
@@ -566,7 +566,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 **Tap the open tab to go to its first page**: the stacks do this by themselves (`popToTop`). `app/(tabs)/_layout.tsx` only adds the case of a stack that a link opened without its `index` page.
 
-`test/web-navigation.test.ts` runs all of this on the real expo-router, layouts and buttons in jsdom, over stub pages.
+`test/web-navigation.test.ts` runs all of this on the real expo-router, layouts and buttons in jsdom, over stub pages, with `popstate` listeners called in Chrome's order.
 
 #### Rules for navigation on web
 
@@ -579,8 +579,8 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 | File                              | Purpose                                                                    |
 | --------------------------------- | -------------------------------------------------------------------------- |
-| `lib/navigation.ts`               | `useSafeGoBack()`, `SafeBackButton`, `useTabRouter()`, `pagesAbove()`      |
-| `components/BrowserHistory.tsx`   | The browser's back and forward buttons, and the exit guard                 |
+| `lib/navigation.ts`               | `useSafeGoBack()`, `SafeBackButton`, `useTabRouter()`                      |
+| `lib/browser-history.ts`          | The browser's back and forward buttons, and the exit guard                 |
 | `app/(tabs)/_layout.tsx`          | Tabs config: `backBehavior="history"`, `freezeOnBlur`, tap on the open tab |
 | `app/(tabs)/lists/_layout.tsx`    | Lists stack with automatic `SafeBackButton`                                |
 | `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |

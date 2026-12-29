@@ -25,57 +25,6 @@ export const WEB_BACKDROP_COLORS = {
   dark: "rgb(1, 1, 1)",
 } as const;
 
-/** The address of a page in the stack of `tab`, such as "/lists". */
-function pageAddress(route: { name: string; params?: object }, tab: string): string {
-  const params: Record<string, unknown> = { ...route.params };
-  const path = route.name.replace(/\[(\w+)\]/g, (_, key) => {
-    const value = params[key];
-    delete params[key];
-    return encodeURIComponent(String(value ?? ""));
-  });
-  const query = Object.entries(params)
-    .filter(([key, value]) => value != null && !["screen", "initial", "params"].includes(key))
-    .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
-    .join("&");
-  return `${path === "index" ? tab : `${tab}/${path}`}${query && `?${query}`}`;
-}
-
-/** Whether they lead to the same page: expo-router does not encode all the addresses it gives. */
-function isSameAddress(a: string, b: string): boolean {
-  const spelled = (address: string) => {
-    const [, path, query] = /^([^?]*)\??(.*)$/.exec(address)!;
-    const params = [...new URLSearchParams(query)].map((param) => param.join("=")).sort();
-    return [safeDecodeURIComponent(path), ...params].join("\n");
-  };
-  return spelled(a) === spelled(b);
-}
-
-function safeDecodeURIComponent(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-}
-
-/**
- * Looks for the page of `address` in the stack of the open tab, from the top: how many pages are
- * above it, if it is there. Undefined for an address in another tab, or without tabs.
- */
-export function pagesAbove(address: string, root: NavigationState) {
-  let tabs: NavigationState | PartialState<NavigationState> | undefined = root;
-  while (tabs && tabs.type !== "tab") tabs = tabs.routes[tabs.index ?? 0].state;
-  const tab = tabs?.routes[tabs.index ?? 0];
-  const stack = tab?.state;
-  if (!stack || stack.stale !== false || address.split(/[/?]/)[1] !== tab.name) return undefined;
-  const { index, key, routes } = stack as NavigationState;
-  const pages = routes.slice(0, index + 1).reverse();
-  const above = pages.findIndex((page) =>
-    isSameAddress(pageAddress(page, `/${tab.name}`), address),
-  );
-  return { stack: key, above: above === -1 ? undefined : above };
-}
-
 /**
  * Goes back within the current stack, or to `fallback` from its first page, such as one that
  * was opened by a link. Not `router.back()` on web: that is the browser's, and leaves the tab.
