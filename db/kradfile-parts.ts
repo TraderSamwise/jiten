@@ -5,7 +5,7 @@
 
 /**
  * The complete list, from the header of KRADFILE (https://www.edrdg.org/krad/kradinf.html).
- * The parts are the header's, as the characters that kanji pages exist for (氵 for U+2EA1).
+ * The parts are the header's, as unified ideographs where there are some (氵 for U+2EA1).
  * Its ⻏ and ⻖ are both 阝: Japanese fonts draw them alike.
  */
 const PART_OF_STAND_IN: Readonly<Record<string, string>> = {
@@ -34,8 +34,9 @@ const PART_OF_STAND_IN: Readonly<Record<string, string>> = {
 };
 
 /**
- * Kanji with a whole stand-in in them, which KRADFILE writes no differently: 花 has 化, where
- * 休 has only 亻. From the CJKVI ideographic description sequences, checked against KanjiVG.
+ * Kanji whose rows have a stand-in that is really in them, which KRADFILE does not mark: 花 has
+ * 化, 休 only 亻. From the CJKVI ideographic description sequences; docs/ARCHITECTURE.md
+ * ("Kanji search") says what a second source confirms and which cases are open to doubt.
  */
 const WHOLE_IN: Readonly<Record<string, string>> = {
   化: "花貨靴椛囮埖硴糀訛錵吪炛誮",

@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
     dictDb: null as unknown,
     strokesDb: null as unknown,
     extendedDb: null as unknown,
+    backgroundStatus: [] as { key: string; state: string }[],
     isReady: true,
   },
 }));
@@ -83,6 +84,8 @@ vi.mock("@/hooks/useQuickBookmark", () => {
 vi.mock("@/hooks/useKanjiMnemonic", () => ({ useKanjiMnemonic: () => ({ loaded: true }) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => null }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => ({}) }));
+const isExtendedInstalled = vi.hoisted(() => vi.fn());
+vi.mock("@/db/extended-download", () => ({ hasInstalledExtendedDb: isExtendedInstalled }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
 vi.mock("@tradersamwise/jiten-reader-react-native", async (original) => ({
   ...(await original<object>()),
@@ -197,6 +200,7 @@ beforeEach(() => {
     dictDb: adapter(dict),
     strokesDb: null,
     extendedDb: adapter(extended),
+    backgroundStatus: [],
     isReady: true,
   };
 });
@@ -520,10 +524,35 @@ describe("a counter page", () => {
 
   it("says that the extended data will have it, and shows it once that is there", async () => {
     const { extendedDb } = h.databases;
+    isExtendedInstalled.mockResolvedValue(false);
     h.databases = { ...h.databases, extendedDb: null };
     const view = await open(<CounterDetail counterId={1} />);
     expect(text()).toBe("This counter will be available after the extended data downloads.");
     h.databases = { ...h.databases, extendedDb };
+    view.rerender(<CounterDetail counterId={1} />);
+    await settle();
+    expect(text()).toContain("long things");
+  });
+
+  it("does not speak of a download when the data is there but not open", async () => {
+    const { extendedDb } = h.databases;
+    isExtendedInstalled.mockResolvedValue(true);
+    h.databases = { ...h.databases, extendedDb: null };
+    const view = await open(<CounterDetail counterId={1} />);
+    expect(text()).toBe("This counter will be available once the extended data is open.");
+
+    h.databases = { ...h.databases, backgroundStatus: [{ key: "extended", state: "error" }] };
+    view.rerender(<CounterDetail counterId={1} />);
+    await settle();
+    expect(text()).toBe("This counter could not be loaded.");
+
+    h.databases = { ...h.databases, extendedDb };
+    view.rerender(<CounterDetail counterId={1} />);
+    await settle();
+    expect(text()).toContain("long things");
+
+    // Another window can take the databases over.
+    h.databases = { ...h.databases, extendedDb: null };
     view.rerender(<CounterDetail counterId={1} />);
     await settle();
     expect(text()).toContain("long things");
