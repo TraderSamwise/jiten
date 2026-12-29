@@ -42,7 +42,7 @@ export async function getDataOwner(db: WrappedUserDb): Promise<string | null> {
 export const hasHadOwner = async (db: WrappedUserDb): Promise<boolean> =>
   ((await readOwner(db)) ?? (await AsyncStorage.getItem(OLD_KEY))) !== null;
 
-/** What `hasLocalData` passes over, and somebody left all the same. */
+/** What `hasLocalData` passes over, and somebody left all the same: also what is marked deleted. */
 const LEFT_BY_SOMEBODY = [
   ...[
     "review_marks",
@@ -52,8 +52,10 @@ const LEFT_BY_SOMEBODY = [
     "course_progress",
   ],
   ...LOCAL_APPEND_TABLES.map((table) => table.name),
+  "user_kanji_notes",
+  `lists WHERE is_default = 0 OR study_position > 0`,
   `srs_cards WHERE updated_at > '${EPOCH}'`,
-  `books WHERE is_default = 1 AND updated_at NOT IN (created_at, '${UNTOUCHED_DATE}')`,
+  `books WHERE is_default = 0 OR updated_at NOT IN (created_at, '${UNTOUCHED_DATE}')`,
 ];
 
 /** For data without an owner: whether it can be another account's all the same. */

@@ -3387,19 +3387,25 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       },
     );
 
-    it.each([
-      ...["furigana_pins", "confusion_pairs", "course_progress", "practice_sessions"],
-      ...["practice_events", "confusion_events", "game_scores", "books"],
-    ])("asks before it gives rows of %s alone to the next account", async (kept) => {
+    const starter = { id: "default-yume-juuya", is_default: 1, created_at: OLD, updated_at: LATER };
+    const deleted = { id: "left", deleted_at: OLD };
+    it.each<[string, Record<string, unknown>?]>([
+      ["furigana_pins"],
+      ["confusion_pairs"],
+      ["course_progress"],
+      ["practice_sessions"],
+      ["practice_events"],
+      ["confusion_events"],
+      ["game_scores"],
+      ["books", starter],
+      ["books", deleted],
+      ["lists", deleted],
+      ["lists", { id: "default-x", is_default: 1, study_position: 40 }],
+      ["user_kanji_notes", { literal: "水", deleted_at: OLD }],
+    ])("asks before it gives rows of %s alone to the next account (%o)", async (kept, row) => {
       const tables = [...SYNCED, ...LOCAL_APPEND_TABLES, { name: "review_marks" }].reverse();
       for (const { name } of tables) await h.device.runAsync(`DELETE FROM ${name}`);
-      const starter = {
-        id: "default-yume-juuya",
-        is_default: 1,
-        created_at: OLD,
-        updated_at: LATER,
-      };
-      await insert(kept, kept === "books" ? starter : { id: "left" });
+      await insert(kept, row ?? { id: "left" });
       await update();
       setUser("new-ben");
       await pass(3_000);

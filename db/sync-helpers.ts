@@ -113,7 +113,7 @@ export const CLOUD_APPEND_TABLES = LOCAL_APPEND_TABLES.filter(
 /**
  * Check if user has any meaningful local data (lists, cards, books, notes).
  * Course rows count only once a crown is earned: merely opening a node writes
- * one, and that must not make a first sign-in ask about merging.
+ * one, and that must not make a new user's first sign-in ask about merging.
  */
 export async function hasLocalData(db: WrappedUserDb): Promise<boolean> {
   const row = await db.getFirstAsync<{ n: number }>(
