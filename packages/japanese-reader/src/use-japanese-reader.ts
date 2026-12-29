@@ -1313,8 +1313,8 @@ export function useJapaneseReader({
       return;
     }
 
-    // A book opened at its end is finished without a page being turned. At its start it is all
-    // on one page, and has no other place that could be lost.
+    // A book opened at its end is finished without a page being turned. If that is its start
+    // too, all of it was read here, which the other devices should hear.
     const isDerived =
       !wasSavedHereRef.current &&
       charOffset > 0 &&

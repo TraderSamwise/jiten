@@ -52,7 +52,7 @@ interface SyncContextType {
   syncProgress: number;
   syncLabel: string;
   lastSyncAt: string | null;
-  /** When a sync last brought rows. Comes before `lastSyncAt`, also if the rest then fails. */
+  /** When a sync last brought rows, or failed and may have. Can come before `lastSyncAt`. */
   lastPullAt: string | null;
   lastError: string | null;
   /** `compareNow` when the user asked for a sync, rather than changed something. */
@@ -725,8 +725,10 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
             await hydrateUserStores(userDb);
           },
         });
-        // The push takes a row instead of sending its own if the cloud has a newer one.
-        if (result.pulled > pulledRowsAppliedDuringSync) setLastPullAt(new Date().toISOString());
+        // The push takes a row instead of sending its own if the cloud has a newer one, and a
+        // sync that failed does not say whether it did.
+        if (!result.ok || result.pulled > pulledRowsAppliedDuringSync)
+          setLastPullAt(new Date().toISOString());
         if (result.ok) {
           // A change made since the sync began may have come too late for it
           if (changesRef.current === changesBefore) {

@@ -43,6 +43,16 @@ describe("saving progress in a book", () => {
     expect(await row()).toEqual({ char_offset: 900, updated_at: "2026-01-02" });
   });
 
+  it("finishes a book that was given another font size since it was opened", async () => {
+    await db.runAsync("UPDATE books SET read_complete = 0");
+    const opened = source();
+    await opened.loadBook("b1");
+    await opened.savePreferences!({ bookId: "b1", fontSize: 14 });
+    const place = { bookId: "b1", charOffset: 420, totalChars: 430 };
+    await opened.saveProgress({ ...place, readComplete: true, isDerived: true });
+    expect(await opened.loadBook("b1")).toMatchObject({ readComplete: true, fontSize: 14 });
+  });
+
   it("does not open a deleted book, but one that is not in the library", async () => {
     await db.runAsync("UPDATE books SET saved = 0");
     expect(await source().loadBook("b1")).toMatchObject({ rawContent: "本文", saved: 0 });

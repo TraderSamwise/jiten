@@ -50,15 +50,17 @@ export function createJitenReaderBookSource(
     },
     async saveProgress({ bookId, charOffset, totalChars, readComplete, isDerived }) {
       if (isDerived) {
-        // A newer row that a sync brought meanwhile keeps its own place.
+        // A newer row that a sync brought meanwhile keeps its own place. One that only got
+        // another font size, or was saved to the library, is still at this one.
         await userDb.runAsync(
-          "UPDATE books SET char_offset = ?, scroll_position = 0, total_chars = ?, read_complete = COALESCE(?, read_complete) WHERE id = ? AND updated_at = ?",
+          "UPDATE books SET char_offset = ?, scroll_position = 0, total_chars = ?, read_complete = COALESCE(?, read_complete) WHERE id = ? AND (updated_at = ? OR char_offset = ?)",
           [
             charOffset,
             totalChars,
             readComplete == null ? null : Number(readComplete),
             bookId,
             loadedVersion,
+            charOffset,
           ],
         );
         return;

@@ -574,21 +574,21 @@ describe("SyncProvider", () => {
     expect(result.current.lastPullAt).not.toBeNull();
   });
 
-  it("tells the pages of rows it has pulled, also if the rest of the sync then fails", async () => {
+  it("tells the pages of rows it has pulled before it goes on", async () => {
+    mockSync.mockImplementation(async (...args: any[]) => {
+      await args[2].onPullApplied(1);
+      return new Promise(() => {});
+    });
+    const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
+    await settle();
+    expect(result.current).toMatchObject({ lastSyncAt: null, lastPullAt: expect.any(String) });
+  });
+
+  it("has the pages look again after a sync that failed, as it may have brought rows", async () => {
     mockSync.mockResolvedValue({ ok: false, error: "full", pulled: 0, pushed: 0 });
     const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
-    expect(result.current.lastPullAt).toBeNull();
-    mockSync.mockImplementation(async (...args: any[]) => {
-      await args[2].onPullApplied(1);
-      return { ok: false, error: "full", pulled: 1, pushed: 0 };
-    });
-    await act(async () => void result.current.triggerSync());
-    await settle();
-    expect(result.current).toMatchObject({
-      lastSyncAt: null,
-      lastPullAt: expect.any(String),
-    });
+    expect(result.current).toMatchObject({ lastSyncAt: null, lastPullAt: expect.any(String) });
   });
 
   it.each([
