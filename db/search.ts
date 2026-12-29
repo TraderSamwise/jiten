@@ -271,6 +271,12 @@ function stemmedQueryPhrases(query: string): string[] {
   return [...phrases];
 }
 
+/** "year (e.g. of graduation)" means year, but "this (current) year" does not mean this. */
+function withoutBrackets(gloss: string): string {
+  const text = gloss.replace(/ ?\([^()]*\)/g, "");
+  return text === gloss ? gloss : withoutBrackets(text);
+}
+
 function computeGlossBonus(
   glosses: string,
   query: string,
@@ -290,14 +296,10 @@ function computeGlossBonus(
     for (const g of parsed) {
       if (g.lang !== "eng") continue;
       const gl = g.text.toLowerCase();
+      const unannotated = withoutBrackets(gl);
       for (const q of queryVariants) {
         const isExact = gl === q || gl === "to " + q;
-        const isAnnotated =
-          !isExact &&
-          (gl.startsWith(q + " (") ||
-            gl.startsWith(q + "(") ||
-            gl.startsWith("to " + q + " (") ||
-            gl.startsWith("to " + q + "("));
+        const isAnnotated = unannotated === q || unannotated === "to " + q;
         if (isExact || isAnnotated) {
           const posFactor = gi === 0 ? 1.0 : 0.5;
           // Stemmed variants get slightly less bonus than exact query
@@ -483,13 +485,16 @@ const GRAMMAR = /"(prt|cop|aux|aux-v|aux-adj)"/;
 /** Only a suffix, prefix or counter: 力 by itself is ちから before it is りょく. */
 const AFFIX = /^\["(n-suf|suf|n-pref|pref|ctr)"(,"(n-suf|suf|n-pref|pref|ctr)")*\]$/;
 
+/** More than the levels are apart: typed as カツ, the cutlet is before 勝つ. */
+const KATAKANA_GAIN = 5;
+
 /** A verb or an adjective, but not a noun that する can follow. */
 const INFLECTED = /"(v[15k]|vs-|adj-i)/;
 
 /**
  * The level is that of a word as it is usually written, so it is corrected for the spelling that
  * was typed: は is the particle before it is 歯, and 彼 is かれ before it is あれ. A word usually
- * written in kana gains `kanaGain` levels in kana.
+ * written in kana gains `kanaGain` levels in kana, and one in katakana more if it was typed so.
  */
 async function weighSpellings(
   db: SQLite.SQLiteDatabase,
@@ -531,6 +536,8 @@ async function weighSpellings(
     } else if (spellings.has(kana) || (romaji && spellings.has(romaji))) {
       if (!kanji && GRAMMAR.test(pos ?? "")) weighed = 5 + kanaGain;
       else weighed = usuallyKana ? level + kanaGain : level;
+      // `spellings` has the hiragana of what was typed in katakana, but not the other way round.
+      if (spellings.has(kana) && kana !== toHiragana(kana)) weighed += KATAKANA_GAIN;
     } else meanings = 0;
     words.get(id)!.frequency += (weighed - level) * LEVEL + meanings;
   }
@@ -616,22 +623,34 @@ const FORM_KANA_GAIN = 0.06;
 const costOf = (reasons: string[]) =>
   reasons.reduce((cost, r, i) => cost + (i > 0 && r === "te-form" ? LEVEL / 2 : RULE_COST), 0);
 
+/** "zu" is ず or づ, and "ji" じ or ぢ: tsuzuita is つづいた. No verb or adjective has two of them. */
+function kanaOfRomaji(romaji: string): string[] {
+  const kana = toHiragana(romaji.toLowerCase());
+  const respelled = [...kana.matchAll(/[ずじ]/g)].map(
+    ({ 0: ch, index }) =>
+      kana.slice(0, index) + (ch === "ず" ? "づ" : "ぢ") + kana.slice(index + 1),
+  );
+  return [kana, ...respelled];
+}
+
 /** Longer than any conjugated headword; repeated endings make `deinflect` slow. */
 const MAX_CONJUGATED_LENGTH = 40;
 
 /**
- * Add the words `text` is a conjugation of. `beginnings` is the score of those that begin with it.
+ * Add the words that `texts` conjugate. `beginnings` is the score of those that begin with them.
  * An entry can be in `matches` too; its better score counts. The part-of-speech check keeps out
  * nouns that merely share the kana: 行った is 行く and 行う, but した is not 汁.
  */
 async function addDictionaryForms(
   db: SQLite.SQLiteDatabase,
-  text: string,
+  texts: string[],
   matches: ScoredEntry[],
   beginnings: number,
 ): Promise<ScoredEntry[]> {
-  if (text.length > MAX_CONJUGATED_LENGTH) return matches;
-  const candidates = deinflect(text).filter((c) => c.reasons.length > 0);
+  const candidates = texts
+    .filter((text) => text.length <= MAX_CONJUGATED_LENGTH)
+    .flatMap((text) => deinflect(text))
+    .filter((c) => c.reasons.length > 0);
   if (candidates.length === 0) return matches;
   const entriesByWord = await lookupExactJapaneseMany(
     db,
@@ -684,8 +703,8 @@ async function findOverdone(
   const stem = /^(.+?)(?:すぎ|過ぎ)/.exec(text)?.[1];
   if (!stem) return [];
   // Both, as 正しすぎる can be 正しい and 正す.
-  const verbs = await addDictionaryForms(db, `${stem}ます`, [], JAPANESE_SCORES[2]);
-  const adjectives = await addDictionaryForms(db, `${stem}くない`, [], JAPANESE_SCORES[2]);
+  const verbs = await addDictionaryForms(db, [`${stem}ます`], [], JAPANESE_SCORES[2]);
+  const adjectives = await addDictionaryForms(db, [`${stem}くない`], [], JAPANESE_SCORES[2]);
   const forms = [...adjectives, ...verbs].sort((a, b) => b.score - a.score);
   if (forms.length > 0) return forms.slice(0, limit);
   const matches = await searchJapanese(db, stem, limit);
@@ -1089,6 +1108,25 @@ async function searchEnglish(
 }
 
 /**
+ * 琴 means "koto" in English, but whoever types that mostly wants 事. So a word that is found by its
+ * reading too gets nothing for such a meaning, unless it is the most common with that reading.
+ */
+function belowCommonerReadings(
+  text: string,
+  romaji: ScoredEntry[],
+  english: ScoredEntry[],
+): ScoredEntry[] {
+  // "can" would be かん, which nobody writes that way.
+  if (toRomaji(toHiragana(text)) !== text.toLowerCase()) return english;
+  const readings = romaji.filter((match) => match.score >= ROMAJI_SCORES[0]);
+  const scores = new Map(readings.slice(1).map((match) => [match.entryId, match.score]));
+  return english.map((match) => ({
+    ...match,
+    score: Math.min(match.score, scores.get(match.entryId) ?? match.score),
+  }));
+}
+
+/**
  * Every scored match for a query, before anything is fetched for display: `limit` of them,
  * and of the entries in `list` all that begin with it.
  */
@@ -1104,8 +1142,8 @@ async function collectMatches(
   if (hasJapanese(text)) {
     const raw = trimQuery(query);
     let japanese = await searchJapanese(db, text, limit, raw, list);
-    japanese = await addDictionaryForms(db, text, japanese, JAPANESE_SCORES[2]);
-    if (raw !== text) japanese = await addDictionaryForms(db, raw, japanese, JAPANESE_SCORES[2]);
+    japanese = await addDictionaryForms(db, [text], japanese, JAPANESE_SCORES[2]);
+    if (raw !== text) japanese = await addDictionaryForms(db, [raw], japanese, JAPANESE_SCORES[2]);
     if (japanese.length > 0) return { japanese, english: [], isJapanese: true };
     return { japanese: await findOverdone(db, text, limit), english: [], isJapanese: true };
   }
@@ -1118,9 +1156,9 @@ async function collectMatches(
   // or pruned by a conjugation its letters happen to spell.
   const japanese =
     english.length === 0
-      ? await addDictionaryForms(db, toHiragana(text.toLowerCase()), romaji, ROMAJI_SCORES[2])
+      ? await addDictionaryForms(db, kanaOfRomaji(text), romaji, ROMAJI_SCORES[2])
       : romaji;
-  return { japanese, english, isJapanese: false };
+  return { japanese, english: belowCommonerReadings(text, romaji, english), isJapanese: false };
 }
 
 // ─── Helpers ───
