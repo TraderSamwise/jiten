@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Modal, Pressable, Platform, View, Switch, TextInput } from "react-native";
+import { Pressable, View, Switch, TextInput } from "react-native";
 import { useAtom } from "jotai";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { changeList } from "@/lib/study-place";
@@ -243,306 +244,289 @@ export function FlashcardSettingsModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => onClose(false)}>
-      <Pressable className="flex-1 justify-center px-6 bg-black/50" onPress={() => onClose(false)}>
-        <Pressable onPress={() => {}}>
-          <View
-            className="rounded-2xl border border-border bg-background p-5"
-            style={
-              Platform.OS === "web"
-                ? { maxWidth: 500, width: "100%", alignSelf: "center" }
-                : undefined
-            }
+    <Dialog
+      visible={visible}
+      onClose={() => onClose(false)}
+      title="Flashcard Settings"
+      actions={
+        <View className="flex-row gap-2">
+          <Button
+            className="flex-1"
+            variant="outline"
+            label="Cancel"
+            onPress={() => onClose(false)}
+          />
+          <Button
+            className="flex-1"
+            label={onStartStudy ? "Start Study" : "Save"}
+            onPress={handleSave}
+          />
+        </View>
+      }
+    >
+      {/* Mode toggle */}
+      <Text className="mt-3 text-sm font-medium text-muted-foreground mb-2">Mode</Text>
+      <View className="flex-row gap-2 mb-4">
+        <Pressable
+          onPress={() => setMode("add_order")}
+          className={`flex-1 items-center rounded-lg border py-2 ${
+            mode === "add_order" ? "border-primary bg-primary/10" : "border-border"
+          }`}
+        >
+          <Text
+            className={`text-sm font-medium ${
+              mode === "add_order" ? "text-primary" : "text-muted-foreground"
+            }`}
           >
-            <Text className="text-lg font-semibold text-foreground mb-4">Flashcard Settings</Text>
-
-            {/* Mode toggle */}
-            <Text className="text-sm font-medium text-muted-foreground mb-2">Mode</Text>
-            <View className="flex-row gap-2 mb-4">
-              <Pressable
-                onPress={() => setMode("add_order")}
-                className={`flex-1 items-center rounded-lg border py-2 ${
-                  mode === "add_order" ? "border-primary bg-primary/10" : "border-border"
-                }`}
-              >
-                <Text
-                  className={`text-sm font-medium ${
-                    mode === "add_order" ? "text-primary" : "text-muted-foreground"
-                  }`}
-                >
-                  Sequential
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setMode("simple_srs")}
-                className={`flex-1 items-center rounded-lg border py-2 ${
-                  mode === "simple_srs" ? "border-primary bg-primary/10" : "border-border"
-                }`}
-              >
-                <Text
-                  className={`text-sm font-medium ${
-                    mode === "simple_srs" ? "text-primary" : "text-muted-foreground"
-                  }`}
-                >
-                  Simple SRS
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setMode("srs")}
-                className={`flex-1 items-center rounded-lg border py-2 ${
-                  mode === "srs" ? "border-primary bg-primary/10" : "border-border"
-                }`}
-              >
-                <Text
-                  className={`text-sm font-medium ${
-                    mode === "srs" ? "text-primary" : "text-muted-foreground"
-                  }`}
-                >
-                  FSRS
-                </Text>
-              </Pressable>
-            </View>
-
-            {/* Learning steps (FSRS only) */}
-            {mode === "srs" && (
-              <View className="mb-4">
-                <Text className="text-sm font-medium text-muted-foreground mb-2">
-                  Learning steps
-                </Text>
-                <TextInput
-                  value={learningStepsText}
-                  onChangeText={setLearningStepsText}
-                  placeholder="1m, 10m"
-                  placeholderTextColor="#999"
-                  className="border border-border rounded-lg px-3 py-2 text-sm text-foreground mb-3"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <Text className="text-sm font-medium text-muted-foreground mb-2">
-                  Relearning steps
-                </Text>
-                <TextInput
-                  value={relearningStepsText}
-                  onChangeText={setRelearningStepsText}
-                  placeholder="10m"
-                  placeholderTextColor="#999"
-                  className="border border-border rounded-lg px-3 py-2 text-sm text-foreground"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-              </View>
-            )}
-
-            {/* New cards per session (simple SRS only) */}
-            {mode === "simple_srs" && (
-              <View className="mb-4">
-                <Text className="text-sm font-medium text-muted-foreground mb-2">
-                  New cards per session
-                </Text>
-                <TextInput
-                  value={newPerSessionText}
-                  onChangeText={setNewPerSessionText}
-                  placeholder={String(DEFAULT_NEW_PER_SESSION)}
-                  placeholderTextColor="#999"
-                  keyboardType="number-pad"
-                  className="border border-border rounded-lg px-3 py-2 text-sm text-foreground"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <Text className="text-xs text-muted-foreground mt-2">
-                  Each new card costs about ten reviews a day once it settles in.
-                </Text>
-              </View>
-            )}
-
-            {/* Front faces */}
-            <Text className="text-sm font-medium text-muted-foreground mb-2">Front</Text>
-            <View className="flex-row flex-wrap gap-2 mb-4">
-              {FACE_OPTIONS.map((opt) => {
-                const active = frontFaces.includes(opt.key);
-                const disabled =
-                  (opt.key === "mnemonic" || opt.key === "keyword") && !hasKanjiEntries;
-                return (
-                  <Pressable
-                    key={opt.key}
-                    onPress={() => !disabled && toggleFace(frontFaces, setFrontFaces, opt.key)}
-                    disabled={disabled}
-                    className={`items-center rounded-lg border px-3 py-2 ${
-                      disabled
-                        ? "border-border opacity-40"
-                        : active
-                          ? "border-primary bg-primary/10"
-                          : "border-border"
-                    }`}
-                  >
-                    <Text
-                      className={`text-sm font-medium ${
-                        active && !disabled ? "text-primary" : "text-muted-foreground"
-                      }`}
-                    >
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {/* Back faces */}
-            <Text className="text-sm font-medium text-muted-foreground mb-2">Back</Text>
-            <View className="flex-row flex-wrap gap-2 mb-4">
-              {FACE_OPTIONS.map((opt) => {
-                const active = backFaces.includes(opt.key);
-                const disabled =
-                  (opt.key === "mnemonic" || opt.key === "keyword") && !hasKanjiEntries;
-                return (
-                  <Pressable
-                    key={opt.key}
-                    onPress={() => !disabled && toggleFace(backFaces, setBackFaces, opt.key)}
-                    disabled={disabled}
-                    className={`items-center rounded-lg border px-3 py-2 ${
-                      disabled
-                        ? "border-border opacity-40"
-                        : active
-                          ? "border-primary bg-primary/10"
-                          : "border-border"
-                    }`}
-                  >
-                    <Text
-                      className={`text-sm font-medium ${
-                        active && !disabled ? "text-primary" : "text-muted-foreground"
-                      }`}
-                    >
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {/* Toggle switches */}
-            <View className="flex-row items-center justify-between py-2">
-              <Text className="text-sm text-foreground">Play audio on reveal</Text>
-              <Switch value={autoPlayAudio} onValueChange={setAutoPlayAudio} />
-            </View>
-
-            {mode !== "add_order" && (
-              <View className="flex-row items-center justify-between py-2">
-                <Text className="text-sm text-foreground">Similar word detection</Text>
-                <Switch value={confusionDetection} onValueChange={setConfusionDetection} />
-              </View>
-            )}
-
-            <View className="flex-row items-center justify-between py-2">
-              <Text className="text-sm text-foreground">Flip animation</Text>
-              <Switch value={flipAnimation} onValueChange={setFlipAnimation} />
-            </View>
-
-            <View className="flex-row items-center justify-between py-2">
-              <Text className="text-sm text-foreground">Swipe animation</Text>
-              <Switch value={swipeAnimation} onValueChange={setSwipeAnimation} />
-            </View>
-
-            <View className="flex-row items-center justify-between py-2 mb-3">
-              <Text className="text-sm text-foreground">Button animation</Text>
-              <Switch value={buttonAnimation} onValueChange={setButtonAnimation} />
-            </View>
-
-            {/* Input mode */}
-            <Text className="text-sm font-medium text-muted-foreground mb-2">Input mode</Text>
-            <View className="flex-row gap-2 mb-5">
-              <Pressable
-                onPress={() => setInputMode("normal")}
-                className={`flex-1 items-center rounded-lg border py-2 ${
-                  inputMode === "normal" ? "border-primary bg-primary/10" : "border-border"
-                }`}
-              >
-                <Text
-                  className={`text-sm font-medium ${
-                    inputMode === "normal" ? "text-primary" : "text-muted-foreground"
-                  }`}
-                >
-                  Normal
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={async () => {
-                  const granted = await requestVoicePermissions();
-                  if (granted) {
-                    setInputMode("voice");
-                  } else {
-                    alert(
-                      "Permission Required",
-                      "Microphone and speech recognition permissions are needed for voice mode.",
-                    );
-                  }
-                }}
-                className={`flex-1 items-center rounded-lg border py-2 ${
-                  inputMode === "voice" ? "border-primary bg-primary/10" : "border-border"
-                }`}
-              >
-                <Text
-                  className={`text-sm font-medium ${
-                    inputMode === "voice" ? "text-primary" : "text-muted-foreground"
-                  }`}
-                >
-                  Voice
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setInputMode("typing")}
-                className={`flex-1 items-center rounded-lg border py-2 ${
-                  inputMode === "typing" ? "border-primary bg-primary/10" : "border-border"
-                }`}
-              >
-                <Text
-                  className={`text-sm font-medium ${
-                    inputMode === "typing" ? "text-primary" : "text-muted-foreground"
-                  }`}
-                >
-                  Typing
-                </Text>
-              </Pressable>
-              {/* Only a kanji card has a mnemonic to blank. */}
-              <Pressable
-                onPress={() => hasKanjiEntries && setInputMode("cloze")}
-                disabled={!hasKanjiEntries}
-                className={`flex-1 items-center rounded-lg border py-2 ${
-                  inputMode === "cloze" ? "border-primary bg-primary/10" : "border-border"
-                } ${hasKanjiEntries ? "" : "opacity-40"}`}
-              >
-                <Text
-                  className={`text-sm font-medium ${
-                    inputMode === "cloze" ? "text-primary" : "text-muted-foreground"
-                  }`}
-                >
-                  Cloze
-                </Text>
-              </Pressable>
-            </View>
-            {inputMode === "cloze" ? (
-              <Text className="-mt-4 mb-5 text-xs text-muted-foreground">
-                Kanji cards are asked as your own mnemonic with the keyword blanked. A frame you
-                have not written a story for is asked as usual.
-              </Text>
-            ) : null}
-
-            {/* Actions */}
-            <View className="flex-row gap-2">
-              <Button
-                className="flex-1"
-                variant="outline"
-                label="Cancel"
-                onPress={() => onClose(false)}
-              />
-              <Button
-                className="flex-1"
-                label={onStartStudy ? "Start Study" : "Save"}
-                onPress={handleSave}
-              />
-            </View>
-          </View>
+            Sequential
+          </Text>
         </Pressable>
-      </Pressable>
-    </Modal>
+        <Pressable
+          onPress={() => setMode("simple_srs")}
+          className={`flex-1 items-center rounded-lg border py-2 ${
+            mode === "simple_srs" ? "border-primary bg-primary/10" : "border-border"
+          }`}
+        >
+          <Text
+            className={`text-sm font-medium ${
+              mode === "simple_srs" ? "text-primary" : "text-muted-foreground"
+            }`}
+          >
+            Simple SRS
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setMode("srs")}
+          className={`flex-1 items-center rounded-lg border py-2 ${
+            mode === "srs" ? "border-primary bg-primary/10" : "border-border"
+          }`}
+        >
+          <Text
+            className={`text-sm font-medium ${
+              mode === "srs" ? "text-primary" : "text-muted-foreground"
+            }`}
+          >
+            FSRS
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Learning steps (FSRS only) */}
+      {mode === "srs" && (
+        <View className="mb-4">
+          <Text className="text-sm font-medium text-muted-foreground mb-2">Learning steps</Text>
+          <TextInput
+            value={learningStepsText}
+            onChangeText={setLearningStepsText}
+            placeholder="1m, 10m"
+            placeholderTextColor="#999"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground mb-3"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <Text className="text-sm font-medium text-muted-foreground mb-2">Relearning steps</Text>
+          <TextInput
+            value={relearningStepsText}
+            onChangeText={setRelearningStepsText}
+            placeholder="10m"
+            placeholderTextColor="#999"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        </View>
+      )}
+
+      {/* New cards per session (simple SRS only) */}
+      {mode === "simple_srs" && (
+        <View className="mb-4">
+          <Text className="text-sm font-medium text-muted-foreground mb-2">
+            New cards per session
+          </Text>
+          <TextInput
+            value={newPerSessionText}
+            onChangeText={setNewPerSessionText}
+            placeholder={String(DEFAULT_NEW_PER_SESSION)}
+            placeholderTextColor="#999"
+            keyboardType="number-pad"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <Text className="text-xs text-muted-foreground mt-2">
+            Each new card costs about ten reviews a day once it settles in.
+          </Text>
+        </View>
+      )}
+
+      {/* Front faces */}
+      <Text className="text-sm font-medium text-muted-foreground mb-2">Front</Text>
+      <View className="flex-row flex-wrap gap-2 mb-4">
+        {FACE_OPTIONS.map((opt) => {
+          const active = frontFaces.includes(opt.key);
+          const disabled = (opt.key === "mnemonic" || opt.key === "keyword") && !hasKanjiEntries;
+          return (
+            <Pressable
+              key={opt.key}
+              onPress={() => !disabled && toggleFace(frontFaces, setFrontFaces, opt.key)}
+              disabled={disabled}
+              className={`items-center rounded-lg border px-3 py-2 ${
+                disabled
+                  ? "border-border opacity-40"
+                  : active
+                    ? "border-primary bg-primary/10"
+                    : "border-border"
+              }`}
+            >
+              <Text
+                className={`text-sm font-medium ${
+                  active && !disabled ? "text-primary" : "text-muted-foreground"
+                }`}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Back faces */}
+      <Text className="text-sm font-medium text-muted-foreground mb-2">Back</Text>
+      <View className="flex-row flex-wrap gap-2 mb-4">
+        {FACE_OPTIONS.map((opt) => {
+          const active = backFaces.includes(opt.key);
+          const disabled = (opt.key === "mnemonic" || opt.key === "keyword") && !hasKanjiEntries;
+          return (
+            <Pressable
+              key={opt.key}
+              onPress={() => !disabled && toggleFace(backFaces, setBackFaces, opt.key)}
+              disabled={disabled}
+              className={`items-center rounded-lg border px-3 py-2 ${
+                disabled
+                  ? "border-border opacity-40"
+                  : active
+                    ? "border-primary bg-primary/10"
+                    : "border-border"
+              }`}
+            >
+              <Text
+                className={`text-sm font-medium ${
+                  active && !disabled ? "text-primary" : "text-muted-foreground"
+                }`}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Toggle switches */}
+      <View className="flex-row items-center justify-between py-2">
+        <Text className="text-sm text-foreground">Play audio on reveal</Text>
+        <Switch value={autoPlayAudio} onValueChange={setAutoPlayAudio} />
+      </View>
+
+      {mode !== "add_order" && (
+        <View className="flex-row items-center justify-between py-2">
+          <Text className="text-sm text-foreground">Similar word detection</Text>
+          <Switch value={confusionDetection} onValueChange={setConfusionDetection} />
+        </View>
+      )}
+
+      <View className="flex-row items-center justify-between py-2">
+        <Text className="text-sm text-foreground">Flip animation</Text>
+        <Switch value={flipAnimation} onValueChange={setFlipAnimation} />
+      </View>
+
+      <View className="flex-row items-center justify-between py-2">
+        <Text className="text-sm text-foreground">Swipe animation</Text>
+        <Switch value={swipeAnimation} onValueChange={setSwipeAnimation} />
+      </View>
+
+      <View className="flex-row items-center justify-between py-2 mb-3">
+        <Text className="text-sm text-foreground">Button animation</Text>
+        <Switch value={buttonAnimation} onValueChange={setButtonAnimation} />
+      </View>
+
+      {/* Input mode */}
+      <Text className="text-sm font-medium text-muted-foreground mb-2">Input mode</Text>
+      <View className="flex-row gap-2 mb-1">
+        <Pressable
+          onPress={() => setInputMode("normal")}
+          className={`flex-1 items-center rounded-lg border py-2 ${
+            inputMode === "normal" ? "border-primary bg-primary/10" : "border-border"
+          }`}
+        >
+          <Text
+            className={`text-sm font-medium ${
+              inputMode === "normal" ? "text-primary" : "text-muted-foreground"
+            }`}
+          >
+            Normal
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={async () => {
+            const granted = await requestVoicePermissions();
+            if (granted) {
+              setInputMode("voice");
+            } else {
+              alert(
+                "Permission Required",
+                "Microphone and speech recognition permissions are needed for voice mode.",
+              );
+            }
+          }}
+          className={`flex-1 items-center rounded-lg border py-2 ${
+            inputMode === "voice" ? "border-primary bg-primary/10" : "border-border"
+          }`}
+        >
+          <Text
+            className={`text-sm font-medium ${
+              inputMode === "voice" ? "text-primary" : "text-muted-foreground"
+            }`}
+          >
+            Voice
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setInputMode("typing")}
+          className={`flex-1 items-center rounded-lg border py-2 ${
+            inputMode === "typing" ? "border-primary bg-primary/10" : "border-border"
+          }`}
+        >
+          <Text
+            className={`text-sm font-medium ${
+              inputMode === "typing" ? "text-primary" : "text-muted-foreground"
+            }`}
+          >
+            Typing
+          </Text>
+        </Pressable>
+        {/* Only a kanji card has a mnemonic to blank. */}
+        <Pressable
+          onPress={() => hasKanjiEntries && setInputMode("cloze")}
+          disabled={!hasKanjiEntries}
+          className={`flex-1 items-center rounded-lg border py-2 ${
+            inputMode === "cloze" ? "border-primary bg-primary/10" : "border-border"
+          } ${hasKanjiEntries ? "" : "opacity-40"}`}
+        >
+          <Text
+            className={`text-sm font-medium ${
+              inputMode === "cloze" ? "text-primary" : "text-muted-foreground"
+            }`}
+          >
+            Cloze
+          </Text>
+        </Pressable>
+      </View>
+      {inputMode === "cloze" ? (
+        <Text className="mb-1 text-xs text-muted-foreground">
+          Kanji cards are asked as your own mnemonic with the keyword blanked. A frame you have not
+          written a story for is asked as usual.
+        </Text>
+      ) : null}
+    </Dialog>
   );
 }
