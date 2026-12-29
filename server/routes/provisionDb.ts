@@ -2,14 +2,22 @@ import { Hono } from "hono";
 import { Webhook } from "svix";
 
 import { ApiError } from "../../api/_shared/auth";
-import { createDatabase } from "../lib/user-database";
+import { createDatabase, deleteDatabase } from "../lib/user-database";
 import { maxBodyBytes } from "../middleware/bodySize";
 import type { AppVariables } from "../types";
 
 /** Far above what Clerk says about a user, which is a few KB. */
 const MAX_BODY_BYTES = 256 * 1024;
 
-// Clerk webhook (user.created) → provision a Turso child DB for the new user.
+/**
+ * What Clerk says of its users. Each may come late, more than once and in any order, and again
+ * after an answer that is no success.
+ */
+const HANDLERS: Record<string, (userId: string) => Promise<unknown>> = {
+  "user.created": createDatabase,
+  "user.deleted": deleteDatabase,
+};
+
 // The signature is verified against the RAW request body (svix requires the exact
 // payload bytes), so this route is unauthenticated by bearer token by design.
 export const provisionDbRoute = new Hono<{ Variables: AppVariables }>().post(
@@ -43,15 +51,14 @@ export const provisionDbRoute = new Hono<{ Variables: AppVariables }>().post(
     }
 
     const evt = event as { type?: string; data?: { id?: string } };
-    if (evt?.type !== "user.created") {
-      return c.json({ ok: true, ignored: true });
-    }
+    const handle = HANDLERS[evt?.type ?? ""];
+    if (!handle) return c.json({ ok: true, ignored: true });
     const userId = evt.data?.id;
     if (!userId) {
       throw new ApiError(400, "Missing user ID");
     }
 
-    await createDatabase(userId);
+    await handle(userId);
     return c.json({ ok: true });
   },
 );

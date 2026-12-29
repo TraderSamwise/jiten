@@ -1,4 +1,5 @@
 /** Which database a user gets, with the host and the sign-in service played by this file. */
+import { Webhook } from "svix";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
@@ -53,6 +54,7 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   return Response.json({ jwt: `token for ${name}` });
 };
 
+const SECRET = `whsec_${Buffer.from("a secret for this test").toString("base64")}`;
 let log: string[] = [];
 beforeEach(() => {
   databases.clear();
@@ -70,6 +72,7 @@ beforeEach(() => {
   vi.stubEnv("TURSO_ORG", "org");
   vi.stubEnv("TURSO_GROUP", "group");
   vi.stubEnv("TURSO_QUOTA_DB_URL", "");
+  vi.stubEnv("CLERK_WEBHOOK_SECRET", SECRET);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -160,5 +163,96 @@ describe("asking for access", () => {
     await access("ann");
     expect(log.join()).toContain("Created user-");
     expect(log.join()).not.toMatch(/\bann\b/);
+  });
+});
+
+describe("what the sign-in service says", () => {
+  const send = async (type: string, data: object, secret = SECRET) => {
+    const body = JSON.stringify({ type, data });
+    const now = new Date();
+    const answer = await app.request("/api/provision-db", {
+      method: "POST",
+      headers: {
+        "svix-id": "msg",
+        "svix-timestamp": String(Math.floor(now.getTime() / 1000)),
+        "svix-signature": new Webhook(secret).sign("msg", now, body),
+      },
+      body,
+    });
+    return answer.status;
+  };
+  const created = () => send("user.created", { id: "ann" });
+  const deleted = () => send("user.deleted", { id: "ann", object: "user", deleted: true });
+
+  it("makes the database that the app then gets, once", async () => {
+    expect([await created(), await created()]).toEqual([200, 200]);
+    const [name] = databases;
+    expect((await (await access("ann")).json()).url).toContain(name);
+    expect(databases.size).toBe(1);
+  });
+
+  it("deletes it with the account, and nobody else's", async () => {
+    await created();
+    await access("ben");
+    h.users.delete("ann");
+    expect([await deleted(), await deleted()]).toEqual([200, 200]);
+    expect(databases.size).toBe(1);
+    expect((await (await access("ben")).json()).url).toContain([...databases][0]);
+    expect(asked.filter((request) => request === "POST ")).toHaveLength(2);
+  });
+
+  it("does not bring it back if the news of the account comes after its end", async () => {
+    h.users.delete("ann");
+    expect([await deleted(), await created()]).toEqual([200, 200]);
+    expect(databases.size).toBe(0);
+    expect((await access("ann")).status).toBe(401);
+    expect(databases.size).toBe(0);
+  });
+
+  it.each([1, 2])("leaves none behind if it is deleted at look-up %i of its making", async (at) => {
+    let lookUps = 0;
+    h.onLookUp = async () => {
+      if (++lookUps !== at) return;
+      h.users.delete("ann");
+      expect(await deleted()).toBe(200);
+    };
+    expect(await created()).toBe(200);
+    expect(databases.size).toBe(0);
+  });
+
+  it("wants to hear it again if the host fails, and is done then", async () => {
+    await created();
+    h.users.delete("ann");
+    for (const status of [401, 429, 500]) {
+      trouble = { request: /^DELETE/, status };
+      expect(await deleted()).toBe(500);
+      expect(databases.size).toBe(1);
+    }
+    trouble = null;
+    expect(await deleted()).toBe(200);
+    expect(databases.size).toBe(0);
+  });
+
+  it("wants to hear it again if the host is out of reach", async () => {
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("fetch failed")));
+    expect(await deleted()).toBe(500);
+  });
+
+  it("deletes nothing because the sign-in service does not know a user", async () => {
+    await created();
+    h.users.delete("ann");
+    expect(await created()).toBe(200);
+    expect((await access("ann")).status).toBe(200);
+    expect(databases.size).toBe(1);
+  });
+
+  it("does nothing that is not signed, names nobody or is about something else", async () => {
+    await created();
+    asked.length = 0;
+    const other = `whsec_${Buffer.from("the secret of another").toString("base64")}`;
+    expect(await send("user.deleted", { id: "ann" }, other)).toBe(401);
+    expect(await send("user.deleted", { deleted: true })).toBe(400);
+    expect(await send("user.updated", { id: "ann" })).toBe(200);
+    expect(asked).toEqual([]);
   });
 });
