@@ -69,10 +69,30 @@ function FirstSyncCheck() {
   );
 }
 
+function useOnAuthScreen(): boolean {
+  const [page] = useSegments();
+  return page === "sign-in" || page === "sign-up";
+}
+
+/**
+ * Sends signed-in users on from the auth screens. Beside the pages, so not before they are
+ * there: until then expo-router would mount the whole app anew, and load every database twice.
+ */
+function LeaveAuthScreen() {
+  const { isSignedIn, isLoaded } = useAuth();
+  const onAuthScreen = useOnAuthScreen();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (isLoaded && isSignedIn && onAuthScreen) router.replace("/dictionary");
+  }, [isSignedIn, isLoaded, onAuthScreen]);
+
+  return null;
+}
+
 function AppShell({ children }: { children: React.ReactNode }) {
   const { isSignedIn, isLoaded, userId, signOut, getToken } = useAuth();
-  const segments = useSegments();
-  const router = useRouter();
+  const onAuthScreen = useOnAuthScreen();
   const [authTimedOut, setAuthTimedOut] = useState(false);
 
   // Fall back to unsigned mode if Clerk fails to load within 5 seconds
@@ -82,8 +102,6 @@ function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [isLoaded]);
 
-  const onAuthScreen = segments[0] === "sign-in" || segments[0] === "sign-up";
-
   // Keep recovery screen aware of auth state (it renders outside AuthProvider)
   useEffect(() => {
     if (isLoaded) {
@@ -92,13 +110,6 @@ function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [isLoaded, isSignedIn, userId]);
 
-  // Redirect signed-in users away from auth screens
-  useEffect(() => {
-    if (!isLoaded) return;
-    if (isSignedIn && onAuthScreen) {
-      router.replace("/dictionary");
-    }
-  }, [isSignedIn, isLoaded, onAuthScreen]);
   useEffect(() => {
     if (Platform.OS !== "web" || !isLoaded) return;
     if (onAuthScreen) {
@@ -123,6 +134,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
             <AssociationBackfill />
             <View style={{ flex: 1 }}>
               {children}
+              <LeaveAuthScreen />
               <BackgroundDownloadBanner />
             </View>
           </SyncProvider>

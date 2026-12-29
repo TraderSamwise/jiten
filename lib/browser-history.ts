@@ -104,7 +104,12 @@ function listenToBrowser() {
 
     const target = window.location.pathname + window.location.search;
     const open = pagesAbove(target, answers.state());
-    if (open?.above === 0) return;
+    if (open?.above === 0) {
+      // A switch between tabs can leave two entries of one page next to each other. One step
+      // goes on past the second, but not onto the guard.
+      if (Math.abs(steps) === 1 && to > 1) browser.go(steps);
+      return;
+    }
     answering = setTimeout(isAnswer, 1000);
     if (open?.above && steps < 0) answers.pop(open.stack, open.above);
     else if (open && steps > 0) answers.push(target);
@@ -147,18 +152,28 @@ function safeDecodeURIComponent(text: string): string {
 
 /**
  * Looks for the page of `address` in the stack of the open tab, from the top: how many pages are
- * above it, if it is there. Undefined for an address in another tab, or without tabs.
+ * above it, if it is there. Above the tabs, as in the sign-in, it looks in the stack around them.
+ * Undefined for an address that is elsewhere.
  */
 function pagesAbove(address: string, root: NavigationState) {
-  let tabs: NavigationState | PartialState<NavigationState> | undefined = root;
-  while (tabs && tabs.type !== "tab") tabs = tabs.routes[tabs.index ?? 0].state;
+  type State = NavigationState | PartialState<NavigationState>;
+  let around: State = root;
+  let tabs: State | undefined = root;
+  while (tabs && tabs.type !== "tab") {
+    around = tabs;
+    tabs = tabs.routes[tabs.index ?? 0].state;
+  }
   const tab = tabs?.routes[tabs.index ?? 0];
-  const stack = tab?.state;
-  if (!stack || stack.stale !== false || address.split(/[/?]/)[1] !== tab.name) return undefined;
+  // The settings are a tab of one page.
+  if (tab && !tab.state && isSameAddress(address, `/${tab.name}`)) return { stack: "", above: 0 };
+  const stack = tab ? tab.state : around;
+  if (!stack || stack.stale !== false) return undefined;
+  if (tab && address.split(/[/?]/)[1] !== tab.name) return undefined;
   const { index, key, routes } = stack as NavigationState;
   const pages = routes.slice(0, index + 1).reverse();
   const above = pages.findIndex((page) =>
-    isSameAddress(pageAddress(page, `/${tab.name}`), address),
+    isSameAddress(pageAddress(page, tab ? `/${tab.name}` : ""), address),
   );
-  return { stack: key, above: above === -1 ? undefined : above };
+  if (above === -1) return tab && { stack: key, above: undefined };
+  return { stack: key, above };
 }

@@ -53,11 +53,25 @@ function mapRows<T extends Record<string, any>>(rows: unknown[][], columns: (key
 
 // ─── Mark / Query ───
 
+const lastChange = new WeakMap<UserDrizzle, Promise<unknown>>();
+
+/** One change after the other: a flag tapped twice at once has to be stored to be taken off. */
+const inTurn =
+  <Args extends unknown[], Result>(change: (db: UserDrizzle, ...args: Args) => Promise<Result>) =>
+  (db: UserDrizzle, ...args: Args): Promise<Result> => {
+    const result = (lastChange.get(db) ?? Promise.resolve()).then(() => change(db, ...args));
+    lastChange.set(
+      db,
+      result.catch(() => {}),
+    );
+    return result;
+  };
+
 /**
  * Mark an entry for review. Deduplicates per entry per logical day.
  * Returns the id of the new mark, or null if there was one.
  */
-export async function markForReview(
+async function mark(
   db: UserDrizzle,
   entryId: number,
   kanjiLiteral: string | null,
@@ -81,6 +95,7 @@ export async function markForReview(
     .onConflictDoNothing();
   return id;
 }
+export const markForReview = inTurn(mark);
 
 /** Removes one mark. Returns when it was made, or null if it was gone already. */
 export async function removeMark(db: UserDrizzle, id: string): Promise<string | null> {
@@ -96,7 +111,7 @@ export async function removeMark(db: UserDrizzle, id: string): Promise<string | 
  * Remove an entry's marks from the study day of `since` on, which is today if not given.
  * Returns true if a row was deleted.
  */
-export async function unmarkForReview(
+async function unmark(
   db: UserDrizzle,
   entryId: number,
   kanjiLiteral: string | null,
@@ -131,6 +146,7 @@ export async function unmarkForReview(
   }
   return true;
 }
+export const unmarkForReview = inTurn(unmark);
 
 /** Check if an entry is already marked for the current logical day. */
 export async function isMarkedToday(
