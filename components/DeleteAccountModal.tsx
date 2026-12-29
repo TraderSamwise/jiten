@@ -47,6 +47,8 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
         // database closes, but a transaction under way ends first.
         await account.run();
         isDeleted = true;
+        // The device keeps this by the id of the account, which would stay behind.
+        if (isAiAllowed) setAiAllowed(false);
       });
     } catch (err) {
       // The next sync is held back then, as the account may go at any moment.
@@ -66,8 +68,6 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
     setDeleting(true);
     try {
       await withoutSync(() => deleteWholeAccount(userDb, accountDeletion));
-      // The device keeps this by the id of the account, which would stay behind.
-      if (isAiAllowed) setAiAllowed(false);
       onClose();
     } catch (err) {
       alert("Delete Error", reasonOf(err));

@@ -1492,7 +1492,7 @@ authMiddleware → entitlement(feature) → maxBodyBytes(limit) → jsonBody(sch
 Nothing goes to an AI route before the user allows it. `requestAi()` (`lib/ai-request.ts`) is the
 only way there and first calls `requireAiConsent()` (`lib/ai-consent.ts`), which `AiConsent`
 (`components/AiConsent.tsx`, in the root layout) answers with a dialog. "Allow" is kept in the
-settings on the device per account (`aiAllowedUserIds`) and can be taken back in Settings. "Not now"
+settings on the device per account (`aiAllowedUserIds`), can be taken back in Settings and goes with the account. "Not now"
 is kept nowhere: the request ends in an `AiNotAllowedError`, which is never retried, and the next
 use asks again. Of a game only Start asks. The batches after it come by themselves and stop if AI
 was switched off meanwhile. The dialog names everything that is sent, so it changes with the

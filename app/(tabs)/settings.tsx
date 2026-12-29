@@ -54,11 +54,12 @@ const HAS_AUTH = !!env.CLERK_PUBLISHABLE_KEY;
 
 interface AccountCardProps {
   isImporting: boolean;
+  isExporting: boolean;
   /** Undefined while nothing can be deleted. */
   onDelete?: () => void;
 }
 
-function AccountCard({ isImporting, onDelete }: AccountCardProps) {
+function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
   const { isSignedIn, signOut } = useAuth();
   const { user } = useUser();
   const router = useRouter();
@@ -109,7 +110,8 @@ function AccountCard({ isImporting, onDelete }: AccountCardProps) {
           variant="destructive"
           size="sm"
           label="Delete Account"
-          disabled={isImporting}
+          // The export may be the copy that the user wants to keep.
+          disabled={isImporting || isExporting}
           onPress={onDelete}
           className="mt-2"
         />
@@ -280,6 +282,7 @@ export default function SettingsScreen() {
       {HAS_AUTH && (
         <AccountCard
           isImporting={importStatus === "importing"}
+          isExporting={exportStatus === "exporting"}
           onDelete={accountDeletion && (() => setShowDeleteAccountModal(true))}
         />
       )}

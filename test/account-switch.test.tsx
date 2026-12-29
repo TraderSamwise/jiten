@@ -6,6 +6,7 @@
  * @vitest-environment jsdom
  */
 import React, { useEffect, useSyncExternalStore } from "react";
+import { getDefaultStore } from "jotai";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
@@ -1522,6 +1523,27 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(20_000);
       expect(h.user).toBeNull();
       expect(await inCloud()).toEqual([]);
+    });
+
+    it.each([
+      ["with the data here", false],
+      ["also if the data here cannot be cleared", true],
+    ])("forgets that the account had allowed AI, %s", async (_, failCommit) => {
+      h.deleteAccount = async () => {
+        h.failCommit = failCommit;
+        setUser(null);
+      };
+      await signIn();
+      const { aiAllowedUserIdsAtom } = await import("@/stores/settings");
+      const settings = getDefaultStore();
+      await settings.set(aiAllowedUserIdsAtom, ["ann", "zoe"]);
+      await pass(10);
+      await deleteAccount();
+      expect(h.user).toBeNull();
+      expect(h.alerts).toEqual(
+        failCommit ? [expect.stringContaining("the data on this device could not be cleared")] : [],
+      );
+      expect(settings.get(aiAllowedUserIdsAtom)).toEqual(["zoe"]);
     });
 
     it("keeps the account if some of its rows are still in the cloud", async () => {
