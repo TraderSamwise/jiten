@@ -42,6 +42,20 @@ describe("logPracticeEvent", () => {
     expect(rows[0].correct).toBe(1);
   });
 
+  test("stores no answer time if the clock was set back", async () => {
+    for (const responseMs of [-7_197_000, 0]) {
+      await logPracticeEvent(db, {
+        entryId: 1,
+        practiceMode: "flashcard",
+        correct: true,
+        responseMs,
+      });
+    }
+    expect(
+      await rawDb.getAllAsync("SELECT response_ms FROM practice_events ORDER BY rowid"),
+    ).toEqual([{ response_ms: null }, { response_ms: 0 }]);
+  });
+
   test("stores optional fields", async () => {
     await logPracticeEvent(db, {
       entryId: 1001,

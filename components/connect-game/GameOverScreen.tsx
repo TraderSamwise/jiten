@@ -19,7 +19,7 @@ export function GameOverScreen({
   onPlayAgain,
   onReturn,
 }: GameOverScreenProps) {
-  const durationMs = endedAt - state.startedAt;
+  const durationMs = Math.max(0, endedAt - state.startedAt);
   const durationSeconds = Math.round(durationMs / 1000);
   const minutes = Math.floor(durationSeconds / 60);
   const seconds = durationSeconds % 60;

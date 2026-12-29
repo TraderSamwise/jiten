@@ -224,7 +224,7 @@ export default function FillBlankScreen() {
   }
 
   const total = correctCount + incorrectCount;
-  const elapsedSeconds = endTime > 0 ? (endTime - startTime) / 1000 : 0;
+  const elapsedSeconds = endTime > 0 ? Math.max(0, endTime - startTime) / 1000 : 0;
 
   return (
     <CustomHeaderScreen>

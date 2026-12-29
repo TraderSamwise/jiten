@@ -1,5 +1,6 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import { endOfLogicalDayISO } from "@/stores/simple-srs";
+import { countDays } from "./day-boundary";
 import { rtkReviewScope } from "./list-scope";
 import { formatInterval } from "./format-interval";
 
@@ -137,13 +138,13 @@ export async function rtkReviewCounts(
  * What the pane says when nothing is due: when the next card arrives, which is
  * the difference between a screen that waits and one that looks broken.
  *
- * Hours for a card coming before the day is out, days beyond it — counted with
- * `ceil`, because a card 35 hours past the cutoff falls on the day after
- * tomorrow and rounding called it tomorrow.
+ * Hours for a card coming before the day is out, study days beyond it. The day
+ * ends with the cutoff, and its last moment tells which day it is.
  */
 export function nextCardLine(
   nextDueAt: string | null,
   dueThrough: string,
+  resetHour: number,
   now: Date = new Date(),
 ): string {
   if (!nextDueAt) return "Every crowned frame is scheduled.";
@@ -151,6 +152,7 @@ export function nextCardLine(
   if (Number.isNaN(next.getTime())) return "Every crowned frame is scheduled.";
   const cutoff = new Date(dueThrough);
   if (next <= cutoff) return `Next card in ${formatInterval(next, now)}.`;
-  const days = Math.ceil((next.getTime() - cutoff.getTime()) / 86_400_000);
+  const [today, day] = [cutoff, next].map((end) => new Date(end.getTime() - 1));
+  const days = countDays(today, day, resetHour);
   return days <= 1 ? "Next card tomorrow." : `Next card in ${days} days.`;
 }

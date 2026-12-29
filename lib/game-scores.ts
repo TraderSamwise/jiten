@@ -30,7 +30,7 @@ export async function saveGameScore(db: UserDrizzle, record: GameScoreRecord): P
       triplesMade: record.triplesMade,
       maxCombo: record.maxCombo,
       accuracy: record.accuracy,
-      durationMs: record.durationMs,
+      durationMs: Math.max(0, record.durationMs),
       playedAt: new Date().toISOString(),
     })
     .onConflictDoNothing();

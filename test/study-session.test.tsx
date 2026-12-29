@@ -17,6 +17,7 @@ import {
   openStudy,
   openStudyOfNoList,
   press,
+  pressFlag,
   settle,
   shown,
   slowTaps,
@@ -1218,4 +1219,119 @@ describe("words of the list that have no card", () => {
 it("says so if the address names no list", async () => {
   await openStudyOfNoList();
   expect(has("That study session could not be opened.")).toBe(true);
+});
+
+describe("a session that runs over the reset hour", () => {
+  beforeEach(() => vi.stubEnv("TZ", "Europe/Berlin"));
+  afterEach(() => vi.unstubAllEnvs());
+  const flagged = async ({ db }: StudyBench) =>
+    (
+      await db.getAllAsync<{ entry_id: number; marked_at: string }>(
+        "SELECT entry_id, marked_at FROM review_marks ORDER BY marked_at",
+      )
+    ).map((mark) => `${mark.entry_id} ${mark.marked_at}`);
+  const passAll = async () => {
+    const asked = new Set<number | null>();
+    for (let i = 0; i < 120 && shown() != null; i++) {
+      asked.add(shown());
+      await press(/^Pass/);
+    }
+    return [...asked];
+  };
+  const wordsUpTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+
+  it("does not ask again what was finished after it", async () => {
+    useStudyClock("2026-05-14T02:50:00");
+    const bench = await openBench({ mode: "simple_srs", words: 40 });
+    await openStudy();
+    await press(/^Pass/); // word 1, still on the day before
+    await wait(15 * MINUTE);
+    expect(await passAll()).toHaveLength(10);
+    const { simpleInterval } = await bench.card(2);
+    await press("Continue Studying");
+    // The new day has ten new words of its own, and nine of them are used.
+    const more = await passAll();
+    expect(more.filter((id) => id! > 1 && id! <= 10)).toEqual([]);
+    expect(more.filter((id) => id! > 10)).toHaveLength(1);
+    expect((await bench.card(2)).simpleInterval).toBe(simpleInterval);
+  });
+
+  it("asks nothing again if it began after it", async () => {
+    useStudyClock("2026-05-14T12:00:00");
+    await openBench({ mode: "simple_srs", words: 40 });
+    await openStudy();
+    expect(await passAll()).toEqual(wordsUpTo(10));
+    await press("Continue Studying");
+    expect(await passAll()).toEqual([]);
+  });
+
+  it.each([
+    ["ten minutes later", "2026-05-14T02:55:00", 10],
+    ["the next morning", "2026-05-13T21:00:00", 11 * 60],
+  ])("takes a flag off that was set before it, %s", async (_, local, minutes) => {
+    useStudyClock(local);
+    const bench = await openBench({ mode: "simple_srs", words: 3 });
+    await openStudy();
+    await flip();
+    await pressFlag();
+    expect(await flagged(bench)).toHaveLength(1);
+    await wait(minutes * MINUTE);
+    await pressFlag();
+    expect(await flagged(bench)).toEqual([]);
+    await pressFlag();
+    expect(await flagged(bench)).toEqual([`1 ${new Date().toISOString()}`]);
+  });
+
+  it("leaves the flags of the days before", async () => {
+    useStudyClock("2026-05-14T02:55:00");
+    const bench = await openBench({ mode: "simple_srs", words: 3 });
+    const earlier = "2026-05-12T10:00:00.000Z";
+    await bench.db.runAsync(
+      "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('own', 1, ?, ?)",
+      [LIST, earlier],
+    );
+    await openStudy();
+    await flip();
+    await pressFlag();
+    await wait(10 * MINUTE);
+    await pressFlag();
+    expect(await flagged(bench)).toEqual([`1 ${earlier}`]);
+  });
+
+  it("gives a word back the flag it had, when Hard is taken back", async () => {
+    useStudyClock("2026-05-13T21:00:00");
+    const bench = await openBench({ mode: "srs", words: 3 });
+    await bench.db.runAsync(
+      `UPDATE srs_cards SET state = 2, stability = 5, difficulty = 5, reps = 3,
+         scheduled_days = 5, last_review = '2026-05-08T10:00:00.000Z'`,
+    );
+    await openStudy();
+    await flip();
+    await pressFlag();
+    const evening = await flagged(bench);
+    await wait(11 * 60 * MINUTE);
+    await press("Hard");
+    expect(await flagged(bench)).toHaveLength(2);
+    await back(1);
+    await press("Good");
+    expect(await flagged(bench)).toEqual(evening);
+    await back(1);
+    await pressFlag();
+    expect(await flagged(bench)).toEqual([]);
+  });
+});
+
+it("stores no time below zero when the clock is set back", async () => {
+  const bench = await openBench({ mode: "simple_srs", words: 3 });
+  await openStudy();
+  await flip();
+  vi.setSystemTime(Date.now() - 120 * MINUTE);
+  await press(/^Pass/);
+  await leaveStudy();
+  expect(await bench.db.getAllAsync("SELECT response_ms FROM practice_events")).toEqual([
+    { response_ms: null },
+  ]);
+  expect(await bench.db.getAllAsync("SELECT duration_ms FROM practice_sessions")).toEqual([
+    { duration_ms: 0 },
+  ]);
 });

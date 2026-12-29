@@ -43,7 +43,8 @@ export async function logPracticeEvent(db: UserDrizzle, event: PracticeEvent): P
       practiceMode: event.practiceMode,
       correct: event.correct ? 1 : 0,
       assisted: event.assisted ? 1 : 0,
-      responseMs: event.responseMs ?? null,
+      // Below zero the clock was set back meanwhile, and nobody knows.
+      responseMs: event.responseMs != null && event.responseMs >= 0 ? event.responseMs : null,
       typedAnswer: event.typedAnswer ?? null,
       reviewedAt: new Date().toISOString(),
       sessionId: event.sessionId ?? null,
@@ -91,7 +92,7 @@ export async function logSessionSummary(
       listId: summary.listId,
       practiceMode: summary.practiceMode,
       startedAt: summary.startedAt,
-      durationMs: summary.durationMs,
+      durationMs: Math.max(0, summary.durationMs),
       totalItems: summary.totalItems,
       correctCount: summary.correctCount,
     })
