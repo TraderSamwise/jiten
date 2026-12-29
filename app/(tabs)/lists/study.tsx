@@ -84,7 +84,7 @@ import { getEntries } from "@/db/search";
 import { reviewCard, Rating, getFsrsInstance, previewIntervals } from "@/stores/srs";
 import { formatInterval as formatDueInterval } from "@/lib/format-interval";
 import { japaneseFontStyle } from "@/lib/japanese-font";
-import { nextSimpleReview, endOfLogicalDayISO } from "@/stores/simple-srs";
+import { nextSimpleReview, endOfLogicalDayISO, getEndOfLogicalDay } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
 import { useListsStore, parseListRow } from "@/stores/lists";
 import {
@@ -1264,6 +1264,8 @@ function StudyScreen() {
     new Map<string, { timer: ReturnType<typeof setTimeout>; due: Date }>(),
   );
   const returningRef = useRef(new Map<string, symbol>());
+  /** Raised by each load of the queue, so that one overtaken or left sets no timers. */
+  const loadsRef = useRef(0);
   const [pendingTimerCount, setPendingTimerCount] = useState(0);
   const [nextTimerDue, setNextTimerDue] = useState<Date | null>(null);
   const [countdownText, setCountdownText] = useState("");
@@ -1397,9 +1399,12 @@ function StudyScreen() {
     if (sessionPhase === "done") storeSummary();
   }, [sessionPhase]);
 
-  // Clear learning timers on unmount
+  // Clear learning timers on unmount, and let a load under way set no more
   useEffect(() => {
-    return () => clearAllTimers();
+    return () => {
+      loadsRef.current++;
+      clearAllTimers();
+    };
   }, []);
 
   // AppState: on resume, check if any pending learning cards are now due
@@ -1411,7 +1416,7 @@ function StudyScreen() {
           if (due.getTime() <= now) {
             clearTimeout(timer);
             pendingTimersRef.current.delete(cardId);
-            insertPendingCard(cardId);
+            insertPendingCard(cardId, due);
           }
         }
         updateTimerState();
@@ -1554,6 +1559,34 @@ function StudyScreen() {
   useEffect(() => {
     if (queueReloads > 0) loadQueue();
   }, [queueReloads]);
+
+  // The same cards may have been answered on a screen in another tab meanwhile.
+  const [returns, noteReturn] = useReducer((count: number) => count + 1, 0);
+  useFocusEffect(useCallback(() => noteReturn(), []));
+  useEffect(() => {
+    if (returns > 0) reloadIfAnsweredElsewhere();
+  }, [returns]);
+
+  async function reloadIfAnsweredElsewhere() {
+    while (answeringRef.current) await answeringRef.current;
+    const waiting = cardsRef.current.filter((card) => card.status !== "rated");
+    const held = new Map(
+      [...waiting.map((card) => card.item), ...duePoolRef.current, ...newPoolRef.current].flatMap(
+        ({ srsCard }) => (srsCard ? [[srsCard.id, srsCard.reps]] : []),
+      ),
+    );
+    if (!userDb || held.size === 0) return;
+    try {
+      const rows = await userDb.getAllAsync<{ id: string; reps: number }>(
+        "SELECT id, reps FROM srs_cards WHERE id IN (SELECT value FROM json_each(?))",
+        [JSON.stringify([...held.keys()])],
+      );
+      // An answer adds one, and taking it back takes that away.
+      if (rows.some(({ id, reps }) => held.get(id) !== reps)) reloadQueue();
+    } catch (err) {
+      console.warn("could not look for answers given elsewhere:", err);
+    }
+  }
 
   const srsSelectClause = SRS_CARD_SELECT;
 
@@ -1712,18 +1745,20 @@ function StudyScreen() {
     updateTimerState();
   }
 
+  /** Has a learning card come back as its step ends, if that is in this study day. */
   function scheduleCardReturn(cardId: string, dueDate: Date) {
     cancelCardReturn(cardId);
+    if (dueDate >= getEndOfLogicalDay(dayResetHour)) return;
 
     const delay = dueDate.getTime() - Date.now();
     if (delay <= 0) {
       // Already due — insert immediately
-      insertPendingCard(cardId);
+      insertPendingCard(cardId, dueDate);
       return;
     }
     const timer = setTimeout(() => {
       pendingTimersRef.current.delete(cardId);
-      insertPendingCard(cardId);
+      insertPendingCard(cardId, dueDate);
       updateTimerState();
     }, delay);
     pendingTimersRef.current.set(cardId, { timer, due: dueDate });
@@ -1731,17 +1766,18 @@ function StudyScreen() {
   }
 
   /** Brings a learning card back, behind the card in view or, if none is left, into view. */
-  async function insertPendingCard(cardId: string) {
+  async function insertPendingCard(cardId: string, dueDate: Date) {
     if (!userDb || !dictDb) return;
     // Undoing its answer or loading another queue takes the card off this list.
     const returning = Symbol(cardId);
     returningRef.current.set(cardId, returning);
     let items: QueueItem[] = [];
+    let row: SrsCardRow | null = null;
     try {
       do {
         // An answer being stored is about to change the row and the cards.
         while (answeringRef.current) await answeringRef.current;
-        const row = await userDb.getFirstAsync<SrsCardRow>(
+        row = await userDb.getFirstAsync<SrsCardRow>(
           `${srsSelectClause} FROM srs_cards WHERE id = ? AND deleted_at IS NULL`,
           [cardId],
         );
@@ -1752,6 +1788,12 @@ function StudyScreen() {
     }
     if (returningRef.current.get(cardId) !== returning) return;
     returningRef.current.delete(cardId);
+
+    // Answered on another screen meanwhile: it is learned, or in a step that ends later.
+    if (row && Date.parse(row.due) !== dueDate.getTime() && Date.parse(row.due) > Date.now()) {
+      items = [];
+      if (row.state !== 2) scheduleCardReturn(cardId, new Date(row.due));
+    }
 
     // Not from `cursor`: the timer was set in the render that rated the card,
     // and every answer since has moved it on.
@@ -1787,9 +1829,9 @@ function StudyScreen() {
         earliestDue = due;
       }
     }
-    if (earliestId) {
+    if (earliestId && earliestDue) {
       cancelCardReturn(earliestId);
-      insertPendingCard(earliestId);
+      insertPendingCard(earliestId, earliestDue);
     }
   }
 
@@ -1811,6 +1853,7 @@ function StudyScreen() {
   async function loadQueue() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
+    const load = ++loadsRef.current;
     clearAllTimers();
     revealTimeRef.current = 0;
     // A screen left open overnight: what was new yesterday is not of today's allowance.
@@ -1921,14 +1964,14 @@ function StudyScreen() {
         {
           const nowISO = new Date().toISOString();
           const learningRows = await userDb.getAllAsync<SrsCardRow>(
-            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state IN (1, 3) AND due <= ? AND deleted_at IS NULL ORDER BY due ASC`,
-            [...inScope.args, nowISO],
+            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state IN (1, 3) AND due < ? AND deleted_at IS NULL ORDER BY due ASC`,
+            [...inScope.args, dueCutoffISO],
           );
           const reviewRows = await userDb.getAllAsync<SrsCardRow>(
             `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 2 AND due <= ? AND deleted_at IS NULL ORDER BY due ASC`,
             [...inScope.args, dueCutoffISO],
           );
-          const allDueRows = [...learningRows, ...reviewRows];
+          const allDueRows = [...learningRows.filter((row) => row.due <= nowISO), ...reviewRows];
           const newRows = await userDb.getAllAsync<SrsCardRow>(
             `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 0 ${newCardGuard} AND deleted_at IS NULL ORDER BY created_at ASC`,
             [...inScope.args],
@@ -1936,27 +1979,25 @@ function StudyScreen() {
 
           const dueItems = await resolveCards(allDueRows);
           const newItems = await resolveCards(newRows);
+          // Their step ends later in this study day, when a timer brings them.
+          const laterItems = await resolveCards(learningRows.filter((row) => row.due > nowISO));
+          if (load !== loadsRef.current) return;
           if (dueItems.length > 0 || newItems.length > 0) {
-            duePoolRef.current = dueItems;
-            newPoolRef.current = newItems;
-            dueIdsRef.current = new Set(dueItems.map((item) => item.srsCard!.id));
-
-            const seeded = refillDeque([], 0);
-            setCards(seeded);
-            setCursor(0);
-            setDueAtStart(dueItems.length);
-            completedSrsIdsRef.current.clear();
             setSessionPhase("studying");
           } else {
-            duePoolRef.current = [];
-            newPoolRef.current = [];
-            setCards([]);
-            setCursor(0);
-            setDueAtStart(0);
-            setSessionPhase("done");
-            setLoading(false);
-            return;
+            setSessionPhase(laterItems.length > 0 ? "waiting" : "done");
           }
+          const dueToday = [...dueItems, ...laterItems].map((item) => item.srsCard!);
+          duePoolRef.current = dueItems;
+          newPoolRef.current = newItems;
+          dueIdsRef.current = new Set(dueToday.map((card) => card.id));
+          completedSrsIdsRef.current.clear();
+          cardsRef.current = refillDeque([], 0);
+          setCards(cardsRef.current);
+          setCursor(0);
+          setDueAtStart(dueToday.length);
+          for (const { srsCard } of laterItems)
+            scheduleCardReturn(srsCard!.id, new Date(srsCard!.due));
         }
       }
     } catch (err) {

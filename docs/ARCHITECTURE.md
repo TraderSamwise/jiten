@@ -1804,6 +1804,21 @@ Full FSRS 5.0 implementation via `ts-fsrs`. Uses the same logical day cutoff for
 a card only through `reviewCard()` and `previewIntervals()` (`stores/srs.ts`), which have it count
 study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-days-2026-12-29).
 
+**Learning steps in a session (`app/(tabs)/lists/study.tsx`):**
+
+- A card in a learning step comes back on a timer, behind the card in view. When nothing else is
+  left the screen waits for it. That holds for a card just answered and for one that a load of the
+  queue finds in its step: a list opened again, a changed setting, "Continue Studying"
+- **A session waits only for its own study day.** A step that ends after the reset hour gets no
+  timer, and the session can end. So a card answered in the last minutes before that hour, whose
+  step ends after it, does not come back by itself; it is due when a session is next begun
+- Steps of a day or more never come this far: `ts-fsrs` makes such a card a review card. So no
+  timer runs for longer than a day
+- **The list on two screens** (one in Lists, one in Learn): a card whose due time has changed when
+  its timer ends was answered on the other one, and waits for the new time or is gone. A screen
+  that comes back into view loads its queue anew if a card it still holds was answered elsewhere,
+  in both SRS modes. It can then no longer go back to the cards rated before
+
 ## Scripts
 
 ### Release Workflow
