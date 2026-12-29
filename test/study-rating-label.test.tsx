@@ -50,6 +50,21 @@ it.each([
   expect(rising()).toEqual([[label, left]]);
 });
 
+it("rises from Pass, held down for Easy, where there are two buttons", async () => {
+  await openPage(<StudyScreen />, { listId: "l" });
+  await settle(320);
+  const pass = screen.getByText("Pass").parentElement!;
+  vi.spyOn(pass, "getBoundingClientRect").mockReturnValue({
+    ...{ left: 200, top: 600, width: 80, height: 48 },
+  } as DOMRect);
+  fireEvent.mouseDown(pass);
+  await settle(700);
+  fireEvent.mouseUp(pass);
+  fireEvent.click(pass);
+  await settle();
+  expect(rising()).toEqual([["Easy!", 200]]);
+});
+
 it("rises once when the rating of an earlier card is changed", async () => {
   await openPage(<StudyScreen />, { listId: "l" });
   await settle(320);

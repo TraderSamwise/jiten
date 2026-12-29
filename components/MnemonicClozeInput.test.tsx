@@ -45,6 +45,7 @@ vi.mock("@/components/ui/text", () => ({
 }));
 
 vi.mock("@/components/ui/tap-area", () => ({
+  focusField: () => {},
   TapArea: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }));
 

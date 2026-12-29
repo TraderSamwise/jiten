@@ -49,7 +49,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Pressable } from "@/components/ui/pressable";
-import { TapArea } from "@/components/ui/tap-area";
+import { focusField, TapArea } from "@/components/ui/tap-area";
 import { RATING_COLORS } from "@/components/rating-colors";
 import { PENDING_LETTER } from "@/components/typing-colors";
 import { Text } from "@/components/ui/text";
@@ -536,7 +536,7 @@ interface StudyCardViewProps {
 
 interface StudyCardViewHandle {
   toggle: () => void;
-  focusField: () => void;
+  putCursorInField: () => void;
 }
 
 const StudyCardView = React.memo(
@@ -627,8 +627,8 @@ const StudyCardView = React.memo(
 
     /** Of the field of the card, if it has one. */
     const inputRef = useRef<TextInput>(null);
-    const focusField = () => inputRef.current?.focus();
-    React.useImperativeHandle(ref, () => ({ toggle, focusField }));
+    const putCursorInField = () => focusField(inputRef.current);
+    React.useImperativeHandle(ref, () => ({ toggle, putCursorInField }));
 
     const frontFaceStyle = useAnimatedStyle(() => {
       const rotateX = interpolate(flipProgress.value, [0, 0.5], [0, 90]);
@@ -770,7 +770,7 @@ const StudyCardView = React.memo(
               onComplete={handleTypingComplete}
             />
           ) : isTyping && frontIsKanji && item.kind === "entry" ? (
-            <TapArea onTap={focusField}>
+            <TapArea onTap={putCursorInField}>
               <TypingInput
                 key={item.entry.id}
                 entry={item.entry}
@@ -793,7 +793,7 @@ const StudyCardView = React.memo(
                 })}
               {isTyping && item.kind === "entry" && (
                 <View className="mt-6 items-center w-full px-4">
-                  <TapArea onTap={focusField}>
+                  <TapArea onTap={putCursorInField}>
                     <TypingInput
                       key={item.entry.id}
                       entry={item.entry}
@@ -1234,6 +1234,10 @@ function StudyScreen() {
   const isMenuDialogOpen = settingsVisible || statsVisible;
   /** The dialog keeps the focus from the field that a new option brings, until it is gone. */
   const areOptionsSavedRef = useRef(false);
+  useEffect(() => {
+    // A save that loads the cards anew takes the dialog away before it is dismissed.
+    if (settingsVisible) areOptionsSavedRef.current = false;
+  }, [settingsVisible]);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLongPressRef = useRef(false);
   const [longPressActive, setLongPressActive] = useState(false);
@@ -3662,8 +3666,7 @@ function StudyScreen() {
           if (requiresReload) reloadQueue();
         }}
         onDismiss={() => {
-          if (areOptionsSavedRef.current) cursorCardRef.current?.focusField();
-          areOptionsSavedRef.current = false;
+          if (areOptionsSavedRef.current) cursorCardRef.current?.putCursorInField();
         }}
         listId={listId!}
         list={list}

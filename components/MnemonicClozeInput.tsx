@@ -3,7 +3,7 @@ import { TextInput, View } from "react-native";
 
 import { MnemonicText } from "@/components/MnemonicText";
 import { Pressable } from "@/components/ui/pressable";
-import { TapArea } from "@/components/ui/tap-area";
+import { focusField, TapArea } from "@/components/ui/tap-area";
 import { Text } from "@/components/ui/text";
 import { announceAnswer } from "@/lib/announce-answer";
 import { useDatabase } from "@/db/provider";
@@ -80,7 +80,10 @@ export function MnemonicClozeInput({ keyword, story, primitives, inputRef, onCom
         />
       </View>
 
-      <TapArea onTap={() => inputRef.current?.focus()} className="mt-4 flex-row items-center gap-2">
+      <TapArea
+        onTap={() => focusField(inputRef.current)}
+        className="mt-4 flex-row items-center gap-2"
+      >
         <TextInput
           ref={inputRef}
           className="flex-1 rounded-lg bg-secondary/50 px-3 py-2 text-base text-foreground"

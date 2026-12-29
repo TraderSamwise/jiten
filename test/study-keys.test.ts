@@ -883,6 +883,24 @@ describe("the dialogs of the study page", () => {
     expect([app.isDialogOpen, app.isInField(READING)]).toEqual([false, true]);
   });
 
+  it("give the focus back after Cancel, also when the last save loaded the cards anew", async () => {
+    const app = await open("simple_srs", TYPING);
+    await app.click("Settings");
+    await app.click("Options");
+    await app.click("Sequential");
+    const letGo = app.hold("SELECT id, entry_id, kanji_literal");
+    await app.click("Save");
+    expect(app.shows("Loading study session...")).toBe(true);
+    await letGo();
+    expect(app.isInField(READING)).toBe(true);
+    app.focus("Settings");
+    await app.key("Enter");
+    app.focus("Options");
+    await app.key("Enter");
+    await app.key("Escape");
+    expect([app.isDialogOpen, app.focused]).toEqual([false, "Settings"]);
+  });
+
   it.each(["Options", "Statistics"])("give the focus back to the gear (%s)", async (entry) => {
     const app = await open();
     app.focus("Settings");
