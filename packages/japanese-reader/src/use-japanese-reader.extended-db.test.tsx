@@ -12,9 +12,11 @@
  */
 import Database from "better-sqlite3";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-vi.mock("react-native", () => ({
+vi.mock("react-native", async () => ({
+  ...(await vi.importActual<object>("../../../test/__mocks__/react-native")),
   Dimensions: { get: () => ({ width: 390, height: 844 }) },
 }));
 
@@ -23,6 +25,8 @@ import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
 import type { ReaderBookRecord, ReaderFuriganaPins } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
+
+const app = AppState as unknown as { _simulateChange: (to: string) => void };
 
 const FONT_SIZE = 18;
 const CHARS_PER_PAGE = calcCharsPerPage(390, 844, FONT_SIZE, true);
@@ -1083,6 +1087,15 @@ describe.each([
         reader.hook.unmount();
         await elapse();
         expect(reader.saved.at(-1)?.charOffset).toBe(0);
+      });
+
+      test("is not waited for by an app put in the background, and undone if the jump fails", async () => {
+        const { reader, finish } = await openMidJump();
+        act(() => app._simulateChange("background"));
+        expect(reader.saved.at(-1)?.charOffset).toBe(JUMPED_TO);
+        await finish({ failing: true });
+        await elapse();
+        expect(reader.saved.at(-1)?.charOffset).toBe(TURNED_TO);
       });
 
       test("goes back to where the page is if that jump then fails", async () => {

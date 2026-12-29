@@ -482,7 +482,7 @@ export default function BookReaderScreen() {
   const isDark = colorScheme === "dark";
   const userDb = useUserDb();
   const { dictDb, extendedDb } = useDatabase();
-  const { markDirty, triggerSync } = useSync();
+  const { markDirty, triggerSync, lastSyncAt } = useSync();
   const { getToken } = useAuth();
   const { webBgStyle } = useWebBackdrop(15);
   const [readerHeight, setReaderHeight] = useState(Dimensions.get("window").height);
@@ -543,17 +543,10 @@ export default function BookReaderScreen() {
     }).start();
   }, [advancedReadingPatternsAnim, showAdvancedReadingPatterns]);
 
+  // A new one after each sync, which can have brought a place read on another device.
   const bookSource = useMemo(
-    () =>
-      userDb
-        ? createJitenReaderBookSource(userDb, markDirty)
-        : {
-            loadBook: async () => null,
-            saveProgress: async () => {},
-            savePreferences: async () => {},
-            markOpened: async () => {},
-          },
-    [markDirty, userDb],
+    () => (userDb ? createJitenReaderBookSource(userDb, markDirty) : null),
+    [markDirty, userDb, lastSyncAt],
   );
 
   const furiganaPinStore = useMemo(

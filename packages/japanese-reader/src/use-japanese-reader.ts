@@ -1,5 +1,5 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Dimensions } from "react-native";
+import { AppState, Dimensions } from "react-native";
 import {
   calcCharsPerPage,
   generateReaderHtml,
@@ -74,7 +74,8 @@ const READER_LOAD_STAGE_META: Record<ReaderLoadStage, { title: string; detail: s
 };
 
 const READER_LOAD_STEP_DURATION_MS = 1000;
-const READ_PROGRESS_FLUSH_MS = 15_000;
+/** What a reload or a crash of the page can lose. Pages turned faster are saved together. */
+const READ_PROGRESS_FLUSH_MS = 250;
 const READER_LOAD_DISMISS_DELAY_MS = 220;
 const SLICE_RENDER_CACHE_LIMIT = 48;
 const TAP_TOOLTIP_FALLBACK_MS = 1000;
@@ -123,7 +124,12 @@ export interface ReaderLoadingState {
 
 export interface UseJapaneseReaderOptions {
   bookId: string;
-  bookSource: ReaderBookSource;
+  /**
+   * Null until there is one: the reader then waits, and calls no book missing. Compared by
+   * identity: for a different object the book is read again, and the page goes to its place
+   * if that is another now and no page was turned here since the last save.
+   */
+  bookSource: ReaderBookSource | null;
   backend: JapaneseReaderBackend;
   settings: JapaneseReaderSettings;
   settingsActions: JapaneseReaderSettingsActions;
@@ -461,6 +467,7 @@ export function useJapaneseReader({
   const furiganaEpochRef = useRef(0);
   const dictDbRef = useRef(dictDb);
   const extendedDbRef = useRef(extendedDb);
+  const bookSourceRef = useRef(bookSource);
   /**
    * The reload being rendered, and where it goes unless that is wherever the
    * page has got to by then. A newer one takes its place.
@@ -526,7 +533,9 @@ export function useJapaneseReader({
     isDarkRef.current = isDark;
     dictDbRef.current = dictDb;
     extendedDbRef.current = extendedDb;
+    bookSourceRef.current = bookSource;
   }, [
+    bookSource,
     dictDb,
     extendedDb,
     furiganaRuleLevels,
@@ -1288,7 +1297,8 @@ export function useJapaneseReader({
   );
 
   const flushReadingProgress = useCallback(async () => {
-    if (!bookId) return;
+    // Until a book is open, where the page is says nothing about it.
+    if (!bookSource || loadedBookSignatureRef.current?.bookId !== bookId) return;
 
     // A jump still being rendered is where the reader is going, though the page has yet to move.
     const jumpTo = reloadRef.current?.jumpTo ?? null;
@@ -1314,6 +1324,8 @@ export function useJapaneseReader({
   const scheduleReadingProgressFlush = useCallback(
     (immediate = false) => {
       if (progressFlushTimerRef.current) {
+        // The save that is due takes the place as it is by then.
+        if (!immediate) return;
         clearTimeout(progressFlushTimerRef.current);
         progressFlushTimerRef.current = null;
       }
@@ -1339,8 +1351,17 @@ export function useJapaneseReader({
     };
   }, []);
 
+  // On web this is a tab that is hidden, also as it closes. That is too late for a write of
+  // several steps, so there the timer has to have saved the place.
   useEffect(() => {
-    if (!bookId) return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") scheduleReadingProgressFlush(true);
+    });
+    return () => subscription.remove();
+  }, [scheduleReadingProgressFlush]);
+
+  useEffect(() => {
+    if (!bookId || !bookSource) return;
     const isOpen = (rawContent: string) =>
       htmlRef.current !== null &&
       loadedBookSignatureRef.current?.bookId === bookId &&
@@ -1348,7 +1369,9 @@ export function useJapaneseReader({
     (async () => {
       let load: { token: number; stages: ReaderLoadStage[] } | null = null;
       try {
+        const placeBefore = scrollPosRef.current;
         const nextBook = await bookSource.loadBook(bookId);
+        if (bookSourceRef.current !== bookSource) return;
         if (!nextBook || !nextBook.rawContent) {
           setMissingBook(true);
           setBook(null);
@@ -1359,18 +1382,27 @@ export function useJapaneseReader({
         }
 
         const rawContent = nextBook.rawContent;
-        if (isOpen(rawContent)) {
+        const hasUnsavedPlace =
+          reloadRef.current?.jumpTo != null ||
+          scrollPosRef.current !== placeBefore ||
+          scrollPosRef.current !== lastPersistedCharOffsetRef.current;
+        const wasReadElsewhere =
+          !hasUnsavedPlace && nextBook.charOffset !== lastPersistedCharOffsetRef.current;
+        if (isOpen(rawContent) && !wasReadElsewhere) {
           setMissingBook(false);
           setBook(nextBook);
-          fontSizeRef.current = nextBook.fontSize;
-          setFontSize(nextBook.fontSize);
-          // What was last saved stays as it was: a position synced in since is not this page's.
+          // The font size stays the one the page is laid out in. What was last saved stays
+          // too: a place read just before a save is out of date.
           return;
         }
+
+        // From here on the page still open, if any, is not where the book was left.
+        loadedBookSignatureRef.current = null;
 
         // This effect re-runs while a book opens. A run gives way to a newer DB,
         // and to a run that finished first: its page may already be being read.
         const overtaken = () =>
+          bookSourceRef.current !== bookSource ||
           dictDbRef.current !== dictDb ||
           extendedDbRef.current !== extendedDb ||
           isOpen(rawContent);
@@ -1655,11 +1687,8 @@ export function useJapaneseReader({
   }, [bookmarks?.version, html, readerBookmarkHighlights, syncBookmarkHighlights]);
 
   useEffect(() => {
-    return () => {
-      if (loadedBookSignatureRef.current?.bookId !== bookId) return;
-      void flushReadingProgress();
-    };
-  }, [bookId, flushReadingProgress]);
+    return () => void flushReadingProgress();
+  }, [flushReadingProgress]);
 
   const closeLookupPopup = useCallback(() => {
     highlightPlacementRequestRef.current += 1;
@@ -2036,7 +2065,7 @@ export function useJapaneseReader({
         JSON.stringify({ type: "setFontSize", size: rounded, lineHeight }),
       );
       setBook((prev) => (prev ? { ...prev, fontSize: rounded } : prev));
-      void bookSource.savePreferences?.({ bookId, fontSize: rounded });
+      void bookSource?.savePreferences?.({ bookId, fontSize: rounded });
     },
     [bookId, bookSource],
   );

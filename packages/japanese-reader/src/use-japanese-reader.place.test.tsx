@@ -5,10 +5,12 @@
  * shipping code; layout, frames and the bridge between them are stood in for.
  */
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // A page of 36 characters by the hook's reckoning, about what the layout holds.
-vi.mock("react-native", () => ({
+vi.mock("react-native", async () => ({
+  ...(await vi.importActual<object>("../../../test/__mocks__/react-native")),
   Dimensions: { get: () => ({ width: 132, height: 152 }) },
 }));
 
@@ -53,6 +55,8 @@ const MODEL_BOOK = LINES.join("\n");
 const RUBY_BOOK = LINES.join("<br />").replace(/^./, "<ruby>$&<rt>いち</rt></ruby>");
 const placeOf = (shown: string) => TEXT.indexOf(shown[0]);
 
+const app = AppState as unknown as { _simulateChange: (to: string) => void; _reset: () => void };
+
 const undo: (() => void)[] = [];
 
 async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = false } = {}) {
@@ -68,8 +72,13 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
     ...row,
   };
   const saves: Parameters<ReaderBookSource["saveProgress"]>[0][] = [];
+  const loads: { held?: Promise<void> } = {};
   const bookSource: ReaderBookSource = {
-    loadBook: async () => ({ ...book }),
+    loadBook: async () => {
+      const row = { ...book };
+      await loads.held;
+      return row;
+    },
     saveProgress: async (progress) => {
       saves.push(progress);
       for (const [key, value] of Object.entries(progress)) {
@@ -77,18 +86,18 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
       }
     },
   };
-  let settings = { ...SETTINGS, pageAnimations };
+  let props = { settings: { ...SETTINGS, pageAnimations }, source: bookSource };
   const hook = renderHook(
-    (props: JapaneseReaderSettings) =>
+    ({ settings, source }: typeof props) =>
       useJapaneseReader({
         bookId: "b1",
-        bookSource,
+        bookSource: source,
         backend: BACKEND,
-        settings: props,
+        settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
       }),
-    { initialProps: settings },
+    { initialProps: props },
   );
   const toPage: string[] = [];
   const toHook: string[] = [];
@@ -114,6 +123,10 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
       await act(async () => void hook.result.current.readerViewProps!.onMessage(raw));
     }
     await think();
+  };
+  const readAgain = () => {
+    props = { ...props, source: { ...bookSource } };
+    hook.rerender(props);
   };
   const frame = () => {
     for (const callback of frames.splice(0)) callback();
@@ -160,9 +173,29 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
     animate: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
     /** Something the page's readings depend on changes, so the hook sends it again. */
     repaint: () => {
-      settings = { ...settings, readerNameFurigana: !settings.readerNameFurigana };
-      hook.rerender(settings);
+      const { settings } = props;
+      const readerNameFurigana = !settings.readerNameFurigana;
+      props = { ...props, settings: { ...settings, readerNameFurigana } };
+      hook.rerender(props);
     },
+    /** A sync has ended, having brought `row`. */
+    sync: async (row: Partial<ReaderBookRecord> = {}) => {
+      Object.assign(book, row);
+      const before = hook.result.current.html;
+      readAgain();
+      await think();
+      if (hook.result.current.html !== before) await boot();
+      await settle();
+    },
+    readAgain,
+    /** The book is read as it is, but arrives only once the result is called. */
+    holdLoads: () => {
+      let release = () => {};
+      loads.held = new Promise((resolve) => (release = resolve));
+      return release;
+    },
+    /** What the phone, or the browser with a tab, tells the app. */
+    goTo: (state: "inactive" | "background" | "active") => act(() => app._simulateChange(state)),
     setFontSize: (fontSize: number) =>
       act(() =>
         hook.result.current.applySettingsDraft({
@@ -193,6 +226,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  app._reset();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -387,6 +421,171 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect(shownText()).not.toContain(TEXT.at(-1));
     await reader.close();
     expect(reader.saves.some((save) => save.readComplete)).toBe(false);
+  });
+
+  test("is saved within a second of each page turn, however fast they follow", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    for (let turned = 1; turned <= 4; turned++) {
+      reader.next();
+      await reader.settle();
+      await reader.animate(500);
+    }
+    expect(placeOf(firstLine())).toBeGreaterThan(700 + PAGE * 3);
+    // No goodbye: a tab that is closed does not wait for what is saved then.
+    expect(reader.book.charOffset).toBe(placeOf(firstLine()));
+  });
+
+  test("pages turned at one go are one save", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    for (let i = 0; i < 6; i++) {
+      reader.next();
+      await reader.settle();
+    }
+    expect(reader.saves).toEqual([]);
+    await reader.animate(1000);
+    expect(reader.saves.map((save) => save.charOffset)).toEqual([placeOf(firstLine())]);
+  });
+
+  test.each(["inactive", "background"] as const)(
+    "is saved as the app becomes %s, without waiting",
+    async (state) => {
+      const reader = await open({ rawContent, charOffset: 700 });
+      reader.next();
+      await reader.settle();
+      expect(reader.book.charOffset).toBe(700);
+      reader.goTo(state);
+      expect(reader.book.charOffset).toBe(700 + PAGE);
+    },
+  );
+
+  test("is not saved in the background, on coming back or on leaving if no page was turned", async () => {
+    const reader = await open({ rawContent, charOffset: 703 });
+    Object.assign(reader.book, { charOffset: 1000 });
+    reader.goTo("background");
+    reader.goTo("active");
+    await reader.settle();
+    expect((await reader.close()).charOffset).toBe(1000);
+    expect(reader.saves).toEqual([]);
+  });
+
+  test("goes to what a sync brought from another device", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    await reader.sync({ charOffset: 1050 });
+    expect(placeOf(firstLine())).toBe(1050);
+    reader.next();
+    await reader.settle();
+    expect((await reader.close()).charOffset).toBe(1050 + PAGE);
+  });
+
+  test("does not go anywhere if a page was turned here, or if the sync brought nothing", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    const opened = reader.hook.result.current.html;
+    await reader.sync();
+    reader.next();
+    await reader.settle();
+    await reader.sync({ charOffset: 1050 });
+    expect(placeOf(firstLine())).toBe(700 + PAGE);
+    expect(reader.hook.result.current.html).toBe(opened);
+    expect(reader.book.charOffset).toBe(700 + PAGE);
+  });
+
+  test("does not go back to a place that was read just before a page was turned", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    const release = reader.holdLoads();
+    reader.readAgain();
+    reader.next();
+    await reader.settle();
+    await reader.animate(1000);
+    expect(reader.book.charOffset).toBe(700 + PAGE);
+    release();
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(700 + PAGE);
+  });
+});
+
+describe("a book source that is still to come", () => {
+  const openWith = (source: ReaderBookSource | null) =>
+    renderHook(
+      ({ bookSource }) =>
+        useJapaneseReader({
+          bookId: "b1",
+          bookSource,
+          backend: BACKEND,
+          settings: SETTINGS,
+          settingsActions: SETTINGS_ACTIONS,
+          isDark: true,
+        }),
+      { initialProps: { bookSource: source } },
+    );
+  const think = () =>
+    act(async () => {
+      for (let i = 0; i < 50; i++) await Promise.resolve();
+    });
+  const holding = (book: ReaderBookRecord | null): ReaderBookSource => ({
+    loadBook: async () => book,
+    saveProgress: async () => {},
+  });
+  const BOOK: ReaderBookRecord = {
+    id: "b1",
+    title: "t",
+    source: "import",
+    rawContent: MODEL_BOOK,
+    charOffset: 700,
+    totalChars: TEXT.length,
+    fontSize: 10,
+  };
+
+  test("is waited for, and the book then opens at its place", async () => {
+    const hook = openWith(null);
+    await think();
+    expect(hook.result.current).toMatchObject({ missingBook: false, html: null });
+    expect(hook.result.current.loadingState.visible).toBe(true);
+    hook.rerender({ bookSource: holding({ ...BOOK }) });
+    await think();
+    expect(hook.result.current).toMatchObject({ missingBook: false, book: { charOffset: 700 } });
+    expect(hook.result.current.html).not.toBeNull();
+  });
+
+  test("can turn out not to have the book", async () => {
+    const hook = openWith(null);
+    hook.rerender({ bookSource: holding(null) });
+    await think();
+    expect(hook.result.current.missingBook).toBe(true);
+  });
+
+  test("decides, not the one it took the place of", async () => {
+    let answer = (_: ReaderBookRecord | null) => {};
+    const closed = { ...holding(null), loadBook: () => new Promise<any>((r) => (answer = r)) };
+    const hook = openWith(closed);
+    hook.rerender({ bookSource: null });
+    answer(null);
+    await think();
+    expect(hook.result.current.missingBook).toBe(false);
+  });
+
+  test("a book still being opened is not saved in the background", async () => {
+    const saves: unknown[] = [];
+    const list = () => new Promise<Map<string, string>>(() => {});
+    const furiganaPins = { list, set: vi.fn(), clear: vi.fn(), clearAll: vi.fn() };
+    const backend = { ...BACKEND, furiganaPins };
+    const bookSource = {
+      ...holding({ ...BOOK }),
+      saveProgress: async (p: unknown) => void saves.push(p),
+    };
+    renderHook(() =>
+      useJapaneseReader({
+        bookId: "b1",
+        bookSource,
+        backend,
+        settings: SETTINGS,
+        settingsActions: SETTINGS_ACTIONS,
+        isDark: true,
+      }),
+    );
+    await think();
+    app._simulateChange("background");
+    await think();
+    expect(saves).toEqual([]);
   });
 });
 

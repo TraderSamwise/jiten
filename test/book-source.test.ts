@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
+import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { createTestDb } from "./test-db";
 
 describe("saving progress in a book", () => {
@@ -68,4 +69,36 @@ describe("saving progress in a book", () => {
       expect(await source().loadBook("b1")).toMatchObject({ charOffset: 900, totalChars: 1800 });
     },
   );
+});
+
+describe("opening a book", () => {
+  let db: ReturnType<typeof createTestDb>;
+  const STARTER = "default-yume-juuya";
+  const source = () => createJitenReaderBookSource(db, () => {});
+
+  beforeEach(() => void (db = createTestDb()));
+  afterEach(() => db.close());
+
+  it("makes the starter book if a link to it comes before the library", async () => {
+    expect(await source().loadBook(STARTER)).toMatchObject({ title: "夢十夜", charOffset: 0 });
+    expect((await source().loadBook(STARTER))!.rawContent).toContain("こんな夢を見た");
+  });
+
+  it("does not bring back a starter book that was deleted", async () => {
+    await source().loadBook(STARTER);
+    await db.runAsync("UPDATE books SET deleted_at = '2026-01-02'");
+    expect(await source().loadBook(STARTER)).toBeNull();
+  });
+
+  it("finds no book under an id that never was", async () => {
+    expect(await source().loadBook("nothing")).toBeNull();
+  });
+
+  it("notes when it was opened, but not as an edit, which would win over a place read elsewhere", async () => {
+    await source().loadBook(STARTER);
+    await source().markOpened!(STARTER);
+    const row = () => db.getFirstAsync<any>("SELECT last_read_at, updated_at FROM books");
+    expect(await row()).toMatchObject({ updated_at: UNTOUCHED_DATE });
+    expect((await row()).last_read_at).not.toBeNull();
+  });
 });
