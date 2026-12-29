@@ -924,7 +924,7 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 ## Cloud Sync
 
-The app syncs user data (lists, flashcards, books, review history, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
+The app syncs user data (lists, flashcards, books, summaries of practice sessions, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
 
 ### Architecture overview
 

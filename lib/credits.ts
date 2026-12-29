@@ -47,9 +47,15 @@ export const CREDITS: Credit[] = [
     url: "https://github.com/mjuhanne/yomichan-jlpt-vocab",
   },
   {
+    source: "Wikidata",
+    text: "How often a name is read a given way was counted in Wikidata.",
+    licence: "CC BY-SA 4.0",
+    url: "https://www.wikidata.org/",
+  },
+  {
     source: "Google Cloud Text-to-Speech",
     text: "Word audio is synthetic, made with Google Cloud Text-to-Speech.",
-    url: "https://cloud.google.com/text-to-speech",
+    url: "https://cloud.google.com/terms",
   },
   {
     source: "Aozora Bunko",

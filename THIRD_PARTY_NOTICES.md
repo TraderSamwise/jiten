@@ -109,6 +109,8 @@ The resulting derived list is released under **CC BY-SA 4.0**.
 `data/name-frequency.tsv` counts how often a spelling is read a given way, over **Wikidata**
 (CC0). The derived counts are released under **CC BY-SA 4.0**.
 
+- <https://www.wikidata.org/>
+
 ## Pronunciation audio
 
 Word pronunciation audio is **synthesized with Google Cloud Text-to-Speech (Neural2 voices)** at

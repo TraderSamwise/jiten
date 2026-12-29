@@ -15,7 +15,7 @@
       "destination": "/api/[...route]"
     },
     {
-      "source": "/:page(privacy|support)",
+      "source": "/:page(privacy|support){/}?",
       "destination": "/:page.html"
     },
     {
