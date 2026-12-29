@@ -5,11 +5,12 @@ import {
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
 } from "./auto-name";
-import { deinflect } from "./deinflect";
+import { deinflect, readingOfKuru } from "./deinflect";
 import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "./numerals";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { hasNameFreqColumn } from "./ext-columns";
+import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 import {
   classifyReaderReadingPattern,
   decodeHtmlEntities,
@@ -115,6 +116,17 @@ export function stripOkurigana(
   const reading = kanaChars.slice(0, kanaChars.length - okuCount).join("");
 
   return { kanjiPart, reading, kanjiPartLen: kanjiChars.length - okuCount };
+}
+
+/**
+ * What 来る is read as in `surface`: 持ってき over 持って来た. The dictionary form's own
+ * reading, 持ってく, is only right in 来る and 来れば.
+ */
+function readingInSurface(surface: string, { kanjiForm, kanaForm }: DictMatch): string | null {
+  if (!/[来來]る$/.test(kanjiForm) || !kanaForm.endsWith("くる")) return null;
+  const ending = /[来來]([^来來]*)$/.exec(surface)?.[1];
+  const kuru = ending && readingOfKuru(ending);
+  return kuru ? kanaForm.slice(0, -2) + kuru : null;
 }
 
 // ─── Batch dictionary lookup ───
@@ -232,9 +244,10 @@ async function batchLookup(
 
   // Phase A: Find which search words exist in the kanji table
   const wordToEntryIds = new Map<string, number[]>();
+  const allWords = [...new Set([...searchWords, ...searchWords.flatMap(wordsInFront)])];
 
-  for (let i = 0; i < searchWords.length; i += BATCH_SIZE) {
-    const batch = searchWords.slice(i, i + BATCH_SIZE);
+  for (let i = 0; i < allWords.length; i += BATCH_SIZE) {
+    const batch = allWords.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const rows = await dictDb.getAllAsync<{ text: string; entry_id: number }>(
       `SELECT text, entry_id FROM kanji WHERE text IN (${ph})`,
@@ -258,7 +271,7 @@ async function batchLookup(
   const entryKanji = new Map<number, string[]>();
   /** Spellings JMdict marks common in their own right, not via their entry. */
   const commonForms = new Set<string>();
-  const entryKana = new Map<number, string>();
+  const entryKana = new Map<number, string[]>();
   const entryCommon = new Map<number, boolean>();
   const entryJlpt = new Map<number, number | null>();
   const entryIrregular = new Map<number, boolean>();
@@ -333,7 +346,8 @@ async function batchLookup(
       }
     }
     for (const r of kanaRows) {
-      if (!entryKana.has(r.entry_id)) entryKana.set(r.entry_id, r.text);
+      if (!entryKana.has(r.entry_id)) entryKana.set(r.entry_id, []);
+      entryKana.get(r.entry_id)!.push(r.text);
       // Check for irregular reading tags on kana too
       if (r.tags) {
         try {
@@ -361,13 +375,25 @@ async function batchLookup(
     [...wordToEntryIds.keys()].filter((word) => [...word].length === 1 && isKanji(word)),
   );
 
-  for (const [word, ids] of wordToEntryIds) {
+  const spelledAs = (id: number) => ({
+    id,
+    common: entryCommon.get(id) ?? false,
+    kanji: (entryKanji.get(id) ?? []).map((text) => ({
+      text,
+      common: commonForms.has(`${id}\u0000${text}`),
+    })),
+    kana: (entryKana.get(id) ?? []).map((text) => ({ text })),
+  });
+  const entriesOf = (word: string) => (wordToEntryIds.get(word) ?? []).map(spelledAs);
+
+  for (const word of searchWords) {
+    const ids = withoutWordAndParticle(word, entriesOf(word), entriesOf).map(({ id }) => id);
     const kunReadings = kunReadingsByLiteral.get(word);
     let bestMatch: DictMatch | null = null;
     let bestRank = -1;
 
     for (const id of ids) {
-      const kana = entryKana.get(id);
+      const kana = entryKana.get(id)?.[0];
       if (!kana) continue;
       const common = entryCommon.get(id) ?? false;
       const kanjiTexts = entryKanji.get(id) ?? [];
@@ -850,10 +876,12 @@ export async function resolveFuriganaBatch(
 
     const { kanjiPart, reading, kanjiPartLen } = stripOkurigana(chosen.kanjiForm, chosen.kanaForm);
     if (!reading) continue;
+    const inflected =
+      useName || !bestWordMatch ? null : readingInSurface(surface, bestWordMatch.match);
 
     const entry: FuriganaEntry = {
       kanjiPart,
-      reading,
+      reading: inflected ?? reading,
       kanjiPartLen,
       fullKanjiForm: chosen.kanjiForm,
       fullKanaForm: chosen.kanaForm,
