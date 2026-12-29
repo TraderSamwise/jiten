@@ -17,7 +17,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
-  View: ({ children }: Children) => <div>{children}</div>,
+  View: ({ children, style }: Children & { style?: { width?: string } }) => (
+    <div data-width={style?.width}>{children}</div>
+  ),
   Pressable: ({ children }: Children) => <div>{children}</div>,
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
@@ -77,4 +79,24 @@ it.each([
   await act(() => waiting);
   expect(told()).toBe(false);
   h.segments = [];
+});
+
+it.each([0.7, 0.75, 0.85])("is full within half a second of the end, from %s", (progress) => {
+  vi.useFakeTimers();
+  try {
+    h.db = null;
+    const show = (syncProgress: number, ms: number) => {
+      h.sync = { syncStatus: "syncing", syncProgress, syncLabel: "" };
+      rerender(<BackgroundDownloadBanner />);
+      act(() => void vi.advanceTimersByTime(ms));
+      return container.querySelector("[data-width]")!.getAttribute("data-width");
+    };
+    const { container, rerender } = render(<BackgroundDownloadBanner />);
+    expect(show(progress, 2000)).toBe(`${progress * 100}%`);
+    // The provider hides it then.
+    expect(show(1, 490)).toBe("100%");
+  } finally {
+    vi.useRealTimers();
+    h.sync = { syncStatus: "disabled" };
+  }
 });

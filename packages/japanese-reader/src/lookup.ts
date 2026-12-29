@@ -91,6 +91,9 @@ interface TapCandidate {
   entryMask?: number;
 }
 
+/** でした, でして, でしたら and でしたり: the forms です has, and でございます too. */
+const COPULA_REASONS = new Set(["past", "te-form", "conditional", "tari"]);
+
 /**
  * Whether the entry can be the part of speech the deinflection needed.
  *
@@ -110,7 +113,38 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   if (candidate.reasons.includes(SURU_NOUN_REASON)) return true;
   const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
   const entryMask = posTagsToTypeMask(tags);
-  return entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0;
+  if (entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0) return true;
+  // です has no verb class, yet でした is its past. Only its own forms: the rules read
+  // it as a godan verb, and 英語でしましょう would be its polite volitional.
+  const copula =
+    candidate.word.endsWith("です") || (tags.includes("cop") && candidate.word.endsWith("ます"));
+  return copula && candidate.reasons.every((reason) => COPULA_REASONS.has(reason));
+}
+
+/** Classes that do not inflect, `vs` aside, which the word class check knows. */
+const UNINFLECTED_TAGS = new Set(
+  "n n-pref n-suf suf pn num ctr adj-na adj-no adv adv-to vs vt vi".split(" "),
+);
+
+/** A noun, adverb, pronoun or suffix and nothing else: one unclear tag is enough to pass. */
+function neverInflects(entry: ReaderDictEntry): boolean {
+  return entry.senses.every((sense) =>
+    sense.partOfSpeech?.every((tag) => UNINFLECTED_TAGS.has(tag)),
+  );
+}
+
+/**
+ * The entries a drag may answer for a candidate. It refuses one thing, an inflection of
+ * what never inflects: 球界 is no reading of きゅうかく. The tap's stricter question loses
+ * words here whose tags do not say that they inflect, 酷すぎる and って言う.
+ */
+function entriesADragMayAnswer(
+  candidate: TapCandidate,
+  entries: ReaderDictEntry[],
+): ReaderDictEntry[] {
+  return entries.filter(
+    (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
+  );
 }
 
 const DIGIT_TO_KANJI: Record<string, string> = {
@@ -1056,9 +1090,9 @@ export async function selectionLookup(
         for (const candidate of candidates) {
           const guessed = candidateIsGuess(candidate);
           if (guessed && literalMatched) continue;
-          const entries = entriesAGuessMayLandOn(
+          const entries = entriesADragMayAnswer(
             candidate,
-            await lookupExactJapanese(dictDb, candidate.word),
+            entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
           );
           if (entries.length > 0) {
             if (!guessed) literalMatched = true;
@@ -1098,7 +1132,10 @@ export async function selectionLookup(
   const fullCandidates = deinflect(trimmed);
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
-    const entries = await lookupExactJapanese(dictDb, candidate.word);
+    const entries = entriesADragMayAnswer(
+      candidate,
+      await lookupExactJapanese(dictDb, candidate.word),
+    );
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
         entries,
@@ -1181,9 +1218,9 @@ async function findFirstWord(
     for (const candidate of candidates) {
       const guessed = candidateIsGuess(candidate);
       if (guessed && literalMatched) continue;
-      const allEntries = entriesAGuessMayLandOn(
+      const allEntries = entriesADragMayAnswer(
         candidate,
-        await lookupExactJapanese(dictDb, candidate.word),
+        entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
       );
       // Raised by the literal itself, not by what is left after the entries
       // already shown are removed: a literal whose entries were all shown is
@@ -1262,9 +1299,9 @@ async function findBoundaryWord(
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
-        const allEntries = entriesAGuessMayLandOn(
+        const allEntries = entriesADragMayAnswer(
           candidate,
-          await lookupExactJapanese(dictDb, candidate.word),
+          entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
         );
         if (!guessed && allEntries.length > 0) literalMatched = true;
         const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));

@@ -26,6 +26,7 @@ import {
   useStudyClock,
   wait,
   type StudyBench,
+  wordsOpened,
 } from "./study-screen";
 import { dropSpareCards } from "@/db/missing-cards";
 import { singleList } from "@/lib/list-scope";
@@ -131,6 +132,13 @@ describe("two quick taps on a rating", () => {
     expect(shown()).toBe(2);
     expect(await position(bench)).toBe(1);
   });
+});
+
+it("opens a word in the tab that the session is in, Learn or Lists", async () => {
+  await openBench({ mode: "add_order", words: 3 });
+  await openStudy();
+  await press("Info");
+  expect(wordsOpened()).toHaveLength(1);
 });
 
 // An answer dated by a slow clock looks as if it had been sent, once the clock is right again.

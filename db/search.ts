@@ -408,10 +408,12 @@ const MAX_PREFIX_ROWS = 1000;
  * Entries with a text that begins with one of `prefixes`, by rank and then by priority.
  * Ranked before the limit, since one kana begins thousands of words. A range and not
  * LIKE, which cannot use the indexes and takes % for a wildcard.
+ * Of the entries in `list` it gives all, also past the limit.
  */
 async function matchPrefixes(
   db: SQLite.SQLiteDatabase,
   prefixes: Prefix[],
+  list?: Set<number>,
 ): Promise<PrefixMatch[]> {
   const sources = prefixes.map(({ column, respelled }) => {
     const table = column.split(".")[0];
@@ -419,19 +421,29 @@ async function matchPrefixes(
     return `SELECT entry_id, CASE WHEN ${column} = ? ${rank} END AS rank
             FROM ${table} WHERE ${column} >= ? AND ${column} < ?`;
   });
-  const rows = await db.getAllAsync<PrefixMatch>(
-    `SELECT m.entry_id, e.priority, e.common, m.rank
-     FROM (${sources.join(" UNION ALL ")}) m
-     JOIN entries e ON e.id = m.entry_id
-     ORDER BY m.rank, e.priority + e.common * 50 DESC, m.entry_id
-     LIMIT ${MAX_PREFIX_ROWS}`,
-    prefixes.flatMap(({ prefix }) => [prefix, prefix, prefix + LAST_CHARACTER]),
-  );
+  const read = (which: string, args: string[] = []) =>
+    db.getAllAsync<PrefixMatch>(
+      `SELECT m.entry_id, e.priority, e.common, m.rank
+       FROM (${sources.join(" UNION ALL ")}) m
+       JOIN entries e ON e.id = m.entry_id
+       ${which}`,
+      [...prefixes.flatMap(({ prefix }) => [prefix, prefix, prefix + LAST_CHARACTER]), ...args],
+    );
+  const order = "ORDER BY m.rank, e.priority + e.common * 50 DESC, m.entry_id";
+  const rows = await read(`${order} LIMIT ${MAX_PREFIX_ROWS}`);
+  if (list && rows.length === MAX_PREFIX_ROWS) {
+    const ofList = "WHERE m.entry_id IN (SELECT value FROM json_each(?))";
+    rows.push(...(await read(`${ofList} ${order}`, [JSON.stringify([...list])])));
+  }
   // An entry comes once for each of its texts. Grouping them in SQL takes longer.
   const best = new Map<number, PrefixMatch>();
   for (const row of rows) if (!best.has(row.entry_id)) best.set(row.entry_id, row);
   return [...best.values()];
 }
+
+/** The first `limit` matches, and all others of `list`. */
+const upTo = <T>(matches: T[], limit: number, idOf: (match: T) => number, list?: Set<number>) =>
+  matches.filter((match, i) => i < limit || list?.has(idOf(match)));
 
 const JAPANESE_SCORES = [10000, 8000, 5000, 4000];
 
@@ -441,6 +453,7 @@ async function searchJapanese(
   input: string,
   limit: number,
   raw: string = input,
+  list?: Set<number>,
 ): Promise<ScoredEntry[]> {
   const typed = new Set([toHiragana(input), input, raw]);
   const katakana = toKatakana(input);
@@ -455,8 +468,8 @@ async function searchJapanese(
   if (!typed.has(katakana)) {
     prefixes.push({ column: "kana.text", prefix: katakana, respelled: true });
   }
-  const rows = await matchPrefixes(db, prefixes);
-  return rows.slice(0, limit).map((r) => ({
+  const rows = await matchPrefixes(db, prefixes, list);
+  return upTo(rows, limit, (r) => r.entry_id, list).map((r) => ({
     entryId: r.entry_id,
     score: JAPANESE_SCORES[r.rank] + r.priority + r.common * 50,
   }));
@@ -470,6 +483,7 @@ async function searchRomaji(
   db: SQLite.SQLiteDatabase,
   input: string,
   limit: number,
+  list?: Set<number>,
 ): Promise<ScoredEntry[]> {
   const macronless = input.toLowerCase().replace(/[āīūē]/g, (vowel) => MACRONS[vowel]);
   // ō is ou in tōkyō and oo in ōsaka.
@@ -485,7 +499,7 @@ async function searchRomaji(
     const hiragana = toHiragana(spelling);
     if (toRomaji(hiragana) !== spelling) prefixes.push({ column: "kana.text", prefix: hiragana });
   }
-  const rows = await matchPrefixes(db, prefixes);
+  const rows = await matchPrefixes(db, prefixes, list);
   const results: ScoredEntry[] = rows.map((r) => ({
     entryId: r.entry_id,
     score: ROMAJI_SCORES[r.rank] + r.priority + r.common * 50,
@@ -509,7 +523,7 @@ async function searchRomaji(
   }
 
   results.sort((a, b) => b.score - a.score);
-  return results.slice(0, limit);
+  return upTo(results, limit, (r) => r.entryId, list);
 }
 
 /** Below every exact and prefix match: `searchRomaji`'s prefix hits start at 4000. */
@@ -1026,18 +1040,22 @@ async function searchEnglish(
   }
 }
 
-/** Every scored match for a query, before anything is fetched for display. */
+/**
+ * Every scored match for a query, before anything is fetched for display: `limit` of them,
+ * and of the entries in `list` all that begin with it.
+ */
 async function collectMatches(
   db: SQLite.SQLiteDatabase,
   query: string,
   limit: number,
   extendedDb?: SQLite.SQLiteDatabase | null,
+  list?: Set<number>,
 ): Promise<{ japanese: ScoredEntry[]; english: ScoredEntry[]; isJapanese: boolean }> {
   const text = normalizeQuery(query);
   if (!text) return { japanese: [], english: [], isJapanese: false };
   if (hasJapanese(text)) {
     const raw = trimQuery(query);
-    let japanese = await searchJapanese(db, text, limit, raw);
+    let japanese = await searchJapanese(db, text, limit, raw, list);
     japanese = await addDictionaryForms(db, text, japanese, limit);
     if (raw !== text) japanese = await addDictionaryForms(db, raw, japanese, limit);
     if (japanese.length > 0) return { japanese, english: [], isJapanese: true };
@@ -1045,7 +1063,7 @@ async function collectMatches(
   }
 
   const [romaji, english] = await Promise.all([
-    searchRomaji(db, text, limit),
+    searchRomaji(db, text, limit, list),
     searchEnglish(db, text, limit, extendedDb),
   ]);
   // Only where English found nothing, so an English search is never reordered
@@ -1384,16 +1402,10 @@ export async function getEntries(
 }
 
 /**
- * Search within a user's list by intersecting dict search results with list entry IDs.
- *
- * WORKAROUND: Because the dict DB and user DB are separate SQLite databases,
- * we can't do a cross-DB join. Instead we run a normal dict search with a high
- * limit (500), then filter to only entries present in the given set. This means
- * that if a list has thousands of entries and the search term matches many in
- * the dict but only a few are in the list, results may be incomplete if those
- * few fall outside the top 500 dict results. If this becomes a problem, the
- * search functions would need an `entryIdFilter` parameter with IN-clause
- * constraints pushed into each SQL query.
+ * Search within a user's list. The dictionary and the user's data are separate databases, so
+ * the ids of the list are given to the search. All words that begin with the query are found.
+ * Of the meanings only the best matches of the whole dictionary are looked at, which leaves
+ * out some for a word like "to" that thousands of them have.
  */
 export async function searchListEntries(
   dictDb: SQLite.SQLiteDatabase,
@@ -1404,7 +1416,13 @@ export async function searchListEntries(
   const trimmed = query.trim();
   if (!trimmed || listEntryIds.size === 0) return [];
 
-  const { japanese, english } = await collectMatches(dictDb, trimmed, 500, extendedDb);
+  const { japanese, english } = await collectMatches(
+    dictDb,
+    trimmed,
+    500,
+    extendedDb,
+    listEntryIds,
+  );
   const scored = [...japanese, ...english];
 
   // Deduplicate, keep highest score per entry

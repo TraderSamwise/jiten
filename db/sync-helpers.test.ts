@@ -147,6 +147,31 @@ describe("sync helper table contracts", () => {
     db.close();
   });
 
+  it("deletes no list without having the built-in ones made anew", async () => {
+    const db = createTestDb();
+    await db.runAsync(
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'l', '', '')",
+    );
+    await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('default_lists_seeded_v3', '1')");
+    const failing = withStatements(db, (own) => ({
+      runAsync: async (sql, params) => {
+        if (sql.startsWith("DELETE FROM app_flags")) throw new Error("disk I/O error");
+        return own.runAsync(sql, params);
+      },
+    }));
+    const lists = new Set(["lists"]);
+    await expect(deleteSelectedData(failing, null, lists)).rejects.toThrow("disk I/O error");
+    expect(await db.getAllAsync("SELECT id FROM lists WHERE deleted_at IS NULL")).toHaveLength(1);
+    // Nor does it wait for a cloud that does not answer.
+    const silent = { execute: () => new Promise(() => {}) } as never;
+    void deleteSelectedData(db, silent, new Set(["lists", "games"]));
+    await vi.waitFor(async () =>
+      expect(await db.getAllAsync("SELECT key FROM app_flags")).toEqual([]),
+    );
+    expect(await db.getAllAsync("SELECT id FROM lists WHERE deleted_at IS NULL")).toEqual([]);
+    db.close();
+  });
+
   it("has every table of the user's in a category of Delete Data", async () => {
     const db = createTestDb();
     const cleared = new Set<string>();

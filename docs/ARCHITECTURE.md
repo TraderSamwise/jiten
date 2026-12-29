@@ -544,40 +544,47 @@ Expo Router syncs React Navigation state to browser history via `useLinking.js`.
 
 1. **In-app back buttons cross tabs**: `router.back()` calls `window.history.go(-1)` which follows linear browser history. If the previous history entry was a tab switch, back escapes to a different tab.
 2. **Browser back can exit the SPA**: If browser back goes past the initial history entry, the browser navigates away from the app entirely.
-3. **Browser forward/back restores stale state**: Expo-router stores React Navigation state in each history entry. After in-app navigation changes the stack (especially `router.replace()`-based back), forward/back history entries contain stale state that no longer matches the current navigation tree, causing full page reloads.
+3. **Browser forward/back restores stale state**: expo-router keeps the navigation state of each history entry. After a navigation that replaced a page, an older entry can hold a state that no longer matches the current navigation tree, and restoring it reloaded the whole page.
 
 #### How it's solved
 
-**Popstate interceptor** (`app/_layout.tsx`): A capture-phase `popstate` listener intercepts ALL browser history navigation before expo-router can process it. This prevents expo-router from restoring stale React Navigation state from history entries. Instead, the handler calls `router.replace(url)` to cleanly navigate to the URL the browser moved to, giving a proper SPA transition. This single mechanism handles:
+**The browser's buttons** (`lib/browser-history.ts`): a `popstate` listener comes before expo-router's and stops the event, so no stored state is restored (problem 3). It is added as the module loads, with the root layout, since expo-router adds its own in an effect. The order is what counts: Chrome calls the listeners of `window` in the order they were added and ignores `capture` there, while jsdom calls those with `capture` first. `components/BrowserHistory.tsx` only hands it the router. The listener opens the address that the browser has moved to:
 
-- Browser back/forward between routes (clean SPA navigation instead of stale state restoration)
-- SPA exit guard (entries without expo-router state get a re-pushed guard entry)
+- Back to a page that is still in the open tab's stack (`pagesAbove()`) pops the pages above it, so it is as it was left.
+- Forward within the open tab pushes the page, so that the one below stays.
+- Anything else, such as a page in another tab or one that is gone, is opened with `router.replace()`.
 
-**In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): On web, never calls `router.back()`. Instead, reads the current stack's navigation state, computes the previous route's URL via `buildRoutePath()`, and calls `router.replace(path)`. Since REPLACE doesn't change stack depth, expo-router uses `history.replaceState()` (not `history.go(-1)`), so navigation stays within the current tab.
+expo-router answers each of these by moving the browser, which has moved already. So the module stands between the two: it numbers the history entries, and `history.go()` and `pushState()` leave the browser where it is when they are the answer to a step of the user's.
 
-Trade-off: `router.replace()` swaps the top route instead of popping it, leaving a phantom duplicate in the stack (e.g., `[index, [id]]` → `[index, index]`). The phantom is invisible, gets cleaned up on the next forward push, and is detected by `SafeBackButton` which hides itself when back would be a no-op.
+An event of the app's own step is left alone. `useSafeGoBack` pops a page, and expo-router then calls `history.go()`. The browser can land on an entry with another address, which expo-router corrects right after. Opening that address would lose what is on the page, such as a study session. Such a step never goes further back than the first entry of the app.
 
-**Tap active tab to pop to root** (`app/(tabs)/_layout.tsx`): `screenListeners.tabPress` detects when the user taps the already-active tab and resets the child stack to index 0, providing a quick way to return to the tab root.
+**The exit guard** (problem 2) is a copy of the first entry, below it. The first step back too many lands there and changes nothing. The next one leaves the app.
+
+**In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`.
+
+**The dictionary's header** shows the arrow on every page but the start page, and there too when it was opened above another page, as the search by component is from a kanji's page.
+
+**Tap the open tab to go to its first page**: the stacks do this by themselves (`popToTop`). `app/(tabs)/_layout.tsx` only adds the case of a stack that a link opened without its `index` page.
+
+`test/web-navigation.test.ts` runs all of this on the real expo-router, layouts and buttons in jsdom, over stub pages, with `popstate` listeners called in Chrome's order.
 
 #### Rules for navigation on web
 
-- **NEVER use `router.back()` on web** — always use `useSafeGoBack(fallback)` which handles the web case
-- **NEVER use bare `router.back()`** in any component — always go through `useSafeGoBack`
+- **NEVER use `router.back()`** in any component. Use `useSafeGoBack(fallback)`, or `router.dismissTo(page)` to go back to a certain page
 - Use `router.push()` for forward navigation (pushes to both stack and browser history)
-- Use `router.replace()` for redirects that shouldn't add history entries
-- The `buildRoutePath()` helper in `lib/navigation.ts` converts a route's `name` + `params` into a URL path by substituting `[param]` segments and appending remaining params as query string
-- Browser forward/back are handled by the popstate interceptor — they produce clean SPA navigations, not stale state restorations
+- Use `router.replace()` for redirects that shouldn't add history entries. It mounts the page anew
+- From a screen that more than one tab has, open words and kanji with `useTabRouter()`, which stays in the tab
 
 ### Key files
 
-| File                              | Purpose                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------- |
-| `lib/navigation.ts`               | `useSafeGoBack()`, `SafeBackButton`, `useTabRouter()`, `buildRoutePath()` |
-| `app/_layout.tsx`                 | Popstate interceptor (browser back/forward + SPA exit guard)              |
-| `app/(tabs)/_layout.tsx`          | Tabs config: `backBehavior="history"`, `freezeOnBlur`, tap-to-pop-root    |
-| `app/(tabs)/lists/_layout.tsx`    | Lists stack with automatic `SafeBackButton`                               |
-| `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                              |
-| `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                        |
+| File                              | Purpose                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `lib/navigation.ts`               | `useSafeGoBack()`, `SafeBackButton`, `useTabRouter()`                      |
+| `lib/browser-history.ts`          | The browser's back and forward buttons, and the exit guard                 |
+| `app/(tabs)/_layout.tsx`          | Tabs config: `backBehavior="history"`, `freezeOnBlur`, tap on the open tab |
+| `app/(tabs)/lists/_layout.tsx`    | Lists stack with automatic `SafeBackButton`                                |
+| `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |
+| `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                         |
 
 ## Virtualized Lists (FlashList)
 
@@ -667,9 +674,10 @@ The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a
 
 ### Cross-database search workaround
 
-The dict DB and user DB are separate SQLite databases, so we can't do a cross-DB join. Instead, `searchListEntries()` in `db/search.ts` runs a normal dictionary search with a high limit (500 results), then intersects the results with the set of entry IDs in the list.
+The dictionary and the user's data are separate databases, which cannot be joined. So `searchListEntries()` in `db/search.ts` gives the ids of the list to a normal dictionary search and keeps what is in the list.
 
-**Limitation:** If a list has thousands of entries and the search term matches many words in the dictionary but only a few are in the list, results may be incomplete if those few fall outside the top 500 dict results. If this becomes a problem, the fix would be to add an `entryIdFilter` parameter to each internal search function (`searchJapanese`, `searchRomaji`, `searchEnglish`) with `AND entry_id IN (...)` constraints pushed into the SQL queries.
+- **Spelling, in kana, kanji or romaji:** finds every word of the list that begins with the query. One kana begins thousands of words, more than the search looks at, so in that case `matchPrefixes()` asks a second time for those of the list alone.
+- **Meaning:** looks at the 1,000 to 2,000 best matches of the whole dictionary, so a word like "to" or "of", which more entries have, can leave some of the list out.
 
 Kanji entries in lists are searched separately via simple literal/meaning matching since kanji lists are small.
 

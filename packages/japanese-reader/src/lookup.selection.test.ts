@@ -12,7 +12,11 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
-import { autoSelectionLookup as autoSelection, selectionLookup } from "./lookup";
+import {
+  autoSelectionLookup as autoSelection,
+  selectionLookup,
+  smartLookupWithOffset,
+} from "./lookup";
 
 async function autoSelectionLookup(
   dict: ReturnType<typeof wrap>,
@@ -67,6 +71,72 @@ describe.skipIf(!hasBothDbs)("a selection that is itself a word", () => {
 
   it("does not repeat itself when nothing longer is there", async () => {
     expect(await select("散歩", "の", "に誘わ")).toEqual(["散歩"]);
+  });
+});
+
+/** Every answer as span and headword: "なった 成る". */
+async function answers(text: string, prefix = "", suffix = ""): Promise<string[]> {
+  const out: string[] = [];
+  await selectionLookup(
+    text,
+    wrap(dict!),
+    ({ matchedText, entries }) =>
+      out.push(`${matchedText} ${entries[0].kanji[0]?.text ?? entries[0].kana[0].text}`),
+    { prefix, suffix, extendedDb: wrap(ext!) },
+  );
+  return out;
+}
+
+describe.skipIf(!hasBothDbs)("a drag asks what an inflection can belong to", () => {
+  it.each([
+    ["きゅうかくをみる", "", "", "きゅうかく 嗅覚"],
+    ["手が自由になった", "急に", "。その", "なった 成る"],
+    ["何をやっても同じ", "ものなら", "事だと", "やって 遣る"],
+    ["すればよかったと", "大人しく", "思って", "よかった 良い"],
+    ["到底人に好かれる", "おれは", "性で", "好かれる 好く"],
+  ])("in %s", async (text, prefix, suffix, expected) => {
+    expect(await answers(text, prefix, suffix)).toContain(expected);
+  });
+
+  it("still answers a drag over one word with that word", async () => {
+    expect((await answers("きゅうかく", "犬の", "をみる"))[0]).toBe("きゅうかく 嗅覚");
+  });
+
+  // Their tags do not say how they inflect, or not that they do.
+  it.each([
+    ["信ずれば救われる", "信ずれば 信ずる"],
+    ["理解し得た", "し得た し得る"],
+    ["人気のあった店", "人気のあった 人気のある"],
+    ["それはひどすぎたと思う", "ひどすぎた 酷すぎる"],
+    ["まだ早すぎた", "早すぎた 早過ぎる"],
+    ["それをなし得た人", "なし得た なし得る"],
+    ["そうざあましたわね", "ざあました ざます"],
+    ["元気そうでした", "そうでした そうです"],
+    ["まだ学生でしてね", "でして です"],
+    ["行くって言ったのに", "って言った って言う"],
+    ["でございましょう", "でございましょう で御座います"],
+  ])("keeps %s", async (text, expected) => {
+    expect(await answers(text)).toContain(expected);
+  });
+
+  it("knows でした as the past of です", async () => {
+    expect(await answers("だいぶの山奥でした", "それは", "。案内して")).toContain("でした です");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a tap on です and でございます", () => {
+  it.each([
+    ["だいぶの山奥|でした。", "でした", "です"],
+    ["左様|でございました。", "でございました", "でございます"],
+    ["問題|でございません。", "でございません", "でござる"],
+    ["はい、|そうでした。", "そうでした", "そうです"],
+    ["英語で|しましょう", "しましょう", "する"],
+    ["好い|んでしょう", "んでし", "のです"],
+  ])("in %s", async (marked, span, reading) => {
+    const at = marked.indexOf("|");
+    const text = marked.replace("|", "");
+    const [tapped] = await smartLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
+    expect([tapped.matchedText, tapped.entries[0].kana[0].text]).toEqual([span, reading]);
   });
 });
 

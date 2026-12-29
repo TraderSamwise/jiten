@@ -359,6 +359,21 @@ describe("searchDictionary on text that begins many words", () => {
     expect(await searchListEntries(db, "き", new Set([TREE, 3000001]))).toEqual([TREE, 3000001]);
   });
 
+  test.each(["き", "キ", "ki", "KI"])("%s finds every word of a list", async (query) => {
+    const rare = [3000003, 3000400, 3000599];
+    const words = raw.transaction(() => {
+      raw.prepare(`UPDATE entries SET common = 0 WHERE id IN (${rare.join()})`).run();
+      for (let i = 0; i < 600; i++) {
+        const word = { kanji: `気${i}`, kana: `き${i}`, romaji: `ki${i}x`, pos: ["n"] };
+        addWord(raw, 3002000 + i, { ...word, glosses: ["feeling"] });
+      }
+    });
+    words();
+    const other = 1000001; // せいけん
+    const list = new Set([...rare, other, TREE]);
+    expect(await searchListEntries(db, query, list)).toEqual([TREE, ...rare]);
+  });
+
   test("% and _ are not wildcards", async () => {
     expect((await searchDictionary(db, "き%")).japanese).toEqual([]);
     expect((await searchDictionary(db, "規_")).japanese).toEqual([]);
