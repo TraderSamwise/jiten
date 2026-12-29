@@ -675,11 +675,11 @@ On web, `router.replace()` unmounts the list screen on back navigation. To prese
 
 ## Dictionary search and conjugated words
 
-`searchDictionary()` in `db/search.ts` matches the query as typed (exact, then prefix), then appends the words it could be a conjugation of: 食べました finds 食べる, 行った finds 行く and 行う. The rules, the part-of-speech check and the batched lookup are the reader's (`deinflect`, `entryAdmitsInflection`, `lookupExactJapaneseMany`), so a form missing from the rule table is missing in both places.
+`searchDictionary()` in `db/search.ts` matches the query as typed (exact, then prefix) and adds the words it could be a conjugation of: 食べました finds 食べる, 行った finds 行く and 行う. The rules, the part-of-speech check and the batched lookup are the reader's (`deinflect`, `entryAdmitsInflection`, `lookupExactJapaneseMany`), so a form missing from the rule table is missing in both places.
 
-- Dictionary forms always rank below exact and prefix matches, and are dropped when those already fill the page.
+- Common dictionary forms rank below exact matches and above prefix matches: 言った is 言う before 言ったって, but した is 下 before する. Rare ones stay among the prefix matches. Of several forms the one that takes the fewest conjugation rules comes first: 続けた is 続ける before 続く.
 - Romaji is converted to kana and treated the same way, but only when the query matches nothing in English, so English results never change.
-- Equally good matches come in the order of their JLPT level, which stands in for frequency, on phones and on the web alike. `frequencyOf()` is the SQL for it, and `weighSpellings()` corrects it for words spelled exactly as typed: は is the particle before it is 歯. Read [dictionary-search-decisions.md](dictionary-search-decisions.md) before changing the order: it has the numbers, the accepted losses and what was rejected.
+- Equally good matches come in the order of their JLPT level, which stands in for frequency, on phones and on the web alike. `frequencyOf()` is the SQL for it, and `weighSpellings()` corrects it for words spelled exactly as typed and for dictionary forms: は is the particle before it is 歯. Read [dictionary-search-decisions.md](dictionary-search-decisions.md) before changing the order: it has the numbers, the accepted losses and what was rejected.
 
 ## Kanji search
 

@@ -45,16 +45,15 @@ one kana begins thousands of words, and an order applied afterwards cannot bring
 cut off.
 
 How well a word matches still decides first: all of this is worth less than the step between a
-better kind of match and a worse one. Only among conjugated forms does it mix with the rest: a
-level is worth 10 there, and each step of the conjugation costs 5.
+better kind of match and a worse one.
 
 Without the column, as in dictionaries from before version 12, the length decides as it did,
 only that romaji no longer looks at the number of meanings. The app replaces those, and the reader's lookup cannot read them either.
 
 ### Whole matches need more than the level
 
-`weighSpellings()` corrects the level for words that are spelled exactly as typed. All of its
-rules are general; there is no list of words.
+`weighSpellings()` corrects the level for words that are spelled exactly as typed, and for the
+dictionary forms of what was typed. All of its rules are general; there is no list of words.
 
 | Rule                                                                          | Example                    |
 | ----------------------------------------------------------------------------- | -------------------------- |
@@ -63,7 +62,7 @@ rules are general; there is no list of words.
 | Typed in kanji, such a word loses one level                                   | 彼 is かれ, not あれ       |
 | Typed in kanji, a mere suffix, prefix or counter has no level                 | 力 is ちから, not りょく   |
 | A side spelling of a word has no level                                        | いえ is 家, not いいえ     |
-| Typed in kana, between equals, the word with more meanings                    | いる is 居る before 要る   |
+| Between equals, the word with more meanings; in kanji only verbs, adjectives  | いる is 居る before 要る   |
 
 The particles need their own rule because the list has some of them as rare: と is level 1.
 The fifth is there because a level describes the word as it is usually written. Without it
@@ -71,6 +70,7 @@ the new order put 机 first for 案 and 息子 first for 息.
 
 ### Results
 
+These are the figures of this change alone. For conjugated forms the next section has newer ones.
 First word right, in % of the queries (by use). "After" is with the levels of dictionary version
 27, which gave each word the level of its own reading:
 
@@ -139,8 +139,8 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
   ああ "like that" before 嗚呼; "ooku" gives オーク before 多く, "chuu" 宙 before 中.
 - **Equals.** The number of meanings settles けん 剣 before 件, しょうたい 正体 before 招待, もえる
   萌える before 燃える, なおる 直る before 治る, いらい 依頼 before 以来, じはん 自販 before 時半,
-  じゅうだい １０代 before 重大, いっかい 一階 before 一回. In kanji nothing does: 抱く gives だく before
-  いだく, １日 ついたち before いちにち.
+  じゅうだい １０代 before 重大, いっかい 一階 before 一回. In kanji it only does for verbs and
+  adjectives: １日 gives ついたち before いちにち. The level puts 抱く だく before いだく.
 - **English.** "he" gives そいつ and あいつ before 彼 on the same card, as 彼 is level 4. "story"
   お話 before 話, "telephone" テレホン before 電話, "word" 言 before 言葉, "life" 生涯 before
   生活, "learn" 身につける before 覚える,
@@ -157,10 +157,6 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
   劣化, reward 見返り, prince 公爵, recommendation 推奨, this and that そんなこんな, rough ラフ,
   combination コンビ, unreliable 頼りない, shell 砲弾, removal 撤収, moving 転移, sunset 暮れ, vitality
   生命力, tactics 戦法.
-- **Conjugated forms.** いたします gives 居る before 致す, しまって 閉まる before 仕舞う, しめした
-  締める before 示す, すみました 住む before 済む, 触れて 触る before
-  触れる, 立てている 立つ before 立てる, とおそう 遠い before 通す, あわせよう 会う before 合わせる,
-  なした 為す before 成す. The cost of a conjugation step is small next to a level.
 - **While typing**, some words leave the first five for commoner ones: "kot" こと (3rd to 12th),
   "tok" とき (2nd to 14th), ちゅ ちゅう (2nd to 11th), "tsuk" つき (2nd to 7th). 221 words enter
   the first five after two kana and 46 leave; after four letters 284 and 51.
@@ -182,4 +178,132 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
   romaji had it as up to 20 points, which outweighs a level. In place of the length kana falls to
   96.9: もっとも gives 尤も and もり 守り. Between equals alone it costs a few queries (97.1 to 97.0,
   romaji 96.1 to 95.8) and wins the ones that matter: いる, とる, ひ, こ and かんたん, so 98.3 to
-  98.7 by use. Typed in kanji it only trades: it mends 入る and 得る and breaks 金 and 風.
+  98.7 by use. Typed in kanji it mends 入る and 得る and breaks 金 and 風, so there it only counts
+  for verbs and adjectives.
+
+## Dictionary forms come before beginnings (2026-12-29)
+
+A conjugated form is looked up as the words it can be a form of. These used to rank below every
+word that begins with the query, a rule that had never been measured: 言った gave 言ったって and 死んだ
+gave 死んだふり, and where the beginnings fill the page the verb was dropped, so した, して and きた
+never listed する or 来る. Among the dictionary forms each further rule of the conjugation cost
+less than a level or a few more meanings: 続けた gave 続く, 聞こえた gave 聞く.
+
+`addDictionaryForms()` now works like this:
+
+| Rule                                                                                      | Example                          |
+| ----------------------------------------------------------------------------------------- | -------------------------------- |
+| A common dictionary form is above the beginnings and below the whole matches              | 言った is 言う, した is 下       |
+| A rare one stays among the beginnings, by its frequency                                   | かれ is 彼ら before 嗄れる       |
+| One conjugation rule less counts for more than any level (60)                             | 続けた is 続ける before 続く     |
+| The て inside ～ている hardly counts (5): 貸している needs that rule, 食べている does not | かしている is 貸す before 科する |
+| Between forms with as many rules, `weighSpellings()` decides                              | 支えて is 支える before 閊える   |
+| There, being usually written in kana is worth six meanings, not a level                   | いった is 行く before 要る       |
+
+### Results
+
+First word right, in % of the queries (by use), with the levels of dictionary version 27:
+
+| Query                 |     n | Before      | After       | Won | Lost |
+| --------------------- | ----: | ----------- | ----------- | --: | ---: |
+| Conjugated, in kanji  | 1,675 | 86.1 (71.4) | 93.3 (92.9) | 120 |    0 |
+| Conjugated, in kana   | 1,748 | 74.8 (47.3) | 85.8 (63.5) | 193 |    2 |
+| Conjugated, in romaji | 1,750 | 73.1 (46.0) | 82.7 (60.0) | 170 |    1 |
+| Kanji                 | 2,418 | 99.5 (99.6) | 99.6 (99.6) |   1 |    0 |
+
+All other figures of this section are with the levels before version 27, which the web keeps until the
+next published dictionary. The losses named below are the same words with both; a few places and counts
+differ by one or two. The changes one by one:
+
+| Query                 | Before      | Fewer rules first | Above beginnings | All         |
+| --------------------- | ----------- | ----------------- | ---------------- | ----------- |
+| Conjugated, in kanji  | 86.0 (71.4) | 87.5 (72.1)       | 91.4 (92.0)      | 93.3 (92.9) |
+| Conjugated, in kana   | 74.7 (47.3) | 79.3 (50.2)       | 80.4 (59.7)      | 85.7 (63.5) |
+| Conjugated, in romaji | 73.0 (46.0) | 77.3 (48.9)       | 77.5 (56.3)      | 82.7 (60.0) |
+
+`weighSpellings()` alone gives 86.3 in kanji and 75.6 in kana. The first words of plain kana, romaji and English
+queries stay as they were, and the lists of all 4,409 English ones are the same.
+
+Some forms belong to two words, such as いった to 言う and 行く, and are not in the table. With all of
+them, and each use counted for its own word, kana goes from 43.4% of the uses to 60.8%, and kanji
+from 71.1% to 92.5%.
+
+Bare stems (飲み, 食べ) are not among the conjugated queries. 633 of them in kanji and 634 in
+kana have their word among the first five in 85.8% and 80.6%, before in 67.6% and 61.7%.
+
+While typing, the word is among the first five:
+
+| Typed         | Before | After | Enter | Leave |
+| ------------- | -----: | ----: | ----: | ----: |
+| Two kana      |   35.0 |  33.9 |     2 |    29 |
+| Three kana    |   78.8 |  77.8 |     2 |    18 |
+| Four kana     |   88.1 |  87.6 |     0 |     3 |
+| Three letters |   26.0 |  26.0 |     0 |     0 |
+| Four letters  |   57.5 |  57.4 |     1 |     5 |
+
+The web gives exactly the same lists for all 13,109 queries in kana and kanji. For conjugated romaji it
+has 79.7 (54.4), before 71.2: dictionary forms of romaji are only looked up where English finds nothing,
+and the web finds more, as it also looks inside words. 96.3% of these queries have the same first word
+on both. The small dictionary goes from 82.7 to 86.0 in kanji, from 73.2 to 81.0 in kana and from
+72.0 to 79.3 in romaji. A search takes 0.01 to 0.03 ms longer on a desktop.
+
+A list has every word it had before, for 4,443 queries in a list of 9,450 words. Dictionary forms are now
+found in it also where more words begin with the query than the search looks at.
+
+### Accepted losses
+
+- **The commoner of two verbs.** つかない gives 着く (level 5) before 付く (level 4), といて とく "to do in
+  readiness" before 解く.
+- **Among 61,791 forms** of all common verbs and adjectives, made by rule, 2,717 gain the first place and
+  18 lose it: ついていた and 付いていた give 付いてる "to be lucky" before 付く, 引かれた 惹かれる before 引く,
+  着けた 付ける before 着く, 除けた 退ける before 除く, 弛めた 緩める before 弛む, 力めた 努める before 力む,
+  たかった and たかろう たい before 集る, かなわなく, かなわなくて and かなわなければ 叶う before 敵わない, 溶かせた,
+  溶かされる and 溶かされた 溶く before 溶かす, 剥がせた, 剥がされる and 剥がされた 剥ぐ before 剥がす.
+- **While typing, the first place** goes from the wanted word to a verb or adjective after 47 beginnings in
+  kana (8, 21, 14 and 4 of two to five kana) and 27 in letters. In most of them that is the same word or
+  one of its family: よばれ gives 呼ぶ before 呼ばれる. In these it is another word:
+  きけ 聞く before 危険, もんだ 揉む before 問題, とけ とく before 時計, いろい 要る before 色々, つめた 詰める before
+  冷たい, だいた 抱く before 大体, ふるさ 古い before 故郷, うった 売る before 訴える, わたした 渡す before 私たち,
+  すみませ 住む before すみません, すいませ 吸う before すいません, つづけ 続く before 続ける, おえ 追う before 終える, たいて 炊く before 大抵,
+  いった 行く before 一体, にた and にたい 似る before に対して, ひて 干る before 否定, はって 張る before 発展,
+  おどろい 踊る before 驚いたことに, になって 担う before になって初めて, あらさ 荒い before 粗探し.
+- **While typing, these leave the first five** for the forms of verbs (place before and after):
+  - after two: いけない (4, 6), いたい (3, 6), いたす (5, 8), うちゅう (5, 8), おいしい (5, 9), おきる (5, 6), かれら (3, 6),
+    きたく (5, 7), こぎって (5, 6), これら (5, 6), さけぶ (5, 9), すれば (4, 7), それから (3, 6), それで (5, 8), つぎつぎ (4, 7),
+    つめたい (4, 8), とけい (1, 7), なくす (5, 7), なければ (4, 6), なれる (5, 7), のみもの (5, 6), ふける (5, 9),
+    ほしょう (5, 6), まちがえる (5, 6), みずうみ (5, 8), みずから (4, 7), みたい (3, 6), もしも (5, 6), よりも (5, 8)
+  - after three: あたりまえ (5, 6), いったい (1, 7), いったん (3, 9), うまれつき (4, 6), えんじょ (5, 6), かいてき (2, 6),
+    たったいま (2, 8), たとえば (3, 9), ついていく (3, 10), ついてくる (2, 9), どうじに (5, 6), はいたつ (4, 7),
+    はなしあう (3, 6), はなしかた (5, 8), ほうりつ (5, 6), もうしこむ (5, 6), もっていく (3, 7), もってくる (2, 6)
+  - after four: かえってくる (2, 6), ついていく (1, 9), ましょうか (5, 6)
+  - in letters, besides words of these lists: "itari" イタリア (2, 6), "imasu" いますぐ (4, 7), "deki" できごと
+    (5, 6), "enji" エンジン (5, 6), "moushi" もうしわけありません (5, 6)
+
+### Not mended
+
+- **A word that is spelled like the form.** した is 下, きた 北, かって 勝手, 降って 下って, 飛んで 飛んで
+  "zero", 知らない 知らない "unknown". Whole matches stay first, and the verb now follows them. See the
+  last entry below.
+- **The level of a word.** しまって gives 閉まる (level 5) before 仕舞う (level 3), すみました 住む before
+  済む, とおそう 遠い before 通す, なした 為す before 成す, ないた 鳴く before 泣く, 抱いて だく before いだく, 開いて あく before ひらく.
+- **Equals.** 愛して gives 愛す before 愛する, both level 3; いった and いっている 行く before 言う, both level 5.
+- **Not in the rule table.** でした does not list です. The table is the reader's.
+
+### Tried and rejected
+
+- **Another cost of a rule:** 5 gives 81.5 in kana, 20 83.2, 30 84.5 and 40 85.1, against 85.7 with
+  60 and with 100. It has to be more than the levels are apart.
+- **The て inside ～ている for nothing:** 愛している gives 愛す before 愛する. As a full rule, 表している gives
+  表する before 表す, and かくしている 画する before 隠す. From 3 to 10 it makes no difference.
+- **Rare dictionary forms above the beginnings too:** wins no conjugated query, and while typing two and
+  three kana the first five have 33.0 and 76.8 instead of 33.9 and 77.8.
+- **Bare stems below the beginnings,** as they are what one types on the way to a longer word: 0.6 more
+  after two kana, but only 68.1 and 61.2 of the stems have their word among the first five.
+- **A whole level for words usually written in kana,** as for whole matches: いった, which is 言う
+  or 行く 2,409 times and never 要る, gives 要る, and so do its other forms (59.4% of the uses in kana for 60.8%). Two levels
+  mend しまって and おります and break とった, むいて and かんだ. With nothing at all, いらない
+  gives 入る.
+- **Common dictionary forms above rare whole matches** (not tried further): 降って, 飛んで and 知らない would
+  give the verb, in kanji 96.4 and in kana 90.2. But 20 plain kana queries and 14 in kanji lose
+  their first place, such as なければ, すごく and 思える, and the words that this pushes down are
+  the rare ones, which these queries hardly have.
