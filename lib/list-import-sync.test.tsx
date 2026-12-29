@@ -16,7 +16,7 @@ vi.mock("@/db/turso-client", () => ({
   createTursoClient: () => dbs.cloud,
   isSyncEnabled: () => true,
 }));
-vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
+vi.mock("@/lib/turso-token", () => ({ getCloudAccess: async () => ({ jwt: "token", url: "" }) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => dbs.user }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ triggerBackgroundDownloads() {} }) }));
 vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));

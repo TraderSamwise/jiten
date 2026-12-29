@@ -25,7 +25,7 @@ vi.mock("@clerk/clerk-expo", () => ({
 }));
 
 import { useAuth } from "./auth";
-import { getTursoToken } from "./turso-token";
+import { getCloudAccess } from "./turso-token";
 
 const KEY = "turso_token_ann";
 
@@ -57,12 +57,12 @@ it("does not store a token that was asked for before the sign-out", async () => 
   h.storage.delete(KEY);
   let answer!: (response: Response) => void;
   vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
-  const token = getTursoToken("ann", async () => "session", "");
+  const access = getCloudAccess("ann", async () => "session", "");
   await vi.waitFor(() => expect(answer).toBeDefined());
   const { result } = renderHook(() => useAuth());
   await result.current.signOut();
-  answer(new Response(JSON.stringify({ jwt: "late" })));
-  await token;
+  answer(new Response(JSON.stringify({ jwt: "late", url: "libsql://ann" })));
+  await access;
   expect(h.storage.has(KEY)).toBe(false);
 });
 

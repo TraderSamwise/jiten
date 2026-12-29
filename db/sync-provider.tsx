@@ -12,7 +12,7 @@ import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { emptyCloud } from "./empty-cloud";
-import { forgetTursoToken, getTursoToken } from "@/lib/turso-token";
+import { forgetTursoToken, getCloudAccess, type CloudAccess } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { withLimit } from "@/lib/with-limit";
 import { sync, isNetworkError, noteClockSetBack, type SyncResult } from "./sync-engine";
@@ -256,12 +256,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   /** Whether the last try to get a token failed. */
   const lacksTokenRef = useRef(false);
   /** Also asked for during a sync, if the server refuses the token in use. */
-  const requestToken = useCallback(
-    async (refused?: string): Promise<string> => {
+  const requestAccess = useCallback(
+    async (refused?: string): Promise<CloudAccess> => {
       lacksTokenRef.current = true;
       // A token that comes too late is stored, and the next sync finds it.
-      const token = await withLimit(
-        getTursoToken(
+      const access = await withLimit(
+        getCloudAccess(
           userId,
           // Clerk's own copy stays good for a minute after the account was deleted.
           () => getTokenRef.current({ skipCache: true }),
@@ -271,7 +271,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         CONNECT_LIMIT_MS,
       );
       lacksTokenRef.current = false;
-      return token;
+      return access;
     },
     [userId],
   );
@@ -280,13 +280,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const connect = useCallback(async (): Promise<Client> => {
     if (tursoRef.current) return tursoRef.current;
     const clearings = clearingsRef.current;
-    const client = createTursoClient(userId, await requestToken(), requestToken);
+    const client = createTursoClient(await requestAccess(), requestAccess);
     // Asked for before the pause, it could sync during it, or outlive the account.
     if (clearings !== clearingsRef.current) throw new SyncPausedError();
     tursoRef.current = client;
     setTursoClient(client);
     return client;
-  }, [userId, requestToken]);
+  }, [requestAccess]);
 
   /** Throws unless the cloud does this for the account now. For before anything is cleared. */
   const requireCloud = useCallback(

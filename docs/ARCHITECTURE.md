@@ -963,9 +963,9 @@ The server alone names the database: `user-` and the first 128 bits of the SHA-2
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token lasts 7 days (`server/routes/tursoToken.ts`) and is kept on the device. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient({ jwt, url }, renew)` builds a `@libsql/client/web` client for the database that the server named. The app works out no name of its own. `getCloudAccess()` (`lib/turso-token.ts`) keeps the server's answer on the device for each account, the token and the database together, and takes anything else stored there for nothing. The token lasts 7 days. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
 
-The app asks with `?renews=1`. Builds from before 28 December 2026 go on with the first token they get, and theirs lasts 180 days. `test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
+`test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
 
 **Client-side env vars**:
 
@@ -974,8 +974,7 @@ Runtime app code should read these through `lib/env.ts`. That file is the typed 
 | Variable                            | Purpose                                                     |
 | ----------------------------------- | ----------------------------------------------------------- |
 | `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk public key (presence enables cloud mode)              |
-| `EXPO_PUBLIC_TURSO_ORG`             | Turso organization slug                                     |
-| `EXPO_PUBLIC_API_BASE_URL`          | API base URL for token minting (e.g. `https://jiten.tokyo`) |
+| `EXPO_PUBLIC_API_BASE_URL`          | The server (e.g. `https://jiten.tokyo`). No sync without it |
 | `EXPO_PUBLIC_DEV_SYNC`              | Set to `1` to enable sync in dev mode (disabled by default) |
 
 `yarn check:env` enforces the env contract in `lib/envContract.js`, the declarations in `environment.d.ts`, and blocks direct public env reads outside `lib/envRuntime.ts`. Release scripts run this check before EAS build/update.
@@ -1678,6 +1677,8 @@ yarn web         # Start Expo web dev server (separate terminal)
 The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `server/`) on port 3001, mirroring the prod topology (one origin for API + proxy + data). It provides three services:
 
 1. **API** (`/api/*`) — the real backend routes (`server/routes/*`), run locally through the Hono app. Web dev talks to this automatically: `lib/env.ts` points `API_BASE_URL` at `http://localhost:3001` when `Platform.OS === "web"` and `__DEV__`, so the web app never hits the deployed API. **Requires `yarn serve:dev` to be running**, plus `CLERK_SECRET_KEY` and `OPENAI_API_KEY` in your `.env` for the AI routes. The Turso routes (`/api/turso-token`, `/api/provision-db`) are **forwarded to the deployed API** (`DEV_PROD_API_BASE`, default `https://jiten.tokyo`), so no Turso secrets are needed locally — Turso sync itself never goes through this server (the libsql client talks to Turso directly).
+
+   **To sync during development** (`EXPO_PUBLIC_DEV_SYNC=1`), `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` here and `CLERK_SECRET_KEY` on the deployment that answers have to be of the same Clerk instance, or it answers 401. The keys of a production instance only work on its own domain, so on `localhost` that is a development instance. Point `DEV_PROD_API_BASE` to a deployment that has its secret key, with `TURSO_API_TOKEN`, `TURSO_ORG` and `TURSO_GROUP`. Everything else works without it: leave `EXPO_PUBLIC_DEV_SYNC` empty. The AI routes run locally, and need the secret key of that same instance in your `.env`.
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 

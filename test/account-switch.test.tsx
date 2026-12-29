@@ -103,11 +103,14 @@ const reach = () => {
 };
 vi.stubGlobal("fetch", async (to: string | Request, init?: RequestInit) => {
   if (typeof to !== "string") return h.toCloud!(to, init);
+  const { user } = h;
   await new Promise((resolve) => setTimeout(resolve, 20));
   reach();
   h.tokensAsked += 1;
   const answer =
-    h.tokenStatus === 200 ? { jwt: h.token } : { error: `Try again in ${Date.now()} ms.` };
+    h.tokenStatus === 200
+      ? { jwt: h.token, url: `libsql://${user}` }
+      : { error: `Try again in ${Date.now()} ms.` };
   return new Response(JSON.stringify(answer), { status: h.tokenStatus });
 });
 vi.stubGlobal("__expoSqliteCloseVFS", async () => {
@@ -217,8 +220,10 @@ vi.mock("@/db/user-provider", () => ({
 vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => !h.syncOff,
   REQUEST_LIMIT_MS: 120_000,
-  createTursoClient: (user: string, ...access: unknown[]) =>
-    h.clouds[user].connect?.(user, ...access) ?? h.clouds[user].client,
+  createTursoClient: (access: { url: string }, renew: unknown) => {
+    const cloud = h.clouds[access.url.replace("libsql://", "")];
+    return cloud.connect?.(access, renew) ?? cloud.client;
+  },
 }));
 
 const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
@@ -2811,11 +2816,11 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     let unanswered: string;
     beforeEach(async () => {
       ignored = null;
-      vi.stubEnv("EXPO_PUBLIC_TURSO_ORG", "org");
       const { createTursoClient } =
         await vi.importActual<typeof import("@/db/turso-client")>("@/db/turso-client");
       const { ann } = h.clouds;
-      ann.client = createTursoClient("ann", "token", async () => "token");
+      const access = { jwt: "token", url: "libsql://ann" };
+      ann.client = createTursoClient(access, async () => access);
       h.toCloud = async (request, init) => {
         const body = await request.text();
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2827,7 +2832,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         );
       };
     });
-    afterEach(() => vi.unstubAllEnvs());
 
     /** Begin a sync that has rows to take and to send, and stays at `request`. */
     async function stopAt(request: RegExp, asked: boolean) {
@@ -2932,7 +2936,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     beforeEach(async () => {
       expiresAt = null;
       failures = 0;
-      vi.stubEnv("EXPO_PUBLIC_TURSO_ORG", "org");
       const { ann } = h.clouds;
       ann.connect = (
         await vi.importActual<typeof import("@/db/turso-client")>("@/db/turso-client")
@@ -2949,7 +2952,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         return new Response('{"error":"Unauthorized: `The JWT has expired`"}', { status: 401 });
       };
     });
-    afterEach(() => vi.unstubAllEnvs());
 
     async function open() {
       await start(platform);
@@ -2961,7 +2963,10 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect([failures, h.alerts, h.questions]).toEqual([0, [], []]);
       expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null, isDirty: false });
       expect(h.tokensAsked).toBe(tokensAsked);
-      expect(h.storage.get("turso_token_ann")).toBe(h.token);
+      expect(JSON.parse(h.storage.get("turso_token_ann")!)).toEqual({
+        jwt: h.token,
+        url: "libsql://ann",
+      });
       expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll(names)));
       expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     }
@@ -2970,7 +2975,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       ["after the app was closed for long", null],
       ["while it sets up the server", /CREATE TABLE/],
     ])("gets another at the first sync (%s)", async (_, request) => {
-      h.storage.set("turso_token_ann", request ? h.token : "of last month");
+      const jwt = request ? h.token : "of last month";
+      h.storage.set("turso_token_ann", JSON.stringify({ jwt, url: "libsql://ann" }));
       expiresAt = request;
       await setDataOwner(h.device, "ann");
       const name = await add(h.device, "ann");
