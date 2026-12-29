@@ -1,4 +1,5 @@
 import type * as SQLite from "expo-sqlite";
+import type { Frames } from "@/db/course";
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { isUpToDate } from "@/db/user-migrations";
@@ -139,9 +140,11 @@ let lastSeeding: Promise<unknown> = Promise.resolve();
 export function seedDefaultListsIfNeeded(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
+  /** With the course, or its lessons are not made. */
+  frames: Frames | null = null,
   onMaking?: () => void,
 ): Promise<boolean> {
-  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb, onMaking));
+  const seeding = lastSeeding.then(() => seedDefaultLists(userDb, dictDb, frames, onMaking));
   lastSeeding = seeding.catch(() => {});
   return seeding;
 }
@@ -149,6 +152,7 @@ export function seedDefaultListsIfNeeded(
 async function seedDefaultLists(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
+  frames: Frames | null,
   onMaking?: () => void,
 ): Promise<boolean> {
   // It would delete a list of the user's own that is still marked as built in.
@@ -187,8 +191,7 @@ async function seedDefaultLists(
   }
 
   // Seed RTK lesson lists (separate flag)
-  const rtkSeeded = await seedRtkLessonsIfNeeded(userDb, dictDb, onMaking);
-  if (rtkSeeded) seeded = true;
+  if (frames && (await seedRtkLessonsIfNeeded(userDb, frames, onMaking))) seeded = true;
 
   return seeded;
 }
@@ -215,16 +218,17 @@ const readVocabLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> 
     })),
   );
 
-const readRtkLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
-  Promise.all(
-    Array.from({ length: RTK_LESSON_COUNT }, async (_, i) => ({
-      name: `RTK Lesson ${i + 1}`,
-      rows: await dictDb.getAllAsync<{ literal: string }>(
-        "SELECT literal FROM kanji_characters WHERE heisig_lesson = ? ORDER BY heisig_index",
-        [i + 1],
-      ),
-    })),
-  );
+function rtkLists(frames: Frames): ListContents[] {
+  const lessons = Array.from({ length: RTK_LESSON_COUNT }, (_, i) => ({
+    name: `RTK Lesson ${i + 1}`,
+    rows: [] as { literal: string }[],
+  }));
+  // They are in the order of the course.
+  for (const [literal, { lesson }] of frames) {
+    if (lesson !== null) lessons[lesson - 1]?.rows.push({ literal });
+  }
+  return lessons.filter(({ rows }) => rows.length > 0);
+}
 
 /** For each time the library is shown: a sync can bring a starter book at any time. */
 export async function seedDefaultBookIfNeeded(userDb: WrappedUserDb): Promise<void> {
@@ -268,17 +272,18 @@ const RTK_FLAG_KEY = "rtk_lessons_seeded";
 
 export async function seedRtkLessonsIfNeeded(
   userDb: WrappedUserDb,
-  dictDb: SQLite.SQLiteDatabase,
+  frames: Frames,
   onMaking?: () => void,
 ): Promise<boolean> {
+  const lists = rtkLists(frames);
   const flag = await userDb.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
     [RTK_FLAG_KEY],
   );
-  if (flag) return false;
+  // Earlier builds also noted that with a dictionary that has no course, and made none.
+  if (lists.length === 0 || (flag && (await haveLists(userDb, lists)))) return false;
   onMaking?.();
 
-  const lists = (await readRtkLists(dictDb)).filter(({ rows }) => rows.length > 0);
   const names = lists.map(({ name }) => name);
   await replaceLists(userDb, RTK_FLAG_KEY, names, lists);
   return true;

@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useCallback,
+  useRef,
+} from "react";
 import type * as SQLite from "expo-sqlite";
 import { AppState, Platform } from "react-native";
 import {
@@ -30,6 +38,7 @@ import {
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
+import { loadFrames, type Course, type Frames } from "./course";
 import { openExtendedDb } from "./extended-db";
 import { NoRoomError, openDbFile } from "./install-db-file";
 import {
@@ -57,6 +66,7 @@ import {
 import { announce } from "@/lib/announce";
 import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
+import { useFeature } from "@/stores/flags";
 
 function isOpfsLockError(err: unknown): boolean {
   const msg = String(err);
@@ -73,6 +83,8 @@ interface DatabaseContextType {
   audioDb: SQLite.SQLiteDatabase | null;
   strokesDb: SQLite.SQLiteDatabase | null;
   extendedDb: SQLite.SQLiteDatabase | null;
+  /** Null without the flag for it. */
+  course: Course | null;
   optionalDataSource: {
     audio: "manifest" | "local" | null;
     strokes: "manifest" | "local" | null;
@@ -96,6 +108,7 @@ const DatabaseContext = createContext<DatabaseContextType>({
   audioDb: null,
   strokesDb: null,
   extendedDb: null,
+  course: null,
   optionalDataSource: {
     audio: null,
     strokes: null,
@@ -187,6 +200,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [audioDb, setAudioDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [strokesDb, setStrokesDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [extendedDb, setExtendedDb] = useState<SQLite.SQLiteDatabase | null>(null);
+  const hasRtk = useFeature("rtk");
+  const [frames, setFrames] = useState<Frames | null>(null);
+  const course = useMemo(
+    () => (hasRtk && frames ? { frames, db: strokesDb } : null),
+    [hasRtk, frames, strokesDb],
+  );
   const [optionalDataSource, setOptionalDataSource] = useState<
     DatabaseContextType["optionalDataSource"]
   >({
@@ -960,6 +979,19 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     releaseDictOpen,
   ]);
 
+  useEffect(() => {
+    setFrames(null);
+    if (!dictDb || !hasRtk) return;
+    let isCurrent = true;
+    loadFrames(dictDb).then(
+      (loaded) => isCurrent && setFrames(loaded),
+      (err) => console.warn("[DB] Could not read the course:", err),
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [dictDb, hasRtk]);
+
   return (
     <DatabaseContext.Provider
       value={{
@@ -967,6 +999,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         audioDb,
         strokesDb,
         extendedDb,
+        course,
         optionalDataSource,
         isReady,
         isDownloaded,

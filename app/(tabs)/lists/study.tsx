@@ -27,6 +27,7 @@ import {
   getFaceText,
   getKanjiFaceText,
   resolveKeywordFace,
+  withoutKeyword,
   shownFaces,
   sortFaces,
 } from "@/lib/card-faces";
@@ -86,6 +87,7 @@ import { formatInterval as formatDueInterval } from "@/lib/format-interval";
 import { japaneseFontStyle } from "@/lib/japanese-font";
 import { nextSimpleReview, endOfLogicalDayISO, getEndOfLogicalDay } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
+import { useFeature } from "@/stores/flags";
 import { useListsStore, parseListRow } from "@/stores/lists";
 import {
   flashcardFlipAnimationAtom,
@@ -566,9 +568,14 @@ const StudyCardView = React.memo(
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
     // row's own keyword rather than hiding the face until they arrive.
+    const { course } = useDatabase();
+    const hasRtk = useFeature("rtk");
     const keywordText =
-      item.kind === "kanji"
-        ? resolveKeywordFace(mnemonicData.primaryKeywords[0], item.kanji.heisigKeyword)
+      item.kind === "kanji" && hasRtk
+        ? resolveKeywordFace(
+            mnemonicData.primaryKeywords[0],
+            course?.frames.get(item.kanji.literal)?.keyword,
+          )
         : "";
     function canRenderFace(face: CardFace): boolean {
       if (face === "keyword") return !!keywordText;
@@ -663,7 +670,7 @@ const StudyCardView = React.memo(
           <View className="items-center gap-2">
             <MnemonicText
               mnemonic={mnemonicData.mnemonic}
-              selfKeyword={mnemonicData.primaryKeywords[0] ?? null}
+              selfKeyword={mnemonicData.self}
               primitives={mnemonicData.primitives}
               className="text-base text-foreground text-center px-4"
               numberOfLines={opts?.numberOfLines}
@@ -1182,6 +1189,8 @@ function StudyScreen() {
   const setLists = useListsStore((s) => s.setLists);
   const [localList, setLocalList] = useState<typeof storeList>(undefined);
   const list = storeList ?? localList;
+  const hasRtk = useFeature("rtk");
+  const isCloze = hasRtk && !!list?.mnemonicCloze;
   const flipAnimationEnabled = useAtomValue(flashcardFlipAnimationAtom);
   const swipeAnimationEnabled = useAtomValue(flashcardSwipeAnimationAtom);
   const buttonAnimationEnabled = useAtomValue(flashcardButtonAnimationAtom);
@@ -1363,7 +1372,7 @@ function StudyScreen() {
   }, [cursor, displayItem, menuVisible, settingsVisible, statsVisible, confusedWordsVisible]);
 
   const summaryModeRef = useRef(askedMode);
-  summaryModeRef.current = () => (list?.mnemonicCloze ? "rtk_cloze" : askedMode());
+  summaryModeRef.current = () => (isCloze ? "rtk_cloze" : askedMode());
 
   /** Once for the answers given so far, whether the session is done or was left. */
   async function storeSummary() {
@@ -3112,8 +3121,9 @@ function StudyScreen() {
   }
 
   // --- Card content config ---
-  const frontFaces = sortFaces(list?.frontFaces ?? ["kanji"]);
-  const backFaces = sortFaces(list?.backFaces ?? ["english"]);
+  const shown = (faces: CardFace[]) => sortFaces(hasRtk ? faces : withoutKeyword(faces));
+  const frontFaces = shown(list?.frontFaces ?? ["kanji"]);
+  const backFaces = shown(list?.backFaces ?? ["english"]);
 
   const isSimpleSrs = sessionMode === "simple_srs";
   const isFsrsMode = sessionMode === "srs";
@@ -3372,7 +3382,7 @@ function StudyScreen() {
                       isListening={isCursor && isListening}
                       typingMode={isCursor && !!list?.typingMode}
                       voiceMode={isCursor && !!list?.voiceMode}
-                      mnemonicCloze={isCursor && !!list?.mnemonicCloze}
+                      mnemonicCloze={isCursor && isCloze}
                       {...(isEphemeralListId(listId)
                         ? {}
                         : {

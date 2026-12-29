@@ -193,13 +193,14 @@ export class WebApp {
 
   /**
    * After `before`, another page that was open in the same browser tab. With `reloaded`, the
-   * app's entries up to `address` when it was reloaded there. With `flags`, those of the account.
+   * app's entries up to `address` when it was reloaded there. With `flags`, those of the account:
+   * by default every tab is there.
    */
   static async open(
     address: string,
     before?: string,
     reloaded?: string[],
-    flags: Flag[] = [],
+    flags: Flag[] = ["rtk"],
   ): Promise<WebApp> {
     const script = await bundle();
     const virtualConsole = new VirtualConsole();

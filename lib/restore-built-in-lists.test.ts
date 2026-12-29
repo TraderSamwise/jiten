@@ -24,6 +24,10 @@ const dictDb = {
   getFirstAsync: async () => null,
 } as unknown as SQLite.SQLiteDatabase;
 
+const frames = new Map(
+  KANJI.map((literal, i) => [literal, { index: i + 1, keyword: null, lesson: 1 }]),
+);
+
 const N5 = makeDefaultListId("JLPT N5 Kanji");
 const T1 = "2026-06-01T00:00:00.000Z";
 const T2 = "2026-06-02T00:00:00.000Z";
@@ -37,7 +41,7 @@ describe.each([
   ["web", createTestDb],
   ["native", createNativeTestDb],
 ])("on %s", (_, create) => {
-  const openLists = (db: WrappedUserDb) => seedDefaultListsIfNeeded(db, dictDb);
+  const openLists = (db: WrappedUserDb) => seedDefaultListsIfNeeded(db, dictDb, frames);
   async function device() {
     const db = create();
     open.push(db);

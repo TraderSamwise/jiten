@@ -207,9 +207,13 @@ vi.mock("@/components/MnemonicEditor", () => ({
     </button>
   ),
 }));
+const COURSE = vi.hoisted(() => ({
+  frames: new Map([["食", { index: 1, keyword: "eat", lesson: 1 }]]),
+  db: null,
+}));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/db/provider", () => ({
-  useDatabase: () => ({ dictDb: h.dictDb, strokesDb: null, isReady: true }),
+  useDatabase: () => ({ dictDb: h.dictDb, strokesDb: null, course: COURSE, isReady: true }),
 }));
 vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ lastSyncAt: h.lastSyncAt, markDirty: h.markDirty, triggerSync() {} }),
@@ -232,7 +236,6 @@ vi.mock("@/db/kanji-search", () => {
   return {
     getKanjiAsync: async () => ({
       literal: "食",
-      heisigKeyword: "eat",
       readingsOn: [],
       readingsKun: [],
       meanings: [],
@@ -255,6 +258,7 @@ import { KanjiDetail } from "@/components/KanjiDetail";
 import { useQuickBookmark, useQuickBookmarkKanji } from "@/hooks/useQuickBookmark";
 import { setLastUsedListId } from "@/lib/quick-bookmark";
 import { useListSortMode } from "@/stores/list-sort";
+import { useFlagsStore } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 
 const AT = "2026-01-01T00:00:00.000Z";
@@ -293,6 +297,7 @@ function holdDatabase() {
 
 beforeEach(async () => {
   h.userDb = createTestDb();
+  useFlagsStore.setState({ account: ["rtk"] });
   h.dictDb = { missing: 0 };
   h.os = "ios";
   h.params = { id: "one" };

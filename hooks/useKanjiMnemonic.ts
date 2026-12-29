@@ -14,7 +14,7 @@ interface KanjiNote {
 
 export function useKanjiMnemonic(literal: string) {
   const userDb = useUserDb();
-  const { strokesDb } = useDatabase();
+  const courseDb = useDatabase().course?.db ?? null;
   const { markDirty } = useSync();
   const [note, setNote] = useState<KanjiNote | null>(null);
   const shown = note?.literal === literal ? note : null;
@@ -102,10 +102,10 @@ export function useKanjiMnemonic(literal: string) {
       }
       if (column === "mnemonic") {
         // Keep the personal association index in step with the saved story (best-effort).
-        updateAssociationsForNote(userDb, strokesDb, literal, value).catch(() => {});
+        updateAssociationsForNote(userDb, courseDb, literal, value).catch(() => {});
       }
     },
-    [userDb, strokesDb, literal, markDirty, reload],
+    [userDb, courseDb, literal, markDirty, reload],
   );
 
   const saveMnemonic = useCallback((text: string) => save("mnemonic", text), [save]);

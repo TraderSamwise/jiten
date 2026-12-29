@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
+import { Redirect } from "expo-router";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { LoadFailed } from "@/components/LoadFailed";
 import { Pressable } from "@/components/ui/pressable";
@@ -7,9 +8,11 @@ import { Text } from "@/components/ui/text";
 import { useBuiltInLists, type BuiltInLists } from "@/hooks/useBuiltInLists";
 import { useTextParams } from "@/hooks/useTextParams";
 import { ChevronLeft } from "@/lib/icons";
+import { isCourseList } from "@/lib/list-scope";
 import { useSafeGoBack } from "@/lib/navigation";
 import { isRtkReviewList } from "@/lib/rtk-review";
 import { useBuiltInListsStore } from "@/stores/built-in-lists";
+import { useFeature } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 
 /** In the place of the built-in lists until they are made. */
@@ -83,6 +86,8 @@ export function withBuiltInLists(
 ) {
   return function ListPage() {
     const id = useTextParams<Record<string, string | undefined>>()[param];
+    const hasRtk = useFeature("rtk");
+    if (id && isCourseList(id) && !hasRtk) return <Redirect href="/lists" />;
     if (!id || !isBuiltInList(id)) return <Page />;
     return (
       <AfterPreparing key={id} id={id} hasHeader={hasHeader}>

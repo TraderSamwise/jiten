@@ -81,6 +81,13 @@ export function cardsIn({ clause, args }: ListScope): { clause: string; args: st
   };
 }
 
+/** Its lessons and the list of its reviews. A smart review of one has its id at the end. */
+const COURSE_LIST = "default-rtk-";
+export const isCourseList = (listId: string) => listId.includes(COURSE_LIST);
+/** SQL, for a query on something with the id of a list, or null. */
+export const isNotOfCourse = (listId: "l.id" | "list_id") =>
+  `COALESCE(${listId}, '') NOT LIKE '%${COURSE_LIST}%'`;
+
 /** The 56 lists the course graduates its frames into. */
 export function rtkLessonListIds(): string[] {
   return Array.from({ length: RTK_LESSON_COUNT }, (_, i) => lessonListId(i + 1));

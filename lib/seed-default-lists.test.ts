@@ -8,6 +8,7 @@ import {
   seedDefaultListsIfNeeded,
 } from "./seed-default-lists";
 import { deleteSelectedData } from "@/db/sync-helpers";
+import type { Frames } from "@/db/course";
 import type { WrappedUserDb } from "@/db/user-db";
 import { isEdit } from "@/db/web-lock";
 import type * as SQLite from "expo-sqlite";
@@ -149,6 +150,15 @@ describe("seedDefaultBookIfNeeded", () => {
 
 // ─── seedDefaultListsIfNeeded ───
 
+/** A course with as many kanji in each lesson. */
+const course = (perLesson: number): Frames =>
+  new Map(
+    Array.from({ length: 56 * perLesson }, (_, i) => [
+      `c${i}`,
+      { index: i + 1, keyword: null, lesson: Math.floor(i / perLesson) + 1 },
+    ]),
+  );
+
 describe("seedDefaultListsIfNeeded", () => {
   // Create a minimal mock dictDb that returns empty results
   // so we can test the flag/idempotency logic without real dict data
@@ -241,7 +251,7 @@ describe("seedDefaultListsIfNeeded", () => {
       });
       const rows = Array.from({ length: words }, (_, i) => ({ id: i + 1, literal: `k${i}` }));
       const dictDb = { getAllAsync: async () => rows } as unknown as SQLite.SQLiteDatabase;
-      await seedDefaultListsIfNeeded(counted(device), dictDb);
+      await seedDefaultListsIfNeeded(counted(device), dictDb, course(words));
       const stored = await device.getFirstAsync<{ n: number }>(
         "SELECT COUNT(*) AS n FROM list_entries",
       );
@@ -305,7 +315,7 @@ describe("seedDefaultListsIfNeeded", () => {
     });
     const then = "2026-01-01T00:00:00.000Z";
 
-    await seedDefaultListsIfNeeded(db, dictDb);
+    await seedDefaultListsIfNeeded(db, dictDb, course(2));
     for (const name of ["JLPT N5 Kanji", "JLPT N5 Words", "RTK Lesson 1"]) {
       const id = makeDefaultListId(name);
       await db.runAsync(
@@ -325,9 +335,31 @@ describe("seedDefaultListsIfNeeded", () => {
 
     const device = open();
     await importBackup(device, JSON.stringify({ version: 1, tables }));
-    expect(await seedDefaultListsIfNeeded(device, dictDb)).toBe(true);
+    expect(await seedDefaultListsIfNeeded(device, dictDb, course(2))).toBe(true);
     expect(await contents(device)).toEqual(before);
     device.close();
+  });
+
+  test("makes the lessons only with the course, also where an earlier build noted them", async () => {
+    const dictDb = {
+      getAllAsync: async () => [{ id: 1, literal: "日" }],
+    } as unknown as SQLite.SQLiteDatabase;
+    const lessons = () => db.getAllAsync("SELECT id FROM lists WHERE name LIKE 'RTK%'");
+    await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('rtk_lessons_seeded', '1')");
+    await seedDefaultListsIfNeeded(db, dictDb);
+    expect(await lessons()).toEqual([]);
+
+    expect(await seedDefaultListsIfNeeded(db, dictDb, course(2))).toBe(true);
+    expect(await lessons()).toHaveLength(56);
+    expect(
+      await db.getAllAsync(
+        "SELECT kanji_literal FROM list_entries WHERE list_id = ? ORDER BY position",
+        [makeDefaultListId("RTK Lesson 2")],
+      ),
+    ).toEqual([{ kanji_literal: "c2" }, { kanji_literal: "c3" }]);
+    // They stay as they are without it, and with it again.
+    expect(await seedDefaultListsIfNeeded(db, dictDb)).toBe(false);
+    expect(await seedDefaultListsIfNeeded(db, dictDb, course(2))).toBe(false);
   });
 
   test("skips if flags already set", async () => {

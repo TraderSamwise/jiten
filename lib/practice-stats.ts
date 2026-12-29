@@ -1,4 +1,5 @@
-import { cardsIn, isWordIn, singleList } from "./list-scope";
+import { cardsIn, isNotOfCourse, isWordIn, singleList } from "./list-scope";
+import { isFeatureOn } from "@/stores/flags";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import { getDayLabel, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
@@ -51,6 +52,17 @@ export function answersWith(
     GROUP BY card.entry_id, card.kanji_literal, review.reviewed_at`;
   const values = [...Object.values(match), ...(words?.args ?? [])];
   return { sql, args: [...values, ...values] };
+}
+
+/**
+ * SQL for what is of this list, or of all lists. The course is left out of all while it is off:
+ * its reviews are in the lists of its lessons, and its drills in no list.
+ */
+function inScope(listId?: string | null): { clause: string; args: string[] } {
+  if (listId) return { clause: "list_id = ?", args: [listId] };
+  if (isFeatureOn("rtk")) return { clause: "1", args: [] };
+  const isDrill = "list_id IS NULL AND COALESCE(practice_mode, '') LIKE 'rtk#_%' ESCAPE '#'";
+  return { clause: `${isNotOfCourse("list_id")} AND NOT (${isDrill})`, args: [] };
 }
 
 export interface LeechCard {
@@ -135,19 +147,14 @@ export async function getDailyActivity(
   resetHour: number = 0,
 ): Promise<DailyActivity[]> {
   const dayExpr = sqlDayExpr("reviewed_at", resetHour);
-  const params: any[] = [days];
-  let where = "";
-  if (listId) {
-    where = "AND list_id = ?";
-    params.push(listId);
-  }
+  const scope = inScope(listId);
   return userDb.getAllAsync<DailyActivity>(
     `SELECT ${dayExpr} as day, COUNT(*) as reviews, SUM(correct) as correct,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
-     WHERE reviewed_at >= date('now', '-${resetHour} hours', '-' || ? || ' days') ${where}
+     WHERE reviewed_at >= date('now', '-${resetHour} hours', '-' || ? || ' days') AND ${scope.clause}
      GROUP BY day ORDER BY day`,
-    params,
+    [days, ...scope.args],
   );
 }
 
@@ -169,21 +176,13 @@ export async function getRecentSessions(
   limit: number = 20,
   _resetHour: number = 0,
 ): Promise<SessionSummary[]> {
-  if (listId) {
-    return userDb.getAllAsync<SessionSummary>(
-      `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
-              started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
-              correct_count as correctCount
-       FROM practice_sessions WHERE list_id = ? ORDER BY started_at DESC LIMIT ?`,
-      [listId, limit],
-    );
-  }
+  const scope = inScope(listId);
   return userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
             started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
             correct_count as correctCount
-     FROM practice_sessions ORDER BY started_at DESC LIMIT ?`,
-    [limit],
+     FROM practice_sessions WHERE ${scope.clause} ORDER BY started_at DESC LIMIT ?`,
+    [...scope.args, limit],
   );
 }
 
@@ -315,23 +314,23 @@ export async function getTodaySummary(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<TodaySummary> {
-  const listFilter = listId ? "AND list_id = ?" : "";
+  const scope = inScope(listId);
   const today = getLogicalToday(resetHour);
   const dayExpr = sqlDayExpr("reviewed_at", resetHour);
   const dayExprStarted = sqlDayExpr("started_at", resetHour);
-  const params = listId ? [today, listId] : [today];
+  const params = [today, ...scope.args];
 
   const events = await userDb.getFirstAsync<{ reviews: number; correct: number; timeMs: number }>(
     `SELECT COUNT(*) as reviews, COALESCE(SUM(correct), 0) as correct,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
-     WHERE ${dayExpr} = ? ${listFilter}`,
+     WHERE ${dayExpr} = ? AND ${scope.clause}`,
     params,
   );
 
   const sess = await userDb.getFirstAsync<{ sessions: number }>(
     `SELECT COUNT(*) as sessions FROM practice_sessions
-     WHERE ${dayExprStarted} = ? ${listFilter}`,
+     WHERE ${dayExprStarted} = ? AND ${scope.clause}`,
     params,
   );
 
@@ -417,8 +416,7 @@ export async function getDayReviewEvents(
   resetHour: number = 0,
 ): Promise<DayReviewEvent[]> {
   const dayExpr = sqlDayExpr("reviewed_at", resetHour);
-  const listFilter = listId ? "AND list_id = ?" : "";
-  const params: any[] = [day, ...(listId ? [listId] : [])];
+  const scope = inScope(listId);
   return userDb.getAllAsync<DayReviewEvent>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             session_id as sessionId, practice_mode as practiceMode,
@@ -426,9 +424,9 @@ export async function getDayReviewEvents(
             ${ANSWER_MS} as responseMs, typed_answer as typedAnswer,
             reviewed_at as reviewedAt
      FROM practice_events
-     WHERE ${dayExpr} = ? ${listFilter}
+     WHERE ${dayExpr} = ? AND ${scope.clause}
      ORDER BY reviewed_at ASC`,
-    params,
+    [day, ...scope.args],
   );
 }
 
@@ -581,17 +579,16 @@ export async function getConfusionEventsForDay(
   resetHour: number = 0,
 ): Promise<ConfusionEventResult[]> {
   const dayExpr = sqlDayExpr("confused_at", resetHour);
-  const listFilter = listId ? "AND list_id = ?" : "";
-  const params: any[] = [day, ...(listId ? [listId] : [])];
+  const scope = inScope(listId);
   return userDb.getAllAsync<ConfusionEventResult>(
     `SELECT entry_id_a as entryIdA, kanji_literal_a as kanjiLiteralA,
             entry_id_b as entryIdB, kanji_literal_b as kanjiLiteralB,
             confusion_type as confusionType, list_id as listId,
             practice_mode as practiceMode, confused_at as confusedAt
      FROM confusion_events
-     WHERE ${dayExpr} = ? ${listFilter}
+     WHERE ${dayExpr} = ? AND ${scope.clause}
      ORDER BY confused_at ASC`,
-    params,
+    [day, ...scope.args],
   );
 }
 
@@ -750,7 +747,7 @@ export function practiceModeLabel(mode: string): string {
     case "rtk_write":
       return "RTK Write";
     case "rtk_cloze":
-      return "RTK Cloze";
+      return "Cloze";
     default:
       return mode;
   }

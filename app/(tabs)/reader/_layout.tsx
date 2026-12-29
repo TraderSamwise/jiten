@@ -11,7 +11,7 @@ const backButton = ({ tintColor }: { tintColor?: string }) => (
 );
 
 const PageLayout = guardPages(
-  { "browse-syosetu": "syosetu", "novel-syosetu": "syosetu" },
+  { "browse-syosetu": "syosetu", "novel-syosetu": "syosetu", "primitive/[id]": "rtk" },
   "/reader",
 );
 

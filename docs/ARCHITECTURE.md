@@ -710,7 +710,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 ## Built-in lists
 
-The JLPT, school grade and RTK lists are made on the device from its dictionary, by `seedDefaultListsIfNeeded()`. That is 72 lists with 28,000 words: about 0.7 s in the SQLite worker on a Mac. So it is not part of the start, but waits until a page needs them:
+The JLPT, school grade and RTK lists are made on the device from its dictionary, by `seedDefaultListsIfNeeded()`, the RTK ones only with [the course](#without-the-course-rtk) and as soon as it is there. That is 72 lists with 28,000 words: about 0.7 s in the SQLite worker on a Mac. So it is not part of the start, but waits until a page needs them:
 
 - **The Lists page** calls `useBuiltInLists()`. It says that there are no lists only once that hook is ready.
 - **A page of one list** is wrapped in `withBuiltInLists()`. If the id in its address is of a built-in list, the page is not drawn before the lists are complete, since a link can be the first thing opened. If the making fails, a list that has words opens all the same. Wrap a new page that takes a list id as well.
@@ -961,6 +961,17 @@ A part of the app can be off until it is turned on for one account or for everyb
 Ask `useFeature("…")` in a component and `isFeatureOn("…")` elsewhere, and nothing else. `useAccountFlags()` in the root layout keeps them: nothing is drawn before they are known, another account brings its own, a sign-out drops them, and the account is asked again whenever the app comes back into view. Clerk keeps no user on the device, so `account-flags` in AsyncStorage holds the last answer, for a start without a connection. It counts until Clerk's server has said who is signed in, which `useIsAccountConfirmed()` tells: `isLoaded` also becomes true when Clerk has given up on reaching it. So the flags stay after a session was ended elsewhere until the app starts and the server names the device's client, or somebody signs in. A start without a connection does not do that, nor one for which the server has no client.
 
 A page that needs a flag has to be guarded as well as the button to it, since a link can lead there: name it in `guardPages()` (`components/FeatureGuard.tsx`) in the layout of its stack, which opens another page in its place. The page `/_sitemap`, on which expo-router would list them all, is turned off in `app.config.js`.
+
+#### Without the course (`rtk`)
+
+`useDatabase().course` (`db/course.ts`) has all that the course says of a kanji: number, keyword, lesson and primitives. It is null without the flag, and nothing else gives these, so a page that reads them from there shows none. Besides that:
+
+- The Learn tab is gone, as the course is all it holds, and its pages open the dictionary. A primitive's page opens the start of its tab, and a page of a course list the Lists page.
+- The lessons are left out of the lists and not made. What was stored of them stays, and syncs.
+- A meaning stands where a keyword did, also on flashcards. The settings of a list keep the keyword and the cloze unless something else is chosen.
+- The learner's own story stays, to read and to edit. `{self}` in it is their own keyword or the meaning, and a link to a primitive is plain text. The field for the keyword is gone.
+- The figures of all lists leave the course's answers out (`inScope()` in `lib/practice-stats.ts`), but not the streak.
+- The server adds no crowd story to a prompt (`server/lib/account-flags.ts`).
 
 ### Database provisioning (`api/provision-db.ts`)
 

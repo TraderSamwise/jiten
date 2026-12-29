@@ -27,7 +27,7 @@ interface Props {
  * to retrieve is recall, and that is the half that strengthens the hook.
  */
 export function MnemonicClozeInput({ keyword, story, primitives, inputRef, onComplete }: Props) {
-  const { strokesDb } = useDatabase();
+  const courseDb = useDatabase().course?.db;
   const [typed, setTyped] = useState("");
   const [synonyms, setSynonyms] = useState<string[]>([]);
   const answered = useRef(false);
@@ -38,9 +38,9 @@ export function MnemonicClozeInput({ keyword, story, primitives, inputRef, onCom
   }, []);
 
   useEffect(() => {
-    if (!strokesDb || !keyword) return;
+    if (!courseDb || !keyword) return;
     let current = true;
-    getSynonymsForKeywordAsync(strokesDb, keyword)
+    getSynonymsForKeywordAsync(courseDb, keyword)
       // Without them the stem match still forgives a plural or a tense, so a
       // failure here costs leniency, not the exercise.
       .then((words) => {
@@ -50,7 +50,7 @@ export function MnemonicClozeInput({ keyword, story, primitives, inputRef, onCom
     return () => {
       current = false;
     };
-  }, [strokesDb, keyword]);
+  }, [courseDb, keyword]);
 
   function answer(wasCorrect: boolean) {
     if (answered.current) return;

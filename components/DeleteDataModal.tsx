@@ -14,6 +14,7 @@ import { endSyncPause, pauseSync } from "@/db/sync-pause";
 import type { WrappedUserDb } from "@/db/user-db";
 import { UnclearAccountError, type AccountDeletion } from "@/lib/delete-account";
 import { reasonOf } from "@/lib/reason-of";
+import { useFeature } from "@/stores/flags";
 
 const CATEGORY_KEYS = Object.keys(DATA_CATEGORIES);
 
@@ -40,7 +41,13 @@ export function DeleteDataModal({
   const isLocked = deleting && deleteAcc;
   const close = isLocked ? () => {} : onClose;
 
-  const allDataSelected = CATEGORY_KEYS.every((k) => selected.has(k));
+  // Without the course its progress is not named, and goes only along with all the rest.
+  const hasRtk = useFeature("rtk");
+  const shownKeys = CATEGORY_KEYS.filter((key) => key !== "course" || hasRtk);
+  const allDataSelected = shownKeys.every((k) => selected.has(k));
+  const chosen = new Set(
+    allDataSelected ? CATEGORY_KEYS : shownKeys.filter((key) => selected.has(key)),
+  );
 
   function toggleCategory(key: string) {
     setSelected((prev) => {
@@ -94,7 +101,7 @@ export function DeleteDataModal({
 
   async function handleDelete() {
     if (!userDb) return;
-    if (selected.size === 0 && !deleteAcc) return;
+    if (chosen.size === 0 && !deleteAcc) return;
 
     const isAccountDelete = deleteAcc && isSignedIn && accountDeletion;
     const label = isAccountDelete
@@ -109,7 +116,7 @@ export function DeleteDataModal({
       if (isAccountDelete) {
         await withoutSync(() => deleteWholeAccount(userDb, accountDeletion));
       } else {
-        await deleteSelectedData(userDb, tursoClient, selected);
+        await deleteSelectedData(userDb, tursoClient, chosen);
         // Reload bookmark store after deletions
         useBookmarkStore.getState().load(userDb);
         // Sync soft-deletes to remote
@@ -149,7 +156,7 @@ export function DeleteDataModal({
             variant="destructive"
             label={buttonLabel}
             onPress={handleDelete}
-            disabled={deleting || (selected.size === 0 && !deleteAcc)}
+            disabled={deleting || (chosen.size === 0 && !deleteAcc)}
           />
         </View>
       }
@@ -167,7 +174,7 @@ export function DeleteDataModal({
       <Separator className="my-1" />
 
       {/* Data categories */}
-      {CATEGORY_KEYS.map((key) => (
+      {shownKeys.map((key) => (
         <View key={key} className="flex-row items-center justify-between py-2">
           <Text className="text-sm text-foreground">{DATA_CATEGORIES[key].label}</Text>
           <Switch

@@ -32,9 +32,9 @@ vi.mock("@/db/kanji-search", () => ({
 import { PrimitiveDetail } from "./PrimitiveDetail";
 
 const retryBackgroundDownloads = vi.fn();
-const databases = (strokesDb: object | null, state: string) => ({
+const databases = (db: object | null, state: string) => ({
   dictDb: {},
-  strokesDb,
+  course: { frames: new Map(), db },
   isReady: true,
   backgroundStatus: [{ key: "strokes", state }],
   retryBackgroundDownloads,
