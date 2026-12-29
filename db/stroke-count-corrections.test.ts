@@ -76,7 +76,7 @@ describe("the corrected stroke counts", () => {
         execAsync: async (sql: string) => void raw.exec(sql),
         getFirstAsync: async (sql: string) => raw.prepare(sql).get() ?? null,
       } as unknown as SQLiteDatabase;
-      expect(await runClientDictMigrations(db, 25, DICT_VERSION)).toBe(DICT_VERSION);
+      expect(await runClientDictMigrations(db, 25, 26)).toBe(26);
       expect(counts()).toEqual(AFTER);
     });
   });
