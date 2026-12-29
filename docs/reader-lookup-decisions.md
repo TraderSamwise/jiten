@@ -100,6 +100,72 @@ so the `showCounters` display gating is untouched.
 Measured: 16 of 2728 counter forms change, all to the reading the dictionary
 already held. 3 of 54,897 corpus surfaces change. Commit `ddd43b1`.
 
+### A counter's reading does not pay a word that only sounds like it
+
+The tap matched `counter_readings` by kana as well as by kanji, and paid 420 to
+any entry with that reading. 殿 is read との and so is 十幅, so once that row is
+spelled correctly 彼との約束 answers 殿. The table's own mistakes hid it, and it
+was already happening elsewhere: 散打 for 婆さんだ, 二胡 for 見る度にこいつは,
+二兎 for いいのにと. In the published table 371 readings match only words that are
+not the counted form, and 307 match the counted form itself.
+
+Three rules now:
+
+- **The entry has to hold the counted form in kanji.** ろくにん still finds 六人.
+  A reading shared by several counters keeps them all, since the first row used
+  to decide alone whether いっかい was 一回 or 一階.
+- **A counted form is not cut out of the front of a longer count.** いっぽう is
+  also 一包 and ごかい also 五回, so 一方 and 誤解 keep the tap; with the first
+  rule alone they answered 一歩 and 五果. A longer word that is no count proves
+  nothing: when any written word was enough, いっこください answered 一刻 and
+  ひとりです answered 一人で.
+- **A kana word spelled 何 + something gets 60.** なんぼ, なんの and なんて were
+  found only because 何舗, 何幅 and 何手 are read that way. なん is common, and
+  that outscores a longer word by 50. At 120 the rule starts to take でしょう out
+  of きれいなんでしょう.
+
+Measured with the published table and with one whose readings are corrected. The
+two now give the same answer at every tap below but one: the bare word なんぽう is
+南方 once 何包 is read that way, and 何歩 before.
+
+| population                                | taps   | change |
+| ----------------------------------------- | ------ | ------ |
+| `test/corpus/bocchan.txt`, word mode      | 37,411 | 91     |
+| the same, auto mode                       | 37,411 | 89     |
+| two children's stories, about 70% kana    | 10,197 | 24     |
+| every counted form in kanji               | 5,929  | 0      |
+| every counter reading in kana, on its own | 9,179  | 431    |
+
+The dictionary holds 345 pairs of a counted form and its reading; a tap on the
+bare reading still finds the whole span for each. `check:tap-consistency`
+**98.1% / 118 → 98.2% / 112**. The final sweep resolved the 1,493 corpus taps
+with a table match or a なん word in reach; no other tap can differ, and none did
+in a full run of the first rule.
+
+**Accepted, by name:**
+
+- には lost the luck of being 二波. Six corpus taps now read wrongly
+  across it: のに in 碌なものにはならない (2), かに 蟹 in 小僧共なんかには, そこに 底荷 in
+  そこにはいろいろな, そうに 僧尼 in 気の毒そうにはいって, しに in 何しにはいってる.
+  Expect it more often in modern text, which writes more kana: うちに 打ち荷 in
+  うちにはいない, ここに 個々に in ここにはなにもない. Kana-run junk, as under Open.
+- 倒れそうなんだ and そうなんだ answer 遭難 where they answered 涙. Both are wrong;
+  the old span was the better one. 学生なんだから answers 何だか, also wrong.
+- なん tapped in それなんぼ answers それな, where it answered 何ぼ. The other two
+  characters of なんぼ still find it.
+- 44 readings tapped as a bare kana word stop short, because the word they spell
+  is not a count and is not common: ろくじ 六時, はちじ 八時, ごび 語尾,
+  きゅうご 救護, ななし 名無し. 六時 and 八時 come back once the table has a row
+  for 時, which it lacks.
+- **Dragging over a kana word** can lose a rare word to a common one that is only
+  reached by deinflection: きゅうかく 嗅覚 gives 球界, さんすい 山水 gives 算数, ごび
+  語尾 gives 五分. The selection paths always ranked that way, and the counter
+  bonus hid it for words that sound like a count. 35 of 1,356 selections made
+  from 678 counter readings change, nearly all like this.
+
+Rejected on the way: no bonus for kana at all loses ろくにん, さんそく and
+いちばんめ; paying every word marked "usually kana" loses 休暇, 散歩 and 五つ.
+
 ### A tap's entries rank by which one the spelling heads
 
 JMdict lists an entry's spellings most-prevalent first, so a surface that is an
