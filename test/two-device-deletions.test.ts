@@ -108,7 +108,7 @@ async function asked({ db }: Device) {
   const { dueRows, newRows } = await loadSimpleQueuePools({
     query: (sql, args) => db.getAllAsync(sql, args as any[]),
     scope: cardsIn(singleList(LIST)),
-    dueCutoffDays: 1e6,
+    dayResetHour: 3,
     newCap: UNLIMITED,
   });
   const byWord = (a: string, b: string) => a.localeCompare(b);

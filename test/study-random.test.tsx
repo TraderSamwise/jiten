@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  comeBack,
   flip,
   has,
   leaveStudy,
@@ -191,6 +192,7 @@ class Learner {
       "look back",
       "turn over",
       "wait",
+      "other tab",
       "leave",
     ] as const);
 
@@ -236,6 +238,10 @@ class Learner {
       const minutes = this.pick([1, 10, 60 * 20]);
       this.story.push(`wait ${minutes}`);
       await wait(minutes * MINUTE);
+      expect(shown()).toBe(word);
+    } else if (action === "other tab") {
+      this.story.push(action);
+      await comeBack();
       expect(shown()).toBe(word);
     } else {
       this.story.push(action);

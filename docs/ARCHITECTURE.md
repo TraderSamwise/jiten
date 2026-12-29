@@ -1754,6 +1754,7 @@ A list studied in order (`add_order`) has no schedule, only the learner's place 
 - **A session that crosses the reset hour** is in the review of both days. Each shows the answers given on it and that part of the duration which matches its share of the answers. The daily totals go by answer, and only the number of sessions by the day they began
 - **Every answer is an event** (`practice_events`), of a kanji too since 29 December 2026. Kanji all have the `entry_id` 0, so tell words apart by `entry_id` and `kanji_literal` together (`isWordIn()` in `lib/list-scope.ts`)
 - **An FSRS answer is stored twice,** as a review (`review_logs`) and as an event. `answersWith()` counts it once: all events, and those reviews that no event of the same word follows within 30 seconds. The app stores the event right after the review, and no learning step is shorter than a minute. Reviews without an event are the answers from before March 2026, those to kanji from before 29 December 2026, those that came with an imported list, and the "Again" that adding a mixed-up word to the reviews writes, which nothing tells from an answer
+- **Smart Review** ranks the flagged words by their flags and by the wrong answers that `answersWith()` finds, so those of every mode count, simple SRS too. It gives the flagged words along, since choosing them from all answers afterwards takes over ten times as long
 - **The leeches load last** on the statistics screen, as they need every review of the list: the index `idx_review_logs_card_answer` holds all that the query reads of them. While a sync has the screen load again, the numbers stay until the new ones are there
 - **Leeches** are words that are in the list now. The history of a removed word stays, but does not make it a leech
 - **New cards:** opening an FSRS session gives every word a card, so a card in state 0 counts as new, like a word without one
@@ -1798,7 +1799,10 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     "Continue Studying" tops the session up to the cap rather than granting another one.
     Smart Review and the flagged-cards list are exempt (`isEphemeralListId`), since both are
     assembled on purpose and are entirely new. Only answers since the reset hour count: a
-    session that runs over it gets the new day's cards, but not again what it finished since
+    session that runs over it gets the new day's cards
+  - A card finished today is not due again today, however short its interval, whether the session
+    goes on or the list is opened again. The session and `DueCardsSection` both take the due date
+    from `getSimpleDueDate()`
   - The due pool is loaded in two parts: graduated cards due today, uncapped — that is the
     real review load — and cards still in learning, capped at `learningCapFor()` (three
     times `new_per_session`), ordered most-recently-answered first and placed at the head
@@ -1837,6 +1841,24 @@ Full FSRS 5.0 implementation via `ts-fsrs`. Uses the same logical day cutoff for
 `ts-fsrs` itself counts the days between reviews by the date in Greenwich. So answer and preview
 a card only through `reviewCard()` and `previewIntervals()` (`stores/srs.ts`), which have it count
 study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-days-2026-12-29).
+
+**Learning steps in a session (`app/(tabs)/lists/study.tsx`):**
+
+- A card in a learning step comes back on a timer, behind the card in view. When nothing else is
+  left the screen waits for it. That holds for a card just answered and for one that a load of the
+  queue finds in its step: a list opened again, a changed setting, "Continue Studying"
+- **A session waits only for its own study day.** A card whose step ends after the reset hour still
+  comes back while the session goes on, but does not keep it from ending. Once it has ended the
+  card is due when a session is next begun
+- The list page counts the cards the session waits for as due (`countDueCards()`), or its Study
+  button would be off while they are the only ones. The Review pane of the kanji course says when
+  the next one comes instead
+- Steps of a day or more never come this far: `ts-fsrs` makes such a card a review card. So no
+  timer is set for longer than a day
+- **The list on two screens** (one in Lists, one in Learn): a card whose due time has changed when
+  its timer ends was answered on the other one, and waits for the new time or is gone. A screen
+  that comes back into view loads its queue anew if a card it still holds was answered elsewhere,
+  in both SRS modes. It can then no longer go back to the cards rated before
 
 ## Scripts
 

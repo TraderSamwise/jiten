@@ -8,20 +8,37 @@
  * or flipping its ORDER BY all left the whole suite green.
  */
 import Database from "better-sqlite3";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadSimpleQueuePools, type SimpleQueueQuerier } from "./simple-queue";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 import type { SrsCardRow } from "./types";
-import { DEFAULT_NEW_PER_SESSION, UNLIMITED } from "@/stores/simple-srs";
+import {
+  dateToSrsEpochDays,
+  DEFAULT_NEW_PER_SESSION,
+  simpleGraduate,
+  UNLIMITED,
+} from "@/stores/simple-srs";
+import { REPAIR_RATCHETED_INTERVALS } from "./simple-repair";
 
-/** Days since 2001-01-01, the epoch `simple_n` is stored in. */
-const CUTOFF = (Date.now() - Date.parse("2001-01-01T00:00:00Z")) / 86_400_000 + 1;
+const RESET_HOUR = 3;
+/** Days since 2001-01-01, the epoch `simple_n` is stored in, of a local time. */
+const at = (local: string) => dateToSrsEpochDays(new Date(local));
+const NOW = "2026-05-14T09:00:00";
+const CUTOFF = at("2026-05-15T03:00:00");
+
+beforeAll(() => {
+  vi.useFakeTimers({ now: new Date(NOW), toFake: ["Date"] });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 type Card = {
   id: string;
   stage: number | null;
   n: number | null;
+  interval?: number | null;
   /** ISO timestamp; `updated_at` is the learning slice's ordering key. */
   updatedAt?: string;
   /** Deliberately set against rowid order, so the ORDER BY is what sorts. */
@@ -41,11 +58,12 @@ function insert(c: Card) {
     `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
       scheduled_days, reps, lapses, state, front_mode, back_mode, simple_stage, simple_n,
       simple_interval, created_at, updated_at, deleted_at)
-     VALUES (?, 1, 'l', 'x', 0, 0, 0, 0, 3, 1, 0, 'kanji', 'english', ?, ?, 0.3333, ?, ?, ?)`,
+     VALUES (?, 1, 'l', 'x', 0, 0, 0, 0, 3, 1, 0, 'kanji', 'english', ?, ?, ?, ?, ?, ?)`,
   ).run(
     c.id,
     c.stage,
     c.n,
+    c.interval === undefined ? 0.3333 : c.interval,
     c.createdAt ?? `created-${c.id}`,
     c.updatedAt ?? "2026-01-01T00:00:00.000Z",
     c.deleted ? "gone" : null,
@@ -66,7 +84,14 @@ beforeEach(() => {
 
 /** `newCap` is the list's setting; `allowance` is what the session has left. */
 const pools = (newCap: number, excludeIds?: Set<string>, newAllowance?: number) =>
-  loadSimpleQueuePools({ query, scope, dueCutoffDays: CUTOFF, newCap, newAllowance, excludeIds });
+  loadSimpleQueuePools({
+    query,
+    scope,
+    dayResetHour: RESET_HOUR,
+    newCap,
+    newAllowance,
+    excludeIds,
+  });
 
 const ids = (rows: SrsCardRow[]) => rows.map((r) => r.id);
 
@@ -159,11 +184,61 @@ describe("the graduated slice", () => {
     expect((await pools(DEFAULT_NEW_PER_SESSION)).dueRows).toHaveLength(500);
   });
 
-  it("includes a card due exactly on the cutoff, and excludes one past it", async () => {
-    insert({ id: "today", stage: 1, n: CUTOFF - 1 });
-    insert({ id: "on-the-cutoff", stage: 1, n: CUTOFF });
-    insert({ id: "tomorrow", stage: 1, n: CUTOFF + 1 });
-    expect(ids((await pools(1)).dueRows)).toEqual(["today", "on-the-cutoff"]);
+  it("ends with the study day: a card due as the next one begins is not in it", async () => {
+    const minute = 1 / 1440;
+    insert({ id: "today", stage: 1, n: CUTOFF - minute, interval: 5 });
+    insert({ id: "on-the-cutoff", stage: 1, n: CUTOFF, interval: 5 });
+    insert({ id: "tomorrow", stage: 1, n: CUTOFF + minute, interval: 5 });
+    expect(ids((await pools(1)).dueRows)).toEqual(["today"]);
+  });
+
+  it("leaves out what was answered in this study day, from its first moment on", async () => {
+    // The multiplier's own steps, and a card relearned from 1.2 days.
+    for (const interval of [1 / 3, 0.6, 0.6333]) {
+      for (const [id, local] of [
+        ["before", "2026-05-14T02:59:59.999"],
+        ["first", "2026-05-14T03:00:00"],
+        ["now", NOW],
+      ])
+        insert({ id: `${id}-${interval}`, stage: 1, n: at(local) + interval, interval });
+    }
+    expect(ids((await pools(1)).dueRows)).toEqual([
+      `before-${1 / 3}`,
+      "before-0.6",
+      "before-0.6333",
+    ]);
+  });
+
+  it("leaves out a card as the engine graduates it", async () => {
+    const { simpleN, simpleInterval } = simpleGraduate({} as SrsCardRow, false, false);
+    insert({ id: "graduated", stage: 1, n: simpleN, interval: simpleInterval });
+    expect(simpleN).toBeLessThan(CUTOFF);
+    expect((await pools(1)).dueRows).toEqual([]);
+    vi.setSystemTime(new Date("2026-05-15T03:00:00"));
+    expect(ids((await pools(1)).dueRows)).toEqual(["graduated"]);
+    vi.setSystemTime(new Date(NOW));
+  });
+
+  it("has a card without an interval by its due date alone, as an old backup may hold", async () => {
+    insert({ id: "restored", stage: 1, n: CUTOFF - 0.1, interval: null });
+    expect(ids((await pools(1)).dueRows)).toEqual(["restored"]);
+  });
+
+  it("has the repaired cards on the days the repair gave them", async () => {
+    for (let i = 0; i < 29; i++) insert({ id: `r${i}`, stage: 1, n: 0 });
+    // SQLite's own clock is the real one, so the repair is taken as made just now.
+    db.exec("UPDATE srs_cards SET reps = 12, lapses = 1");
+    db.exec(
+      REPAIR_RATCHETED_INTERVALS.replace(
+        "julianday('now')",
+        `julianday('${new Date().toISOString()}')`,
+      ),
+    );
+    for (let day = 0; day <= 30; day++) {
+      vi.setSystemTime(new Date(2026, 4, 14 + day, 9));
+      expect((await pools(1)).dueRows).toHaveLength(Math.min(29, Math.max(0, day - 1)));
+    }
+    vi.setSystemTime(new Date(NOW));
   });
 
   it("serves only the stages the engine writes", async () => {
@@ -183,13 +258,11 @@ describe("the graduated slice", () => {
   });
 });
 
-describe("cards already answered this session", () => {
-  it("are held back, so Continue Studying does not re-serve them", async () => {
-    // A graduated card's 0.633-day interval falls inside today's cutoff, so
-    // without this it comes straight back on the next queue build.
-    insert({ id: "just-passed", stage: 1, n: CUTOFF - 0.2 });
+describe("cards the session cannot show", () => {
+  it("are held back", async () => {
+    insert({ id: "unknown", stage: 1, n: CUTOFF - 1 });
     insert({ id: "still-due", stage: 1, n: CUTOFF - 1 });
-    const { dueRows } = await pools(1, new Set(["just-passed"]));
+    const { dueRows } = await pools(1, new Set(["unknown"]));
     expect(ids(dueRows)).toEqual(["still-due"]);
   });
 

@@ -20,19 +20,28 @@ const EVENT_FOLLOWS_WITHIN = "+30 seconds";
  * SQL for every answer, once each, that has these values. An FSRS answer is stored as a review
  * and as an event, but some have only the review: those from before March 2026, those to kanji
  * from before 29 December 2026, and those that came with an imported list.
+ *
+ * `words` narrows them to those a query finds, as entry_id and kanji_literal or ''. Much quicker
+ * than to choose among all answers afterwards.
  */
-function answersWith(match: Partial<Record<"list_id" | "entry_id" | "kanji_literal", unknown>>) {
+export function answersWith(
+  match: Partial<Record<"list_id" | "entry_id" | "kanji_literal", unknown>>,
+  words?: { sql: string; args: unknown[] },
+) {
   const where = Object.keys(match).map((column) => `${column} IS ?`);
   // In another list the same answer may have its event, and so may a copy of the review.
   const sameList = "list_id" in match ? "AND +event.list_id IS card.list_id" : "";
+  const among = (table: string) =>
+    words ? `AND (${table}.entry_id, COALESCE(${table}.kanji_literal, '')) IN (${words.sql})` : "";
   // The "+" keeps SQLite off the other indexes: by the time there are only a few to look at.
   const sql = `
     SELECT entry_id, kanji_literal, correct, reviewed_at FROM practice_events
-    WHERE ${where.join(" AND ")}
+    WHERE ${where.join(" AND ")} ${among("practice_events")}
     UNION ALL
     SELECT card.entry_id, card.kanji_literal, MAX(review.rating > 1), review.reviewed_at
     FROM srs_cards card JOIN review_logs review ON review.card_id = card.id
     WHERE card.deleted_at IS NULL AND ${where.map((is) => `card.${is}`).join(" AND ")}
+      ${among("card")}
       AND NOT EXISTS (
         SELECT 1 FROM practice_events event
         WHERE +event.entry_id = card.entry_id AND +event.kanji_literal IS card.kanji_literal
@@ -40,7 +49,7 @@ function answersWith(match: Partial<Record<"list_id" | "entry_id" | "kanji_liter
           AND event.reviewed_at BETWEEN review.reviewed_at
             AND strftime('%Y-%m-%dT%H:%M:%fZ', review.reviewed_at, '${EVENT_FOLLOWS_WITHIN}'))
     GROUP BY card.entry_id, card.kanji_literal, review.reviewed_at`;
-  const values = Object.values(match);
+  const values = [...Object.values(match), ...(words?.args ?? [])];
   return { sql, args: [...values, ...values] };
 }
 
