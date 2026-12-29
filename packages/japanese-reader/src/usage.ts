@@ -2,6 +2,8 @@ const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
 /** The same with the classes of old verbs, 得る うる. No rule undoes those. */
 const VERB_OR_ADJECTIVE = /^(v[1-5]|vk|vn|vr|vs-|vz|adj-i)/;
+/** What is read so mostly beside another word: どおり, and おろか "not to mention". */
+const DEPENDENT = /^(n-)?(suf|pref)$|^(ctr|exp)$/;
 
 interface UsedWord {
   common: boolean;
@@ -75,12 +77,33 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
 }
 
 /**
- * The same between two dictionary forms, 覆う and 覆る for 覆った. Each spelling has a level of its
- * own here, so all of it counts, and 下りる is no less likely for being listed under 降りる.
+ * The same between two dictionary forms, 覆う and 覆る for 覆った. They are different words, each with
+ * its own level, so all of it counts, and 下りる is no less likely for being listed under 降りる.
  */
 export function usageOfForm(entry: UsedWord, word: string): Usage | null {
   if (!isVerbOrAdjective(entry)) return null;
   return [Number(entry.common), fitOf(entry, word), entry.jlptLevel ?? 0, entry.senses.length];
+}
+
+/**
+ * How likely the furigana over `word`, a common noun in kanji, is the reading of `entry`: へた and
+ * not したて for 下手. Only for readings: a tap shows both words, and keeps their order. Null for
+ * what inflects. The level counts step by step here: 出来 でき is N3 and しゅったい N2.
+ */
+export function nounReadingUsage(entry: UsedWord, word: string): Usage | null {
+  if (!entry.common || !KANJI.test(word) || isVerbOrAdjective(entry)) return null;
+  const tags = entry.senses[0]?.partOfSpeech ?? [];
+  const isDependent = tags.length > 0 && tags.every((tag) => DEPENDENT.test(tag));
+  const isCommonSpelling = entry.kanji.some(({ text, common }) => common && text === word);
+  // No evidence for a lone kanji: 側 is mostly read そば, though そば is mostly in kana.
+  const isCompound = [...word].length > 1;
+  return [
+    Number(!isDependent),
+    Number(isCommonSpelling),
+    Number(!isCompound || scoreKanaSpelling(entry) !== 10),
+    Number(!isCompound || !isCommonSpelling || entry.kanji.filter((k) => k.common).length === 1),
+    entry.jlptLevel ?? 0,
+  ];
 }
 
 export function compareUsage(a: Usage, b: Usage): number {
