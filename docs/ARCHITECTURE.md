@@ -894,6 +894,27 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 `db/damage.test.ts` damages databases in the old way and runs the provider, the recovery screen and sync on them.
 
+## Response Headers of the Website
+
+`vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers do not read that file.
+
+- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use.
+- Everything but `/api/*` and `/proxy/*`: a content policy, as `Content-Security-Policy-Report-Only`. The browser writes what the policy would refuse to its console, and refuses nothing. The proxy sends a policy of its own (`server/routes/proxy.ts`).
+
+What the content policy allows, and for what:
+
+| Source                                                                      | Needed by                                                                                                                                    |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `'unsafe-inline'` for scripts and styles                                    | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline |
+| `'wasm-unsafe-eval'`                                                        | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                               |
+| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                 | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                      |
+| `challenges.cloudflare.com`, for scripts and frames                         | Clerk's captcha on sign-up                                                                                                                   |
+| `blob:` for workers, media and requests                                     | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                              |
+| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it  |
+| `https:` for images                                                         | The picture of an imported article, which can be on any site                                                                                 |
+
+A new outside address has to be added there. No `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` is sent: only the synchronous calls of `expo-sqlite` need them, which the app does not use on the web.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
@@ -1855,6 +1876,33 @@ Full FSRS 5.0 implementation via `ts-fsrs`. Uses the same logical day cutoff for
 `ts-fsrs` itself counts the days between reviews by the date in Greenwich. So answer and preview
 a card only through `reviewCard()` and `previewIntervals()` (`stores/srs.ts`), which have it count
 study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-days-2026-12-29).
+
+**New words a day (`db/new-words.ts`):**
+
+- An FSRS list begins at most `lists.new_per_session` new words a study day, 10 by default. It is the
+  same column that simple SRS takes for each session, with its own label in the settings. A list
+  switched between the two modes keeps its number, and what was learned in one is new to the other
+- **Counted are the words of the list that had their first answer in this study day**, on any screen,
+  and on any device whose cards a sync has brought. A word whose first answer is taken back, or
+  whose progress is reset, is new again. One removed from the list since still counts
+- **Reviews do not sync, so a card itself has to tell** that it was begun today elsewhere: its last
+  review was today, no day lay between its last two answers (`elapsed_days` 0) and it was never
+  forgotten (`lapses` 0, which says nothing of a card once studied in simple SRS). A review stored
+  here goes before that: a first one of today says yes, one of an earlier day no
+- **What that gets wrong.** A day has fewer new words than it should for: a word begun on another
+  device on an earlier day, left in its learning step overnight and answered twice today; one once
+  studied in simple SRS that is forgotten and answered again today, if no older review of it is
+  here; and the words of an imported file whose history was made on the same day. It has more for a
+  word begun today on another device if it was begun here before its progress was reset, or if it
+  was failed in simple SRS and that was then reset or left out by an export
+- Due cards come first, then the new words in the order of the list. When these are used up and
+  nothing is due or awaited, the end of the session offers as many again. That adds to today's limit
+  on this device only, noted in `app_flags` (`extra_new_words`)
+- The list page and `DueCardsSection` count the new words a session would ask (`countNewWordsToday()`),
+  the latter under today only. Study stays on while a list has any new word left, or nobody could
+  get to the offer of more
+- **No limit** for the review of the whole kanji course, nor for flagged words and Smart Review. A
+  lesson opened as a list has one, and words begun in the review of the course count in it
 
 **Learning steps in a session (`app/(tabs)/lists/study.tsx`):**
 
