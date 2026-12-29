@@ -2,6 +2,7 @@
 
 /** The question before text goes to OpenAI, as the user meets it. The request is the real one. */
 import React from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -82,7 +83,14 @@ it("says what goes to whom, and sends nothing before Allow", async () => {
   expect(question()).toBeNull();
   const examples = await use();
   const text = question()!.textContent;
-  for (const part of ["OpenAI", "the text you selected", "the words", "keyword", "optional"])
+  for (const part of [
+    "OpenAI",
+    "the text you selected",
+    "the words",
+    "part of speech",
+    "keyword",
+    "optional",
+  ])
     expect(text).toContain(part);
   expect(examples.outcome).toBe("waiting");
   expect(send).not.toHaveBeenCalled();
@@ -118,6 +126,8 @@ it("keeps the answer for the account, and asks another one", async () => {
   await use();
   await press("Allow");
   app.unmount();
+  // For after a restart.
+  expect(await AsyncStorage.getItem("settings")).toContain(`"${ann}"`);
 
   const other = await openAs(`${ann}-other`);
   await use();

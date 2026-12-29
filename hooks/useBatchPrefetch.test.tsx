@@ -130,6 +130,21 @@ describe("useBatchPrefetch", () => {
     });
   });
 
+  it("does not ask about a batch that failed while AI was switched off", async () => {
+    let isAllowed = true;
+    setAiConsent({ isAllowed: () => isAllowed, ask: vi.fn() });
+    const fetchBatch = vi.fn(async (batch: number[]) => batch.map(String));
+    const { result } = renderPump(fetchBatch);
+    await act(async () => void (await result.current.start(items)));
+    fetchBatch.mockImplementation(async () => {
+      isAllowed = false;
+      throw new Error("no connection");
+    });
+    await act(async () => result.current.ensureAhead(4));
+    expect(fetchBatch).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toMatch(/nothing was sent/);
+  });
+
   it("stops the queue when the quota is spent", async () => {
     const fetchBatch = vi
       .fn<(batch: number[]) => Promise<string[]>>()

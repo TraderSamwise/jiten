@@ -825,13 +825,6 @@ function ContextGameScreen() {
                               </Text>
                             </View>
                           )}
-                          {item && isCurrent && (
-                            <ReportAiAnswer
-                              about={item.sentence.targetSurface}
-                              answer={item.sentence}
-                              className="mt-4 self-center"
-                            />
-                          )}
                         </GestureScrollView>
                       </View>
                     );
@@ -840,6 +833,15 @@ function ContextGameScreen() {
               </View>
             </GestureDetector>
           </View>
+
+          {/* Not on the card, whose text would move as the link comes and goes. */}
+          {round && (
+            <ReportAiAnswer
+              about={round.sentence.targetSurface}
+              answer={round.sentence}
+              className="mb-2 self-center"
+            />
+          )}
 
           <View
             className="border-t border-border bg-background px-4 py-3"

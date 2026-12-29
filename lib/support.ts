@@ -4,7 +4,10 @@ import { alert } from "@/lib/confirm";
 
 export const SUPPORT_EMAIL = "support@jiten.tokyo";
 
-/** Opens a mail for the user to send, or says where to write if there is no app for it. */
+/**
+ * Opens a mail for the user to send. A phone tells if it has no app for that, and then the user is
+ * told where to write. A browser does not, so the address has to be on the page as well.
+ */
 export async function writeToSupport(subject = "", body = ""): Promise<void> {
   const query = [
     subject && `subject=${encodeURIComponent(subject)}`,

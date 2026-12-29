@@ -14,7 +14,7 @@ import { useAuth } from "@/lib/auth";
 /** Has to name all that the app gives to `requestAi()`. */
 const SENT = [
   "To explain a sentence: the text you selected and the title of the book.",
-  "For example sentences and games: the words, with their readings, meanings and level.",
+  "For example sentences and games: the words, with their readings, meanings, part of speech and level.",
   "For a kanji story: the kanji, its keyword and the names of its parts.",
 ];
 
