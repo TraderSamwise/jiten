@@ -56,7 +56,7 @@ describe("the corrected JLPT levels", () => {
 
   function expectCorrected() {
     const set = levels();
-    expect(set.size).toBe(294 + 1);
+    expect(set.size).toBe(303 + 1);
     expect([...set].filter(([id, level]) => LISTED.get(id) !== level)).toEqual([]);
     expect([STONE, KOKU, MINUTE].map((id) => set.get(id))).toEqual([4, 3, 5]);
     expect(kanji()).toEqual({ 石: 4, 緯: 2, 水: 5 });

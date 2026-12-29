@@ -518,9 +518,15 @@ async function main() {
   freqEntries.sort((a, b) => a.combinedRank - b.combinedRank);
 
   // Pin seed words to front of frequency list (only frequency-assigned ones)
+  // A seed is the most frequent word of its spelling: 米 is こめ, not べい
+  const mainWord = new Map<string, RankedEntry>();
+  for (const entry of rankedEntries) {
+    if (!mainWord.has(entry.kanji)) mainWord.set(entry.kanji, entry);
+  }
   let pinned = 0;
   for (const entry of freqEntries) {
-    if (N5_SEED_KANJI.has(entry.kanji) || N5_SEED_READING.has(entry.reading)) {
+    const isSeedKanji = N5_SEED_KANJI.has(entry.kanji) && mainWord.get(entry.kanji) === entry;
+    if (isSeedKanji || N5_SEED_READING.has(entry.reading)) {
       if (entry.combinedRank > 0.035) {
         entry.combinedRank = 0.034;
         pinned++;

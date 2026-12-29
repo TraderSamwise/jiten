@@ -120,7 +120,7 @@ JMdict newspaper frequency is form-based, so verbs/adjectives are systematically
 
 **N5 seed list** (~114 words, fallback entries only):
 
-Some universally-basic vocabulary (電車/train, 駅/station, 天気/weather) ranks low in novel frequency because fiction rarely discusses daily-life topics. A small seed list of textbook-standard N5 words is pinned to ensure they land in N5. This only applies to frequency-assigned entries.
+Some universally-basic vocabulary (電車/train, 駅/station, 天気/weather) ranks low in novel frequency because fiction rarely discusses daily-life topics. A small seed list of textbook-standard N5 words is pinned to ensure they land in N5. This only applies to frequency-assigned entries, and to the most frequent entry of a spelling: 米 is こめ, not べい.
 
 **Level assignment** (fallback entries):
 
