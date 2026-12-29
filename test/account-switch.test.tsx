@@ -226,6 +226,7 @@ vi.mock("@/db/provider", () => ({
   DatabaseProvider: passThrough,
   useDatabase: () => ({ triggerBackgroundDownloads() {}, backgroundStatus: [] }),
 }));
+vi.mock("@/components/AiConsent", () => ({ AiConsent: () => null, AiSettingsCard: () => null }));
 vi.mock("@/components/AssociationBackfill", () => ({
   // Stands for a screen: it sees what any screen sees.
   AssociationBackfill: () => {
