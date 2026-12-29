@@ -763,12 +763,12 @@ sentence with a word that the change or one of its steps can touch, 2,134 of 152
 
 | rule                     | won, against no rule | lost |
 | ------------------------ | -------------------: | ---: |
-| **as it is**             |                  908 |  122 |
-| without step 1           |                  919 |  427 |
-| without step 2           |                  772 |  161 |
-| without step 3           |                  903 |  157 |
+| **as it is**             |                  909 |  122 |
+| without step 1           |                  920 |  427 |
+| without step 2           |                  773 |  161 |
+| without step 3           |                  904 |  157 |
 | without step 4           |                  421 |   78 |
-| step 4 by twos, as verbs |                  746 |  115 |
+| step 4 by twos, as verbs |                  747 |  115 |
 
 | population                                           |   size | changed |
 | ---------------------------------------------------- | -----: | ------: |
