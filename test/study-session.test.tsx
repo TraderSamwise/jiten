@@ -15,6 +15,7 @@ import {
   look,
   openBench,
   openStudy,
+  openStudyOfNoList,
   press,
   settle,
   shown,
@@ -25,7 +26,6 @@ import {
   useStudyClock,
   wait,
   type StudyBench,
-  openStudyOfNoList,
 } from "./study-screen";
 import { dropSpareCards } from "@/db/missing-cards";
 import { singleList } from "@/lib/list-scope";
@@ -131,11 +131,6 @@ describe("two quick taps on a rating", () => {
     expect(shown()).toBe(2);
     expect(await position(bench)).toBe(1);
   });
-});
-
-it("says so if the address names no list", async () => {
-  await openStudyOfNoList();
-  expect(has("That study session could not be opened.")).toBe(true);
 });
 
 // An answer dated by a slow clock looks as if it had been sent, once the clock is right again.
@@ -1191,4 +1186,9 @@ describe("words of the list that have no card", () => {
     await press(/^Pass/);
     expect(await bench.cards()).toHaveLength(1);
   });
+});
+
+it("says so if the address names no list", async () => {
+  await openStudyOfNoList();
+  expect(has("That study session could not be opened.")).toBe(true);
 });
