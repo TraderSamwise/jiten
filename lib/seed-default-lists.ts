@@ -98,15 +98,12 @@ async function replaceLists(
   const now = new Date().toISOString();
   const made = lists.filter(({ rows }) => rows.length > 0);
   const heads = made.map(({ name }) => [makeDefaultListId(name), name]);
-  const entries = made.flatMap(({ name, rows }) =>
-    rows.map((row, i) => [
-      generateId(),
-      makeDefaultListId(name),
-      row.id ?? 0,
-      row.literal ?? null,
-      i,
-    ]),
-  );
+  const entries = made
+    .flatMap(({ name, rows }) =>
+      rows.map((row, i) => [makeDefaultListId(name), row.id ?? 0, row.literal ?? null, i]),
+    )
+    // Numbered, as a thousand are made in a millisecond, and one with a taken id is left out.
+    .map((entry, n) => [generateId() + n.toString(36), ...entry]);
   await writeForSure(userDb, async (tx) => {
     await clearDefaultLists(tx, JSON.stringify(cleared));
     await tx.runAsync(

@@ -335,6 +335,7 @@ it("still opens a list that is there if they could not be made anew", async () =
   await userDb.runAsync("UPDATE lists SET study_position = 3");
   await userDb.runAsync("DELETE FROM app_flags");
   forgetBuiltInLists({ areGone: false });
+  const told = vi.spyOn(window, "alert").mockImplementation(() => {});
   // The old words are out by the time the new ones find no room.
   await userDb.runAsync(
     `CREATE TRIGGER full BEFORE INSERT ON list_entries
@@ -344,6 +345,7 @@ it("still opens a list that is there if they could not be made anew", async () =
   await settle(200);
   expect(text()).toMatch(/Study \(/);
   expect(await countWords()).toBe(4);
+  expect(told).toHaveBeenCalledWith(expect.stringContaining("Storage full"));
   closePage();
   await openPage(<StudyScreen />, { listId: BUILT_IN });
   await settle(200);
