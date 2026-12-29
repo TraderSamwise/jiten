@@ -22,7 +22,7 @@ describe("placeMenu", () => {
     expect(place(596, 2000)).toEqual({ bottom: 105, maxHeight: 542, right: 8 });
   });
 
-  it("never leaves the window, nor covers its button", () => {
+  it("never goes under the bars of the phone, nor covers its button", () => {
     for (const windowHeight of [320, 650, 667, 852])
       for (let bottom = 80; bottom < windowHeight - 20; bottom += 7)
         for (const height of [0, 45, 200, 400, 640, 2000]) {
@@ -32,7 +32,7 @@ describe("placeMenu", () => {
           const start = at.top ?? windowHeight - at.bottom! - shown;
           expect(start).toBeGreaterThanOrEqual(at.top === undefined ? 47 : bottom);
           expect(start + shown).toBeLessThanOrEqual(
-            at.top === undefined ? bottom - 30 : windowHeight,
+            at.top === undefined ? bottom - 30 : windowHeight - insets.bottom,
           );
         }
   });

@@ -31,15 +31,13 @@ interface MenuSpace {
 
 /**
  * Below its button if a menu fits there, else above it, else where there is more room. It has to
- * scroll there, as `maxHeight` ends it at the edge of the window.
+ * scroll there, as `maxHeight` ends it at the edge of the window, or at the bar there.
  */
 export function placeMenu({ button, height, windowHeight, insets }: MenuSpace) {
   const { right } = button;
   const top = button.bottom + GAP;
-  const below = windowHeight - top - EDGE;
-  if (height < below) return { right, top, maxHeight: below };
+  const below = windowHeight - top - Math.max(insets.bottom, EDGE);
   const above = button.top - GAP - Math.max(insets.top, EDGE);
-  const belowBar = below - insets.bottom;
-  if (height > above && belowBar >= above) return { right, top, maxHeight: belowBar };
+  if (height < below || (height > above && below >= above)) return { right, top, maxHeight: below };
   return { right, bottom: windowHeight - button.top + GAP, maxHeight: above };
 }

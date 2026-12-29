@@ -113,9 +113,8 @@ it("does not wait on Android, which never tells that it has gone", async () => {
 
 it("is at the edge of a page in the middle of the window, and ends inside it", async () => {
   // 960 wide, as the app is at most.
-  const page = { offsetLeft: 203, offsetTop: 300, offsetWidth: 960, offsetHeight: 350 };
-  for (const [edge, at] of Object.entries(page))
-    vi.spyOn(HTMLElement.prototype, edge as keyof typeof page, "get").mockReturnValue(at);
+  const page = { left: 203, top: 300, width: 960, height: 350 } as DOMRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(page);
   vi.spyOn(Dimensions, "get").mockReturnValue({ width: 1366, height: 650, scale: 1, fontScale: 1 });
   await openMenu();
   const scroller = [...dialog()!.querySelectorAll("*")].find(scrolls) as HTMLElement;
