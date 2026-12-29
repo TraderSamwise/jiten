@@ -763,13 +763,15 @@ export default function MyScreen() {
 
 `useContainerWidth()` returns `Math.min(windowWidth, 960)` on web, raw `windowWidth` on native. Use this instead of `useWindowDimensions().width` for layout calculations (card sizes, game field dimensions, etc.) so elements don't overflow the centered content area on wide screens.
 
-### Modal width
+### Dialogs (`components/ui/dialog.tsx`)
 
-All modal dialogs (`FlashcardSettingsModal`, `StudyStatisticsModal`, `ExportListModal`, `GamesModal`) cap their content width on web:
+Every dialog in the middle of the window is a `Dialog`. It is never taller than the window: its title and content scroll, and what it gets as `actions` stays in view below. On web it is at most 500px wide.
 
-```tsx
-style={Platform.OS === "web" ? { maxWidth: 500, width: "100%", alignSelf: "center" } : undefined}
-```
+- **The background is beside the content, never around it.** A `Pressable` is one accessibility element, and iOS does not offer what is inside one: VoiceOver would read the whole dialog as one button that closes it. A dialog that is placed otherwise (`FuriganaPinSheet`, `BookmarkPopover`) uses `DialogBackground` in its own `Modal`, with `z-10` on its content.
+- **Escape and the focus trap on web are those of react-native-web's `Modal`.** It gives the first focus to the first element that takes it, also one with a `tabindex` of -1. So the title comes first and has one, and the background comes last and has none.
+- Only where no button closes the dialog is the background offered to a keyboard and a screen reader, as "Close".
+
+`components/dialogs.test.tsx` holds every dialog to this. jsdom has no layout, so look at a small window (1366x650, 375x667) after a change to the styles.
 
 ### Key files
 

@@ -2,6 +2,7 @@ import React from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { DialogBackground, DialogTitle } from "@/components/ui/dialog";
 import { Text } from "@/components/ui/text";
 import { Check, Trash2, X } from "@/lib/icons";
 import type { FuriganaReadingCandidate } from "@tradersamwise/jiten-reader-react-native";
@@ -33,6 +34,8 @@ const KIND_LABELS: Record<NonNullable<FuriganaReadingCandidate["kind"]>, string>
   counter: "Counter",
 };
 
+const TITLE = "Reading for this book";
+
 /**
  * Which reading should this run carry in this book?
  *
@@ -54,12 +57,17 @@ export function FuriganaPinSheet({
   const insets = useSafeAreaInsets();
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable className="flex-1 justify-end bg-black/40" onPress={onClose}>
-        <Pressable
-          onPress={() => {}}
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      aria-label={TITLE}
+    >
+      <View className="flex-1 justify-end">
+        <View
           style={{ paddingBottom: insets.bottom + 8 }}
-          className="max-h-[70%] rounded-t-2xl border-t border-border bg-background"
+          className="z-10 max-h-[70%] rounded-t-2xl border-t border-border bg-background"
         >
           {/* A header, not a row. The rows below are a reading with its detail
               under it on a plain background; this is a grab handle, a section
@@ -69,9 +77,9 @@ export function FuriganaPinSheet({
             <View className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />
             <View className="flex-row items-start justify-between gap-3 px-4 pt-3">
               <View className="flex-1">
-                <Text className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                  Reading for this book
-                </Text>
+                <DialogTitle className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  {TITLE}
+                </DialogTitle>
                 <Text className="pt-1 text-2xl font-semibold text-foreground" numberOfLines={1}>
                   {run}
                 </Text>
@@ -162,8 +170,9 @@ export function FuriganaPinSheet({
               </Pressable>
             ) : null}
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+        <DialogBackground className="bg-black/40" onPress={onClose} />
+      </View>
     </Modal>
   );
 }

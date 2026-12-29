@@ -15,6 +15,7 @@ import type { FuriganaReadingCandidate } from "@tradersamwise/jiten-reader-react
 
 vi.mock("react-native", () => ({
   ActivityIndicator: () => <span>loading</span>,
+  Platform: { OS: "ios" },
   Modal: ({ visible, children }: { visible: boolean; children?: React.ReactNode }) =>
     visible ? <div>{children}</div> : null,
   Pressable: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) => (

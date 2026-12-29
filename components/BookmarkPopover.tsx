@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions, Modal, Pressable, View, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { DialogBackground } from "@/components/ui/dialog";
 import { Text } from "@/components/ui/text";
 import type { WrappedUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
@@ -136,11 +137,16 @@ export function BookmarkPopover({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable className="flex-1" onPress={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      aria-label="Add to list"
+    >
+      <View className="flex-1">
         {/* Popover content */}
-        <Pressable
-          onPress={() => {}}
+        <View
           onLayout={(e) => setPopoverHeight(e.nativeEvent.layout.height)}
           style={(() => {
             const screenH = Dimensions.get("window").height;
@@ -151,7 +157,7 @@ export function BookmarkPopover({
             // Render upward: bottom = screenH - pos.top + gap
             return { bottom: screenH - pos.top + 8, right: pos.right };
           })()}
-          className="absolute w-64 rounded-xl border border-border bg-background shadow-lg"
+          className="absolute z-10 w-64 rounded-xl border border-border bg-background shadow-lg"
         >
           {/* New List row */}
           {showNewList ? (
@@ -205,8 +211,9 @@ export function BookmarkPopover({
               <Text className="text-sm text-muted-foreground text-center">No lists yet</Text>
             </View>
           )}
-        </Pressable>
-      </Pressable>
+        </View>
+        <DialogBackground onPress={onClose} isOnlyWayOut />
+      </View>
     </Modal>
   );
 }

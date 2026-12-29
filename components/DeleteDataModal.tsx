@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { Modal, Pressable, Platform, Switch, View } from "react-native";
+import { Switch, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
@@ -130,79 +131,68 @@ export function DeleteDataModal({
       : "Delete";
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-      <Pressable className="flex-1 justify-center px-6 bg-black/50" onPress={close}>
-        <Pressable onPress={() => {}}>
-          <View
-            className="rounded-2xl border border-border bg-background p-5"
-            style={
-              Platform.OS === "web"
-                ? { maxWidth: 500, width: "100%", alignSelf: "center" }
-                : undefined
-            }
-          >
-            <Text className="text-lg font-semibold text-foreground mb-4">Delete Data</Text>
+    <Dialog
+      visible={visible}
+      onClose={close}
+      title="Delete Data"
+      actions={
+        <View className="flex-row gap-2">
+          <Button
+            className="flex-1"
+            variant="outline"
+            label="Cancel"
+            onPress={close}
+            disabled={isLocked}
+          />
+          <Button
+            className="flex-1"
+            variant="destructive"
+            label={buttonLabel}
+            onPress={handleDelete}
+            disabled={deleting || (selected.size === 0 && !deleteAcc)}
+          />
+        </View>
+      }
+    >
+      {/* Select All */}
+      <View className="mt-3 flex-row items-center justify-between py-2">
+        <Text className="text-sm font-medium text-foreground">Select All</Text>
+        <Switch
+          value={deleteAcc || allDataSelected}
+          onValueChange={toggleAll}
+          disabled={deleteAcc}
+        />
+      </View>
 
-            {/* Select All */}
-            <View className="flex-row items-center justify-between py-2">
-              <Text className="text-sm font-medium text-foreground">Select All</Text>
-              <Switch
-                value={deleteAcc || allDataSelected}
-                onValueChange={toggleAll}
-                disabled={deleteAcc}
-              />
+      <Separator className="my-1" />
+
+      {/* Data categories */}
+      {CATEGORY_KEYS.map((key) => (
+        <View key={key} className="flex-row items-center justify-between py-2">
+          <Text className="text-sm text-foreground">{DATA_CATEGORIES[key].label}</Text>
+          <Switch
+            value={deleteAcc || selected.has(key)}
+            onValueChange={() => toggleCategory(key)}
+            disabled={deleteAcc}
+          />
+        </View>
+      ))}
+
+      {/* Delete Account section (signed-in only) */}
+      {isSignedIn && accountDeletion && (
+        <>
+          <Separator className="my-2" />
+          <View className="flex-row items-center justify-between py-2">
+            <View className="flex-1 mr-3">
+              <Text className="text-sm text-foreground">Delete Account</Text>
+              <Text className="text-xs text-muted-foreground">
+                Permanently deletes your account and all cloud data.
+              </Text>
             </View>
-
-            <Separator className="my-1" />
-
-            {/* Data categories */}
-            {CATEGORY_KEYS.map((key) => (
-              <View key={key} className="flex-row items-center justify-between py-2">
-                <Text className="text-sm text-foreground">{DATA_CATEGORIES[key].label}</Text>
-                <Switch
-                  value={deleteAcc || selected.has(key)}
-                  onValueChange={() => toggleCategory(key)}
-                  disabled={deleteAcc}
-                />
-              </View>
-            ))}
-
-            {/* Delete Account section (signed-in only) */}
-            {isSignedIn && accountDeletion && (
-              <>
-                <Separator className="my-2" />
-                <View className="flex-row items-center justify-between py-2">
-                  <View className="flex-1 mr-3">
-                    <Text className="text-sm text-foreground">Delete Account</Text>
-                    <Text className="text-xs text-muted-foreground">
-                      Permanently deletes your account and all cloud data.
-                    </Text>
-                  </View>
-                  <Switch value={deleteAcc} onValueChange={setDeleteAcc} disabled={deleting} />
-                </View>
-              </>
-            )}
-
-            {/* Actions */}
-            <View className="flex-row gap-2 mt-4">
-              <Button
-                className="flex-1"
-                variant="outline"
-                label="Cancel"
-                onPress={close}
-                disabled={isLocked}
-              />
-              <Button
-                className="flex-1"
-                variant="destructive"
-                label={buttonLabel}
-                onPress={handleDelete}
-                disabled={deleting || (selected.size === 0 && !deleteAcc)}
-              />
-            </View>
+            <Switch value={deleteAcc} onValueChange={setDeleteAcc} disabled={deleting} />
           </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+        </>
+      )}
+    </Dialog>
   );
 }
