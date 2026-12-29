@@ -57,6 +57,32 @@ describe.skipIf(!hasBothDbs)("furigana over a kanji standing alone", () => {
     expect(furigana["米"]?.reading).toBe("こめ");
   });
 
+  /** What the published dictionary answers, the furigana and the tap alike. */
+  it.each(
+    (
+      "本ほん 件けん 敵てき 席せき 詩し 字じ 文ぶん 門もん 円えん 案あん 軍ぐん 市し 面めん 気き 点てん 服ふく " +
+      "娘むすめ 心こころ 空そら 床ゆか 角かど 音おと 街まち 眼め 主ぬし 頭あたま 外そと 秋あき 金かね"
+    ).split(" "),
+  )("%s", async (pair) => {
+    const [literal, reading] = [pair[0], pair.slice(1)];
+    const furigana = await resolveFuriganaBatch([literal], wrap(dict!), wrap(ext!));
+    expect(furigana[literal]?.reading).toBe(reading);
+    for (const after of ["が", "。"]) {
+      const [top] = await smartLookupWithOffset(`。${literal}${after}`, 1, wrap(dict!), wrap(ext!));
+      expect(top.entries[0].kana[0].text).toBe(reading);
+    }
+  });
+
+  it("勢, 取, 問 and 願 are no suffixes, and 願 is the prayer", async () => {
+    const furigana = await resolveFuriganaBatch(["勢", "取", "問", "願"], wrap(dict!), wrap(ext!));
+    expect(["勢", "取", "問", "願"].map((literal) => furigana[literal]?.reading)).toEqual([
+      "いきおい",
+      "とり",
+      "とい",
+      "がん",
+    ]);
+  });
+
   /**
    * A compound is untouched: the kun preference is only for a kanji standing
    * on its own, because an on reading of a single character is normally part
