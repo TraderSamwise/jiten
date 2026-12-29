@@ -1498,8 +1498,7 @@ shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked
 | Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 200/day (capped at 10 000) | one Clerk user   |
 | Service-wide | `ai_global_usage` | `AI_GLOBAL_DAILY_QUOTA`, default 2000/day            | everyone, summed |
 
-A user has a tenth of what everybody has together: 100 explained sentences, or 400 to 500
-words in the games.
+A user's day is enough for 100 explained sentences, or 400 to 500 words in the games.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.

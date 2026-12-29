@@ -16,7 +16,7 @@ export type ApiQuotaBucket = "ai";
 
 const DEFAULT_DAILY_LIMITS: Record<ApiQuotaBucket, number> = {
   // One shared bucket across every AI feature: 100 explained sentences, or 400 words in a
-  // game. A tenth of what everybody has together.
+  // game.
   ai: 200,
 };
 const AI_ENDPOINT_COSTS: Record<ApiQuotaEndpoint, number> = {
@@ -149,7 +149,14 @@ function getClient(): Client {
     url: process.env.TURSO_QUOTA_DB_URL!,
     authToken: process.env.TURSO_QUOTA_DB_TOKEN!,
     // The client sends 20 requests at once, so one that is not answered must not keep its place.
-    fetch: (request: Request) => fetch(request, { signal: AbortSignal.timeout(TIMEOUT_MS) }),
+    // Taken apart, as on Node the library's Request is not one that `fetch` knows.
+    fetch: async (request: Request) =>
+      fetch(request.url, {
+        method: request.method,
+        headers: [...request.headers],
+        body: await request.text(),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      }),
   });
   return client;
 }
