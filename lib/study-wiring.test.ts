@@ -15,7 +15,7 @@
  * - deleting `simple_run = ?` from the persistence UPDATE — the graduation fix,
  *   fully reverted.
  * - `newAllowance` → `newCap` — "Continue Studying" grants a fresh allowance.
- * - deleting `newAnsweredRef.current.add` — the allowance never spends.
+ * - deleting `newAnsweredAtRef.current.set` — the allowance never spends.
  *
  * A source check cannot prove behaviour, and a determined edit can satisfy it
  * while breaking the screen. It catches the accidental revert, which is the one
@@ -62,11 +62,11 @@ describe("the study screen loads its pools through the tested module", () => {
 
   it("computes the allowance from the cards it has answered", () => {
     expect(CODE).toMatch(
-      /newAllowance\s*=[\s\S]{0,120}Math\.max\(0,\s*newCap\s*-\s*newAnsweredRef\.current\.size\)/,
+      /newAllowance\s*=[\s\S]{0,120}Math\.max\(0,\s*newCap\s*-\s*newAnsweredAtRef\.current\.size\)/,
     );
-    expect(CODE).toMatch(/newAnsweredRef\.current\.add\(card\.id\)/);
+    expect(CODE).toMatch(/newAnsweredAtRef\.current\.set\(card\.id,/);
     // And an undone answer is refunded, or a walk-back strands the session.
-    expect(CODE).toMatch(/newAnsweredRef\.current\.delete\(card\.id\)/);
+    expect(CODE).toMatch(/newAnsweredAtRef\.current\.delete\(card\.id\)/);
   });
 });
 

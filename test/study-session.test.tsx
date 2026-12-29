@@ -17,6 +17,7 @@ import {
   openStudy,
   openStudyOfNoList,
   press,
+  pressFlag,
   settle,
   shown,
   slowTaps,
@@ -1225,10 +1226,10 @@ describe("a session that runs over the reset hour", () => {
   afterEach(() => vi.unstubAllEnvs());
   const flagged = async ({ db }: StudyBench) =>
     (
-      await db.getAllAsync<{ id: string; marked_at: string }>(
-        "SELECT id, marked_at FROM review_marks ORDER BY marked_at",
+      await db.getAllAsync<{ entry_id: number; marked_at: string }>(
+        "SELECT entry_id, marked_at FROM review_marks ORDER BY marked_at",
       )
-    ).map((mark) => mark.marked_at);
+    ).map((mark) => `${mark.entry_id} ${mark.marked_at}`);
   const passAll = async () => {
     const asked = new Set<number | null>();
     for (let i = 0; i < 120 && shown() != null; i++) {
@@ -1272,13 +1273,13 @@ describe("a session that runs over the reset hour", () => {
     const bench = await openBench({ mode: "simple_srs", words: 3 });
     await openStudy();
     await flip();
-    await press("Flag");
+    await pressFlag();
     expect(await flagged(bench)).toHaveLength(1);
     await wait(minutes * MINUTE);
-    await press("Flag");
+    await pressFlag();
     expect(await flagged(bench)).toEqual([]);
-    await press("Flag");
-    expect(await flagged(bench)).toEqual([new Date().toISOString()]);
+    await pressFlag();
+    expect(await flagged(bench)).toEqual([`1 ${new Date().toISOString()}`]);
   });
 
   it("leaves the flags of the days before", async () => {
@@ -1291,10 +1292,10 @@ describe("a session that runs over the reset hour", () => {
     );
     await openStudy();
     await flip();
-    await press("Flag");
+    await pressFlag();
     await wait(10 * MINUTE);
-    await press("Flag");
-    expect(await flagged(bench)).toEqual([earlier]);
+    await pressFlag();
+    expect(await flagged(bench)).toEqual([`1 ${earlier}`]);
   });
 
   it("gives a word back the flag it had, when Hard is taken back", async () => {
@@ -1306,7 +1307,7 @@ describe("a session that runs over the reset hour", () => {
     );
     await openStudy();
     await flip();
-    await press("Flag");
+    await pressFlag();
     const evening = await flagged(bench);
     await wait(11 * 60 * MINUTE);
     await press("Hard");
@@ -1315,7 +1316,7 @@ describe("a session that runs over the reset hour", () => {
     await press("Good");
     expect(await flagged(bench)).toEqual(evening);
     await back(1);
-    await press("Flag");
+    await pressFlag();
     expect(await flagged(bench)).toEqual([]);
   });
 });
