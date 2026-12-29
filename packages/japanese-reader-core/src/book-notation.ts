@@ -1,3 +1,5 @@
+import { describedCharacter } from "./gaiji";
+
 /**
  * How the text of a book is written: as Aozora Bunko does; as this app stores what it takes
  * from a web page, with ｜ before each word that has a reading; or with no notation.
@@ -10,13 +12,20 @@ export interface Piece {
   end: number;
   /** What the page shows of it, which is what counts as its length. A reading does not. */
   text: string;
-  /** Of a word with a reading: the word, which can have notes in it. */
+  /** Of a word with a reading: the word, which can have notes in it, also by its place in the line. */
   word?: Piece[];
   reading?: string;
   note?: string;
 }
 
-const NOTE = "［＃[^］]*］|\\[#改ページ\\]";
+const GAIJI_NOTE = "※［＃[^［］]*］";
+/** 「［第一章］」 or 「※［＃「口＋它」、第3水準1-14-88］」 in a note: these brackets are no end of it. */
+const QUOTE = `「(?:[^「」［］]|［(?!＃)[^「」［］]*］|${GAIJI_NOTE})*」`;
+/**
+ * A note ends at the first ］ that is not surely quoted. One that quotes ］ alone leaves its
+ * tail on the page, as nobody can tell it from one that ends there, before text of the book.
+ */
+const NOTE = `［＃(?:${QUOTE}|${GAIJI_NOTE}|(?!${QUOTE})[^［］]|［(?!＃))*］|\\[#改ページ\\]`;
 const KANJI = "[々〆ヶ\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff\\u{20000}-\\u{3ffff}]";
 
 /**
@@ -29,12 +38,13 @@ const NOTATION: Record<TextFormat, RegExp> = {
     `[｜|](?<word>(?:${NOTE}|(?!［＃)[^｜|《])+)《(?<reading>[^》]+)》|` +
       `(?<kanji>(?:${KANJI}|※(?:${NOTE}))+)《(?<kanjiReading>[^》]+)》|` +
       // A long run is taken at once, or each kanji in it would start another search.
-      `(?<text>${KANJI}{20,})|${NOTE}`,
+      `(?:${KANJI}|※(?:${NOTE})){20,}|※?(?:${NOTE})`,
     "gu",
   ),
   marked: /｜(?<word>[^｜|《》\n]+)《(?<reading>[^｜|《》\n]+)》/gu,
   plain: /(?!)/g,
 };
+const NOTES = new RegExp(`※?(?:${NOTE})`, "g");
 
 /**
  * The one reading of a line that both the page and the count of its characters go by.
@@ -55,16 +65,24 @@ export function readLine(line: string, format: TextFormat): Piece[] {
 
   for (const match of line.matchAll(NOTATION[format])) {
     const { index: start, groups = {} } = match;
-    if (groups.text) continue;
     const reading = groups.reading ?? groups.kanjiReading;
-    if (!reading) add(start, start + match[0].length, { text: "", note: match[0] });
-    else {
-      const word = readLine(groups.word ?? groups.kanji, format);
+    if (reading) {
+      const wordStart = groups.word ? start + 1 : start;
+      const word = readLine(groups.word ?? groups.kanji, format).map((piece) => ({
+        ...piece,
+        start: piece.start + wordStart,
+        end: piece.end + wordStart,
+      }));
       add(start, start + match[0].length, {
         text: textOf(word),
         word,
         reading: textOf(readLine(reading, format)),
       });
+      continue;
+    }
+    for (const { 0: note, index } of match[0].matchAll(NOTES)) {
+      const piece = note[0] === "※" ? { text: describedCharacter(note) } : { text: "", note };
+      add(start + index, start + index + note.length, piece);
     }
   }
   readTextTo(line.length);
@@ -74,7 +92,8 @@ export function readLine(line: string, format: TextFormat): Piece[] {
 /** Whether a word in text from a web page has a reading. */
 export const hasReadings = (text: string) => text.search(NOTATION.marked) >= 0;
 
-const textOf = (pieces: Piece[]) => pieces.map(({ text }) => text).join("");
+/** What the page shows of these, without the readings. */
+export const textOf = (pieces: Piece[]) => pieces.map(({ text }) => text).join("");
 
 /** How many characters of a line are on the page. */
 export function shownLength(line: string, format: TextFormat): number {

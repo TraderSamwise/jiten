@@ -4,7 +4,6 @@ import {
   calcCharsPerPage,
   generateReaderHtml,
   getReaderProgressFlushMode,
-  keepBookMarkup,
   isBookFinished,
   bookTextToHtml,
   parseStoredBook,
@@ -470,8 +469,8 @@ export function useJapaneseReader({
   const appliedTransformSettingsRef = useRef<ReaderTransformSettingsSnapshot | null>(null);
   const bookmarkHighlightRequestRef = useRef(0);
   const scrollPosRef = useRef(0);
-  /** How long a book with no model is, as last saved or reported by the page. */
-  const wholeBookCharsRef = useRef(0);
+  /** How long the open book is. A place is saved only with it, or it would be converted again. */
+  const totalCharsRef = useRef(0);
   const pendingReadCompleteRef = useRef(false);
   const lastPersistedCharOffsetRef = useRef(0);
   const lastPersistedReadCompleteRef = useRef(false);
@@ -1306,7 +1305,7 @@ export function useJapaneseReader({
       bookId,
       charOffset,
       readComplete,
-      totalChars: modelRef.current?.totalChars,
+      totalChars: totalCharsRef.current,
     });
     lastPersistedCharOffsetRef.current = charOffset;
     lastPersistedReadCompleteRef.current = readComplete;
@@ -1425,19 +1424,29 @@ export function useJapaneseReader({
           }),
         );
         const activeLoad = load;
+        const saveConvertedPlace = async (charOffset: number, totalChars: number) => {
+          if (nextBook.totalChars === totalChars) return;
+          const readComplete = !!nextBook.readComplete;
+          await bookSource.saveProgress({ bookId, charOffset, totalChars, readComplete });
+          if (!overtaken()) lastPersistedCharOffsetRef.current = charOffset;
+        };
 
         if (hasRubyTags) {
           modelRef.current = null;
           hasSourceFuriganaRef.current = true;
           setHasSourceFurigana(true);
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "generatingPages");
+          const markup = parseStoredBook(nextBook.source, rawContent);
+          const charOffset = placeNow(markup, nextBook.source, rawContent, nextBook, 0);
           const { content, hasFuri } = await renderPreformattedReaderContent({
-            rawContent: keepBookMarkup(rawContent),
+            rawContent: markup.rawText,
             sourceDefault,
             showNames,
             showCounters,
             ruleLevels,
           });
+          if (overtaken()) return;
+          await saveConvertedPlace(charOffset, markup.totalChars);
           if (overtaken()) return;
           const bootSlice = newSlice({
             startChar: 0,
@@ -1445,12 +1454,12 @@ export function useJapaneseReader({
             html: content,
             hasFurigana: hasFuri,
           });
-          scrollPosRef.current = nextBook.charOffset;
-          wholeBookCharsRef.current = nextBook.totalChars;
+          scrollPosRef.current = charOffset;
+          totalCharsRef.current = markup.totalChars;
           const readerHtml = generateReaderHtml(content, {
             fontSize: nextBook.fontSize,
             isDark: currentIsDark,
-            targetLocalChar: nextBook.charOffset,
+            targetLocalChar: charOffset,
             sliceId: bootSlice.id,
             hasFurigana: hasFuri,
             pageAnimations: currentPageAnimations,
@@ -1527,19 +1536,11 @@ export function useJapaneseReader({
             hasFurigana: hasFuri,
             pageAnimations: currentPageAnimations,
           });
-          // With the total it was counted in, so that it is only ever converted once.
-          if (nextBook.totalChars !== model.totalChars) {
-            await bookSource.saveProgress({
-              bookId,
-              charOffset,
-              totalChars: model.totalChars,
-              readComplete: !!nextBook.readComplete,
-            });
-            if (overtaken()) return;
-            lastPersistedCharOffsetRef.current = charOffset;
-          }
+          await saveConvertedPlace(charOffset, model.totalChars);
+          if (overtaken()) return;
           // The document reports its position only once it has laid itself out.
           scrollPosRef.current = charOffset;
+          totalCharsRef.current = model.totalChars;
           appliedTransformSettingsRef.current = transformSnapshot;
           loadedBookSignatureRef.current = { bookId, rawContent };
           openDocument(bootSlice, readerHtml);
@@ -1590,7 +1591,7 @@ export function useJapaneseReader({
         if (hasRubyTags) {
           updateReaderLoadStage(load.token, load.stages, "generatingPages");
           const { content, hasFuri } = await renderPreformattedReaderContent({
-            rawContent: keepBookMarkup(rawContent),
+            rawContent: parseStoredBook(book.source, rawContent).rawText,
             sourceDefault: sourceFuriganaEnabled,
             showNames: readerNameFurigana,
             showCounters: readerCounterFurigana,
@@ -1825,14 +1826,6 @@ export function useJapaneseReader({
         } else if (msg.type === "scroll") {
           if (msg.sliceId !== sliceRef.current?.id) return;
           scrollPosRef.current = msg.charOffset;
-          if (!modelRef.current && msg.loadedEndChar !== wholeBookCharsRef.current) {
-            wholeBookCharsRef.current = msg.loadedEndChar;
-            // No place: sync may have moved the stored one since this book was opened.
-            void bookSource.saveProgress({
-              bookId,
-              totalChars: msg.loadedEndChar,
-            });
-          }
           const finished = isBookFinished({
             isLastPageOfWindow: !!msg.isLastPage,
             loadedEndChar: msg.loadedEndChar,
@@ -1986,8 +1979,6 @@ export function useJapaneseReader({
     },
     [
       appendBookmarkedWordsInSpan,
-      bookId,
-      bookSource,
       clearPendingTapTooltip,
       clearPendingTapTooltipTimer,
       dictDb,
@@ -2099,7 +2090,7 @@ export function useJapaneseReader({
   );
 
   const jumpPercent = useMemo(() => {
-    const totalChars = modelRef.current?.totalChars ?? wholeBookCharsRef.current;
+    const totalChars = totalCharsRef.current;
     if (totalChars <= 0) return 0;
     return Math.round((scrollPosRef.current / totalChars) * 100);
   }, [showJumpSlider, loadingState.runId]);
@@ -2107,7 +2098,7 @@ export function useJapaneseReader({
   const jumpToPercent = useCallback(
     async (percent: number) => {
       setShowJumpSlider(false);
-      const totalChars = modelRef.current?.totalChars ?? wholeBookCharsRef.current;
+      const totalChars = totalCharsRef.current;
       if (totalChars <= 0) return;
       const charOffset = Math.round((percent / 100) * totalChars);
       if (modelRef.current) {

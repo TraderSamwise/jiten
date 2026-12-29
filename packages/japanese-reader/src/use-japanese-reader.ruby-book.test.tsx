@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * JTN-39: a book that ships its own ruby is given to the page whole and has no
- * text model, so the only place known for it is the one the page reported.
+ * JTN-39: a book that ships its own ruby is given to the page whole, so the only
+ * place known for it is the one the page reported.
  */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -46,11 +46,15 @@ const CONTENT =
   "<ruby><rb>親譲</rb><rp>（</rp><rt>おやゆず</rt><rp>）</rp></ruby>りの無鉄砲で<br />\r\n".repeat(
     80,
   );
-/** What the page counts. Not what the hook could: the page alone knows its text. */
-const PAGE_CHARS = 1000;
+const LINE_CHARS = "親譲（）りの無鉄砲で\n".length;
+const PAGE_CHARS = LINE_CHARS * 80;
+/** The same with a note in each line, which versions before JTN-143 showed and counted. */
+const NOTED = CONTENT.replace(/<br/g, '<span class="notes">［＃改ページ］</span><br');
+const NOTED_CHARS = LINE_CHARS + "［＃改ページ］".length;
 /** Every kind of furigana turned off. */
 const NO_FURIGANA = { ...SETTINGS, sourceFuriganaEnabled: false };
 
+type OpenBook = { result: { current: ReturnType<typeof useJapaneseReader> } };
 type Posted = {
   type: string;
   html?: string;
@@ -107,7 +111,7 @@ function library(
   };
 
   /** `whileOpening` runs after the row is read and before the page says anything. */
-  async function open(whileOpening = () => {}) {
+  async function open(whileOpening: (hook: OpenBook) => unknown = () => {}) {
     const hook = renderHook(() =>
       useJapaneseReader({
         bookId: "b1",
@@ -132,7 +136,7 @@ function library(
       focus: () => {},
     };
     await waitFor(() => expect(hook.result.current.html).not.toBeNull());
-    whileOpening();
+    await whileOpening(hook);
 
     const send = (message: object) =>
       act(async () => {
@@ -183,14 +187,16 @@ describe("a book that ships its own ruby", () => {
     expect((await library({ charOffset: 640 }).open()).openedAt).toBe(640);
   });
 
-  test("its length is saved on opening, and its place is left alone", async () => {
+  test("its length is saved on opening, with its place", async () => {
     const { book, saves, open } = library({ charOffset: 640, readComplete: true });
     await open();
     expect(book).toMatchObject({ charOffset: 640, totalChars: PAGE_CHARS, readComplete: true });
-    expect(saves).toEqual([{ bookId: "b1", totalChars: PAGE_CHARS }]);
+    expect(saves).toEqual([
+      { bookId: "b1", charOffset: 640, totalChars: PAGE_CHARS, readComplete: true },
+    ]);
   });
 
-  test("saving the length leaves alone a place synced in while the book was opening", async () => {
+  test("a place synced in while the book was opening is left alone", async () => {
     const { book, open } = library({ charOffset: 100 });
     const reader = await open(() => Object.assign(book, { charOffset: 700, readComplete: true }));
     await reader.close();
@@ -228,7 +234,7 @@ describe("a book that ships its own ruby", () => {
 
   test("the slider opens at the percentage reached", async () => {
     const reader = await library().open();
-    await reader.report(250);
+    await reader.report(PAGE_CHARS / 4);
     await act(async () =>
       reader.hook.result.current.readerViewProps!.onMessage(JSON.stringify({ type: "percentTap" })),
     );
@@ -285,11 +291,11 @@ describe("a book that ships its own ruby", () => {
     const reader = await open();
     await act(async () => reader.hook.result.current.jumpToPercent(75));
     expect(reader.reloads()).toHaveLength(1);
-    expect(reader.reloads()[0]).toMatchObject({ targetLocalChar: 750 });
+    expect(reader.reloads()[0]).toMatchObject({ targetLocalChar: PAGE_CHARS * 0.75 });
     expect(reader.reloads()[0].html).toContain("<rt>おやゆず</rt>");
     // Left before the page answers: it is where the reader was going.
     await reader.close();
-    expect(book).toMatchObject({ charOffset: 750, readComplete: false });
+    expect(book).toMatchObject({ charOffset: PAGE_CHARS * 0.75, readComplete: false });
   });
 
   test("what the page reported before the slider moved it is not saved", async () => {
@@ -299,14 +305,47 @@ describe("a book that ships its own ruby", () => {
     await act(async () => reader.hook.result.current.jumpToPercent(75));
     await reader.report(100, beforeJump);
     await reader.close();
-    expect(book.charOffset).toBe(750);
+    expect(book.charOffset).toBe(PAGE_CHARS * 0.75);
   });
 
-  test("the slider does nothing until the page has counted the book", async () => {
-    const reader = await library({ charOffset: 0 }).open();
-    await reader.report(0, { loadedEndChar: 0 });
-    await act(async () => reader.hook.result.current.jumpToPercent(75));
-    expect(reader.reloads()).toHaveLength(0);
+  test("the slider goes by the length of today before the page has said anything", async () => {
+    const { book, open } = library({ rawContent: NOTED, totalChars: NOTED_CHARS * 80 });
+    const reader = await open((hook) => act(() => hook.result.current.jumpToPercent(75)));
+    await reader.close();
+    expect(book).toMatchObject({ charOffset: PAGE_CHARS * 0.75, totalChars: PAGE_CHARS });
+  });
+});
+
+describe("a place in a book whose notes were counted once", () => {
+  const then = { charOffset: NOTED_CHARS * 60, totalChars: NOTED_CHARS * 80 };
+
+  test.each([
+    ["in a new book", { totalChars: 0 }],
+    ["in one last left at its start by an old version", { totalChars: NOTED_CHARS * 80 }],
+    ["in one last left further on by it", then],
+  ])("%s is where it opens again", async (_name, row) => {
+    const { book, open } = library({ rawContent: NOTED, ...row });
+    const reader = await open();
+    expect(reader.openedAt).toBe(row === then ? LINE_CHARS * 60 : 0);
+    await reader.report(LINE_CHARS * 50);
+    await reader.close();
+    expect(book).toMatchObject({ charOffset: LINE_CHARS * 50, totalChars: PAGE_CHARS });
+    expect((await open()).openedAt).toBe(LINE_CHARS * 50);
+  });
+
+  test("is converted if an old version sends it while the book is open", async () => {
+    const { book, open } = library({ rawContent: NOTED, charOffset: 11, totalChars: PAGE_CHARS });
+    await (await open(() => Object.assign(book, then))).close();
+    expect(book).toMatchObject(then);
+    expect((await open()).openedAt).toBe(LINE_CHARS * 60);
+  });
+
+  test("is not converted again if a page is turned after that", async () => {
+    const { book, open } = library({ rawContent: NOTED, charOffset: 11, totalChars: PAGE_CHARS });
+    const reader = await open(() => Object.assign(book, then));
+    await reader.report(LINE_CHARS * 52);
+    await reader.close();
+    expect((await open()).openedAt).toBe(LINE_CHARS * 52);
   });
 });
 

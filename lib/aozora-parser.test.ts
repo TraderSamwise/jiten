@@ -35,7 +35,7 @@ describe("Ruby annotations", () => {
   });
 
   test.each([
-    ["a described character", "眼を※［＃「目＋爭」、第3水準1-88-85］《みは》って", "※", "みは"],
+    ["a described character", "眼を※［＃「目＋爭」、第3水準1-88-85］《みは》って", "睜", "みは"],
     ["one after a kanji", "と躊※［＃「足へん＋厨」］《ちゅうちょ》する", "躊※", "ちゅうちょ"],
     ["two of them", "と※［＃「口＋它」］※［＃「口＋它」］《たた》と", "※※", "たた"],
     ["a repeated kanji", "と人々《ひとびと》は", "人々", "ひとびと"],
@@ -98,6 +98,42 @@ describe("Emphasis dots (bouten)", () => {
     expect(
       parseAozoraToHtml("絶対［＃「絶対」に傍点］に必要<［＃「必要<」に傍点］です、絶対に"),
     ).toBe(`<p>${dots("絶対")}に${dots("必要&lt;")}です、絶対に</p>`);
+  });
+
+  test("a note that quotes a described character puts dots on it, and is not shown", () => {
+    const gaiji = "※［＃「目＋爭」、第3水準1-88-85］";
+    expect(parseAozoraToHtml(`眼を${gaiji}る［＃「${gaiji}る」に傍点］と`)).toBe(
+      `<p>眼を${dots("睜る")}と</p>`,
+    );
+    expect(parseAozoraToHtml(`山${gaiji}［＃「${gaiji}」に「（節）」の注記］。`)).toBe(
+      "<p>山睜。</p>",
+    );
+  });
+
+  test.each([
+    ["text in brackets", "［第一章］［＃「［第一章］」は中見出し］あ", "［第一章］あ"],
+    ["a gaiji", "石［＃「※［＃「石」、U+25954］」に傍点］あ", "石あ"],
+    ["an opening bracket", "［中略［＃「［中略」はママ］本文です。］終", "［中略本文です。］終"],
+    ["a bracket, not in quotes", "あ［＃［はママ］い［う］え", "あい［う］え"],
+  ])("a note that quotes %s is not shown, and what follows is", (_name, text, shown) => {
+    expect(parseAozoraToHtml(text)).toBe(`<p>${shown}</p>`);
+  });
+
+  /** The tail of a note on the page is a small fault, and text of the book gone is not. */
+  test.each([
+    [
+      "［中略［＃「［中略」はママ］本文です。後略］［＃「後略］」はママ］終わり",
+      "［中略本文です。後略］」はママ］終わり",
+    ],
+    [
+      "［七月［＃「［七月」は底本では「七月」］に山へ行った。八月］［＃「八月］」は底本では「八月」］。",
+      "［七月に山へ行った。八月］」は底本では「八月」］。",
+    ],
+    ["［「あ」と言う［＃「［「あ」と」はママ］本文。］終わり", "［「あ」と言う本文。］終わり"],
+    ["［［あ［＃「［［あ」はママ］本文］］終わり", "［［あ本文］］終わり"],
+    ["［＃行頭の「はママ］はい」と［＃「え」はママ］終わり", "はい」と終わり"],
+  ])("a note takes no text with it: %s", (text, shown) => {
+    expect(parseAozoraToHtml(text)).toBe(`<p>${shown}</p>`);
   });
 
   test("a note with its word elsewhere adds nothing", () => {

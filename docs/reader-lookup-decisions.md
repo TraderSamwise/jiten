@@ -1853,7 +1853,7 @@ Accepted:
 
 - An Aozora download without ruby loses its formatting: indents, heading size,
   blank lines, and the bold or italic that stood in for emphasis dots (9 of the 44).
-  A gaiji, which was a picture that could not load, is `※`.
+  A gaiji, which was a picture that could not load, is `※`. JTN-143 shows its character.
 - A place saved in one of those downloads is kept in the first ten pages. Further
   on it counted the tags before the loaded slice, and those are taken out by
   proportion when the book opens. That is close where the tags are spread evenly
@@ -2010,7 +2010,8 @@ of which 1% could not be judged:
 Accepted:
 
 - With all furigana off, the reading of a described character is hidden like any
-  other, and `※` says nothing by itself. The reading used to show, as text.
+  other, and `※` says nothing by itself. The reading used to show, as text. Since JTN-143
+  the character itself is there, if its note names it.
 - A cut inside an emphasised word leaves the word without its dots. So does ruby
   between the word and its note, which none of the 50 has.
 - In imported text, brackets around a name straight after `々`, `〆` or `ヶ` are now
@@ -2062,8 +2063,6 @@ characters is parsed in about 100 ms under Node, where it took 20. A slice takes
 it took 15, since the model keeps where each line starts. A run of 20 kanji or more is taken
 at once: without that, 40,000 in a row took 8 seconds.
 
-Accepted: an unclosed `［＃` with a note later in its line hides what is between them.
-
 **Saved places.** `placeNow()` (`former-places.ts`) converts a place that was saved with
 another length, and took over what `barsNotCounted()` did for JTN-72. The page always counted
 what it showed from the start of the slice it had loaded. So it finds where the slice began
@@ -2095,6 +2094,63 @@ Accepted: a device that has not updated scales the part of a new place before it
 pages by length. It opens 9 to 30 characters off in the made-up texts, 0.7 and 1.7 in two
 real ones. That adds up if a book goes to and fro without being read, to 144 after five
 rounds in the worst, and ends when both devices have updated.
+
+### Aozora's gaiji are characters, and its editors' notes are not printed
+
+2026-12-28, JTN-143. A character that Shift_JIS lacks is a picture in Aozora's XHTML, and
+`※` with a note in its text. The reader has no such pictures, so a book with ruby of its own
+showed a broken image, and any other book `※`. A book with ruby also printed the notes,
+`［＃改ページ］` or that a word is misprinted in the source, and other pictures as broken images.
+
+Most notes name the character by its code, `U+25954` or `第3水準1-88-85`, and that character is
+now on the page. The second is a place in JIS X 0213. `gaiji-table.ts` has its rows without
+the kanji that Shift_JIS has, 4,935 characters in 21 KB. A code that is no character, or one
+of ASCII, leaves `※`, so no note can put a tag into the page. Other notes are not shown, those
+that quote `［第一章］` or a word with a note of its own included. In the XHTML, the note on a `※`
+in a word with ruby comes after the whole word.
+
+All that the page shows, in six books with ruby, one without and two text files:
+
+|                                  | gaiji | now a character | notes printed |
+| -------------------------------- | ----- | --------------- | ------------- |
+| 1317, XHTML                      | 134   | 128             | 90 → 0        |
+| 61619, XHTML                     | 64    | 63              | 80 → 0        |
+| 3807, 45397, 48992, 55763, 50328 | 5     | 5               | 0             |
+| 1317, text file                  | 129   | 129             | 0             |
+| 61619, text file                 | 64    | 63              | tail of 1 → 0 |
+
+The seven that stay `※` in the XHTML have no code: accented Latin letters, which its notes
+only name, and a sign that Unicode lacks. In all nine the page and the model count alike.
+
+**Saved places** go through `placeNow()` as well. In a book with ruby the page counted the
+notes, and the stored length tells whether they were in it. Such a place is found in the
+markup of then and counted again without them. Of up to 60 places in each book, all open on
+the same text; one inside a note opens where the note was. In the text files all of 159
+places do, counted as the page of then did, which took a kanji of two units for one `※`.
+
+The hook saves a place only together with the length it was counted in, for such a book too.
+It used to save the length that the page reports, by itself, and later a place without one.
+With a row that an old version sent in between, that gave a place of one count and the length
+of the other, which was then converted for nothing. The model counts these books as the page
+does, with furigana on and off, so the page's report is not needed.
+
+Accepted:
+
+- A device that has not updated opens a new place in a book with ruby too early, by the notes
+  before it: at most 715 of 43,530 characters in 61619 and 1,631 of 309,714 in 1317. It also
+  saves its own length on opening, so the updated device converts that place again. That adds
+  up each time the book goes to and fro, to 3,575 and about 8,000 after five rounds, and ends
+  when both devices have updated. Books without notes are not affected.
+- `※［＃「※」は底本では「…、U+775C」］` in a text file shows the character of the correction.
+  None of the files has one. In the XHTML such a note is told apart.
+- A character that the font of a device lacks shows as an empty box where `※` was.
+- A note ends at the first `］`, but for that of a gaiji's note and of `［…］` in one `「」`
+  without other marks. So `［＃「後略］」はママ］`, which quotes a `］` alone, leaves `」はママ］`
+  on the page, as does one that quotes `［「あ」］`, or a note in a note in a note. None of the
+  books has one. Patterns that took these out too were tried on made-up lines in which notes
+  quote the text before them, and each also took text of the book, in 62 to 3,812 of 200,000.
+  This one took none. Only a note that never closes its `「` could.
+- `※` stays where a note names no code, though its description is dropped.
 
 ## Rejected
 

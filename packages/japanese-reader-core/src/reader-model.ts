@@ -1,4 +1,9 @@
-import { aozoraXhtmlToText, hasAozoraMarkup, stripAozoraBoilerplate } from "./aozora-parser";
+import {
+  aozoraXhtmlToText,
+  hasAozoraMarkup,
+  showAozoraMarkup,
+  stripAozoraBoilerplate,
+} from "./aozora-parser";
 import { hasReadings, readLine, shownLength, type Piece, type TextFormat } from "./book-notation";
 import { keepBookMarkup } from "./html-text";
 
@@ -106,9 +111,24 @@ export function shipsOwnRuby(source: string, rawContent: string): boolean {
   return source === "aozora" && RUBY_TAG.test(rawContent);
 }
 
-/** A book's text without its markup, if it is an Aozora download, which is XHTML. */
-export function storedText(source: string, rawContent: string): string {
-  return source === "aozora" ? aozoraXhtmlToText(rawContent) : rawContent;
+/** The markup of a book with ruby of its own, with one character for a line break, as on a page. */
+export function storedMarkup(rawContent: string): string {
+  return keepBookMarkup(rawContent).replace(/\r\n?/g, "\n");
+}
+
+/**
+ * A book's text without its markup, if it is an Aozora download, which is XHTML, and without
+ * what Aozora puts around it, if it is in its notation. Gaiji are no sign of that: they were
+ * only ※ before JTN-143, and what is taken off must stay the same for the places saved then.
+ */
+export function storedText(source: string, rawContent: string) {
+  const isDownload = source === "aozora";
+  const text = isDownload ? aozoraXhtmlToText(rawContent) : rawContent;
+  const format: TextFormat = hasAozoraMarkup(text) ? "aozora" : "plain";
+  const strip =
+    format === "aozora" &&
+    (!isDownload || hasAozoraMarkup(aozoraXhtmlToText(rawContent, { gaijiNotes: false })));
+  return { text: strip ? stripAozoraBoilerplate(text) : text, format };
 }
 
 /** The text of a book as it is stored, in the form its places are counted in. */
@@ -116,14 +136,12 @@ export function parseStoredBook(source: string, rawContent: string): TextModel {
   // Aozora's own ruby goes to the page whole, which counts all but the readings,
   // and a line break as one character however it is written.
   if (shipsOwnRuby(source, rawContent))
-    return parseBookContent(keepBookMarkup(rawContent).replace(/\r\n?/g, "\n"), "html");
+    return parseBookContent(showAozoraMarkup(storedMarkup(rawContent)), "html");
   // What comes from a web page has each reading marked, so any other bracket is text.
   if (source === "syosetu" || source === "article")
     return parseBookContent(rawContent, hasReadings(rawContent) ? "marked" : "plain");
-  const text = storedText(source, rawContent);
-  return hasAozoraMarkup(text)
-    ? parseBookContent(stripAozoraBoilerplate(text), "aozora")
-    : parseBookContent(text, "plain");
+  const { text, format } = storedText(source, rawContent);
+  return parseBookContent(text, format);
 }
 
 /** The number of the last line of which this is true, as it is of all before it, or -1. */
@@ -152,17 +170,20 @@ function readLineAt(model: TextModel, index: number): Piece[] {
   return pieces;
 }
 
+/** Where in its line the character is that has `shown` before it, if it is in these pieces. */
+function indexIn(pieces: Piece[], shown: number): number | undefined {
+  for (const { start, text, word } of pieces) {
+    if (shown === 0) return start;
+    if (shown < text.length) return word ? indexIn(word, shown) : start + shown;
+    shown -= text.length;
+  }
+}
+
 function textPlaceToRawIndex(model: TextModel, target: number): number {
   const number = lastLine(model, ({ place }) => place < target);
   const line = model.lines[number];
-  if (line) {
-    let { place } = line;
-    for (const { start, text } of readLineAt(model, line.index)) {
-      if (place + text.length > target || place === target)
-        return line.index + start + target - place;
-      place += text.length;
-    }
-  }
+  const at = line && indexIn(readLineAt(model, line.index), target - line.place);
+  if (at !== undefined) return line.index + at;
   return model.lines[number + 1]?.index ?? model.rawText.length;
 }
 
@@ -228,9 +249,10 @@ export function rawIndexOf(model: TextModel, target: number): number {
 /** How many characters the page shows of a line between two places in it. */
 function shownBetween(pieces: Piece[], from: number, to: number): number {
   let length = 0;
-  for (const { start, end, text } of pieces) {
-    const shared = Math.min(end, to) - Math.max(start, from);
-    if (shared > 0) length += Math.min(text.length, shared);
+  for (const { start, end, text, word } of pieces) {
+    if (start >= from && end <= to) length += text.length;
+    else if (word) length += shownBetween(word, from, to);
+    else length += Math.min(text.length, Math.max(0, Math.min(end, to) - Math.max(start, from)));
   }
   return length;
 }
@@ -316,11 +338,13 @@ function cutAt(
   const moveTo = (from: number, to: number) =>
     cutAt(model, edge === "end" ? to : from, edge, longest);
 
-  // A word and its reading are one.
-  const word = pieces.find(({ start, end, word }) => word && start < at && at < end);
-  if (word) {
-    const from = place - (at - word.start);
-    return moveTo(from, from + word.text.length);
+  // A word and its reading are one, and so is a note with the gaiji it describes.
+  const whole = pieces.find(
+    ({ start, end, text }) => text.length !== end - start && start < at && at < end,
+  );
+  if (whole) {
+    const from = place - shownBetween(pieces, whole.start, at);
+    return moveTo(from, from + whole.text.length);
   }
   // What is not counted stays with the text before it, so the place is the same:
   // the notes that end a line, and those on a word.
