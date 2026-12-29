@@ -106,7 +106,7 @@ export function useUser() {
 /**
  * Whether what Clerk says of who is signed in is from its server. `isLoaded` does not say so:
  * once it has given up on the server it is loaded too, with nobody or, on the web, with a user
- * made up from the cookie. Only the server gives a client its id.
+ * made up from the cookie. The client then has no id, or this one.
  */
 export function useIsAccountConfirmed(): boolean {
   if (LOCAL_MODE) return true;
