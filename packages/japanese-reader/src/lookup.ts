@@ -36,6 +36,8 @@ export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 interface CounterHint {
   /** Every counted form the surface can spell: いっかい is both 一回 and 一階. */
   countedForms: ReadonlySet<string>;
+  /** How the table reads the kanji or digits on the page, if it has one reading. */
+  reading?: string;
 }
 
 interface EntrySortContext {
@@ -228,6 +230,12 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // spelling of 自ずから/おのずから.
   if (isHeadwordEntrySurface(entry, context.matchedText)) score += 60;
 
+  // 二時 is ふたとき as well as にじ. In kanji commonness still pays more, so 十分 stays
+  // じゅうぶん; in digits the count wins, as in the furigana: 2分 is にふん, not にぶん.
+  if (entry.kana.some((kana) => kana.text === context.counterHint?.reading)) {
+    score += /[0-9０-９]/.test(context.matchedText) ? 200 : 80;
+  }
+
   if (isCounterEntry(entry)) {
     score -= 240;
     if (context.counterHint && isCounterSurfaceMatch(entry, context.counterHint)) {
@@ -328,6 +336,26 @@ async function maybeSortSingleKanjiTapEntries(params: {
   return [...entries].sort((a, b) => score(b) - score(a));
 }
 
+const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
+
+/**
+ * Whether the count is cut out of a longer one: 五人 has part of the number in 十五人,
+ * and 二時 is the front of 二時間.
+ */
+function isCutFromLongerCount(
+  text: string,
+  start: number,
+  end: number,
+  hints: ReadonlyMap<string, CounterHint>,
+): boolean {
+  if (!NUMERAL.test(text[start]) && text[start] !== "何") return false;
+  if (start > 0 && NUMERAL.test(text[start - 1])) return true;
+  for (let to = end + 1; to <= text.length; to++) {
+    if (hints.has(text.slice(start, to))) return true;
+  }
+  return false;
+}
+
 function scoreCounterHint(result: LookupResult, hint: CounterHint | null | undefined): number {
   if (!hint) return 0;
   return result.entries.some((entry) => isCounterSurfaceMatch(entry, hint)) ? 420 : 0;
@@ -361,7 +389,13 @@ async function buildCounterHintMap(
     const written = rows.filter((row) => row.combined_kanji === normalized);
     const spelled = written.length > 0 ? written : rows.filter((row) => row.reading === hiragana);
     if (spelled.length === 0) continue;
-    hints.set(surface, { countedForms: new Set(spelled.map((row) => row.combined_kanji)) });
+    // 何 is left to the dictionary: 何色 is なにいろ more often than なんしょく.
+    const readings = new Set(written.map((row) => row.reading));
+    const [reading] = readings.size === 1 && !normalized.startsWith("何") ? readings : [];
+    hints.set(surface, {
+      countedForms: new Set(spelled.map((row) => row.combined_kanji)),
+      reading,
+    });
   }
 
   return hints;
@@ -1582,7 +1616,10 @@ export async function smartLookupWithOffset(
           // onto 励む, which is a different answer, not a longer one.
           const score =
             scoreTapCandidate(text, result, start, hasCommon) +
-            (longerCountStarts.has(start) ? 0 : scoreCounterHint(result, counterHints.get(substr)));
+            (longerCountStarts.has(start) ||
+            isCutFromLongerCount(text, start, start + len, counterHints)
+              ? 0
+              : scoreCounterHint(result, counterHints.get(substr)));
           if (!asWritten && candidate.reasons.length > 0 && entriesAsWritten.length > 0) {
             result.entries = [
               ...sortedEntries,
