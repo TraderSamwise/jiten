@@ -30,6 +30,7 @@ import {
   shownFaces,
   sortFaces,
 } from "@/lib/card-faces";
+import { pointerTap, pressBesideGesture } from "@/lib/beside-gesture";
 import { viewportPosition } from "@/lib/viewport-position";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -48,6 +49,7 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { Pressable as Control } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBackground } from "@/components/ui/dialog";
@@ -361,7 +363,7 @@ function TypingInput({
           : "text-muted-foreground";
 
   return (
-    <Pressable onPress={() => inputRef.current?.focus()} className="items-center">
+    <Control pressedBy="pointer" onPress={() => inputRef.current?.focus()} className="items-center">
       {/* Furigana row (only when front face is kanji and display differs from reading) */}
       {frontFaceIsKanji &&
         displayDiffersFromReading &&
@@ -389,12 +391,15 @@ function TypingInput({
               ))}
             </View>
           )
-        ) : pitch ? (
-          <View style={{ opacity: 0 }} pointerEvents="none">
-            <PitchAccent accent={pitch} />
-          </View>
         ) : (
-          <Text className="text-sm text-transparent">{targetReading}</Text>
+          // Keeps the room of the reading, and lets no screen reader have it.
+          <View aria-hidden pointerEvents="none" style={{ opacity: 0 }}>
+            {pitch ? (
+              <PitchAccent accent={pitch} />
+            ) : (
+              <Text className="text-sm">{targetReading}</Text>
+            )}
+          </View>
         ))}
 
       {/* Display text with color coding */}
@@ -444,8 +449,18 @@ function TypingInput({
         placeholder="Type reading..."
         placeholderTextColor="#999"
       />
-    </Pressable>
+    </Control>
   );
+}
+
+const IS_WEB = Platform.OS === "web";
+
+/** Of a side of the card. A browser still reads out what is only transparent, and Tab finds it. */
+function seen(opacity: 0 | 1) {
+  "worklet";
+  return IS_WEB
+    ? { opacity, visibility: opacity ? ("visible" as const) : ("hidden" as const) }
+    : { opacity };
 }
 
 const BASE_FONT_SIZE = 84;
@@ -479,6 +494,10 @@ function scaledFontStyle(
 // --- Self-contained card view: owns flip animation, stats, content rendering ---
 interface StudyCardViewProps {
   item: QueueItem;
+  /** The one in view, and so the only one for the keys and screen readers. */
+  isCurrent: boolean;
+  /** What a screen reader on a phone can do with it besides turning it, by name. */
+  otherActions: Record<string, () => void>;
   status: CardStatus;
   initialFlipped: boolean;
   disableFlipAnimation: boolean;
@@ -509,6 +528,8 @@ const StudyCardView = React.memo(
   React.forwardRef<StudyCardViewHandle, StudyCardViewProps>(function StudyCardView(
     {
       item,
+      isCurrent,
+      otherActions,
       status,
       initialFlipped,
       disableFlipAnimation,
@@ -597,7 +618,7 @@ const StudyCardView = React.memo(
       return {
         backfaceVisibility: "hidden" as const,
         transform: [{ perspective: 1000 }, { rotateY: `${rotateX}deg` }],
-        opacity,
+        ...seen(opacity),
       };
     });
 
@@ -607,7 +628,7 @@ const StudyCardView = React.memo(
       return {
         backfaceVisibility: "hidden" as const,
         transform: [{ perspective: 1000 }, { rotateY: `${rotateX}deg` }],
-        opacity,
+        ...seen(opacity),
       };
     });
 
@@ -855,20 +876,39 @@ const StudyCardView = React.memo(
               <Check key={ci} size={14} className="text-green-500" style={{ marginRight: -4 }} />
             ))}
             {onMarkForReview && (
-              <GestureDetector gesture={Gesture.Tap().onEnd(() => runOnJS(onMarkForReview)())}>
-                <View style={{ padding: 8, marginVertical: -8, marginLeft: 2, marginRight: -8 }}>
-                  <Flag
-                    size={16}
-                    className={
-                      isMarkedForReview ? "text-amber-500 fill-amber-500" : "text-muted-foreground"
-                    }
-                  />
+              <GestureDetector gesture={pointerTap(onMarkForReview)}>
+                <View style={{ marginVertical: -8, marginLeft: 2, marginRight: -8 }}>
+                  <Control
+                    pressedBy="keys"
+                    aria-label="Flag for review"
+                    selected={!!isMarkedForReview}
+                    tabIndex={isCurrent ? 0 : -1}
+                    style={{ padding: 8 }}
+                    {...pressBesideGesture(onMarkForReview)}
+                  >
+                    <Flag
+                      size={16}
+                      className={
+                        isMarkedForReview
+                          ? "text-amber-500 fill-amber-500"
+                          : "text-muted-foreground"
+                      }
+                    />
+                  </Control>
                 </View>
               </GestureDetector>
             )}
-            <GestureDetector gesture={Gesture.Tap().onEnd(() => runOnJS(onInfoPress)())}>
-              <View style={{ padding: 8, marginVertical: -8, marginLeft: 2, marginRight: -8 }}>
-                <Info size={18} className="text-muted-foreground" />
+            <GestureDetector gesture={pointerTap(onInfoPress)}>
+              <View style={{ marginVertical: -8, marginLeft: 2, marginRight: -8 }}>
+                <Control
+                  pressedBy="keys"
+                  aria-label="Details"
+                  tabIndex={isCurrent ? 0 : -1}
+                  style={{ padding: 8 }}
+                  {...pressBesideGesture(onInfoPress)}
+                >
+                  <Info size={18} className="text-muted-foreground" />
+                </Control>
               </View>
             </GestureDetector>
           </View>
@@ -876,8 +916,29 @@ const StudyCardView = React.memo(
       );
     }
 
+    // Beside the text and the other buttons, never around them: a button holds no other control.
+    const turnButton = isCurrent && (
+      <Control
+        pressedBy="keys"
+        aria-label={flipped ? "Show question" : "Show answer"}
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: "100%",
+          height: "100%",
+          borderRadius: 12,
+          // The edge of the row would cut off an outline around the card.
+          outlineOffset: -2,
+        }}
+        {...pressBesideGesture(toggle, otherActions)}
+      />
+    );
+
     return (
-      <View style={{ flex: 1, position: "relative" }}>
+      <View style={{ flex: 1, position: "relative" }} aria-hidden={!isCurrent}>
+        {/* On a phone below the text, or a finger would find nothing else. */}
+        {Platform.OS !== "web" && turnButton}
         <Animated.View style={[frontFaceStyle, { flex: 1 }]}>
           <Card
             className="flex-1 items-center justify-center bg-secondary dark:bg-neutral-900"
@@ -898,6 +959,7 @@ const StudyCardView = React.memo(
             {renderBack()}
           </Card>
         </Animated.View>
+        {Platform.OS === "web" && turnButton}
       </View>
     );
   }),
@@ -1112,7 +1174,6 @@ function StudyScreen() {
   const cardsRef = useRef<StudyCard[]>([]);
   cardsRef.current = cards;
   const [cursor, setCursor] = useState(0);
-  const [originalCardCount, setOriginalCardCount] = useState(0);
   const [dueAtStart, setDueAtStart] = useState(0); // SRS: due reviews at session start (excludes new)
 
   // Derived state
@@ -1144,6 +1205,8 @@ function StudyScreen() {
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [statsVisible, setStatsVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
+  const [menuKey, setMenuKey] = useState(0);
+  const isMenuDialogOpen = settingsVisible || statsVisible;
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLongPressRef = useRef(false);
   const [longPressActive, setLongPressActive] = useState(false);
@@ -1535,7 +1598,6 @@ function StudyScreen() {
   function setQueueCards(items: QueueItem[], dueCount: number) {
     setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
     setCursor(0);
-    setOriginalCardCount(items.length);
     setDueAtStart(dueCount);
     completedSrsIdsRef.current.clear();
     if (items.length === 0) {
@@ -1756,7 +1818,6 @@ function StudyScreen() {
         );
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
-        setOriginalCardCount(items.length);
         if (items.length === 0) setSessionPhase("done");
         else setSessionPhase("studying");
       } else if (sessionMode === "simple_srs") {
@@ -1815,7 +1876,6 @@ function StudyScreen() {
             const seeded = refillDeque([], 0);
             setCards(seeded);
             setCursor(0);
-            setOriginalCardCount(seeded.length);
             setDueAtStart(countedItems.length);
             completedSrsIdsRef.current.clear();
             setSessionPhase("studying");
@@ -1824,7 +1884,6 @@ function StudyScreen() {
             newPoolRef.current = [];
             setCards([]);
             setCursor(0);
-            setOriginalCardCount(0);
             setDueAtStart(0);
             setSessionPhase("done");
             setLoading(false);
@@ -1861,7 +1920,6 @@ function StudyScreen() {
             const seeded = refillDeque([], 0);
             setCards(seeded);
             setCursor(0);
-            setOriginalCardCount(seeded.length);
             setDueAtStart(dueItems.length);
             completedSrsIdsRef.current.clear();
             setSessionPhase("studying");
@@ -1870,7 +1928,6 @@ function StudyScreen() {
             newPoolRef.current = [];
             setCards([]);
             setCursor(0);
-            setOriginalCardCount(0);
             setDueAtStart(0);
             setSessionPhase("done");
             setLoading(false);
@@ -1945,6 +2002,8 @@ function StudyScreen() {
   /** For a tap or a key, whose second one may land when the next card is already up. */
   function rate(handler: () => Promise<void>) {
     if (Math.abs(Date.now() - shownAtRef.current) < STRAY_TAP_MS) return;
+    // On web it takes the clicks a moment after it is there, and the keys once it has faded in.
+    if (isMenuDialogOpen) return;
     answer(handler);
   }
 
@@ -2811,6 +2870,8 @@ function StudyScreen() {
   }
 
   function handleGear() {
+    // The gear has the focus until the dialog has faded in.
+    if (isMenuDialogOpen) return;
     if (Platform.OS === "ios") {
       ActionSheetIOS.showActionSheetWithOptions(
         {
@@ -2825,6 +2886,14 @@ function StudyScreen() {
     } else {
       setMenuVisible(true);
     }
+  }
+
+  function leaveMenu(open: () => void) {
+    setMenuVisible(false);
+    // Gone in the step in which the dialog comes, or a second click would rate the card. The gear
+    // has the focus again by then, and the dialog gives it back to what had it.
+    if (Platform.OS === "web") setMenuKey((key) => key + 1);
+    open();
   }
 
   // --- Carousel measurements ---
@@ -2933,7 +3002,7 @@ function StudyScreen() {
     cursorCardRef.current?.toggle();
   }
 
-  const tapGesture = useMemo(() => Gesture.Tap().onEnd(() => runOnJS(handleTapGesture)()), []);
+  const tapGesture = useMemo(() => pointerTap(handleTapGesture), []);
 
   const composedGesture = useMemo(
     () => Gesture.Exclusive(panGesture, tapGesture),
@@ -3123,13 +3192,20 @@ function StudyScreen() {
     );
   }
 
-  const ratedCount = cards.filter((c) => c.status === "rated" && c.reQueueOf == null).length;
-  // SRS modes: count completed due cards (graduated out of learning), not just rated
-  const completedCount = isSrsMode ? completedSrsIdsRef.current.size : ratedCount;
-  const progressDenom = isSrsMode ? dueAtStart : dueAtStart || originalCardCount;
+  // SRS modes: count completed due cards (graduated out of learning), not just rated.
+  // In order: every showing, so a failed card adds the one it comes back for to both numbers.
+  const completedCount = isSrsMode
+    ? completedSrsIdsRef.current.size
+    : cards.filter((c) => c.status === "rated").length;
+  const progressDenom = isSrsMode ? dueAtStart : cards.length;
   const progress = progressDenom > 0 ? Math.min((completedCount / progressDenom) * 100, 100) : 0;
   // SRS: green as soon as all due cards completed (session continues with new cards)
   const allDueComplete = isSrsMode && progress >= 100 && dueAtStart > 0;
+
+  const otherActions = {
+    ...(hasPrev && { "Previous card": () => moveCursor(cursor - 1) }),
+    ...(hasNext && { "Next card": () => moveCursor(cursor + 1) }),
+  };
 
   return (
     <CustomHeaderScreen>
@@ -3159,7 +3235,7 @@ function StudyScreen() {
               })()
             : isSrsMode
               ? `${completedCount} / ${dueAtStart}${list?.entryCount ? ` (${list.entryCount})` : ""}`
-              : `${ratedCount + 1} / ${originalCardCount}`}
+              : `${completedCount + 1} / ${cards.length}`}
         </Text>
         {scope.multi ? (
           <View className="p-2">
@@ -3212,6 +3288,8 @@ function StudyScreen() {
                     <StudyCardView
                       ref={isCursor ? cursorCardRef : null}
                       item={studyCard.item}
+                      isCurrent={isCursor}
+                      otherActions={otherActions}
                       status={studyCard.status}
                       initialFlipped={studyCard.flipped}
                       disableFlipAnimation={!flipAnimationEnabled}
@@ -3395,9 +3473,10 @@ function StudyScreen() {
 
       {/* Web/Android action sheet menu */}
       <Modal
+        key={menuKey}
         visible={menuVisible}
         transparent
-        animationType="fade"
+        animationType="none"
         onRequestClose={() => setMenuVisible(false)}
         aria-label="Study menu"
       >
@@ -3411,19 +3490,13 @@ function StudyScreen() {
             }
           >
             <Pressable
-              onPress={() => {
-                setMenuVisible(false);
-                setSettingsVisible(true);
-              }}
+              onPress={() => leaveMenu(() => setSettingsVisible(true))}
               className="items-center py-4 border-b border-border"
             >
               <Text className="text-base text-foreground">Options</Text>
             </Pressable>
             <Pressable
-              onPress={() => {
-                setMenuVisible(false);
-                setStatsVisible(true);
-              }}
+              onPress={() => leaveMenu(() => setStatsVisible(true))}
               className="items-center py-4 border-b border-border"
             >
               <Text className="text-base text-foreground">Statistics</Text>

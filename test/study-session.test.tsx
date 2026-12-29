@@ -744,6 +744,43 @@ describe("a sequential list longer than a batch", () => {
   });
 });
 
+describe("the counter of a sequential list", () => {
+  const counter = () => document.body.textContent!.match(/\d+ \/ \d+/)?.[0];
+
+  it("counts a failed card once more, as it comes back", async () => {
+    await openBench({ mode: "add_order", words: 12 });
+    await openStudy();
+    const counted = [];
+    for (const answer of [
+      "Pass",
+      "Fail",
+      ...Array(7).fill("Pass"),
+      "Fail",
+      "Fail",
+      "Pass",
+      "Pass",
+    ]) {
+      counted.push(counter());
+      await press(new RegExp(`^${answer}`));
+    }
+    expect(counted).toEqual([
+      ...["1 / 10", "2 / 10", "3 / 11", "4 / 11", "5 / 11", "6 / 11", "7 / 11"],
+      ...["8 / 11", "9 / 11", "10 / 11", "11 / 12", "12 / 13", "13 / 13"],
+    ]);
+    expect(counter()).toBe("1 / 2"); // the next batch
+  });
+
+  it("no longer counts the showing that an answer taken back led to", async () => {
+    await openBench({ mode: "add_order", words: 3 });
+    await openStudy();
+    await press(/^Fail/);
+    expect(counter()).toBe("2 / 4");
+    await back(1);
+    await press(/^Pass/);
+    expect(counter()).toBe("2 / 3");
+  });
+});
+
 describe("the place in a sequential list", () => {
   const open = (words: number, study_position = 0) =>
     openBench({ mode: "add_order", words, list: { study_position } });
