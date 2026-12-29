@@ -814,6 +814,25 @@ describe.each(["srs", "simple_srs"] as const)(
       expect((await bench.cards())[1]).toMatchObject({ reps: 2, stability: 20, simpleN: 9500 });
     });
 
+    it("is possible past both answers to a word that was asked twice", async () => {
+      const bench = await openBench({ mode, words: 3 });
+      await openStudy();
+      await press(/^Fail/);
+      await wait(MINUTE); // in FSRS it comes back by the clock
+      let answers = 1;
+      for (let again = false; !again; answers++) {
+        again = shown() === 1;
+        await press(again ? /^Fail/ : /^Pass/);
+      }
+      expect(await bench.card(1)).toMatchObject({ reps: 2 });
+      await back(answers);
+      expect(shown()).toBe(1);
+      await press(/^Pass/);
+      expect(alerts).not.toHaveBeenCalled();
+      expect(await bench.card(1)).toMatchObject({ reps: 1, lapses: 0 });
+      expect(await events(bench)).toEqual(["1:1"]);
+    });
+
     it("is tried again after a write was refused in the middle of it", async () => {
       const bench = await openBench({ mode, words: 3 });
       await openStudy();
