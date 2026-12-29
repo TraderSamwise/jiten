@@ -70,6 +70,7 @@ export default function ConnectGameScreen() {
   /** Why the chosen words cannot be played */
   const [notice, setNotice] = useState<string | null>(null);
   const [navigating, setNavigating] = useState(false);
+  const [headerBottom, setHeaderBottom] = useState(0);
   const [phase, setPhase] = useState<Phase>("select");
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -343,7 +344,11 @@ export default function ConnectGameScreen() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <CustomHeaderScreen>
         {/* Header */}
-        <View className="flex-row items-center px-4 py-3 border-b border-border" style={webBgStyle}>
+        <View
+          className="flex-row items-center px-4 py-3 border-b border-border"
+          style={webBgStyle}
+          onLayout={({ nativeEvent: { layout } }) => setHeaderBottom(layout.y + layout.height)}
+        >
           <Pressable onPress={handleClose} className="p-1 mr-3" accessibilityLabel="Close">
             <X size={24} className="text-foreground" />
           </Pressable>
@@ -467,19 +472,19 @@ export default function ConnectGameScreen() {
 
         {/* Playing */}
         {phase === "playing" && gameState && (
-          <View className="flex-1">
+          <>
             <PlayField state={gameState} now={now} onStateChange={handleStateChange} />
-            {/* Pause overlay */}
+            {/* Pause overlay, also over the labels that float over the field */}
             {gameState.pausedFor.size > 0 && (
               <View
-                className="absolute inset-0 items-center justify-center bg-black/60"
-                style={{ zIndex: 50 }}
+                className="absolute inset-x-0 bottom-0 items-center justify-center bg-black/60"
+                style={{ top: headerBottom, zIndex: 50 }}
               >
                 <Text className="text-3xl font-bold text-white mb-4">Paused</Text>
                 <Button label="Resume" onPress={togglePause} />
               </View>
             )}
-          </View>
+          </>
         )}
 
         {/* Game over */}

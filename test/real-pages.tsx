@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
   tellFromBook: (_message: string) => {},
+  /** What the gestures of the page call, by its name. */
+  gesture: {} as Record<string, (event: object) => void>,
 }));
 
 vi.mock("react-native", async () => ({
@@ -45,7 +47,11 @@ vi.mock("react-native-reanimated", async () => {
 });
 vi.mock("react-native-gesture-handler", async () => {
   const { ScrollView } = await vi.importActual<any>("react-native-web");
-  const gesture: any = new Proxy({}, { get: () => () => gesture });
+  const take = (name: string) => (run: () => void) => {
+    if (name.startsWith("on")) h.gesture[name] = run;
+    return gesture;
+  };
+  const gesture: any = new Proxy({}, { get: (_, name: string) => take(name) });
   const Children = ({ children }: { children: React.ReactNode }) => children;
   return {
     Gesture: gesture,
@@ -283,6 +289,14 @@ export function closePage() {
 /** A tap on the percentage at the foot of a book. */
 export async function tapPercentage() {
   h.tellFromBook(JSON.stringify({ type: "percentTap" }));
+  await settle();
+}
+
+/** Of a page with one gesture: a swipe along these points of its view. */
+export async function swipe(points: { x: number; y: number }[]) {
+  await act(async () => h.gesture.onStart(points[0]));
+  for (const point of points) await act(async () => h.gesture.onUpdate(point));
+  await act(async () => h.gesture.onEnd(points.at(-1)!));
   await settle();
 }
 
