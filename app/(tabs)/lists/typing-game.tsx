@@ -28,6 +28,7 @@ import Animated, {
   withSequence,
   Easing,
 } from "react-native-reanimated";
+import { HiddenReading } from "@/components/HiddenReading";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -268,6 +269,7 @@ function WordBlock({
       style={{ opacity: completed ? 0.4 : isCurrent ? 1 : 0.5 }}
       onLayout={onLayout}
       onPress={() => router.push(`/lists/word/${entry.id}`)}
+      accessibilityLabel={showFurigana ? undefined : displayText}
     >
       {/* Furigana: pitch accent with colored text, plain colored text, or invisible placeholder */}
       {showFurigana && pitch ? (
@@ -303,12 +305,14 @@ function WordBlock({
             </Text>
           ))}
         </View>
-      ) : pitchForReserve ? (
-        <View style={{ opacity: 0 }} pointerEvents="none">
-          <PitchAccent accent={pitchForReserve} />
-        </View>
       ) : (
-        <Text className="text-base text-transparent">{getTargetReading(entry)}</Text>
+        <HiddenReading>
+          {pitchForReserve ? (
+            <PitchAccent accent={pitchForReserve} />
+          ) : (
+            <Text className="text-base">{getTargetReading(entry)}</Text>
+          )}
+        </HiddenReading>
       )}
 
       {/* Display text — with glow on correct completion */}

@@ -1,0 +1,42 @@
+import { Platform } from "react-native";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pressBesideGesture } from "./beside-gesture";
+
+const press = vi.fn();
+const previous = vi.fn();
+const { OS } = Platform;
+beforeEach(() => vi.clearAllMocks());
+afterEach(() => {
+  Platform.OS = OS;
+});
+
+/** What a double tap, or an action of the menu, comes to in react-native. */
+const act = (props: ReturnType<typeof pressBesideGesture>, actionName: string) =>
+  props.onAccessibilityAction!({ nativeEvent: { actionName } } as never);
+
+it.each(["ios", "android"] as const)("leaves the finger to the gesture on %s", (os) => {
+  Platform.OS = os;
+  expect(pressBesideGesture(press).onPress).toBeUndefined();
+});
+
+it("does the double tap of VoiceOver, and offers the rest by name", () => {
+  Platform.OS = "ios";
+  const props = pressBesideGesture(press, { "Previous card": previous });
+  expect(props.accessibilityActions).toEqual([{ name: "Previous card", label: "Previous card" }]);
+  props.onAccessibilityTap!();
+  expect([press.mock.calls.length, previous.mock.calls.length]).toEqual([1, 0]);
+  act(props, "Previous card");
+  expect([press.mock.calls.length, previous.mock.calls.length]).toEqual([1, 1]);
+});
+
+it("does the double tap of TalkBack, and offers the rest by name", () => {
+  Platform.OS = "android";
+  const props = pressBesideGesture(press, { "Previous card": previous });
+  expect(props.accessibilityActions!.map((action) => action.name)).toEqual([
+    "activate",
+    "Previous card",
+  ]);
+  act(props, "activate");
+  act(props, "Previous card");
+  expect([press.mock.calls.length, previous.mock.calls.length]).toEqual([1, 1]);
+});

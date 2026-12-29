@@ -203,6 +203,7 @@ function dictionary() {
     INSERT INTO kanji_characters (literal, stroke_count, meanings) VALUES
       ('猫', 11, '["cat"]'), ('犬', 4, '["dog"]');
     INSERT INTO kanji_radicals VALUES ('猫', '田'), ('猫', '艹');
+    INSERT INTO pitch_accents VALUES (2, 'いぬ', 2);
   `);
   for (const [id, kanji, kana, gloss] of [
     [1, "猫", "ねこ", "cat"],

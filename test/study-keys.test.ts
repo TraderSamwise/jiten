@@ -4,6 +4,7 @@
  */
 import { JSDOM, VirtualConsole } from "jsdom";
 import { afterAll, describe, expect, it } from "vitest";
+import { heard } from "./heard";
 import { createTestDb } from "./test-db";
 import { bundleWeb, STUBS, WebApp } from "./web-app";
 
@@ -204,6 +205,19 @@ class StudyApp extends WebApp {
     const found = (dialogs.length ? dialogs : all).at(-1) ?? this.named(name).at(-1);
     if (!found) throw new Error(`No "${name}" in ${this.document.body.textContent}`);
     return found;
+  }
+
+  /** What a screen reader finds on the page of the session. */
+  get heard() {
+    return heard(this.document.body).join(" | ");
+  }
+
+  /** The buttons that Tab goes to in the card, by name. */
+  get tabStops() {
+    const { getComputedStyle } = this.dom.window;
+    return this.visible<HTMLButtonElement>("button[aria-label]")
+      .filter((each) => each.tabIndex >= 0 && getComputedStyle(each).visibility !== "hidden")
+      .map((each) => each.getAttribute("aria-label"));
   }
 
   field(placeholder: string) {
@@ -622,6 +636,104 @@ describe.concurrent("a key of the study page", () => {
     expect(await app.answers()).toEqual([]);
     await app.key("Enter");
     expect(await app.answers()).toEqual(["1:0"]);
+  });
+});
+
+describe.concurrent("the card for a screen reader and Tab", () => {
+  it.each(["simple_srs", "srs", "add_order"])(
+    "keeps its answer until turned (%s)",
+    async (mode) => {
+      const app = await open(mode);
+      expect(app.heard).toContain("word1");
+      expect(app.heard).not.toMatch(/meaning|word[23]/);
+      await app.click("word1");
+      expect(app.heard).toContain("meaning1");
+      expect(app.heard).not.toMatch(/meaning[23]|word[23]/);
+      await app.key("2");
+      expect(app.heard).toContain("word2");
+      expect(app.heard).not.toMatch(/meaning|word[13]/);
+    },
+  );
+
+  it("keeps the reading that is to be typed", async () => {
+    const app = await open("simple_srs", "UPDATE lists SET typing_mode = 1");
+    expect(app.heard).toContain("w | o | r | d | 1");
+    expect(app.heard).not.toContain("ね");
+    app.focus(app.field("Type reading"));
+    await app.key("Enter");
+    expect(app.heard).toContain("ね");
+  });
+
+  it("has three buttons with names, and none in the cards beside it", async () => {
+    const app = await open();
+    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show answer"]);
+    await app.key("Enter");
+    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show question"]);
+    await app.key("Enter");
+    expect(app.tabStops).toEqual(["Flag for review", "Details", "Show answer"]);
+  });
+
+  it.each(["Enter", SPACE])(
+    "turns with its button there and back, and stores nothing (%j)",
+    async (key) => {
+      const app = await open();
+      app.focus("Show answer");
+      await app.key(key);
+      expect(app.heard).toContain("meaning1");
+      app.focus("Show question");
+      await app.key(key);
+      expect(app.heard).not.toContain("meaning1");
+      expect(await app.answers()).toEqual([]);
+    },
+  );
+
+  it("does not turn again and again while Enter is held on its button", async () => {
+    const app = await open();
+    app.focus("Show answer");
+    await app.key("Enter");
+    for (let i = 0; i < 3; i++) await app.key("Enter", { repeat: true });
+    expect(app.heard).toContain("meaning1");
+    expect(await app.answers()).toEqual([]);
+  });
+
+  it("is rated by 1 after its button, and Enter turns the next one", async () => {
+    const app = await open();
+    app.focus("Show answer");
+    await app.key("Enter");
+    await app.key("1");
+    await app.key("Enter");
+    expect(app.heard).toContain("meaning2");
+    expect(await app.answers()).toEqual(["1:0"]);
+  });
+
+  it("leaves no focus after a click, so that the next Enter rates once", async () => {
+    const app = await open();
+    await app.click("Show answer");
+    expect(app.heard).toContain("meaning1");
+    await app.key("Enter");
+    expect(await app.answers()).toEqual(["1:1"]);
+    expect(app.heard).not.toContain("meaning");
+  });
+
+  it("is flagged with its button, which says so, and is not turned", async () => {
+    const app = await open();
+    const flag = () => app.at("Flag for review").getAttribute("aria-pressed");
+    const flags = () => app.db.getAllAsync("SELECT entry_id FROM review_marks");
+    expect(flag()).toBe("false");
+    app.focus("Flag for review");
+    await app.key(SPACE);
+    expect([flag(), await flags()]).toEqual(["true", [{ entry_id: 1 }]]);
+    await app.key("Enter");
+    expect(flag()).toBe("false");
+    expect(app.heard).not.toContain("meaning");
+    expect(await app.answers()).toEqual([]);
+  });
+
+  it("opens the word with its button", async () => {
+    const app = await open();
+    app.focus("Details");
+    await app.key("Enter");
+    expect(app.address).toContain("/lists/word/1");
   });
 });
 
