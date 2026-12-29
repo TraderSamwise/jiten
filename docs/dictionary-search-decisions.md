@@ -35,7 +35,7 @@ order of their JMdict number, so は gave 羽, on its side spelling は, before 
 particle, and the first card of "go" was the board game, not 行く.
 
 Every one of the 22,575 common words has an `entries.jlpt_level`: from a frequency list for
-15,363 of them, from the JLPT vocabulary lists for 6,699, and by hand for 513 (see
+15,355 of them, from the JLPT vocabulary lists for 6,699, and by hand for 521 (see
 `source` in `data/jlpt-words.csv`). That is the nearest thing to a frequency that the dictionary has.
 
 `frequencyOf()` is the one place that turns it into SQL: a level is worth 10, the length 0 to 7
@@ -128,7 +128,9 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
 ### Accepted losses
 
 - **Lost with the levels of version 27.** 故郷 gives こきょう before ふるさと, 主 ぬし before
-  おも, むね 棟 before 胸, "an" 餡 before 案.
+  おも, むね 棟 before 胸, "an" 餡 before 案, しょうちゅう 掌中 before 焼酎, しんじょう 身上 before
+  信条. カツ gives 勝つ before the cutlet and セント 遷都 before the cent: the search
+  makes no difference between hiragana and katakana, and both words fell a level or more.
 - **The rarer of two words has the better level.** なく 鳴く before 泣く, たより 頼り before 便り,
   ひなん 避難 before 非難, ゆうかん 夕刊 before 勇敢, してき 私的 before 指摘, おろか 疎か before
   愚か, しょく 食 before 職, かる 駆る before 刈る, しん 心 before 新, へい 兵 before 塀,

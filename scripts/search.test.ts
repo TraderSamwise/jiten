@@ -119,8 +119,8 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
   });
 
   afterAll(async () => {
-    await db.closeAsync();
-    await extDb.closeAsync();
+    await db?.closeAsync();
+    await extDb?.closeAsync();
     fs.rmSync(dir, { recursive: true });
   });
 
