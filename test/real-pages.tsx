@@ -118,6 +118,10 @@ vi.mock("expo-router", () => {
   };
   return {
     router,
+    Redirect: ({ href }: { href: string }) => {
+      React.useEffect(() => void h.visited.push(href), [href]);
+      return null;
+    },
     useRouter: () => router,
     useNavigation: () => navigation,
     useLocalSearchParams: () => h.params,

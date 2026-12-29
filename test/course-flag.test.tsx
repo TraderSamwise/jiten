@@ -7,17 +7,27 @@
  */
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { openDatabases, setCourse, type UserDb } from "./real-pages";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDatabases, openPage, setCourse, visited, type UserDb } from "./real-pages";
+import { createTestDb } from "./test-db";
+import ListScreen from "@/app/(tabs)/lists/[id]";
+import StudyScreen from "@/app/(tabs)/lists/study";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { getUserDrizzle } from "@/db/drizzle";
+import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { recordConfusion, type PracticeMode } from "@/lib/practice-logger";
+import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
+import { forgetBuiltInLists } from "@/stores/built-in-lists";
 import {
   getCurrentStreak,
   getDailyActivity,
   getDaySessionsWithEvents,
   getRecentSessions,
   getTodaySummary,
+  getTopConfusionPairs,
 } from "@/lib/practice-stats";
 import { getLogicalToday } from "@/lib/day-boundary";
 import { useFlagsStore } from "@/stores/flags";
@@ -207,4 +217,150 @@ it("deletes the progress in the course only when it is named, or with everything
   setFlag(true);
   render(<DeleteDataModal visible onClose={() => {}} isSignedIn={false} />);
   expect(text()).toContain("Course Progress");
+});
+
+it("leaves the course's mix-ups out of those of all lists", async () => {
+  const drizzle = getUserDrizzle(db);
+  const mixUp = (a: string, b: string, list?: string, mode?: PracticeMode) =>
+    recordConfusion(
+      drizzle,
+      { entryId: 0, kanjiLiteral: a },
+      { entryId: 0, kanjiLiteral: b },
+      "visual_kanji",
+      list,
+      mode,
+    );
+  await mixUp("大", "犬", undefined, "rtk_recognise");
+  await mixUp("土", "士", undefined, "rtk_recognise");
+  await mixUp("土", "士", "mine", "flashcard");
+  const pairs = async () =>
+    (await getTopConfusionPairs(db)).map((pair) => `${pair.kanjiLiteralA}${pair.confusionCount}`);
+  setFlag(false);
+  expect(await pairs()).toEqual(["土1"]);
+  setFlag(true);
+  expect(await pairs()).toEqual(["土2", "大1"]);
+});
+
+it("keeps the cards of lessons in a backup of a device that has no lesson lists", async () => {
+  setFlag(false);
+  // As a sync writes them.
+  await db.runAsync("PRAGMA foreign_keys = OFF");
+  await db.runAsync(
+    `INSERT INTO srs_cards (id, list_id, entry_id, kanji_literal, due, stability, difficulty,
+       elapsed_days, scheduled_days, reps, lapses, state, created_at, updated_at)
+     VALUES ('c', 'default-rtk-lesson-3', 0, '猫', ?, 3, 5, 1, 4, 2, 0, 2, ?, ?)`,
+    [NOW, NOW, NOW],
+  );
+  await db.runAsync(
+    `INSERT INTO review_logs (id, card_id, rating, state, due, stability, difficulty,
+       elapsed_days, scheduled_days, reviewed_at)
+     VALUES ('r', 'c', 3, 2, ?, 3, 5, 1, 4, ?)`,
+    [NOW, NOW],
+  );
+  await db.runAsync("PRAGMA foreign_keys = ON");
+  const { tables } = await attemptBackup(db);
+
+  const fresh = createTestDb();
+  const result = await importBackup(fresh, JSON.stringify({ version: 1, tables }));
+  expect(result.refusedRows).toBe(0);
+  const lessons = () =>
+    fresh.getAllAsync(
+      `SELECT l.name, (SELECT COUNT(*) FROM list_entries WHERE list_id = l.id) AS words,
+         (SELECT COUNT(*) FROM review_logs) AS answers
+       FROM lists l JOIN srs_cards c ON c.list_id = l.id`,
+    );
+  expect(await lessons()).toEqual([{ name: "RTK Lesson 3", words: 0, answers: 1 }]);
+  await useListsStore.getState().load(fresh);
+  expect(useListsStore.getState().lists.map(({ id }) => id)).not.toContain("default-rtk-lesson-3");
+
+  // Once the course is there, the lesson gets its words and keeps the card.
+  const dictDb = { getAllAsync: async () => [] } as never;
+  const frames = new Map([["猫", { index: 40, keyword: null, lesson: 3 }]]);
+  await seedDefaultListsIfNeeded(fresh, dictDb, frames);
+  expect(await lessons()).toEqual([{ name: "RTK Lesson 3", words: 1, answers: 1 }]);
+  fresh.close();
+});
+
+describe("a link to a lesson", () => {
+  const LESSON = "default-rtk-lesson-10";
+  beforeEach(() => {
+    forgetBuiltInLists({ areGone: true });
+    useListsStore.setState({ lists: [], listsLoaded: false, scrollCache: {} });
+  });
+  const setFlagOnly = () => act(() => useFlagsStore.setState({ account: ["rtk"] }));
+
+  it("opens the Lists page without the flag", async () => {
+    setFlag(false);
+    await openPage(<ListScreen />, { id: LESSON });
+    expect(visited()).toContain("/lists");
+    expect(text()).not.toMatch(/lesson|does not exist/i);
+  });
+
+  it("waits for the course, and has its kanji then", async () => {
+    setFlagOnly();
+    const view = await openPage(<ListScreen />, { id: LESSON });
+    await settle();
+    expect(text()).not.toContain("does not exist");
+    setCourse(true);
+    view.rerender(<ListScreen key="again" />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(text()).toMatch(/Study \(1/);
+  });
+});
+
+it("asks a keyword card by its meaning until the course is there, and without it", async () => {
+  await db.runAsync(
+    `INSERT INTO lists (id, name, flashcard_mode, front_faces, back_faces, configured, created_at, updated_at)
+     VALUES ('k', 'Kanji', 'add_order', '["keyword"]', '["kanji"]', 1, ?, ?)`,
+    [NOW, NOW],
+  );
+  await db.runAsync(
+    `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, added_at, updated_at)
+     VALUES ('ke', 'k', 0, '猫', ?, ?)`,
+    [NOW, NOW],
+  );
+  await act(() => useListsStore.getState().load(db));
+  const front = async () => {
+    const view = await openPage(<StudyScreen />, { listId: "k" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    const shown = text();
+    view.unmount();
+    return shown;
+  };
+  setFlag(false);
+  expect(await front()).toMatch(/^1 \/ 1cat/);
+  act(() => useFlagsStore.setState({ account: ["rtk"] }));
+  expect(await front()).toMatch(/^1 \/ 1cat/);
+  setCourse(true);
+  expect(await front()).toMatch(/^1 \/ 1pussycat/);
+});
+
+it("offers the order of the course only with it, and remembers it", async () => {
+  await db.runAsync(
+    "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('k', 'Kanji', ?, ?)",
+    [NOW, NOW],
+  );
+  for (const [i, literal] of ["犬", "猫"].entries())
+    await db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at, updated_at)
+       VALUES (?, 'k', 0, ?, ?, ?, ?)`,
+      [literal, literal, i, NOW, NOW],
+    );
+  await act(() => useListsStore.getState().load(db));
+  await AsyncStorage.setItem("listSortModes", JSON.stringify({ k: "heisig" }));
+  const page = async () => {
+    useListsStore.setState({ scrollCache: {} });
+    const view = await openPage(<ListScreen />, { id: "k" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    const order = [...text()].filter((char) => "犬猫".includes(char)).join("");
+    fireEvent.click(screen.getByRole("button", { name: "List menu" }));
+    await settle();
+    const isOffered = text().includes("Heisig (RTK)");
+    view.unmount();
+    return [order, isOffered];
+  };
+  setFlag(false);
+  expect(await page()).toEqual(["犬猫", false]);
+  setFlag(true);
+  expect(await page()).toEqual(["猫犬", true]);
 });

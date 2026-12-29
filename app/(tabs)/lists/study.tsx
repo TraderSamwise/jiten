@@ -567,7 +567,7 @@ const StudyCardView = React.memo(
     const screenWidth = useContainerWidth();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
-    // row's own keyword rather than hiding the face until they arrive.
+    // course's keyword rather than hiding the face until they arrive.
     const { course } = useDatabase();
     const hasRtk = useFeature("rtk");
     const keywordText =
@@ -1180,7 +1180,7 @@ function StudyScreen() {
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
   const { webBgStyle } = useWebBackdrop();
-  const { dictDb, audioDb } = useDatabase();
+  const { dictDb, audioDb, course } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty, noteClock } = useSync();
@@ -3121,7 +3121,8 @@ function StudyScreen() {
   }
 
   // --- Card content config ---
-  const shown = (faces: CardFace[]) => sortFaces(hasRtk ? faces : withoutKeyword(faces));
+  // Until the course is there the meaning asks too, as a card without its front shows the kanji.
+  const shown = (faces: CardFace[]) => sortFaces(course ? faces : withoutKeyword(faces));
   const frontFaces = shown(list?.frontFaces ?? ["kanji"]);
   const backFaces = shown(list?.backFaces ?? ["english"]);
 

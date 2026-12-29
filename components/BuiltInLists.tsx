@@ -3,6 +3,7 @@ import { ActivityIndicator, View } from "react-native";
 import { Redirect } from "expo-router";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { LoadFailed } from "@/components/LoadFailed";
+import { useDatabase } from "@/db/provider";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useBuiltInLists, type BuiltInLists } from "@/hooks/useBuiltInLists";
@@ -55,8 +56,11 @@ function AfterPreparing({
   const isOpen = openedAt === deletions;
   const lists = useBuiltInLists(!isOpen);
   const hasWords = useListsStore((s) => s.lists.some((l) => l.id === id && !!l.entryCount));
+  // Without its words a lesson has to wait for the course, which is to come as the flag is on.
+  const { course } = useDatabase();
+  const lacksCourse = isCourseList(id) && !course && !hasWords;
   // What failed may be another list, or a repair. The Lists page tells of it.
-  const canOpen = lists.isReady || (!!lists.failure && hasWords);
+  const canOpen = !lacksCourse && (lists.isReady || (!!lists.failure && hasWords));
   if (canOpen && !isOpen) setOpenedAt(deletions);
   if (canOpen || isOpen) return children;
   const preparing = (

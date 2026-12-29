@@ -980,7 +980,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   useEffect(() => {
-    setFrames(null);
+    if (!hasRtk) setFrames(null);
+    // Those of the dictionary before are the same, so they stay until the new ones are read.
     if (!dictDb || !hasRtk) return;
     let isCurrent = true;
     loadFrames(dictDb).then(
