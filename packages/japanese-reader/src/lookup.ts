@@ -109,8 +109,22 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   // of that path takes 正直にしていれば from 直に to nothing.
   if (candidate.reasons.includes(SURU_NOUN_REASON)) return true;
   const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
+  // です and でございます are tagged as the copula and as no verb class, yet でした
+  // and でございました are their pasts.
+  if (tags.includes("cop") && /[でま]す$/.test(candidate.word)) return true;
   const entryMask = posTagsToTypeMask(tags);
   return entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0;
+}
+
+/** The entries a drag may answer for a candidate: only what the tap would accept. */
+async function entriesForSelection(
+  dictDb: ReaderSqlDb,
+  candidate: TapCandidate,
+): Promise<ReaderDictEntry[]> {
+  const entries = await lookupExactJapanese(dictDb, candidate.word);
+  return entriesAGuessMayLandOn(candidate, entries).filter((entry) =>
+    entryAdmitsTapInflection(candidate, entry),
+  );
 }
 
 const DIGIT_TO_KANJI: Record<string, string> = {
@@ -1056,10 +1070,7 @@ export async function selectionLookup(
         for (const candidate of candidates) {
           const guessed = candidateIsGuess(candidate);
           if (guessed && literalMatched) continue;
-          const entries = entriesAGuessMayLandOn(
-            candidate,
-            await lookupExactJapanese(dictDb, candidate.word),
-          );
+          const entries = await entriesForSelection(dictDb, candidate);
           if (entries.length > 0) {
             if (!guessed) literalMatched = true;
             const sortedEntries = sortEntriesForMatchedSurface(
@@ -1098,7 +1109,7 @@ export async function selectionLookup(
   const fullCandidates = deinflect(trimmed);
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
-    const entries = await lookupExactJapanese(dictDb, candidate.word);
+    const entries = await entriesForSelection(dictDb, candidate);
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
         entries,
@@ -1181,10 +1192,7 @@ async function findFirstWord(
     for (const candidate of candidates) {
       const guessed = candidateIsGuess(candidate);
       if (guessed && literalMatched) continue;
-      const allEntries = entriesAGuessMayLandOn(
-        candidate,
-        await lookupExactJapanese(dictDb, candidate.word),
-      );
+      const allEntries = await entriesForSelection(dictDb, candidate);
       // Raised by the literal itself, not by what is left after the entries
       // already shown are removed: a literal whose entries were all shown is
       // still a reading that needed no guess.
@@ -1262,10 +1270,7 @@ async function findBoundaryWord(
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
-        const allEntries = entriesAGuessMayLandOn(
-          candidate,
-          await lookupExactJapanese(dictDb, candidate.word),
-        );
+        const allEntries = await entriesForSelection(dictDb, candidate);
         if (!guessed && allEntries.length > 0) literalMatched = true;
         const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
 

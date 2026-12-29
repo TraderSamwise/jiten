@@ -151,17 +151,20 @@ in a full run of the first rule.
   うちにはいない, ここに 個々に in ここにはなにもない. Kana-run junk, as under Open.
 - 倒れそうなんだ and そうなんだ answer 遭難 where they answered 涙. Both are wrong;
   the old span was the better one. 学生なんだから answers 何だか, also wrong.
-- なん tapped in それなんぼ answers それな, where it answered 何ぼ. The other two
-  characters of なんぼ still find it.
+- A tap on な in それなんぼ answers それな, where it answered 何ぼ. ん and ぼ still
+  find it.
+- いってきた answers 一滴 where it answered 一手. Both are wrong; it is 行ってきた.
 - 44 readings tapped as a bare kana word stop short, because the word they spell
   is not a count and is not common: ろくじ 六時, はちじ 八時, ごび 語尾,
   きゅうご 救護, ななし 名無し. 六時 and 八時 come back once the table has a row
   for 時, which it lacks.
-- **Dragging over a kana word** can lose a rare word to a common one that is only
-  reached by deinflection: きゅうかく 嗅覚 gives 球界, さんすい 山水 gives 算数, ごび
-  語尾 gives 五分. The selection paths always ranked that way, and the counter
-  bonus hid it for words that sound like a count. 35 of 1,356 selections made
-  from 678 counter readings change, nearly all like this.
+- **A drag over several words that opens a paragraph** loses the bonus on its
+  first word, because a drag only looks up counter readings from the first
+  character it is given. きゅうかくをみる answered 嗅覚 and then 球界: 35 of 1,356
+  such selections, and none of 11,034 taken from running text. A drag over
+  exactly one word was never affected, its own spelling comes first; only the
+  order of homophones can differ, ごう 号 before 合. The cause is fixed under
+  "A drag asks for the word class too".
 
 Rejected on the way: no bonus for kana at all loses ろくにん, さんそく and
 いちばんめ; paying every word marked "usually kana" loses 休暇, 散歩 and 五つ.
@@ -1345,6 +1348,49 @@ says something the tap walk could not.
 **The expansion step had no literal-first gate either**, which is where the
 negative rules above would have spoken over an entry on a drag. It has one now,
 as do `findFirstWord` and `findBoundaryWord`.
+
+### A drag asks for the word class too
+
+The tap asks whether an entry can be the part of speech its deinflection needs
+(`entryAdmitsTapInflection`). The drag never did, so the noun 球界 was a reading
+of きゅうかく, as if it were the adverb of an adjective, and なった was ナウ.
+
+All four steps of a drag now ask it: the expansion past the edges, the whole
+selection deinflected, `findBoundaryWord` and `findFirstWord`.
+
+Measured on 13,615 selections of 2 to 14 characters, cut from the first 13,000
+characters of `bocchan.txt` and from two children's stories, with the ten
+characters either side that the reader sends:
+
+| selection                | count  | any answer changes | first answer changes |
+| ------------------------ | ------ | ------------------ | -------------------- |
+| exactly one word         | 2,195  | 47                 | 0                    |
+| several words, or a part | 11,420 | 822                | 273                  |
+
+| selected                   | was  | now         |
+| -------------------------- | ---- | ----------- |
+| 手が自由に**なった**       | ナウ | 成る        |
+| 何を**やっても**同じ       | 奴   | 遣る        |
+| 大人しくすれば**よかった** | 宵   | 良い        |
+| 到底人に**好かれる**       | 良く | 好く        |
+| 穴を**ほって**             | 報   | 掘る        |
+| お前**のよう**なもの       | 乗る | の, then 様 |
+
+Where a selection starts or ends inside a word, one wrong answer often replaces
+another: 盛る for もなかった becomes 最中.
+
+**The tap changes in one place, でした.** です is tagged as the copula and as no
+verb class, so the question refused it, and 山奥でした answered 出. The copulas in
+です and ます are now let through: 33 taps in the two texts, all でした, all right.
+`check:tap-consistency` stays at 98.2% / 112.
+
+**Accepted:** 金になった answers 金 and になった, where it answered 金になる. That
+entry is tagged as an expression and an adjective, never as a verb, and the tap
+already read it this way. 5 selections.
+
+**Rejected: the word as written always beats an inflected one.** It also fixes
+嗅覚, and moves 474 of 11,034 selections, mostly the wrong way: いて becomes 射手,
+みた becomes 与, がする becomes 臥する, よかろう becomes 良かろう.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
