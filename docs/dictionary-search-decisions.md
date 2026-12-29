@@ -35,7 +35,7 @@ order of their JMdict number, so は gave 羽, on its side spelling は, before 
 particle, and the first card of "go" was the board game, not 行く.
 
 Every one of the 22,575 common words has an `entries.jlpt_level`: from a frequency list for
-15,363 of them, from the JLPT vocabulary lists for 6,698, and by hand for 514 (see
+15,355 of them, from the JLPT vocabulary lists for 6,699, and by hand for 521 (see
 `source` in `data/jlpt-words.csv`). That is the nearest thing to a frequency that the dictionary has.
 
 `frequencyOf()` is the one place that turns it into SQL: a level is worth 10, the length 0 to 7
@@ -71,33 +71,39 @@ the new order put 机 first for 案 and 息子 first for 息.
 ### Results
 
 These are the figures of this change alone. For conjugated forms the next section has newer ones.
-First word right, in % of the queries (by use):
+First word right, in % of the queries (by use). "After" is with the levels of dictionary version
+27, which gave each word the level of its own reading:
 
 | Query                    |     n | Before      | After       | Won | Lost |
 | ------------------------ | ----: | ----------- | ----------- | --: | ---: |
-| Kana                     | 2,769 | 89.9 (65.5) | 97.0 (98.7) | 224 |   26 |
-| Romaji                   | 2,764 | 90.9 (70.6) | 95.8 (90.1) | 151 |   14 |
-| Kanji                    | 2,418 | 98.4 (97.4) | 99.2 (99.2) |  26 |    7 |
-| Conjugated, in kanji     | 1,675 | 84.9 (70.1) | 86.0 (71.4) |  25 |    7 |
-| Conjugated, in kana      | 1,748 | 71.6 (43.9) | 74.7 (47.3) |  69 |   15 |
-| Conjugated, in romaji    | 1,750 | 69.9 (42.7) | 73.0 (46.0) |  68 |   15 |
-| English, picked by hand  |   402 | 62.9 (65.0) | 85.3 (78.2) | 100 |   10 |
-| English, "to" and a verb |    92 | 67.4 (68.9) | 81.5 (83.7) |  14 |    1 |
-| English, N5 to N3        | 3,583 | 76.6 (64.3) | 86.7 (75.4) | 422 |   61 |
+| Kana                     | 2,769 | 89.9 (65.5) | 97.0 (98.8) | 223 |   25 |
+| Romaji                   | 2,764 | 90.9 (70.6) | 95.8 (90.2) | 152 |   15 |
+| Kanji                    | 2,418 | 98.4 (97.4) | 99.5 (99.6) |  31 |    4 |
+| Conjugated, in kanji     | 1,675 | 84.9 (70.1) | 86.1 (71.4) |  25 |    4 |
+| Conjugated, in kana      | 1,748 | 71.6 (43.9) | 74.8 (47.3) |  71 |   15 |
+| Conjugated, in romaji    | 1,750 | 69.9 (42.7) | 73.1 (46.0) |  70 |   15 |
+| English, picked by hand  |   402 | 62.9 (65.0) | 86.1 (78.6) | 101 |    8 |
+| English, "to" and a verb |    92 | 67.4 (68.9) | 82.6 (84.5) |  15 |    1 |
+| English, N5 to N3        | 3,583 | 76.6 (64.3) | 86.8 (75.6) | 424 |   58 |
 
-The first card has the word in 93.8% of the queries picked by hand (86.3 before) and in 96.5%
+The first card has the word in 94.0% of the queries picked by hand (86.3 before) and in 96.5%
 of those from N5 to N3 (94.1).
 
 While typing, the word is among the first five:
 
 | Typed        | Before | After | By true frequency |
 | ------------ | -----: | ----: | ----------------: |
-| Two kana     |   27.7 |  35.0 |              77.7 |
+| Two kana     |   27.7 |  35.1 |              77.7 |
 | Three kana   |   75.7 |  78.8 |              96.3 |
-| Four letters |   47.5 |  57.5 |              91.8 |
+| Four letters |   47.5 |  57.6 |              91.8 |
 
 Five levels are coarse: hundreds of words share one. The last column is what a real frequency
 rank in the dictionary could reach, and needs a new dictionary.
+
+The levels before version 27 gave 石 as こく, 心 as しん, 米 as べい and 忠実 as まめ. Mending them
+moved the figures above by about one point at most. The comparison
+with the web below and what was tried and rejected were measured with the old levels. The web
+keeps those until the next published dictionary.
 
 The web has no full-text search and finds the English words another way. The Japanese part
 is the same code: 11,814 queries in kana and kanji give exactly the same lists on both. Of
@@ -107,7 +113,7 @@ find the same words: the web finds text inside a word too, and stems differently
 differed before this order as well.
 
 The small dictionary has the same columns and gains as much (kana 81.2 to 88.4, romaji 82.2 to
-87.1, English picked by hand 62.9 to 85.3). A search takes up to 0.4 ms longer with full-text search, where it takes 0.4 to
+87.1, English picked by hand 62.9 to 86.1). A search takes up to 0.4 ms longer with full-text search, where it takes 0.4 to
 9 ms on a desktop; without it, 140 to 470 ms, there is no difference beyond the noise of 2%.
 
 ### Search inside a list
@@ -121,29 +127,30 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
 
 ### Accepted losses
 
-- **The level is wrong for one reading.** 石 gives こく (level 5) before いし, 心 しん, 米 べい,
-  忠実 まめ, 分 ぶん; しん 心, へい 兵, ぶたい 部隊, さつ 札, もと 下. This is for the data to mend:
-  the frequency list counts 石 and 心 as they are written, whatever the reading.
+- **Lost with the levels of version 27.** 故郷 gives こきょう before ふるさと, 主 ぬし before
+  おも, むね 棟 before 胸, "an" 餡 before 案, しょうちゅう 掌中 before 焼酎, しんじょう 身上 before
+  信条. カツ gives 勝つ before the cutlet and セント 遷都 before the cent: the search
+  makes no difference between hiragana and katakana, and both words fell a level or more.
 - **The rarer of two words has the better level.** なく 鳴く before 泣く, たより 頼り before 便り,
   ひなん 避難 before 非難, ゆうかん 夕刊 before 勇敢, してき 私的 before 指摘, おろか 疎か before
-  愚か, しょく 食 before 職, かる 駆る before 刈る, がい 外 before 害.
-- **A kana word that is not the likeliest.** かね the particle before 金, ふん "hmm" before 分,
-  おっと "uh-oh" before 夫, ああ "like that" before 嗚呼; "ooku" gives オーク before 多く,
-  "chuu" 宙 before 中.
+  愚か, しょく 食 before 職, かる 駆る before 刈る, しん 心 before 新, へい 兵 before 塀,
+  ぶたい 部隊 before 舞台, さつ 札 before 冊, もと 下 before 元.
+- **A kana word that is not the likeliest.** かね the particle before 金, おっと "uh-oh" before 夫,
+  ああ "like that" before 嗚呼; "ooku" gives オーク before 多く, "chuu" 宙 before 中.
 - **Equals.** The number of meanings settles けん 剣 before 件, しょうたい 正体 before 招待, もえる
   萌える before 燃える, なおる 直る before 治る, いらい 依頼 before 以来, じはん 自販 before 時半,
   じゅうだい １０代 before 重大, いっかい 一階 before 一回. In kanji it only does for verbs and
   adjectives: １日 gives ついたち before いちにち. The level puts 抱く だく before いだく.
 - **English.** "he" gives そいつ and あいつ before 彼 on the same card, as 彼 is level 4. "story"
-  お話 before 話, "telephone" テレホン before 電話, "word" 言 before 言葉, "early" 早々 before
-  早く, "life" 生涯 before 生活, "minute" 微細 before 分, "learn" 身につける before 覚える,
+  お話 before 話, "telephone" テレホン before 電話, "word" 言 before 言葉, "life" 生涯 before
+  生活, "learn" 身につける before 覚える,
   "fire" 放つ before 火, "safe" 大丈夫 before 安全, "if" なら before と.
 - **English, N5 to N3.** Another word with the same meaning has a better level. Each query is
-  followed by the word that is now first: he 其奴, if なら, like 如し, only のみ, lovely 愛しい,
-  space 空間, early 早々, life 生涯, word 言, want 欲する, rescue 救出, story お話, that is so
+  followed by the word that is now first: he 其奴, if なら, only のみ, lovely 愛しい,
+  space 空間, life 生涯, word 言, want 欲する, rescue 救出, story お話, that is so
   そうです, evening meal 夕飯, common 尋常, protect 庇う, breakfast 朝ごはん, a year 半年, force 部隊,
   expectation 思惑, pride プライド, miserable 情けない, furthermore 他にも, diligent 忠実, impact
-  インパクト, restoration 修復, give up 思い切る, fight 闘争, terrible すっごい, cover 埋める, hold in
+  インパクト, restoration 修復, give up 思い切る, fight 闘争, terrible すっごい, hold in
   one's arms 抱く, accomplish 全うする, guess 憶測, that is to say と言うことは, anyhow 兎もあれ,
   treatment 処遇, memory 見覚え, gold 金色, substance 実体, rope 縄, ghost 妖怪, elevation 高揚,
   bathroom 風呂場, damage ダメージ, illustration イラスト, performance 本番, softly ふわり, deterioration
@@ -151,17 +158,15 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
   combination コンビ, unreliable 頼りない, shell 砲弾, removal 撤収, moving 転移, sunset 暮れ, vitality
   生命力, tactics 戦法.
 - **While typing**, some words leave the first five for commoner ones: "kot" こと (3rd to 12th),
-  "tok" とき (2nd to 15th), ちゅ ちゅう (2nd to 11th), "tsuk" つき (2nd to 8th). 220 words enter
-  the first five after two kana and 47 leave; after four letters 283 and 51.
+  "tok" とき (2nd to 14th), ちゅ ちゅう (2nd to 11th), "tsuk" つき (2nd to 7th). 221 words enter
+  the first five after two kana and 46 leave; after four letters 284 and 51.
 
-### Three tests expected the old order
+### Two tests expected the old order
 
 - **"money"** gives お金 (level 5) before 金 (level 3). The new order is right: お金 is the
   everyday word, and 金 alone can be read きん, "gold".
 - **"text"** gives テキスト, whose whole meaning is "text". It gave 条文 and 本文, "text (of a
   law)" and "text (of a book)", only because their spellings are shorter.
-- **石** gives こく first. There the test was right and the data is wrong, see above. The test
-  now holds いし in second place, so that it fails when the data is mended.
 
 ### Tried and rejected
 
@@ -207,7 +212,7 @@ First word right, in % of the queries (by use), with the levels of dictionary ve
 | Kanji                 | 2,418 | 99.5 (99.6) | 99.6 (99.6) |   1 |    0 |
 
 All other figures of this section are with the levels before version 27, which the web keeps until the
-next published dictionary. The changes one by one:
+next published dictionary. The losses named below are the same with both. The changes one by one:
 
 | Query                 | Before      | Fewer rules first | Above beginnings | All         |
 | --------------------- | ----------- | ----------------- | ---------------- | ----------- |

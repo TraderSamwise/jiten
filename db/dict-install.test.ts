@@ -235,7 +235,8 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     published.exec(`
       CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT);
       INSERT INTO dict_meta VALUES ('version', '${DICT_BASE_VERSION}');
-      CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER, stroke_count INTEGER);
+      CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER, stroke_count INTEGER, jlpt_level INTEGER);
+      CREATE TABLE entries (id INTEGER PRIMARY KEY, jlpt_level INTEGER);
     `);
     published.close();
     setReply({ kind: "complete", bytes: fs.readFileSync(file) });

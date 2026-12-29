@@ -84,18 +84,13 @@ async function main() {
     console.log(`  ${inCorpus.size} of their spellings appear in the corpus`);
   }
 
-  const freq = await loadNovelFrequencies();
-  // The map is flat, keyed "term\treading" alongside bare terms. Invert it so a
-  // spelling's known readings can be asked for.
+  const { spellings } = await loadNovelFrequencies();
   const readingsOfTerm = new Map<string, { reading: string; rank: number }[]>();
-  for (const [key, rank] of freq) {
-    const tab = key.indexOf("\t");
-    if (tab < 0) continue;
-    const term = key.slice(0, tab);
-    const reading = key.slice(tab + 1);
-    const list = readingsOfTerm.get(term);
+  for (const { spelling, reading, rank } of spellings) {
+    if (reading === undefined) continue;
+    const list = readingsOfTerm.get(spelling);
     if (list) list.push({ reading, rank });
-    else readingsOfTerm.set(term, [{ reading, rank }]);
+    else readingsOfTerm.set(spelling, [{ reading, rank }]);
   }
 
   let compared = 0;
