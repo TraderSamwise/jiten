@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useAuth, useIsAccountConfirmed, useUser } from "@/lib/auth";
 import { flagsIn, type Flag } from "@/lib/flags";
@@ -19,11 +19,14 @@ export function useAccountFlags(): boolean {
   const { userId } = useAuth();
   const { user } = useUser();
   const [isKnown, setIsKnown] = useState(false);
+  /** Whoever was confirmed and is gone now has left, whether or not the server is heard again. */
+  const wasConfirmed = useRef(false);
   const flags = flagsIn(userId ? user?.publicMetadata : null);
 
   // Before anything is painted.
   useLayoutEffect(() => {
-    if (isConfirmed) {
+    if (isConfirmed || (wasConfirmed.current && !userId)) {
+      wasConfirmed.current = isConfirmed && !!userId;
       confirm(flags);
       setIsKnown(true);
       return;
@@ -45,7 +48,7 @@ export function useAccountFlags(): boolean {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
       user.reload().then(
-        (fresh) => isCurrent && fresh.createdAt && confirm(flagsIn(fresh.publicMetadata)),
+        (fresh) => isCurrent && isConfirmed && confirm(flagsIn(fresh.publicMetadata)),
         (err) => console.warn("[flags] could not ask for the account's flags", err),
       );
     });
@@ -53,7 +56,7 @@ export function useAccountFlags(): boolean {
       isCurrent = false;
       subscription.remove();
     };
-  }, [user]);
+  }, [user, isConfirmed]);
 
   return isKnown;
 }

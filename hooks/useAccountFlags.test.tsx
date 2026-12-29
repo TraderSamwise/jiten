@@ -37,7 +37,7 @@ const KEY = "account-flags";
 const RTK = { flags: { rtk: true } };
 const userWith = (publicMetadata: unknown, fresh: unknown = publicMetadata) => ({
   publicMetadata,
-  reload: async () => ({ publicMetadata: fresh, createdAt: new Date() }),
+  reload: async () => ({ publicMetadata: fresh }),
 });
 /** What a page sees each time it is drawn, once the flags are known. */
 let frames: boolean[];
@@ -98,12 +98,24 @@ it.each([
 it("keeps them beside a user that Clerk has made up without its server", async () => {
   h.storage.set(KEY, JSON.stringify(RTK));
   h.clerk = { isConfirmed: false, userId: "ann" };
-  h.user = { publicMetadata: {}, reload: async () => ({ publicMetadata: {}, createdAt: null }) };
+  h.user = { publicMetadata: {}, reload: async () => ({ publicMetadata: {} }) };
   start();
   await settle();
   await comeBack();
   expect(new Set(frames)).toEqual(new Set([true]));
   expect(h.storage.has(KEY)).toBe(true);
+});
+
+it("drops them for a user who has left, though the server is not heard", async () => {
+  h.clerk = { isConfirmed: true, userId: "ann" };
+  h.user = userWith(RTK);
+  const { rerender } = start();
+  h.clerk = { isConfirmed: false, userId: null };
+  h.user = null;
+  rerender();
+  await settle();
+  expect(isFeatureOn("rtk")).toBe(false);
+  expect(h.storage.has(KEY)).toBe(false);
 });
 
 it("does not take what was stored over what Clerk has said meanwhile", async () => {
@@ -131,7 +143,7 @@ it("follows a change when the app comes back, but not of an account that has lef
   h.clerk = { isConfirmed: true, userId: null };
   h.user = null;
   rerender();
-  answer({ publicMetadata: RTK, createdAt: new Date() });
+  answer({ publicMetadata: RTK });
   await settle();
   expect(isFeatureOn("rtk")).toBe(false);
   expect(h.storage.has(KEY)).toBe(false);

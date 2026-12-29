@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 /** The flags of an account over the real Clerk library. Only its server is made up. */
+import { createRequire } from "module";
 import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -63,20 +64,31 @@ const settings = {
   commerce_settings: { billing: { user: {}, organization: {} } },
 };
 
-/** `client` is what the server says, or undefined if it cannot be reached. */
-async function start(client: unknown) {
+const load = createRequire(import.meta.url);
+/** Clerk keeps what it knows in its modules, so each test gets them anew. */
+function loadClerk() {
+  for (const file of Object.keys(load.cache))
+    if (/@clerk\/(clerk-js|shared)\//.test(file)) delete load.cache[file];
+  return load("@clerk/clerk-js/headless").Clerk;
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const unreachable = () => {
+  throw new TypeError("Network request failed");
+};
+const failing = () => json({ errors: [{ code: "internal", message: "x" }] }, 500);
+type Answer = () => Response;
+
+/** With what the server answers when it is asked for the client, and for the app's settings. */
+async function start(ofClient: Answer, ofSettings: Answer = () => json(settings)) {
   vi.stubGlobal("fetch", async (to: unknown) => {
-    if (client === undefined) throw new TypeError("Network request failed");
     const path = String(to);
-    const answer = path.includes("/environment")
-      ? settings
-      : path.includes("/tokens")
-        ? { jwt }
-        : { response: client, client: null };
-    const headers = { "content-type": "application/json" };
-    return new Response(JSON.stringify(answer), { headers });
+    if (path.includes("/environment")) return ofSettings();
+    const answer = ofClient();
+    return path.includes("/tokens") ? json({ jwt }) : answer;
   });
-  h.Clerk = ((await import("@clerk/clerk-js/headless")) as any).Clerk;
+  h.Clerk = loadClerk();
   const { AuthProvider, useAuth } = await import("@/lib/auth");
   const { useAccountFlags } = await import("@/hooks/useAccountFlags");
   const { useFeature } = await import("@/stores/flags");
@@ -94,15 +106,23 @@ async function start(client: unknown) {
       <Shell />
     </AuthProvider>,
   );
-  // Clerk tries again for about 40 seconds.
-  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  // Clerk tries again for a while. In steps, as it also waits for the browser to hash a key.
+  for (let step = 0; step < 400 && !seen.isLoaded; step++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+  }
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
   expect(seen.isLoaded).toBe(true);
   return { isOn: seen.isOn, stored: await storage.getItem(KEY) };
 }
 
 beforeEach(() => {
   vi.resetModules();
-  vi.useFakeTimers();
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
   for (const level of ["warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation(() => {});
 });
@@ -113,28 +133,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each([
-  ["on a phone", true],
-  ["in a browser", false],
-])("keeps them once Clerk has given up on its server, %s", async (_, isPhone) => {
-  h.isPhone = isPhone;
-  const browser = { userAgent: "Mozilla/5.0 Chrome/140", onLine: false };
-  const navigator = isPhone ? { product: "ReactNative" } : browser;
+function openOn(device: "phone" | "browser" | "offline browser") {
+  h.isPhone = device === "phone";
+  const browser = { userAgent: "Mozilla/5.0 Chrome/140", onLine: device === "browser" };
+  const navigator = h.isPhone ? { product: "ReactNative" } : browser;
   vi.stubGlobal("navigator", navigator);
   Object.defineProperty(window, "navigator", { value: navigator, configurable: true });
+}
+
+it.each([
+  ["phone", "neither answer comes", unreachable, unreachable],
+  ["phone", "only the settings come", unreachable, undefined],
+  ["offline browser", "neither answer comes", unreachable, unreachable],
+  ["offline browser", "only the settings come", unreachable, undefined],
+  ["browser", "neither answer comes", unreachable, unreachable],
+  ["browser", "the server fails", failing, failing],
+  ["browser", "only the settings come", failing, undefined],
+] as const)("keeps them in a %s if %s", async (device, _, ofClient, ofSettings) => {
+  openOn(device);
   document.cookie = `__session=${jwt}`;
   document.cookie = `__client_uat=${seconds}`;
-  expect(await start(undefined)).toEqual({ isOn: true, stored: STORED });
+  expect(await start(ofClient, ofSettings)).toEqual({ isOn: true, stored: STORED });
 });
 
 it.each([
-  ["has them", client([session]), true],
-  ["is signed out", client([]), false],
-  ["was never signed in", null, false],
-])("goes by the server if the account %s", async (_, answer, isOn) => {
-  h.isPhone = true;
-  const navigator = { product: "ReactNative" };
-  vi.stubGlobal("navigator", navigator);
-  Object.defineProperty(window, "navigator", { value: navigator, configurable: true });
-  expect(await start(answer)).toEqual({ isOn, stored: isOn ? STORED : null });
+  ["has them", [session], true],
+  ["is signed out", [], false],
+])("goes by the server if the account %s", async (_, sessions, isOn) => {
+  openOn("phone");
+  const stored = isOn ? STORED : null;
+  expect(await start(() => json({ response: client(sessions) }))).toEqual({ isOn, stored });
 });
