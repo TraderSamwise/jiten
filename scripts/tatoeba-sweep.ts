@@ -143,8 +143,8 @@ async function sweep() {
 function diff(beforePath: string, afterPath: string) {
   const [before, after] = [beforePath, afterPath].map((path) =>
     readFileSync(path, "utf8")
-      .trim()
       .split("\n")
+      .filter(Boolean)
       .map((row) => row.split("\t")),
   );
   const taps = (rows: string[][]) => rows.map(([tap, piece]) => `${tap}\t${piece}`).join("\n");
