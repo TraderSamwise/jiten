@@ -336,7 +336,7 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Phase C: Select best match per surface (prefer common entries, deinflect conjugated forms)
    - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `irregularReading` flag.
 
-4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji.
+4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji. 来る is read as the form on the page (来た → き), not as its dictionary form.
 
 5. **Apply to HTML** — `applyFuriganaToHtml()` is a single-pass state machine that:
    - Skips HTML tags, existing `<ruby>` blocks, `<rt>` content

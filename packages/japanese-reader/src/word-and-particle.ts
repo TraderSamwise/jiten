@@ -1,0 +1,84 @@
+const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
+/** A particle that stands after a noun as it is. Not な and さ, which make 静かな and 早さ. */
+const PARTICLE = "[のがをにはへともやか]";
+const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
+const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
+
+function wordBeforeParticle(text: string): string | null {
+  return WORD_AND_PARTICLE.exec(text)?.[1] ?? null;
+}
+
+/** What `withoutWordAndParticle` asks about for `text`: 彼 for 彼の, 彼の and 彼 for 彼の人. */
+export function wordsInFront(text: string): string[] {
+  const before = wordBeforeParticle(text);
+  if (before !== null) return [before];
+  const start = GOES_ON_AFTER_PARTICLE.exec(text)?.[1];
+  return start ? [start, wordBeforeParticle(start)!] : [];
+}
+
+interface SpelledWord {
+  common: boolean;
+  kanji: readonly { text: string; common: boolean }[];
+  kana: readonly { text: string }[];
+}
+
+const spelledCommonly = (entry: SpelledWord, spelling: string) =>
+  entry.common && entry.kanji.some((kanji) => kanji.common && kanji.text === spelling);
+
+/** What a page reads `word` as: every reading of its usual entries, and of the first it heads. */
+function readingsOf(word: string, entries: readonly SpelledWord[]): string[] {
+  const usual = entries.filter((entry) => spelledCommonly(entry, word));
+  if (usual.length === 0) return [];
+  // 何時 is only a rare spelling of いつ, but the first common entry that it heads.
+  const first = entries.find((entry) => entry.common && entry.kanji[0]?.text === word);
+  return (first ? [...usual, first] : usual).flatMap((entry) => entry.kana.map(({ text }) => text));
+}
+
+/**
+ * The entries that `text` can be, without those that only look like a common word and a
+ * particle. あの and かの are both spelled 彼の, but on a page that is 彼 and の.
+ *
+ * Nothing goes where this is the usual spelling of an entry, 実に. Otherwise an entry stays if
+ * it is read as the two are, なんの for 何の, or as the word without the particle, 俄か.
+ * Where nothing is left of 彼の, あの人 is no answer for 彼の人 either.
+ */
+export function withoutWordAndParticle<T extends SpelledWord>(
+  text: string,
+  entries: T[],
+  entriesOf: (word: string) => readonly SpelledWord[],
+): T[] {
+  if (entries.length === 0 || entries.some((entry) => spelledCommonly(entry, text))) return entries;
+  const before = wordBeforeParticle(text);
+  if (before === null) return withoutLongerLookalikes(text, entries, entriesOf);
+
+  const particle = text.slice(before.length);
+  const readings = readingsOf(before, entriesOf(before));
+  if (readings.length === 0) return entries;
+  const fitting = new Set(readings.flatMap((reading) => [reading, reading + particle]));
+  return entries.filter((entry) => entry.kana.some(({ text: reading }) => fitting.has(reading)));
+}
+
+/**
+ * 彼の人 is listed under あの人, and 誰がし under 誰それ, だれそれ, which has no が in it: both go.
+ * 彼の地 is listed under itself and stays, and so does 天の川, which is no reading of 天 and の.
+ */
+function withoutLongerLookalikes<T extends SpelledWord>(
+  text: string,
+  entries: T[],
+  entriesOf: (word: string) => readonly SpelledWord[],
+): T[] {
+  const [start, before] = wordsInFront(text);
+  if (!start) return entries;
+  const refused = [...entriesOf(start)];
+  if (refused.length === 0 || withoutWordAndParticle(start, refused, entriesOf).length > 0) {
+    return entries;
+  }
+  const refusedReadings = refused.flatMap((entry) => entry.kana.map((kana) => kana.text));
+  const readings = readingsOf(before, entriesOf(before));
+  const particle = start.slice(before.length);
+  return entries.filter((entry) => {
+    const beginsWith = (reading: string) => entry.kana.some((k) => k.text.startsWith(reading));
+    if (refusedReadings.some((reading) => entry.kanji[0]?.text.startsWith(reading))) return false;
+    return !readings.some(beginsWith) || readings.some((reading) => beginsWith(reading + particle));
+  });
+}
