@@ -14,6 +14,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { measureInViewport } from "@/lib/viewport-position";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -172,7 +173,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   };
 
   function measureAndRun(callback: () => void) {
-    bookmarkRef.current?.measureInWindow((x, y, width, height) => {
+    measureInViewport(bookmarkRef.current, (x, y, width, height) => {
       const screenWidth = Dimensions.get("window").width;
       setBookmarkAnchor({ top: y + height + 4, right: screenWidth - x - width });
       callback();

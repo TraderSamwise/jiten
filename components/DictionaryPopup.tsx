@@ -12,6 +12,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { measureInViewport } from "@/lib/viewport-position";
 import { EntrySummary } from "@/components/EntrySummary";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
@@ -921,14 +922,14 @@ export function DictionaryPopup({
               <Pressable
                 ref={bookmarkRef}
                 onPress={() => {
-                  bookmarkRef.current?.measureInWindow((x, y, width, height) => {
+                  measureInViewport(bookmarkRef.current, (x, y, width, height) => {
                     const screenWidth = Dimensions.get("window").width;
                     setBookmarkAnchor({ top: y + height + 4, right: screenWidth - x - width });
                   });
                   quickBookmarkPress();
                 }}
                 onLongPress={() => {
-                  bookmarkRef.current?.measureInWindow((x, y, width, height) => {
+                  measureInViewport(bookmarkRef.current, (x, y, width, height) => {
                     const screenWidth = Dimensions.get("window").width;
                     setBookmarkAnchor({ top: y + height + 4, right: screenWidth - x - width });
                   });
