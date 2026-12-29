@@ -88,48 +88,52 @@ export function WriteDrill({ frame, keyword, strokes, onAnswer, onDone }: Props)
       <Text className="text-center text-xs text-muted-foreground">Write it</Text>
       <Text className="mt-1 text-center text-2xl font-semibold text-foreground">{shown}</Text>
 
-      <View
-        onLayout={onLayout}
-        onStartShouldSetResponder={() => !revealed}
-        onMoveShouldSetResponder={() => !revealed}
-        onResponderGrant={begin}
-        onResponderMove={extend}
-        onResponderRelease={end}
-        onResponderTerminate={end}
-        className="mt-4 aspect-square w-full rounded-2xl border border-border bg-secondary/40"
-      >
-        {/* The canvas is the responder; the drawing must not swallow a touch. */}
-        <Svg
-          width="100%"
-          height="100%"
-          viewBox={`0 0 ${STROKE_BOX} ${STROKE_BOX}`}
-          pointerEvents="none"
+      {/* Smaller where the window is too low for the buttons below. Nothing here may scroll, as a
+          finger that draws would move the page. */}
+      <View className="mt-4 aspect-square w-full shrink items-center self-center">
+        <View
+          onLayout={onLayout}
+          onStartShouldSetResponder={() => !revealed}
+          onMoveShouldSetResponder={() => !revealed}
+          onResponderGrant={begin}
+          onResponderMove={extend}
+          onResponderRelease={end}
+          onResponderTerminate={end}
+          className="aspect-square h-full rounded-2xl border border-border bg-secondary/40"
         >
-          {revealed
-            ? strokes.map((stroke, i) => (
-                <Path
-                  key={`real-${i}`}
-                  d={stroke.d}
-                  fill="none"
-                  stroke="#22c55e"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              ))
-            : null}
-          {[...drawn, current].filter(Boolean).map((d, i) => (
-            <Path
-              key={`mine-${i}`}
-              d={d}
-              fill="none"
-              stroke="#a1a1aa"
-              strokeWidth={3}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ))}
-        </Svg>
+          {/* The canvas is the responder; the drawing must not swallow a touch. */}
+          <Svg
+            width="100%"
+            height="100%"
+            viewBox={`0 0 ${STROKE_BOX} ${STROKE_BOX}`}
+            pointerEvents="none"
+          >
+            {revealed
+              ? strokes.map((stroke, i) => (
+                  <Path
+                    key={`real-${i}`}
+                    d={stroke.d}
+                    fill="none"
+                    stroke="#22c55e"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ))
+              : null}
+            {[...drawn, current].filter(Boolean).map((d, i) => (
+              <Path
+                key={`mine-${i}`}
+                d={d}
+                fill="none"
+                stroke="#a1a1aa"
+                strokeWidth={3}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
+          </Svg>
+        </View>
       </View>
 
       <View className="mt-3 flex-row justify-between">

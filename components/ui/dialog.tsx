@@ -44,7 +44,6 @@ interface DialogProps {
   title: string;
   /** Escape, Android's back button and a tap on the background. Without it there is only `actions`. */
   onClose?: () => void;
-  onDismiss?: () => void;
   backgroundCloses?: boolean;
   /** The buttons at the bottom, which stay in view like the title. One has to close it. */
   actions?: React.ReactNode;
@@ -57,7 +56,6 @@ function Dialog({
   visible,
   title,
   onClose,
-  onDismiss,
   backgroundCloses = true,
   actions,
   maxWidth = 500,
@@ -70,7 +68,6 @@ function Dialog({
       transparent
       animationType="fade"
       onRequestClose={onClose}
-      onDismiss={onDismiss}
       aria-label={title}
     >
       <View

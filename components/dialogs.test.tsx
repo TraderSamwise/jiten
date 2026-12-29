@@ -161,6 +161,14 @@ async function open(dialog: React.ReactElement) {
     fireEvent.animationEnd(el);
   return document.querySelector<HTMLElement>('[role="dialog"]')!;
 }
+/** Chrome lets what scrolls take the focus, once its content is taller than itself. */
+function focusLikeChrome() {
+  const focus = HTMLElement.prototype.focus;
+  vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+    if (scrolls(this)) this.tabIndex = -1;
+    focus.call(this);
+  });
+}
 /** What Enter does to the element with the focus. */
 function pressEnter() {
   const el = document.activeElement!;
@@ -240,12 +248,7 @@ describe.each(CASES)("$name", ({ name, dialog, actions, isClosable, isCentred })
 
   if (name === "Add to list") return; // It has no title.
   it("starts at its title where the part that scrolls can take the focus", async () => {
-    const focus = HTMLElement.prototype.focus;
-    // As Chrome does once the content is taller than its window.
-    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
-      if (scrolls(this)) this.tabIndex = -1;
-      focus.call(this);
-    });
+    focusLikeChrome();
     const shown = await open(dialog);
     const title = shown.querySelector("h1")!;
     expect(document.activeElement).toBe(title.parentElement);
@@ -261,6 +264,46 @@ describe.each(CASES)("$name", ({ name, dialog, actions, isClosable, isCentred })
     const fixed = controls(shown).filter((el) => !around(el, shown).some(scrolls));
     expect(fixed.map((el) => el.textContent)).toEqual([name, ...actions]);
   });
+});
+
+it("opens a game once, and offers them all when it is opened again", async () => {
+  function List() {
+    const [visible, setVisible] = React.useState(true);
+    return (
+      <>
+        <button onClick={() => setVisible(true)}>Open again</button>
+        <GamesModal visible={visible} onClose={() => setVisible(false)} listId="list" />
+      </>
+    );
+  }
+  await open(<List />);
+  const typing = () => screen.getByText("Typing Game").closest('[role="button"], [tabindex]')!;
+  const off = () => document.querySelectorAll('[aria-disabled="true"]').length;
+  fireEvent.click(typing());
+  // It fades out from here on. That it has gone is never told, as on Android.
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 150))));
+  fireEvent.click(typing());
+  expect(off()).toBe(4);
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 150))));
+  expect(h.pushed).toEqual(["/lists/typing-game?listId=list"]);
+  fireEvent.click(screen.getByText("Open again"));
+  expect(off()).toBe(0);
+});
+
+it("scrolls the lists of the bookmark menu, and not the button that adds one", async () => {
+  for (let i = 0; i < 30; i++)
+    await db.runAsync(
+      `INSERT INTO lists (id, name, created_at, updated_at, configured) VALUES (?, ?, '', '', 1)`,
+      [`list${i}`, `List ${i}`],
+    );
+  focusLikeChrome();
+  const shown = await open(<BookmarkPopover {...always} entryId={7} />);
+  expect(document.activeElement!.textContent).toBe("New List...");
+  const last = await screen.findByText("List 29");
+  const scroller = around(last, shown).find(scrolls)!;
+  expect(scroller.contains(screen.getByText("New List..."))).toBe(false);
+  const menu = around(scroller, shown).find((el) => (el as HTMLElement).style.maxHeight);
+  expect(menu).toBeTruthy();
 });
 
 it("lets go of the background of Games while a game opens, but not of Escape", async () => {
