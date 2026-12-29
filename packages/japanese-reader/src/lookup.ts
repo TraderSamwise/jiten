@@ -370,7 +370,8 @@ function isCutFromLongerCount(
 }
 
 function scoreCounterHint(result: LookupResult, hint: CounterHint | null | undefined): number {
-  if (!hint) return 0;
+  // Two kana are too little to tell a count by: くじ, nine o'clock, is in くじら.
+  if (!hint || /^[ぁ-ヿ]{1,2}$/.test(result.matchedText)) return 0;
   return result.entries.some((entry) => isCounterSurfaceMatch(entry, hint)) ? 420 : 0;
 }
 

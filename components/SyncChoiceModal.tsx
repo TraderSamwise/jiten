@@ -1,7 +1,8 @@
 import React, { useRef } from "react";
-import { Modal, Platform, Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import type { SyncChoice } from "@/db/sync-provider";
 
 interface SyncChoiceModalProps {
@@ -29,24 +30,17 @@ function SyncChoiceDialog({
   };
 
   return (
-    <Modal visible transparent animationType="fade">
-      <Pressable className="flex-1 justify-center px-6 bg-black/50">
-        <View
-          className="rounded-2xl border border-border bg-background p-5"
-          style={
-            Platform.OS === "web"
-              ? { maxWidth: 500, width: "100%", alignSelf: "center" }
-              : undefined
-          }
-        >
-          <Text className="text-lg font-semibold text-foreground mb-2">{title}</Text>
-          <Text className="text-sm text-muted-foreground mb-4">{description}</Text>
-          <View className="gap-2">
-            <Button label="Merge" variant="default" onPress={() => choose("merge")} />
-            <Button label="Use Cloud Data" variant="outline" onPress={() => choose("use-cloud")} />
-          </View>
+    <Dialog
+      visible
+      title={title}
+      actions={
+        <View className="gap-2">
+          <Button label="Merge" variant="default" onPress={() => choose("merge")} />
+          <Button label="Use Cloud Data" variant="outline" onPress={() => choose("use-cloud")} />
         </View>
-      </Pressable>
-    </Modal>
+      }
+    >
+      <Text className="mt-1 text-sm text-muted-foreground">{description}</Text>
+    </Dialog>
   );
 }

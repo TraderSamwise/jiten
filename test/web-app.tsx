@@ -85,7 +85,8 @@ const context = Object.assign((id) => modules[id], {
 createRoot(document.getElementById("root")).render(<ExpoRoot context={context} />);
 `;
 
-const STUBS: Record<string, string> = {
+/** What surrounds the pages in the app. */
+export const STUBS: Record<string, string> = {
   "@/db/user-provider": `export const useUserDb = () => null;`,
   "@/db/provider": `export const useDatabase = () => ({ extendedDb: null });`,
   "@/lib/auth": `export const withClerk = (Page) => Page;`,
@@ -110,31 +111,31 @@ const STUBS: Record<string, string> = {
   nativewind: `export const useColorScheme = () => ({ colorScheme: "light" });`,
 };
 
-const stubs: Plugin = {
+const stub = (modules: Record<string, string>): Plugin => ({
   name: "stubs",
   setup(builder) {
-    const names = Object.keys(STUBS).map((name) => name.replace(/[/@-]/g, "\\$&"));
+    const names = Object.keys(modules).map((name) => name.replace(/[/@-]/g, "\\$&"));
     builder.onResolve({ filter: new RegExp(`^(${names.join("|")})$`) }, (args) => ({
       path: args.path,
       namespace: "stub",
     }));
     builder.onLoad({ filter: /.*/, namespace: "stub" }, (args) => ({
-      contents: STUBS[args.path],
+      contents: modules[args.path],
       loader: "tsx",
       resolveDir: ROOT,
     }));
   },
-};
+});
 
 /** What the modules expect of a browser or of the bundler, and jsdom lacks. */
 const BROWSER_ONLY = `
   var process = { env: {} };
   window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };`;
 
-let bundled: Promise<Script> | null = null;
-const bundle = () =>
-  (bundled ??= build({
-    stdin: { contents: ENTRY, loader: "tsx", resolveDir: ROOT },
+/** The web build of `entry`, with some of its modules replaced. */
+export const bundleWeb = (entry: string, stubs: Record<string, string>): Promise<Script> =>
+  build({
+    stdin: { contents: entry, loader: "tsx", resolveDir: ROOT },
     bundle: true,
     write: false,
     format: "iife",
@@ -143,7 +144,7 @@ const bundle = () =>
     tsconfig: path.join(ROOT, "tsconfig.json"),
     logLevel: "error",
     banner: { js: BROWSER_ONLY },
-    plugins: [stubs],
+    plugins: [stub(stubs)],
     alias: { "react-native": "react-native-web" },
     loader: { ".js": "jsx", ".png": "dataurl", ".ttf": "empty" },
     resolveExtensions: [".web.tsx", ".web.ts", ".web.js", ".tsx", ".ts", ".mjs", ".js", ".json"],
@@ -155,7 +156,10 @@ const bundle = () =>
       "process.env.EXPO_ROUTER_IMPORT_MODE": '"sync"',
       global: "window",
     },
-  }).then((result) => new Script(result.outputFiles[0].text)));
+  }).then((result) => new Script(result.outputFiles[0].text));
+
+let bundled: Promise<Script> | null = null;
+const bundle = () => (bundled ??= bundleWeb(ENTRY, STUBS));
 
 /**
  * Chrome calls the `popstate` listeners of `window` in the order they were added, whatever
@@ -171,7 +175,7 @@ function callInChromesOrder(window: Window) {
 
 /** A browser tab, opened by a link. */
 export class WebApp {
-  private constructor(private readonly dom: JSDOM) {}
+  protected constructor(protected readonly dom: JSDOM) {}
 
   /**
    * After `before`, another page that was open in the same browser tab. With `reloaded`, the
@@ -206,7 +210,7 @@ export class WebApp {
   }
 
   /** Until nothing has changed for longer than expo-router waits for the browser to go back. */
-  private async settle() {
+  protected async settle() {
     const { document, location, history } = this.dom.window;
     let before = "";
     for (let quiet = 0; quiet < 12; quiet++) {
@@ -227,7 +231,7 @@ export class WebApp {
     return decodeURI(pathname) + search;
   }
 
-  private visible<T extends HTMLElement>(selector: string): T[] {
+  protected visible<T extends HTMLElement>(selector: string): T[] {
     const isVisible = (element: HTMLElement | null): boolean =>
       !element ||
       (element.style.display !== "none" &&
@@ -237,7 +241,7 @@ export class WebApp {
   }
 
   /** By their text or, for the back arrow of a stack, the name that a screen reader says. */
-  private named(name: string): HTMLElement[] {
+  protected named(name: string): HTMLElement[] {
     const isNamed = (each: HTMLElement) =>
       each.textContent === name || !!each.getAttribute("aria-label")?.endsWith(name);
     return this.visible("*").filter(isNamed);
