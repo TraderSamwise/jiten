@@ -30,6 +30,9 @@ const CORRECTED: CounterRow[] = [
   { combined_kanji: "三柱", reading: "みはしら" },
   { combined_kanji: "一杯", reading: "ひとはた" },
   { combined_kanji: "何舗", reading: "なんぽ" },
+  { combined_kanji: "一時間", reading: "いちじかん" },
+  { combined_kanji: "九月", reading: "くがつ" },
+  { combined_kanji: "九時", reading: "くじ" },
 ];
 
 const wrap = (db: Database.Database) => ({
@@ -90,6 +93,38 @@ describe.skipIf(!hasBothDbs)("a counted form written in kana", () => {
   it("is not cut out of the front of a word that reads as a longer count", async () => {
     expect((await tap("|いっぽうで")).head).toBe("一方");
     expect((await tap("|ごかいをまねく")).head).toBe("誤解");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a count of one or two kana", () => {
+  it.each([
+    ["|くじらがいる", "くじら"],
+    ["も|くじをみる", "もくじ"],
+    ["ふたりに|かった", "かった"],
+    ["寝る時|にどんどん", "時に"],
+  ])("does not win across the words in %s", async (marked, span) => {
+    expect((await tap(marked)).span).toBe(span);
+  });
+
+  it.each([
+    ["|にどだけ", "にど"],
+    ["|くじ", "くじ"],
+  ])("is still found in %s", async (marked, span) => {
+    expect((await tap(marked)).span).toBe(span);
+  });
+});
+
+// Looking for a word that runs into the count lost these: からい, 弟 (てい), 美白.
+describe.skipIf(!hasBothDbs)("a longer count behind another word", () => {
+  it.each([
+    ["駅から|いちじかんかかる", "いちじかん"],
+    ["さむいから|いちまいきる", "いちまい"],
+    ["食べて|いっかいやすむ", "いっかい"],
+    ["駅だけ|さんにんです", "さんにん"],
+    ["たんじょうびは|くがつです", "くがつ"],
+    ["わたしは|いっかいみた", "いっかい"],
+  ])("is found in %s", async (marked, span) => {
+    expect((await tap(marked)).span).toBe(span);
   });
 });
 
