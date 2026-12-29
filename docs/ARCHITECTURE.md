@@ -914,9 +914,17 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **Rows that an earlier release left as they were** are repaired once, if that is certain: words and confusion pairs without a date, which never reached the cloud, get theirs, and the next sync compares everything so that they are sent. The rest does no harm, or cannot be told from what is normal. A list in which no word has a place, for one, is also what a hard sync brings back if the list is from before places, and ranking its words would move the place the user has reached.
 - **A new step** has to be repeatable, and either add one table, column, index or trigger or only change rows. `partAddedBy()` tells which.
 
+## Privacy policy, support page and credits
+
+`public/privacy.html` and `public/support.html` are plain pages at https://jiten.tokyo/privacy and `/support`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so both open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to them (`components/PageLinks.tsx`).
+
+**The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
+
+`lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
+
 ## Cloud Sync
 
-The app syncs user data (lists, flashcards, books, review history, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
+The app syncs user data (lists, flashcards, books, summaries of practice sessions, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
 
 ### Architecture overview
 

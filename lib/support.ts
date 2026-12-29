@@ -3,6 +3,19 @@ import { Linking } from "react-native";
 import { alert } from "@/lib/confirm";
 
 export const SUPPORT_EMAIL = "support@jiten.tokyo";
+/** Plain pages in `public/`, which open without the app. */
+export const PRIVACY_URL = "https://jiten.tokyo/privacy";
+export const SUPPORT_URL = "https://jiten.tokyo/support";
+
+/** Opens a website in the browser, or says its address if that fails. */
+export async function openPage(url: string): Promise<void> {
+  try {
+    await Linking.openURL(url);
+  } catch (err) {
+    console.warn("[support] could not open a page", err);
+    alert("Page not opened", `Your browser could not be opened. The page is at ${url}.`);
+  }
+}
 
 /**
  * Opens a mail for the user to send. A phone tells if it has no app for that, and then the user is
