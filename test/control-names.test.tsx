@@ -51,6 +51,7 @@ import ListScreen from "@/app/(tabs)/lists/[id]";
 import ListsScreen from "@/app/(tabs)/lists/index";
 import MarkedForReviewScreen from "@/app/(tabs)/lists/marked-for-review";
 import StatsScreen from "@/app/(tabs)/lists/stats";
+import StudyScreen from "@/app/(tabs)/lists/study";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
 import BookScreen from "@/app/(tabs)/reader/[bookId]";
 import BrowseScreen from "@/app/(tabs)/reader/browse";
@@ -137,6 +138,7 @@ describe("every control has a name", () => {
     ["the flags", <MarkedForReviewScreen key="" />, LIST, "Today1"],
     ["the statistics", <StatsScreen key="" />, LIST],
     ["the connect game", <ConnectGameScreen key="" />, LIST, "Start"],
+    ["the study page", <StudyScreen key="" />, LIST, "Study menu"],
     ["the typing game", <TypingGameScreen key="" />, LIST, "Start", "Settings"],
     ["Read in Context", <ContextGameScreen key="" />, LIST, "Start", "Settings"],
     ["Fill in the Blank", <FillBlankScreen key="" />, LIST, "Start", "Settings"],
@@ -253,6 +255,20 @@ it("an answer of a day says whether it was right", async () => {
   );
   for (const name of ["Right 猫", "Right with help 犬", "Wrong 魚"])
     expect(button(name)).toBeTruthy();
+});
+
+it("the rating that Enter gives keeps its name, and the typed answer is told", async () => {
+  await db.runAsync("UPDATE lists SET typing_mode = 1, configured = 1");
+  await db.runAsync("DELETE FROM list_entries WHERE entry_id <> 1");
+  await useListsStore.getState().load(db);
+  await openPage(<StudyScreen />, LIST);
+  await settle(100);
+  const reading = screen.getByRole("textbox", { name: "Reading" });
+  fireEvent.change(reading, { target: { value: "neko" } });
+  await settle(100);
+  expect(button("Pass").textContent).toBe("Pass \u21B5");
+  expect(document.querySelector("[aria-live]")!.textContent).toBe("Right");
+  expect(button("Fail")).toBeTruthy();
 });
 
 describe("a game does not tell the reading before it shows", () => {

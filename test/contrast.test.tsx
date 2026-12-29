@@ -21,6 +21,7 @@ vi.mock("react-native-svg", () => ({
 }));
 
 import { Heatmap } from "@/components/charts/Heatmap";
+import { RATING_COLORS } from "@/components/rating-colors";
 import { PENDING_LETTER } from "@/components/typing-colors";
 import tailwindConfig from "@/tailwind.config.js";
 
@@ -37,6 +38,8 @@ beforeAll(async () => {
     "dark",
     "bg-background bg-secondary bg-destructive text-destructive text-destructive-foreground",
     PENDING_LETTER,
+    "text-white",
+    ...Object.values(RATING_COLORS),
   ];
   const config = { ...tailwindConfig, content: [{ raw: used.join(" ") }] };
   const result = await postcss([tailwind(config)]).process(readFileSync("global.css", "utf8"), {
@@ -119,6 +122,12 @@ describe.each<Mode>(["light", "dark"])("in %s", (mode) => {
 
   it("shows the letter being typed", () => {
     expect(contrast(color(pending(), mode), color("bg-background", mode))).toBeGreaterThanOrEqual(
+      4.5,
+    );
+  });
+
+  it.each(Object.values(RATING_COLORS))("shows a rating in white on %s", (background) => {
+    expect(contrast(color("text-white", mode), color(background, mode))).toBeGreaterThanOrEqual(
       4.5,
     );
   });
