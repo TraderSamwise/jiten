@@ -10,17 +10,23 @@ built dictionaries, so any change to them can be measured exhaustively instead
 of argued about.
 
 - **Taps.** Resolve `smartLookupWithOffset` at every character of
-  `test/corpus/bocchan.txt` (a 24-character window either side, matching the
-  reader) before and after, and diff the matched span and top entry. **37,411
-  taps** — the whole file. The "~11,250" this line used to say is the first
-  12,000 characters, and a sweep stopped there was reported as the corpus for
-  the whole of the 2026-10-09 lookup work; widening it to the file found a
-  blocker on the first run. Resolve `autoLookupWithOffset` too when the change
+  `test/corpus/bocchan.txt` before and after, and diff the matched span and top
+  entry. The reader sends 15 characters before the tap and 20 from it
+  (`reader-webview/src/index.ts`). The gate below takes 24 either side, as did
+  sweeps recorded here before JTN-186. **37,411 taps** — the whole file. The
+  "~11,250" this line used to say is the first 12,000 characters, and a sweep
+  stopped there was reported as the corpus for the whole of the 2026-10-09 lookup
+  work; widening it to the file found a blocker on the first run. Resolve `autoLookupWithOffset` too when the change
   can touch names: auto mode is a different walk and the committed gate is
   word-mode only. `scripts/tap-consistency.ts` is the committed gate over the same corpus
   (`yarn check:tap-consistency`); it reports the share of taps that agree with
-  every other tap landing inside their own span, currently **98.0%** (11,161
-  agreeing, 125 disagreeing pairs).
+  every other tap landing inside their own span, currently **98.2%** (11,163
+  agreeing, 111 disagreeing pairs).
+- **Taps on modern sentences.** `yarn sweep:tatoeba` taps 2,000 sentences of
+  Tatoeba, whose index names the word behind each piece, and counts how often the
+  first entry is that word. Bocchan can only show what changed; this also shows
+  which answer was right. The sentences are not in the repo; the script says where
+  to get them.
 - **Furigana.** Resolve `resolveFuriganaBatch` over every kanji-initial
   substring of the corpus, up to 8 characters. ~54,900 surfaces.
 - **Counters.** The `counter_readings` table is finite: resolve all 2728
@@ -381,13 +387,148 @@ particle (96 taps), ある 或る → 有る (34), もっとも 尤も → 最�
 等々 → 到頭, 向う 向かう → 向こう, 居た おる → いる, ここ 個々 → 此処, なし 梨 →
 無し, とまる 泊まる → 止まる, 解けた 溶ける → 解ける, そうじ 相似 → 掃除. Costs:
 うち 内 → 家 (10 taps), 出来 でき → しゅったい (4), くらい 位 → 暗い (3), たくて
-(3). The remainder is lateral churn on の and は, where no entry is right either
-way. Commit `d7b84f0`.
+(3). の 野 → the particle is a win as well. は went from 刃 to 歯, both wrong, and has been
+the particle since "A word in kana is first the one written so".
+もっとも 最も was no win in Bocchan, which means 尤も nearly every time. Commit `d7b84f0`.
 
 **Rejected alternative: inverting the term** so the easier word wins. It fixes
 more — 1500 taps, 159 distinct, including everything above plus 時, なんて, かも
 — but regresses the particle と to 戸 on **118 taps**, plus 時 とき → じ and 二十
 → はたち. Dropping the term outright keeps the wins without that.
+
+### A word in kana is first the one written so
+
+A tap on the particle は answered 歯 "tooth", に 荷 "load", こと 琴 "koto", で 出 and
+いました 射る "to shoot" (JTN-186). All of these are common, spelled so and the first
+reading of their entry, so they scored the same, and the lowest entry number won.
+
+Where the surface is only kana, `scoreEntryForMatchedSurface` now adds 10 for a common
+entry that has no kanji form, or whose first sense the dictionary marks as usually written
+in kana (`uk`), and 5 where only a later sense is marked. Any other evidence is worth at
+least 20, so this orders equal entries and nothing else. No span moves, in word mode or
+auto mode, and a drag sorts by the same points. The search of the dictionary screen has a
+ranking of its own and does not change.
+
+| taps                                                     | first entry changes | right before | right now |
+| -------------------------------------------------------- | ------------------- | ------------ | --------- |
+| 33,700, `yarn sweep:tatoeba`                             | 2,600               | 24,982       | 27,268    |
+| 33,925, the same with `--seed 186`                       | 2,679               | 25,375       | 27,607    |
+| 33,484 on the 2,000 other sentences that found this      | 2,535               | 25,063       | 27,297    |
+| 37,411 in Bocchan, word mode, with what the reader sends | 2,236               |              |           |
+| the same in auto mode                                    | 2,172               |              |           |
+| the same in word mode, 24 characters either side         | 2,236               |              |           |
+
+The last row is worked out from the taps before the change and the rule. Half of it, 20,000 characters,
+was also run, and every tap came out as worked out. So did every tap of the three rows above it.
+
+In the three samples 6,803 taps became right and 51 wrong; 951 were wrong and stay so, and 9
+went from one right entry to another. `check:tap-consistency` is the same before and after, 98.2% and
+111 pairs, as it must be: it looks at spans.
+
+The rule only orders entries, so it can also be tried without tapping, on every piece in
+kana of all 152,571 indexed sentences by its spelling, or for an inflected one by its
+dictionary form: of 675,824 pieces, 211,559 become right and 324 wrong. Of the 232,209 kana
+spellings in the dictionary, 121 get another first entry.
+
+In Bocchan は (437 taps), に (339), で (183) and も (174) lead, and are the particle now. と was
+the particle already, and stays before 戸. な (136) goes from 菜 "greens" to the particle "don't",
+which is wrong too where it is the な of 奇麗な.
+
+**Together with "彼の is 彼 and の, not あの"**, which was made beside this one:
+
+| taps                  | before either | this alone    | both          |
+| --------------------- | ------------- | ------------- | ------------- |
+| 33,484 of Tatoeba     | 25,063 right  | 27,297        | 27,398        |
+| 37,411 in Bocchan     |               | 2,236 changed | 2,278 changed |
+| the same in auto mode |               | 2,172 changed | 2,214 changed |
+
+The two do not disturb each other. Against this change alone 103 taps differ in Tatoeba and 42 in Bocchan,
+as many as that change moved by itself, and each has the span that it gives and the order of this one.
+Five more become right than the two do apart, all on に: in 下に it was part of しもに, then 荷 "load", and is
+the particle now. That section counts the same sample as 25,143 before, because it also takes a
+right entry whose span does not cover the word.
+
+**Books in kana.** Tatoeba writes everyday words in kanji, so it has hardly a tap on かえる for
+帰る, but a book for small children has. So 44 stories from Aozora Bunko, most of them by 小川未明 and
+新美南吉, were tapped at every character and the changes read by hand:
+
+| text                              | characters | first entry changes | became wrong |
+| --------------------------------- | ---------- | ------------------- | ------------ |
+| 24 stories almost wholly in kana  | 43,066     | 2,868               | 119          |
+| 16 with kanji, for older children | 26,635     | 1,531               | 59           |
+| 4 wholly in katakana              | 3,970      | 155                 | 0            |
+
+The first row was run with the new code; the other two are worked out from the taps before the change.
+In the first row more than 2,000 became right: the particles, いました (304), 見る in all its forms, こと,
+また, 来る, 行く and よく. The rest were wrong and stay so. What became wrong there is くも 雲 (32), もの 者 (14),
+かえる 帰る (12), まい of まい日 (10), いや 嫌 (8), うたう 歌う, ひく 引く, なくなる 亡くなる and くらい 暗い (6 each), え 絵
+(5), よ 世 and なり 鳴り (4 each), むく 向く (3), おく 奥 (2) and ね 根 (1); in the second row もの 者, うたう 歌う and
+おく 奥.
+
+**Everyday words that lose.** By how often the index means an entry in any spelling, the new first
+entry is at least three times as frequent as the old one for 59 of the 121 spellings, and the old
+one for these 32, which were right by the luck of a lower number. The old entry is second now, 成す and 者
+are third:
+
+- かえる 帰る to 蛙 "frog", おおい 多い to おおい "hey!", え 絵 to え "eh?", つき 月 to 付き, むら 村 to 斑 "unevenness",
+  くも 雲 to 蜘蛛 "spider", ならう 習う to 倣う "imitate", おす 押す to 雄 "male", おっと 夫 to おっと "uh-oh"
+- あい 愛 to 藍 "indigo", あん 案 to 餡, どく 毒 to 退く, まめ and マメ 豆 to 忠実 "diligent", ふん 分 to ふん "hmm",
+  かね 金 to the particle, すいせん 推薦 to 水仙, ほうき 放棄 to 箒
+- うたう 歌う to 謳う, とく 解く to the auxiliary, むく 向く to 剥く, うつ 撃つ to 鬱 "depression", なす 成す to 茄子,
+  つぐ 継ぐ to 注ぐ, かむ 噛む to 擤む, つかえる 仕える to 閊える, さす 差す to 注す, ただす 正す to 糺す, とかす 溶かす to 梳かす
+- もの 者, もっとも 最も and おろか 愚か, which are below
+
+Where both are frequent it is a toss: やすい is 易い "easy" and not 安い "cheap", まく 撒く and not 巻く, とる
+摂る and not 撮る (mostly 取る is meant), くらい the particle and not 暗い. And a noun spelled like a particle
+comes after it, also where it stands alone: は 歯, よ 世, ね 根, え 絵, なり 鳴り.
+
+帰る and 蛙 look to the dictionary as 琴 and 事 do: the second of each is common and marked. What else
+it has, the JLPT level and the length of the word (`priority`), was tried and rejected, see below.
+
+**Accepted, by name.** The counts are pieces in all the sentences:
+
+- **もっとも** answers 尤も "but then", also where it is 最も "most": 71 lost and 4 won. In Bocchan it
+  is 尤も nearly every time, 44 taps.
+- **もの** answers the particle "indicates reason or excuse" where it was 者 "person": 52 lost.
+  Almost always 物 "thing" is meant, and that is wrong before and after. So it is for most of the
+  165 taps in Bocchan, but 親類のもの, 宿屋のもの, 今時のもの and a few more are people, and were right.
+- **いや** answers 否 "no" and no longer 嫌: 50 lost and 46 won. All 8 taps in Bocchan are
+  lost, on いやだ and いやに.
+- **つく** answers 点く "to be lit" for 就く: 31 lost and 14 won. Mostly 付く or 着く is meant.
+- **なくなる** answers 無くなる "to be lost" where someone died, 亡くなる: 16 lost and 151 won.
+- **なす** answers 茄子 "eggplant", and なされる 為す, for 成す: 15 lost and 3 won.
+- **ひく** answers 轢く "to run over" for 引く: 10 lost and 23 won, and the 4 taps of ひかない in
+  Bocchan. **うたう** answers 謳う "to extol" for 歌う: 9 lost. **かむ** answers 擤む "to blow
+  one's nose" for 噛む: 22 lost and 2 won.
+- The other 48 are on 21 words, none with more than 6: たとえ 例え, さす 差す, かね 金, おろか 愚か,
+  はねる 跳ねる, むく 向く, のろい 呪い, とく 解く and rarer ones.
+- **いる** alone goes from 射る to 要る "to be needed", and 居る is second: both are marked, and
+  要る has the lower number. So does いられる, which both have. Forms that only 居る has, such as
+  いて and います, are right on a tap. A drag also lets in entries that cannot take the ending: いました goes
+  from 射る to 要る with 居る second, and いて and います stay wrong.
+
+**Rejected:**
+
+- **Points for rare entries as well.** It changes 526 spellings, not 121, and 95 everyday words
+  lose, not 32. Rare plants and animals are marked too, and one spelled in katakana scores
+  like a common word found by its hiragana: トコロ goes from 所 to 野老 "yam", マチ from 町 to 襠
+  "gusset", リッパ from 立派 to "seam ripper". ちょうちん 提灯 became a skewer of chicken, 44 taps in the
+  stories in kana. It mends 185 more of the 675,824 pieces, and at most 5 more taps in a sample.
+- **No marked noun before a common verb or adjective.** It keeps 帰る, 押す, 撃つ and 成す, and
+  よう goes back from 様 to 酔う "to get drunk", which is 549 pieces.
+- **A JLPT level as further evidence**, for N5 and N4. It mends 1,220 more pieces and
+  loses 202 more, and 35 everyday words still lose. Like the term that was removed, it
+  moves words that nobody asked about.
+- **No points against a word of higher `priority`**, which is the shorter one. 20 everyday words lose,
+  not 32, but よく goes back to 欲 "greed", また to 股 "groin" and いく to 幾: 2,762 pieces
+  fewer are mended and 130 fewer lost.
+- **Entries without a kanji form before the marked ones.** It loses ない and なかった from 無い
+  to the auxiliary, and あの from "that" to the "say" of あの、すみません: 92 taps against 13.
+- **Counting every mark the same, on whichever sense.** で goes back to 出 and もの to 物: it
+  mends 2,157 taps and loses 8. These three are on the sample of 33,484, where the rule
+  mends 2,247 and loses 13.
+- **No mark on a later sense.** It mends 45 fewer, among them 見る, 来る and 行く, which
+  answered 看る, 繰る and 幾 in みたら, くる and いく; in Bocchan 116 fewer.
 
 ### ～ず / ～ずに deinflection
 
