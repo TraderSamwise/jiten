@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import { resolveFuriganaBatch } from "./furigana";
-import { smartLookupWithOffset } from "./lookup";
+import { type LookupResult, selectionLookup, smartLookupWithOffset } from "./lookup";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
@@ -73,12 +73,26 @@ describe.skipIf(!hasBothDbs)("two words written like one count", () => {
     ["|1分だった", "1分", "いっぷん"],
     ["ちょうど|2分だった", "2分", "にふん"],
     ["徒歩|5分です", "5分", "ごふん"],
+    ["|3分の間", "3分", "さんぷん"],
+    ["|5分の休憩", "5分", "ごふん"],
+    ["|3分の1", "3分の1", "さんぶんのいち"],
+    ["|4分の3を", "4分", "しぶん"],
+    ["|4分の三を", "4分", "しぶん"],
     ["|四分の一を", "四分", "しぶん"],
     ["天下を|三分した", "三分した", "さんぶん"],
     ["もう|十分だ", "十分", "じゅうぶん"],
     ["|1日中", "1日", "いちにち"],
   ])("in %s", async (marked, span, reading) => {
     expect(await tap(marked)).toEqual([span, reading]);
+  });
+
+  it.each([
+    ["の1", "さんぶん"],
+    ["の間", "さんぷん"],
+  ])("a drag over the 3分 in 3分%s", async (suffix, reading) => {
+    const found: LookupResult[] = [];
+    await selectionLookup("3分", wrap(dict!), (result) => found.push(result), { suffix });
+    expect(found[0].entries[0].kana[0].text).toBe(reading);
   });
 });
 

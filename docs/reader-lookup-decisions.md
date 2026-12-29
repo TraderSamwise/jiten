@@ -1492,27 +1492,28 @@ spells the hour and the minutes with digits, ２時 for にじ and ３分 for �
 lost to a word that is spelled in kanji only.
 
 Such an entry now comes first where the page writes the count in digits, and in kanji
-for 時 alone. Three things keep it narrow:
+for 時 alone. Four things keep it narrow:
 
 - The span has to be exactly the count. 三分した is a longer span, "divided in three",
   and stays さんぶん.
 - Except for 時, an entry the dictionary marks as common gets nothing. いちぶ is common and
   spelled １分 too, so 1分 would go back to it from いっぷん. The price is that 2度 stays
   ふたたび and 27日 ふたなぬか.
+- 分 before の and a number is a part of something, never minutes. 4分の1 and 4分の3 stay
+  しぶん, 2分の3倍 stays にぶん, and 3分の間 and 5分の休憩 are minutes.
 - A bare numeral is no count: 0 stays れい.
 
 Tried on the 3,551 ways to write the dictionary's 1,214 spellings with digits, in digits
-of both widths and in kanji, 15 change:
+of both widths and in kanji, 12 change:
 
-| written                          | was                 | now                                  |
-| -------------------------------- | ------------------- | ------------------------------------ |
-| 二時, 2時                        | ふたとき            | にじ                                 |
-| 1時                              | ひととき            | いちじ                               |
-| 1分, １分                        | いちぶ              | いっぷん                             |
-| 2分, 3分, 4分, 7分               | にぶん, さんぶん, … | にふん, さんぷん, よんぷん, ななふん |
-| 5分, 9分                         | ごぶ, くぶ          | ごふん, きゅうふん                   |
-| 1押し                            | ひとおし            | いちおし                             |
-| 4分 in 4分の3カップ and two more | しぶん              | よんぷん                             |
+| written            | was                 | now                                  |
+| ------------------ | ------------------- | ------------------------------------ |
+| 二時, 2時          | ふたとき            | にじ                                 |
+| 1時                | ひととき            | いちじ                               |
+| 1分, １分          | いちぶ              | いっぷん                             |
+| 2分, 3分, 4分, 7分 | にぶん, さんぶん, … | にふん, さんぷん, よんぷん, ななふん |
+| 5分, 9分           | ごぶ, くぶ          | ごふん, きゅうふん                   |
+| 1押し              | ひとおし            | いちおし                             |
 
 1時 changes in half-width digits only. The dictionary spells いちじ 一時 and １時, and
 ひととき ひと時 and 一時. The lookup compares the characters as they are written, so 1時 was
@@ -1521,32 +1522,30 @@ and １時 answered いちじ before and still do.
 
 On running text little moves. Of 37,411 taps in Bocchan 8 change, all in 二時間, two
 hours: 二時 goes from ふたとき to にじ, wrong before and after. Of 10,197 taps in two
-children's stories none change, and of 9,149 selections in the same texts none either.
+children's stories none change, and of 9,154 selections in the same texts none either.
 
 **Accepted, by name.** With digits a number of 分 is read as minutes, and it can be a tenth,
-a part or a share. These were right in half-width digits and are now wrong:
+a rate or a division. These were right in half-width digits and are now wrong:
 
-| text                                    | was               | now              |
-| --------------------------------------- | ----------------- | ---------------- |
-| 5分 in 3割5分, 年利5分 and 38度5分      | ごぶ              | ごふん           |
-| 5分 in a selection of 5分引き, 5分粥    | ごぶ              | ごふん           |
-| 1分 in 1分の狂いもない, 金利1分         | いちぶ            | いっぷん         |
-| 3分 in 天下3分の計                      | さんぶん          | さんぷん         |
-| 2分 in 2分の3倍                         | にぶん            | にふん           |
-| 2分, 3分 in a selection of 2分割, 3分割 | にぶん, さんぶん  | にふん, さんぷん |
-| 4分 in 4分の1, 4分の3                   | しぶん, a quarter | よんぷん         |
-| 1押し in もう1押し足りない              | ひとおし          | いちおし         |
+| text                                    | was              | now              |
+| --------------------------------------- | ---------------- | ---------------- |
+| 5分 in 3割5分, 年利5分 and 38度5分      | ごぶ             | ごふん           |
+| 5分 in a selection of 5分引き, 5分粥    | ごぶ             | ごふん           |
+| 1分 in 1分の狂いもない, 金利1分         | いちぶ           | いっぷん         |
+| 3分 in 天下3分の計                      | さんぶん         | さんぷん         |
+| 2分, 3分 in a selection of 2分割, 3分割 | にぶん, さんぶん | にふん, さんぷん |
+| 1押し in もう1押し足りない              | ひとおし         | いちおし         |
 
-しぶん was the right meaning but not the right reading, which is よんぶん. 2 in 3割2分5厘 was
-wrong as にぶん and is wrong as にふん; it is にぶ. Fractions and tenths with an entry of their
-own keep it: 2分の1, 3分の2, 5分咲き, 腹8分. In full-width digits １押し, ３分 and ４分 gave
-these answers already.
+2 in 3割2分5厘 was wrong as にぶん and is wrong as にふん; it is にぶ. Words with an entry of
+their own keep it: 3分の1, 5分咲き, 腹8分. In full-width digits １押し, ３分 and ４分 gave
+these answers already, and there ４分の１ is still よんぷん, as before. A pause of minutes
+before a word that begins with a numeral, 4分の一時停止, is taken for a part and stays しぶん.
 
 **Rejected: the same in kanji for minutes.** 四分の一 is a quarter and would answer よんぷん,
-four minutes. In kanji these are the usual spelling, in digits the minutes are. It would
-take four exceptions by name: fractions (四分の一, 四分の三), a
+four minutes. The rule for の and a number would keep the fractions, but not a
 division without する (三分に分ける, 三分割, 四分割, 天下三分の計), tenths (八分通り, 八分の入り,
-七分咲き) and rates (年利九分). 三分 and the other minutes in kanji answer as before.
+七分咲き) or rates (年利九分), each an exception by name. In kanji those are the usual
+spelling, in digits the minutes are. 三分 and the other minutes in kanji answer as before.
 
 **Rejected: the counter table's own reading first.** It made 一行目 いっこう, because the
 table has 行 only as a party of people.
