@@ -1635,6 +1635,7 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | `getDayLabel(date, resetHour)`        | `lib/day-boundary.ts`  | Logical day of a time, as a label                     |
 | `shiftDay(day, delta)`                | `lib/day-boundary.ts`  | The day so many days later or earlier                 |
 | `getWeekday(day)`                     | `lib/day-boundary.ts`  | Name of a day's weekday                               |
+| `countDays(from, to, resetHour)`      | `lib/day-boundary.ts`  | Logical days from one time to another                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
 
@@ -1733,6 +1734,10 @@ been decided, the numbers behind it, and what was measured and rejected.
 ### FSRS (`ts-fsrs` library)
 
 Full FSRS 5.0 implementation via `ts-fsrs`. Uses the same logical day cutoff for due cards.
+
+`ts-fsrs` itself counts the days between reviews by the date in Greenwich. So answer and preview
+a card only through `reviewCard()` and `previewIntervals()` (`stores/srs.ts`), which have it count
+study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-days-2026-12-29).
 
 ## Scripts
 
