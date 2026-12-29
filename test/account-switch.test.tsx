@@ -274,6 +274,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   AppState: { addEventListener: () => ({ remove() {} }) },
   View: ({ children }: any) => children ?? null,
+  ScrollView: ({ children }: any) => children,
   Modal: ({ children }: any) => children,
   Pressable: ({ children }: any) => children,
   Switch: ({ value, onValueChange }: any) => (

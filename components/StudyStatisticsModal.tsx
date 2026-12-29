@@ -1,7 +1,8 @@
 import React from "react";
-import { Modal, Pressable, Platform, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { DueCardsSection } from "@/components/DueCardsSection";
 import { useUserDb } from "@/db/user-provider";
 import { useListsStore } from "@/stores/lists";
@@ -75,42 +76,32 @@ export function StudyStatisticsModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable className="flex-1 justify-center px-6 bg-black/50" onPress={onClose}>
-        <Pressable onPress={() => {}}>
-          <View
-            className="rounded-2xl border border-border bg-background p-5"
-            style={
-              Platform.OS === "web"
-                ? { maxWidth: 500, width: "100%", alignSelf: "center" }
-                : undefined
-            }
+    <Dialog
+      visible={visible}
+      onClose={onClose}
+      title="Study Statistics"
+      actions={
+        <View className="flex-row gap-2">
+          <Button className="flex-1" variant="outline" label="Close" onPress={onClose} />
+          <Pressable
+            onPress={handleClear}
+            className="flex-1 items-center justify-center rounded-lg border border-red-500 py-2"
           >
-            <Text className="text-lg font-semibold text-foreground mb-4">Study Statistics</Text>
-
-            <View className="mb-4">
-              {visible && (
-                <DueCardsSection
-                  listId={listId}
-                  flashcardMode={flashcardMode}
-                  showHeader={false}
-                  showDeckBreakdown
-                />
-              )}
-            </View>
-
-            <View className="flex-row gap-2">
-              <Button className="flex-1" variant="outline" label="Close" onPress={onClose} />
-              <Pressable
-                onPress={handleClear}
-                className="flex-1 items-center justify-center rounded-lg border border-red-500 py-2"
-              >
-                <Text className="text-sm font-medium text-red-500">Reset Progress</Text>
-              </Pressable>
-            </View>
-          </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+            <Text className="text-sm font-medium text-red-500">Reset Progress</Text>
+          </Pressable>
+        </View>
+      }
+    >
+      <View className="mt-3">
+        {visible && (
+          <DueCardsSection
+            listId={listId}
+            flashcardMode={flashcardMode}
+            showHeader={false}
+            showDeckBreakdown
+          />
+        )}
+      </View>
+    </Dialog>
   );
 }

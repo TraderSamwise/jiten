@@ -505,8 +505,8 @@ describe("searchDictionary on other ways to write a word", () => {
 });
 
 describe("searchDictionary without full-text search, as on web", () => {
-  const search = async (query: string) => {
-    // The search remembers whether the database has full-text search.
+  /** The search as a page just loaded has it: it remembers whether there is full-text search. */
+  const load = async () => {
     vi.resetModules();
     const web = await import("./search");
     const withoutFts = {
@@ -515,9 +515,12 @@ describe("searchDictionary without full-text search, as on web", () => {
         return raw.prepare(sql).all(...params);
       },
     } as unknown as SQLiteDatabase;
-    const { englishMatches } = await web.searchDictionary(withoutFts, query);
-    return englishMatches?.map((match) => getDisplayText(match.entry)) ?? [];
+    return async (query: string) => {
+      const { englishMatches } = await web.searchDictionary(withoutFts, query);
+      return englishMatches?.map((match) => getDisplayText(match.entry)) ?? [];
+    };
   };
+  const search = async (query: string) => (await load())(query);
 
   beforeEach(() => {
     const words: [string, string, number][] = [
@@ -551,6 +554,19 @@ describe("searchDictionary without full-text search, as on web", () => {
     ["what?", ["何"]],
   ])("%s finds whole words first", async (query, words) => {
     expect((await search(query)).slice(0, words.length)).toEqual(words);
+  });
+
+  test("a second search that starts before the first has ended finds its words too", async () => {
+    const searchPage = await load();
+    const [dog, hurry] = await Promise.all([searchPage("dog"), searchPage("hurry")]);
+    expect(dog).toEqual(["犬", "ワン子", "教義"]);
+    expect(hurry).toEqual(["急ぐ", "急ぎ"]);
+  });
+
+  test("a search for quotes alone does not break the next one", async () => {
+    const searchPage = await load();
+    expect(await searchPage('" " "')).toEqual([]);
+    expect(await searchPage("hurry")).toEqual(["急ぐ", "急ぎ"]);
   });
 
   test("the signs and names of the stored JSON do not match every entry", async () => {

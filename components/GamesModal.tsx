@@ -1,7 +1,8 @@
-import React, { useState } from "react";
-import { ActivityIndicator, Modal, Pressable, Platform, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Text } from "@/components/ui/text";
+import { Dialog } from "@/components/ui/dialog";
 import { ChevronRight } from "@/lib/icons";
 
 interface GamesModalProps {
@@ -10,147 +11,104 @@ interface GamesModalProps {
   listId: string;
 }
 
+type Game = "typing-game" | "context-game" | "fill-blank" | "connect-game";
+
 export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
   const router = useRouter();
-  const [loading, setLoading] = useState<"typing" | "context" | "fillBlank" | "connect" | null>(
-    null,
-  );
+  const [loading, setLoading] = useState<Game | null>(null);
 
-  function handleTypingGame() {
-    setLoading("typing");
+  // Not as it closes, or a second Enter while it fades out opens the game twice, and not in
+  // `onDismiss`, which Android never calls.
+  useEffect(() => {
+    if (visible) setLoading(null);
+  }, [visible]);
+
+  function start(game: Game) {
+    setLoading(game);
+    // After a frame that shows it is loading, as opening a game holds the app up.
     setTimeout(() => {
       onClose();
-      router.push(`/lists/typing-game?listId=${listId}`);
-    }, 100);
-  }
-
-  function handleContextGame() {
-    setLoading("context");
-    setTimeout(() => {
-      onClose();
-      router.push(`/lists/context-game?listId=${listId}`);
-    }, 100);
-  }
-
-  function handleFillBlankGame() {
-    setLoading("fillBlank");
-    setTimeout(() => {
-      onClose();
-      router.push(`/lists/fill-blank?listId=${listId}`);
-    }, 100);
-  }
-
-  function handleConnectGame() {
-    setLoading("connect");
-    setTimeout(() => {
-      onClose();
-      router.push(`/lists/connect-game?listId=${listId}`);
+      router.push(`/lists/${game}?listId=${listId}`);
     }, 100);
   }
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-      onDismiss={() => setLoading(null)}
-    >
-      <Pressable
-        className="flex-1 justify-center px-6 bg-black/50"
-        onPress={loading ? undefined : onClose}
-      >
-        <Pressable onPress={() => {}}>
-          <View
-            className="rounded-2xl border border-border bg-background p-5"
-            style={
-              Platform.OS === "web"
-                ? { maxWidth: 500, width: "100%", alignSelf: "center" }
-                : undefined
-            }
-          >
-            <Text className="text-lg font-semibold text-foreground mb-4">Games</Text>
-
-            <View className="gap-3">
-              <Pressable
-                onPress={handleTypingGame}
-                disabled={loading !== null}
-                className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
-                style={loading !== null ? { opacity: 0.5 } : undefined}
-              >
-                <View>
-                  <Text className="text-base font-medium text-foreground">Typing Game</Text>
-                  <Text className="text-sm text-muted-foreground">
-                    Type readings as words flow by
-                  </Text>
-                </View>
-                {loading === "typing" ? (
-                  <ActivityIndicator size="small" />
-                ) : (
-                  <ChevronRight size={20} className="text-muted-foreground" />
-                )}
-              </Pressable>
-
-              <Pressable
-                onPress={handleContextGame}
-                disabled={loading !== null}
-                className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
-                style={loading !== null ? { opacity: 0.5 } : undefined}
-              >
-                <View>
-                  <Text className="text-base font-medium text-foreground">Read in Context</Text>
-                  <Text className="text-sm text-muted-foreground">
-                    Type the reading of the highlighted word
-                  </Text>
-                </View>
-                {loading === "context" ? (
-                  <ActivityIndicator size="small" />
-                ) : (
-                  <ChevronRight size={20} className="text-muted-foreground" />
-                )}
-              </Pressable>
-
-              <Pressable
-                onPress={handleFillBlankGame}
-                disabled={loading !== null}
-                className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
-                style={loading !== null ? { opacity: 0.5 } : undefined}
-              >
-                <View>
-                  <Text className="text-base font-medium text-foreground">Fill in the Blank</Text>
-                  <Text className="text-sm text-muted-foreground">
-                    Choose the word that completes the sentence
-                  </Text>
-                </View>
-                {loading === "fillBlank" ? (
-                  <ActivityIndicator size="small" />
-                ) : (
-                  <ChevronRight size={20} className="text-muted-foreground" />
-                )}
-              </Pressable>
-
-              <Pressable
-                onPress={handleConnectGame}
-                disabled={loading !== null}
-                className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
-                style={loading !== null ? { opacity: 0.5 } : undefined}
-              >
-                <View>
-                  <Text className="text-base font-medium text-foreground">Connect Game</Text>
-                  <Text className="text-sm text-muted-foreground">
-                    Swipe to match kanji, readings, and meanings
-                  </Text>
-                </View>
-                {loading === "connect" ? (
-                  <ActivityIndicator size="small" />
-                ) : (
-                  <ChevronRight size={20} className="text-muted-foreground" />
-                )}
-              </Pressable>
-            </View>
+    <Dialog visible={visible} onClose={onClose} backgroundCloses={loading === null} title="Games">
+      <View className="mt-3 gap-3">
+        <Pressable
+          onPress={() => start("typing-game")}
+          disabled={loading !== null}
+          className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
+          style={loading !== null ? { opacity: 0.5 } : undefined}
+        >
+          <View>
+            <Text className="text-base font-medium text-foreground">Typing Game</Text>
+            <Text className="text-sm text-muted-foreground">Type readings as words flow by</Text>
           </View>
+          {loading === "typing-game" ? (
+            <ActivityIndicator size="small" />
+          ) : (
+            <ChevronRight size={20} className="text-muted-foreground" />
+          )}
         </Pressable>
-      </Pressable>
-    </Modal>
+
+        <Pressable
+          onPress={() => start("context-game")}
+          disabled={loading !== null}
+          className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
+          style={loading !== null ? { opacity: 0.5 } : undefined}
+        >
+          <View>
+            <Text className="text-base font-medium text-foreground">Read in Context</Text>
+            <Text className="text-sm text-muted-foreground">
+              Type the reading of the highlighted word
+            </Text>
+          </View>
+          {loading === "context-game" ? (
+            <ActivityIndicator size="small" />
+          ) : (
+            <ChevronRight size={20} className="text-muted-foreground" />
+          )}
+        </Pressable>
+
+        <Pressable
+          onPress={() => start("fill-blank")}
+          disabled={loading !== null}
+          className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
+          style={loading !== null ? { opacity: 0.5 } : undefined}
+        >
+          <View>
+            <Text className="text-base font-medium text-foreground">Fill in the Blank</Text>
+            <Text className="text-sm text-muted-foreground">
+              Choose the word that completes the sentence
+            </Text>
+          </View>
+          {loading === "fill-blank" ? (
+            <ActivityIndicator size="small" />
+          ) : (
+            <ChevronRight size={20} className="text-muted-foreground" />
+          )}
+        </Pressable>
+
+        <Pressable
+          onPress={() => start("connect-game")}
+          disabled={loading !== null}
+          className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
+          style={loading !== null ? { opacity: 0.5 } : undefined}
+        >
+          <View>
+            <Text className="text-base font-medium text-foreground">Connect Game</Text>
+            <Text className="text-sm text-muted-foreground">
+              Swipe to match kanji, readings, and meanings
+            </Text>
+          </View>
+          {loading === "connect-game" ? (
+            <ActivityIndicator size="small" />
+          ) : (
+            <ChevronRight size={20} className="text-muted-foreground" />
+          )}
+        </Pressable>
+      </View>
+    </Dialog>
   );
 }
