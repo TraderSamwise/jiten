@@ -40,6 +40,8 @@ interface CounterHint {
 
 interface EntrySortContext {
   matchedText: string;
+  /** What the page has right after the match. */
+  after: string;
   counterHint?: CounterHint | null;
 }
 
@@ -211,6 +213,24 @@ function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): bo
   return entry.kanji[0]?.text === matchedText || entry.kana[0]?.text === matchedText;
 }
 
+const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
+
+/**
+ * Whether the page writes a count that the dictionary spells with digits, as it does the
+ * hour and minutes: ２時 for にじ. にぶん and ふたとき won as the headwords of 二分 and 二時.
+ * In kanji only 時: 四分 is a quarter as well. Common entries get nothing, or 1分 goes back
+ * to いちぶ, which is common and spelled １分 too. 3分 in 3分の1 is a fraction.
+ */
+function isClockCount(entry: ReaderDictEntry, { matchedText, after }: EntrySortContext): boolean {
+  const isHour = matchedText.endsWith("時");
+  if (!isHour && (entry.common || !/[0-9０-９]/.test(matchedText))) return false;
+  if (matchedText.endsWith("分") && after[0] === "の" && NUMERAL.test(after[1] ?? "")) return false;
+  const written = normalizeDigitsToKanji(matchedText);
+  return entry.kanji.some(
+    ({ text }) => /^[０-９]+[^０-９]/.test(text) && normalizeDigitsToKanji(text) === written,
+  );
+}
+
 /**
  * No JLPT term. A level says how hard a word is to learn, not which word the
  * sentence means, and paying 80 - level * 10 made the rarer reading win: 自ら
@@ -227,6 +247,7 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // as someone else's variant: 自ら is the headword of みずから but only a second
   // spelling of 自ずから/おのずから.
   if (isHeadwordEntrySurface(entry, context.matchedText)) score += 60;
+  if (isClockCount(entry, context)) score += 200;
 
   if (isCounterEntry(entry)) {
     score -= 240;
@@ -243,10 +264,11 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
 function sortEntriesForMatchedSurface(
   entries: ReaderDictEntry[],
   matchedText: string,
+  after: string,
   counterHint?: CounterHint | null,
 ): ReaderDictEntry[] {
   if (entries.length <= 1) return entries;
-  const context: EntrySortContext = { matchedText, counterHint };
+  const context: EntrySortContext = { matchedText, after, counterHint };
   return [...entries].sort(
     (a, b) => scoreEntryForMatchedSurface(b, context) - scoreEntryForMatchedSurface(a, context),
   );
@@ -320,15 +342,14 @@ async function maybeSortSingleKanjiTapEntries(params: {
   // Sino-Japanese and answered with 腰/よう — the counter for swords, which is
   // not even a common entry. 腰が痛い and 彼の腰は were right the whole time,
   // because neither is a single kanji followed by another.
-  const sortContext: EntrySortContext = { matchedText };
+  const after = text.slice(start + matchedText.length);
+  const sortContext: EntrySortContext = { matchedText, after };
   const score = (entry: ReaderDictEntry) =>
     scoreEntryForMatchedSurface(entry, sortContext) +
     scoreSingleKanjiEntryForTap(entry, literal, kanjiRecord, context);
 
   return [...entries].sort((a, b) => score(b) - score(a));
 }
-
-const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
 
 /**
  * Whether the count is cut out of a longer one: 五人 has part of the number in 十五人,
@@ -1082,7 +1103,12 @@ export async function selectionLookup(
     onResult(
       asWordLookupResult({
         matchedText: trimmed,
-        entries: sortEntriesForMatchedSurface(exactSelection, trimmed, counterHints.get(trimmed)),
+        entries: sortEntriesForMatchedSurface(
+          exactSelection,
+          trimmed,
+          suffix,
+          counterHints.get(trimmed),
+        ),
         deinflectReasons: [],
       }),
     );
@@ -1119,6 +1145,7 @@ export async function selectionLookup(
             const sortedEntries = sortEntriesForMatchedSurface(
               entries,
               substr,
+              expanded.slice(start + len),
               counterHints.get(substr),
             );
             const hasCommon = entries.some((e) => e.common);
@@ -1160,6 +1187,7 @@ export async function selectionLookup(
       const sortedEntries = sortEntriesForMatchedSurface(
         entries,
         trimmed,
+        suffix,
         counterHints.get(trimmed),
       );
       onResult(
@@ -1252,6 +1280,7 @@ async function findFirstWord(
         const sortedEntries = sortEntriesForMatchedSurface(
           newEntries,
           substr,
+          text.slice(substr.length),
           counterHints.get(substr),
         );
         const hasCommon = newEntries.some((e) => e.common);
@@ -1330,6 +1359,7 @@ async function findBoundaryWord(
           const sortedEntries = sortEntriesForMatchedSurface(
             newEntries,
             substr,
+            combined.slice(start + len),
             counterHints.get(substr),
           );
           const hasCommon = newEntries.some((e) => e.common);
@@ -1398,6 +1428,7 @@ export async function smartLookup(
         const sortedEntries = sortEntriesForMatchedSurface(
           newEntries,
           substr,
+          text.slice(substr.length),
           counterHints.get(substr),
         );
         for (const e of newEntries) seenEntryIds.add(e.id);
@@ -1565,6 +1596,7 @@ export async function smartLookupWithOffset(
           let sortedEntries = sortEntriesForMatchedSurface(
             entries,
             substr,
+            text.slice(start + len),
             counterHints.get(substr),
           );
           sortedEntries = await maybeSortSingleKanjiTapEntries({

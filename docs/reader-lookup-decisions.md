@@ -1484,11 +1484,81 @@ kanji past it.** It gives 種類 in 2種類 and 番組 in 三番組, and takes t
 from just as many: 3 in 3年間 and 3回目 answered only the number, and 月 in 一ヶ月間
 answered 月間. Nothing in the dictionary tells 年間 from 番組.
 
-**Left out: which reading of a count comes first.** 二時 answers ふたとき before にじ and
-2分 にぶん before にふん. Two rules were tried, and each lost a common word. Putting the
-table's own reading first made 一行目 いっこう, because the table has 行 only as a party
-of people. Putting first the entries that the dictionary heads with digits, ２時 and
-３分, fixes every clock time and minute but makes 三分した, divided in three, さんぷん.
+### 2時 is two o'clock before it is a four-hour watch
+
+Where two words are written like one count, the headword spelling decided: 二時 is the
+headword of ふたとき, an old measure of time, and 二分 of にぶん, a half. The dictionary
+spells the hour and the minutes with digits, ２時 for にじ and ３分 for さんぷん, so they
+lost to a word that is spelled in kanji only.
+
+Such an entry now comes first where the page writes the count in digits, and in kanji
+for 時 alone. Four things keep it narrow:
+
+- The span has to be exactly the count. 三分した is a longer span, "divided in three",
+  and stays さんぶん.
+- Except for 時, an entry the dictionary marks as common gets nothing. いちぶ is common and
+  spelled １分 too, so 1分 would go back to it from いっぷん. The price is that 2度 stays
+  ふたたび and 27日 ふたなぬか.
+- 分 before の and a number is a part of something, never minutes. 4分の1 and 4分の3 stay
+  しぶん, 2分の3倍 stays にぶん, and 3分の間 and 5分の休憩 are minutes.
+- A bare numeral is no count: 0 stays れい.
+
+Tried on the 3,551 ways to write the dictionary's 1,214 spellings with digits, in digits
+of both widths and in kanji, 12 change:
+
+| written            | was                 | now                                  |
+| ------------------ | ------------------- | ------------------------------------ |
+| 二時, 2時          | ふたとき            | にじ                                 |
+| 1時                | ひととき            | いちじ                               |
+| 1分, １分          | いちぶ              | いっぷん                             |
+| 2分, 3分, 4分, 7分 | にぶん, さんぶん, … | にふん, さんぷん, よんぷん, ななふん |
+| 5分, 9分           | ごぶ, くぶ          | ごふん, きゅうふん                   |
+| 1押し              | ひとおし            | いちおし                             |
+
+1時 changes in half-width digits only. The dictionary spells いちじ 一時 and １時, and
+ひととき ひと時 and 一時. The lookup compares the characters as they are written, so 1時 was
+a spelling of neither, the two scored the same and ひととき happened to stand first. 一時
+and １時 answered いちじ before and still do.
+
+On running text little moves. Of 37,411 taps in Bocchan 8 change, all in 二時間, two
+hours: 二時 goes from ふたとき to にじ, wrong before and after. Of 10,197 taps in two
+children's stories none change, and of 9,154 selections in the same texts none either.
+
+**Accepted, by name.** With digits a number of 分 is read as minutes. It can
+also be a tenth, a rate, a length, a division or, as 5分, "even", and in those senses the
+right answer is now wrong. The senses are the list; the texts are examples:
+
+| text                                                            | was                | now                          |
+| --------------------------------------------------------------- | ------------------ | ---------------------------- |
+| tenth or rate: 3割5分, 年利5分, 38度5分, 5分の入り              | ごぶ               | ごふん                       |
+| the same: 2割9分, 36度9分                                       | くぶ               | きゅうふん                   |
+| the same: 36度1分, 1分の狂いもない, 金利1分                     | いちぶ             | いっぷん                     |
+| even: 勝負は5分だ, 5分の星, 5分と5分                            | ごぶ               | ごふん                       |
+| length: 1寸5分, 2寸1分, 5寸9分                                  | ごぶ, いちぶ, くぶ | ごふん, いっぷん, きゅうふん |
+| division: 天下3分の計, 2分割 and 3分割 selected as 2分, 3分     | さんぶん, にぶん   | さんぷん, にふん             |
+| part of a word that is selected: 5分引き, 5分粥, 5分袖, 9分通り | ごぶ, くぶ         | ごふん, きゅうふん           |
+| a fraction with a space or comma in it: 4分の 1                 | しぶん             | よんぷん                     |
+| もう1押し足りない                                               | ひとおし           | いちおし                     |
+
+2 in 3割2分5厘 was wrong as にぶん and is wrong as にふん; it is にぶ. Words with an entry of
+their own keep it: 3分の1, 5分咲き, 腹8分. In full-width digits
+only １分 changes, so １分の狂いもない is lost there too. The others gave these answers
+already, and ４分の１ is still よんぷん, as before. A pause of minutes before a word that
+begins with a numeral, 4分の一時停止, is taken for a part and stays しぶん.
+
+**Rejected: the same in kanji for minutes.** 四分の一 is a quarter and would answer よんぷん,
+four minutes. The rule for の and a number would keep the fractions, but not a
+division without する (三分に分ける, 三分割, 四分割, 天下三分の計), tenths (八分通り, 八分の入り,
+七分咲き) or rates (年利九分), each an exception by name. In kanji those are the usual
+spelling, in digits the minutes are. 三分 and the other minutes in kanji answer as before.
+
+**Rejected: the counter table's own reading first.** It made 一行目 いっこう, because the
+table has 行 only as a party of people.
+
+**Rejected: 1時 is the dictionary's １時, for every count.** The lookup does not know that
+the dictionary writes digits in full width, so ２度 answers にど and 2度 ふたたび. Treating
+the two as one spelling mends 2度, 27日 and 29 as well, but makes 1日 ついたち, as １日
+already is.
 
 ### Furigana reads every spelling of a count
 
@@ -1500,12 +1570,14 @@ Bocchan does not change.
 Each spelling now reads the same as it does alone on a page. That fills gaps, and it
 also replaces the dictionary reading that a missed spelling fell back to. With two
 spellings of one count on a page, for 1 to 9 and every counter, 5,028 of 13,392 gain
-a reading and 665 change theirs. Most get better: 三羽 みつば to さんわ, 八本 はちほん to
+a reading and 665 change theirs. That is with the kanji form first on the page; in the
+reverse order it is 5,634 and 237. Most get better: 三羽 みつば to さんわ, 八本 はちほん to
 はっぽん, 四代 よつよ to よんだい. **Some common ones get worse**, because the table's first
 row for them is a rare reading: 5日 いつか to ごにち, 2度 にど to ふたたび, 3度 さんど to
 みたび, 1種 いっしゅ to いっくさ, 1箱 ひとはこ to いっぱこ, 1袋 ひとふくろ to いったい, 1行
-いちぎょう to いっこう, 3階 さんがい to さんかい. A page with only one spelling showed these
-before, so the cure is in the table.
+いちぎょう to いっこう, 3階 さんがい to さんかい, 3重 さんじゅう to みえ, and likewise other
+numbers of 度 (1度 ひとたび, 4度 よたび, 5度 いつたび) and 種 (2種 にくさ, 3種 さんくさ). A
+page with only one spelling showed these before, so the cure is in the table.
 
 ### A reading the user pins, for one book, over everything the dictionary says
 
