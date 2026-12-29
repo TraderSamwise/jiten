@@ -87,7 +87,6 @@ export default function StatsScreen() {
   const [failure, setFailure] = useState<string | null>(null);
   /** Raised to load again after a failure. */
   const [attempt, setAttempt] = useState(0);
-  const retry = () => setAttempt((n) => n + 1);
 
   // Data
   const [todaySummary, setTodaySummary] = useState<TodaySummary | null>(null);
@@ -107,6 +106,7 @@ export default function StatsScreen() {
   const [dayClusters, setDayClusters] = useState<ConfusionCluster[]>([]);
   const [dayLoading, setDayLoading] = useState(false);
   const [dayFailure, setDayFailure] = useState<string | null>(null);
+  const [dayAttempt, setDayAttempt] = useState(0);
 
   const effectiveListId = scope === "list" ? listId : undefined;
   const todayStr = getLogicalToday(dayResetHour);
@@ -138,7 +138,7 @@ export default function StatsScreen() {
     return () => {
       isCurrent = false;
     };
-  }, [userDb, dictDb, selectedDay, effectiveListId, dayResetHour, attempt]);
+  }, [userDb, dictDb, selectedDay, effectiveListId, dayResetHour, dayAttempt]);
 
   /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
   async function loadAllData(isCurrent: () => boolean) {
@@ -275,7 +275,7 @@ export default function StatsScreen() {
           <Text className="text-muted-foreground">Loading stats...</Text>
         </View>
       ) : failure ? (
-        <LoadFailed message={failure} onRetry={retry} />
+        <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />
       ) : (
         <ScrollView
           contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 20, gap: 16 }}
@@ -361,7 +361,7 @@ export default function StatsScreen() {
                 entries={dayEntries}
                 loading={dayLoading}
                 failure={dayFailure}
-                onRetry={retry}
+                onRetry={() => setDayAttempt((n) => n + 1)}
                 onNavigateDay={setSelectedDay}
                 onClose={() => setSelectedDay(null)}
                 onPressEntry={handlePressEntry}

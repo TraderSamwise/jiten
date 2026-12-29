@@ -233,7 +233,7 @@ describe("the statistics screen", () => {
     expect(text()).toContain("DUE CARDS");
   });
 
-  it("says that a day could not be loaded, and still opens others", async () => {
+  it("says that a day could not be loaded, and loads only that on another try", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     at("Asia/Tokyo", "2026-05-14T12:00:00");
     let isBroken = false;
@@ -243,8 +243,12 @@ describe("the statistics screen", () => {
     await previousDay();
     expect(text()).toContain("This day could not be loaded: disk I/O error");
     expect(text()).not.toContain("No reviews on this day");
-    isBroken = false;
     await previousDay();
+    expect(text()).toContain("This day could not be loaded");
+    isBroken = false;
+    fireEvent.click(screen.getByText("Try again"));
+    expect(text()).not.toContain("Loading stats");
+    await settle();
     expect(text()).toContain("No reviews on this day");
     expect(text()).not.toContain("could not be loaded");
   });

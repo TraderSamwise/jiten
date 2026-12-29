@@ -629,6 +629,18 @@ describe("clearing the statistics", () => {
     expect(await position(bench)).toBe(0);
     expect(await bench.card(1)).toMatchObject({ state: 0, simpleStage: null });
   });
+
+  it("keeps an answer from before it was stored as an event too", async () => {
+    const bench = await openBench({ mode: "srs", words: 3 });
+    await openStudy();
+    await press(/^Fail/);
+    await bench.db.runAsync("DELETE FROM practice_events");
+    await clearStatistics();
+    expect(await bench.card(1)).toMatchObject({ state: 0, reps: 0 });
+    expect(await getLeechCards(bench.db, LIST, 1)).toMatchObject([
+      { entryId: 1, totalAttempts: 1, correctCount: 0 },
+    ]);
+  });
 });
 
 describe("a session left midway", () => {

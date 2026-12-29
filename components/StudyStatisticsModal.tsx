@@ -15,7 +15,7 @@ function describeReset(mode: FlashcardMode): string {
     mode === "add_order"
       ? "This list starts again from its first word."
       : "The schedule of this list's cards is reset, so every card goes back to new.";
-  return `${reset} Your practice history stays, and with it your streak and the review statistics.\n\nThis cannot be undone.`;
+  return `${reset} Your practice history stays, and with it your streak, past sessions and leeches.\n\nThis cannot be undone.`;
 }
 
 interface StudyStatisticsModalProps {
@@ -59,12 +59,6 @@ export function StudyStatisticsModal({
           last_review = NULL, updated_at = ?
          WHERE list_id = ?`,
         [now, now, listId],
-      );
-      await userDb.runAsync(
-        `DELETE FROM review_logs WHERE card_id IN (
-          SELECT id FROM srs_cards WHERE list_id = ?
-        )`,
-        [listId],
       );
     } else {
       const now = new Date().toISOString();
