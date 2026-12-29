@@ -100,7 +100,11 @@ Five levels are coarse: hundreds of words share one. The last column is what a r
 rank in the dictionary could reach, and needs a new dictionary.
 
 The web has no full-text search and finds the English words another way. The Japanese part
-is the same code: 11,814 queries in kana and kanji give exactly the same lists on both.
+is the same code: 11,814 queries in kana and kanji give exactly the same lists on both. Of
+14,278 in letters, 99.0% have the same first word, and the figures above hold on the web within
+0.1, except for conjugated romaji (71.2 instead of 73.0). In 130 of the 139 others the two do not
+find the same words: the web finds text inside a word too, and stems differently. 134 of them
+differed before this order as well.
 
 The small dictionary has the same columns and gains as much (kana 81.2 to 88.4, romaji 82.2 to
 87.1, English picked by hand 62.9 to 85.3). A search takes up to 0.4 ms longer with full-text search, where it takes 0.4 to
