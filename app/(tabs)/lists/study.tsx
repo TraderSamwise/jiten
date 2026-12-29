@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
   AppState,
 } from "react-native";
-import { useLocalSearchParams, usePathname } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { useContainerWidth } from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
@@ -116,6 +116,7 @@ import {
   type SequentialRow,
   type PlacedAnswer,
 } from "@/lib/study-place";
+import { dropFocus, isComposing, isStudyKey, keepFocusOffClicked } from "@/lib/study-keys";
 import { getSimilarKanjiAsync, getKanjiBatchAsync } from "@/db/kanji-search";
 import { useSync } from "@/db/sync-provider";
 import type { DictEntry, KanjiCharacter, CardFace, SrsCardRow, FlashcardMode } from "@/db/types";
@@ -235,7 +236,7 @@ function TypingInput({
     if (Platform.OS !== "web") return;
 
     function handleClearWord(e: KeyboardEvent) {
-      if (done || e.key !== "Backspace" || (!e.metaKey && !e.ctrlKey)) return;
+      if (done || e.key !== "Backspace" || (!e.metaKey && !e.ctrlKey) || isComposing(e)) return;
       if (document.activeElement !== (inputRef.current as unknown as HTMLElement | null)) return;
 
       e.preventDefault();
@@ -1075,6 +1076,7 @@ export default function StudyScreenShell() {
 function StudyScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const tabRouter = useTabRouter();
+  const navigation = useNavigation();
   /**
    * The same screen is mounted in the Lists stack and the Learn stack, and the
    * fallback has to name the one it was opened from. Frozen at mount on
@@ -1346,21 +1348,28 @@ function StudyScreen() {
     return () => clearInterval(interval);
   }, [nextTimerDue]);
 
+  // Web: a click, and coming to this page, leave the keys to the card
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "web") return;
+      dropFocus();
+      document.addEventListener("mousedown", keepFocusOffClicked, true);
+      return () => document.removeEventListener("mousedown", keepFocusOffClicked, true);
+    }, []),
+  );
+
   // Web: keyboard shortcuts for reveal / rating
   useEffect(() => {
     if (Platform.OS !== "web") return;
     function handleKeyDown(e: KeyboardEvent) {
-      const isRevealed = revealedRef.current;
-      const tag = (document.activeElement as HTMLElement)?.tagName;
-      const isInInput = tag === "INPUT" || tag === "TEXTAREA";
+      const isTurned = revealedRef.current;
+      if (!isStudyKey(e, { isInView: navigation.isFocused(), isTurned })) return;
 
       if (e.key === "Enter" || e.key === " ") {
-        // When typing input is focused and card not revealed, let it handle the event
-        if (isInInput && !isRevealed) return;
         e.preventDefault();
         e.stopPropagation();
         if (isBrowsingHistory || e.repeat) return;
-        if (!isRevealed) {
+        if (!isTurned) {
           cursorCardRef.current?.toggle();
         } else if (preSelectedRating === "fail") {
           rate(() => handleFail());
@@ -1579,6 +1588,8 @@ function StudyScreen() {
     // Find next pending card after current position
     const nextPending = refilled.findIndex((c, i) => i > cursorPos && c.status === "pending");
     if (nextPending >= 0) {
+      // Or the button that Tab went to would rate the next card before it was turned.
+      if (Platform.OS === "web") dropFocus();
       moveCursor(nextPending);
     } else if (sessionMode === "srs" && isCardReturning()) {
       // FSRS: learning cards still on timers — show waiting screen
