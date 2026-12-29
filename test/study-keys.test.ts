@@ -5,7 +5,7 @@
  */
 import { JSDOM, VirtualConsole } from "jsdom";
 import { afterAll, describe, expect, it } from "vitest";
-import { heard } from "./heard";
+import { heard, isInvisible } from "./heard";
 import { createTestDb } from "./test-db";
 import { bundleWeb, STUBS, WebApp } from "./web-app";
 
@@ -184,9 +184,12 @@ class StudyApp extends WebApp {
     await super.settle();
     // jsdom runs no animation, and a dialog waits for the end of its own.
     const { Event } = this.dom.window;
-    for (const dialog of this.document.querySelectorAll("body > div:not(#root) > div"))
+    const dialogs = this.document.querySelectorAll("body > div:not(#root) > div");
+    for (const dialog of dialogs)
       for (const end of ["animationend", "webkitAnimationEnd"])
         dialog.dispatchEvent(new Event(end, { bubbles: true }));
+    // A dialog that opens as another ends takes a click before its fields are filled, and loses it.
+    if (dialogs.length > 0) await super.settle();
     await wait(320);
   }
 
@@ -214,9 +217,8 @@ class StudyApp extends WebApp {
 
   /** The buttons that Tab goes to in the card, by name. */
   get tabStops() {
-    const { getComputedStyle } = this.dom.window;
     return this.visible<HTMLButtonElement>("button[aria-label]")
-      .filter((each) => each.tabIndex >= 0 && getComputedStyle(each).visibility !== "hidden")
+      .filter((each) => each.tabIndex >= 0 && !isInvisible(each))
       .map((each) => each.getAttribute("aria-label"));
   }
 
