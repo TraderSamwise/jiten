@@ -315,7 +315,9 @@ export default function ListDetailScreen() {
     const gen = loadGenRef.current;
     try {
       await reading;
-      if (gen === loadGenRef.current) setWordsFailure(null);
+      if (gen !== loadGenRef.current) return;
+      setWordsFailure(null);
+      setMoreFailure(null);
     } catch (err) {
       // What is on the screen stays there if it could only not be refreshed.
       if (gen !== loadGenRef.current) return;

@@ -353,22 +353,23 @@ it("says that a search by component failed, and tries again", async () => {
 it("says that the components could not be read, and tries again", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const readable = dictionary();
+  let isReadable = false;
   const getAllAsync = async (sql: string, params?: unknown[]) => {
-    if (sql.includes("DISTINCT radical FROM")) throw new Error("disk I/O error");
+    if (!isReadable && sql.includes("DISTINCT radical FROM")) throw new Error("disk I/O error");
     return readable.getAllAsync(sql, params);
   };
-  const databases = h.databases;
-  h.databases = { ...databases, dictDb: { ...readable, getAllAsync } };
-  const page = await open("radical");
+  h.databases = { ...h.databases, dictDb: { ...readable, getAllAsync } };
+  await open("radical");
   act(() => store().setSelectedRadicals(["艹"]));
   await settle();
   expect(text()).toContain("The components could not be loaded: disk I/O error");
   expect(text()).toContain("猫");
-  h.databases = databases;
-  page.rerender(<SearchScreen />);
+  isReadable = true;
+  fireEvent.click(screen.getByText("Try again"));
   await settle();
   expect(text()).toContain("田");
-  expect(text()).not.toContain("could not");
+  expect(text()).toContain("猫");
+  expect(text()).not.toMatch(/could not|busy/);
 });
 
 it("says why the data of names is not tried again in this tab", async () => {

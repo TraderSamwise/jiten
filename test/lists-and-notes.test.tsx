@@ -398,6 +398,22 @@ describe("the list page", () => {
     expect(document.body.textContent).not.toContain("could not");
   });
 
+  it("forgets that more words could not be read once a sync has loaded them all", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = await open(101);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    fireEvent.click(screen.getByText("more"));
+    await screen.findByText(/More of the list could not be loaded/);
+    h.lookup = undefined;
+    await removeWord(101);
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    expect(words()).toHaveLength(100);
+    expect(document.body.textContent).not.toContain("could not");
+  });
+
   it("says that a search failed, and tries again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await open(3);

@@ -42,7 +42,7 @@ function isSingleKanji(input: string): boolean {
 }
 
 /** Why something could not be read, in its place, until it is read again: `begin()`. */
-function useFailure(what: string) {
+function useFailure(what: string, onRetry?: () => void) {
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const begin = useCallback(() => setFailure(null), []);
@@ -54,8 +54,7 @@ function useFailure(what: string) {
     [what],
   );
   const retry = () => {
-    // A search begins a moment later, and nothing was found only once it has ended.
-    useSearchStore.getState().setIsSearching(true);
+    onRetry?.();
     setAttempt((count) => count + 1);
   };
   return {
@@ -65,6 +64,10 @@ function useFailure(what: string) {
     failed: failure && <LoadFailed message={failure} onRetry={retry} />,
   };
 }
+
+/** A search tried again begins a moment later, and nothing was found only once it has ended. */
+const useSearchFailure = () =>
+  useFailure("The search failed", () => useSearchStore.getState().setIsSearching(true));
 
 // ─── Radical Mode View ───
 
@@ -78,12 +81,18 @@ function RadicalSearchView() {
   const setIsSearching = useSearchStore((s) => s.setIsSearching);
   const [allRadicals, setAllRadicals] = useState<string[]>([]);
   const grid = useFailure("The components could not be loaded");
-  const { attempt, begin, fail, failed } = useFailure("The search failed");
+  const { attempt, begin, fail, failed } = useSearchFailure();
 
   useEffect(() => {
     if (!dictDb || !isReady) return;
+    let dropped = false;
     grid.begin();
-    getAllRadicalsAsync(dictDb).then(setAllRadicals).catch(grid.fail);
+    getAllRadicalsAsync(dictDb)
+      .then((radicals) => !dropped && setAllRadicals(radicals))
+      .catch((err) => !dropped && grid.fail(err));
+    return () => {
+      dropped = true;
+    };
   }, [dictDb, isReady, grid.attempt, grid.begin, grid.fail]);
 
   useEffect(() => {
@@ -190,7 +199,7 @@ export default function SearchScreen() {
   const counterResults = useSearchStore((s) => s.counterResults);
   const setCounterResults = useSearchStore((s) => s.setCounterResults);
   const setOpenedKanji = useSearchStore((s) => s.setOpenedKanji);
-  const { attempt, begin, fail, failed } = useFailure("The search failed");
+  const { attempt, begin, fail, failed } = useSearchFailure();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchGenRef = useRef(0);
   /** For a search that the field, the mode or the dictionary has moved on from. */
