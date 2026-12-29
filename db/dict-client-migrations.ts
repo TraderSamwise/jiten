@@ -10,6 +10,7 @@
  */
 
 import type { SQLiteDatabase } from "expo-sqlite";
+import { CORRECT_JLPT_LEVELS_SQL } from "./jlpt-level-corrections";
 import { CORRECT_STROKE_COUNTS_SQL } from "./stroke-count-corrections";
 
 export interface ClientDictMigration {
@@ -82,6 +83,13 @@ export const CLIENT_DICT_MIGRATIONS: ClientDictMigration[] = [
     version: 26,
     description: "Correct the stroke count of 84 kanji",
     sql: [CORRECT_STROKE_COUNTS_SQL],
+    inMemorySafe: false,
+  },
+  {
+    // Web keeps the old levels until the next published dict.
+    version: 27,
+    description: "Correct the JLPT level of words that had the frequency of another reading",
+    sql: CORRECT_JLPT_LEVELS_SQL,
     inMemorySafe: false,
   },
 ];

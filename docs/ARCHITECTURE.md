@@ -1940,6 +1940,10 @@ Guidelines for client migrations:
 
 They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 24 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. That of 參 has two strokes stored twice, and the count of 耂 is that of 老. So do not take the count from the diagrams alone.
 
+#### JLPT levels
+
+`entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary. The built-in JLPT lists of a user are made once (`lib/seed-default-lists.ts`) and do not follow a later change of the levels.
+
 #### jiten-data public repo
 
 The [jiten-data](https://github.com/TraderSamwise/jiten-data) repo hosts published assets:
