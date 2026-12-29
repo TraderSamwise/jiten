@@ -350,7 +350,7 @@ Wider sets, one for each rule that these hardly touch:
 - **A meaning that is the reading:** there are 1,638 of these, and 32 have another first word now. With macrons
   there are 233, and 3 have. More words that begin with the query are listed then, as fewer are cut off for
   scoring far below the first: "aki" has 50 instead of 4 and "koto" 82 instead of 36.
-- **Brackets:** of 304 beginnings of a common word's meaning, up to its bracket, 78 gave that word first
+- **Brackets:** of 304 beginnings of a common word's meaning, one or two words up to its bracket, 78 gave that word first
   and no longer do. Most are mended as "this" is: "reap" 刈る, "yearly" 毎年, "nuclear" not 核実験.
 
 The web gives the same lists for all 11,814 queries in kana and kanji. In letters it takes 0.2 s a search,
@@ -367,8 +367,11 @@ queries gain as much and lose none. A list has every word it had, and the speed 
   wonder" before 仮名, "tabi" 度 before 足袋, "soba" 側 before 蕎麦, "nashi" 無し before 梨, "otaku" お宅 before
   オタク, "mono" もの before モノ, "sen" 千 before 銭, "han" 半 before 藩, "sumi" 隅 before 墨, "tsubo" 壺 before
   坪, "uchiwa" 内輪 before 団扇, "washi" 鷲 before 和紙, "issei" 一斉 before 一世.
-- **The start of a longer meaning,** which no longer counts as the whole: "leaving school" 中退 before 退学,
-  "suppose that" 察するに before とする, "injuring" 夜道怪 before スパイク, "student taking" 現役生 before 現役.
+- **The start of a longer meaning,** which no longer counts as the whole. Of the 78 above these are the ones
+  that got worse: "leaving school" 中退 before 退学,
+  "suppose that" 察するに before とする, "injuring" 夜道怪 before スパイク, "student taking" 現役生 before 現役, "checking" セーブ before チェック,
+  "asking" 聴取 before 相談, "end of" 月末 before 終わり, "sing of" 歌 before 歌う, "corrections" 刑務官 before
+  赤字, "offerings" 供祭 before 布施, "obverse side" 方 before 表.
 - **Names and others whose level is wrong for them:** "sendai" 先代 before 仙台, "gifu" 義父 before 岐阜,
   "hanshin" 半身 before 阪神, "kamakura" the snow hut before 鎌倉, "nikkei" 日系 before 日経, "katsura" 鬘
   before 桂, "koku" 刻 before 石, "ichidan" 一団 before 一段, "shingeki" 進撃 before 新劇, and with macrons "kyūshū"
@@ -394,7 +397,8 @@ queries gain as much and lose none. A list has every word it had, and the speed 
   words in katakana, but 180 of the 2,606 above are lost, not 24, as rare words count too: ハ, アル, ホン.
   After two and three kana 10 and 3 more words would be among the first five.
 - **Only small words after a bracket, or only the meaning without it:** the first alone wins 1 English query
-  and not 9, the second alone loses "rob", "exempt" and "i want".
+  and not 9, the second alone loses "rob", "exempt" and "i want". Together they
+  leave "deprive" at 取り上げる, as it was, where the second alone gives 奪う.
 - **English meanings that are the reading for nothing,** also where no commoner word is read so: loses
   "nagoya", "futon", "pin" and "can".
 - **Common dictionary forms above rare whole matches.** 降って, 飛んで and 知らない would give the verb, in kanji
