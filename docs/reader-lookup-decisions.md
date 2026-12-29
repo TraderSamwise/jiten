@@ -740,19 +740,20 @@ sentence with a word that the change or one of its steps can touch, 2,134 of 152
 
 | rule                     | won, against no rule | lost |
 | ------------------------ | -------------------: | ---: |
-| **as it is**             |                  909 |  122 |
-| without step 1           |                  920 |  427 |
-| without step 2           |                  773 |  161 |
-| without step 3           |                  904 |  157 |
+| **as it is**             |                  908 |  122 |
+| without step 1           |                  919 |  427 |
+| without step 2           |                  772 |  161 |
+| without step 3           |                  903 |  157 |
 | without step 4           |                  421 |   78 |
-| step 4 by twos, as verbs |                  747 |  115 |
+| step 4 by twos, as verbs |                  746 |  115 |
 
-| population                                         |   size | changed |
-| -------------------------------------------------- | -----: | ------: |
-| spellings of two or more entries                   |  3,607 |      48 |
-| surfaces of `test/corpus/bocchan.txt`              | 67,299 |      29 |
-| furigana on its pages                              |  7,783 |      32 |
-| furigana on 400,000 characters of the Aozora works | 78,157 |     425 |
+| population                                           |   size | changed |
+| ---------------------------------------------------- | -----: | ------: |
+| spellings of two or more entries                     |  3,607 |      48 |
+| longer words that hold one of the 48, and する forms | 10,527 |       0 |
+| surfaces of `test/corpus/bocchan.txt`                | 67,299 |      24 |
+| furigana on its pages                                |  7,783 |      32 |
+| furigana on 400,000 characters of the Aozora works   | 78,157 |     425 |
 
 In two samples of 2,000 Tatoeba sentences, by word: 6,428 of 6,595 right before and 6,440 after, 14 won and 2
 lost, and 6,382 of 6,550 before and 6,386 after, 7 won and 3 lost. No surface gains or loses a reading. Of
