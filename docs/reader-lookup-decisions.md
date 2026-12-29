@@ -216,6 +216,38 @@ table, and in 4,086 with one that has rows for 円, 月 and 時.
   いっかい from 食べていっかい. It misses りんご, which is N2, and ぼく, N4, and with N4
   words 3,764 and 3,639 were left.
 
+### Eight readings are never matched from kana
+
+The corrected counter table (jiten-data#3) reads 三階 さんがい and 一箱 ひとはこ, and has
+rows for 月, 文字 and 割. Everyday kana runs into those readings: さんがい in
+おとうさんがいない, ごがつ in りんごがついた, ひとはこ in このひとはこない. So the table is no
+longer matched from kana for さんがい, ひとはこ, にがつ, しがつ, ごがつ, くがつ, ごもじ and
+にわり. Written 三階, 一箱 or 5月 they use it as before, and so do furigana and the
+counter pages.
+
+Little is lost, since all eight are dictionary words: ごがつにいく still answers 五月 and
+ひとはこください 一箱. The eight are the ones that took a tap from another word in 379 taps
+on everyday kana sentences, and no others were added.
+
+Compared with the published table. None of the eight is a reading there, so nothing
+changes for it.
+
+| taps                                            | rows alone | rows and this list |
+| ----------------------------------------------- | ---------- | ------------------ |
+| 379 on everyday kana sentences, answers changed | 36         | 0                  |
+| 1,534 on made-up kana sentences without a count | 10         | 0                  |
+| 4,180 on counts behind other words, count found | 4,086      | 4,021, was 4,013   |
+
+Bocchan and the two stories hold none of the eight.
+
+**Accepted, by name:**
+
+- 65 of the 4,180 that the rows alone would have found stay as they are today: しがつ
+  and くがつ behind から and しか, as in 駅から|くがつ. たんじょうびは|くがつです answers 美白.
+- さんがいにいる answers 三界 with 三階 second, with or without the rows.
+- In digits the count wins over a longer word: 1円玉, 1円札, 5月病 and 5月雨 answer 1円 and
+  5月 once the table has 円 and 月.
+
 ### A tap's entries rank by which one the spelling heads
 
 JMdict lists an entry's spellings most-prevalent first, so a surface that is an

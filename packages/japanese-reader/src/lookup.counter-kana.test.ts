@@ -31,6 +31,9 @@ const CORRECTED: CounterRow[] = [
   { combined_kanji: "一杯", reading: "ひとはた" },
   { combined_kanji: "何舗", reading: "なんぽ" },
   { combined_kanji: "一時間", reading: "いちじかん" },
+  { combined_kanji: "三階", reading: "さんがい" },
+  { combined_kanji: "一箱", reading: "ひとはこ" },
+  { combined_kanji: "五月", reading: "ごがつ" },
   { combined_kanji: "九月", reading: "くがつ" },
   { combined_kanji: "九時", reading: "くじ" },
 ];
@@ -114,16 +117,40 @@ describe.skipIf(!hasBothDbs)("a count of one or two kana", () => {
   });
 });
 
-// Looking for a word that runs into the count lost these: からい, 弟 (てい), 美白.
+// Looking for a word that runs into the count lost these: からい, 弟 (てい), 今朝.
 describe.skipIf(!hasBothDbs)("a longer count behind another word", () => {
   it.each([
     ["駅から|いちじかんかかる", "いちじかん"],
     ["さむいから|いちまいきる", "いちまい"],
     ["食べて|いっかいやすむ", "いっかい"],
     ["駅だけ|さんにんです", "さんにん"],
-    ["たんじょうびは|くがつです", "くがつ"],
     ["わたしは|いっかいみた", "いっかい"],
   ])("is found in %s", async (marked, span) => {
+    expect((await tap(marked)).span).toBe(span);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a count that everyday kana runs into", () => {
+  it.each([
+    ["おとう|さんがいない", "おとうさん"],
+    ["おとうさんが|いない", "いない"],
+    ["りん|ごがついた", "りんご"],
+    ["ぼ|くがつくった", "ぼく"],
+    ["ぼくが|つくった", "つくった"],
+    ["この|ひとはこない", "このひと"],
+  ])("does not win in %s", async (marked, span) => {
+    expect((await tap(marked)).span).toBe(span);
+  });
+
+  it.each([
+    ["|ごがつにいく", "ごがつ"],
+    ["|くがつです", "くがつ"],
+    ["|さんがいにいる", "さんがい"],
+    ["みかんが|ひとはこある", "ひとはこ"],
+    ["|三階にいる", "三階"],
+    ["|一箱ください", "一箱"],
+    ["5|月に行く", "5月"],
+  ])("is found where it is meant, in %s", async (marked, span) => {
     expect((await tap(marked)).span).toBe(span);
   });
 });
