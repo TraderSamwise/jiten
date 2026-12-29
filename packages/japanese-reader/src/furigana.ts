@@ -5,7 +5,7 @@ import {
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
 } from "./auto-name";
-import { deinflect, readingOfKuru } from "./deinflect";
+import { deinflect, posTagsToTypeMask, readingOfKuru } from "./deinflect";
 import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "./numerals";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
@@ -150,8 +150,10 @@ export interface DictMatch {
   commonForm: boolean;
   jlptLevel: number | null;
   irregularReading: boolean;
-  /** Null for a noun in kanji, see `usageOf`. */
+  /** Null for a noun, see `usageOf`. */
   usage: Usage | null;
+  /** What the entry inflects as, to tell 解る from 解く at 解った. */
+  typeMask: number;
 }
 
 interface CounterMatch {
@@ -445,6 +447,9 @@ async function batchLookup(
           jlptLevel: entryJlpt.get(id) ?? null,
           irregularReading: entryIrregular.get(id) ?? false,
           usage,
+          typeMask: posTagsToTypeMask(
+            (entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech),
+          ),
         };
         bestRank = rank;
         bestNounUsage = nounUsage;
@@ -749,6 +754,7 @@ interface SearchWord {
   word: string;
   guessed: boolean;
   reasons: string[];
+  entryMask: number;
 }
 
 /**
@@ -771,13 +777,14 @@ export async function resolveFuriganaBatch(
     const at = new Map<string, number>();
     // A word reachable both ways is not a guess, so the flag is merged rather
     // than taken from whichever path was seen first.
-    const add = ({ word, guessed, reasons }: SearchWord) => {
+    const add = ({ word, guessed, reasons, entryMask }: SearchWord) => {
       const seen = at.get(word);
       if (seen === undefined) {
         at.set(word, words.length);
-        words.push({ word, guessed, reasons });
-      } else if (!guessed) {
-        words[seen].guessed = false;
+        words.push({ word, guessed, reasons, entryMask });
+      } else {
+        words[seen].entryMask |= entryMask;
+        if (!guessed) words[seen].guessed = false;
       }
     };
     for (const c of deinflect(surface)) add(c);
@@ -804,10 +811,10 @@ export async function resolveFuriganaBatch(
   const resolved = new Map<string, FuriganaEntry>();
 
   for (const surface of surfaces) {
-    const deinflected = commonerFirst(
-      surfaceToDeinflected.get(surface)!,
-      ({ word }) => lookupMap.get(word)?.usage ?? [],
-    );
+    const deinflected = commonerFirst(surfaceToDeinflected.get(surface)!, ({ word, entryMask }) => {
+      const match = lookupMap.get(word);
+      return match && (match.typeMask & entryMask) !== 0 ? match.usage : null;
+    });
     let bestWordMatch: {
       match: DictMatch;
       score: number;

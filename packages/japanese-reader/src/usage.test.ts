@@ -10,7 +10,14 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import type { LookupResult } from "./types";
-import { commonerFirst, compareUsage, kanaFit, nounReadingUsage, usageOf } from "./usage";
+import {
+  commonerFirst,
+  compareUsage,
+  kanaFit,
+  nounReadingUsage,
+  sortByScoreAndUse,
+  usageOf,
+} from "./usage";
 
 interface Shape {
   jlpt?: number;
@@ -64,13 +71,25 @@ describe("which of two words a page more likely means", () => {
     ).toBe(true);
   });
 
-  it("puts a word that inflects before one that does not, and orders no nouns", () => {
-    expect(
-      commoner({ jlpt: 1, tags: ["adj-i"] }, { jlpt: 5, tags: ["n"], senses: 9 }, "よい"),
-    ).toBe(true);
-    expect(commoner({ jlpt: 5, tags: ["n"], senses: 9 }, { jlpt: 1, tags: ["n"] }, "はな")).toBe(
-      false,
-    );
+  it("counts levels by twos, and asks for the headword before them", () => {
+    const soreru = { jlpt: 2, kanji: ["逸れる*"], uk: 0, senses: 2 };
+    const hagureru = { ...soreru, jlpt: 3 };
+    expect(commoner(hagureru, soreru, "逸れる")).toBe(false);
+    expect(commoner(soreru, hagureru, "逸れる")).toBe(false);
+    const kaeru = { jlpt: 2, kanji: ["返る*", "反る*"], senses: 3 };
+    expect(commoner({ jlpt: 2, kanji: ["反る*"], senses: 2 }, kaeru, "反る")).toBe(true);
+  });
+
+  it("puts a verb before nouns in kana only where all of them are harder", () => {
+    const yoi = { id: "良い", ...entry({ jlpt: 5, tags: ["adj-i"], kanji: ["良い*"] }) };
+    const yoiNoun = { id: "宵", ...entry({ jlpt: 1, tags: ["n"], kanji: ["宵*"] }) };
+    const haru = { id: "張る", ...entry({ jlpt: 5, kanji: ["張る*"], senses: 9 }) };
+    const spring = { id: "春", ...entry({ jlpt: 5, tags: ["n"], kanji: ["春*"] }) };
+    const order = (entries: (typeof yoi)[], word: string) =>
+      sortByScoreAndUse(entries, word, () => 0).map(({ id }) => id);
+    expect(order([yoiNoun, yoi], "よい")).toEqual(["良い", "宵"]);
+    expect(order([spring, haru], "はる")).toEqual(["春", "張る"]);
+    expect(order([yoiNoun, spring, yoi], "よい")).toEqual(["宵", "春", "良い"]);
   });
 
   it("keeps a noun in kanji where it is, and takes 居る for a usual spelling", () => {
@@ -107,6 +126,15 @@ describe("which of two words a page more likely means", () => {
     expect(nounReadingUsage(entry({ kanji: ["花*"], tags: ["n"] }), "はな")).toBeNull();
     const rare = { ...entry({ kanji: ["下手*"], tags: ["n"] }), common: false };
     expect(nounReadingUsage(rare, "下手")).toBeNull();
+  });
+
+  it("leaves a candidate without a word on its place", () => {
+    const candidates = ["済まなかっる", "済む", "済まない"].map((word) => ({
+      word,
+      reasons: [word === "済む" ? "negative past" : "past"],
+    }));
+    const usage = ({ word }: { word: string }) => (word === "済まなかっる" ? null : [1]);
+    expect(commonerFirst(candidates, usage)).toEqual(candidates);
   });
 
   it("lets only candidates of one ending trade places", () => {
@@ -168,6 +196,15 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["前もってこんな話を", "こんな", "こんな"],
     ["兄が居た。", "居た", "居る"],
     ["その向うは", "向う", "向こう"],
+    ["みずがのみたい。", "みず", "水"],
+    ["はるがきた。", "はる", "春"],
+    ["犬がないている。", "ないている", "泣く"],
+    ["用事が済まなかった。", "済まなかった", "済む"],
+    ["靴をはかなかった。", "はかなかった", "履く"],
+    ["話が逸れた。", "逸れた", "逸れる"],
+    ["席が空いた。", "空いた", "空く"],
+    ["板が反った。", "反った", "反る"],
+    ["何も変わらなかった。", "変わらなかった", "変わる"],
     ["むこうへ行く。", "むこう", "向こう"],
   ])("a tap in %s on %s answers %s", async (text, span, expected) => {
     for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
@@ -241,6 +278,11 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
     ["出来そう", "でき"],
     ["居た", "い"],
     ["居る", "い"],
+    ["逸れて", "そ"],
+    ["空いた", "す"],
+    ["反った", "そ"],
+    ["解った", "わか"],
+    ["解いた", "と"],
     ["向う", "むこ"],
     ["如く", "ごと"],
     ["出来", "でき"],
