@@ -59,8 +59,6 @@ function ReconciliationCheck() {
 
 function FirstSyncCheck() {
   const { needsFirstSyncChoice, switchError, resolveFirstSyncChoice } = useSync();
-  /** Raised to have the dialog anew, as it takes only one answer. */
-  const [declined, setDeclined] = useState(0);
 
   // A new account's cloud is empty, so one wrong tap could take all there is.
   const choose = async (choice: SyncChoice) => {
@@ -71,12 +69,11 @@ function FirstSyncCheck() {
         "All lists, cards, books and notes on this device are deleted, and only what is in your cloud account is left. If the account is new, that is nothing.",
       ));
     if (isSure) resolveFirstSyncChoice(choice);
-    else setDeclined((n) => n + 1);
+    return isSure;
   };
 
   return (
     <SyncChoiceModal
-      key={declined}
       visible={needsFirstSyncChoice}
       onChoice={choose}
       description={switchError ? `${switchError}\n\nPlease choose again.` : undefined}

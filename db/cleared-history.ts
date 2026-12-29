@@ -98,8 +98,11 @@ export async function noteSessionsAdded(db: WrappedUserDb, at: string, ids: stri
 
 /** The sessions a device has when its data gets an owner. */
 export async function noteOwnSessions(db: WrappedUserDb) {
+  // One put back after a clearing goes by its own id again, as it does on a device that knew
+  // nothing of that. If the account has cleared it too, both give it the same new one.
+  await db.runAsync(`UPDATE OR REPLACE ${SESSIONS} SET id = ${ownId} WHERE ${isSpared}`);
   const rows = await db.getAllAsync<{ id: string }>(`SELECT id FROM ${SESSIONS}`);
-  const ids = rows.map((row) => ownSessionId(row.id));
+  const ids = rows.map((row) => row.id);
   await noteSessionsAdded(db, new Date().toISOString(), ids);
 }
 

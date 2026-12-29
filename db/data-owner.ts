@@ -7,7 +7,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clerkInstance } from "@/lib/clerk-instance";
 import { noteOwnSessions } from "./cleared-history";
 import { EPOCH, setSyncMeta, writeForSure } from "./sync-local";
-import { DATA_OWNER_KEY, forgetCloud } from "./sync-helpers";
+import { DATA_OWNER_KEY, forgetCloud, REMOVED_BOOK_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 /** Where builds before JTN-54 kept it. */
@@ -76,7 +76,8 @@ export async function setDataOwner(db: WrappedUserDb, userId: string): Promise<v
  */
 async function beginWithCloud(db: WrappedUserDb): Promise<void> {
   if (await getDataOwner(db)) return;
-  await forgetCloud(db);
+  // Which books were removed is no note of a cloud, and every cloud has to hear it.
+  await forgetCloud(db, `key LIKE '${REMOVED_BOOK_KEY}%'`);
   await noteOwnSessions(db);
 }
 

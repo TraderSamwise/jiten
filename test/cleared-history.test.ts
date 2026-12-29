@@ -572,29 +572,51 @@ it("a history restored after a sync that failed reaches the server", async () =>
   await expectEverywhere([a, b], ["old"]);
 });
 
-it("a history from an account of another instance goes to the new one's cloud", async () => {
-  const [a, b] = [await addDevice(), await addDevice()];
-  await practise(a, "restored");
-  const file = await backUp(a);
-  await clear(a);
-  await restore(a, file);
-  await practise(a, "a");
-  await settle(a, b);
-  // One that was never sent does not take the history of the other device from it.
-  await clear(b, { online: false });
-  server = createSyncServer(() => time);
+describe("on devices with a history from an account of another instance", () => {
+  /** As every build before this one noted the owner. The device then goes on with `server`. */
   const signIn = async ({ db }: Device) => {
-    // As every build before this one noted it.
     await db.runAsync("UPDATE sync_meta SET value = 'me' WHERE key = 'data_owner'");
     await changeDataOwner(db, "me", async () => {});
     return addDevice("web", { db, owner: null });
   };
-  const [newA, newB] = [await signIn(a), await signIn(b)];
-  await settle(newB, newA);
-  await expectEverywhere([newA, newB], ["a", "restored"]);
-  await clear(newA);
-  await settle(newA, newB);
-  await expectEverywhere([newA, newB], []);
+
+  it("sends all of it, and heeds no clearing that was never sent", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "a");
+    await settle(a, b);
+    await clear(b, { online: false });
+    server = createSyncServer(() => time);
+    const [newA, newB] = [await signIn(a), await signIn(b)];
+    await settle(newB, newA);
+    await expectEverywhere([newA, newB], ["a"]);
+    await clear(newA);
+    await settle(newA, newB);
+    await expectEverywhere([newA, newB], []);
+  });
+
+  it.each(["first", "last"])(
+    "has a session once that was put back, if the device that did not know signs in %s",
+    async (order) => {
+      const [a, b] = [await addDevice(), await addDevice()];
+      await practise(a, "old");
+      await settle(a, b);
+      const file = await backUp(a);
+      await clear(a);
+      await restore(a, file);
+      await a.sync();
+      expect(await a.db.getAllAsync("SELECT id FROM practice_sessions")).toEqual([
+        { id: expect.stringMatching(/^spared:/) },
+      ]);
+      server = createSyncServer(() => time);
+      const devices = [];
+      for (const device of order === "first" ? [b, a] : [a, b]) {
+        devices.push(await signIn(device));
+        await devices[devices.length - 1].sync();
+      }
+      await settle(...devices);
+      await expectEverywhere(devices, ["old"]);
+    },
+  );
 });
 
 describe("after a sync that could not send anything", () => {

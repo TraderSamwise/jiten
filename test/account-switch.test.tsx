@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
-import { CLOUD_APPEND_TABLES, MUTABLE_TABLES } from "@/db/sync-helpers";
+import { CLOUD_APPEND_TABLES, MUTABLE_TABLES, softDelete } from "@/db/sync-helpers";
 import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
@@ -18,6 +18,7 @@ import { importBackup } from "@/lib/data-backup";
 import { runSyncChoice } from "@/lib/sync-choice";
 import { importListToDb } from "@/lib/list-transfer";
 import { takeBackConfusion } from "@/lib/practice-logger";
+import { setBookSaved } from "@/lib/saved-books";
 import { cloudFor } from "@/test/local-cloud";
 import { answerOverHttp, createSyncServer } from "@/test/sync-server";
 import { likeOpSqlite } from "@/test/native-user-db";
@@ -3246,7 +3247,9 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     async function held(db: WrappedUserDb, isCloud = false) {
       const found: string[] = [];
       for (const table of SYNCED) {
-        const filter = "pushFilter" in table && !isCloud ? table.pushFilter : "1";
+        // Every book of the user's, or one that should have been sent and is not would pass.
+        const sent = table.name === "books" ? "is_default = 0" : "";
+        const filter = "pushFilter" in table && !isCloud ? sent || table.pushFilter : "1";
         const deleted =
           "deleted_at" in ((await db.getFirstAsync<any>(`SELECT * FROM ${table.name}`)) ?? {});
         const rows = await db.getAllAsync<{ row: string }>(
@@ -3319,7 +3322,6 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         cards_moved_in_cloud: "1",
         sessions_cleared_here: later,
         sessions_cleared_until: later,
-        "removed_book:sent": "1",
       }))
         await h.device.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [
           key,
@@ -3339,6 +3341,10 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
           await h.device.runAsync(
             `UPDATE ${name} SET deleted_at = updated_at WHERE ${name === "user_kanji_notes" ? "literal" : "id"} = 'deleted'`,
           );
+        await insert("books", { id: "removed", saved: 0, created_at: OLD, updated_at: OLD });
+        await h.device.runAsync(
+          "INSERT INTO sync_meta (key, value) VALUES ('removed_book:removed', '1')",
+        );
         await noteWhatHurts();
         await update();
         expect(h.app.db).toBeTruthy();
@@ -3346,6 +3352,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         const marked = await add(h.device, "ann");
         h.offline = false;
         const before = await held(h.device);
+        expect(before).toContain(`books removed ${OLD}`);
         for (const id of ["sent", "unsent", "deleted", "after"])
           for (const { name } of SYNCED)
             expect(before.some((row) => row.startsWith(`${name} ${id} `))).toBe(true);
@@ -3354,9 +3361,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         const { db } = h.clouds["new-ann"];
         expect(await held(h.device)).toEqual(before);
         expect(await held(db, true)).toEqual(before);
-        expect(await db.getAllAsync("SELECT id FROM books WHERE raw_content IS NULL")).toEqual([
-          { id: "deleted" },
-        ]);
+        const textless = "SELECT id FROM books WHERE raw_content IS NULL ORDER BY id";
+        expect(await db.getAllAsync(textless)).toEqual([{ id: "deleted" }, { id: "removed" }]);
         expect(await marks()).toContain(marked);
         expect(await getDataOwner(h.device)).toBe("new-ann");
         // It is an ordinary device of that account from now on.
@@ -3382,72 +3388,108 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await held(h.clouds["new-ann"].db, true)).toEqual(before);
     });
 
-    it("has a second device with the same data double nothing", async () => {
-      const first = { device: h.device, driver: h.driver };
-      setUser(null);
-      cleanup();
-      await pass(5_000);
-      await useNewDevice();
-      const second = { device: h.device, driver: h.driver };
-      await restart();
-      setUser("ann");
-      await pass(60_000);
-      expect(await held(second.device)).toEqual(await held(first.device));
-      const name = (id: string, to: string) =>
-        h.device.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
-          to,
-          new Date().toISOString(),
-          id,
-        ]);
-      // Each goes on alone, and has heard nothing of the other when it is updated.
-      h.offline = true;
-      await name("sent", "older");
-      await fill("second", new Date().toISOString());
-      await insert("list_entries", { id: "word 2", list_id: "sent", entry_id: 7, updated_at: OLD });
-      await pass(1_000);
-      Object.assign(h, first);
-      await name("sent", "newer");
-      await fill("first", new Date().toISOString());
-      await insert("list_entries", { id: "word 1", list_id: "sent", entry_id: 7, updated_at: OLD });
-      h.offline = false;
-
-      for (const device of [first, second]) {
+    it.each(["edited", "looked at"])(
+      "has a second device double nothing if the one %s last signs in first",
+      async (which) => {
+        for (const id of ["x", "y"])
+          await insert("books", {
+            ...{ id, saved: 1, raw_content: "text" },
+            ...{ created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          });
+        void h.app.sync.triggerSync(true);
+        await pass(20_000);
+        const first = { device: h.device, driver: h.driver };
+        setUser(null);
         cleanup();
         await pass(5_000);
-        Object.assign(h, device);
-        await update();
-        await signIn("new-ann");
-      }
-      // The first one hears of what the second one had.
-      cleanup();
-      await pass(5_000);
-      Object.assign(h, first);
-      await restart();
-      setUser("new-ann");
-      await pass(60_000);
-      expect(h.questions).toEqual([]);
-      const all = await held(first.device);
-      expect(await held(second.device)).toEqual(all);
-      expect(await held(h.clouds["new-ann"].db, true)).toEqual(all);
-      const versions = SYNCED.flatMap(({ name }) =>
-        ["sent", "first", "second"].map((id) => {
-          const rows = all.filter((row) => row.startsWith(`${name} ${id} 2`));
-          return `${name} ${id}: ${rows.length}`;
-        }),
-      );
-      expect(versions.filter((row) => !row.endsWith(": 1"))).toEqual([]);
-      for (const { device } of [first, second]) {
-        expect(await device.getFirstAsync("SELECT name FROM lists WHERE id = 'sent'")).toEqual({
-          name: "newer",
+        await useNewDevice();
+        const second = { device: h.device, driver: h.driver };
+        await restart();
+        setUser("ann");
+        await pass(60_000);
+        expect(await held(second.device)).toEqual(await held(first.device));
+        const name = (id: string, to: string) =>
+          h.device.runAsync("UPDATE lists SET name = ?, updated_at = ? WHERE id = ?", [
+            to,
+            new Date().toISOString(),
+            id,
+          ]);
+        // Each goes on alone, and has heard nothing of the other when it is updated.
+        h.offline = true;
+        await name("sent", "older");
+        await fill("second", new Date().toISOString());
+        await insert("list_entries", {
+          id: "word 2",
+          list_id: "sent",
+          entry_id: 7,
+          updated_at: OLD,
         });
-        // The word that both had added is one.
-        expect(
-          await device.getAllAsync(
-            "SELECT entry_id FROM list_entries WHERE entry_id = 7 AND deleted_at IS NULL",
-          ),
-        ).toHaveLength(1);
-      }
-    });
+        await pass(1_000);
+        Object.assign(h, first);
+        await name("sent", "newer");
+        await fill("first", new Date().toISOString());
+        await insert("list_entries", {
+          id: "word 1",
+          list_id: "sent",
+          entry_id: 7,
+          updated_at: OLD,
+        });
+        const db = h.device as WrappedUserDb;
+        for (const id of ["x", "y"])
+          expect(await db.getFirstAsync("SELECT saved FROM books WHERE id = ?", [id])).toEqual({
+            saved: 1,
+          });
+        for (const id of ["x", "y"]) await setBookSaved(db, id, 0);
+        await softDelete(db, "books", "id = ?", ["y"]);
+        h.offline = false;
+
+        const order = which === "edited" ? [first, second] : [second, first];
+        for (const device of order) {
+          cleanup();
+          await pass(5_000);
+          Object.assign(h, device);
+          await update();
+          await signIn("new-ann");
+        }
+        // The first one hears of what the second one had.
+        cleanup();
+        await pass(5_000);
+        Object.assign(h, order[0]);
+        await restart();
+        setUser("new-ann");
+        await pass(60_000);
+        expect(h.questions).toEqual([]);
+        const all = await held(first.device);
+        expect(await held(second.device)).toEqual(all);
+        expect(await held(h.clouds["new-ann"].db, true)).toEqual(all);
+        const versions = SYNCED.flatMap(({ name }) =>
+          ["sent", "first", "second"].map((id) => {
+            const rows = all.filter((row) => row.startsWith(`${name} ${id} 2`));
+            return `${name} ${id}: ${rows.length}`;
+          }),
+        );
+        expect(versions.filter((row) => !row.endsWith(": 1"))).toEqual([]);
+        for (const { device } of [first, second]) {
+          expect(await device.getFirstAsync("SELECT name FROM lists WHERE id = 'sent'")).toEqual({
+            name: "newer",
+          });
+          expect(
+            await device.getAllAsync(
+              "SELECT id, saved, deleted_at IS NOT NULL AS deleted FROM books WHERE id IN ('x', 'y')",
+            ),
+          ).toEqual([
+            { id: "x", saved: 0, deleted: 0 },
+            { id: "y", saved: 0, deleted: 1 },
+          ]);
+          // The word that both had added is one.
+          expect(
+            await device.getAllAsync(
+              "SELECT entry_id FROM list_entries WHERE entry_id = 7 AND deleted_at IS NULL",
+            ),
+          ).toHaveLength(1);
+        }
+      },
+    );
 
     it("asks another account of the new instance as ever, and lets nothing through", async () => {
       await update();
