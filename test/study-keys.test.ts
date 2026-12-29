@@ -203,6 +203,10 @@ class StudyApp extends WebApp {
     return found;
   }
 
+  get focused() {
+    return this.document.activeElement!.textContent;
+  }
+
   /** What a screen reader finds on the page of the session. */
   get heard() {
     return heard(this.document.body).join(" | ");
@@ -749,6 +753,17 @@ describe.concurrent("the card for a screen reader and Tab", () => {
 });
 
 describe("the dialogs of the study page", () => {
+  it.each(["Options", "Statistics"])("give the focus back to the gear (%s)", async (entry) => {
+    const app = await open();
+    app.focus("Settings");
+    await app.key("Enter");
+    app.focus(entry);
+    await app.key("Enter");
+    expect((await app.dialog()).name).not.toBe("Study menu");
+    await app.key("Escape");
+    expect([app.isDialogOpen, app.focused]).toEqual([false, "Settings"]);
+  });
+
   it("offers what is in the menu, and closes it beside that", async () => {
     const app = await open();
     await app.click("Settings");

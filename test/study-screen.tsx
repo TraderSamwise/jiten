@@ -48,8 +48,14 @@ vi.mock("react-native", async () => {
     View: box,
     ScrollView: box,
     ActivityIndicator: () => React.createElement("span", null, "loading"),
-    Modal: ({ visible, children }: Props) =>
-      visible ? React.createElement("div", null, children) : null,
+    Modal: ({ visible, onDismiss, children }: Props) => {
+      const wasVisible = React.useRef(false);
+      React.useEffect(() => {
+        if (wasVisible.current && !visible) onDismiss?.();
+        wasVisible.current = visible;
+      }, [visible]);
+      return visible ? React.createElement("div", null, children) : null;
+    },
     Text: ({ children }: Props) => React.createElement("span", null, children),
     Switch: () => null,
     KeyboardAvoidingView: box,

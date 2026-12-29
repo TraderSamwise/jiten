@@ -1205,6 +1205,7 @@ function StudyScreen() {
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [statsVisible, setStatsVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
+  const afterMenu = useRef<(() => void) | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLongPressRef = useRef(false);
   const [longPressActive, setLongPressActive] = useState(false);
@@ -2882,6 +2883,14 @@ function StudyScreen() {
     }
   }
 
+  /** Opens a dialog once the menu has gone, which gives the focus back to the gear for it to return. */
+  function leaveMenu(open: () => void) {
+    setMenuVisible(false);
+    // Android never calls `onDismiss`.
+    if (Platform.OS === "android") open();
+    else afterMenu.current = open;
+  }
+
   // --- Carousel measurements ---
   const containerWidth = clampedWidth - 32; // px-4 = 16px each side
   const cardWidth = containerWidth - 2 * CARD_PEEK - 2 * CARD_GAP;
@@ -3463,6 +3472,10 @@ function StudyScreen() {
         transparent
         animationType="fade"
         onRequestClose={() => setMenuVisible(false)}
+        onDismiss={() => {
+          afterMenu.current?.();
+          afterMenu.current = null;
+        }}
         aria-label="Study menu"
       >
         <View className="flex-1 justify-end">
@@ -3475,19 +3488,13 @@ function StudyScreen() {
             }
           >
             <Pressable
-              onPress={() => {
-                setMenuVisible(false);
-                setSettingsVisible(true);
-              }}
+              onPress={() => leaveMenu(() => setSettingsVisible(true))}
               className="items-center py-4 border-b border-border"
             >
               <Text className="text-base text-foreground">Options</Text>
             </Pressable>
             <Pressable
-              onPress={() => {
-                setMenuVisible(false);
-                setStatsVisible(true);
-              }}
+              onPress={() => leaveMenu(() => setStatsVisible(true))}
               className="items-center py-4 border-b border-border"
             >
               <Text className="text-base text-foreground">Statistics</Text>
