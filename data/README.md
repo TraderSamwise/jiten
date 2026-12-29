@@ -77,6 +77,10 @@ The audit process identified two systematic issues in Waller's data:
 | 2-step    | e.g. N1↔N3   | 1,326          | 347       | 979        |
 | **Total** |              | **1,748**      | **514**   | **1,234**  |
 
+A later round, `jlpt-audit-reading.csv`, takes back three judgements that were made for another entry with the same kanji: 分 (ふん) "minute" is N5 and was kept at N1 as a specialized reading, 入る (いる) had been taken for はいる and 難い (かたい) for the suffix -がたい. When an entry is in several files, the last one in alphabetical order counts, also where it returns to Waller's level.
+
+The rounds before it saw the `freq_rank` of that time, which was wrong for words that share their kanji with another (see [below](#which-word-a-count-belongs-to)). They have not been repeated with the present ranks.
+
 An additional **2,791 words** have a 1-step disagreement between Waller and frequency (e.g. N3 vs N4). These are not audited — a single level of disagreement is normal variation, and Waller's community-verified levels are trusted in these cases.
 
 Of the 7,212 unique Waller entries (after deduplication), 2,673 agree with frequency exactly, 2,791 disagree by 1 step (trusted), and 1,748 disagree by 2+ steps (all audited). Every Waller entry has been either verified or reviewed.
@@ -93,6 +97,19 @@ For the ~14,837 common JMdict entries not covered by Waller or audit, JLPT level
 
 3. **JMdict (jmdict-simplified)** — the base word list. Only entries tagged as "common" are included.
    - Source: [scriptin/jmdict-simplified](https://github.com/scriptin/jmdict-simplified)
+
+#### Which word a count belongs to
+
+JPDB counts a spelling with a reading: 石 is 1,045th as いし and 11,318th as こく. A count belongs to the entry that has both. Until December 2026 an entry took the best count of its spelling whatever the reading, which put こく, an old unit of volume, in N5 above いし "stone".
+
+The list lacks some readings, because it reads a spelling always the same way: 抱く is always いだく. An entry without a count of its own may take one that belongs to no other entry:
+
+- of its reading written in kana (the counts marked ㋕), as だく has. It says nothing of how often the word is written in kanji, so the newspaper estimate is used if that is better
+- of its spelling, if the list has it without a reading (Ｔシャツ) or with one that no entry has
+
+A word that is usually written in kana (`uk` in JMdict) takes such a count of its kana in any case: 蛸 is rare and タコ is not.
+
+Otherwise the entry has only the newspaper data. This is where the levels are least sure: 開ける (ひらける), ２０ (にじゅう, which the list reads はたち) and the auxiliary ない (counted with 無い) are lower than they should be.
 
 **POS-aware frequency combination** (fallback entries only):
 
@@ -124,7 +141,11 @@ If you have the Jiten source code:
 yarn build:jlpt
 ```
 
-This downloads the Waller CSVs and frequency data (cached in `.cache/`), loads audit override files from `data/jlpt-audit-*.csv`, and writes `data/jlpt-words.csv`.
+`.cache/` needs the English file of [jmdict-simplified](https://github.com/scriptin/jmdict-simplified/releases), which `yarn build:db` downloads. Take release `3.6.2+20260202123847`, the one the published dictionary was built from: with a later one entries come and go.
+
+The command downloads the Waller CSVs and frequency data (cached in `.cache/`), loads audit override files from `data/jlpt-audit-*.csv`, and writes `data/jlpt-words.csv`.
+
+Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. The copy of the list in the jiten-data repository is updated by hand.
 
 ## License
 
