@@ -87,7 +87,7 @@ async function answers(text: string, prefix = "", suffix = ""): Promise<string[]
   return out;
 }
 
-describe.skipIf(!hasBothDbs)("a drag asks what an inflection can belong to", () => {
+describe.skipIf(!hasBothDbs)("a drag does not inflect what never inflects", () => {
   it.each([
     ["きゅうかくをみる", "", "", "きゅうかく 嗅覚"],
     ["手が自由になった", "急に", "。その", "なった 成る"],

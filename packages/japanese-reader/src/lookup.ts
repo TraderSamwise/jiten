@@ -328,6 +328,26 @@ async function maybeSortSingleKanjiTapEntries(params: {
   return [...entries].sort((a, b) => score(b) - score(a));
 }
 
+const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
+
+/**
+ * Whether the count is cut out of a longer one: 五人 has part of the number in 十五人,
+ * and 二時 is the front of 二時間.
+ */
+function isCutFromLongerCount(
+  text: string,
+  start: number,
+  end: number,
+  hints: ReadonlyMap<string, CounterHint>,
+): boolean {
+  if (!NUMERAL.test(text[start]) && text[start] !== "何") return false;
+  if (start > 0 && NUMERAL.test(text[start - 1])) return true;
+  for (let to = end + 1; to <= text.length; to++) {
+    if (hints.has(text.slice(start, to))) return true;
+  }
+  return false;
+}
+
 function scoreCounterHint(result: LookupResult, hint: CounterHint | null | undefined): number {
   if (!hint) return 0;
   return result.entries.some((entry) => isCounterSurfaceMatch(entry, hint)) ? 420 : 0;
@@ -1582,7 +1602,10 @@ export async function smartLookupWithOffset(
           // onto 励む, which is a different answer, not a longer one.
           const score =
             scoreTapCandidate(text, result, start, hasCommon) +
-            (longerCountStarts.has(start) ? 0 : scoreCounterHint(result, counterHints.get(substr)));
+            (longerCountStarts.has(start) ||
+            isCutFromLongerCount(text, start, start + len, counterHints)
+              ? 0
+              : scoreCounterHint(result, counterHints.get(substr)));
           if (!asWritten && candidate.reasons.length > 0 && entriesAsWritten.length > 0) {
             result.entries = [
               ...sortedEntries,

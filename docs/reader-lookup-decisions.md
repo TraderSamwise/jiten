@@ -1357,9 +1357,9 @@ The tap asks whether an entry can be the part of speech its deinflection needs
 of きゅうかく, as if it were the adverb of an adjective, and なった was ナウ.
 
 All four steps of a drag now refuse an inflection of an entry that never inflects,
-one with no class but noun, adverb, pronoun, number or suffix: the expansion past the
-edges, the whole selection deinflected, `findBoundaryWord` and `findFirstWord`. A
-suru noun keeps the inflections it has.
+one with no class but noun, na-adjective, adverb, pronoun, number, counter, prefix or
+suffix: the expansion past the edges, the whole selection deinflected,
+`findBoundaryWord` and `findFirstWord`. A suru noun keeps the inflections it has.
 
 Measured on 13,677 selections of 2 to 14 characters, cut from the first 13,000
 characters of `bocchan.txt` and from two children's stories, with the ten
@@ -1383,7 +1383,8 @@ wrong answer often replaces another: はもう was 鱧 and is 食む. A right wo
 the cut is lost now and then: ばいいのにと, cut out of 廃せばいいのにと, had のに and now
 has 維那 and 二兎. Tried on 2,374 inflected forms that the drag used to find, of
 every entry whose tags are unclear, 25 are lost, all of entries tagged as a suffix
-and none a real form: 号室 as ごうしった, 伝い as 伝かった.
+and none a real form: 号室 as ごうしった, 伝い as 伝かった. ふつくしかった, slang for
+美しかった, is lost too: the dictionary tags ふつくしい as a noun.
 
 **The tap changes for です and でございます.** です is tagged as the copula and as no verb
 class, so the question refused it: 山奥でした answered 出, and そうでした 総出. The four
@@ -1443,6 +1444,68 @@ exposed is the cost of confirmation not being positional: put 敷きこんで an
 書きこんで in one sentence and きこんで is painted **twice**, the second time
 inside a token that is correct on its own, because the surface was confirmed
 somewhere else on the page. That half survives a dictionary fix. Case 37.
+
+### A count cut out of a longer count is not paid
+
+A counted form got its 420 wherever it stood. 五人 won inside 十五人目, 2人 inside 12人,
+and a row for 時 would make a tap on 時 in 二時間ほど answer 二時.
+
+A count written with a numeral is now paid only where it stands alone:
+
+- not when the character before it is a numeral too: 五人 in 十五人;
+- not when the table holds a longer count from the same start: 二時 in 二時間.
+
+| population, today's table                       | taps   | change |
+| ----------------------------------------------- | ------ | ------ |
+| `test/corpus/bocchan.txt`, word mode            | 37,411 | 10     |
+| the same, auto mode                             | 37,411 | 10     |
+| two children's stories                          | 10,197 | 0      |
+| every counted form in kanji, and its reading    | 15,108 | 7      |
+| every counter reading in kana, on its own       | 9,179  | 0      |
+| counts of 12, 15, 32 and 35                     | 4,556  | 110    |
+| 17 numbers with 152 everyday endings, sentences | 26,867 | 244    |
+
+`check:tap-consistency` stays at 98.2% / 112.
+
+**Accepted, by name:**
+
+- In a longer count that is no dictionary word, the first digit answers only the
+  number: 3 in 3種類, 3代目, 3枚組 and 3倍速, where it answered 3種, 3代, 3枚 and 3倍. The
+  rest is then found: 種類, 代目.
+- 日 in １５日中に answers 日中 にっちゅう, where it answered １５日. 5日 used to hide it.
+- A tap on the counter alone can move from one wrong answer to another: 本 in 十二本の
+  from 二本 to 本の, 階 in 12階 from 2階 to きざはし, 枚 in 12枚 from 2枚 to 片, 目 in
+  十二番目だった from 二番目 to 目立つ. 7 in 27日 answers 27日, but as 二七日 ふたなぬか,
+  where it answered 7日.
+- A tap on 三 in 二三度 answers 二三, two or three, where it answered 三度.
+
+**Rejected: no bonus either when a common word starts inside the count and runs one
+kanji past it.** It gives 種類 in 2種類 and 番組 in 三番組, and takes the count away
+from just as many: 3 in 3年間 and 3回目 answered only the number, and 月 in 一ヶ月間
+answered 月間. Nothing in the dictionary tells 年間 from 番組.
+
+**Left out: which reading of a count comes first.** 二時 answers ふたとき before にじ and
+2分 にぶん before にふん. Two rules were tried, and each lost a common word. Putting the
+table's own reading first made 一行目 いっこう, because the table has 行 only as a party
+of people. Putting first the entries that the dictionary heads with digits, ２時 and
+３分, fixes every clock time and minute but makes 三分した, divided in three, さんぷん.
+
+### Furigana reads every spelling of a count
+
+四頁, 4頁 and ４頁 on one page went into a map that kept only the last, so the others
+got no counter reading: 1,866 of 2,728 forms in kanji, on a page that also has the
+form in full-width digits. None is missed now. The furigana of 55,582 surfaces from
+Bocchan does not change.
+
+Each spelling now reads the same as it does alone on a page. That fills gaps, and it
+also replaces the dictionary reading that a missed spelling fell back to. With two
+spellings of one count on a page, for 1 to 9 and every counter, 5,028 of 13,392 gain
+a reading and 665 change theirs. Most get better: 三羽 みつば to さんわ, 八本 はちほん to
+はっぽん, 四代 よつよ to よんだい. **Some common ones get worse**, because the table's first
+row for them is a rare reading: 5日 いつか to ごにち, 2度 にど to ふたたび, 3度 さんど to
+みたび, 1種 いっしゅ to いっくさ, 1箱 ひとはこ to いっぱこ, 1袋 ひとふくろ to いったい, 1行
+いちぎょう to いっこう, 3階 さんがい to さんかい. A page with only one spelling showed these
+before, so the cure is in the table.
 
 ### A reading the user pins, for one book, over everything the dictionary says
 

@@ -169,19 +169,14 @@ async function batchLookupCounters(
   const result = new Map<string, CounterMatch>();
   if (!extDb || surfaces.length === 0) return result;
 
-  const normalizedToSurface = new Map<string, string>();
-  const combinedForms = new Set<string>();
+  // A page can write one count three ways: 二分, 2分 and ２分.
+  const surfacesByForm = new Map<string, string[]>();
   for (const surface of surfaces) {
-    combinedForms.add(surface);
-    normalizedToSurface.set(surface, surface);
-    const normalized = normalizeDigitsToKanji(surface);
-    if (normalized !== surface) {
-      combinedForms.add(normalized);
-      normalizedToSurface.set(normalized, surface);
-    }
+    const form = normalizeDigitsToKanji(surface);
+    surfacesByForm.set(form, [...(surfacesByForm.get(form) ?? []), surface]);
   }
 
-  const allForms = [...combinedForms];
+  const allForms = [...surfacesByForm.keys()];
   for (let i = 0; i < allForms.length; i += BATCH_SIZE) {
     const batch = allForms.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
@@ -192,12 +187,10 @@ async function batchLookupCounters(
       batch,
     );
     for (const row of rows) {
-      const surface = normalizedToSurface.get(row.combined_kanji) ?? row.combined_kanji;
-      if (!result.has(surface)) {
-        result.set(surface, {
-          kanjiForm: surface,
-          kanaForm: row.reading,
-        });
+      for (const surface of surfacesByForm.get(row.combined_kanji) ?? []) {
+        if (!result.has(surface)) {
+          result.set(surface, { kanjiForm: surface, kanaForm: row.reading });
+        }
       }
     }
   }
