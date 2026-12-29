@@ -243,7 +243,11 @@ class StudyApp extends WebApp {
     const isFree = target.dispatchEvent(new KeyboardEvent("keydown", all));
     if (isFree && key.length === 1 && target.matches("input, textarea") && !all.isComposing)
       this.write(target, target.value + key);
+    // A browser clicks a real button at Enter going down, and at Space going up.
+    const button = isFree ? target.closest("button") : null;
+    if (key === "Enter") button?.click();
     this.document.activeElement!.dispatchEvent(new KeyboardEvent("keyup", all));
+    if (key === SPACE) button?.click();
     await this.settle();
     return isFree;
   }
@@ -405,10 +409,10 @@ describe.concurrent("a key that is not the study page's", () => {
     expect(await app.answers()).toEqual([]);
   });
 
-  it("presses a button when there is nothing to study", async () => {
+  it.each(["Enter", SPACE])("presses a button when there is nothing to study (%j)", async (key) => {
     const app = await open("simple_srs", "UPDATE srs_cards SET simple_stage = 1, simple_n = 99999");
     app.focus("Return to List");
-    await app.key("Enter");
+    await app.key(key);
     expect(app.address).toBe("/lists");
   });
 });

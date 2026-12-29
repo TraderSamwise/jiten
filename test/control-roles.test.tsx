@@ -98,6 +98,12 @@ describe("a shared control", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("keeps the style of a part that is pressed by keys, and lets the mouse through", () => {
+    render(<Pressable pressedBy="keys" style={{ marginTop: 3 }} children={<Text>Go</Text>} />);
+    const { marginTop, pointerEvents } = getComputedStyle(button("Go"));
+    expect([marginTop, pointerEvents]).toEqual(["3px", "none"]);
+  });
+
   it("says which of several options is chosen", async () => {
     const options = ["Easy", "Hard"].map((label) => ({ value: label, label }));
     const Speed = () => {
