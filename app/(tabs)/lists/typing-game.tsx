@@ -268,8 +268,12 @@ function WordBlock({
       style={{ opacity: completed ? 0.4 : isCurrent ? 1 : 0.5 }}
       onLayout={onLayout}
       onPress={() => router.push(`/lists/word/${entry.id}`)}
-      // Without its reading, which is there unseen as well and is what is asked for.
-      accessibilityLabel={displayText}
+      // The reading is there unseen as well, and is what is asked for.
+      accessibilityLabel={
+        showFurigana && targetReading !== displayText
+          ? `${displayText}, ${targetReading}`
+          : displayText
+      }
     >
       {/* Furigana: pitch accent with colored text, plain colored text, or invisible placeholder */}
       {showFurigana && pitch ? (

@@ -78,6 +78,8 @@ beforeEach(async () => {
   await useListsStore.getState().load(db);
 });
 afterEach(() => {
+  // Or the next test would find the typing game under way.
+  screen.queryAllByRole("button", { name: "Close" }).forEach((each) => fireEvent.click(each));
   closePage();
   useSearchStore.setState({ searchMode: "normal", query: "" });
 });
@@ -201,11 +203,43 @@ it("a switch has the text beside it for its name, and Space turns it once", asyn
   expect(romaji.checked).toBe(!wasOn);
 });
 
-it("a word to type is not named with its reading, which would tell the answer", async () => {
-  await openPage(<ContextGameScreen />, LIST);
-  fireEvent.click(button("Start"));
-  await settle();
-  const told = [...document.querySelectorAll("[aria-hidden='true']")].map((e) => e.textContent);
-  expect(told).toContain("ねこ");
-  expect(screen.queryAllByRole("button", { name: /ねこ/ })).toEqual([]);
+describe("a game does not tell the reading before it shows", () => {
+  const told = () =>
+    screen.getAllByRole("button").map((each) => each.ariaLabel ?? each.textContent);
+
+  it("of a word to type", async () => {
+    await openPage(<TypingGameScreen />, LIST);
+    fireEvent.click(button("Start"));
+    await settle();
+    expect(told()).toContain("猫");
+    expect(told().join()).not.toContain("ねこ");
+    fireEvent.click(button("Settings"));
+    await settle();
+    fireEvent.click(button("On"));
+    await settle();
+    expect(told()).toContain("猫, ねこ");
+  });
+
+  it("of a word in a sentence, also not of the next one", async () => {
+    await openPage(<ContextGameScreen />, LIST);
+    fireEvent.click(button("Start"));
+    await settle();
+    expect(told()).toContain("猫");
+    expect(told().join()).not.toContain("ねこ");
+    for (const reading of screen.getAllByText("ねこ"))
+      expect(reading.parentElement!.ariaHidden).toBe("true");
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Reading" }), { key: "Enter" });
+    await settle();
+    expect(told()).toContain("猫, ねこ");
+  });
+
+  it("of a word to choose, of which it then tells whether it was right", async () => {
+    await openPage(<FillBlankScreen />, LIST);
+    fireEvent.click(button("Start"));
+    await settle();
+    expect(told()).toEqual(expect.arrayContaining(["猫", "犬"]));
+    fireEvent.click(button("犬"));
+    await settle();
+    expect(told()).toEqual(expect.arrayContaining(["猫, ねこ, right", "犬, いぬ, wrong"]));
+  });
 });

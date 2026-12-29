@@ -238,8 +238,10 @@ describe("the chosen one is told, not only coloured", () => {
 
   it("of the ways to sort a list", async () => {
     await openPage(<ListScreen />, { id: "l" });
+    expect(button("List menu").ariaExpanded).toBe("false");
     fireEvent.click(button("List menu"));
     await settle();
+    expect(button("List menu").ariaExpanded).toBe("true");
     const [before] = chosen();
     const [other] = screen.getAllByRole("button", { pressed: false });
     expect(other.textContent).not.toBe(before);
@@ -301,6 +303,7 @@ describe("the chosen one is told, not only coloured", () => {
 
     fireEvent.click(button("Advanced furigana"));
     await settle();
+    expect(button("Advanced furigana").ariaExpanded).toBe("true");
     await pressKey(button("Mostly kunyomi, N5"), " ");
   });
 

@@ -67,7 +67,9 @@ export function SentenceView({
           onPress={onPressTarget}
           disabled={!onPressTarget}
           pressedBy={onPressTarget ? undefined : "pointer"}
-          accessibilityLabel={onPressTarget && targetSurface}
+          accessibilityLabel={
+            onPressTarget && (showReading ? `${targetSurface}, ${reading}` : targetSurface)
+          }
         >
           {/* Reading sits above the target, matching the furigana slot in the typing game */}
           {showReading ? (
@@ -79,9 +81,10 @@ export function SentenceView({
               ))}
             </View>
           ) : (
-            <Text className="text-base text-transparent" aria-hidden>
-              {reading}
-            </Text>
+            // On a View, as the Text of react-native does not know `aria-hidden`.
+            <View aria-hidden>
+              <Text className="text-base text-transparent">{reading}</Text>
+            </View>
           )}
 
           <View className="flex-row">

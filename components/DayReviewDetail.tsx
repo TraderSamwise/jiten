@@ -205,13 +205,20 @@ function EntryRow({
 }) {
   return (
     <Pressable onPress={onPress} className="flex-row items-center gap-2 py-1.5 px-1">
-      {result.correct && !result.assisted ? (
-        <Check size={14} className="text-green-500" />
-      ) : result.correct && result.assisted ? (
-        <Check size={14} className="text-yellow-500" />
-      ) : (
-        <X size={14} className="text-red-500" />
-      )}
+      <View
+        role="img"
+        accessibilityLabel={
+          !result.correct ? "Wrong" : result.assisted ? "Right with help" : "Right"
+        }
+      >
+        {result.correct && !result.assisted ? (
+          <Check size={14} className="text-green-500" />
+        ) : result.correct && result.assisted ? (
+          <Check size={14} className="text-yellow-500" />
+        ) : (
+          <X size={14} className="text-red-500" />
+        )}
+      </View>
       <View className="flex-1">
         {result.kanjiLiteral ? (
           <Text className="text-base text-foreground">{result.kanjiLiteral}</Text>
