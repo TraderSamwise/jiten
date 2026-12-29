@@ -18,6 +18,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { DialogBackground, DialogTitle } from "@/components/ui/dialog";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { LoadFailed } from "@/components/LoadFailed";
 import { useRecount } from "@/hooks/useRecount";
 import { useResultsAnnouncement } from "@/hooks/useResultsAnnouncement";
@@ -98,7 +99,7 @@ function sameRows(a: ListEntryRow[], b: ListEntryRow[]): boolean {
   );
 }
 
-export default function ListDetailScreen() {
+function ListDetailScreen() {
   const { id, q } = useTextParams<{ id: string; q?: string }>();
   const navigation = useNavigation();
   const router = useRouter();
@@ -977,3 +978,5 @@ export default function ListDetailScreen() {
     </View>
   );
 }
+
+export default withBuiltInLists(ListDetailScreen, { param: "id", hasHeader: true });

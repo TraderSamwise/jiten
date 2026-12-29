@@ -19,7 +19,6 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Pencil, Trash2, ChevronDown, BarChart3 } from "@/lib/icons";
 import { confirm, alert } from "@/lib/confirm";
 import { useUserDb } from "@/db/user-provider";
-import { useDatabase } from "@/db/provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
@@ -29,7 +28,8 @@ import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
-import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
+import { PreparingLists } from "@/components/BuiltInLists";
+import { useBuiltInLists } from "@/hooks/useBuiltInLists";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { isElsewhereError } from "@/db/web-lock";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
@@ -39,9 +39,8 @@ import type { WordList } from "@/db/types";
 export default function ListsIndexScreen() {
   const router = useRouter();
   const userDb = useUserDb();
-  const { dictDb } = useDatabase();
+  const builtIn = useBuiltInLists();
   const lists = useListsStore((s) => s.lists);
-  const listsLoaded = useListsStore((s) => s.listsLoaded);
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
   const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
@@ -121,31 +120,11 @@ export default function ListsIndexScreen() {
   }));
 
   useEffect(() => {
-    if (!userDb) return;
-
-    // If lists are already cached, defer refresh to after transition
-    const run = async () => {
-      if (dictDb) {
-        try {
-          const seeded = await seedDefaultListsIfNeeded(userDb, dictDb);
-          if (seeded) await useBookmarkStore.getState().load(userDb);
-        } catch (err) {
-          console.warn("[Lists] Seeding error (non-fatal):", err);
-        }
-      }
-      await loadLists();
-    };
-
-    if (listsLoaded) {
-      // Already have cached data — refresh silently after transition
-      const task = InteractionManager.runAfterInteractions(run);
-      return () => task.cancel();
-    } else {
-      // First load — defer until after transition animation
-      const task = InteractionManager.runAfterInteractions(run);
-      return () => task.cancel();
-    }
-  }, [userDb, dictDb]);
+    // Otherwise they are loaded once the built-in ones are made.
+    if (!builtIn.isReady) return;
+    const task = InteractionManager.runAfterInteractions(loadLists);
+    return () => task.cancel();
+  }, [userDb]);
 
   async function loadLists() {
     if (userDb) await useListsStore.getState().load(userDb);
@@ -407,7 +386,7 @@ export default function ListsIndexScreen() {
         }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
       >
-        {customLists.length === 0 && defaultLists.length === 0 && (
+        {builtIn.isReady && lists.length === 0 && (
           <View className="items-center pt-10">
             <Text className="text-muted-foreground">
               No lists yet. Create one to start collecting words.
@@ -416,6 +395,11 @@ export default function ListsIndexScreen() {
         )}
 
         {customLists.map(renderListCard)}
+
+        {!builtIn.isReady &&
+          (defaultLists.length === 0 || builtIn.isMaking || builtIn.failure !== null) && (
+            <PreparingLists {...builtIn} />
+          )}
 
         {defaultLists.length > 0 && (
           <View className="mt-4">

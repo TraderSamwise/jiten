@@ -33,6 +33,7 @@ vi.mock("react-native", () => {
     ),
     Pressable: Box,
     TextInput: () => null,
+    ActivityIndicator: () => null,
     RefreshControl: ({ refreshing, onRefresh }: { refreshing: boolean; onRefresh: () => void }) => (
       <button onClick={onRefresh}>{refreshing ? "refreshing" : "refresh"}</button>
     ),
@@ -51,7 +52,10 @@ vi.mock("react-native-reanimated", () => ({
   useAnimatedStyle: () => ({}),
   withTiming: (value: unknown) => value,
 }));
-vi.mock("expo-router", () => ({ useRouter: () => ({ push: (path: string) => h.push(path) }) }));
+vi.mock("expo-router", () => ({
+  useRouter: () => ({ push: (path: string) => h.push(path) }),
+  useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
+}));
 vi.mock("expo-document-picker", () => ({
   getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "file" }] }),
 }));
@@ -74,6 +78,8 @@ vi.mock("@/components/ui/card", () => {
   const Card = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return { PressableCard: Card, CardTitle: Card, CardDescription: Card };
 });
+vi.mock("@/components/CustomHeaderScreen", () => ({ CustomHeaderScreen: () => null }));
+vi.mock("@/lib/navigation", () => ({}));
 vi.mock("@/components/ProgressBar", () => ({ StudyProgressBar: () => null }));
 vi.mock("@/components/SyncChoiceModal", () => ({
   SyncChoiceModal: ({ onChoice }: { onChoice: (choice: string) => void }) => {

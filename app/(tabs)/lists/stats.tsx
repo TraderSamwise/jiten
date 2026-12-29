@@ -11,6 +11,7 @@ import { useSync } from "@/db/sync-provider";
 import { getEntries } from "@/db/search";
 import { useListsStore } from "@/stores/lists";
 import { useTabRouter, useSafeGoBack } from "@/lib/navigation";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScreen";
 import { Heatmap } from "@/components/charts/Heatmap";
 import { WeeklyBarChart } from "@/components/charts/WeeklyBarChart";
@@ -72,7 +73,7 @@ function formatRelativeTime(iso: string, resetHour: number): string {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-export default function StatsScreen() {
+function StatsScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const tabRouter = useTabRouter();
   const goBack = useSafeGoBack("/lists");
@@ -519,3 +520,5 @@ export default function StatsScreen() {
     </CustomHeaderScreen>
   );
 }
+
+export default withBuiltInLists(StatsScreen, { param: "listId", hasHeader: false });

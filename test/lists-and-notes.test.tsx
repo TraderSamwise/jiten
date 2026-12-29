@@ -169,6 +169,7 @@ vi.mock("@/components/ui/card", () => ({
   CardTitle: h.span,
   CardDescription: h.span,
 }));
+vi.mock("@/components/CustomHeaderScreen", () => ({ CustomHeaderScreen: () => null }));
 vi.mock("@/components/ProgressBar", () => ({ StudyProgressBar: () => null }));
 vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
 vi.mock("@/lib/seed-default-lists", async (original) => ({

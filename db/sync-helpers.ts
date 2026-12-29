@@ -3,6 +3,7 @@ import { COMPARED_AT_KEY, STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isUpToDate } from "./user-migrations";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
+import { forgetBuiltInLists } from "@/stores/built-in-lists";
 
 /** Soft-delete a row: set deleted_at and updated_at */
 export async function softDelete(db: WrappedUserDb, table: string, where: string, params: any[]) {
@@ -147,6 +148,7 @@ async function clearTables(
   kept: Record<string, string> = {},
 ) {
   // Without the seeding flags the defaults are created again
+  forgetBuiltInLists({ areGone: !kept.lists });
   for (const { name } of [...tables, { name: "app_flags" }])
     await db.runAsync(
       `DELETE FROM ${name}${kept[name] ? ` WHERE (${kept[name]}) IS NOT TRUE` : ""}`,
@@ -162,7 +164,7 @@ async function clearTables(
 /**
  * Rows of synced tables that the cloud has no copy of. Default lists are kept for
  * their settings and the user's place, which studying one without words resets.
- * The next launch replaces their words. `lists` is cleared before `list_entries`.
+ * Their words are replaced once a page needs them. `lists` is cleared before `list_entries`.
  * The starter book is sent once it is opened.
  */
 const ONLY_HERE = {
@@ -309,6 +311,7 @@ export async function deleteSelectedData(
   };
   // None of these tables is a parent. With foreign keys on, SQLite would still look at each row.
   await writeForSure(db, deleteHere, { anyParent: true });
+  if (categories.has("lists")) forgetBuiltInLists({ areGone: true });
 
   // Hard-delete append tables remotely (can't sync deletions for append-only). All at once, as
   // each waits minutes for a cloud that does not answer. Sessions are left to the next sync: this

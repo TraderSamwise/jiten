@@ -257,7 +257,7 @@ async function notHeld(
 
 /**
  * Whether any row is in a list this device does not have. The built-in lists never
- * sync, and are made when the Lists tab is first opened, but cards in them do sync.
+ * sync, and are made when a page first needs them, but cards in them do sync.
  */
 async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> {
   const wanted = [...new Set(rows.map((row) => row.list_id).filter((id) => id != null))];
