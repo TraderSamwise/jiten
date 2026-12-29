@@ -23,6 +23,11 @@ export function shiftDay(day: string, delta: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The name of a day's weekday. */
+export const getWeekday = (day: string) => WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()];
+
 /** When a logical day began, as an ISO timestamp. */
 export function getDayStartISO(day: string, resetHour: number): string {
   return new Date(`${day}T${String(resetHour).padStart(2, "0")}:00:00`).toISOString();

@@ -1,7 +1,7 @@
-import { cardsIn, singleList } from "./list-scope";
+import { cardsIn, isWordIn, singleList } from "./list-scope";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
-import { getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
+import { getDayLabel, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
 
 /**
  * One answer counts as this much practice at most: nobody was studying while a
@@ -11,6 +11,37 @@ export const ANSWER_LIMIT_MS = 60_000;
 const ANSWER_MS = `MIN(response_ms, ${ANSWER_LIMIT_MS})`;
 /** Of a session, whose stored duration says how long its screen was open. */
 const SESSION_MS = `MIN(duration_ms, total_items * ${ANSWER_LIMIT_MS})`;
+
+/** An answer's event is stored right after its review, and no card returns sooner than in a minute. */
+const EVENT_FOLLOWS_WITHIN = "+30 seconds";
+
+/**
+ * SQL for every answer, once each, that has these values. An FSRS answer is stored as a review
+ * and as an event, but some have only the review: those from before March 2026, those to kanji
+ * from before 29 December 2026, and those that came with an imported list.
+ */
+function answersWith(match: Partial<Record<"list_id" | "entry_id" | "kanji_literal", unknown>>) {
+  const where = Object.keys(match).map((column) => `${column} IS ?`);
+  // In another list the same answer may have its event, and so may a copy of the review.
+  const sameList = "list_id" in match ? "AND +event.list_id IS card.list_id" : "";
+  // The "+" keeps SQLite off the other indexes: by the time there are only a few to look at.
+  const sql = `
+    SELECT entry_id, kanji_literal, correct, reviewed_at FROM practice_events
+    WHERE ${where.join(" AND ")}
+    UNION ALL
+    SELECT card.entry_id, card.kanji_literal, MAX(review.rating > 1), review.reviewed_at
+    FROM srs_cards card JOIN review_logs review ON review.card_id = card.id
+    WHERE card.deleted_at IS NULL AND ${where.map((is) => `card.${is}`).join(" AND ")}
+      AND NOT EXISTS (
+        SELECT 1 FROM practice_events event
+        WHERE +event.entry_id = card.entry_id AND +event.kanji_literal IS card.kanji_literal
+          ${sameList}
+          AND event.reviewed_at BETWEEN review.reviewed_at
+            AND strftime('%Y-%m-%dT%H:%M:%fZ', review.reviewed_at, '${EVENT_FOLLOWS_WITHIN}'))
+    GROUP BY card.entry_id, card.kanji_literal, review.reviewed_at`;
+  const values = Object.values(match);
+  return { sql, args: [...values, ...values] };
+}
 
 export interface LeechCard {
   entryId: number;
@@ -26,23 +57,18 @@ export async function getLeechCards(
   minAttempts: number = 10,
   maxAccuracy: number = 0.5,
 ): Promise<LeechCard[]> {
+  const answers = answersWith({ list_id: listId });
   return userDb.getAllAsync<LeechCard>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             COUNT(*) as totalAttempts,
             SUM(correct) as correctCount,
             CAST(SUM(correct) AS REAL) / COUNT(*) as accuracy
-     FROM (
-       SELECT entry_id, kanji_literal, correct FROM practice_events WHERE list_id = ?
-       UNION ALL
-       SELECT sc.entry_id, sc.kanji_literal, CASE WHEN rl.rating > 1 THEN 1 ELSE 0 END as correct
-       FROM review_logs rl
-       JOIN srs_cards sc ON sc.id = rl.card_id AND sc.deleted_at IS NULL
-       WHERE sc.list_id = ?
-     )
+     FROM (${answers.sql})
+     WHERE ${isWordIn()}
      GROUP BY entry_id, kanji_literal
      HAVING totalAttempts >= ? AND accuracy < ?
      ORDER BY accuracy ASC`,
-    [listId, listId, minAttempts, maxAccuracy],
+    [...answers.args, listId, minAttempts, maxAccuracy],
   );
 }
 
@@ -60,7 +86,13 @@ export async function getLapseBasedLeeches(
   );
 }
 
-export async function getEntryPracticeStats(userDb: WrappedUserDb, entryId: number) {
+/** Of a word, or of a kanji, which has the entry id 0. */
+export async function getEntryPracticeStats(
+  userDb: WrappedUserDb,
+  entryId: number,
+  kanjiLiteral: string | null = null,
+) {
+  const answers = answersWith({ entry_id: entryId, kanji_literal: kanjiLiteral });
   const row = await userDb.getFirstAsync<{
     total: number;
     correct: number;
@@ -71,15 +103,8 @@ export async function getEntryPracticeStats(userDb: WrappedUserDb, entryId: numb
             SUM(correct) as correct,
             CASE WHEN COUNT(*) > 0 THEN CAST(SUM(correct) AS REAL) / COUNT(*) ELSE 0 END as accuracy,
             MAX(reviewed_at) as lastPracticed
-     FROM (
-       SELECT correct, reviewed_at FROM practice_events WHERE entry_id = ?
-       UNION ALL
-       SELECT CASE WHEN rl.rating > 1 THEN 1 ELSE 0 END, rl.reviewed_at
-       FROM review_logs rl
-       JOIN srs_cards sc ON sc.id = rl.card_id AND sc.deleted_at IS NULL
-       WHERE sc.entry_id = ?
-     )`,
-    [entryId, entryId],
+     FROM (${answers.sql})`,
+    answers.args,
   );
   return row ?? { total: 0, correct: 0, accuracy: 0, lastPracticed: null };
 }
@@ -176,8 +201,8 @@ export async function getTopConfusionPairs(
               cp.confusion_type as confusionType, cp.confusion_count as confusionCount,
               cp.last_confused_at as lastConfusedAt
        FROM confusion_pairs cp
-       WHERE cp.deleted_at IS NULL AND (cp.entry_id_a IN (SELECT entry_id FROM list_entries WHERE list_id = ? AND deleted_at IS NULL)
-          OR cp.entry_id_b IN (SELECT entry_id FROM list_entries WHERE list_id = ? AND deleted_at IS NULL))
+       WHERE cp.deleted_at IS NULL AND (${isWordIn("cp.entry_id_a", "cp.kanji_literal_a")}
+          OR ${isWordIn("cp.entry_id_b", "cp.kanji_literal_b")})
        ORDER BY cp.confusion_count DESC LIMIT ?`,
       [listId, listId, limit],
     );
@@ -254,9 +279,10 @@ export async function getCardStateDistribution(
     inList.args,
   );
   const stateMap = new Map(rows.map((r) => [r.state, r.cnt]));
-  const srsTotal = rows.reduce((sum, r) => sum + r.cnt, 0);
+  // Opening a session gives every word a card, so one in state 0 is as new as a word without.
+  const begun = rows.reduce((sum, r) => sum + (r.state === 0 ? 0 : r.cnt), 0);
   return {
-    newCount: Math.max(0, total - srsTotal),
+    newCount: Math.max(0, total - begun),
     learning: stateMap.get(1) ?? 0,
     review: stateMap.get(2) ?? 0,
     relearning: stateMap.get(3) ?? 0,
@@ -428,20 +454,27 @@ export async function getDaySessionsWithEvents(
   const events = await getDayReviewEvents(userDb, day, listId, resetHour);
   if (events.length === 0) return [];
 
-  // Fetch session summaries for this day
-  const dayExprStarted = sqlDayExpr("started_at", resetHour);
+  // Not by day: a session begun before the reset hour has answers on two of them.
   const listFilter = listId ? "AND list_id = ?" : "";
-  const sessParams: any[] = [day, ...(listId ? [listId] : [])];
+  const ofThese = `session_id IN (SELECT value FROM json_each(?)) ${listFilter}`;
+  const args = [
+    JSON.stringify([...new Set(events.map((e) => e.sessionId).filter((id) => id != null))]),
+    ...(listId ? [listId] : []),
+  ];
   const sessionRows = await userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
             started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
             correct_count as correctCount
-     FROM practice_sessions
-     WHERE ${dayExprStarted} = ? ${listFilter}
-     ORDER BY started_at ASC`,
-    sessParams,
+     FROM practice_sessions WHERE ${ofThese} ORDER BY started_at ASC`,
+    args,
+  );
+  const answerCounts = await userDb.getAllAsync<{ sessionId: string; answers: number }>(
+    `SELECT session_id as sessionId, COUNT(*) as answers
+     FROM practice_events WHERE ${ofThese} GROUP BY session_id`,
+    args,
   );
   const sessionMap = new Map(sessionRows.map((s) => [s.sessionId, s]));
+  const answersIn = new Map(answerCounts.map((row) => [row.sessionId, row.answers]));
 
   // Group events by session_id
   const eventsBySession = new Map<string, DayReviewEvent[]>();
@@ -493,12 +526,15 @@ export async function getDaySessionsWithEvents(
     }
 
     const totalCorrect = sessEvents.filter((e) => e.correct).length;
+    const isBegunHere = sessInfo && getDayLabel(new Date(sessInfo.startedAt), resetHour) === day;
+    /** How much of the session's time falls on this day, by its answers. */
+    const share = sessEvents.length / (answersIn.get(sessKey) ?? sessEvents.length);
 
     results.push({
       sessionId: sessKey === "__ungrouped__" ? null : sessKey,
       practiceMode: sessInfo?.practiceMode ?? sessEvents[0]?.practiceMode ?? "flashcard",
-      startedAt: sessInfo?.startedAt ?? sessEvents[0]?.reviewedAt ?? null,
-      durationMs: sessInfo?.durationMs ?? null,
+      startedAt: isBegunHere ? sessInfo.startedAt : sessEvents[0].reviewedAt,
+      durationMs: sessInfo ? Math.round(sessInfo.durationMs * share) : null,
       totalItems: sessEvents.length,
       correctCount: totalCorrect,
       entries,

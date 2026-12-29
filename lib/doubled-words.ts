@@ -44,20 +44,22 @@ interface Answer extends Word {
   practice_mode: string;
 }
 
-/** What the study screen logs, for words but not for kanji. Games ask in an order of their own. */
+/** What the study screen logs. Games ask in an order of their own. */
 const STUDY_MODES: PracticeMode[] = ["flashcard", "typing_flashcard", "voice"];
 
 /**
  * The place in a doubled list, given in order, as a count of its words. The stored count may
  * be from before it was doubled or from after. A word that was never answered was not passed,
- * so the place is at the last one answered, but not before that of a count from after.
+ * so the place is at the last one answered, but not before that of a count from after. Answers
+ * to kanji were not logged before 29 December 2026, so without them nothing is known.
  */
 export function countInWords(entries: Word[], count: number, answers: Answer[]): number {
   const words = [...new Set(entries.map(wordOf))];
   const ifDoubled = new Set(entries.slice(0, count).map(wordOf)).size;
   if (count > words.length) return ifDoubled;
-  const studied = answers.filter((answer) =>
-    (STUDY_MODES as string[]).includes(answer.practice_mode),
+  const studied = answers.filter(
+    (answer) =>
+      answer.kanji_literal == null && (STUDY_MODES as string[]).includes(answer.practice_mode),
   );
   if (studied.length === 0) return count;
   const answered = new Set(studied.map(wordOf));

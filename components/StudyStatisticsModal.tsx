@@ -9,6 +9,15 @@ import { confirm } from "@/lib/confirm";
 import { useSync } from "@/db/sync-provider";
 import type { FlashcardMode } from "@/db/types";
 
+/** What is reset and what is not, since this stands below the statistics. */
+function describeReset(mode: FlashcardMode): string {
+  const reset =
+    mode === "add_order"
+      ? "This list starts again from its first word."
+      : "The schedule of this list's cards is reset, so every card goes back to new.";
+  return `${reset} Your practice history stays, and with it your streak and the review statistics.\n\nThis cannot be undone.`;
+}
+
 interface StudyStatisticsModalProps {
   visible: boolean;
   onClose: () => void;
@@ -29,10 +38,7 @@ export function StudyStatisticsModal({
   const updateList = useListsStore((s) => s.updateList);
 
   async function handleClear() {
-    const ok = await confirm(
-      "Clear All",
-      "This will reset all review and SRS data for this list. This cannot be undone.",
-    );
+    const ok = await confirm("Reset Progress", describeReset(flashcardMode));
     if (!ok) return;
     if (!userDb) return;
 
@@ -105,7 +111,7 @@ export function StudyStatisticsModal({
                 onPress={handleClear}
                 className="flex-1 items-center justify-center rounded-lg border border-red-500 py-2"
               >
-                <Text className="text-sm font-medium text-red-500">Clear All</Text>
+                <Text className="text-sm font-medium text-red-500">Reset Progress</Text>
               </Pressable>
             </View>
           </View>

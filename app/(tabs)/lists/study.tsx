@@ -1918,11 +1918,13 @@ function StudyScreen() {
   function recordAnswer(item: QueueItem, correct: boolean): string | null {
     sessionRef.current.answered++;
     if (correct) sessionRef.current.correct++;
-    if (!drizzleDb || !listId || item.kind !== "entry") return null;
+    if (!drizzleDb || !listId) return null;
     const id = generateId();
     logPracticeEvent(drizzleDb, {
       id,
-      entryId: item.entry.id,
+      ...(item.kind === "entry"
+        ? { entryId: item.entry.id }
+        : { entryId: 0, kanjiLiteral: item.kanji.literal }),
       // The card's own list, not the screen's: a scoped session spans many.
       listId: item.srsCard?.listId ?? listId,
       practiceMode: askedMode(),

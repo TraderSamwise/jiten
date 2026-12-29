@@ -4,6 +4,7 @@ import { Text } from "@/components/ui/text";
 import { Check, X, ChevronLeft, ChevronRight } from "@/lib/icons";
 import { EntrySummary } from "@/components/EntrySummary";
 import { ConfusionClusters } from "@/components/ConfusionClusters";
+import { LoadFailed } from "@/components/LoadFailed";
 import {
   practiceModeLabel,
   type DaySessionDetail,
@@ -20,6 +21,9 @@ interface DayReviewDetailProps {
   sessions: DaySessionDetail[];
   entries: Map<number, DictEntry>;
   loading: boolean;
+  /** Why the day could not be loaded. */
+  failure?: string | null;
+  onRetry?: () => void;
   onNavigateDay: (day: string) => void;
   onClose: () => void;
   onPressEntry: (entryId: number) => void;
@@ -56,6 +60,8 @@ export function DayReviewDetail({
   sessions,
   entries,
   loading,
+  failure,
+  onRetry = () => {},
   onNavigateDay,
   onClose,
   onPressEntry,
@@ -97,6 +103,8 @@ export function DayReviewDetail({
 
       {loading ? (
         <ActivityIndicator className="py-4" />
+      ) : failure ? (
+        <LoadFailed message={failure} onRetry={onRetry} />
       ) : sessions.length === 0 ? (
         <Text className="text-sm text-muted-foreground text-center py-4">
           No reviews on this day

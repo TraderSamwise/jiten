@@ -2,7 +2,7 @@ import { eq, and, sql } from "drizzle-orm";
 import { reviewMarks } from "@/db/schema";
 import type { UserDrizzle } from "@/db/drizzle";
 import { startsEdit } from "@/db/web-lock";
-import { getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
+import { getLogicalToday, getWeekday, shiftDay, sqlDayExpr } from "./day-boundary";
 
 // ─── Types ───
 
@@ -398,9 +398,7 @@ function formatDayDisplay(dayLabel: string, resetHour: number): string {
   yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
   if (dayLabel === yesterdayDate.toISOString().slice(0, 10)) return "Yesterday";
 
-  const d = new Date(dayLabel + "T00:00:00Z");
-  const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  return weekdays[d.getUTCDay()] ?? dayLabel;
+  return getWeekday(dayLabel) ?? dayLabel;
 }
 
 /** The Monday of a day's week. SQLite's `%W` week number would split the week containing New Year. */

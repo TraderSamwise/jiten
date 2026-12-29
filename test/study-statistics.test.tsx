@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+
+/** The due cards and the statistics screen, on a local user database. */
+import React from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestDb } from "./test-db";
+import type { WrappedUserDb } from "@/db/user-db";
+
+const h = vi.hoisted(() => ({
+  userDb: null as unknown,
+  dictDb: {},
+  listId: undefined as string | undefined,
+  /** Lookups in the dictionary, each waiting to be let through. */
+  lookups: [] as { ids: number[]; answer: () => void }[],
+}));
+
+vi.mock("react-native", () => {
+  const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  return {
+    View: Box,
+    ScrollView: Box,
+    ActivityIndicator: () => <span>loading</span>,
+    Platform: { OS: "web" },
+    Pressable: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) => (
+      <div role="button" onClick={onPress}>
+        {children}
+      </div>
+    ),
+  };
+});
+vi.mock("react-native-svg", () => ({ default: () => null, Rect: () => null }));
+vi.mock("expo-router", () => ({ useLocalSearchParams: () => ({ listId: h.listId }) }));
+vi.mock("jotai", async (original) => ({
+  ...(await original<object>()),
+  useAtomValue: () => RESET_HOUR,
+}));
+vi.mock("@/stores/settings", () => ({ dayResetHourAtom: {} }));
+vi.mock("@/lib/icons", () => {
+  const names = ["ChevronLeft", "ChevronRight", "Check", "X"];
+  return Object.fromEntries(names.map((name) => [name, () => <i>{name}</i>]));
+});
+vi.mock("@/lib/navigation", () => ({ useTabRouter: () => ({}), useSafeGoBack: () => () => {} }));
+vi.mock("@/components/CustomHeaderScreen", () => ({
+  CustomHeaderScreen: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  useWebBackdrop: () => ({ insets: { bottom: 0 } }),
+}));
+vi.mock("@/components/ui/text", () => ({
+  Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+}));
+vi.mock("@/components/ui/card", () => ({
+  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button onClick={onPress}>{label}</button>
+  ),
+}));
+vi.mock("@/components/EntrySummary", () => ({
+  EntrySummary: ({ entry }: { entry: { id: number } }) => <span>{`word${entry.id}`}</span>,
+}));
+vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
+vi.mock("@/db/provider", () => ({ useDatabase: () => ({ dictDb: h.dictDb }) }));
+vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ lastSyncAt: null }) }));
+vi.mock("@/db/search", () => ({
+  getEntries: (_db: unknown, ids: number[]) =>
+    new Promise((resolve) =>
+      h.lookups.push({
+        ids,
+        answer: () => resolve(ids.map((id) => ({ id, kanji: [], kana: [], senses: [] }))),
+      }),
+    ),
+}));
+
+import StatsScreen from "@/app/(tabs)/lists/stats";
+import { DueCardsSection } from "@/components/DueCardsSection";
+import { dateToSrsEpochDays } from "@/stores/simple-srs";
+
+const RESET_HOUR = 3;
+let db: WrappedUserDb & { close: () => void };
+
+function at(zone: string, local: string) {
+  vi.stubEnv("TZ", zone);
+  vi.useFakeTimers({ now: new Date(local), toFake: ["Date"] });
+}
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+const text = () => document.body.textContent!;
+
+beforeEach(async () => {
+  db = createTestDb();
+  h.userDb = db;
+  h.listId = undefined;
+  h.lookups = [];
+  await db.runAsync(
+    "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', '', '', '')",
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  db.close();
+});
+
+describe("the days of the due cards", () => {
+  /** As many cards for each time as its place in the row, from one on. */
+  async function dueAt(...local: string[]) {
+    for (const [i, time] of local.entries())
+      for (let n = 0; n <= i; n++) {
+        const due = new Date(time);
+        await db.runAsync(
+          `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+             scheduled_days, reps, lapses, state, simple_stage, simple_n, created_at, updated_at)
+           VALUES (?, ?, 'l', ?, 1, 1, 1, 1, 1, 0, 2, 1, ?, '', '')`,
+          [`${i}-${n}`, i * 100 + n + 1, due.toISOString(), dateToSrsEpochDays(due)],
+        );
+      }
+  }
+  async function days(mode: "srs" | "simple_srs") {
+    render(<DueCardsSection listId="l" flashcardMode={mode} showHeader={false} />);
+    await settle();
+    const rows = text().split("ChevronRight").filter(Boolean);
+    return rows.map((row) => row.replace(/(\d+)$/, " $1")).join(", ");
+  }
+
+  describe.each(["srs", "simple_srs"] as const)("(%s)", (mode) => {
+    it("are named as the study days they are, also after midnight", async () => {
+      at("Asia/Tokyo", "2026-12-16T01:30:00"); // a Wednesday, whose study day begins at 3
+      await dueAt("2026-12-16T02:00:00", "2026-12-16T12:00:00", "2026-12-17T12:00:00");
+      expect(await days(mode)).toBe(
+        "Today 1, Tomorrow 2, Thursday 3, Friday, Saturday, Sunday, Monday, Tuesday+",
+      );
+    });
+
+    it.each([
+      // Clocks go forward in the night before the 8th, and back in the one before the 1st.
+      ["2026-03-07T12:00:00", "2026-03-08T01:30:00", "2026-03-08T03:30:00", "2026-03-09T02:30:00"],
+      ["2026-10-31T12:00:00", "2026-11-01T02:30:00", "2026-11-01T03:30:00", "2026-11-02T02:30:00"],
+      ["2026-10-30T12:00:00", "2026-10-31T02:30:00", "2026-10-31T03:30:00", "2026-11-01T02:30:00"],
+    ])("begin at the reset hour, also when the clocks change (%s)", async (now, ...due) => {
+      at("America/Los_Angeles", now);
+      await dueAt(...due);
+      expect(await days(mode)).toMatch(/^Today 1, Tomorrow 5, [A-Z][a-z]+, /);
+    });
+
+    it("take in what is overdue at the start and all that is far off at the end", async () => {
+      at("Asia/Tokyo", "2026-12-16T12:00:00");
+      await dueAt("2026-11-01T12:00:00", "2026-12-22T12:00:00", "2026-12-23T12:00:00");
+      await db.runAsync("UPDATE srs_cards SET due = ?, simple_n = ? WHERE id = '2-0'", [
+        "2027-06-01T00:00:00.000Z",
+        dateToSrsEpochDays(new Date("2027-06-01")),
+      ]);
+      expect(await days(mode)).toBe(
+        "Today 1, Tomorrow, Friday, Saturday, Sunday, Monday, Tuesday 2, Wednesday+ 3",
+      );
+    });
+  });
+});
+
+describe("the statistics screen", () => {
+  const answered = (entryId: number, daysAgo: number) =>
+    db.runAsync(
+      `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, reviewed_at)
+       VALUES (?, ?, 'l', 'flashcard', 1, ?)`,
+      [String(entryId), entryId, new Date(Date.now() - daysAgo * 86_400_000).toISOString()],
+    );
+  /** The database fails at each statement this is true for. */
+  function failAt(when: (sql: string) => boolean) {
+    const failing = <A extends [sql: string, ...unknown[]], R>(run: (...args: A) => Promise<R>) =>
+      vi.fn(async (...args: A) => {
+        if (when(args[0])) throw new Error("disk I/O error");
+        return run(...args);
+      });
+    h.userDb = {
+      ...db,
+      getAllAsync: failing(db.getAllAsync as any),
+      getFirstAsync: failing(db.getFirstAsync as any),
+    };
+  }
+  const previousDay = async () => {
+    fireEvent.click(screen.getAllByText("ChevronLeft").at(-1)!);
+    await settle();
+  };
+  async function openToday() {
+    render(<StatsScreen />);
+    await settle();
+    fireEvent.click(screen.getByText("reviews"));
+    await settle();
+  }
+
+  it("names the words of the day it shows, whichever lookup is done last", async () => {
+    at("Asia/Tokyo", "2026-05-14T12:00:00");
+    await answered(111, 1);
+    await answered(222, 2);
+    await openToday();
+    await previousDay();
+    await previousDay();
+    const [slow, fast] = h.lookups;
+    expect([slow.ids, fast.ids]).toEqual([[111], [222]]);
+    await act(async () => fast.answer());
+    await act(async () => slow.answer());
+    await settle();
+    expect(text()).toContain("word222");
+    expect(text()).not.toContain("111");
+  });
+
+  it("says that they could not be loaded, and loads them on another try", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    at("Asia/Tokyo", "2026-05-14T12:00:00");
+    let isBroken = true;
+    failAt((sql) => isBroken && sql.includes("confusion_events"));
+    render(<StatsScreen />);
+    await settle();
+    expect(text()).not.toContain("Loading");
+    expect(text()).toContain("The statistics could not be loaded: disk I/O error");
+    isBroken = false;
+    fireEvent.click(screen.getByText("Try again"));
+    await settle();
+    expect(text()).toContain("No activity yet");
+  });
+
+  it("says that the due cards could not be counted, and counts them on another try", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let isBroken = true;
+    failAt((sql) => isBroken && sql.includes("srs_cards"));
+    render(<DueCardsSection listId="l" flashcardMode="srs" />);
+    await settle();
+    expect(text()).toContain("The cards could not be counted: disk I/O error");
+    isBroken = false;
+    fireEvent.click(screen.getByText("Try again"));
+    await settle();
+    expect(text()).toContain("DUE CARDS");
+  });
+
+  it("says that a day could not be loaded, and still opens others", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    at("Asia/Tokyo", "2026-05-14T12:00:00");
+    let isBroken = false;
+    failAt((sql) => isBroken && sql.includes("typed_answer"));
+    await openToday();
+    isBroken = true;
+    await previousDay();
+    expect(text()).toContain("This day could not be loaded: disk I/O error");
+    expect(text()).not.toContain("No reviews on this day");
+    isBroken = false;
+    await previousDay();
+    expect(text()).toContain("No reviews on this day");
+    expect(text()).not.toContain("could not be loaded");
+  });
+});

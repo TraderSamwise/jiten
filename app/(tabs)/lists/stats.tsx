@@ -16,6 +16,7 @@ import { WeeklyBarChart } from "@/components/charts/WeeklyBarChart";
 import { DayReviewDetail } from "@/components/DayReviewDetail";
 import { ConfusionClusters } from "@/components/ConfusionClusters";
 import { DueCardsSection } from "@/components/DueCardsSection";
+import { LoadFailed } from "@/components/LoadFailed";
 import {
   getDailyActivity,
   getRecentSessions,
@@ -68,6 +69,8 @@ function formatRelativeTime(iso: string): string {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
 export default function StatsScreen() {
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const tabRouter = useTabRouter();
@@ -81,6 +84,10 @@ export default function StatsScreen() {
 
   const [scope, setScope] = useState<"list" | "all">(listId ? "list" : "all");
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<string | null>(null);
+  /** Raised to load again after a failure. */
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((n) => n + 1);
 
   // Data
   const [todaySummary, setTodaySummary] = useState<TodaySummary | null>(null);
@@ -99,19 +106,42 @@ export default function StatsScreen() {
   const [dayEntries, setDayEntries] = useState<Map<number, DictEntry>>(new Map());
   const [dayClusters, setDayClusters] = useState<ConfusionCluster[]>([]);
   const [dayLoading, setDayLoading] = useState(false);
+  const [dayFailure, setDayFailure] = useState<string | null>(null);
 
   const effectiveListId = scope === "list" ? listId : undefined;
   const todayStr = getLogicalToday(dayResetHour);
 
   useEffect(() => {
-    loadAllData();
-  }, [userDb, dictDb, scope, listId, dayResetHour, lastSyncAt]);
+    let isCurrent = true;
+    setFailure(null);
+    loadAllData(() => isCurrent).catch((err) => {
+      if (!isCurrent) return;
+      console.error("could not load the statistics:", err);
+      setFailure(`The statistics could not be loaded: ${reasonOf(err)}`);
+      setLoading(false);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [userDb, dictDb, scope, listId, dayResetHour, lastSyncAt, attempt]);
 
   useEffect(() => {
-    if (selectedDay) loadDayDetail(selectedDay);
-  }, [selectedDay, effectiveListId]);
+    if (!selectedDay) return;
+    let isCurrent = true;
+    setDayFailure(null);
+    loadDayDetail(selectedDay, () => isCurrent).catch((err) => {
+      if (!isCurrent) return;
+      console.error("could not load the day:", err);
+      setDayFailure(`This day could not be loaded: ${reasonOf(err)}`);
+      setDayLoading(false);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [userDb, dictDb, selectedDay, effectiveListId, dayResetHour, attempt]);
 
-  async function loadAllData() {
+  /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
+  async function loadAllData(isCurrent: () => boolean) {
     if (!userDb) return;
     setLoading(true);
 
@@ -127,54 +157,42 @@ export default function StatsScreen() {
         buildDayConfusionClusters(userDb, todayStr, lid, dayResetHour),
       ]);
 
+    // Card distribution + leeches only for per-list scope
+    const dist = lid
+      ? await getCardStateDistribution(userDb, lid, list?.flashcardMode ?? "srs")
+      : null;
+    const leechData = lid ? (await getLeechCards(userDb, lid, 8, 0.6)).slice(0, 10) : [];
+
+    // Resolve entry names for leeches, confusion clusters, and today's mix-ups
+    const entryIds = new Set<number>();
+    for (const l of leechData) {
+      if (l.kanjiLiteral == null) entryIds.add(l.entryId);
+    }
+    for (const cp of confusionData) {
+      if (cp.kanjiLiteralA == null) entryIds.add(cp.entryIdA);
+      if (cp.kanjiLiteralB == null) entryIds.add(cp.entryIdB);
+    }
+    for (const cluster of todayConfClusters) {
+      for (const e of cluster.entries) {
+        if (e.kanjiLiteral == null) entryIds.add(e.entryId);
+      }
+    }
+    const entries = dictDb && entryIds.size > 0 ? await getEntries(dictDb, [...entryIds]) : [];
+
+    if (!isCurrent()) return;
     setTodaySummary(todayData);
     setStreak(streakData);
     setDailyActivity(activityData);
     setSessions(sessionData);
     setTodayClusters(todayConfClusters);
-
-    // Build confusion clusters
     setClusters(buildConfusionClusters(confusionData));
-
-    // Card distribution + leeches only for per-list scope
-    if (lid) {
-      const dist = await getCardStateDistribution(userDb, lid, list?.flashcardMode ?? "srs");
-      setCardDist(dist);
-      const leechData = await getLeechCards(userDb, lid, 8, 0.6);
-      setLeeches(leechData.slice(0, 10));
-    } else {
-      setCardDist(null);
-      setLeeches([]);
-    }
-
-    // Resolve entry names for leeches, confusion clusters, and today's mix-ups
-    if (dictDb) {
-      const entryIds = new Set<number>();
-      if (lid) {
-        const leechData = await getLeechCards(userDb, lid, 8, 0.6);
-        for (const l of leechData.slice(0, 10)) {
-          if (l.kanjiLiteral == null) entryIds.add(l.entryId);
-        }
-      }
-      for (const cp of confusionData) {
-        entryIds.add(cp.entryIdA);
-        entryIds.add(cp.entryIdB);
-      }
-      for (const cluster of todayConfClusters) {
-        for (const e of cluster.entries) {
-          if (e.kanjiLiteral == null) entryIds.add(e.entryId);
-        }
-      }
-      if (entryIds.size > 0) {
-        const entries = await getEntries(dictDb, [...entryIds]);
-        setEntryMap(new Map(entries.map((e) => [e.id, e])));
-      }
-    }
-
+    setCardDist(dist);
+    setLeeches(leechData);
+    setEntryMap(new Map(entries.map((e) => [e.id, e])));
     setLoading(false);
   }
 
-  async function loadDayDetail(day: string) {
+  async function loadDayDetail(day: string, isCurrent: () => boolean) {
     if (!userDb) return;
     setDayLoading(true);
 
@@ -182,30 +200,20 @@ export default function StatsScreen() {
       getDaySessionsWithEvents(userDb, day, effectiveListId, dayResetHour),
       buildDayConfusionClusters(userDb, day, effectiveListId, dayResetHour),
     ]);
-    setDayDetail(sessions);
-    setDayClusters(dayConfClusters);
 
     // Resolve word entries for display
-    if (dictDb) {
-      const ids = new Set<number>();
-      for (const s of sessions) {
-        for (const e of s.entries) {
-          if (e.kanjiLiteral == null) ids.add(e.entryId);
-        }
-      }
-      for (const cluster of dayConfClusters) {
-        for (const e of cluster.entries) {
-          if (e.kanjiLiteral == null) ids.add(e.entryId);
-        }
-      }
-      if (ids.size > 0) {
-        const entries = await getEntries(dictDb, [...ids]);
-        setDayEntries(new Map(entries.map((e) => [e.id, e])));
-      } else {
-        setDayEntries(new Map());
+    const ids = new Set<number>();
+    for (const { entries } of [...sessions, ...dayConfClusters]) {
+      for (const e of entries) {
+        if (e.kanjiLiteral == null) ids.add(e.entryId);
       }
     }
+    const entries = dictDb && ids.size > 0 ? await getEntries(dictDb, [...ids]) : [];
 
+    if (!isCurrent()) return;
+    setDayDetail(sessions);
+    setDayClusters(dayConfClusters);
+    setDayEntries(new Map(entries.map((e) => [e.id, e])));
     setDayLoading(false);
   }
 
@@ -266,6 +274,8 @@ export default function StatsScreen() {
         <View className="flex-1 items-center justify-center">
           <Text className="text-muted-foreground">Loading stats...</Text>
         </View>
+      ) : failure ? (
+        <LoadFailed message={failure} onRetry={retry} />
       ) : (
         <ScrollView
           contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 20, gap: 16 }}
@@ -350,6 +360,8 @@ export default function StatsScreen() {
                 sessions={dayDetail}
                 entries={dayEntries}
                 loading={dayLoading}
+                failure={dayFailure}
+                onRetry={retry}
                 onNavigateDay={setSelectedDay}
                 onClose={() => setSelectedDay(null)}
                 onPressEntry={handlePressEntry}
