@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback, useReducer, useRef } from "react";
 import {
   View,
-  Pressable,
   InteractionManager,
   ActivityIndicator,
   Platform,
@@ -12,6 +11,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useNavigation, useRouter, useFocusEffect } from "expo-router";
 import { useTabRouter } from "@/lib/navigation";
 import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { LoadFailed } from "@/components/LoadFailed";
@@ -199,13 +199,18 @@ export default function ListDetailScreen() {
       navigation.setOptions({
         title: list.name,
         headerRight: () => (
-          <Pressable onPress={() => setMenuVisible((v) => !v)} className="mr-2 p-2">
+          <Pressable
+            onPress={() => setMenuVisible((v) => !v)}
+            className="mr-2 p-2"
+            accessibilityLabel="List menu"
+            aria-expanded={menuVisible}
+          >
             <EllipsisVertical size={20} className="text-foreground" />
           </Pressable>
         ),
       });
     }
-  }, [list?.name]);
+  }, [list?.name, menuVisible]);
 
   // Initial load (with spinner)
   useEffect(() => {
@@ -828,6 +833,7 @@ export default function ListDetailScreen() {
         <>
           <Pressable
             style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+            pressedBy="pointer"
             onPress={() => setMenuVisible(false)}
           />
           <View className="absolute top-0 right-4 z-10 mt-1 rounded-lg border border-border bg-background shadow-lg min-w-[200px]">
@@ -845,6 +851,7 @@ export default function ListDetailScreen() {
                     setMenuVisible(false);
                     setSortMode(m);
                   }}
+                  selected={sortMode === m}
                 >
                   <Text className="text-sm text-foreground">{SORT_LABELS[m]}</Text>
                   {sortMode === m && <Check size={16} className="text-primary" />}

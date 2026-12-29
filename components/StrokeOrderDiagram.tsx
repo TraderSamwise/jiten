@@ -8,8 +8,8 @@ interface StrokeOrderDiagramProps {
   strokes: StrokePath[];
   /** Size of each frame. Defaults to 60. */
   size?: number;
-  /** Optional header rendered above the collapsible content. */
-  header?: React.ReactNode;
+  /** Rendered above the collapsible content. */
+  header: React.ReactNode;
 }
 
 const GAP = 4; // gap-1 = 4px

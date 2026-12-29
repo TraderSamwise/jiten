@@ -763,8 +763,8 @@ describe("the page of all lists", () => {
 });
 
 describe("renaming a list", () => {
-  const rename = (name: string) =>
-    fireEvent.click(screen.getByText(name).parentElement!.parentElement!.querySelector("button")!);
+  const rename = (name: "One" | "Two") =>
+    fireEvent.click(screen.getAllByText("Rename")[name === "One" ? 0 : 1]);
 
   it("takes no typing while the name is stored, and leaves another list's field open", async () => {
     await addList("two", "Two");

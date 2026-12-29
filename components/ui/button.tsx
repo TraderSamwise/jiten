@@ -1,7 +1,7 @@
 import * as React from "react";
-import { Pressable, type PressableProps } from "react-native";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
+import { Pressable, type PressableProps } from "./pressable";
 import { Text } from "./text";
 
 const buttonVariants = cva("flex-row items-center justify-center rounded-lg", {

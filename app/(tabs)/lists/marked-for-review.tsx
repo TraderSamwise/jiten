@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { View, ScrollView, Pressable, ActivityIndicator } from "react-native";
+import { View, ScrollView, ActivityIndicator } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { ChevronLeft, ChevronDown, ChevronRight } from "@/lib/icons";
@@ -204,9 +205,15 @@ export default function MarkedForReviewScreen() {
       <View key={key}>
         <Pressable
           className="flex-row items-center justify-between px-4 py-3 border-b border-border"
+          pressedBy="pointer"
           onPress={() => toggleBin(key)}
         >
-          <View className="flex-row items-center flex-1 gap-2">
+          <Pressable
+            className="flex-row items-center flex-1 gap-2"
+            pressedBy="keys"
+            onPress={() => toggleBin(key)}
+            aria-expanded={isExpanded}
+          >
             <ChevronRight
               size={14}
               className="text-muted-foreground"
@@ -214,11 +221,13 @@ export default function MarkedForReviewScreen() {
             />
             <Text className="text-sm text-foreground">{label}</Text>
             <Text className="text-xs text-muted-foreground">{count}</Text>
-          </View>
+          </Pressable>
           <Button
             variant="outline"
             size="sm"
             label={creatingStudy === label ? "..." : "Study"}
+            accessibilityLabel={`Study ${label}`}
+            aria-busy={creatingStudy === label}
             onPress={() => handleStudy(marks, label)}
           />
         </Pressable>
@@ -257,6 +266,7 @@ export default function MarkedForReviewScreen() {
         <Pressable
           className="flex-row items-center justify-between px-4 py-3 bg-secondary/50"
           onPress={() => toggleSection(sectionKey)}
+          aria-expanded={isExpanded}
         >
           <Text className="text-sm font-medium text-foreground">{title}</Text>
           <ChevronDown
@@ -302,6 +312,7 @@ export default function MarkedForReviewScreen() {
           <Pressable
             className={`flex-1 py-2 ${scope === "list" ? "bg-primary" : ""}`}
             onPress={() => setScope("list")}
+            selected={scope === "list"}
           >
             <Text
               className={`text-sm text-center font-medium ${scope === "list" ? "text-primary-foreground" : "text-foreground"}`}
@@ -312,6 +323,7 @@ export default function MarkedForReviewScreen() {
           <Pressable
             className={`flex-1 py-2 ${scope === "all" ? "bg-primary" : ""}`}
             onPress={() => setScope("all")}
+            selected={scope === "all"}
           >
             <Text
               className={`text-sm text-center font-medium ${scope === "all" ? "text-primary-foreground" : "text-foreground"}`}

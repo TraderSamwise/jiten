@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, ScrollView, Pressable } from "react-native";
+import { View, ScrollView } from "react-native";
 import { useLocalSearchParams } from "expo-router";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
 import { ChevronLeft } from "@/lib/icons";
@@ -261,6 +262,7 @@ export default function StatsScreen() {
           <Pressable
             className={`flex-1 py-2 ${scope === "list" ? "bg-primary" : ""}`}
             onPress={() => setScope("list")}
+            selected={scope === "list"}
           >
             <Text
               className={`text-sm text-center font-medium ${scope === "list" ? "text-primary-foreground" : "text-foreground"}`}
@@ -271,6 +273,7 @@ export default function StatsScreen() {
           <Pressable
             className={`flex-1 py-2 ${scope === "all" ? "bg-primary" : ""}`}
             onPress={() => setScope("all")}
+            selected={scope === "all"}
           >
             <Text
               className={`text-sm text-center font-medium ${scope === "all" ? "text-primary-foreground" : "text-foreground"}`}
