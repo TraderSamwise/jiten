@@ -4,8 +4,9 @@ import * as SQLite from "expo-sqlite";
 import { isDamageError } from "@/db/db-errors";
 import { getSyncMeta } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
+import { saveBackupFile } from "@/lib/backup-file";
+import { alert } from "@/lib/confirm";
 import { attemptBackup, BACKUP_TABLES, type BackupResult } from "@/lib/data-backup";
-import { saveAndShareFile } from "@/lib/file-transfer";
 
 /** The `source` of an error for which the database does not open. */
 export const DATABASE_INIT = "Database Init";
@@ -38,20 +39,12 @@ export function setRecoverySignedIn(signedIn: boolean) {
   isUserSignedIn = signedIn;
 }
 
-async function saveBackupFile(backup: BackupResult) {
-  const data = {
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    tables: backup.tables,
-    succeeded: backup.succeeded,
-    failed: backup.failed,
-  };
-  const date = new Date().toISOString().slice(0, 10);
-  await saveAndShareFile(
-    `jiten-backup-${date}.json`,
-    JSON.stringify(data, null, 2),
-    "application/json",
-  );
+async function saveBackup(backup: BackupResult) {
+  try {
+    await saveBackupFile(backup);
+  } catch (err) {
+    alert("Export failed", err instanceof Error ? err.message : String(err));
+  }
 }
 
 async function resetDatabase() {
@@ -220,7 +213,7 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
       )}
 
       {backupState === "done" && backup && (
-        <Pressable style={s.button} onPress={() => saveBackupFile(backup)}>
+        <Pressable style={s.button} onPress={() => saveBackup(backup)}>
           <Text style={s.buttonText}>Download Backup</Text>
           <Text style={s.buttonSubtext}>
             {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""} backed up

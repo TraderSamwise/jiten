@@ -85,7 +85,7 @@ const STUBS: Record<string, string> = {
     };`,
   "@/lib/env": `export const env = { DICT_MANIFEST_URL: "https://example.com/dict-manifest.json" };`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
-  "@/lib/file-transfer": `export const saveAndShareFile = async (name, text) => void window.host.files.push(text);`,
+  "@/lib/file-transfer": `export const saveAndShareFile = async (name, pieces) => void window.host.files.push([...pieces].join(""));`,
 };
 
 const stubs: Plugin = {

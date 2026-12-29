@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import { DEFAULT_NEW_PER_SESSION, resolveNewPerSession } from "@/stores/simple-srs";
 import {
   buildListExport,
@@ -473,4 +473,45 @@ describe("a list carried in a file", () => {
     expect(Buffer.byteLength(filename)).toBeLessThanOrEqual(255);
     expect(filename).toMatch(/^漢字.*\.jiten$/);
   });
+});
+
+test("an export reads the reviews of all cards together", async () => {
+  const db = createTestDb();
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+  await db.runAsync(
+    "INSERT INTO lists (id, name, flashcard_mode, created_at, updated_at) VALUES ('l', 'l', 'srs', '', '')",
+  );
+  for (let card = 1; card <= 30; card++) {
+    await db.runAsync(
+      "INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES (?, 'l', ?, '')",
+      [`e${card}`, card],
+    );
+    await db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES (?, ?, 'l', '', 0, 0, 0, 0, 0, 0, 0, '', '')`,
+      [`c${card}`, card],
+    );
+    // The newest first, and two at the same time.
+    for (const [n, minute] of [9, card % 9, card % 9].entries())
+      await db.runAsync("INSERT INTO review_logs VALUES (?, ?, ?, 0, '', 0, 0, 0, 0, ?)", [
+        ...[`r${card}-${n}`, `c${card}`, n + 1, at(minute)],
+      ]);
+  }
+  let statements = 0;
+  const counted = withStatements(db, (own) => ({
+    getAllAsync: (sql, params) => (statements++, own.getAllAsync(sql, params)),
+  }));
+  const { studyHistory } = await buildListExport(counted, "l", true);
+  expect(statements).toBeLessThan(10);
+  expect(studyHistory!.srsCards!.map((card) => card.entryId).sort((a, b) => a - b)).toEqual(
+    Array.from({ length: 30 }, (_, i) => i + 1),
+  );
+  for (const card of studyHistory!.srsCards!)
+    expect(card.reviewLogs.map((log) => [log.rating, log.reviewedAt])).toEqual([
+      [2, at(card.entryId % 9)],
+      [3, at(card.entryId % 9)],
+      [1, at(9)],
+    ]);
+  db.close();
 });
