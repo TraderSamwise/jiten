@@ -218,7 +218,7 @@ The reader uses **column-based vertical pagination** in a WebView:
 1. Content is placed in a `vertical-rl` (right-to-left) writing-mode container
 2. `paginate()` measures how far the lines go, divides by column width to get total pages, and pads the last page to its full width
 3. Navigation sets `scrollLeft` to show the target page (columns flow right-to-left)
-4. `alignToTargetChar()` snaps the scroll position to show a specific character in the rightmost visible column — used to preserve reading position across font size changes and content reloads
+4. `alignToTargetChar()` shows a specific character in the rightmost visible column — used when a book is opened and to preserve reading position across font size changes and content reloads. It pads the beginning so that this line starts a page, and pages are turned from there: a page is always a multiple of the column width, so no turn is cut short where the loaded text ends. Text that arrives before the page keeps that grid
 5. Streaming prefetch: `replaceOffscreenContent()` swaps in next-slice HTML into the right (offscreen) side; `prependBackSlice()` prepends content for backward navigation
 
 No virtual DOM or framework — vanilla TypeScript compiled to a single JS bundle embedded in the HTML.
