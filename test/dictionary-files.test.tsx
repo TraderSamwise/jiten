@@ -314,6 +314,7 @@ function opensWithoutTheNetwork(
     await waitFor(async () => expect((await labels()).dict).toBe("new full"));
     await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
     expect(shown.current.downloadStatus.state).toBe("ready");
+    await settle();
   });
 
   it("takes an update with the full dictionary, if that was still to come", async () => {
@@ -325,6 +326,9 @@ function opensWithoutTheNetwork(
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("ready"));
     expect(await getStoredDictVersion()).toBe(DICT_VERSION + 1);
     expect(device.downloads).not.toContain(FILES.mini);
+    // The rest would go on into the next test, and store its version there.
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    await settle();
   });
 
   it("stays shut with a dictionary too old for this version, and says why", async () => {
