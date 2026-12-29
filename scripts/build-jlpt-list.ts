@@ -20,7 +20,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { loadJMdictFrequencies } from "./lib/jmdict-freq";
-import { loadNovelFrequencies, matchNovelFrequencies } from "./lib/novel-freq";
+import { loadNovelFrequencies, matchNovelFrequencies, type EntryForms } from "./lib/novel-freq";
 import { CACHE_DIR } from "./lib/download";
 import { loadJlptVocab, downloadJlptCsvs } from "./lib/jlpt";
 
@@ -50,9 +50,11 @@ function loadAuditOverrides(): Map<number, number> {
       const wallerLevel = parseInt(cols[3], 10);
       const auditLevel = parseInt(cols[6], 10);
       if (isNaN(jmdictId) || isNaN(auditLevel)) continue;
-      // Only override if audit disagrees with Waller
       if (auditLevel !== wallerLevel) {
         overrides.set(jmdictId, auditLevel);
+      } else {
+        // A later round can put a word back where Waller has it
+        overrides.delete(jmdictId);
       }
     }
     console.log(`   Loaded ${file}: ${lines.length - 1} entries`);
@@ -204,20 +206,20 @@ async function main() {
 
   // 4. Load JPDB frequency data
   console.log("\n4. Loading JPDB frequency data...");
-  const jpdbRawFreq = await loadNovelFrequencies();
+  const jpdbCounts = await loadNovelFrequencies();
 
-  // Build kanji/kana lookup for matching
-  const entryForms = new Map<number, { kanji: string[]; kana: string[] }>();
-  for (const word of commonWords) {
-    const id = parseInt(word.id, 10);
-    entryForms.set(id, {
+  const entryForms = new Map<number, EntryForms>();
+  for (const word of jmdict.words) {
+    entryForms.set(parseInt(word.id, 10), {
       kanji: word.kanji.map((k) => k.text),
-      kana: word.kana.map((k) => k.text),
+      kana: word.kana,
+      usuallyKana: word.sense[0]?.misc.includes("uk") ?? false,
     });
   }
 
-  const jpdbFreq = matchNovelFrequencies(entryForms, jpdbRawFreq);
-  console.log(`   ${jpdbFreq.size} common entries matched with JPDB frequency`);
+  const jpdbFreq = matchNovelFrequencies(entryForms, jpdbCounts);
+  const matched = commonWords.filter((w) => jpdbFreq.has(parseInt(w.id, 10))).length;
+  console.log(`   ${matched} common entries matched with JPDB frequency`);
 
   // 5. Compute combined ranks using positional ranking
   // (rank by position within each frequency list, then combine positions)
@@ -229,6 +231,7 @@ async function main() {
     word: JMdictWord;
     jmdictRank: number | null; // raw rank from JMdict XML
     jpdbRank: number | null; // raw rank from JPDB
+    jpdbIsLowerBound: boolean;
   }
   const allEntries: EntryData[] = [];
   let excluded = 0;
@@ -241,13 +244,14 @@ async function main() {
     }
 
     const jmFreq = jmdictFreq.get(id);
-    const jpFreq = jpdbFreq.get(id) ?? null;
+    const jpFreq = jpdbFreq.get(id);
 
     allEntries.push({
       id,
       word,
       jmdictRank: jmFreq?.rank ?? null,
-      jpdbRank: jpFreq,
+      jpdbRank: jpFreq?.rank ?? null,
+      jpdbIsLowerBound: jpFreq?.isLowerBound ?? false,
     });
   }
 
@@ -284,6 +288,7 @@ async function main() {
     const jpPos = jpdbPositionRank.get(entry.id);
 
     let combinedRank: number;
+    const jmdictOnlyRank = jmPos != null ? 0.3 + (jmPos / totalJm) * 0.7 : 1;
 
     if (jpPos != null) {
       // JPDB frequency (anime/novels/media) is the primary signal.
@@ -314,9 +319,10 @@ async function main() {
         combinedRank = 0.1 + normJp * 0.9;
         jpdbOnly++;
       }
+      if (entry.jpdbIsLowerBound) combinedRank = Math.min(combinedRank, jmdictOnlyRank);
     } else if (jmPos != null) {
       // JMdict only (no JPDB match) — use JMdict with penalty
-      combinedRank = 0.3 + (jmPos / totalJm) * 0.7;
+      combinedRank = jmdictOnlyRank;
       jmdictOnly++;
     } else {
       // No frequency data — push to tail
