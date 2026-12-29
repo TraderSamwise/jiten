@@ -6,10 +6,20 @@ interface BuiltInListsState {
   madeIn: WrappedUserDb | null;
   /** Goes up when they are to be made anew. */
   clears: number;
+  /** Goes up when they are gone themselves, and not only what says that they were made. */
+  deletions: number;
 }
 
-export const useBuiltInListsStore = create<BuiltInListsState>(() => ({ madeIn: null, clears: 0 }));
+export const useBuiltInListsStore = create<BuiltInListsState>(() => ({
+  madeIn: null,
+  clears: 0,
+  deletions: 0,
+}));
 
 /** For whatever clears the seeding flags. The pages that are open then ask for the lists again. */
-export const forgetBuiltInLists = () =>
-  useBuiltInListsStore.setState(({ clears }) => ({ madeIn: null, clears: clears + 1 }));
+export const forgetBuiltInLists = ({ areGone }: { areGone: boolean }) =>
+  useBuiltInListsStore.setState(({ clears, deletions }) => ({
+    madeIn: null,
+    clears: clears + 1,
+    deletions: deletions + (areGone ? 1 : 0),
+  }));

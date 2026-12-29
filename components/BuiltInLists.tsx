@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { LoadFailed } from "@/components/LoadFailed";
@@ -9,6 +9,7 @@ import { useTextParams } from "@/hooks/useTextParams";
 import { ChevronLeft } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
 import { isRtkReviewList } from "@/lib/rtk-review";
+import { useBuiltInListsStore } from "@/stores/built-in-lists";
 import { useListsStore } from "@/stores/lists";
 
 /** In the place of the built-in lists until they are made. */
@@ -47,7 +48,12 @@ function AfterPreparing({
   const lists = useBuiltInLists();
   const hasWords = useListsStore((s) => s.lists.some((l) => l.id === id && !!l.entryCount));
   // What failed may be another list, or a repair. The Lists page tells of it.
-  if (lists.isReady || (lists.failure && hasWords)) return children;
+  const canOpen = lists.isReady || (!!lists.failure && hasWords);
+  // An open page stays while the lists are only made anew: it may have a session under way.
+  const deletions = useBuiltInListsStore((s) => s.deletions);
+  const [openedAt, setOpenedAt] = useState<number | null>(null);
+  if (canOpen && openedAt !== deletions) setOpenedAt(deletions);
+  if (canOpen || openedAt === deletions) return children;
   const preparing = (
     <View className="flex-1 items-center justify-center bg-background">
       <PreparingLists {...lists} />

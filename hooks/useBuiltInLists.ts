@@ -29,9 +29,9 @@ async function prepare(
   // The seeding makes nothing then, and says nothing of it.
   if (!useListsStore.getState().lists.some((l) => l.isDefault) && !(await isUpToDate(userDb)))
     throw new Error("The last update of the app is not finished. Restart the app first.");
-  // Cleared again meanwhile, as by a refresh from the cloud.
-  if (useBuiltInListsStore.getState().clears !== clears) return prepare(userDb, dictDb, onMaking);
-  useBuiltInListsStore.setState({ madeIn: userDb });
+  // If they were cleared meanwhile, the open page asks again.
+  if (useBuiltInListsStore.getState().clears === clears)
+    useBuiltInListsStore.setState({ madeIn: userDb });
 }
 
 export interface BuiltInLists {
@@ -52,7 +52,8 @@ export function useBuiltInLists(): BuiltInLists {
   const { dictDb } = useDatabase();
   const isReady = useBuiltInListsStore((s) => s.madeIn !== null && s.madeIn === userDb);
   const [isMaking, setIsMaking] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const clears = useBuiltInListsStore((s) => s.clears);
+  const [failed, setFailed] = useState<{ why: string; clears: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useFocusEffect(
@@ -62,12 +63,13 @@ export function useBuiltInLists(): BuiltInLists {
       const run = async () => {
         try {
           await prepare(userDb, dictDb, () => isCurrent && setIsMaking(true));
-          if (isCurrent) setFailure(null);
+          if (isCurrent) setFailed(null);
         } catch (err) {
           // On its way to another account or window, which starts anew.
           if (!isCurrent || isClosedUserDbConnectionError(err)) return;
           console.error("could not prepare the built-in lists:", err);
-          setFailure(`The built-in lists could not be prepared: ${reasonOf(err)}`);
+          const why = `The built-in lists could not be prepared: ${reasonOf(err)}`;
+          setFailed({ why, clears: useBuiltInListsStore.getState().clears });
         }
       };
       const task = InteractionManager.runAfterInteractions(run);
@@ -75,13 +77,15 @@ export function useBuiltInLists(): BuiltInLists {
         isCurrent = false;
         task.cancel();
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt` runs it again
-    }, [userDb, dictDb, isReady, attempt]),
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the last two run it again
+    }, [userDb, dictDb, isReady, clears, attempt]),
   );
 
   const retry = useCallback(() => {
-    setFailure(null);
+    setFailed(null);
     setAttempt((n) => n + 1);
   }, []);
+  // One from before they were cleared may have been made good by another page since.
+  const failure = failed?.clears === clears ? failed.why : null;
   return { isReady, isMaking, failure, retry };
 }

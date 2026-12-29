@@ -9,7 +9,8 @@ import { useDatabase } from "@/db/provider";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
-import { deleteSelectedData } from "@/db/sync-helpers";
+import { deleteSelectedData, resetLocalUserData } from "@/db/sync-helpers";
+import { withBuiltInLists } from "@/components/BuiltInLists";
 import ConnectGameScreen from "@/app/(tabs)/lists/connect-game";
 import ContextGameScreen from "@/app/(tabs)/lists/context-game";
 import FillBlankScreen from "@/app/(tabs)/lists/fill-blank";
@@ -39,7 +40,7 @@ beforeEach(async () => {
     await words;
     return params![0] === 5 ? [1, 2, 3, 4].map((id) => ({ id })) : [];
   };
-  forgetBuiltInLists();
+  forgetBuiltInLists({ areGone: true });
   useListsStore.setState({ lists: [], listsLoaded: false, scrollCache: {} });
   useBookmarkStore.setState({ bookmarkedIds: new Set() });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -227,16 +228,45 @@ it("makes them anew after Delete Data, on a page that stayed open and on one of 
   expect(text()).toMatch(/Study \(4/);
 });
 
-it("looks again if they are cleared while they are being made", async () => {
+it("looks again if they are deleted while they are being made", async () => {
+  const { dictDb } = useDatabase() as any;
+  const { getAllAsync } = dictDb;
+  dictDb.getAllAsync = async (sql: string, params?: unknown[]) =>
+    /kanji_characters WHERE jlpt_level/.test(sql) && params![0] === 5
+      ? [{ literal: "猫" }]
+      : getAllAsync(sql, params);
   const release = holdWords();
-  await openPage(<ListScreen />, { id: BUILT_IN });
-  const clearing = userDb.runAsync("DELETE FROM app_flags");
-  forgetBuiltInLists();
-  await clearing;
+  await openPage(<ListsScreen />);
+  // The kanji lists are made by now, and the word lists are not.
+  expect(await countWords()).toBe(1);
+  await deleteSelectedData(userDb, null, new Set(["lists"]));
   await release();
   await settle(200);
-  expect(text()).toMatch(/Study \(4/);
+  expect(text()).toContain("Default Lists (2)");
+  expect(await countWords()).toBe(5);
+});
+
+it("keeps an open page as it is through a refresh from the cloud, and not once they are gone", async () => {
+  const Session = withBuiltInLists(
+    () => {
+      const [answers, setAnswers] = React.useState(0);
+      return <button onClick={() => setAnswers(answers + 1)}>{`Answers: ${answers}`}</button>;
+    },
+    { param: "listId", hasHeader: false },
+  );
+  await openPage(<Session />, { listId: BUILT_IN });
+  await settle(100);
+  fireEvent.click(screen.getByText("Answers: 0"));
+  const release = holdWords();
+  await act(async () => void (await resetLocalUserData(userDb)));
+  await settle(100);
+  expect(text()).toContain("Answers: 1");
+  await release();
+  expect(text()).toContain("Answers: 1");
   expect(await countWords()).toBe(4);
+  await act(() => deleteSelectedData(userDb, null, new Set(["lists"])));
+  await settle(200);
+  expect(text()).toContain("Answers: 0");
 });
 
 it("still opens a list that is there if they could not be made anew", async () => {
@@ -244,7 +274,7 @@ it("still opens a list that is there if they could not be made anew", async () =
   await settle(100);
   closePage();
   await userDb.runAsync("DELETE FROM app_flags");
-  forgetBuiltInLists();
+  forgetBuiltInLists({ areGone: false });
   const { runAsync } = userDb;
   userDb.runAsync = async () => {
     throw new Error("database or disk is full");
@@ -260,24 +290,46 @@ it("still opens a list that is there if they could not be made anew", async () =
   userDb.runAsync = runAsync;
 });
 
-it("takes the failure back once another page has made them", async () => {
+it("takes the failure back once another page has made them, for good", async () => {
   words = Promise.reject(new Error("disk I/O error"));
   words.catch(() => {});
-  const { rerender } = await openPage(<ListsScreen />, { id: BUILT_IN });
+  const Pages = () => {
+    const [isLinkOpen, setIsLinkOpen] = React.useState(false);
+    return (
+      <>
+        <ListsScreen />
+        <button onClick={() => setIsLinkOpen(true)}>Open link</button>
+        {isLinkOpen && <ListScreen />}
+      </>
+    );
+  };
+  await openPage(<Pages />, { id: BUILT_IN });
   await settle(100);
   expect(text()).toContain("could not be prepared");
   words = undefined;
-  await act(async () =>
-    rerender(
-      <>
-        <ListsScreen />
-        <ListScreen />
-      </>,
-    ),
-  );
+  fireEvent.click(screen.getByText("Open link"));
   await settle(200);
   expect(text()).toContain("Default Lists (1)");
   expect(text()).not.toContain("could not be prepared");
+  const release = holdWords();
+  await act(() => deleteSelectedData(userDb, null, new Set(["lists"])));
+  await settle(100);
+  expect(text()).toContain("Preparing");
+  expect(text()).not.toContain("could not be prepared");
+  await release();
+});
+
+it("asks again if they are cleared while a failure is shown", async () => {
+  words = Promise.reject(new Error("disk I/O error"));
+  words.catch(() => {});
+  await openPage(<ListsScreen />);
+  await settle(100);
+  expect(text()).toContain("could not be prepared");
+  words = undefined;
+  await act(async () => void (await resetLocalUserData(userDb)));
+  await settle(200);
+  expect(text()).toContain("Default Lists (1)");
+  expect(text()).not.toMatch(/could not be prepared|Preparing/);
 });
 
 it("says that they are being prepared while only some are there", async () => {
