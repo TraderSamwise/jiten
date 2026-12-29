@@ -30,6 +30,7 @@ import {
   lookupExactName,
 } from "./lookup-db";
 import type { LookupResult, ReaderDictEntry } from "./types";
+import { withoutWordAndParticle, wordBeforeParticle } from "./word-and-particle";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 
@@ -741,6 +742,14 @@ async function lookupNegativeScopeParticleAtTap(
  * same span could win from one character and lose from the next — which is the
  * disagreement `yarn check:tap-consistency` measures.
  */
+/** The entries for `word`, see `withoutWordAndParticle`. */
+async function lookupWord(dictDb: ReaderSqlDb, word: string): Promise<ReaderDictEntry[]> {
+  const entries = await lookupExactJapanese(dictDb, word);
+  const before = wordBeforeParticle(word);
+  if (before === null || entries.length === 0) return entries;
+  return withoutWordAndParticle(word, entries, await lookupExactJapanese(dictDb, before));
+}
+
 /**
  * One tap, one lookup per word. The walk asks for the same word from many
  * overlapping substrings, and the kana spellings multiply that again.
@@ -750,7 +759,7 @@ function makeEntryCache(dictDb: ReaderSqlDb) {
   const lookupOnce = async (word: string): Promise<ReaderDictEntry[]> => {
     const cached = entryCache.get(word);
     if (cached) return cached;
-    const found = await lookupExactJapanese(dictDb, word);
+    const found = await lookupWord(dictDb, word);
     entryCache.set(word, found);
     return found;
   };
@@ -758,8 +767,12 @@ function makeEntryCache(dictDb: ReaderSqlDb) {
   const prefetch = async (words: string[]): Promise<void> => {
     const missing = [...new Set(words)].filter((word) => !entryCache.has(word));
     if (missing.length === 0) return;
-    const found = await lookupExactJapaneseMany(dictDb, missing);
-    for (const word of missing) entryCache.set(word, found.get(word) ?? []);
+    const before = missing.flatMap((word) => wordBeforeParticle(word) ?? []);
+    const found = await lookupExactJapaneseMany(dictDb, [...missing, ...before]);
+    for (const word of missing) {
+      const entriesBefore = found.get(wordBeforeParticle(word) ?? "") ?? [];
+      entryCache.set(word, withoutWordAndParticle(word, found.get(word) ?? [], entriesBefore));
+    }
   };
   return { lookupOnce, prefetch };
 }
@@ -1116,7 +1129,7 @@ export async function selectionLookup(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  const exactSelection = [...trimmed].length >= 2 ? await lookupExactJapanese(dictDb, trimmed) : [];
+  const exactSelection = [...trimmed].length >= 2 ? await lookupWord(dictDb, trimmed) : [];
   if (exactSelection.length > 0) {
     onResult(
       asWordLookupResult({
@@ -1156,7 +1169,7 @@ export async function selectionLookup(
           if (guessed && literalMatched) continue;
           const entries = entriesADragMayAnswer(
             candidate,
-            entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
+            entriesAGuessMayLandOn(candidate, await lookupWord(dictDb, candidate.word)),
           );
           if (entries.length > 0) {
             if (!guessed) literalMatched = true;
@@ -1197,10 +1210,7 @@ export async function selectionLookup(
   const fullCandidates = deinflect(trimmed);
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
-    const entries = entriesADragMayAnswer(
-      candidate,
-      await lookupExactJapanese(dictDb, candidate.word),
-    );
+    const entries = entriesADragMayAnswer(candidate, await lookupWord(dictDb, candidate.word));
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
         entries,
@@ -1286,7 +1296,7 @@ async function findFirstWord(
       if (guessed && literalMatched) continue;
       const allEntries = entriesADragMayAnswer(
         candidate,
-        entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
+        entriesAGuessMayLandOn(candidate, await lookupWord(dictDb, candidate.word)),
       );
       // Raised by the literal itself, not by what is left after the entries
       // already shown are removed: a literal whose entries were all shown is
@@ -1368,7 +1378,7 @@ async function findBoundaryWord(
         if (guessed && literalMatched) continue;
         const allEntries = entriesADragMayAnswer(
           candidate,
-          entriesAGuessMayLandOn(candidate, await lookupExactJapanese(dictDb, candidate.word)),
+          entriesAGuessMayLandOn(candidate, await lookupWord(dictDb, candidate.word)),
         );
         if (!guessed && allEntries.length > 0) literalMatched = true;
         const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
@@ -1436,7 +1446,7 @@ export async function smartLookup(
       if (guessed && literalMatched) continue;
       const allEntries = entriesAGuessMayLandOn(
         candidate,
-        await lookupExactJapanese(dictDb, candidate.word),
+        await lookupWord(dictDb, candidate.word),
       );
       if (!guessed && allEntries.length > 0) literalMatched = true;
 

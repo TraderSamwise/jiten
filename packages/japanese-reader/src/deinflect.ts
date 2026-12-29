@@ -1277,6 +1277,29 @@ export function deinflect(word: string): DeinflectCandidate[] {
   return results;
 }
 
+/**
+ * How 来 is read before `ending`: き in 来た, こ in 来ない, く in 来れば. Its kana spelling is
+ * in the rules as well, so the reading is the one that 来る can have been inflected from:
+ * きた, never こた. Null for an ending that the rules do not know.
+ */
+export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
+  const isKuru = (kana: string) =>
+    deinflect(kana).some((from) => from.word === "くる" && (from.entryMask & KURU) !== 0);
+  // きちゃった is undone to きて, and stops there: the rule takes no 来る.
+  const uncontracted = (kana: string) =>
+    deinflect(kana)
+      .filter((from) => from.word.endsWith("て") && CONTRACTION_REASONS.has(from.reasons[0]))
+      .map((from) => from.word);
+  // 来れない is 来られない without its ら, but 来れば is whole.
+  for (const spelled of ending.startsWith("れ") ? [ending, `ら${ending}`] : [ending]) {
+    for (const reading of ["き", "こ", "く"] as const) {
+      const kana = reading + spelled;
+      if (isKuru(kana) || uncontracted(kana).some(isKuru)) return reading;
+    }
+  }
+  return null;
+}
+
 // ─── Substring generation (pure) ───
 
 /**
