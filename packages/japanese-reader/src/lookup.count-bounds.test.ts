@@ -108,6 +108,8 @@ describe.skipIf(!hasBothDbs)("a number of two digits", () => {
     ["|11時半", "11時", "じゅういちじ"],
     ["|30分間", "30分", "さんじゅっぷん"],
     ["|27日", "27日", "にじゅうしちにち"],
+    ["今|10時に", "10時", "じゅうじ"],
+    ["日本1|0代", "10代", "じゅうだい"],
     ["10:3|0分に", "30分", "さんじゅっぷん"],
   ])("takes the word it begins in %s", async (marked, span, reading) => {
     expect(await tap(marked)).toEqual([span, reading]);

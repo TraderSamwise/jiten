@@ -1563,8 +1563,11 @@ export async function smartLookupWithOffset(
       if (startsInHiraganaAndReachesKatakana(substr)) continue;
       const candidates: TapCandidate[] = [...deinflect(substr)];
       const inDigits = inDictionaryDigits(substr, text.slice(0, start));
-      if (inDigits && !(await spanCutsAWord(text, start, len, lookupCuttable))) {
-        candidates.push({ word: inDigits, reasons: [], inDigits: true });
+      if (inDigits && (await lookupOnce(inDigits)).length > 0) {
+        // Only what follows: 今1 of 今10時 would count as 今一.
+        if (!(await spanCutsAWord(text.slice(start), 0, len, lookupCuttable))) {
+          candidates.push({ word: inDigits, reasons: [], inDigits: true });
+        }
       }
       for (const variant of particleVariants(substr)) {
         candidates.push({ word: variant, reasons: [], particleSwapped: true });
