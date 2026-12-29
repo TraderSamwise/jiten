@@ -81,26 +81,9 @@ describe.skipIf(!hasBothDbs)("two words written like one count", () => {
     ["|四分の一を", "四分", "しぶん"],
     ["天下を|三分した", "三分した", "さんぶん"],
     ["もう|十分だ", "十分", "じゅうぶん"],
-    ["|1日だけ", "1日", "いちにち"],
+    ["|1日中", "1日", "いちにち"],
   ])("in %s", async (marked, span, reading) => {
     expect(await tap(marked)).toEqual([span, reading]);
-  });
-
-  it.each([
-    ["|1日中", "1日中", "いちにちじゅう"],
-    ["|１時的", "１時的", "いちじてき"],
-    ["|3人組", "3人組", "さんにんぐみ"],
-    ["|3年生", "3年生", "さんねんせい"],
-  ])("a longer word in digits wins in %s", async (marked, span, reading) => {
-    expect(await tap(marked)).toEqual([span, reading]);
-  });
-
-  // 一人で and 二人 are words too.
-  it.each([
-    ["|1人で行く", "1人"],
-    ["12|人だった", "人"],
-  ])("a longer word does not reach too far in %s", async (marked, span) => {
-    expect((await tap(marked))?.[0]).toBe(span);
   });
 
   it.each([

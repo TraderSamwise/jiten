@@ -600,25 +600,12 @@ function strictlyContainsCandidate(
   return outerStart <= innerStart && outerEnd >= innerEnd && outerMatchedText !== innerMatchedText;
 }
 
-/** 1円玉 on 1円: a longer word on a count in digits, which the dictionary may spell 一円玉. */
-function isWordOnACount(word: LookupResult, count: LookupResult): boolean {
-  const [longer, shorter] = [word.matchedText, count.matchedText];
-  const written = normalizeDigitsToKanji(longer);
-  return (
-    /^[0-9０-９].*[^0-9０-９]$/.test(shorter) &&
-    longer.startsWith(shorter) &&
-    hasKanji(longer.slice(shorter.length)) &&
-    word.entries.some((e) => e.kanji.some((k) => normalizeDigitsToKanji(k.text) === written))
-  );
-}
-
 function shouldPreferContainingExactCandidate(
   outerResult: LookupResult,
   outerStart: number,
   innerResult: LookupResult,
   innerStart: number,
 ): boolean {
-  if (outerStart === innerStart && isWordOnACount(outerResult, innerResult)) return true;
   if (!hasExactSurfaceMatch(outerResult) || !hasExactSurfaceMatch(innerResult)) return false;
   if (
     !strictlyContainsCandidate(
