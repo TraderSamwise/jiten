@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { Pressable } from "@/components/ui/pressable";
+import { RowActions } from "@/components/ui/row-actions";
 import { Text } from "@/components/ui/text";
 
 export interface SwipeAction {
@@ -17,6 +18,8 @@ interface SwipeableRowProps {
 
 function WebRow({ actions, children }: SwipeableRowProps) {
   const [hovered, setHovered] = useState(false);
+  const [hasKeyFocus, setHasKeyFocus] = useState(false);
+  const isShown = hovered || hasKeyFocus;
 
   return (
     <View
@@ -24,10 +27,18 @@ function WebRow({ actions, children }: SwipeableRowProps) {
       // @ts-expect-error - web-only mouse events
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      // Not after a click, which would leave the buttons behind once the mouse is gone.
+      onFocus={(e) => setHasKeyFocus((e.target as unknown as Element).matches(":focus-visible"))}
+      onBlur={() => setHasKeyFocus(false)}
     >
       {children}
-      {hovered && actions.length > 0 && (
-        <View className="absolute right-2 top-0 bottom-0 flex-row items-center gap-1">
+      {actions.length > 0 && (
+        // Always there for Tab and screen readers. Unseen, it lets a touch through to the row.
+        <View
+          className="absolute right-2 top-0 bottom-0 flex-row items-center gap-1"
+          style={{ opacity: isShown ? 1 : 0 }}
+          pointerEvents={isShown ? "auto" : "none"}
+        >
           {actions.map((action) => (
             <Pressable
               key={action.label}
@@ -77,7 +88,7 @@ function NativeRow({ actions, children }: SwipeableRowProps) {
       overshootRight={false}
       rightThreshold={40}
     >
-      {children}
+      <RowActions.Provider value={actions}>{children}</RowActions.Provider>
     </ReanimatedSwipeable>
   );
 }

@@ -77,6 +77,7 @@ vi.mock("@shopify/flash-list", () => ({
     );
   },
 }));
+vi.mock("@/lib/announce", () => vi.importActual("@/lib/announce.web"));
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
 vi.mock("expo-document-picker", () => ({}));
 vi.mock("@react-navigation/elements", () => ({ HeaderBackButton: () => null }));
@@ -200,8 +201,10 @@ function dictionary() {
       readings_kun TEXT, heisig_index INTEGER, heisig_keyword TEXT, nanori TEXT, glyph_origin TEXT);
     CREATE TABLE kanji_radicals (literal TEXT, radical TEXT);
     CREATE TABLE kanji_similarity (literal TEXT, similar TEXT, score REAL, rank INTEGER);
-    INSERT INTO kanji_characters (literal, stroke_count, meanings) VALUES
-      ('猫', 11, '["cat"]'), ('犬', 4, '["dog"]');
+    INSERT INTO kanji_characters (literal, grade, stroke_count, meanings) VALUES
+      ('猫', 8, 11, '["cat"]'), ('犬', 1, 4, '["dog"]');
+    CREATE VIRTUAL TABLE kanji_meanings_fts USING fts5(literal, meanings);
+    INSERT INTO kanji_meanings_fts SELECT literal, meanings FROM kanji_characters;
     INSERT INTO kanji_radicals VALUES ('猫', '田'), ('猫', '艹');
   `);
   for (const [id, kanji, kana, gloss] of [

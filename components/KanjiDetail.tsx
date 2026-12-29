@@ -13,6 +13,7 @@ import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -389,7 +390,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                 onSubmitEditing={commitKeyword}
                 onBlur={commitKeyword}
               />
-              {keywordError && <Text className="text-sm text-destructive">{keywordError}</Text>}
+              {keywordError && (
+                <AnnouncedText className="text-sm text-destructive">{keywordError}</AnnouncedText>
+              )}
             </>
           ) : (
             <Pressable
@@ -481,7 +484,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
               onSave={commitStory}
               onCancel={() => setEditingMnemonic(false)}
             />
-            {storyError && <Text className="mt-2 text-sm text-destructive">{storyError}</Text>}
+            {storyError && (
+              <AnnouncedText className="mt-2 text-sm text-destructive">{storyError}</AnnouncedText>
+            )}
           </>
         ) : mnemonic ? (
           <MnemonicText

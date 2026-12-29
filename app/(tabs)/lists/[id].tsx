@@ -16,6 +16,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { LoadFailed } from "@/components/LoadFailed";
 import { useRecount } from "@/hooks/useRecount";
+import { useResultsAnnouncement } from "@/hooks/useResultsAnnouncement";
 import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
 import { Badge } from "@/components/ui/badge";
@@ -560,6 +561,11 @@ export default function ListDetailScreen() {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     };
   }, [search, runSearch]);
+
+  useResultsAnnouncement(
+    search,
+    searching || searchFailure ? null : (searchResults?.length ?? null),
+  );
 
   // Web only: onScroll handler for caching scroll position + manual pagination.
   // We handle pagination here instead of onEndReached on web to avoid

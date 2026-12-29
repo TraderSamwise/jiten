@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { useAtom } from "jotai";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { sizeToFetch } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
@@ -47,11 +48,11 @@ export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boo
           : "A dictionary update is available."}
       </Text>
       {hasFailed && (
-        <Text className="mt-1 text-sm text-destructive">
+        <AnnouncedText className="mt-1 text-sm text-destructive">
           {status.message === "opfs-lock"
             ? "The database is locked by another tab. Close any other Jiten tabs first."
             : status.message}
-        </Text>
+        </AnnouncedText>
       )}
       <View className="mt-3 flex-row gap-2">
         <Button

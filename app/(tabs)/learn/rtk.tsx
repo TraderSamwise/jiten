@@ -6,6 +6,7 @@ import { useAtomValue } from "jotai";
 
 import { Card } from "@/components/ui/card";
 import { Pressable } from "@/components/ui/pressable";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useSync } from "@/db/sync-provider";
@@ -147,7 +148,11 @@ function ReviewPane({
   if (!counts) {
     return (
       <View className="items-center py-10">
-        {error ? <Text className="text-sm text-destructive">{error}</Text> : <ActivityIndicator />}
+        {error ? (
+          <AnnouncedText className="text-sm text-destructive">{error}</AnnouncedText>
+        ) : (
+          <ActivityIndicator />
+        )}
       </View>
     );
   }
@@ -215,7 +220,9 @@ function ReviewPane({
         </Text>
       </Pressable>
 
-      {error ? <Text className="mt-3 text-sm text-destructive">{error}</Text> : null}
+      {error ? (
+        <AnnouncedText className="mt-3 text-sm text-destructive">{error}</AnnouncedText>
+      ) : null}
     </View>
   );
 }

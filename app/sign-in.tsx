@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { View, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { useSignIn } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
@@ -120,7 +121,9 @@ function SignInScreen() {
               onSubmitEditing={handleSignIn}
             />
 
-            {error ? <Text className="text-red-500 text-sm mb-3">{error}</Text> : null}
+            {error ? (
+              <AnnouncedText className="text-red-500 text-sm mb-3">{error}</AnnouncedText>
+            ) : null}
 
             <Button
               label={loading ? "Signing in..." : "Sign In"}
@@ -153,7 +156,9 @@ function SignInScreen() {
               onSubmitEditing={handleVerify}
             />
 
-            {error ? <Text className="text-red-500 text-sm mb-3">{error}</Text> : null}
+            {error ? (
+              <AnnouncedText className="text-red-500 text-sm mb-3">{error}</AnnouncedText>
+            ) : null}
 
             <Button
               label={loading ? "Verifying..." : "Verify"}

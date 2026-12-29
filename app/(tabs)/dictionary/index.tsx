@@ -4,6 +4,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { useResultsAnnouncement } from "@/hooks/useResultsAnnouncement";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
@@ -121,6 +122,10 @@ function RadicalSearchView() {
       dropped = true;
     };
   }, [dictDb, isReady, selectedRadicals, attempt, begin, fail]);
+  useResultsAnnouncement(
+    selectedRadicals.join(""),
+    isSearching || failed ? null : kanjiResults.length,
+  );
 
   return (
     <View className="flex-1">
@@ -377,6 +382,16 @@ export default function SearchScreen() {
   }, [results, searchMode]);
 
   const hasBothSections = sections.length > 1;
+
+  const shownCount = {
+    normal: sections.reduce((sum, section) => sum + section.data.length, 0),
+    kanji: kanjiResults.length,
+    // Tells of its own results.
+    radical: null,
+    names: nameResults.length,
+    counter: counterResults.length,
+  }[searchMode];
+  useResultsAnnouncement(query, isSearching || failed ? null : shownCount);
 
   const renderItem = useCallback(
     ({ item, section }: { item: DictEntry | GlossGroup; section: Section }) => {

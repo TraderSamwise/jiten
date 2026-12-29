@@ -3,20 +3,12 @@ import { View, ScrollView, ActivityIndicator } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
 import { EntryCard } from "@/components/EntryCard";
+import { KanjiLinks } from "@/components/KanjiLinks";
 import { hasInstalledExtendedDb } from "@/db/extended-download";
 import { useDatabase } from "@/db/provider";
-import { useTabRouter } from "@/lib/navigation";
 import { getCounter, getNounsForCounter } from "@/db/counter-search";
 import { getEntries } from "@/db/search";
 import type { CounterEntry, DictEntry } from "@/db/types";
-
-function isKanji(code: number): boolean {
-  return (
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0xf900 && code <= 0xfaff)
-  );
-}
 
 const NOT_YET_DOWNLOADED = "This counter will be available after the extended data downloads.";
 const NOT_YET_OPEN = "This counter will be available once the extended data is open.";
@@ -37,7 +29,6 @@ interface CounterDetailProps {
 export function CounterDetail({ counterId }: CounterDetailProps) {
   const { dictDb, extendedDb, backgroundStatus, isReady } = useDatabase();
   const hasFailed = backgroundStatus.some((b) => b.key === "extended" && b.state === "error");
-  const tabRouter = useTabRouter();
   const [found, setFound] = useState<Found>();
   const { counter = null, absence } = found && Object.is(found.id, counterId) ? found : {};
   const [words, setWords] = useState<{ id: number; entries: DictEntry[] }>();
@@ -109,21 +100,7 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
     <ScrollView className="flex-1 bg-background px-4 pt-4">
       {/* Header */}
       <View className="mb-4 items-center">
-        <Text className="text-4xl font-bold text-foreground">
-          {[...counter.counterKanji].map((ch, i) =>
-            isKanji(ch.codePointAt(0)!) ? (
-              <Text
-                key={i}
-                className="text-4xl font-bold text-foreground"
-                onPress={() => tabRouter.pushKanji(ch)}
-              >
-                {ch}
-              </Text>
-            ) : (
-              ch
-            ),
-          )}
-        </Text>
+        <KanjiLinks text={counter.counterKanji} />
         <Text className="mt-1 text-lg text-muted-foreground">{counter.counterReading}</Text>
         {counter.counterGloss && (
           <Text className="mt-1 text-center text-sm text-muted-foreground">

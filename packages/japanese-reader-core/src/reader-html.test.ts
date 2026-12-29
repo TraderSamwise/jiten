@@ -17,7 +17,7 @@ describe("generateReaderHtml", () => {
       isDark: false,
     });
     expect(html).toContain("<!DOCTYPE html>");
-    expect(html).toContain("<html>");
+    expect(html).toContain('<html lang="ja">');
     expect(html).toContain("</html>");
     expect(html).toContain("<head>");
     expect(html).toContain("<body>");

@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { Text } from "@/components/ui/text";
+import { TextLink } from "@/components/ui/text-link";
 import { parseMnemonicMarkup } from "@/lib/mnemonic-markup";
 import { canonicalStem, targetForPrimitive } from "@/db/primitive-associations";
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
@@ -83,8 +84,8 @@ export function MnemonicText({
         // glyph/font logic lives in one place). Skip a real glyph identical to the label.
         const inlineGlyph = resolved.glyph && resolved.glyph !== node.label ? resolved.glyph : null;
         const hasInline = inlineGlyph != null || resolved.displayGlyph != null;
-        return (
-          <Text key={i} className="text-green-600" onPress={onPress}>
+        const shown = (
+          <>
             {node.label}
             {hasInline ? (
               <Text className="text-green-700/70">
@@ -97,6 +98,15 @@ export function MnemonicText({
                 {")"}
               </Text>
             ) : null}
+          </>
+        );
+        return onPress ? (
+          <TextLink key={i} className="text-green-600" onPress={onPress}>
+            {shown}
+          </TextLink>
+        ) : (
+          <Text key={i} className="text-green-600">
+            {shown}
           </Text>
         );
       })}
