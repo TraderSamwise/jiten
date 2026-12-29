@@ -1,6 +1,7 @@
 import React from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { FillBlankOption } from "@/lib/fill-blank";
 
@@ -23,6 +24,9 @@ function textClass(state: "idle" | "correct" | "wrong" | "missed"): string {
   if (state === "wrong") return "text-red-500";
   return "text-foreground";
 }
+
+/** What the colours say, for a screen reader. */
+const OUTCOMES = { idle: "", correct: "right", missed: "right", wrong: "wrong" };
 
 export function ChoiceGrid({
   options,
@@ -58,6 +62,14 @@ export function ChoiceGrid({
             key={`${option.word}-${index}`}
             onPress={() => onChoose(index)}
             disabled={answered}
+            // The reading is there unseen as well.
+            accessibilityLabel={[
+              option.surface,
+              (showFurigana || answered) && option.reading,
+              OUTCOMES[state],
+            ]
+              .filter(Boolean)
+              .join(", ")}
             className={`min-h-14 items-center justify-center rounded-lg border px-4 py-2 active:opacity-70 ${choiceClass(state)}`}
           >
             {/* Reserved even when hidden, so revealing readings doesn't resize the row */}

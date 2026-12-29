@@ -62,7 +62,7 @@ vi.mock("react-native-svg", () => {
   return { default: Svg, Path: Svg, Rect: Svg, Text: Svg, G: Svg, Line: Svg };
 });
 vi.mock("@shopify/flash-list", () => ({
-  FlashList: ({ data, renderItem, keyExtractor, ...parts }: any) => {
+  FlashList: ({ data = [], renderItem, keyExtractor, ...parts }: any) => {
     const part = (Part: any) => (typeof Part === "function" ? <Part /> : Part);
     return (
       <>
@@ -207,6 +207,8 @@ function dictionary() {
   for (const [id, kanji, kana, gloss] of [
     [1, "猫", "ねこ", "cat"],
     [2, "犬", "いぬ", "dog"],
+    [3, "鳥", "とり", "bird"],
+    [4, "魚", "さかな", "fish"],
   ]) {
     db.prepare("INSERT INTO entries (id) VALUES (?)").run(id);
     db.prepare("INSERT INTO kanji (entry_id, text) VALUES (?, ?)").run(id, kanji);
@@ -221,7 +223,7 @@ function dictionary() {
 
 export type UserDb = ReturnType<typeof createTestDb>;
 
-/** The databases of a test: one list with the two words of the dictionary. */
+/** The databases of a test: one list with the four words of the dictionary, and a book. */
 export async function openDatabases(): Promise<UserDb> {
   const userDb = createTestDb();
   h.userDb = userDb;
@@ -239,7 +241,7 @@ export async function openDatabases(): Promise<UserDb> {
   await userDb.runAsync(
     "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'Animals', '', '')",
   );
-  for (const id of [1, 2])
+  for (const id of [1, 2, 3, 4])
     await userDb.runAsync(
       `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
        VALUES (?, 'l', ?, '', ?, '')`,
@@ -289,16 +291,17 @@ export const visited = () => h.visited.splice(0);
 
 /**
  * What a browser does with a key on what has the focus, of which jsdom does nothing: Enter clicks
- * a button on its way down, Space on its way up, and either can be prevented.
+ * a button on its way down, Space on its way up, also a switch, and either can be prevented.
  */
 export async function pressKey(target: HTMLElement, key: "Enter" | " ") {
   target.focus();
   if (document.activeElement !== target) throw new Error("It cannot have the focus");
   // Also the button around it, which is why a button may hold no other control.
-  const button = target.closest("button");
+  const button = target.closest<HTMLElement>("button");
   const isFree = fireEvent.keyDown(target, { key });
-  if (button && isFree && key === "Enter") fireEvent.click(button);
+  if (isFree && button && key === "Enter") fireEvent.click(button);
   fireEvent.keyUp(document.activeElement!, { key });
-  if (button && isFree && key === " ") fireEvent.click(button);
+  const switched = target.matches("[type=checkbox]") ? target : button;
+  if (isFree && switched && key === " ") fireEvent.click(switched);
   await settle();
 }

@@ -216,6 +216,49 @@ table, and in 4,086 with one that has rows for 円, 月 and 時.
   いっかい from 食べていっかい. It misses りんご, which is N2, and ぼく, N4, and with N4
   words 3,764 and 3,639 were left.
 
+### Some counts are never matched from kana
+
+The corrected counter table (jiten-data#3) reads 三階 さんがい and 一箱 ひとはこ, and has
+rows for 月, 割, 文字 and 種. Everyday kana runs into those readings, because a particle
+ends one word and the next one begins: さんがい in おとうさんがいない, さんがつ in
+おとうさんがつくった, ろくがつ in きろくがつづく, ひともじ in このひともじぶんで, ひとはこ in
+このひとはこない, さんわり in おばあさんわりと, and にしゅ in うちにしゅじんがいる. So the table
+is not matched from kana for 月, 割, 文字, 三階, 一箱, 二種 and 三種. Written 三階, 一箱, 5月
+or 3割 they use it as before, and so do furigana and the counter pages.
+
+月, 割 and 文字 are left out as whole counters, since a list made from one set of sentences
+missed さんがつ, ろくがつ and じゅうがつ. 種 is not, since only
+these two of its readings failed.
+
+Most of them are dictionary words and are found as that: ごがつにいく answers 五月 and
+ひとはこください 一箱. The published table has none of these readings except にしゅ and さんしゅ,
+as 二首, 二株, 三首 and 三株, which are no dictionary entries, so nothing changes for it. With the
+corrected table, compared with today:
+
+| taps                                                                  | rows alone | with this rule   |
+| --------------------------------------------------------------------- | ---------- | ---------------- |
+| 379 on everyday kana sentences, answers changed                       | 36         | 0                |
+| 1,534 on made-up kana sentences without a count                       | 10         | 0                |
+| 1,452 on two everyday words that join into a new reading              | 213        | 5                |
+| 1,073 on a word after a particle or さん that a new reading runs into | 92         | 22               |
+| 4,180 on counts behind other words, count found                       | 4,086      | 4,021, was 4,013 |
+| 108 on these counts alone, behind きょうは and behind 駅から          | 89 found   | 72, as today     |
+
+The 1,452 were made from N5 and N4 words and the 1,073 also from N3, for every reading that
+is new or moved in the table. Bocchan and the two stories hold none of the readings left out.
+
+**Accepted, by name:**
+
+- Counts the rows alone would have found stay as they are today: きょうは|いちがつです answers
+  狂悖, |いちわりです 一羽 and たんじょうびは|くがつです 美白.
+- Hours and 二週間 are often written in kana, so they stay matched and take a few words:
+  はちじ in わたしは|ちじです, しちじ in たかいし|ちじょう, ろくじ in き|ろくじかん, and にしゅうかん
+  in ともだちに|しゅうかんをきく.
+- さんきょく (三曲) takes たなかさん|きょくど, and この|ひとふくろ answers 一袋.
+- さんがいにいる answers 三界 with 三階 second, with or without the rows.
+- In digits the count wins over a longer word: 1円玉, 1円札, 5月病 and 5月雨 answer 1円 and
+  5月 once the table has 円 and 月.
+
 ### A tap's entries rank by which one the spelling heads
 
 JMdict lists an entry's spellings most-prevalent first, so a surface that is an

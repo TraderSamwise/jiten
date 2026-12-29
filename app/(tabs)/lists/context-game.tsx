@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   View,
   TextInput,
-  Pressable,
-  Switch,
   ScrollView,
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -33,6 +31,8 @@ import {
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { SentenceView } from "@/components/context-game/SentenceView";
 import { Button } from "@/components/ui/button";
+import { Pressable } from "@/components/ui/pressable";
+import { SwitchRow } from "@/components/ui/switch-row";
 import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -593,12 +593,18 @@ export default function ContextGameScreen() {
             setTimeout(() => goBack(), 100);
           }}
           className="p-1 mr-3"
+          accessibilityLabel="Close"
         >
           <X size={24} className="text-foreground" />
         </Pressable>
         <Text className="text-lg font-semibold text-foreground flex-1">Read in Context</Text>
         {phase === "playing" && (
-          <Pressable onPress={() => setSettingsOpen((v) => !v)} className="p-1">
+          <Pressable
+            onPress={() => setSettingsOpen((v) => !v)}
+            className="p-1"
+            accessibilityLabel="Settings"
+            aria-expanded={settingsOpen}
+          >
             <Settings size={20} className="text-foreground" />
           </Pressable>
         )}
@@ -608,20 +614,25 @@ export default function ContextGameScreen() {
         <>
           <Pressable
             style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 19 }}
+            pressedBy="pointer"
             onPress={() => setSettingsOpen(false)}
           />
           <View
             className="absolute right-4 z-20 rounded-lg border border-border bg-background shadow-lg p-4 gap-4"
             style={{ top: insets.top + HEADER_HEIGHT }}
           >
-            <View className="flex-row items-center justify-between gap-6">
-              <Text className="text-sm text-foreground">Show translation</Text>
-              <Switch value={showEnglish} onValueChange={setShowEnglish} />
-            </View>
-            <View className="flex-row items-center justify-between gap-6">
-              <Text className="text-sm text-foreground">Audio on complete</Text>
-              <Switch value={playAudio} onValueChange={setPlayAudio} />
-            </View>
+            <SwitchRow
+              label="Show translation"
+              value={showEnglish}
+              onValueChange={setShowEnglish}
+              className="gap-6"
+            />
+            <SwitchRow
+              label="Audio on complete"
+              value={playAudio}
+              onValueChange={setPlayAudio}
+              className="gap-6"
+            />
           </View>
         </>
       )}
@@ -638,14 +649,18 @@ export default function ContextGameScreen() {
             disabled={!canPlay}
           >
             <View className="gap-3 mb-6">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-base text-foreground">Show translation</Text>
-                <Switch value={showEnglish} onValueChange={setShowEnglish} />
-              </View>
-              <View className="flex-row items-center justify-between">
-                <Text className="text-base text-foreground">Audio on complete</Text>
-                <Switch value={playAudio} onValueChange={setPlayAudio} />
-              </View>
+              <SwitchRow
+                label="Show translation"
+                value={showEnglish}
+                onValueChange={setShowEnglish}
+                labelClassName="text-base"
+              />
+              <SwitchRow
+                label="Audio on complete"
+                value={playAudio}
+                onValueChange={setPlayAudio}
+                labelClassName="text-base"
+              />
             </View>
 
             {!canPlay && (
@@ -690,6 +705,7 @@ export default function ContextGameScreen() {
             <View className="flex-row items-center gap-1">
               <Pressable
                 onPress={() => goToIndex(currentIndex - 1)}
+                accessibilityLabel="Previous sentence"
                 disabled={!canGoBack}
                 hitSlop={8}
                 className="p-1"
@@ -702,6 +718,7 @@ export default function ContextGameScreen() {
               </Text>
               <Pressable
                 onPress={() => goToIndex(currentIndex + 1)}
+                accessibilityLabel="Next sentence"
                 disabled={!canGoForward}
                 hitSlop={8}
                 className="p-1"
@@ -830,6 +847,7 @@ export default function ContextGameScreen() {
               autoCorrect={false}
               autoComplete="off"
               placeholder="Type the reading..."
+              accessibilityLabel="Reading"
               placeholderTextColor="#999"
             />
             {typedKana.length > 0 && !answeredThisRound && (

@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   View,
   TextInput,
-  Pressable,
-  Switch,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
@@ -28,6 +26,8 @@ import Animated, {
   withSequence,
   Easing,
 } from "react-native-reanimated";
+import { Pressable } from "@/components/ui/pressable";
+import { SwitchRow } from "@/components/ui/switch-row";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -268,6 +268,12 @@ function WordBlock({
       style={{ opacity: completed ? 0.4 : isCurrent ? 1 : 0.5 }}
       onLayout={onLayout}
       onPress={() => router.push(`/lists/word/${entry.id}`)}
+      // The reading is there unseen as well, and is what is asked for.
+      accessibilityLabel={
+        showFurigana && targetReading !== displayText
+          ? `${displayText}, ${targetReading}`
+          : displayText
+      }
     >
       {/* Furigana: pitch accent with colored text, plain colored text, or invisible placeholder */}
       {showFurigana && pitch ? (
@@ -958,12 +964,18 @@ export default function TypingGameScreen() {
             setTimeout(() => goBack(), 100);
           }}
           className="p-1 mr-3"
+          accessibilityLabel="Close"
         >
           <X size={24} className="text-foreground" />
         </Pressable>
         <Text className="text-lg font-semibold text-foreground flex-1">Typing Game</Text>
         {phase === "playing" && (
-          <Pressable onPress={() => setSettingsOpen((v) => !v)} className="p-1">
+          <Pressable
+            onPress={() => setSettingsOpen((v) => !v)}
+            className="p-1"
+            accessibilityLabel="Settings"
+            aria-expanded={settingsOpen}
+          >
             <Settings size={20} className="text-foreground" />
           </Pressable>
         )}
@@ -974,6 +986,7 @@ export default function TypingGameScreen() {
         <>
           <Pressable
             style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 19 }}
+            pressedBy="pointer"
             onPress={() => setSettingsOpen(false)}
           />
           <View
@@ -988,18 +1001,23 @@ export default function TypingGameScreen() {
                   { value: "auto" as FuriganaMode, label: "Auto" },
                   { value: "on" as FuriganaMode, label: "On" },
                 ]}
+                label="Furigana"
                 value={furiganaMode}
                 onChange={setFuriganaMode}
               />
             </View>
-            <View className="flex-row items-center justify-between gap-6">
-              <Text className="text-sm text-foreground">Pitch accent</Text>
-              <Switch value={showPitchOpt} onValueChange={setShowPitchOpt} />
-            </View>
-            <View className="flex-row items-center justify-between gap-6">
-              <Text className="text-sm text-foreground">Audio on complete</Text>
-              <Switch value={playAudioOpt} onValueChange={setPlayAudioOpt} />
-            </View>
+            <SwitchRow
+              label="Pitch accent"
+              value={showPitchOpt}
+              onValueChange={setShowPitchOpt}
+              className="gap-6"
+            />
+            <SwitchRow
+              label="Audio on complete"
+              value={playAudioOpt}
+              onValueChange={setPlayAudioOpt}
+              className="gap-6"
+            />
           </View>
         </>
       )}
@@ -1021,18 +1039,23 @@ export default function TypingGameScreen() {
                   { value: "auto" as FuriganaMode, label: "Auto" },
                   { value: "on" as FuriganaMode, label: "On" },
                 ]}
+                label="Furigana"
                 value={furiganaMode}
                 onChange={setFuriganaMode}
               />
             </View>
-            <View className="flex-row items-center justify-between">
-              <Text className="text-base text-foreground">Show pitch accent</Text>
-              <Switch value={showPitchOpt} onValueChange={setShowPitchOpt} />
-            </View>
-            <View className="flex-row items-center justify-between">
-              <Text className="text-base text-foreground">Audio on complete</Text>
-              <Switch value={playAudioOpt} onValueChange={setPlayAudioOpt} />
-            </View>
+            <SwitchRow
+              label="Show pitch accent"
+              value={showPitchOpt}
+              onValueChange={setShowPitchOpt}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Audio on complete"
+              value={playAudioOpt}
+              onValueChange={setPlayAudioOpt}
+              labelClassName="text-base"
+            />
           </View>
         </GameSelectScreen>
       )}
@@ -1079,7 +1102,7 @@ export default function TypingGameScreen() {
               scrollViewHeight.current = e.nativeEvent.layout.height;
             }}
           >
-            <Pressable onPress={() => inputRef.current?.focus()}>
+            <Pressable pressedBy="pointer" onPress={() => inputRef.current?.focus()}>
               <View className="flex-row flex-wrap">
                 {words.map((word, i) => (
                   <WordBlock
@@ -1128,6 +1151,7 @@ export default function TypingGameScreen() {
               autoCorrect={false}
               autoComplete="off"
               placeholder="Type romaji..."
+              accessibilityLabel="Reading in romaji"
               placeholderTextColor="#999"
             />
           </View>

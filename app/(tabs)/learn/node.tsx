@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
 import { AssembleDrill } from "@/components/rtk/AssembleDrill";
@@ -8,6 +8,7 @@ import { ClozeDrill } from "@/components/rtk/ClozeDrill";
 import { WriteDrill } from "@/components/rtk/WriteDrill";
 import { MeetFrame } from "@/components/rtk/MeetFrame";
 import { LoadFailed } from "@/components/LoadFailed";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { useDatabase } from "@/db/provider";
