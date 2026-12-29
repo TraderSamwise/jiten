@@ -3,6 +3,7 @@ import { View, ScrollView, ActivityIndicator } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
 import { EntryCard } from "@/components/EntryCard";
+import { hasInstalledExtendedDb } from "@/db/extended-download";
 import { useDatabase } from "@/db/provider";
 import { useTabRouter } from "@/lib/navigation";
 import { getCounter, getNounsForCounter } from "@/db/counter-search";
@@ -17,38 +18,89 @@ function isKanji(code: number): boolean {
   );
 }
 
+const NOT_YET_DOWNLOADED = "This counter will be available after the extended data downloads.";
+const NOT_YET_OPEN = "This counter will be available once the extended data is open.";
+const NOT_LOADED = "This counter could not be loaded.";
+const NOT_IN_DICTIONARY = "This counter is not in the dictionary.";
+
+/** What was found for which id: a counter, or why there is none to show. */
+interface Found {
+  id: number;
+  counter: CounterEntry | null;
+  absence?: string;
+}
+
 interface CounterDetailProps {
   counterId: number;
 }
 
 export function CounterDetail({ counterId }: CounterDetailProps) {
-  const { dictDb, extendedDb, isReady } = useDatabase();
+  const { dictDb, extendedDb, backgroundStatus, isReady } = useDatabase();
+  const hasFailed = backgroundStatus.some((b) => b.key === "extended" && b.state === "error");
   const tabRouter = useTabRouter();
-  const [counter, setCounter] = useState<CounterEntry | null>(null);
-  const [words, setWords] = useState<DictEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [found, setFound] = useState<Found>();
+  const { counter = null, absence } = found && Object.is(found.id, counterId) ? found : {};
+  const [words, setWords] = useState<{ id: number; entries: DictEntry[] }>();
+  const entries = words?.id === counterId ? words.entries : [];
 
   useEffect(() => {
-    if (!extendedDb || !isReady) return;
+    if (!isReady) return;
+    let cancelled = false;
+    // The counter may be on the screen already, from the data that was open before.
+    const showAbsence = (absence: string) => {
+      if (cancelled) return;
+      setFound((shown) =>
+        shown?.counter && shown.id === counterId
+          ? shown
+          : { id: counterId, counter: null, absence },
+      );
+    };
+    const showFailure = (err: unknown) => {
+      console.warn("[CounterDetail] could not load the counter", err);
+      showAbsence(NOT_LOADED);
+    };
 
-    setLoading(true);
-    getCounter(extendedDb, counterId)
-      .then(setCounter)
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    if (extendedDb) {
+      getCounter(extendedDb, counterId)
+        .then((counter) => {
+          if (cancelled) return;
+          setFound({ id: counterId, counter, absence: counter ? undefined : NOT_IN_DICTIONARY });
+        })
+        .catch(showFailure);
+    } else {
+      hasInstalledExtendedDb()
+        .then((isInstalled) => {
+          if (!isInstalled) showAbsence(NOT_YET_DOWNLOADED);
+          else showAbsence(hasFailed ? NOT_LOADED : NOT_YET_OPEN);
+        })
+        .catch(showFailure);
+    }
 
-    if (dictDb) {
+    if (dictDb && extendedDb) {
       getNounsForCounter(extendedDb, counterId)
         .then((ids) => (ids.length > 0 ? getEntries(dictDb, ids) : []))
-        .then(setWords)
+        .then((entries) => {
+          if (!cancelled) setWords({ id: counterId, entries });
+        })
         .catch(() => {});
     }
-  }, [extendedDb, dictDb, isReady, counterId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [extendedDb, dictDb, hasFailed, isReady, counterId]);
 
-  if (loading || !counter) {
+  if (!counter) {
+    if (absence) {
+      return (
+        <View className="flex-1 items-center justify-center p-6 bg-background">
+          <Text className="text-lg text-muted-foreground text-center">{absence}</Text>
+        </View>
+      );
+    }
     return (
       <View className="flex-1 items-center justify-center bg-background">
-        <ActivityIndicator />
+        <ActivityIndicator size="large" />
+        <Text className="mt-4 text-muted-foreground">Loading counter...</Text>
       </View>
     );
   }
@@ -98,12 +150,12 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
       </Card>
 
       {/* Nouns that use this counter */}
-      {words.length > 0 && (
+      {entries.length > 0 && (
         <View className="mb-6">
           <Text className="text-sm font-medium text-muted-foreground mb-2">
             Words counted with {counter.counterKanji}
           </Text>
-          {words.map((entry) => (
+          {entries.map((entry) => (
             <EntryCard key={entry.id} entry={entry} />
           ))}
         </View>

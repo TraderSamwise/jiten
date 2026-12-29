@@ -1,6 +1,14 @@
 import Database from "better-sqlite3";
 import { describe, expect, test } from "vitest";
-import { KNOWN_MISC_CODES, formatSenseMisc, isAbbreviationSense } from "./sense-tags";
+import {
+  KNOWN_FIELD_CODES,
+  KNOWN_MISC_CODES,
+  KNOWN_POS_CODES,
+  formatPartsOfSpeech,
+  formatSenseField,
+  formatSenseMisc,
+  isAbbreviationSense,
+} from "./sense-tags";
 import { DICT_DB_PATH, hasDictDb } from "../test/dictionary-db";
 
 describe("formatSenseMisc", () => {
@@ -26,6 +34,34 @@ describe("formatSenseMisc", () => {
     expect(formatSenseMisc("")).toEqual([]);
     expect(formatSenseMisc(" , ")).toEqual([]);
   });
+});
+
+describe("formatPartsOfSpeech", () => {
+  test("spells out codes in dictionary order", () => {
+    expect(formatPartsOfSpeech(["pn", "adv", "vs", "vt"])).toEqual([
+      "pronoun",
+      "adverb",
+      "suru verb",
+      "transitive verb",
+    ]);
+  });
+
+  test("says once what several codes have in common", () => {
+    expect(formatPartsOfSpeech(["v4r", "v5r", "v4k"])).toEqual([
+      "yodan verb (archaic)",
+      "godan verb",
+    ]);
+  });
+
+  test("passes an unknown code through rather than dropping it", () => {
+    expect(formatPartsOfSpeech(["n", "brand-new-code"])).toEqual(["noun", "brand-new-code"]);
+  });
+});
+
+test("formatSenseField spells out every field of a sense", () => {
+  expect(formatSenseField("comp")).toEqual(["computing"]);
+  expect(formatSenseField("go, shogi")).toEqual(["go", "shogi"]);
+  expect(formatSenseField(null)).toEqual([]);
 });
 
 describe("isAbbreviationSense", () => {
@@ -57,6 +93,20 @@ describe.skipIf(!hasDictDb)("against the built dictionary", () => {
     const codes = new Set(rows.flatMap((row) => row.misc.split(",").map((c) => c.trim())));
     const unlabelled = [...codes].filter((code) => !KNOWN_MISC_CODES.has(code));
     expect(unlabelled).toEqual([]);
+  });
+
+  test("every part of speech and field in the dictionary has a label", () => {
+    const db = new Database(DICT_DB_PATH, { readonly: true });
+    const rows = db.prepare("SELECT DISTINCT part_of_speech AS pos, field FROM senses").all() as {
+      pos: string | null;
+      field: string | null;
+    }[];
+    db.close();
+
+    const pos = new Set(rows.flatMap((row) => JSON.parse(row.pos ?? "[]") as string[]));
+    const fields = new Set(rows.flatMap((row) => row.field?.split(", ") ?? []));
+    expect([...pos].filter((code) => !KNOWN_POS_CODES.has(code))).toEqual([]);
+    expect([...fields].filter((code) => !KNOWN_FIELD_CODES.has(code))).toEqual([]);
   });
 
   test("各停 is marked as an abbreviation", () => {

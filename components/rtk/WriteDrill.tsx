@@ -13,6 +13,7 @@ import {
   type Point,
   type WriteGrade,
 } from "@/lib/rtk-write";
+import { strokeCountLabel } from "@/lib/stroke-count";
 
 interface Props {
   frame: CourseFrame;
@@ -146,7 +147,7 @@ export function WriteDrill({ frame, keyword, strokes, onAnswer, onDone }: Props)
           className="rounded-lg border border-border px-3 py-1.5 active:opacity-70"
         >
           <Text className="text-xs font-medium text-foreground">
-            {revealed ? `${frame.literal} · ${strokes.length} strokes` : "Show me"}
+            {revealed ? `${frame.literal} · ${strokeCountLabel(strokes.length)}` : "Show me"}
           </Text>
         </Pressable>
       </View>

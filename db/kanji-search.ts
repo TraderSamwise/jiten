@@ -8,6 +8,7 @@
 
 import type * as SQLite from "expo-sqlite";
 import { toHiragana, toKatakana } from "wanakana";
+import { allParts, hasPart, partsFromRows } from "./kradfile-parts";
 import type { KanjiCharacter, StrokePath, SimilarKanji, KanjiPrimitive, Primitive } from "./types";
 
 /** Generic DB interface that works with both better-sqlite3 and expo-sqlite. */
@@ -85,27 +86,6 @@ export function getSimilarKanji(db: QueryDB, literal: string, limit: number = 20
     }));
 }
 
-/** Search for kanji that contain ALL specified radicals. */
-export function searchByRadicals(db: QueryDB, radicals: string[]): KanjiCharacter[] {
-  if (radicals.length === 0) return [];
-
-  // Find kanji that have ALL specified radicals
-  const placeholders = radicals.map(() => "?").join(", ");
-  const sql = `
-    SELECT kc.* FROM kanji_characters kc
-    WHERE kc.literal IN (
-      SELECT literal FROM kanji_radicals
-      WHERE radical IN (${placeholders})
-      GROUP BY literal
-      HAVING COUNT(DISTINCT radical) = ?
-    )
-    ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
-    LIMIT 100
-  `;
-  const rows = db.prepare(sql).all(...radicals, radicals.length) as Record<string, unknown>[];
-  return rows.map(rowToKanjiCharacter);
-}
-
 /** Get kanji with similar English meanings. */
 export function getSimilarByMeaning(
   db: QueryDB,
@@ -148,14 +128,6 @@ export function getKanjiByJlpt(db: QueryDB, level: number): KanjiCharacter[] {
   return rows.map(rowToKanjiCharacter);
 }
 
-/** Get all unique radicals used in the KRADFILE decomposition. */
-export function getAllRadicals(db: QueryDB): string[] {
-  const rows = db.prepare("SELECT DISTINCT radical FROM kanji_radicals ORDER BY radical").all() as {
-    radical: string;
-  }[];
-  return rows.map((r) => r.radical);
-}
-
 // ─── Async runtime wrappers (expo-sqlite) ───
 
 /** Get a single kanji by its literal character (async). */
@@ -196,19 +168,14 @@ export async function searchByRadicalsAsync(
 ): Promise<KanjiCharacter[]> {
   if (radicals.length === 0) return [];
 
-  const placeholders = radicals.map(() => "?").join(", ");
-  const sql = `
-    SELECT kc.* FROM kanji_characters kc
-    WHERE kc.literal IN (
-      SELECT literal FROM kanji_radicals
-      WHERE radical IN (${placeholders})
-      GROUP BY literal
-      HAVING COUNT(DISTINCT radical) = ?
-    )
-    ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
-    LIMIT 100
-  `;
-  const rows = await db.getAllAsync<Record<string, unknown>>(sql, [...radicals, radicals.length]);
+  const conditions = radicals.map((radical) => hasPart("kc.literal", radical));
+  const rows = await db.getAllAsync<Record<string, unknown>>(
+    `SELECT kc.* FROM kanji_characters kc
+     WHERE ${conditions.map(({ sql }) => sql).join(" AND ")}
+     ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
+     LIMIT 100`,
+    conditions.flatMap(({ params }) => params),
+  );
   return rows.map(rowToKanjiCharacter);
 }
 
@@ -308,9 +275,9 @@ async function searchKanjiByReading(
 /** Get all unique radicals (async). */
 export async function getAllRadicalsAsync(db: SQLite.SQLiteDatabase): Promise<string[]> {
   const rows = await db.getAllAsync<{ radical: string }>(
-    "SELECT DISTINCT radical FROM kanji_radicals ORDER BY radical",
+    "SELECT DISTINCT radical FROM kanji_radicals",
   );
-  return rows.map((r) => r.radical);
+  return allParts(rows.map((r) => r.radical));
 }
 
 /** Get kanji with similar English meanings (async). */
@@ -348,33 +315,51 @@ export async function getStrokePathsAsync(
   return row ? parseJsonArray<StrokePath>(row.stroke_paths) : [];
 }
 
+/** A row of `kanji_primitives` with the shape of its primitive. */
+export interface PrimitiveRow {
+  position: number;
+  glyph: string | null;
+  primitive_id: number | null;
+  keyword: string | null;
+  is_primitive: number;
+  display_glyph: string | null;
+}
+
+/** The RTK app's data has this where only the book has the parts, and after a keyword. */
+const BOOK_NOTE = /(, )?please consult book\.?/i;
+
+/** An RTK keyword without the note that the app has in it, or null if it is only that. */
+export function withoutBookNote(keyword: string | null): string | null {
+  return keyword?.replace(BOOK_NOTE, "") || null;
+}
+
+/** The primitives in rows of `kanji_primitives`, less those that only point to the book. */
+export function primitivesFromRows(rows: PrimitiveRow[]): KanjiPrimitive[] {
+  return rows
+    .map((r) => ({
+      position: r.position,
+      glyph: r.glyph,
+      primitiveId: r.primitive_id,
+      keyword: withoutBookNote(r.keyword),
+      isPrimitive: r.is_primitive === 1,
+      displayGlyph: r.display_glyph,
+    }))
+    .filter((p) => p.glyph != null || p.primitiveId != null || p.keyword != null);
+}
+
 /** Get the RTK primitive decomposition for a kanji from the strokes DB (async). */
 export async function getPrimitivesForKanjiAsync(
   strokesDb: SQLite.SQLiteDatabase,
   literal: string,
 ): Promise<KanjiPrimitive[]> {
-  const rows = await strokesDb.getAllAsync<{
-    position: number;
-    glyph: string | null;
-    primitive_id: number | null;
-    keyword: string | null;
-    is_primitive: number;
-    display_glyph: string | null;
-  }>(
+  const rows = await strokesDb.getAllAsync<PrimitiveRow>(
     `SELECT kp.position, kp.glyph, kp.primitive_id, kp.keyword, kp.is_primitive, p.display_glyph
      FROM kanji_primitives kp
      LEFT JOIN primitives p ON p.id = kp.primitive_id
      WHERE kp.literal = ? ORDER BY kp.position`,
     [literal],
   );
-  return rows.map((r) => ({
-    position: r.position,
-    glyph: r.glyph,
-    primitiveId: r.primitive_id,
-    keyword: r.keyword,
-    isPrimitive: r.is_primitive === 1,
-    displayGlyph: r.display_glyph,
-  }));
+  return primitivesFromRows(rows);
 }
 
 /** Get a single primitive by id from the strokes DB (async). */
@@ -454,7 +439,10 @@ export async function getRadicalsForKanjiAsync(
     "SELECT radical FROM kanji_radicals WHERE literal = ? ORDER BY radical",
     [literal],
   );
-  return rows.map((r) => r.radical);
+  return partsFromRows(
+    literal,
+    rows.map((r) => r.radical),
+  );
 }
 
 /** Get the first other kanji that use a character as a component, and how many there are (async). */
@@ -463,13 +451,13 @@ export async function getKanjiUsingRadicalAsync(
   radical: string,
   limit: number = 30,
 ): Promise<{ kanji: KanjiCharacter[]; total: number }> {
+  const { sql, params } = hasPart("kc.literal", radical);
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT kc.*, COUNT(*) OVER () AS total FROM kanji_characters kc
-     JOIN kanji_radicals kr ON kc.literal = kr.literal
-     WHERE kr.radical = ? AND kr.literal != kr.radical
+     WHERE ${sql} AND kc.literal != ?
      ORDER BY kc.heisig_index IS NULL, kc.heisig_index, kc.frequency_rank IS NULL, kc.frequency_rank
      LIMIT ?`,
-    [radical, limit],
+    [...params, radical, limit],
   );
   return { kanji: rows.map(rowToKanjiCharacter), total: Number(rows[0]?.total ?? 0) };
 }

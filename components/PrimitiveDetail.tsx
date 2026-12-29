@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
 import { useDatabase } from "@/db/provider";
 import { useTabRouter } from "@/lib/navigation";
+import { strokeCountLabel } from "@/lib/stroke-count";
 import {
   getPrimitiveAsync,
   getKanjiUsingPrimitiveAsync,
@@ -113,7 +114,9 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
         <View className="mt-2 flex-row gap-2">
           <Text className="text-sm text-muted-foreground">primitive element</Text>
           {primitive.strokes != null && (
-            <Text className="text-sm text-muted-foreground">· {primitive.strokes} strokes</Text>
+            <Text className="text-sm text-muted-foreground">
+              · {strokeCountLabel(primitive.strokes)}
+            </Text>
           )}
         </View>
       </View>

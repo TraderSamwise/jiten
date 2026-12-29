@@ -47,6 +47,7 @@ import { StrokeOrderDiagram } from "@/components/StrokeOrderDiagram";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { spellingWithKanji } from "@/lib/entry-surface";
 import { japaneseFontStyle } from "@/lib/japanese-font";
+import { strokeCountLabel } from "@/lib/stroke-count";
 import type {
   KanjiCharacter,
   StrokePath,
@@ -406,7 +407,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         </View>
         <View className="flex-row flex-wrap justify-center gap-2 mt-3">
           {kanji.grade != null && <Badge variant="secondary" label={`Grade ${kanji.grade}`} />}
-          <Badge variant="outline" label={`${kanji.strokeCount} strokes`} />
+          {/* 0 for a character that the kanji list has no count for. */}
+          {kanji.strokeCount > 0 && (
+            <Badge variant="outline" label={strokeCountLabel(kanji.strokeCount)} />
+          )}
           {kanji.frequencyRank != null && (
             <Badge variant="outline" label={`#${kanji.frequencyRank}`} />
           )}
@@ -504,54 +508,56 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       ) : null}
 
       {/* Readings */}
-      <Card className="mb-3">
-        <Text className="text-sm font-medium text-muted-foreground mb-2">Readings</Text>
-        {kanji.readingsOn.length > 0 && (
-          <View className="flex-row items-baseline gap-2 mb-2">
-            <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-              ON'yomi
-            </Text>
-            <View className="flex-1 flex-row flex-wrap">
-              {kanji.readingsOn.map((r, i) => (
-                <Text key={i} className="text-base text-foreground">
-                  {r}
-                  {i < kanji.readingsOn.length - 1 && "、 "}
-                </Text>
-              ))}
+      {(kanji.readingsOn.length > 0 || kanji.readingsKun.length > 0 || kanji.nanori.length > 0) && (
+        <Card className="mb-3">
+          <Text className="text-sm font-medium text-muted-foreground mb-2">Readings</Text>
+          {kanji.readingsOn.length > 0 && (
+            <View className="flex-row items-baseline gap-2 mb-2">
+              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
+                ON'yomi
+              </Text>
+              <View className="flex-1 flex-row flex-wrap">
+                {kanji.readingsOn.map((r, i) => (
+                  <Text key={i} className="text-base text-foreground">
+                    {r}
+                    {i < kanji.readingsOn.length - 1 && "、 "}
+                  </Text>
+                ))}
+              </View>
             </View>
-          </View>
-        )}
-        {kanji.readingsKun.length > 0 && (
-          <View className="flex-row items-baseline gap-2 mb-2">
-            <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-              KUN'yomi
-            </Text>
-            <View className="flex-1 flex-row flex-wrap">
-              {kanji.readingsKun.map((r, i) => (
-                <Text key={i} className="text-base text-foreground">
-                  {r}
-                  {i < kanji.readingsKun.length - 1 && "、 "}
-                </Text>
-              ))}
+          )}
+          {kanji.readingsKun.length > 0 && (
+            <View className="flex-row items-baseline gap-2 mb-2">
+              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
+                KUN'yomi
+              </Text>
+              <View className="flex-1 flex-row flex-wrap">
+                {kanji.readingsKun.map((r, i) => (
+                  <Text key={i} className="text-base text-foreground">
+                    {r}
+                    {i < kanji.readingsKun.length - 1 && "、 "}
+                  </Text>
+                ))}
+              </View>
             </View>
-          </View>
-        )}
-        {kanji.nanori.length > 0 && (
-          <View className="flex-row items-baseline gap-2">
-            <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-              Nanori
-            </Text>
-            <View className="flex-1 flex-row flex-wrap">
-              {kanji.nanori.map((r, i) => (
-                <Text key={i} className="text-base text-foreground">
-                  {r}
-                  {i < kanji.nanori.length - 1 && "、 "}
-                </Text>
-              ))}
+          )}
+          {kanji.nanori.length > 0 && (
+            <View className="flex-row items-baseline gap-2">
+              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
+                Nanori
+              </Text>
+              <View className="flex-1 flex-row flex-wrap">
+                {kanji.nanori.map((r, i) => (
+                  <Text key={i} className="text-base text-foreground">
+                    {r}
+                    {i < kanji.nanori.length - 1 && "、 "}
+                  </Text>
+                ))}
+              </View>
             </View>
-          </View>
-        )}
-      </Card>
+          )}
+        </Card>
+      )}
 
       {/* Meanings */}
       {kanji.meanings.length > 0 && (

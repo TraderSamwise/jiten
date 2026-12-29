@@ -27,7 +27,7 @@ import { showRomajiAtom } from "@/stores/settings";
 import { shouldDeEmphasize, shouldHide, getTagLabel } from "@/lib/tags";
 import { japaneseFontStyle } from "@/lib/japanese-font";
 import { BOOKMARK_HIGHLIGHT_BLOCK_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
-import { formatSenseMisc } from "@/lib/sense-tags";
+import { formatPartsOfSpeech, formatSenseField, formatSenseMisc } from "@/lib/sense-tags";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useQuickBookmark } from "@/hooks/useQuickBookmark";
 import type { DictEntry } from "@/db/types";
@@ -326,7 +326,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
               {i + 1}.{" "}
               {sense.partOfSpeech.length > 0 && (
                 <Text className="text-xs text-muted-foreground italic">
-                  {sense.partOfSpeech.join(", ")}
+                  {formatPartsOfSpeech(sense.partOfSpeech).join(", ")}
                   {"   "}
                 </Text>
               )}
@@ -341,7 +341,9 @@ export function WordDetail({ entryId }: WordDetailProps) {
               )}
             </Text>
             {sense.field && (
-              <Text className="text-xs text-muted-foreground italic">Field: {sense.field}</Text>
+              <Text className="text-xs text-muted-foreground italic">
+                Field: {formatSenseField(sense.field).join(", ")}
+              </Text>
             )}
             {sense.info && <Text className="text-xs text-muted-foreground">{sense.info}</Text>}
           </View>

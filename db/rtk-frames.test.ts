@@ -194,9 +194,9 @@ describe.skipIf(!hasDictDb || !hasStrokesDb)("loading a node's five frames at on
   });
 
   it("knows a frame it was given nothing for", async () => {
-    const batched = await loadPrimitivesForFrames(strokesDb, ["日", "\u{20000}"]);
+    const batched = await loadPrimitivesForFrames(strokesDb, ["親", "\u{20000}"]);
     expect(batched.get("\u{20000}")).toEqual([]);
-    expect(batched.get("日")!.length).toBeGreaterThan(0);
+    expect(batched.get("親")!.length).toBeGreaterThan(0);
   });
 
   it("asks nothing for an empty node", async () => {
