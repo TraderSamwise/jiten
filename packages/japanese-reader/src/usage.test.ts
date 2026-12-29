@@ -1,0 +1,172 @@
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { resolveFuriganaBatch } from "./furigana";
+import {
+  autoLookupWithOffset,
+  selectionLookup,
+  smartLookup,
+  smartLookupWithOffset,
+} from "./lookup";
+import type { LookupResult } from "./types";
+import { commonerFirst, compareUsage, kanaFit, usageOf } from "./usage";
+
+interface Shape {
+  jlpt?: number;
+  /** Spellings, the common ones with a star: "行く*". */
+  kanji?: string[];
+  tags?: string[];
+  uk?: number;
+  senses?: number;
+}
+const entry = ({ jlpt, kanji = [], tags = ["v5r"], uk, senses = 1 }: Shape) => ({
+  common: true,
+  jlptLevel: jlpt ?? null,
+  kanji: kanji.map((text) => ({ text: text.replace("*", ""), common: text.endsWith("*") })),
+  senses: Array.from({ length: senses }, (_, i) => ({
+    partOfSpeech: tags,
+    misc: i === uk ? "uk" : null,
+  })),
+});
+const commoner = (a: Shape, b: Shape, word: string) =>
+  compareUsage(usageOf(entry(a), word), usageOf(entry(b), word)) > 0;
+
+describe("which of two words a page more likely means", () => {
+  it("tells how much a word belongs in kana", () => {
+    expect(kanaFit(entry({}))).toBe(2);
+    expect(kanaFit(entry({ kanji: ["居る"], uk: 0 }))).toBe(2);
+    expect(kanaFit(entry({ kanji: ["要る*"], uk: 0 }))).toBe(1);
+    expect(kanaFit(entry({ kanji: ["来る*"], uk: 1, senses: 3 }))).toBe(1);
+    expect(kanaFit(entry({ kanji: ["会う*"] }))).toBe(0);
+  });
+
+  it("asks the spelling first, then the level, then the number of senses", () => {
+    const tsuku = { jlpt: 4, kanji: ["着く*"] };
+    const haku = { jlpt: 5, kanji: ["履く*", "着く"], senses: 9 };
+    expect(commoner(tsuku, haku, "着く")).toBe(true);
+    expect(
+      commoner(
+        { jlpt: 5, kanji: ["有る*"], uk: 0 },
+        { jlpt: 5, senses: 9, kanji: ["会う*"] },
+        "ある",
+      ),
+    ).toBe(true);
+    expect(
+      commoner(
+        { jlpt: 5, kanji: ["分かる*"] },
+        { jlpt: 2, kanji: ["分かる*"], senses: 9 },
+        "分かる",
+      ),
+    ).toBe(true);
+    expect(
+      commoner({ jlpt: 5, kanji: ["入る*"], senses: 8 }, { jlpt: 5, kanji: ["入る*"] }, "入る"),
+    ).toBe(true);
+  });
+
+  it("puts a word that inflects before one that does not, and orders no nouns", () => {
+    expect(
+      commoner({ jlpt: 1, tags: ["adj-i"] }, { jlpt: 5, tags: ["n"], senses: 9 }, "よい"),
+    ).toBe(true);
+    expect(commoner({ jlpt: 5, tags: ["n"], senses: 9 }, { jlpt: 1, tags: ["n"] }, "はな")).toBe(
+      false,
+    );
+  });
+
+  it("lets only candidates of one ending trade places", () => {
+    const candidates = [
+      { word: "された", reasons: [] },
+      { word: "される", reasons: ["past"] },
+      { word: "さる", reasons: ["past"] },
+      { word: "する", reasons: ["past", "passive"] },
+    ];
+    const rank: Record<string, number> = { された: 0, される: 1, さる: 2, する: 9 };
+    expect(commonerFirst(candidates, ({ word }) => [rank[word]]).map(({ word }) => word)).toEqual([
+      "された",
+      "さる",
+      "される",
+      "する",
+    ]);
+  });
+});
+
+const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
+const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+const wrap = (db: Database.Database) => ({
+  async getAllAsync<T>(sql: string, params?: unknown[]): Promise<T[]> {
+    return db.prepare(sql).all(...(params ?? [])) as T[];
+  },
+  async getFirstAsync<T>(sql: string, params?: unknown[]): Promise<T | null> {
+    return (db.prepare(sql).get(...(params ?? [])) as T) ?? null;
+  },
+});
+const head = (result: LookupResult | undefined) =>
+  result?.entries[0]?.kanji[0]?.text ?? result?.entries[0]?.kana[0]?.text;
+
+describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
+  it.each([
+    ["学校へ行った。", "行った", "行く"],
+    ["よく分かった。", "分かった", "分かる"],
+    ["本があった。", "あった", "有る"],
+    ["海にいった。", "いった", "行く"],
+    ["雪の降った日", "降った", "降る"],
+    ["部屋に入って", "入って", "入る"],
+    ["ここにいる。", "いる", "居る"],
+    ["誰もいなかった。", "いなかった", "居る"],
+    ["この家にいない。", "いない", "居る"],
+    ["食べてしまった。", "しまった", "仕舞う"],
+    ["手紙をやった。", "やった", "遣る"],
+    ["しまった！", "しまった", "仕舞った"],
+    ["二日以内に", "以内", "以内"],
+    ["たいした事", "たいした", "大した"],
+    ["若いときは", "とき", "時"],
+    ["人が来そうだ。", "来そう", "来る"],
+    ["誰も来ぬ。", "来ぬ", "来る"],
+    ["出来そうだ。", "出来そう", "出来る"],
+  ])("a tap in %s on %s answers %s", async (text, span, expected) => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
+      const [top] = await lookup(text, text.indexOf(span), wrap(dict!), wrap(ext!));
+      expect([top.matchedText, head(top)]).toEqual([span, expected]);
+    }
+  });
+
+  it("入って is はいって, in the tap as in the furigana", async () => {
+    const [top] = await smartLookupWithOffset("部屋に入って", 3, wrap(dict!), wrap(ext!));
+    expect(top.entries[0].kana[0].text).toBe("はいる");
+  });
+
+  it("a drag and a lookup without a tap answer the same", async () => {
+    for (const [text, expected] of [
+      ["行った", "行く"],
+      ["分かった", "分かる"],
+      ["入って", "入る"],
+    ]) {
+      const found: LookupResult[] = [];
+      await selectionLookup(text, wrap(dict!), (result) => found.push(result), {
+        extendedDb: wrap(ext!),
+      });
+      expect(head(found[0])).toBe(expected);
+      expect(head((await smartLookup(text, wrap(dict!), wrap(ext!)))[0])).toBe(expected);
+    }
+  });
+
+  it.each([
+    ["行った", "い"],
+    ["行って", "い"],
+    ["行われた", "おこな"],
+    ["入って", "はい"],
+    ["降った", "ふ"],
+    ["着いた", "つ"],
+    ["断った", "ことわ"],
+    ["来そう", "き"],
+    ["来まい", "こ"],
+    ["出来そう", "でき"],
+  ])("the furigana of %s is %s", async (surface, reading) => {
+    const furigana = await resolveFuriganaBatch([surface], wrap(dict!), wrap(ext!));
+    expect(furigana[surface]?.reading).toBe(reading);
+  });
+});

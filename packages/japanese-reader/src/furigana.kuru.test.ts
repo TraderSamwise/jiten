@@ -8,8 +8,9 @@ import { resolveFuriganaBatch } from "./furigana";
 describe("the reading of 来 before an ending", () => {
   it.each([
     ["き", ["た", "て", "ます", "ませんでした", "たら", "ている", "なさい", "たい", "たくない"]],
-    ["き", ["ながら", "ちゃった", "ちゃう", "とく"]],
+    ["き", ["ながら", "ちゃった", "ちゃう", "とく", "そう", "まして"]],
     ["こ", ["ない", "なかった", "なくて", "なきゃ", "ず", "ぬ", "よう", "られる", "られた"]],
+    ["こ", ["ん", "まい", "ねば"]],
     ["こ", ["させる", "させられる", "れない", "れる", "れた"]],
     ["く", ["れば"]],
   ])("is %s before %j", (reading, endings) => {
@@ -17,7 +18,7 @@ describe("the reading of 来 before an ending", () => {
   });
 
   it("is not guessed before anything else", () => {
-    expect(["", "そう", "らしい", "の"].filter((ending) => readingOfKuru(ending))).toEqual([]);
+    expect(["", "らしい", "の", "やすい"].filter((ending) => readingOfKuru(ending))).toEqual([]);
   });
 });
 
