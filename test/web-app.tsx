@@ -7,18 +7,23 @@ import path from "path";
 import { Script } from "vm";
 import { build, type Plugin } from "esbuild";
 import { JSDOM, VirtualConsole } from "jsdom";
+import type { Flag } from "@/lib/flags";
 
 const ROOT = path.resolve(__dirname, "..");
 
 const SHARED = ["word/[id]", "kanji/[literal]", "counter/[counterId]", "primitive/[id]"];
 const PAGES = [
-  ...["dictionary", "lists", "learn"].flatMap((tab) =>
+  ...["dictionary", "lists", "learn", "reader"].flatMap((tab) =>
     ["index", ...SHARED].map((page) => `${tab}/${page}`),
   ),
   "lists/[id]",
   "lists/study",
   "lists/context-game",
   "learn/study",
+  "reader/[bookId]",
+  "reader/browse",
+  "reader/browse-syosetu",
+  "reader/novel-syosetu",
   "settings",
 ];
 
@@ -36,6 +41,11 @@ import * as Tabs from "@/app/(tabs)/_layout";
 import * as Dictionary from "@/app/(tabs)/dictionary/_layout";
 import * as Lists from "@/app/(tabs)/lists/_layout";
 import * as Learn from "@/app/(tabs)/learn/_layout";
+import * as Reader from "@/app/(tabs)/reader/_layout";
+import { useFlagsStore } from "@/stores/flags";
+
+useFlagsStore.setState({ account: window.flags });
+window.setFlags = (account) => useFlagsStore.setState({ account });
 
 /** Keeps what is searched for in the address, as the dictionary's start page does. */
 function Search() {
@@ -74,6 +84,7 @@ const modules = {
   "./(tabs)/dictionary/_layout.tsx": Dictionary,
   "./(tabs)/lists/_layout.tsx": Lists,
   "./(tabs)/learn/_layout.tsx": Learn,
+  "./(tabs)/reader/_layout.tsx": Reader,
 };
 for (const name of ${JSON.stringify(PAGES)}) modules["./(tabs)/" + name + ".tsx"] = { default: Page };
 modules["./(tabs)/dictionary/index.tsx"] = { default: Search };
@@ -179,9 +190,14 @@ export class WebApp {
 
   /**
    * After `before`, another page that was open in the same browser tab. With `reloaded`, the
-   * app's entries up to `address` when it was reloaded there.
+   * app's entries up to `address` when it was reloaded there. With `flags`, those of the account.
    */
-  static async open(address: string, before?: string, reloaded?: string[]): Promise<WebApp> {
+  static async open(
+    address: string,
+    before?: string,
+    reloaded?: string[],
+    flags: Flag[] = [],
+  ): Promise<WebApp> {
     const script = await bundle();
     const virtualConsole = new VirtualConsole();
     virtualConsole.on("jsdomError", (err) => console.error(err));
@@ -199,6 +215,7 @@ export class WebApp {
       reloaded?.forEach((each, at) => history.pushState({ id: `${at}`, load: 0, at }, "", each));
     }
     callInChromesOrder(dom.window as unknown as Window);
+    (dom.window as any).flags = flags;
     script.runInContext(dom.getInternalVMContext());
     const app = new WebApp(dom);
     for (let i = 0; i < 8 && app.visible("main").length === 0; i++) await app.settle();
@@ -287,6 +304,11 @@ export class WebApp {
   /** As a page does that links to another. */
   async follow(link: (router: any) => void) {
     link((this.dom.window as any).router);
+    await this.settle();
+  }
+
+  async setFlags(flags: Flag[]) {
+    (this.dom.window as any).setFlags(flags);
     await this.settle();
   }
 

@@ -125,6 +125,7 @@ vi.mock("@/lib/auth", () => {
   };
   return {
     AuthProvider: ({ children }: any) => children,
+    useUser: () => ({ user: null }),
     useAuth: () => {
       const subscribe = (tell: () => void) => (h.onUser.add(tell), () => h.onUser.delete(tell));
       const userId = useSyncExternalStore(subscribe, () => h.user);

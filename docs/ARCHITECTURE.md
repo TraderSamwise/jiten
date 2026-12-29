@@ -456,6 +456,8 @@ Everything from Aozora and Syosetu comes in through `download()` (`lib/download.
 
 #### Syosetu (`lib/syosetu-api.ts`)
 
+Its pages and the button to them need the [flag](#flags-libflagsts-storesflagsts) `syosetu`. Novels that were saved stay in the library and open without it.
+
 - `searchNovels()` — queries `api.syosetu.com` for web novels by title/author: the 30 best rated, and how many match in all, which the screen says if there are more
 - `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0. The dates in the list, in Japanese time, give each chapter `numberedAt` (when a chapter last came in at its number or before it) and `revisedAt`
 - `fetchChapterText()` — scrapes chapter text from novel HTML, with its readings in Aozora's notation
@@ -940,6 +942,17 @@ Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
 `signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
+
+### Flags (`lib/flags.ts`, `stores/flags.ts`)
+
+A part of the app can be off until it is turned on for one account or for everybody:
+
+- **For an account** in the public metadata of its Clerk user, in Clerk's dashboard: `{ "flags": { "syosetu": true } }`. The app can read that but not write it. Only `true` counts.
+- **For everybody**, signed in or not, in `EVERYONE` in `lib/flags.ts`, with an OTA update and a deploy of the website.
+
+Ask `useFeature("…")` in a component and `isFeatureOn("…")` elsewhere, and nothing else. `useAccountFlags()` in the root layout keeps them: nothing is drawn before they are known, another account brings its own, a sign-out drops them, and the account is asked again whenever the app comes back into view. Clerk keeps no user on the device, so `account-flags` in AsyncStorage holds the last answer, for a start without a connection. It counts only until Clerk has loaded.
+
+A page that needs a flag has to be guarded as well as the button to it, since a link can lead there: name it in `guardPages()` (`components/FeatureGuard.tsx`) in the layout of its stack, which opens another page in its place.
 
 ### Database provisioning (`api/provision-db.ts`)
 

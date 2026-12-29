@@ -10,6 +10,7 @@ import { tokenCache } from "@clerk/clerk-expo/token-cache";
 import { accountDeletion, type AccountDeletion } from "@/lib/delete-account";
 import { env } from "@/lib/env";
 import { forgetTursoToken } from "@/lib/turso-token";
+import { storeFlags } from "@/stores/flags";
 
 export interface AuthState {
   isSignedIn: boolean;
@@ -55,6 +56,7 @@ function useClerkAuthAdapter(): AuthState {
     signOut: async () => {
       // Before, as on the web Clerk loads the page anew. After, as a sync may have asked again.
       if (userId) await forgetTursoToken(userId);
+      await storeFlags([]);
       await signOut();
       if (userId) await forgetTursoToken(userId);
     },

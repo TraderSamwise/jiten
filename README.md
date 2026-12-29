@@ -16,7 +16,7 @@ offline, with optional encrypted cloud sync across devices.
   deinflection for conjugated verbs/adjectives and proper-noun (name) lookup.
 - **Ebook reader** — vertical right-to-left (`vertical-rl`) pagination in a WebView,
   interactive furigana, tap-to-lookup, and streaming pagination for long books.
-  Sources: Aozora Bunko (public-domain literature), Syosetu (web novels), and `.txt` import.
+  Sources: Aozora Bunko (public-domain literature) and `.txt` import.
 - **JLPT-aware furigana** — per-word ruby annotations filtered by the JLPT levels you've
   learned, using a word-level classification of every common JMdict entry.
 - **Study / SRS** — spaced-repetition flashcards (FSRS algorithm) for vocabulary and kanji,

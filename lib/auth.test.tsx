@@ -78,3 +78,12 @@ it("keeps it while the session is out of reach or ends by itself", async () => {
   }
   expect(h.storage.has(KEY)).toBe(true);
 });
+
+it("keeps no flags of the account for a start without a connection", async () => {
+  h.storage.set("account-flags", "{}");
+  const { result } = renderHook(() => useAuth());
+  let during = true;
+  h.signOut = async () => void (during = h.storage.has("account-flags"));
+  await result.current.signOut();
+  expect(during).toBe(false);
+});
