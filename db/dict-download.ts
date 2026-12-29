@@ -317,29 +317,41 @@ async function clearStaleWebData(oldFormat: number): Promise<void> {
   }
 }
 
+/** A download from which nothing more comes would otherwise stay on the screen for ever. */
+const STALL_LIMIT_MS = 30_000;
+
+async function fetchChunks(
+  label: string,
+  url: string,
+  sizeBytes: number,
+  onProgress?: (progress: number) => void,
+): Promise<Uint8Array[]> {
+  const request = new AbortController();
+  const orStall = <T>(step: Promise<T>) => withLimit(step, STALL_LIMIT_MS, () => request.abort());
+
+  const res = await orStall(fetch(url, { signal: request.signal }));
+  if (!res.ok) throw new Error(`${label} download failed with status ${res.status}`);
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("ReadableStream not supported");
+
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await orStall(reader.read());
+    if (done) return chunks;
+    chunks.push(value);
+    received += value.length;
+    onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
+  }
+}
+
 async function downloadWeb(
   manifest: DictManifest,
   onProgress?: (progress: number) => void,
   onStatusChange?: (status: string) => void | Promise<void>,
 ): Promise<void> {
   // 1. Download with progress tracking
-  const res = await fetch(manifest.url);
-  if (!res.ok) throw new Error(`Download failed: ${res.status}`);
-
-  const reader = res.body?.getReader();
-  if (!reader) throw new Error("ReadableStream not supported");
-
-  const contentLength = manifest.sizeBytes;
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    onProgress?.(contentLength > 0 ? received / contentLength : 0);
-  }
+  const chunks = await fetchChunks("Dictionary", manifest.url, manifest.sizeBytes, onProgress);
 
   // 2. Store raw SQLite bytes in IndexedDB (chunked to avoid value-size limits)
   await onStatusChange?.("saving");
@@ -577,24 +589,7 @@ export async function downloadAudio(
   if (!audioUrl) throw new Error("No audio URL in manifest");
 
   if (Platform.OS === "web") {
-    const res = await fetch(audioUrl);
-    if (!res.ok) throw new Error(`Audio download failed: ${res.status}`);
-
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("ReadableStream not supported");
-
-    const contentLength = manifest.audioSizeBytes ?? 0;
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      received += value.length;
-      onProgress?.(contentLength > 0 ? received / contentLength : 0);
-    }
-
+    const chunks = await fetchChunks("Audio", audioUrl, manifest.audioSizeBytes ?? 0, onProgress);
     await storeDbBytes(chunks, "dictionary-audio");
   } else {
     await installDbFile({
@@ -637,23 +632,7 @@ export async function downloadExtendedDb(
   onProgress?: (progress: number) => void,
 ): Promise<void> {
   if (Platform.OS === "web") {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Extended DB download failed: ${res.status}`);
-
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("ReadableStream not supported");
-
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      received += value.length;
-      onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
-    }
-
+    const chunks = await fetchChunks("Extended data", url, sizeBytes, onProgress);
     await storeDbBytes(chunks, "dictionary-extended");
   } else {
     await installDbFile({
@@ -698,23 +677,7 @@ export async function downloadStrokesDb(
   onProgress?: (progress: number) => void,
 ): Promise<void> {
   if (Platform.OS === "web") {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Strokes DB download failed: ${res.status}`);
-
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("ReadableStream not supported");
-
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      received += value.length;
-      onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
-    }
-
+    const chunks = await fetchChunks("Stroke data", url, sizeBytes, onProgress);
     await storeDbBytes(chunks, "dictionary-strokes");
   } else {
     await installDbFile({

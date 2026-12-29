@@ -1251,6 +1251,8 @@ The download queue runs sequentially in priority order:
 
 On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
 
+On web a download from which nothing comes for 30 seconds fails (`fetchChunks()`), so that it can be tried again.
+
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 
 On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
@@ -1800,7 +1802,7 @@ Client devices compare their local version against both constants:
 
 Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file that this version can open. In the others the installed dictionary opens without waiting for the network.
 
-A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
+A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, and the user is told so. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
 
 On web the copy that an update or the full dictionary replaces is not closed, as a query may still be reading it. It takes memory until the next reload.
 

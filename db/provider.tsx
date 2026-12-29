@@ -206,7 +206,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   );
   const runInitRef = useRef(() => {});
   /** While a downloaded dictionary, small or full, takes the place of the installed one. */
-  const isReplacingDict = useRef(false);
+  const isReplacingDict = useRef<"update" | "full" | false>(false);
+  /** Counts the requests of the start-up screen, and their answers. */
+  const firstOffers = useRef(0);
   /** The installed dictionary was too old for this version of the app. */
   const isOutdated = useRef(false);
   /** Beside the stored note, which a phone without any room may refuse. */
@@ -369,7 +371,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       // Full dictionary upgrade (replaces mini DB)
       if (!isFull && m?.url && !isReplacingDict.current) {
         try {
-          isReplacingDict.current = true;
+          isReplacingDict.current = "full";
           let openedMini = dictOpenRef.current;
           await fetchFile("full-dict", (onProgress) =>
             downloadFullDictionary(
@@ -600,7 +602,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       manifestForBg.current = m;
       setManifest(m);
       maybeStartBackgroundDownloads();
-      if (isNewer && dictDbRef.current && !isReplacingDict.current)
+      // The full one may still fail to come, and the offer waits for it (`DictUpdateOffer`).
+      if (isNewer && dictDbRef.current && isReplacingDict.current !== "update")
         setDownloadStatus({ state: "needs-download", manifest: m, update: m });
     },
     [maybeStartBackgroundDownloads],
@@ -608,8 +611,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   /** For the start-up screen, without a dictionary that this version can open. */
   const offerFirstDownload = useCallback(async () => {
+    const request = ++firstOffers.current;
     try {
       const m = await fetchManifest();
+      firstOffers.current++;
       if (dictDbRef.current || isReplacingDict.current) return;
       setManifest(m);
       setDownloadStatus({
@@ -618,6 +623,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         isOutdated: isOutdated.current,
       });
     } catch (err) {
+      // A newer request has yet to answer, or one that came through already did.
+      if (request !== firstOffers.current) return;
       if (dictDbRef.current || isReplacingDict.current) return;
       console.error("[DB] Manifest fetch error:", err);
       const detail = err instanceof Error ? err.message : String(err);
@@ -644,7 +651,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       // Only here must the user wait for the network: there is nothing this version can open.
       if (action.type === "full-download") {
         if (installed != null) isOutdated.current = true;
-        if (!isReplacingDict.current) await offerFirstDownload();
+        await offerFirstDownload();
         return;
       }
 
@@ -673,7 +680,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // bounds". Re-applying the in-memory-safe migrations is milliseconds
           // against a 120 MB write; `inMemory` is what keeps the rest, which
           // would have to grow the image, from running at all.
-          await setLocalVersion(Platform.OS === "web" ? action.fromVersion : finalVersion);
+          if (Platform.OS !== "web") await setLocalVersion(finalVersion);
           if (lostClaim()) return discard(db);
         }
 
@@ -845,11 +852,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
     let opening: DictOpen | null = null;
     const lostClaim = () => !!opening && dictOpenRef.current !== opening;
+    let isStored = false;
     try {
       setDownloadStatus({ state: "downloading", progress: 0 });
 
       let openedOld = dictOpenRef.current;
-      isReplacingDict.current = true;
+      isReplacingDict.current = "update";
       await downloadDictionary(
         m,
         (progress) => setDownloadStatus({ state: "downloading", progress }),
@@ -859,6 +867,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           openedOld = await openedOldDict();
         },
       ).finally(() => (isReplacingDict.current = false));
+      isStored = true;
       if (Platform.OS !== "web") openedOld = await openedOldDict();
 
       // Whoever came back meanwhile opens the new file, and says when it is ready.
@@ -880,7 +889,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
         // Same as the client-migration path above: web re-applies rather than
         // serializing 120 MB back into IndexedDB.
-        await setLocalVersion(Platform.OS === "web" ? m.version : finalVersion);
+        if (Platform.OS !== "web") await setLocalVersion(finalVersion);
         if (lostClaim()) return discard(db);
       }
 
@@ -898,6 +907,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       // Whoever takes the databases back starts from what was downloaded.
       if (err instanceof DatabaseElsewhereError || lostClaim() || isDatabaseElsewhere()) return;
       console.error("[DB] Download error:", err);
+      if (isStored && dictDbRef.current) {
+        setDownloadStatus({ state: "ready" });
+        alert("Dictionary updated", "The new dictionary opens the next time you start Jiten.");
+        return;
+      }
       setDownloadStatus({
         state: "error",
         message: isOpfsLockError(err)

@@ -212,16 +212,21 @@ const INSTALLED = {
 };
 
 const SILENT = () => new Promise<never>(() => {});
+const ENDLESS = async () => ({ ok: true, json: SILENT }) as unknown as Response;
 const THE_APP = <b>the app</b>;
 
 /** The dictionary is installed, as `label`, and full. `comeBack` leaves the app and returns to it. */
-function opensWithoutTheNetwork(label: string, comeBack: () => Promise<void>) {
+function opensWithoutTheNetwork(
+  label: string,
+  comeBack: () => Promise<void>,
+  failNextOpen: () => void,
+) {
   const startApp = () => start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
   const isShown = () => screen.queryByText("the app") !== null;
 
   it.each([
     ["the network never answers", SILENT],
-    ["the answer never ends", async () => ({ ok: true, json: SILENT }) as unknown as Response],
+    ["the answer never ends", ENDLESS],
   ])("opens the dictionary though %s", async (_, answer) => {
     vi.stubGlobal("fetch", answer);
     startApp();
@@ -332,21 +337,84 @@ function opensWithoutTheNetwork(label: string, comeBack: () => Promise<void>) {
     await waitFor(() => expect(isShown()).toBe(true));
   });
 
-  it("ends a first start in an error if the network never answers, and goes on from it", async () => {
-    const real = fetch;
-    await AsyncStorage.removeItem("dict-db-version");
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
-    try {
-      vi.stubGlobal("fetch", SILENT);
+  it("says that an update opens at the next start if it does not open now", async () => {
+    device.onWifi = false;
+    manifest.version = DICT_VERSION + 1;
+    startApp();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    expect((await labels()).dict).toBe(label);
+    failNextOpen();
+    await act(() => shown.current.startDownload());
+    expect(device.alerts).toEqual([expect.stringContaining("next time you start")]);
+    expect(shown.current.downloadStatus.state).toBe("ready");
+    expect((await labels()).dict).toBe(label);
+    cleanup();
+    startApp();
+    await waitFor(async () => expect((await labels()).dict).toBe("new mini"));
+  });
+
+  describe("on a first start", () => {
+    beforeEach(() => AsyncStorage.removeItem("dict-db-version"));
+    afterEach(() => void vi.useRealTimers());
+    const fakeTimers = () =>
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+
+    it.each([
+      ["the network never answers", SILENT],
+      ["the answer never ends", ENDLESS],
+    ])("ends in an error if %s, and goes on from it", async (_, answer) => {
+      const real = fetch;
+      fakeTimers();
+      vi.stubGlobal("fetch", answer);
       startApp();
       await act(() => vi.advanceTimersByTimeAsync(20_000));
       expect(shown.current.downloadStatus.state).toBe("error");
       vi.stubGlobal("fetch", real);
       fireEvent.click(screen.getByText("Retry"));
       await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-    } finally {
-      vi.useRealTimers();
-    }
+    });
+
+    it("keeps the download on offer when an earlier request runs out of time", async () => {
+      const real = fetch;
+      fakeTimers();
+      vi.stubGlobal("fetch", SILENT);
+      startApp();
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      vi.stubGlobal("fetch", real);
+      await comeBack();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(shown.current.downloadStatus.state).toBe("needs-download");
+    });
+
+    it("goes on with the download when the user comes back, and asks for it once", async () => {
+      startApp();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      const real = fetch;
+      let list = () => {};
+      let arrive = () => {};
+      const wait = () => new Promise<void>((resolve) => (arrive = resolve));
+      device.whileDownloading = wait;
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (url.endsWith(".json")) await new Promise<void>((resolve) => (list = resolve));
+        else await wait();
+        return real(url);
+      });
+      // Its request for the list is answered only once the download has begun.
+      await comeBack();
+      const { startDownload } = shown.current;
+      act(() => {
+        startDownload();
+        startDownload();
+      });
+      await settle();
+      await act(async () => list());
+      await comeBack();
+      expect(shown.current.downloadStatus.state).toBe("downloading");
+      await act(async () => arrive());
+      await waitFor(() => expect(isShown()).toBe(true));
+      expect(device.downloads.filter((file) => file === FILES.mini)).toHaveLength(1);
+    });
   });
 }
 
@@ -396,7 +464,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     });
   });
 
-  it("reads an update though the old dictionary was opened during its download", async () => {
+  it("reads an update though the user left the app and came back during its download", async () => {
     device.onWifi = false;
     manifest.version = DICT_VERSION + 1;
     await setStored({ "dict-db-full": "" });
@@ -405,7 +473,6 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     let arrive = () => {};
     device.whileDownloading = () => new Promise((resolve) => (arrive = resolve));
     act(() => void shown.current.startDownload());
-    // An app that comes back without a connection opens what it has.
     vi.stubGlobal("fetch", async () => Response.error());
     act(() => app._simulateChange("active"));
     await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
@@ -420,7 +487,10 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     await settle();
   };
 
-  describe("before the network", () => opensWithoutTheNetwork("old full", comeBack));
+  describe("before the network", () =>
+    opensWithoutTheNetwork("old full", comeBack, () =>
+      vi.spyOn(sqlite, "openDatabaseAsync").mockRejectedValueOnce(new Error("disk I/O error")),
+    ));
 
   it.each([DICT_BASE_VERSION, DICT_VERSION - 1, DICT_VERSION])(
     "keeps the audio that an earlier build stored as version %i",
@@ -730,7 +800,51 @@ describe("in a browser", () => {
       idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
       await setStored({ "audio-db-version": DICT_VERSION });
     });
-    opensWithoutTheNetwork("old dictionary", returnToTab);
+    opensWithoutTheNetwork("old dictionary", returnToTab, () =>
+      vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(new Error("no memory")),
+    );
+  });
+
+  it("ends a download from which nothing more comes, and downloads again", async () => {
+    await AsyncStorage.removeItem("dict-db-version");
+    start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    const real = fetch;
+    vi.stubGlobal("fetch", async () => {
+      const start = (stream: ReadableStreamDefaultController) => stream.enqueue(new Uint8Array(9));
+      return new Response(new ReadableStream({ start }));
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      act(() => void shown.current.startDownload());
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(shown.current.downloadStatus.state).toBe("error");
+    } finally {
+      vi.useRealTimers();
+    }
+    vi.stubGlobal("fetch", real);
+    fireEvent.click(screen.getByText("Retry"));
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    await act(() => shown.current.startDownload());
+    expect((await labels()).dict).toBe("new mini");
+  });
+
+  it("keeps the version of a dictionary that is stored while the old one opens", async () => {
+    await setStored({ "dict-db-version": DICT_BASE_VERSION });
+    const open = sqlite.deserializeDatabaseAsync;
+    let isOpening = false;
+    let finish = () => {};
+    vi.spyOn(sqlite, "deserializeDatabaseAsync").mockImplementationOnce(async (bytes) => {
+      isOpening = true;
+      await new Promise<void>((resolve) => (finish = resolve));
+      return open(bytes);
+    });
+    start();
+    await waitFor(() => expect(isOpening).toBe(true));
+    await setStored({ "dict-db-version": DICT_VERSION + 1 });
+    await act(async () => finish());
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    expect(await getStoredDictVersion()).toBe(DICT_VERSION + 1);
   });
 
   it("downloads a file that there is no room for once, and says so", async () => {
