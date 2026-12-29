@@ -10,7 +10,8 @@ const PAUSE_MS = 500;
  * this one is back. `count` is null as long as it is not known.
  */
 export function useResultsAnnouncement(query: string, count: number | null) {
-  const [navigation] = useState(useNavigation());
+  const current = useNavigation();
+  const [navigation] = useState(() => current);
   const untold = useRef<string | null>(null);
 
   useEffect(() => {
