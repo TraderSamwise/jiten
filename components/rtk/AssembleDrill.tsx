@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { KanjiPrimitive } from "@/db/types";
 import {
@@ -49,6 +50,7 @@ function Tile({
   return (
     <Pressable
       onPress={onPress}
+      selected={order !== null}
       className={`min-w-[88px] items-center rounded-xl border px-3 py-2 active:opacity-80 ${tone}`}
     >
       <View className="flex-row items-center gap-1">

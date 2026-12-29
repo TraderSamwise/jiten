@@ -931,6 +931,8 @@ export function DictionaryPopup({
                   });
                   handleLongPress();
                 }}
+                accessibilityLabel="Bookmark"
+                selected={isBookmarked}
                 className="p-1"
               >
                 <Bookmark
@@ -939,7 +941,7 @@ export function DictionaryPopup({
                 />
               </Pressable>
             )}
-            <Pressable onPress={onClose} className="p-1">
+            <Pressable onPress={onClose} className="p-1" accessibilityLabel="Close">
               <X size={20} className="text-muted-foreground" />
             </Pressable>
           </View>
@@ -969,6 +971,7 @@ export function DictionaryPopup({
                 <View className="flex-row items-center gap-1">
                   <Pressable
                     onPress={() => animateByDelta(-1)}
+                    accessibilityLabel="Previous entry"
                     disabled={(centerPayload?.panelSafeEntryIdx ?? 0) === 0}
                     className="p-1"
                   >
@@ -986,6 +989,7 @@ export function DictionaryPopup({
                   </Text>
                   <Pressable
                     onPress={() => animateByDelta(1)}
+                    accessibilityLabel="Next entry"
                     disabled={
                       (centerPayload?.panelSafeEntryIdx ?? 0) ===
                       (centerPayload?.panelTotal ?? 1) - 1

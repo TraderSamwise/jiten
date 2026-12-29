@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
+import { ActivityIndicator, TextInput, View } from "react-native";
 
 import { MnemonicEditor } from "@/components/MnemonicEditor";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { firstSentences } from "@/lib/wikitext";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { KanjiPrimitive } from "@/db/types";
 import type { GenerationState } from "@/hooks/useMnemonicGeneration";
@@ -196,12 +197,14 @@ export function MeetFrame({
             }}
             disabled={saving}
             className="active:opacity-70"
+            accessibilityLabel={`Edit keyword: ${shown}`}
           >
             <Text className="mt-1 text-xl font-semibold text-foreground">{shown}</Text>
           </Pressable>
         ) : (
           <TextInput
             className="mt-1 rounded-lg bg-secondary/50 px-3 py-1 text-xl font-semibold text-foreground"
+            accessibilityLabel="Keyword"
             value={keywordDraft}
             onChangeText={setKeywordDraft}
             editable={!saving && !savingKeyword}

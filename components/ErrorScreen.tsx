@@ -1,5 +1,6 @@
-import { View, ScrollView, Pressable, Platform, StyleSheet, Text } from "react-native";
+import { View, ScrollView, Platform, StyleSheet, Text } from "react-native";
 import { getVersionString, getVersionCode } from "@/lib/version";
+import { Pressable } from "@/components/ui/pressable";
 
 interface ErrorScreenProps {
   source: string;

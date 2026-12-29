@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+
+/** Everything that can be pressed or typed into says what it is, on every main page. */
+import React from "react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closePage, openDatabases, openPage, pressKey, settle, type UserDb } from "./real-pages";
+
+vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
+const batch = vi.hoisted(() => {
+  const round = {
+    entry: { id: 1 },
+    readings: ["ねこ"],
+    sentence: {
+      sentence: "猫がいる。",
+      targetSurface: "猫",
+      targetReading: "ねこ",
+      english: "There is a cat.",
+    },
+    question: {
+      sentence: "猫がいる。",
+      answerSurface: "猫",
+      answerReading: "ねこ",
+      english: "There is a cat.",
+      hint: "",
+    },
+    options: [
+      { word: "猫", surface: "猫", reading: "ねこ" },
+      { word: "犬", surface: "犬", reading: "いぬ" },
+    ],
+    answerIndex: 0,
+  };
+  const none = () => {};
+  const state = { rounds: [round, round], ensureAhead: none, reset: none, start: async () => 2 };
+  return () => state;
+});
+vi.mock("@/hooks/useContextSentences", () => ({
+  useContextSentences: batch,
+  toPlayableEntries: (entries: unknown[]) => entries,
+}));
+vi.mock("@/hooks/useFillBlankQuestions", () => ({ useFillBlankQuestions: batch }));
+
+import DictionaryScreen from "@/app/(tabs)/dictionary/index";
+import LearnScreen from "@/app/(tabs)/learn/index";
+import NodeScreen from "@/app/(tabs)/learn/node";
+import RtkScreen from "@/app/(tabs)/learn/rtk";
+import ConnectGameScreen from "@/app/(tabs)/lists/connect-game";
+import ContextGameScreen from "@/app/(tabs)/lists/context-game";
+import FillBlankScreen from "@/app/(tabs)/lists/fill-blank";
+import ListScreen from "@/app/(tabs)/lists/[id]";
+import ListsScreen from "@/app/(tabs)/lists/index";
+import MarkedForReviewScreen from "@/app/(tabs)/lists/marked-for-review";
+import StatsScreen from "@/app/(tabs)/lists/stats";
+import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
+import BookScreen from "@/app/(tabs)/reader/[bookId]";
+import BrowseScreen from "@/app/(tabs)/reader/browse";
+import BrowseSyosetuScreen from "@/app/(tabs)/reader/browse-syosetu";
+import LibraryScreen from "@/app/(tabs)/reader/index";
+import SettingsScreen from "@/app/(tabs)/settings";
+import SignInScreen from "@/app/sign-in";
+import SignUpScreen from "@/app/sign-up";
+import { DictionaryHeader } from "@/components/DictionaryHeader";
+import { DictionaryPopup } from "@/components/DictionaryPopup";
+import { ErrorScreen } from "@/components/ErrorScreen";
+import { KanjiDetail } from "@/components/KanjiDetail";
+import { WordDetail } from "@/components/WordDetail";
+import { useBookmarkStore } from "@/stores/bookmarks";
+import { useListsStore } from "@/stores/lists";
+import { useSearchStore } from "@/stores/search";
+
+let db: UserDb;
+beforeEach(async () => {
+  db = await openDatabases();
+  await db.runAsync(
+    "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('m', 1, 'l', ?)",
+    [new Date().toISOString()],
+  );
+  await useListsStore.getState().load(db);
+});
+afterEach(() => {
+  closePage();
+  useSearchStore.setState({ searchMode: "normal", query: "" });
+});
+
+const CONTROLS = "button, a, input, textarea, [role=button], [tabindex='0']";
+const isUnseen = (each: Element) => getComputedStyle(each).visibility === "hidden";
+
+/** The controls on the screen that do not say what they are, or what they do. */
+function nameless() {
+  const controls = [...document.querySelectorAll(CONTROLS)].filter((each) => !isUnseen(each));
+  expect(controls.length).toBeGreaterThan(0);
+  return controls
+    .filter((each) => {
+      const label = each.getAttribute("aria-label");
+      const isField = each.matches("input, textarea");
+      const hasRole = isField || each.matches("button, a[href]");
+      const isNested = !!each.parentElement!.closest("button, a");
+      // A placeholder goes away, and a sign such as "+" or "✕" is no name.
+      const isNamed = /\p{L}{2}|\p{Lo}|\d/u.test(
+        (isField ? label : (label ?? each.textContent)) ?? "",
+      );
+      return !hasRole || isNested || !isNamed;
+    })
+    .map((each) => each.outerHTML);
+}
+
+const header = { options: {}, route: { name: "word/[id]", key: "1" } };
+const Header = () => (
+  <DictionaryHeader {...(header as unknown as React.ComponentProps<typeof DictionaryHeader>)} />
+);
+const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+const retry = { label: "Try again", onPress() {} };
+const LIST = { listId: "l" };
+
+describe("every control has a name", () => {
+  /** The page, its address, and what is pressed on it one after the other. */
+  it.each<[string, React.ReactElement, Record<string, string>, ...string[]]>([
+    ["the header of the dictionary", <Header key="" />, {}],
+    ["a word", <WordDetail key="" entryId={1} />, {}],
+    ["a kanji", <KanjiDetail key="" literal="猫" />, {}, "Components", "Edit keyword: none"],
+    ["the lists", <ListsScreen key="" />, {}, "New List"],
+    ["a list", <ListScreen key="" />, { id: "l" }, "List menu"],
+    ["the flags", <MarkedForReviewScreen key="" />, LIST, "Today1"],
+    ["the statistics", <StatsScreen key="" />, LIST],
+    ["the connect game", <ConnectGameScreen key="" />, LIST, "Start"],
+    ["the typing game", <TypingGameScreen key="" />, LIST, "Start", "Settings"],
+    ["Read in Context", <ContextGameScreen key="" />, LIST, "Start", "Settings"],
+    ["Fill in the Blank", <FillBlankScreen key="" />, LIST, "Start", "Settings"],
+    ["the learn tab", <LearnScreen key="" />, {}],
+    ["the course", <RtkScreen key="" />, {}, "Review"],
+    ["a node of the course", <NodeScreen key="" />, { unit: "1", node: "0" }],
+    ["the library", <LibraryScreen key="" />, {}],
+    ["the search for books", <BrowseScreen key="" />, {}],
+    ["the search for novels", <BrowseSyosetuScreen key="" />, {}],
+    ["a book", <BookScreen key="" />, { bookId: "b" }, "Reader settings", "Advanced furigana"],
+    ["the settings", <SettingsScreen key="" />, {}],
+    ["signing in", <SignInScreen key="" />, {}],
+    ["signing up", <SignUpScreen key="" />, {}],
+    ["an error", <ErrorScreen key="" source="" message="" primaryAction={retry} />, {}],
+  ])("on %s", async (_, page, address, ...presses) => {
+    await openPage(page, address);
+    expect(nameless()).toEqual([]);
+    for (const name of presses) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await settle(60);
+      expect(nameless()).toEqual([]);
+    }
+  });
+
+  it.each([
+    ["radical", ""],
+    ["names", "たなか"],
+    ["kanji", "猫"],
+  ] as const)("on a search for %s", async (searchMode, query) => {
+    useSearchStore.setState({ searchMode, query });
+    await openPage(<DictionaryScreen />);
+    await settle(400); // it waits for the typing to end
+    expect(nameless()).toEqual([]);
+  });
+
+  it("on a word that was looked up in a book", async () => {
+    const entry = (id: number) => ({
+      id,
+      common: true,
+      jlptLevel: null,
+      kanji: [{ text: "猫", common: true, tags: [] }],
+      kana: [{ text: "ねこ", romaji: null, common: true, tags: [] }],
+      senses: [],
+      pitchAccents: [],
+    });
+    const word = { entries: [entry(1), entry(2)], matchedText: "猫", deinflectReasons: [] };
+    await openPage(<DictionaryPopup visible onClose={() => {}} results={[word]} />);
+    expect(nameless()).toEqual([]);
+    const [previous, next] = ["Previous entry", "Next entry"].map(button);
+    expect([previous.disabled, next.disabled]).toEqual([true, false]);
+  });
+});
+
+it("the button for the search mode names the mode", async () => {
+  await openPage(<Header />);
+  await pressKey(button("Search mode: words"), " ");
+  expect(button("Search mode: kanji")).toBeTruthy();
+});
+
+it("the bookmark says whether it is set", async () => {
+  await openPage(<WordDetail entryId={1} />);
+  for (const [ids, isSet] of [
+    [[], "false"],
+    [["e:1"], "true"],
+  ] as const) {
+    act(() => useBookmarkStore.setState({ bookmarkedIds: new Set<string>(ids) }));
+    expect(button("Bookmark").ariaPressed).toBe(isSet);
+  }
+});
+
+it("a switch has the text beside it for its name, and Space turns it once", async () => {
+  await openPage(<SettingsScreen />);
+  const romaji = screen.getByRole<HTMLInputElement>("switch", { name: "Show Romaji" });
+  const wasOn = romaji.checked;
+  await pressKey(romaji, " ");
+  expect(romaji.checked).toBe(!wasOn);
+});
+
+it("a word to type is not named with its reading, which would tell the answer", async () => {
+  await openPage(<ContextGameScreen />, LIST);
+  fireEvent.click(button("Start"));
+  await settle();
+  const told = [...document.querySelectorAll("[aria-hidden='true']")].map((e) => e.textContent);
+  expect(told).toContain("ねこ");
+  expect(screen.queryAllByRole("button", { name: /ねこ/ })).toEqual([]);
+});

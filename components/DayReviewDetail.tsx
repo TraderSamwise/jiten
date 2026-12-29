@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Pressable, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator } from "react-native";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Check, X, ChevronLeft, ChevronRight } from "@/lib/icons";
 import { EntrySummary } from "@/components/EntrySummary";
@@ -88,15 +89,26 @@ export function DayReviewDetail({
     <View>
       {/* Day navigation header */}
       <View className="flex-row items-center justify-between mb-2">
-        <Pressable onPress={navigatePrev} className="p-1" hitSlop={8}>
+        <Pressable
+          onPress={navigatePrev}
+          className="p-1"
+          hitSlop={8}
+          accessibilityLabel="Previous day"
+        >
           <ChevronLeft size={20} className="text-foreground" />
         </Pressable>
-        <Pressable onPress={onClose}>
+        <Pressable onPress={onClose} accessibilityLabel={`Close ${formatDayHeader(day, today)}`}>
           <Text className="text-base font-semibold text-foreground">
             {formatDayHeader(day, today)}
           </Text>
         </Pressable>
-        <Pressable onPress={navigateNext} className="p-1" hitSlop={8} disabled={isToday}>
+        <Pressable
+          onPress={navigateNext}
+          className="p-1"
+          hitSlop={8}
+          disabled={isToday}
+          accessibilityLabel="Next day"
+        >
           <ChevronRight size={20} className={isToday ? "text-muted" : "text-foreground"} />
         </Pressable>
       </View>

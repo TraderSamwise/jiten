@@ -1,6 +1,7 @@
 import React from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { FillBlankOption } from "@/lib/fill-blank";
 
@@ -58,6 +59,10 @@ export function ChoiceGrid({
             key={`${option.word}-${index}`}
             onPress={() => onChoose(index)}
             disabled={answered}
+            // The reading is there unseen as well.
+            accessibilityLabel={
+              showFurigana || answered ? `${option.surface}, ${option.reading}` : option.surface
+            }
             className={`min-h-14 items-center justify-center rounded-lg border px-4 py-2 active:opacity-70 ${choiceClass(state)}`}
           >
             {/* Reserved even when hidden, so revealing readings doesn't resize the row */}

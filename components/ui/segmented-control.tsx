@@ -11,6 +11,8 @@ export interface SegmentOption<T extends string> {
 
 interface SegmentedControlProps<T extends string> {
   options: SegmentOption<T>[];
+  /** What is chosen here, for a screen reader. */
+  label: string;
   value: T;
   onChange: (value: T) => void;
   /** When true, segments stretch equally to fill available width */
@@ -20,6 +22,7 @@ interface SegmentedControlProps<T extends string> {
 
 export function SegmentedControl<T extends string>({
   options,
+  label,
   value,
   onChange,
   fullWidth,
@@ -27,6 +30,8 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   return (
     <View
+      role="group"
+      accessibilityLabel={label}
       className={cn(
         "flex-row rounded-lg border border-border overflow-hidden",
         !fullWidth && "self-start",

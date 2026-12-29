@@ -90,9 +90,10 @@ describe("a shared control", () => {
     const options = ["Easy", "Hard"].map((label) => ({ value: label, label }));
     const Speed = () => {
       const [value, setValue] = React.useState("Easy");
-      return <SegmentedControl options={options} value={value} onChange={setValue} />;
+      return <SegmentedControl label="Speed" options={options} value={value} onChange={setValue} />;
     };
     render(<Speed />);
+    expect(screen.getByRole("group", { name: "Speed" })).toBeTruthy();
     expect(chosen()).toEqual(["Easy"]);
     await pressKey(button("Hard"), " ");
     expect(chosen()).toEqual(["Hard"]);
@@ -250,7 +251,7 @@ describe("the chosen one is told, not only coloured", () => {
   it("of the levels that have furigana, and the lists that are marked, in a book", async () => {
     getDefaultStore().set(readerBookmarkHighlightsAtom, true);
     await openPage(<BookScreen />, { bookId: "b" });
-    fireEvent.click(screen.getAllByRole("button").at(-1)!); // its settings
+    fireEvent.click(button("Reader settings"));
     await settle();
     const wasShown = button("Kanji, N5").ariaPressed;
     await pressKey(button("Kanji, N5"), " ");
@@ -284,11 +285,12 @@ describe("the chosen one is told, not only coloured", () => {
     });
     const results = [word(1, "猫"), word(2, "犬")];
     await openPage(<DictionaryPopup visible onClose={() => {}} results={results} />);
-    expect(chosen()).toEqual(["猫"]);
+    const areChosen = () => ["猫", "犬"].map((name) => button(name).ariaPressed);
+    expect(areChosen()).toEqual(["true", "false"]);
     await pressKey(button("Open 猫"), " ");
     expect(visited()).toEqual(["/reader/word/1"]);
     await pressKey(button("犬"), "Enter");
-    expect(chosen()).toEqual(["犬"]);
+    expect(areChosen()).toEqual(["false", "true"]);
     expect(document.querySelector("button button")).toBeNull();
   });
 });

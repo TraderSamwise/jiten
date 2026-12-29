@@ -1,6 +1,7 @@
 import React from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { ContextSentence } from "@/lib/context-sentences";
 import { getKanjiColor, type CharStatus } from "@/lib/typing-utils";
@@ -61,7 +62,13 @@ export function SentenceView({
       <View className="flex-row flex-wrap items-end justify-center">
         <Text className="text-2xl text-muted-foreground">{prefix}</Text>
 
-        <Pressable className="items-center" onPress={onPressTarget} disabled={!onPressTarget}>
+        <Pressable
+          className="items-center"
+          onPress={onPressTarget}
+          disabled={!onPressTarget}
+          pressedBy={onPressTarget ? undefined : "pointer"}
+          accessibilityLabel={onPressTarget && targetSurface}
+        >
           {/* Reading sits above the target, matching the furigana slot in the typing game */}
           {showReading ? (
             <View className="flex-row">
@@ -72,7 +79,9 @@ export function SentenceView({
               ))}
             </View>
           ) : (
-            <Text className="text-base text-transparent">{reading}</Text>
+            <Text className="text-base text-transparent" aria-hidden>
+              {reading}
+            </Text>
           )}
 
           <View className="flex-row">

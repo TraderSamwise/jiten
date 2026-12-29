@@ -1,7 +1,8 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Pressable, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
+import { View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { StrokePath } from "@/db/types";
 import type { CourseFrame } from "@/lib/rtk-course";

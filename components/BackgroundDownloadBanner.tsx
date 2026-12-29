@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useSegments } from "expo-router";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
@@ -163,6 +164,7 @@ export function BackgroundDownloadBanner() {
       >
         <Pressable
           disabled={!(isWeb && showSignedOut)}
+          pressedBy={isWeb && showSignedOut ? undefined : "pointer"}
           onPress={() => isWeb && showSignedOut && router.push("/sign-in")}
           className="flex-row items-start justify-center px-4 pt-1 pb-4"
           style={isWeb && showSignedOut ? { cursor: "pointer" } : undefined}

@@ -296,6 +296,7 @@ export default function ListsIndexScreen() {
           <TextInput
             ref={renameInputRef}
             className="text-lg font-semibold text-card-foreground bg-transparent p-0"
+            accessibilityLabel="List name"
             value={renameValue}
             onChangeText={setRenameValue}
             editable={savingNameOf !== item.id}
@@ -380,6 +381,7 @@ export default function ListsIndexScreen() {
           <TextInput
             className="flex-1 h-10 rounded-lg border border-border bg-background px-3 text-foreground"
             placeholder="List name..."
+            accessibilityLabel="List name"
             value={newName}
             onChangeText={setNewName}
             editable={!creating}

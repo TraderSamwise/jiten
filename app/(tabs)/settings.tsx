@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Platform, Pressable, ScrollView, Switch, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import { useAtom } from "jotai";
 import { useRouter } from "expo-router";
 import { alert, confirm } from "@/lib/confirm";
+import { Pressable } from "@/components/ui/pressable";
+import { SwitchRow } from "@/components/ui/switch-row";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
@@ -279,18 +281,24 @@ export default function SettingsScreen() {
       <Card className="mb-4">
         <CardTitle className="text-base">Display</CardTitle>
         <Separator className="my-2" />
-        <View className="flex-row items-center justify-between py-2">
-          <Text className="text-sm text-foreground">Show Romaji</Text>
-          <Switch value={showRomaji} onValueChange={setShowRomaji} />
-        </View>
-        <View className="flex-row items-center justify-between py-2">
-          <Text className="text-sm text-foreground">Show Pitch Accent</Text>
-          <Switch value={showPitchAccent} onValueChange={setShowPitchAccent} />
-        </View>
-        <View className="flex-row items-center justify-between py-2">
-          <Text className="text-sm text-foreground">Show Pitch Accent Type</Text>
-          <Switch value={showPitchAccentType} onValueChange={setShowPitchAccentType} />
-        </View>
+        <SwitchRow
+          label="Show Romaji"
+          value={showRomaji}
+          onValueChange={setShowRomaji}
+          className="py-2"
+        />
+        <SwitchRow
+          label="Show Pitch Accent"
+          value={showPitchAccent}
+          onValueChange={setShowPitchAccent}
+          className="py-2"
+        />
+        <SwitchRow
+          label="Show Pitch Accent Type"
+          value={showPitchAccentType}
+          onValueChange={setShowPitchAccentType}
+          className="py-2"
+        />
       </Card>
 
       <Card className="mb-4">
@@ -305,6 +313,7 @@ export default function SettingsScreen() {
           <Pressable
             className="w-8 h-8 items-center justify-center rounded border border-border"
             onPress={() => setDayResetHour(Math.max(0, dayResetHour - 1))}
+            accessibilityLabel="Earlier reset time"
           >
             <Text className="text-foreground text-base">-</Text>
           </Pressable>
@@ -314,6 +323,7 @@ export default function SettingsScreen() {
           <Pressable
             className="w-8 h-8 items-center justify-center rounded border border-border"
             onPress={() => setDayResetHour(Math.min(6, dayResetHour + 1))}
+            accessibilityLabel="Later reset time"
           >
             <Text className="text-foreground text-base">+</Text>
           </Pressable>
