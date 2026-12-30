@@ -443,10 +443,11 @@ async function usualWordOfLoneKanjiFirst(params: {
 
 /**
  * Whether the span begins inside a number and runs on past it, as 二人 does in 十二人 and
- * 4歳 in 24歳. That is a smaller count than the page has. 二 and 十二 stay inside the number.
+ * 5倍 in 3.5倍. That is a smaller count than the page has. 二 and 十二 stay inside the number.
  */
 function beginsInsideNumber(before: string, span: string): boolean {
-  return NUMERAL.test(before.slice(-1)) && isOfNumber(span[0]) && ![...span].every(isOfNumber);
+  const goesOn = NUMERAL.test(before.slice(-1)) || /[0-9０-９][.．]$/.test(before);
+  return goesOn && isOfNumber(span[0]) && ![...span].every(isOfNumber);
 }
 
 /** Whether the count is the front of a longer one, as 二時 is of 二時間. */
@@ -2497,6 +2498,7 @@ export async function nameLookupWithOffset(
     for (let start = Math.min(tapOffset, maxStart); start >= minStart; start--) {
       if (okuriganaStarts?.has(start)) continue;
       const substr = text.slice(start, start + len);
+      if (beginsInsideNumber(text.slice(0, start), substr)) continue;
       const names = await lookupExactName(extDb, substr);
       if (names.length > 0) {
         return [
