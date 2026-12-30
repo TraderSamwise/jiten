@@ -1154,6 +1154,38 @@ describe("counter readings vs dictionary words", () => {
     ext.close();
   });
 
+  it.each([
+    ["七月", "七月", "しちがつ", "[七月 しちがつ]", "[七月 しちがつ]"],
+    ["２週間", "２週間", "にしゅうかん", "[２週間 にしゅうかん]", "[２週間 にしゅうかん]"],
+    ["2週間", "２週間", "にしゅうかん", "[2週間 にしゅうかん]", "[2週間 にしゅうかん]"],
+    ["三冊", "二冊", "にさつ", "三冊", "[三冊 さんさつ]"],
+    // A word, but another one: 二時 is also ふたとき.
+    ["二時", "二時", "ふたとき", "二時", "[二時 にじ]"],
+  ])("hides %s with counters off only if it is no word", async (surface, kanji, kana, off, on) => {
+    const { dict, ext } = buildDbs(
+      [{ id: 1, kanji, kana, common: 0 }],
+      [
+        ["七月", "しちがつ"],
+        ["二週間", "にしゅうかん"],
+        ["三冊", "さんさつ"],
+        ["二時", "にじ"],
+      ],
+    );
+    const found = await resolveFuriganaBatch(
+      [surface],
+      wrapBetterSqlite(dict),
+      wrapBetterSqlite(ext),
+    );
+    const render = (showCounters: boolean) =>
+      applyFuriganaToHtml(surface, new Map(Object.entries(found)), allKanji, {
+        ...alwaysShowInjectedFurigana,
+        showCounters,
+      }).replace(/<ruby>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1 $2]");
+    expect([render(false), render(true)]).toEqual([off, on]);
+    dict.close();
+    ext.close();
+  });
+
   it("keeps the counter for a spelling the dictionary does not have", async () => {
     const { dict, ext } = buildDbs([], [["七膳", "ななぜん"]]);
     const result = await resolveFuriganaBatch(

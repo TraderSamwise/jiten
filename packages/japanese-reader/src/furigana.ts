@@ -190,6 +190,8 @@ export interface DictMatch {
 interface WordMatch extends DictMatch {
   /** The same among the entries that take an ending, 向う is むこう and 向って むかって. Null if none does. */
   withEnding: (candidate: SearchWord) => DictMatch | null;
+  /** The same among the entries with this reading, 二時 as にじ and not ふたとき. Null if none has it. */
+  readAs: (kana: string) => DictMatch | null;
 }
 
 interface CounterMatch {
@@ -498,7 +500,12 @@ async function batchLookup(
       const taking = ids.filter((id) => takesEnding(typeMaskOf(id), candidate) || isNoun(id));
       return onPage(taking.length === ids.length ? best : bestMatchOf(word, taking));
     };
-    result.set(written, { ...onPage(best), withEnding });
+    const readAs = (kana: string) =>
+      bestMatchOf(
+        word,
+        ids.filter((id) => entryKana.get(id)?.includes(kana)),
+      );
+    result.set(written, { ...onPage(best), withEnding, readAs });
   }
 
   return result;
@@ -803,6 +810,14 @@ interface SearchWord {
  * Resolve a batch of surface substrings to furigana readings.
  * Called by the RN query handler when the WebView requests lookups.
  */
+/** A count as the dictionary may spell it: 2週間 and 二週間 are only there as ２週間, and 2本 as 二本. */
+function spellingsOfCount(surface: string): string[] {
+  const inKanji = normalizeDigitsToKanji(surface);
+  const first = "一二三四五六七八九".indexOf(inKanji[0]);
+  if (first < 0) return [surface];
+  return [surface, inKanji, "１２３４５６７８９"[first] + inKanji.slice(1)];
+}
+
 export async function resolveFuriganaBatch(
   surfaces: string[],
   dictDb: ReaderSqlDb,
@@ -837,6 +852,7 @@ export async function resolveFuriganaBatch(
     }
     surfaceToDeinflected.set(surface, words);
     for (const w of words) allSearchWords.add(w.word);
+    for (const spelling of spellingsOfCount(surface)) allSearchWords.add(spelling);
   }
 
   // Batch lookup
@@ -900,6 +916,9 @@ export async function resolveFuriganaBatch(
       ? undefined
       : counterLookupMap.get(surface);
     if (counterMatch) {
+      const word = spellingsOfCount(surface)
+        .map((spelling) => lookupMap.get(spelling)?.readAs(counterMatch.kanaForm))
+        .find((match) => match);
       const { kanjiPart, reading, kanjiPartLen } = stripOkurigana(
         counterMatch.kanjiForm,
         counterMatch.kanaForm,
@@ -912,6 +931,11 @@ export async function resolveFuriganaBatch(
           isCounter: true,
           fullKanjiForm: counterMatch.kanjiForm,
           fullKanaForm: counterMatch.kanaForm,
+          ...(word && {
+            isCountedWord: true,
+            wordJlpt: word.jlptLevel ?? undefined,
+            irregularReading: word.irregularReading || undefined,
+          }),
         });
         continue;
       }
@@ -1196,7 +1220,7 @@ function shouldShowFuriganaForSurface(
   settings: ReaderFuriganaSettings,
 ): boolean {
   if (entry.isName && !settings.showNames) return false;
-  if (entry.isCounter && !settings.showCounters) return false;
+  if (entry.isCounter && !entry.isCountedWord && !settings.showCounters) return false;
 
   const surfaceKanji = surfaceChars.filter(isKanji);
   const hasSelectedKanji = kanjiSet.all
@@ -1220,7 +1244,7 @@ function shouldShowFuriganaForSurface(
 
   return (
     entry.isName ||
-    entry.isCounter ||
+    (entry.isCounter && settings.showCounters) ||
     (ruleHasEnabledLevels(anyKanjiLevels) && hasSelectedKanji) ||
     wordLevelMatches ||
     irregularMatches ||

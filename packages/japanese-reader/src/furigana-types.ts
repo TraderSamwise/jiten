@@ -40,6 +40,8 @@ export interface FuriganaEntry {
   irregularReading?: boolean;
   isName?: boolean;
   isCounter?: boolean;
+  /** A counted form that the dictionary has as a word, 三本 and 七月. The counter setting does not hide it. */
+  isCountedWord?: boolean;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";
