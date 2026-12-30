@@ -213,7 +213,6 @@ interface WordMatch extends DictMatch {
   /** The same among the entries with this reading, 二時 as にじ and not ふたとき. Null if none has it. */
   readAs: (kana: string) => DictMatch | null;
   endsCount: boolean;
-  isTail: boolean;
 }
 
 interface CounterMatch {
@@ -528,8 +527,7 @@ async function batchLookup(
         ids.filter((id) => entryKana.get(id)?.includes(kana)),
       );
     const endsCount = entries.some((entry) => entry.common && !isTail(entry));
-    const isOnlyTail = entries.every(isTail);
-    result.set(written, { ...onPage(best), withEnding, readAs, endsCount, isTail: isOnlyTail });
+    result.set(written, { ...onPage(best), withEnding, readAs, endsCount });
   }
 
   return result;
@@ -837,6 +835,17 @@ interface SearchWord {
 /** The hour and the month in digits, and the hour in kanji: the dictionary has にじ as ２時, and 二時 is also ふたとき. */
 const CLOCK = /^([0-9０-９]{1,2}[時月]|[一二三四五六七八九]時)$/;
 
+/** よじ, しちじ and くじ, しがつ, しちがつ and くがつ: １時 is not いちどき, nor １月 ひとつき. */
+function readingOnTheClock(surface: string): string | null {
+  const number = numberInKanji(surface.slice(0, -1));
+  const isHour = surface.endsWith("時");
+  if (!number || !CLOCK.test(surface)) return null;
+  const last: Record<string, string> = { 四: isHour ? "よ" : "し", 七: "しち", 九: "く" };
+  const front = last[number.slice(-1)] ? number.slice(0, -1) : number;
+  const reading = (front && kanjiNumeralReading(front)) + (last[number.slice(-1)] ?? "");
+  return reading + (isHour ? "じ" : "がつ");
+}
+
 /** A count as the dictionary may spell it: 20歳 as ２０歳, 2本 as 二本 and 二週間 as ２週間. */
 function spellingsOfCount(surface: string): string[] {
   const fullWidth = surface.replace(/[0-9]/g, (digit) =>
@@ -971,16 +980,19 @@ export async function resolveFuriganaBatch(
     }
 
     const count = counts.get(surface);
+    // 十分 is じゅうぶん, and 四分 in kanji a quarter as often as four minutes.
     const isOtherWord =
-      bestWordMatch?.match.common &&
-      bestWordMatch.deinflectedWord === surface &&
-      bestWordMatch.match.kanaForm !== countReadings.get(surface);
+      !/[0-9０-９]/.test(surface) &&
+      bestWordMatch?.deinflectedWord === surface &&
+      bestWordMatch.match.kanaForm !== countReadings.get(surface) &&
+      (bestWordMatch.match.common || count?.counter === "分");
     if (CLOCK.test(surface) || (count && !isOtherWord)) {
       const listed = spellingsOfCount(surface).flatMap((word) => lookupMap.get(word) ?? []);
-      const counted = countReadings.get(surface);
+      const counted = countReadings.get(surface) ?? readingOnTheClock(surface);
       const asCounted = listed.flatMap((match) => (counted && match.readAs(counted)) || []);
       const word = asCounted[0] ?? listed[0];
-      const reading = word?.kanaForm ?? counted;
+      const isClock = asCounted.length > 0 && CLOCK.test(surface);
+      const reading = isClock ? counted : (word?.kanaForm ?? counted);
       // 八代 is mostly やしろ, but nobody was seen with 五十人, いとひと.
       const sightings = (nameLookupMap.get(surface) ?? []).map(({ freq }) => freq ?? 0);
       const isName =
@@ -993,6 +1005,7 @@ export async function resolveFuriganaBatch(
           reading,
           kanjiPartLen: [...surface].length,
           isCounter: true,
+          isCountedWord: !!word || undefined,
           wordJlpt: (word ?? lookupMap.get(count?.counter ?? ""))?.jlptLevel ?? undefined,
           fullKanjiForm: word || !count ? surface : count.counter,
           fullKanaForm: word || !count ? reading : count.counterReading,
@@ -1137,7 +1150,6 @@ export async function resolveFuriganaBatch(
       });
     }
     if (lookupMap.get(surface)?.endsCount) entry.endsCount = true;
-    if (lookupMap.get(surface)?.isTail) entry.isTail = true;
     result[surface] = entry;
   }
 
@@ -1597,7 +1609,8 @@ export function applyFuriganaToHtml(
 
       for (const surface of sortedSurfaces) {
         const surfaceChars = [...surface];
-        if (tail && surfaceChars.length <= tail.length) break;
+        // 後に, のちに, is ご and に behind 四年. But 生まれ behind 1995年 is longer than 生.
+        if (tail && tail.reaches(surfaceChars)) break;
         if (surfaceChars.length > remaining.length) continue;
 
         let isMatch = true;
@@ -1702,17 +1715,33 @@ function visibleTextBefore(html: string, at: number): string {
     .replace(/<rt.*?<\/rt>|<rp.*?<\/rp>|<[^>]*>|^[^<]*>/g, "");
 }
 
-/** What goes on from the counter behind a count, 生 of 年生 in 6年生: せい and not なま. */
+/** What goes on from the counter behind a count, 生 of 年生 in 6年生 and 間 of 年間: せい and かん. */
 function tailOfCount(
   { counter, counterReading }: CountOnPage,
   remaining: string[],
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
-): { length: number; kanjiLength: number; reading: string; entry: FuriganaEntry } | null {
+): {
+  length: number;
+  kanjiLength: number;
+  reading: string;
+  entry: FuriganaEntry;
+  /** Whether it goes before the word `chars`. */
+  reaches: (chars: string[]) => boolean;
+} | null {
   for (let length = LONGEST_BEHIND_COUNT; length > 0; length--) {
     const entry = furiganaMap.get(counter + remaining.slice(0, length).join(""));
     const kanjiLength = (entry?.kanjiPartLen ?? 0) - counter.length;
-    if (!entry?.isTail || kanjiLength <= 0 || !entry.reading.startsWith(counterReading)) continue;
-    return { length, kanjiLength, reading: entry.reading.slice(counterReading.length), entry };
+    if (!entry || entry.isName || kanjiLength <= 0) continue;
+    if (!entry.reading.startsWith(counterReading)) continue;
+    const reaches = (chars: string[]) =>
+      chars.length <= length || /^[のがをにはへともでや]$/.test(chars.slice(length).join(""));
+    return {
+      length,
+      kanjiLength,
+      reading: entry.reading.slice(counterReading.length),
+      entry,
+      reaches,
+    };
   }
   return null;
 }
@@ -1731,17 +1760,24 @@ function standsBetween(
   const text = before + surface + behind;
   const [start, end] = [before.length, before.length + surface.length];
   if (endsInsideNumber(surface, behind) || endsInsideCount(text, start, end)) return false;
+  // １時に is the hour, and not 一時に, いちどきに, all at once.
+  if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;
   // 年頃, of age, in 2005年頃.
   if (/^.[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
   const count = countAt(text, start);
-  if (!countOf(surface)) {
+  const own = countOf(surface);
+  if (!own) {
     // 3時 in 3時間.
-    return !entry.isCounter || !(beginsInsideNumber(before, surface) || count?.end! > end);
+    return !entry.isCounter || !(beginsInsideNumber(before, surface) || (count?.end ?? 0) > end);
+  }
+  // It is ににん in 十一、二人, and not ふたり.
+  if (count?.isRestOfRange) return own.counter !== "人" || own.number !== "二";
+  if (entry.isCountedWord || !entry.isCounter) {
+    const isFraction = own.counter === "分" && !count && /^[のノ]/.test(behind);
+    return !isFraction && !beginsInsideNumber(before, surface);
   }
   if (count?.start !== start || count.end !== end) return false;
-  // It is ににん in 十一、二人, and not ふたり.
-  if (count.isRestOfRange && count.counter === "人" && count.number === "二") return false;
-  return !wordsOutOfCounter(count.counter, behind).some((word) => furiganaMap.get(word)?.endsCount);
+  return !wordsOutOfCounter(own.counter, behind).some((word) => furiganaMap.get(word)?.endsCount);
 }
 
 /**

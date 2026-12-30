@@ -40,10 +40,10 @@ export interface FuriganaEntry {
   irregularReading?: boolean;
   isName?: boolean;
   isCounter?: boolean;
+  /** A count that the dictionary has as a word, 六人. It does not give way to 人出 in 六人出て. */
+  isCountedWord?: boolean;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
   endsCount?: boolean;
-  /** A counter or a suffix and nothing else, 年生: behind a count it is read from the counter on. */
-  isTail?: boolean;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";
