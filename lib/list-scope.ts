@@ -41,6 +41,20 @@ export function listSet(ids: readonly string[]): ListScope {
   return { clause: `list_id IN (${placeholders})`, args: [...ids], multi: true };
 }
 
+export const SMART_PREFIX = "_smart_";
+
+/** The list that a Smart Review of this one is studied as. */
+export function smartListIdFor(sourceListId: string): string {
+  return `${SMART_PREFIX}${sourceListId}`;
+}
+
+/**
+ * Where the answers that count for a list are stored, or those of all lists: a Smart Review
+ * stores them under a list of its own, but they are answers to the words of this one.
+ */
+export const answersOf = (listId?: string | null): ListScope =>
+  listId ? listSet([listId, smartListIdFor(listId)]) : EVERY_LIST;
+
 /** SQL that tells words apart: every kanji has the entry id 0. */
 const wordKey = (entryId: string, literal: string) =>
   `${entryId} || '/' || COALESCE(${literal}, '')`;

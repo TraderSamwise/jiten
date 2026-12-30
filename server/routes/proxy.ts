@@ -3,6 +3,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import { readAhead } from "../lib/read-ahead";
+import { limitProxy } from "../middleware/rateLimit";
 import type { AppVariables } from "../types";
 
 // Reverse-proxy for external sites that reject cross-origin/host-mismatched
@@ -97,4 +98,4 @@ const asData: MiddlewareHandler = async (c, next) => {
 
 export const proxyRoute = new Hono<{ Variables: AppVariables }>()
   .use("/proxy/*", asData)
-  .get("/proxy/*", handleProxy);
+  .get("/proxy/*", limitProxy, handleProxy);

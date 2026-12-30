@@ -122,8 +122,9 @@ export function paginate(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Edge spacers: fill the content up to a multiple of columnWidth so the page
-// grid never produces partial-page scrolls at either end.
+// Edge spacers: the one at the beginning puts the page a book is opened at on
+// the page grid, and the one at the end fills the last page. So every offset a
+// turn goes to is a multiple of columnWidth, and no turn is cut short.
 // ---------------------------------------------------------------------------
 
 /** The spacer after the content. It is there, if with no width, to say where that ends. */
@@ -174,23 +175,25 @@ function fitPagesToContent(): void {
   if (state.pageEl!.scrollLeft !== kept) state.pageEl!.scrollLeft = kept;
 }
 
-/** Pad the BEGINNING (right side in vertical-rl) so the first page aligns
- *  to the grid. Called once from prevPage when the grid would go below offset 0.
- *  Inserts a spacer and shifts scrollLeft to compensate. */
-function padBeginToGrid(deficit: number): void {
-  // Already padded — grid is aligned, nothing to do.
-  if (document.getElementById("begin-spacer")) return;
-  if (deficit <= 0) return;
+function beginPadding(): number {
+  return parseFloat(document.getElementById("begin-spacer")?.style.width ?? "") || 0;
+}
+
+/**
+ * Pad the BEGINNING (right side in vertical-rl) by the least that puts what is
+ * `offset` into the content at the start of a page. Does not scroll.
+ */
+function padBeginToGrid(offset: number): void {
+  document.getElementById("begin-spacer")?.remove();
+  const cW = state.columnWidth;
+  // Less than nothing when what arrived is narrower than the padding it takes the place of.
+  const width = (cW - (offset % cW)) % cW;
+  if (!(width > 0)) return;
   const spacer = document.createElement("div");
   spacer.id = "begin-spacer";
   spacer.style.minHeight = "1px";
-  spacer.style.width = deficit + "px";
+  spacer.style.width = width + "px";
   state.pageEl!.insertBefore(spacer, state.pageEl!.firstChild);
-  // Compensate scroll so the visible content doesn't jump
-  state.pageEl!.scrollLeft -= deficit;
-  // Recalculate pagination with the new spacer
-  fitPagesToContent();
-  state.paginated = true;
 }
 
 // Find the nearest char to absOffset that has a non-zero bounding rect.
@@ -221,8 +224,7 @@ function findRenderedChar(absOffset: number): number {
 
 // Align so the column containing targetLocalChar is the rightmost visible column.
 // Sets canonicalCharOffset to prevent drift on repeated layout changes.
-// scrollLeft is set to a line-aligned value (multiple of lineW).
-// currentPage is derived from scrollLeft for display only.
+// That line starts a page: the beginning is padded for it, and pages are turned from there.
 export function alignToTargetChar(targetLocalChar: number): void {
   const alignTarget = findRenderedChar(targetLocalChar);
   const pos = placeToChar(alignTarget);
@@ -255,8 +257,10 @@ export function alignToTargetChar(targetLocalChar: number): void {
   const pageRect = state.pageEl!.getBoundingClientRect();
   const D = pageRect.right - charRect.right;
   const lineW = getLineW();
-  // What sticks out past the last line can be scrolled to as well.
-  const offset = Math.min(Math.floor(D / lineW) * lineW, lastOffset());
+  const intoContent = Math.floor(D / lineW) * lineW - beginPadding();
+  padBeginToGrid(intoContent);
+  fitPagesToContent();
+  const offset = intoContent + beginPadding();
 
   state.pageEl!.scrollLeft = -offset;
   state.currentPage = Math.round(offset / state.columnWidth) + 1;
@@ -433,7 +437,6 @@ function lastOffset(): number {
   return (state.totalPages - 1) * state.columnWidth;
 }
 
-/** Pages need not start on the grid, so the last page number can come before the end. */
 function isAtLastOffset(): boolean {
   return -state.pageEl!.scrollLeft >= lastOffset() - 1;
 }
@@ -541,11 +544,6 @@ export function prevPage(): void {
   cancelPageAnimation();
   state.canonicalCharOffset = -1;
   const cW = state.columnWidth;
-  const raw = -state.pageEl!.scrollLeft - cW;
-  if (raw < 0) {
-    // Grid doesn't reach offset 0 — pad the beginning so it does
-    padBeginToGrid(-raw);
-  }
   const target = Math.max(-state.pageEl!.scrollLeft - cW, 0);
   scrollToOffset(target);
 }
@@ -648,12 +646,12 @@ export function reportEndArrived(): void {
 export function prependBackSlice(html: string, charCount?: number): void {
   // The rest of a turn would scroll to where its page was before the prepend.
   const turned = cancelPageAnimation();
-  // Read before the spacers go: the page moves back by what padded the beginning.
-  const beginPad = parseFloat(document.getElementById("begin-spacer")?.style.width ?? "") || 0;
-  const prevScrollLeft = Math.min(0, state.pageEl!.scrollLeft + beginPad);
-  // The padding at the end stays: without it the last page could not be scrolled to.
+  // How far the page is into what was there. The padding at the end stays: without it the
+  // last page could not be scrolled to.
+  const prevBeginPad = beginPadding();
+  const prevOffset = -state.pageEl!.scrollLeft - prevBeginPad;
+  const prevWidth = linesWidth() - prevBeginPad;
   document.getElementById("begin-spacer")?.remove();
-  const prevWidth = linesWidth();
 
   // Prepend HTML to #page
   const temp = document.createElement("div");
@@ -662,9 +660,10 @@ export function prependBackSlice(html: string, charCount?: number): void {
   while (temp.firstChild) frag.appendChild(temp.firstChild);
   state.pageEl!.insertBefore(frag, state.pageEl!.firstChild);
 
-  // Compensate scrollLeft for the added width
+  // Compensate for the added width, and pad so that pages start on the lines they did.
   const newContentWidth = linesWidth() - prevWidth;
-  state.pageEl!.scrollLeft = prevScrollLeft - newContentWidth;
+  padBeginToGrid(newContentWidth - prevBeginPad);
+  state.pageEl!.scrollLeft = -(newContentWidth + beginPadding() + prevOffset);
 
   // Update slice tracking
   if (charCount != null) state.sliceCharOffset -= charCount;
@@ -676,7 +675,8 @@ export function prependBackSlice(html: string, charCount?: number): void {
   state.currentPage = Math.round(-state.pageEl!.scrollLeft / state.columnWidth) + 1;
   state.currentPage = Math.max(1, Math.min(state.currentPage, state.totalPages));
   updatePageInfo();
-  if (turned) reportScroll();
+  // A page that showed padding starts with what took its place.
+  if (turned || prevOffset < 0) reportScroll();
   reportPageRendered();
 
   postSliceReport({ type: "backPrefetchDone" });

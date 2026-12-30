@@ -136,7 +136,7 @@ export async function addCrownedCards(
   }
 }
 
-/** Cards an FSRS session would ask today: learning by the clock, reviews by the study day. */
+/** Cards an FSRS session would ask today, waiting for those whose learning step ends later. */
 export async function countDueCards(
   userDb: WrappedUserDb,
   listId: string,
@@ -146,8 +146,8 @@ export async function countDueCards(
   const row = await userDb.getFirstAsync<{ count: number }>(
     `SELECT COUNT(*) AS count FROM srs_cards
      WHERE ${inList.clause} AND deleted_at IS NULL
-       AND ((state IN (1, 3) AND due <= ?) OR (state = 2 AND due <= ?))`,
-    [...inList.args, new Date().toISOString(), endOfLogicalDayISO(dayResetHour)],
+       AND state IN (1, 2, 3) AND due < ?`,
+    [...inList.args, endOfLogicalDayISO(dayResetHour)],
   );
   return row?.count ?? 0;
 }

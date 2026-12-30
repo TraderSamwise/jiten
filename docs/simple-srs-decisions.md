@@ -259,6 +259,85 @@ Accepted trades, written down because they are real:
   `deleted_at` because it deleted and re-inserted; an upsert does not name the column unless
   the backup carried it. Deliberate, and the better behaviour.
 
+## A card finished today is not due again today (2026-12-29)
+
+Three right answers give a new word 0.63 days, and all that is due before the study day ends
+counts as due today. So a word learned before about 11:45, with the day ending at 3:00, was due
+again at once. Only the open screen kept it back: once the list was left and opened again, one
+more answer took the word to 1.2 days without a night between. A card relearned from 1.2 days or
+less came back the same way.
+
+**The rule:** a card is due at the end of its interval, but never in the study day of the answer
+that set it. That is `getSimpleDueDate()` in `stores/simple-srs.ts`. The session
+(`loadSimpleQueuePools`) and the count of due cards (`DueCardsSection`) both ask it, and nothing
+that is stored changes. A card in learning stays due. The time of the last answer is
+`simple_n - simple_interval`, for whatever writes a graduated card:
+
+- An answer sets both, and so does a sync or a restore, which bring the whole row.
+- The one-time repair sets both too. The time is then that of the repair, but its shortest
+  interval is 2 days, and the rule changes nothing for a card with more than a day.
+- An old backup may lack the interval. Such a card goes by `simple_n` alone, as before.
+
+`yarn simulate:srs visits`, ten new cards a day for a year, visits at 8:00, at 8:00 and 20:00, or
+at 8:00, 13:00 and 20:00. Two seeds, 90% and 80% right as above:
+
+| visits | seed | a graduated card is due    | cards asked | answers | to cards finished that day | over a day without a night | above 21 days at the end |
+| ------ | ---- | -------------------------- | ----------- | ------- | -------------------------- | -------------------------- | ------------------------ |
+| 1      | 7    | either way                 | 39454       | 70358   | 0                          | 0                          | 3272                     |
+| 2      | 7    | at the end of its interval | 39585       | 70443   | 7239                       | 2804                       | 3277                     |
+| 2      | 7    | not on that day            | 39454       | 70358   | 0                          | 0                          | 3272                     |
+| 3      | 7    | at the end of its interval | 39579       | 70444   | 6849                       | 2503                       | 3286                     |
+| 3      | 7    | not on that day            | 39454       | 70358   | 0                          | 0                          | 3272                     |
+| 1      | 11   | either way                 | 39481       | 70453   | 0                          | 0                          | 3277                     |
+| 2      | 11   | at the end of its interval | 39611       | 70667   | 6842                       | 2852                       | 3267                     |
+| 2      | 11   | not on that day            | 39481       | 70453   | 0                          | 0                          | 3277                     |
+| 3      | 11   | at the end of its interval | 39527       | 70515   | 6973                       | 2422                       | 3278                     |
+| 3      | 11   | not on that day            | 39481       | 70453   | 0                          | 0                          | 3277                     |
+
+About every tenth answer went to a card already finished that day, and 2,400 to 2,900 times a card
+went over a day without a night between. The rule stops both and costs nothing: the answers of a
+year and the words above 21 days at its end stay within half a percent. With the rule it no longer
+matters how often the list is opened. The tables above study once a day, so it does not change
+them. The simulation has a card right as often after five minutes as after a day, so it cannot say
+how much better a word is kept.
+
+**Rejected: storing a due date no earlier than the next study day** as a card graduates, with the
+query left alone. It gives the very same year (the third rule the scenario prints), but:
+
+- `simple_n - simple_interval` would no longer be the time of the answer. The hard sync tells the
+  cards of the repair by exactly that (`REPAIRED_HERE`), and would take every card graduated in the
+  morning for one of them.
+- The due date would hold the reset hour and the time zone of the moment. After a change of either
+  the card could be due on its day again.
+- Cards already stored would keep the fault until their next answer.
+
+## An FSRS list begins ten new words a day (2026-12-29)
+
+An FSRS session loaded every unseen card, so a list of 2,000 words was one session of 2,000 new
+cards. Each of them comes back for months, so the limit is what sets the work of every later day.
+`yarn simulate:fsrs load`: a list without end, all that is due studied each evening for a year with
+the app's own scheduler and default steps. Reviews are cards that were due; answers also count new
+words and the learning steps. Mean of the seven days up to the day named:
+
+| new words a day | right | reviews a day by d30 | d90 | d365 | answers a day by d365 |
+| --------------- | ----- | -------------------- | --- | ---- | --------------------- |
+| 5               | 90%   | 15                   | 26  | 43   | 58                    |
+| 10              | 90%   | 28                   | 51  | 83   | 113                   |
+| 20              | 90%   | 62                   | 98  | 178  | 239                   |
+| 50              | 90%   | 149                  | 258 | 415  | 564                   |
+| 5               | 80%   | 25                   | 51  | 135  | 179                   |
+| 10              | 80%   | 42                   | 104 | 251  | 336                   |
+| 20              | 80%   | 94                   | 197 | 488  | 650                   |
+| 50              | 80%   | 237                  | 498 | 1236 | 1649                  |
+
+- **Why 10.** With nine in ten right a new word a day means about eight reviews a day after a year,
+  and at 80% about 25. Ten a day are then 83 or 251 reviews, twenty already 178 or 488. It is also
+  the number simple SRS begins with. Who wants more sets it, up to 500.
+- **Why a day and not a session**, as in simple SRS: FSRS plans by the study day, and with a number
+  for each session the load would go by how often the list is opened.
+- A card is right as often in the simulation whatever its age, and no day is missed. So the table
+  compares the settings, and is no forecast for a learner.
+
 ## FSRS counts study days (2026-12-29)
 
 This one is about the other scheduler. FSRS goes by whole days between two reviews, and `ts-fsrs`
@@ -275,7 +354,7 @@ device's clock and the reset hour that is set, and all answers and button labels
 - **No repair of stored cards.** They hold the real time of the last review, so the next answer
   counts right. The stability from an earlier wrong count stays, and later answers go on from it.
 
-`yarn simulate:fsrs`, 300 cards over a year, 90% right, studied within 90 minutes of an hour:
+`yarn simulate:fsrs days`, 300 cards over a year, 90% right, studied within 90 minutes of an hour:
 
 | studied at        | wrong count of days, before | taken for the same day | answers | after: wrong | answers |
 | ----------------- | --------------------------- | ---------------------- | ------- | ------------ | ------- |

@@ -5,14 +5,12 @@ const h = vi.hoisted(() => ({ verifyToken: vi.fn() }));
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
 vi.mock("@clerk/backend", () => ({ verifyToken: h.verifyToken }));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
-vi.mock("./middleware/rateLimit", () => ({
-  rateLimit: () => (_: unknown, next: () => unknown) => next(),
-}));
 vi.mock("./lib/kanji-lore", () => ({
   glyphOriginFor: async () => null,
   crowdStoryFor: async () => null,
 }));
 
+import { allowUncountedAi } from "../api/_shared/rate-limit";
 import { app } from "./app";
 
 const ROUTES: [string, unknown, unknown][] = [
@@ -41,6 +39,8 @@ const ask = async (path: string, body: unknown) => {
 };
 
 beforeEach(() => {
+  vi.stubEnv("TURSO_QUOTA_DB_URL", "");
+  allowUncountedAi();
   h.verifyToken.mockReset().mockResolvedValue({ sub: "user" });
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("CLERK_SECRET_KEY", "key");
@@ -78,6 +78,27 @@ test.each(ROUTES)("%s does not pass on an empty answer", async (path, body, empt
     status: 502,
     error: expect.stringMatching(/no usable answer.*Try again/),
   });
+});
+
+test("OpenAI is not told who asks", async () => {
+  h.verifyToken.mockResolvedValue({ sub: "user_2abc" });
+  const openAi = vi.fn(async (_url: string, _init: RequestInit) => Response.json({}));
+  vi.stubGlobal("fetch", openAi);
+  for (const [path, body] of [
+    ...ROUTES,
+    ["/api/words/context-sentences", { words: [{ word: "猫" }] }],
+    [
+      "/api/words/fill-blank",
+      { words: [{ word: "猫", candidates: ["犬", "鳥", "魚"].map((word) => ({ word })) }] },
+    ],
+  ] as const)
+    await ask(path, body);
+  expect(openAi).toHaveBeenCalledTimes(5);
+  for (const [url, { body }] of openAi.mock.calls) {
+    expect(url).toContain("api.openai.com");
+    expect(body).toContain("猫");
+    expect(body).not.toContain("user_2abc");
+  }
 });
 
 test("a blank sentence does not cost the user the others", async () => {

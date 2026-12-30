@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { View, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { useSignIn } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
+import { PageLinks } from "@/components/PageLinks";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -188,6 +189,7 @@ function SignInScreen() {
         )}
 
         <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />
+        <PageLinks className="mt-6 justify-center" />
       </View>
     </KeyboardAvoidingView>
   );

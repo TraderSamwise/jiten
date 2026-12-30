@@ -1,0 +1,193 @@
+/** How often each route may be asked, with the real counters in a local database. */
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.hoisted(() => ((globalThis as any).__DEV__ = false));
+vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+vi.mock("@clerk/backend", () => ({ verifyToken: async (sub: string) => ({ sub }) }));
+
+const h = vi.hoisted(() => ({ db: null as any, trouble: null as null | "refuses" | "hangs" }));
+vi.mock("@libsql/client/web", () => ({
+  createClient: () => {
+    const run = async (work: () => unknown) => {
+      await Promise.resolve();
+      if (h.trouble === "hangs") return new Promise(() => {});
+      if (h.trouble === "refuses") throw new Error("no connection");
+      return work();
+    };
+    return {
+      batch: (statements: string[]) => run(() => statements.map((sql) => h.db.exec(sql))),
+      execute: ({ sql, args }: { sql: string; args: object }) =>
+        run(() => {
+          const statement = h.db.prepare(sql);
+          return { rows: statement.reader ? statement.all(args) : (statement.run(args), []) };
+        }),
+    };
+  },
+}));
+
+import { allowUncountedAi, resetQuotaState } from "@/api/_shared/rate-limit";
+import { app } from "./app";
+
+const upstream = vi.fn(async (url: string) =>
+  url.includes("openai.com")
+    ? Response.json({
+        output_text: JSON.stringify({
+          examples: [{ japanese: "猫だ", reading: "", english: "", note: "" }],
+        }),
+      })
+    : Response.json({ jwt: "jwt" }),
+);
+
+/** Ten seconds into a window of any length. */
+const START = Date.UTC(2026, 0, 1, 12, 0, 10);
+beforeEach(() => {
+  vi.useFakeTimers({ now: START });
+  for (const level of ["warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+  h.db = new Database(":memory:");
+  h.trouble = null;
+  resetQuotaState();
+  vi.stubGlobal("fetch", upstream);
+  for (const name of ["CLERK_SECRET_KEY", "OPENAI_API_KEY", "TURSO_ORG", "TURSO_API_TOKEN"])
+    vi.stubEnv(name, "x");
+  vi.stubEnv("TURSO_QUOTA_DB_URL", "libsql://counters");
+  vi.stubEnv("TURSO_QUOTA_DB_TOKEN", "key");
+});
+afterEach(() => {
+  h.db.close();
+  upstream.mockClear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const post = (path: string, user: string, body?: object) =>
+  app.request(path, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${user}`, "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+const ASK = {
+  ai: (user: string) => post("/api/words/example-sentences", user, { word: "猫" }),
+  token: (user: string) => post("/api/turso-token?renews=1", user),
+  proxy: (address: string) =>
+    app.request("/proxy/aozora/a.html", { headers: { "x-vercel-forwarded-for": address } }),
+};
+
+/** All at once, and how many got an answer. */
+async function many(count: number, ask: () => Response | Promise<Response>) {
+  const statuses = (await Promise.all(Array.from({ length: count }, ask))).map((r) => r.status);
+  expect(statuses.every((status) => status === 200 || status === 429)).toBe(true);
+  return statuses.filter((status) => status === 200).length;
+}
+const wait = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
+
+describe.each([
+  ["ai", 40, 50, "50 seconds"],
+  ["token", 60, 590, "10 minutes"],
+  ["proxy", 300, 590, "10 minutes"],
+] as const)("%s", (name, limit, seconds, inWords) => {
+  it(`answers ${limit} requests at once, says when it will again, and then does`, async () => {
+    expect(await many(limit + 20, () => ASK[name]("1.1.1.1"))).toBe(limit);
+    const refused = await ASK[name]("1.1.1.1");
+    expect([refused.status, refused.headers.get("retry-after")]).toEqual([429, String(seconds)]);
+    expect(await refused.json()).toMatchObject({
+      error: `Too many requests. Try again in ${inWords}.`,
+      code: "too_many_requests",
+    });
+    // Nobody else has to wait, and nothing was asked for those who were refused.
+    expect((await ASK[name]("2.2.2.2")).status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(limit + 1);
+    wait(seconds);
+    expect((await ASK[name]("1.1.1.1")).status).toBe(200);
+  });
+});
+
+it("spends nothing of a day on requests that came too fast", async () => {
+  await many(60, () => ASK.ai("ann"));
+  expect(h.db.prepare("SELECT count FROM ai_user_usage").pluck().all()).toEqual([40]);
+  expect(h.db.prepare("SELECT count FROM ai_global_usage").pluck().all()).toEqual([40]);
+});
+
+it("gives a user a tenth of the day's AI, and everybody together no more than the whole", async () => {
+  const spend = async (user: string) => {
+    let answered = 0;
+    for (let minute = 0; minute < 6; minute++, wait(60))
+      answered += await many(40, () => ASK.ai(user));
+    return answered;
+  };
+  for (let i = 0; i < 10; i++) expect(await spend(`user ${i}`)).toBe(200);
+  const own = await ASK.ai("user 0");
+  const shared = await ASK.ai("another");
+  const left = String((Date.UTC(2026, 0, 2) - Date.now()) / 1000);
+  for (const answer of [own, shared])
+    expect([answer.status, answer.headers.get("retry-after")]).toEqual([429, left]);
+  expect(await own.json()).toMatchObject({ code: "quota_exceeded" });
+  expect(await shared.json()).toMatchObject({ code: "global_quota_exceeded" });
+});
+
+it("asks for a token that lasts a week, or half a year for a build that never asks again", async () => {
+  await ASK.token("ann");
+  await post("/api/turso-token", "ann");
+  expect(upstream.mock.calls.map(([url]) => new URL(url).searchParams.get("expiration"))).toEqual([
+    "7d",
+    "180d",
+  ]);
+});
+
+it("counts an IPv6 connection as one, and stores no address", async () => {
+  const name = "SELECT DISTINCT who FROM request_counts";
+  for (const address of [
+    "2001:DB8:0:7::1",
+    "2001:db8:0000:0007:ffff::",
+    "2001:db8:0:7:1:2:3:4",
+    "2001:db8::7:0:0:0:1",
+  ])
+    await ASK.proxy(address);
+  expect(h.db.prepare(name).all()).toHaveLength(1);
+  for (const address of ["2001:db8:0:8::1", "::1", "1.1.1.1"]) await ASK.proxy(address);
+  await ASK.proxy("::ffff:1.1.1.1");
+  const names = h.db.prepare(name).pluck().all();
+  expect(names).toHaveLength(4);
+  expect(names.join()).not.toMatch(/2001|1\.1/);
+  // Another name the next day, and what is over goes with the next start of the server.
+  wait(86_400);
+  resetQuotaState();
+  await ASK.proxy("1.1.1.1");
+  const later = h.db.prepare(name).pluck().all();
+  expect(later).toHaveLength(1);
+  expect(names).not.toContain(later[0]);
+});
+
+describe.each(["refuses", "hangs", "is not set up"] as const)("if the database %s", (trouble) => {
+  beforeEach(() => {
+    if (trouble === "is not set up") vi.stubEnv("TURSO_QUOTA_DB_URL", "");
+    else h.trouble = trouble;
+  });
+  const settle = async (answer: Response | Promise<Response>, ms: number) => {
+    let settled: Response | undefined;
+    void Promise.resolve(answer).then((response) => (settled = response));
+    await vi.advanceTimersByTimeAsync(ms);
+    return settled;
+  };
+
+  it("still answers a sync and a book, after a second at most", async () => {
+    expect((await settle(ASK.token("ann"), 1_000))?.status).toBe(200);
+    expect((await settle(ASK.proxy("1.1.1.1"), 1_000))?.status).toBe(200);
+  });
+
+  it("asks the AI nothing", async () => {
+    const answer = await settle(ASK.ai("ann"), 5_000);
+    expect(answer?.status).toBe(503);
+    expect(await answer!.json()).toEqual({ error: expect.stringMatching(/moment|right now/) });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+it("lets a developer use the AI without the database", async () => {
+  vi.stubEnv("TURSO_QUOTA_DB_URL", "");
+  allowUncountedAi();
+  expect((await ASK.ai("ann")).status).toBe(200);
+});

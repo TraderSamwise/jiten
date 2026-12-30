@@ -17,6 +17,7 @@ export class XhrOverFetch {
   ontimeout: (() => void) | null = null;
   private url = "";
   private aborted = false;
+  private headers = new Headers();
 
   open(_method: string, url: string) {
     this.url = url;
@@ -30,6 +31,10 @@ export class XhrOverFetch {
   abort() {
     this.finish(() => {});
     this.aborted = true;
+  }
+
+  getResponseHeader(name: string) {
+    return this.headers.get(name);
   }
 
   private become(state: number) {
@@ -47,6 +52,7 @@ export class XhrOverFetch {
   private async run() {
     const answer = await fetch(this.url);
     this.status = answer.status;
+    this.headers = answer.headers;
     this.become(2);
     this.become(3);
     const chunks: Uint8Array[] = [];

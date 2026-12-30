@@ -112,6 +112,7 @@ describe("defaultSettings", () => {
       dayResetHour: 3,
       smartReviewDays: 7,
       dismissedDictUpdate: null,
+      aiAllowedUserIds: [],
       readerHighlightExcludedListIds: [],
     });
   });

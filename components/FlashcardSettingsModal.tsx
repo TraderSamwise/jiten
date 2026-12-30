@@ -167,20 +167,23 @@ export function FlashcardSettingsModal({
     return validSteps(trimmed.split(",").map((s) => s.trim()));
   }
 
+  // One number per list: simple SRS takes it for each session, FSRS for the study day.
+  const newLabel = mode === "srs" ? "New words a day" : "New cards per session";
+
   async function handleSave() {
     if (!userDb) return;
 
     // Empty means "use the default", not zero: a cap of 0 would send a list
-    // with nothing due straight to the done screen. The input only shows for
-    // simple SRS, so any other mode keeps whatever the list already stored
-    // rather than writing NULL over it.
+    // with nothing due straight to the done screen. The input does not show for
+    // a sequential list, which keeps whatever it already stored rather than
+    // having NULL written over it.
     let newPerSession: number | null = list?.newPerSession ?? null;
-    if (mode === "simple_srs") {
+    if (mode !== "add_order") {
       newPerSession = null;
       if (newPerSessionText.trim()) {
         const parsed = Number(newPerSessionText.trim());
         if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
-          alert("Invalid number", "New cards per session must be a whole number from 1 to 500.");
+          alert("Invalid number", `${newLabel} must be a whole number from 1 to 500.`);
           return;
         }
         newPerSession = parsed;
@@ -345,14 +348,11 @@ export function FlashcardSettingsModal({
         </View>
       )}
 
-      {/* New cards per session (simple SRS only) */}
-      {mode === "simple_srs" && (
+      {mode !== "add_order" && (
         <View className="mb-4">
-          <Text className="text-sm font-medium text-muted-foreground mb-2">
-            New cards per session
-          </Text>
+          <Text className="text-sm font-medium text-muted-foreground mb-2">{newLabel}</Text>
           <TextInput
-            accessibilityLabel="New cards per session"
+            accessibilityLabel={newLabel}
             value={newPerSessionText}
             onChangeText={setNewPerSessionText}
             placeholder={String(DEFAULT_NEW_PER_SESSION)}
@@ -363,7 +363,9 @@ export function FlashcardSettingsModal({
             autoCorrect={false}
           />
           <Text className="text-xs text-muted-foreground mt-2">
-            Each new card costs about ten reviews a day once it settles in.
+            {mode === "srs"
+              ? "With nine in ten right, each new word a day means about eight reviews a day after a year."
+              : "Each new card costs about ten reviews a day once it settles in."}
           </Text>
         </View>
       )}
