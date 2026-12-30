@@ -2,7 +2,8 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
-import { selectionLookup } from "./lookup";
+import { selectionLookup, smartLookupWithOffset, wordByTapsAt } from "./lookup";
+import type { LookupResult } from "./types";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
@@ -37,6 +38,55 @@ async function drag(sentence: string) {
   return found;
 }
 
+/** The word at `at`. Fails after more taps than there are places, where it would go on for ever. */
+async function wordAt(
+  text: string,
+  at: number,
+  tap: (place: number) => Promise<LookupResult | null>,
+) {
+  let asked = 0;
+  const word = await wordByTapsAt(at, text.length, async (place) => {
+    asked++;
+    if (asked > text.length) throw new Error(`${text} asks for ever at ${place}`);
+    return tap(place);
+  });
+  return word?.matchedText;
+}
+
+/** Before a drag over it, which would hang and not fail. */
+async function endsAtEachPlace(text: string) {
+  for (let at = 0; at < text.length; at++) {
+    await wordAt(text, at, async (place) => {
+      const [result] = await smartLookupWithOffset(text, place, wrap(dict!), wrap(ext!));
+      return result ?? null;
+    });
+  }
+}
+
+describe("a word by its taps", () => {
+  const answer = (matchStart: number, matchedText: string): LookupResult => ({
+    matchStart,
+    matchedText,
+    entries: [],
+    deinflectReasons: [],
+  });
+
+  it("ends where the tap behind it answers the same word", async () => {
+    const taps = [answer(0, "しか"), answer(0, "しか"), answer(0, "しか"), answer(0, "しか")];
+    expect(await wordAt("しかなか", 0, async (place) => taps[place])).toBe("しか");
+  });
+
+  it("ends where a tap answers nothing, or a word of no length", async () => {
+    expect(await wordAt("まり", 0, async () => null)).toBeUndefined();
+    expect(await wordAt("まり", 0, async () => answer(0, ""))).toBeUndefined();
+  });
+
+  it("goes on where the tap behind it answers a longer word", async () => {
+    const taps = [answer(0, "ま"), answer(0, "まり"), answer(2, "は")];
+    expect(await wordAt("まりは", 0, async (place) => taps[place])).toBe("まり");
+  });
+});
+
 describe.skipIf(!hasBothDbs)("the words of a drag", () => {
   it.each([
     ["[私のこと]", ["私: 私", "の: 乃", "こと: 事"]],
@@ -60,13 +110,18 @@ describe.skipIf(!hasBothDbs)("the words of a drag", () => {
     expect(await drag("[あなたは学生]ですか")).toEqual(["あなた: 貴方", "は: は", "学生: 学生"]);
   });
 
-  it("ends where the tap behind a word answers the same word, しか for な", async () => {
-    expect(await drag("[これしかなかった]")).toEqual([
-      "これ: 此れ",
-      "しか: しか",
-      "なかった: 無い",
-    ]);
-    expect((await drag("[彼とはなかった]")).at(-1)).toBe("なかった: 無い");
+  it.each([
+    ["これしかなかった", ["これ: 此れ", "しか: しか", "なかった: 無い"]],
+    ["しかなかった。", ["しか: しか", "なかった: 無い"]],
+    ["橋が壊れていたので、泳ぐしかなかった。", ["泳ぐ: 泳ぐ", "しか: しか", "なかった: 無い"]],
+    ["彼とはなかった", ["なかった: 無い"]],
+  ])("%s ends, though な of なかった is しか to a tap", async (text, last) => {
+    await endsAtEachPlace(text);
+    expect((await drag(`[${text}]`)).slice(-last.length)).toEqual(last);
+  });
+
+  it("ends where the selection cuts なかった", async () => {
+    await endsAtEachPlace("これしかなかった");
     expect((await drag("[これしかなかっ]た")).slice(0, 2)).toEqual(["これ: 此れ", "しか: しか"]);
   });
 

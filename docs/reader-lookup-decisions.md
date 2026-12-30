@@ -2307,7 +2307,9 @@ same for 500,926 spellings and pieces of text.
 
 - About 60 of the 104 are a longer entry where the index has two words: これ以上, コーヒーを入れる, 右へ曲がる, スポーツ記者.
 - **わからない after か.** か is かわ 川 to a tap, so のかわからない has 川 and 駆る, though every other tap in it says 分かる. Of 250
-  sentences with かわから or かわかり 136 had 分かる and 50 have. 276 sentences in all of Tatoeba, 1 in 900.
+  sentences with かわから or かわかり 136 had 分かる and 50 have. About 280 sentences in all of Tatoeba, 1 in 900.
+- **A right word that the next tap cuts into** ends too early: まだ in これはまだ is はま 浜 and だ, ただ in それはただ はた 旗 and だ, and
+  ラクダが ラク 楽 and ダが. Of 47,132 words in 6,000 other sentences 13 are lost so, and 36 won.
 - **すると for する and と.** 運動をすると has すると "thereupon", as と is that to a tap: 79 of 128 such sentences lost する. する
   has it still in 11 of 27 before とき and ところ, where 18 had. Where a tap on す itself says すると, as in 間違いをするところだった,
   the rest is ころ 頃.
