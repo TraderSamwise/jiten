@@ -189,7 +189,7 @@ function paragraphTextAroundCaret(node: Node, offset: number): { text: string; i
  * What the finger is on, without working out the run yet.
  *
  * This runs on every touchstart — every tap and every swipe begins with one —
- * so it does the cheap half: the hit test and one layout read, the same ones
+ * so it does the cheap half: the hit test and a few layout reads, the same ones
  * the tap handler already does. The paragraph walk waits until the press has
  * actually been held.
  */

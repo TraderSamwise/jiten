@@ -76,8 +76,65 @@ describe("the character under a point", () => {
     expect(characterAt(at(1, 0.75))).toBe("れ");
   });
 
-  it("starts at the base of a character written with a mark of its own", () => {
-    const at = show("<p>か\u309aは</p>");
+  it("is on the line of the point where the line before it is as short, with wide boxes", () => {
+    const at = show("<p>は</p><p>杏子</p>");
+    const narrow = Range.prototype.getBoundingClientRect;
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(function (this: Range) {
+      const { x, y, width, height } = narrow.call(this);
+      return new DOMRect(x - width / 2, y, width * 2, height);
+    });
+    const start = document.querySelectorAll("p")[1].firstChild!;
+    const { x, y } = at(1, 0.25);
+    const caret = document.caretRangeFromPoint(x, y)!;
+    expect(caret).toMatchObject({ startContainer: start, startOffset: 0 });
+    expect(characterAt({ x: x + 8, y })).toBe("杏");
+    expect(characterAt(at(0, 0.75))).toBe("は");
+  });
+
+  /** Chromium's box for the base of a ruby takes in the room its reading needs. */
+  it("is the nearer of two whose boxes overlap, on either side of a long reading", () => {
+    const at = show("<p>日<ruby>私<rt>わたし</rt></ruby>は</p>");
+    const ruby = document.querySelector("ruby")!;
+    const base = ruby.firstChild;
+    document.elementFromPoint = (_x, y) => (y >= 7 && y < 23 ? ruby : ruby.parentElement);
+    const plain = Range.prototype.getBoundingClientRect;
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(function (this: Range) {
+      const { x, y, width, height } = plain.call(this);
+      return this.startContainer === base
+        ? new DOMRect(x, y - 3, width, height + 6)
+        : new DOMRect(x, y, width, height);
+    });
+    expect(characterAt(at(0, 0.8))).toBe("日");
+    expect(characterAt(at(1, 0.2))).toBe("私");
+    expect(characterAt(at(1, 0.8))).toBe("私");
+    expect(characterAt(at(2, 0.2))).toBe("は");
+  });
+
+  it("is not one of the page before, which is laid out beside this one", () => {
+    show(`<p>は</p><p>杏子</p>${"<p>それ</p>".repeat(9)}`);
+    state.pageEl!.scrollLeft = -20;
+    const range = document.createRange();
+    range.setStart(document.querySelectorAll("p")[1].firstChild!, 0);
+    document.caretRangeFromPoint = () => range;
+    expect(characterAt({ x: 105, y: 2 })).toBe("杏");
+  });
+
+  it("is the first of the word for a point on its reading", () => {
+    const at = show("<p><ruby>杏子<rt>きょうこ</rt></ruby>は</p>");
+    const range = document.createRange();
+    range.setStart(document.querySelector("rt")!.firstChild!, 3);
+    document.caretRangeFromPoint = () => range;
+    const { x, y } = at(1, 0.75);
+    const plain = Range.prototype.getBoundingClientRect;
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(function (this: Range) {
+      const isReading = this.startContainer === range.startContainer;
+      return isReading ? new DOMRect(x - 5, y - 5, 10, 10) : plain.call(this);
+    });
+    expect(characterAt({ x, y })).toBe("杏");
+  });
+
+  it.each(["か\u309a", "ﾊﾟ"])("starts at the base of a character with a mark: %s", (marked) => {
+    const at = show(`<p>${marked}は</p>`);
     vi.spyOn(document, "caretRangeFromPoint").mockImplementation(() => {
       const range = document.createRange();
       range.setStart(document.querySelector("p")!.firstChild!, 2);

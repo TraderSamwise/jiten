@@ -152,7 +152,7 @@ export function isOnVisiblePage(rect: DOMRect): boolean {
   return centre >= pageRect.left && centre <= pageRect.right;
 }
 
-/** The letter a caret is behind, which may end another node. With its marks, as in か゚. */
+/** The letter a caret is behind, which may end another node. With its marks, as in か゚ and ﾊﾟ. */
 function letterBefore(node: Node, offset: number): Range | null {
   const walker = textWalker(state.pageEl!);
   walker.currentNode = node;
@@ -161,41 +161,50 @@ function letterBefore(node: Node, offset: number): Range | null {
     if (!walker.previousNode()) return null;
     end = walker.currentNode.textContent!.length;
   }
-  const text = walker.currentNode.textContent!.slice(0, end);
-  const start = text.search(/[\p{L}\p{N}]\p{M}*$/u);
+  // Only the end of it, since a text node can be a whole book.
+  const from = Math.max(0, end - 16);
+  const text = walker.currentNode.textContent!.slice(from, end);
+  const start = text.search(/[\p{L}\p{N}][\p{M}ﾞﾟ]*$/u);
   if (!isJapanese(text.charAt(start))) return null;
   const range = document.createRange();
-  range.setStart(walker.currentNode, start);
+  range.setStart(walker.currentNode, from + start);
   range.setEnd(walker.currentNode, end);
   return range;
 }
 
 /**
  * The character under a point, for a tap or a press. A caret is the nearest gap between two,
- * so over the far half of a character it is the one behind it, which a drag wants. Punctuation
- * has no word to look up: its far half stays with the word behind it.
+ * so over the far half of a character it is the one behind it, which a drag wants. What a tap
+ * does not look up, as punctuation, has no word: its far half stays with the one behind it.
  */
 export function resolveCharacterAt(x: number, y: number): { node: Node; offset: number } | null {
+  const behind = resolveCaretAt(x, y);
   const caret = document.caretRangeFromPoint(x, y);
   const node = caret?.startContainer;
-  if (node?.nodeType === Node.TEXT_NODE && !isInside(node, NOT_TEXT)) {
-    const letter = letterBefore(node, caret!.startOffset);
-    const rect = letter?.getBoundingClientRect();
-    if (letter && rect && isOnVisiblePage(rect) && isBeside(rect, x, y)) {
-      return { node: letter.startContainer, offset: letter.startOffset };
-    }
-  }
-  return resolveCaretAt(x, y);
+  if (node?.nodeType !== Node.TEXT_NODE || isInside(node, NOT_TEXT)) return behind;
+  const letter = letterBefore(node, caret!.startOffset);
+  if (!letter || !isOnVisiblePage(letter.getBoundingClientRect())) return behind;
+  if (distanceTo(letter, x, y) >= distanceTo(characterRange(behind), x, y)) return behind;
+  return { node: letter.startContainer, offset: letter.startOffset };
 }
 
-/** Whether a point is level with a character: on it, or in the space between its line and the next. */
-function isBeside(rect: DOMRect, x: number, y: number): boolean {
-  if (getComputedStyle(state.contentEl!).writingMode === "horizontal-tb") {
-    const middle = (rect.top + rect.bottom) / 2;
-    return x >= rect.left && x < rect.right && Math.abs(y - middle) <= rect.height;
-  }
-  const middle = (rect.left + rect.right) / 2;
-  return y >= rect.top && y < rect.bottom && Math.abs(x - middle) <= rect.width;
+function characterRange(at: { node: Node; offset: number } | null): Range | null {
+  if (!at || at.offset >= at.node.textContent!.length) return null;
+  const range = document.createRange();
+  range.setStart(at.node, at.offset);
+  range.setEnd(at.node, at.offset + 1);
+  return range;
+}
+
+/**
+ * How far a point is from the middle of a character, if it is level with it and near its line.
+ * Boxes can overlap: that of a word with a long reading, or of a font wider than its line.
+ */
+function distanceTo(character: Range | null, x: number, y: number): number {
+  if (!character) return Infinity;
+  const { left, right, top, bottom, width } = character.getBoundingClientRect();
+  const [dx, dy] = [Math.abs(x - (left + right) / 2), Math.abs(y - (top + bottom) / 2)];
+  return y >= top && y < bottom && dx <= width ? Math.hypot(dx, dy) : Infinity;
 }
 
 function walkerSkipping(root: Node, tags: string[]): TreeWalker {
