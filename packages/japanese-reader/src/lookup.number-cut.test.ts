@@ -1,0 +1,86 @@
+/** No answer begins inside a number and runs on past it: 二人 is not in 十二人. */
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { selectionLookup, smartLookupWithOffset } from "./lookup";
+
+const open = (path: string) => (hasBothDbs ? new Database(path, { readonly: true }) : null);
+const dict = open(DICT_DB_PATH);
+const ext = open(EXT_DB_PATH);
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+
+const wrap = (db: Database.Database) => ({
+  getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
+    db.prepare(sql).all(...params) as T[],
+  getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
+    (db.prepare(sql).get(...params) as T) ?? null,
+});
+
+/** What a tap on each character of the count between the bars answers. */
+async function taps(marked: string): Promise<string[]> {
+  const [before, count, after] = marked.split("|");
+  const answers: string[] = [];
+  for (let at = before.length; at < before.length + count.length; at++) {
+    const [result] = await smartLookupWithOffset(
+      before + count + after,
+      at,
+      wrap(dict!),
+      wrap(ext!),
+    );
+    answers.push(result.matchedText);
+  }
+  return answers;
+}
+
+/** The words of a drag over what is between the bars. */
+async function drag(marked: string): Promise<string[]> {
+  const [prefix, selected, suffix] = marked.split("|");
+  const words: string[] = [];
+  await selectionLookup(selected, wrap(dict!), (result) => words.push(result.matchedText), {
+    prefix,
+    suffix,
+    extendedDb: wrap(ext!),
+  });
+  return words;
+}
+
+describe.skipIf(!hasBothDbs)("a count inside a larger number", () => {
+  it.each([
+    ["会議は|十二人|の役員で", ["十二", "十二", "人"]],
+    ["彼は|24歳|です", ["2", "4", "歳"]],
+    ["今は|７時１５分|です", ["７時", "７時", "１５", "１５", "分"]],
+    ["先月|二千円|貸した", ["二", "千", "円"]],
+    ["|七三郎|との対抗", ["七三", "七三", "郎"]],
+  ])("is no answer to a tap in %s", async (marked, answers) => {
+    expect(await taps(marked)).toEqual(answers);
+  });
+
+  it.each([
+    ["これは|三十三本|です", ["三十", "三", "本"]],
+    ["会議は|十二人の役員|で", ["十二", "人", "の", "役員"]],
+    ["会議は十二|人|の役員で", ["人"]],
+    ["彼は2|4歳|です", ["4", "歳"]],
+  ])("is no word of the drag in %s", async (marked, words) => {
+    expect(await drag(marked)).toEqual(words);
+  });
+
+  it("is the answer to a drag over that and no more", async () => {
+    expect((await drag("会議は十|二人|の役員で"))[0]).toBe("二人");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a word that begins at a numeral", () => {
+  it.each([
+    ["生徒が|二人|いる", ["二人", "二人"]],
+    ["|二十歳|の春", ["二十歳", "二十歳", "二十歳"]],
+    ["|百万円|を", ["百万", "百万", "円"]],
+    ["|七五三|の日", ["七五三", "七五三", "七五三"]],
+    ["午後|三時|に", ["三時", "三時"]],
+  ])("is whole where the number begins with it in %s", async (marked, answers) => {
+    expect(await taps(marked)).toEqual(answers);
+  });
+});

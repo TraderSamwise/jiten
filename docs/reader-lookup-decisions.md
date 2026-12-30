@@ -2510,10 +2510,9 @@ somewhere else on the page. That half survives a dictionary fix. Case 37.
 A counted form got its 420 wherever it stood. 五人 won inside 十五人目, 2人 inside 12人,
 and a row for 時 would make a tap on 時 in 二時間ほど answer 二時.
 
-A count written with a numeral is now paid only where it stands alone:
-
-- not when the character before it is a numeral too: 五人 in 十五人;
-- not when the table holds a longer count from the same start: 二時 in 二時間.
+A count written with a numeral is now paid only where it stands alone. It is not when the
+table holds a longer count from the same start, as 二時 in 二時間. 五人 in 十五人 was not paid
+either, and is no answer at all by now: see the next section.
 
 | population, today's table                       | taps   | change |
 | ----------------------------------------------- | ------ | ------ |
@@ -2543,6 +2542,53 @@ A count written with a numeral is now paid only where it stands alone:
 kanji past it.** It gives 種類 in 2種類 and 番組 in 三番組, and takes the count away
 from just as many: 3 in 3年間 and 3回目 answered only the number, and 月 in 一ヶ月間
 answered 月間. Nothing in the dictionary tells 年間 from 番組.
+
+### A smaller count is never the answer inside a larger number
+
+Not being paid was not enough. 二人 is a word of the dictionary, so it won in 十二人 without the
+420, as ５分 did in １５分 and 千円 in 二千円 (JTN-180). It is worse than a piece: it tells the
+reader another number than the page does.
+
+A span is no answer now where it begins inside a number and runs on past it: the character
+before it is a numeral, it begins with one or with 何, and it holds something else as well. 二 and
+十二 are inside the number and stay. A drag has the same check wherever it looks for words of its
+own, as its walk does not always ask a tap.
+
+3,487 counts above ten stand before the 30 most frequent counters in Tatoeba and in three
+texts, Bocchan among them. By the worst tap on each:
+
+| the count                      | before | after |
+| ------------------------------ | ------ | ----- |
+| right on every tap             | 1,691  | 1,929 |
+| a piece: 2 and 4 in 24歳       | 725    | 969   |
+| another word: 人 ひと, 年 とし | 501    | 589   |
+| a smaller count                | 570    | 0     |
+
+| population                                                       | taps   | change     |
+| ---------------------------------------------------------------- | ------ | ---------- |
+| `test/corpus/bocchan.txt`                                        | 39,989 | 26         |
+| 4,000 sentences of Tatoeba, as in its index 56,538 -> 56,539     | 67,474 | 10         |
+| 11 to 99, 100, 365 and 2000 with 30 counters, a smaller count in | 28,680 | 3,991 -> 0 |
+
+In drags over the same 8,280 counts, 2,017 held a smaller count and none does.
+`check:tap-consistency` stays at 98.3% / 100.
+
+**Accepted, by name:**
+
+- 時 in １１時半 answers 時半 じはん, where it answered １１時, twice in Tatoeba.
+- The counter left alone is often another word: 人 ひと in 十二人, 年 とし in 1941年, 度 たび in
+  二三度. The count was wrong before it, so this is no worse, and the reading of the whole count
+  is the mend.
+- 万人 in 5万人 and 何十万人, which Tatoeba's index has as a word, answers 万 and 人. The word is
+  read ばんにん and means everybody.
+- 万分の1 in 25万分の1 is 万 and 分の1 in a drag.
+- 何者 in 一〇〇何もの, where 一〇〇 is no number but a mark of the edition.
+
+**Not changed:**
+
+- A drag over 二人 alone in 十二人 answers 二人: a drag says where the word ends.
+- 百人 in 何百人 and 十人 in 数十人. The character before is no
+  numeral, and 数 can end the word before, 人数.
 
 ### 2時 is two o'clock before it is a four-hour watch
 

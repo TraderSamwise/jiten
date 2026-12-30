@@ -258,6 +258,8 @@ function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): bo
 }
 
 const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
+/** 何 stands for a digit: 何人 is cut out of 十何人 as 二人 is out of 十二人. */
+const isOfNumber = (char: string) => char === "何" || NUMERAL.test(char);
 
 /**
  * Whether the page writes a count that the dictionary spells with digits, as it does the
@@ -440,17 +442,21 @@ async function usualWordOfLoneKanjiFirst(params: {
 }
 
 /**
- * Whether the count is cut out of a longer one: 五人 has part of the number in 十五人,
- * and 二時 is the front of 二時間.
+ * Whether the span begins inside a number and runs on past it, as 二人 does in 十二人 and
+ * 4歳 in 24歳. That is a smaller count than the page has. 二 and 十二 stay inside the number.
  */
-function isCutFromLongerCount(
+function beginsInsideNumber(before: string, span: string): boolean {
+  return NUMERAL.test(before.slice(-1)) && isOfNumber(span[0]) && ![...span].every(isOfNumber);
+}
+
+/** Whether the count is the front of a longer one, as 二時 is of 二時間. */
+function isFrontOfLongerCount(
   text: string,
   start: number,
   end: number,
   hints: ReadonlyMap<string, CounterHint>,
 ): boolean {
-  if (!NUMERAL.test(text[start]) && text[start] !== "何") return false;
-  if (start > 0 && NUMERAL.test(text[start - 1])) return true;
+  if (!isOfNumber(text[start])) return false;
   for (let to = end + 1; to <= text.length; to++) {
     if (hints.has(text.slice(start, to))) return true;
   }
@@ -1567,6 +1573,7 @@ async function lookupWordsOfSelection(
       const maxStart = Math.min(selStart, expanded.length - len);
       for (let start = minStart; start <= maxStart; start++) {
         const substr = expanded.slice(start, start + len);
+        if (beginsInsideNumber(expanded.slice(0, start), substr)) continue;
         const split = await wordAndSuru(substr, lookupOnce);
         if (split) {
           if (exactSelection.length > 0) return;
@@ -1807,6 +1814,7 @@ async function findFirstWord(
   const substrings = generateSubstrings(text, maxLen);
 
   for (const substr of substrings) {
+    if (beginsInsideNumber(before, substr)) continue;
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
       const isNew = ({ entries }: LookupResult) => entries.some(({ id }) => !seenEntryIds.has(id));
@@ -1909,6 +1917,7 @@ async function findBoundaryWord(
       if (start + len <= boundary) continue;
 
       const substr = combined.slice(start, start + len);
+      if (beginsInsideNumber(combined.slice(0, start), substr)) continue;
       const split = await wordAndSuru(substr, lookupOnce);
       if (split) {
         const selectionCharsConsumed = start + len - boundary;
@@ -2169,6 +2178,7 @@ async function tapOnce(
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
       if (startsInHiraganaAndReachesKatakana(substr)) continue;
+      if (beginsInsideNumber(text.slice(0, start), substr)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];
       const inDigits = inDictionaryDigits(substr, text.slice(0, start));
@@ -2282,7 +2292,7 @@ async function tapOnce(
           let score =
             scoreTapCandidate(text, result, start, hasCommon) +
             (longerCountStarts.has(start) ||
-            isCutFromLongerCount(text, start, start + len, counterHints)
+            isFrontOfLongerCount(text, start, start + len, counterHints)
               ? 0
               : scoreCounterHint(result, counterHints.get(substr)));
           if (asWritten && !hasKanji(substr)) {
