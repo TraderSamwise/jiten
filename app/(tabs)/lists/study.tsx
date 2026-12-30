@@ -2106,6 +2106,7 @@ function StudyScreen() {
       // The card's own list, not the screen's: a scoped session spans many.
       listId: listFlaggedIn(list, word) ?? item.srsCard?.listId ?? listId,
       practiceMode: askedMode(),
+      resetHour: dayResetHour,
       correct,
       responseMs: revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null,
       sessionId: sessionRef.current.id,
@@ -2668,6 +2669,7 @@ function StudyScreen() {
             { entryId: entry.id },
             { entryId: result.entry.id },
             "visual_kanji",
+            dayResetHour,
             confusedIn,
             "flashcard",
           ).catch(() => null),
@@ -2689,6 +2691,7 @@ function StudyScreen() {
           { entryId: entry.id },
           { entryId: mr.entry.id },
           "meaning",
+          dayResetHour,
           confusedIn,
           "flashcard",
         ).catch(() => null),

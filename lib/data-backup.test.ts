@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { createTestDb, withStatements } from "@/test/test-db";
+import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
 import { DatabaseElsewhereError } from "@/db/web-lock";
 import {
   attemptBackup,
@@ -239,6 +239,53 @@ describe("backup across a schema change", () => {
     expect(db.prepare("SELECT new_per_session FROM lists WHERE id = 'l1'").get()).toEqual({
       new_per_session: 10,
     });
+  });
+
+  const HISTORY = [
+    `INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at, day_shift)
+     VALUES ('e', 1, 'flashcard', 1, '2026-07-14T10:00:00.000Z', 360)`,
+    `INSERT INTO confusion_events (id, entry_id_a, entry_id_b, confusion_type, confused_at, day_shift)
+     VALUES ('e', 1, 2, 'reading', '2026-07-14T10:00:00.000Z', 360)`,
+  ];
+  const withHistory = () => {
+    const db = createMigratedDb();
+    for (const sql of HISTORY) db.exec(sql);
+    return db;
+  };
+  const clocks = (db: Database.Database) =>
+    ["practice_events", "confusion_events"].map((table) =>
+      db.prepare(`SELECT day_shift FROM ${table}`).pluck().all(),
+    );
+  const dropClocks = (db: Database.Database) => {
+    for (const table of ["practice_events", "confusion_events"])
+      db.exec(`ALTER TABLE ${table} DROP COLUMN day_shift`);
+    return db;
+  };
+  const fileOf = async (db: Database.Database) =>
+    JSON.stringify({ version: 1, tables: (await attemptBackup(createTestDb(db))).tables });
+
+  it("brings the clock of each answer along", async () => {
+    const db = createMigratedDb();
+    const result = await importBackup(createTestDb(db), await fileOf(withHistory()));
+    expect(result).toMatchObject({ failed: [], refusedRows: 0 });
+    expect(clocks(db)).toEqual([[360], [360]]);
+  });
+
+  it("loses nothing but the clocks of answers in an older build, or from its file", async () => {
+    const older = dropClocks(createMigratedDb());
+    const into = await importBackup(createTestDb(older), await fileOf(withHistory()));
+    expect(into).toMatchObject({ failed: [], refusedRows: 0 });
+    const file = await fileOf(older);
+    expect(file).not.toContain("day_shift");
+
+    const fresh = createMigratedDb();
+    const from = await importBackup(createTestDb(fresh), file);
+    expect(from).toMatchObject({ failed: [], refusedRows: 0 });
+    expect(clocks(fresh)).toEqual([[null], [null]]);
+    // Where the answers still are, they keep theirs.
+    const here = withHistory();
+    await importBackup(createTestDb(here), file);
+    expect(clocks(here)).toEqual([[360], [360]]);
   });
 
   it("rescues the rows a failed migration leaves readable", async () => {

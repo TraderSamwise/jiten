@@ -1,7 +1,18 @@
 import { answersOf, cardsIn, isWordIn, singleList } from "./list-scope";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
-import { getDayLabel, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
+import {
+  dayNumber,
+  getDayShift,
+  getDayStartISO,
+  getLogicalToday,
+  shiftDay,
+  sqlAnswerDay,
+  sqlDayExpr,
+} from "./day-boundary";
+import { measureStreakWithOld, type StreakInfo } from "./streak";
+
+export type { StreakInfo };
 
 /**
  * One answer counts as this much practice at most: nobody was studying while a
@@ -135,7 +146,7 @@ export async function getDailyActivity(
   days: number = 90,
   resetHour: number = 0,
 ): Promise<DailyActivity[]> {
-  const dayExpr = sqlDayExpr("reviewed_at", resetHour);
+  const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
   const answers = answersOf(listId);
   return userDb.getAllAsync<DailyActivity>(
     `SELECT ${dayExpr} as day, COUNT(*) as reviews, SUM(correct) as correct,
@@ -305,7 +316,8 @@ export async function getTodaySummary(
 ): Promise<TodaySummary> {
   const answers = answersOf(listId);
   const today = getLogicalToday(resetHour);
-  const dayExpr = sqlDayExpr("reviewed_at", resetHour);
+  const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
+  // Summaries have no clock: they are in the cloud, and only their number is asked for here.
   const dayExprStarted = sqlDayExpr("started_at", resetHour);
   const params = [today, ...answers.args];
 
@@ -336,51 +348,38 @@ export async function getTodaySummary(
 
 // ─── Streak ───
 
-export interface StreakInfo {
-  current: number;
-  longest: number;
-}
-
 export async function getCurrentStreak(
   userDb: WrappedUserDb,
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<StreakInfo> {
-  const dayExpr = sqlDayExpr("reviewed_at", resetHour);
   const answers = answersOf(listId);
-
-  const days = await userDb.getAllAsync<{ day: string }>(
-    `SELECT DISTINCT ${dayExpr} as day FROM practice_events WHERE ${answers.clause} ORDER BY day DESC`,
-    [...answers.args],
+  // A clock that was ahead dated some after today: they count once their day is there.
+  const tomorrow = getDayStartISO(shiftDay(getLogicalToday(resetHour), 1), resetHour);
+  const days = await userDb.getAllAsync<{ shift: number | null; first: string; last: string }>(
+    `SELECT day_shift as shift, MIN(reviewed_at) as first, MAX(reviewed_at) as last
+     FROM practice_events WHERE reviewed_at < ? AND ${answers.clause}
+     GROUP BY day_shift, ${sqlAnswerDay("reviewed_at", resetHour)}
+     HAVING JULIANDAY(MIN(reviewed_at)) IS NOT NULL`,
+    [tomorrow, ...answers.args],
   );
 
-  if (days.length === 0) return { current: 0, longest: 0 };
-
-  const todayStr = getLogicalToday(resetHour);
-  const yesterdayStr = shiftDay(todayStr, -1);
-
-  // If neither today nor yesterday has activity, current streak is 0
-  const firstDay = days[0]?.day;
-  const hasRecentActivity = firstDay === todayStr || firstDay === yesterdayStr;
-
-  // Walk all days to find streaks — compare YYYY-MM-DD strings directly
-  let current = 0;
-  let longest = 0;
-  let streak = 1;
-  for (let i = 1; i < days.length; i++) {
-    if (shiftDay(days[i - 1].day, -1) === days[i].day) {
-      streak++;
-    } else {
-      if (current === 0 && hasRecentActivity) current = streak;
-      longest = Math.max(longest, streak);
-      streak = 1;
-    }
-  }
-  if (current === 0 && hasRecentActivity) current = streak;
-  longest = Math.max(longest, streak);
-
-  if (!hasRecentActivity) current = 0;
-  return { current, longest };
+  // Of every list: a clock that the learner had is one for all their answers.
+  const clocks = days.some(({ shift }) => shift == null)
+    ? await userDb.getAllAsync<{ shift: number }>(
+        "SELECT DISTINCT day_shift as shift FROM practice_events WHERE day_shift IS NOT NULL",
+      )
+    : [];
+  const clockHere = (time: number) => getDayShift(new Date(time), resetHour);
+  const now = Date.now();
+  return measureStreakWithOld(
+    days.flatMap(({ shift, first, last }) =>
+      [first, last].map((at) => ({ time: Date.parse(at), shift })),
+    ),
+    { time: now, shift: clockHere(now) },
+    clockHere,
+    clocks.map(({ shift }) => shift),
+  );
 }
 
 // ─── Day Review Events ───
@@ -395,6 +394,7 @@ export interface DayReviewEvent {
   responseMs: number | null;
   typedAnswer: string | null;
   reviewedAt: string;
+  dayShift: number | null;
 }
 
 export async function getDayReviewEvents(
@@ -403,7 +403,7 @@ export async function getDayReviewEvents(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<DayReviewEvent[]> {
-  const dayExpr = sqlDayExpr("reviewed_at", resetHour);
+  const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
   const answers = answersOf(listId);
   const params = [day, ...answers.args];
   return userDb.getAllAsync<DayReviewEvent>(
@@ -411,7 +411,7 @@ export async function getDayReviewEvents(
             session_id as sessionId, practice_mode as practiceMode,
             correct, COALESCE(assisted, 0) as assisted,
             ${ANSWER_MS} as responseMs, typed_answer as typedAnswer,
-            reviewed_at as reviewedAt
+            reviewed_at as reviewedAt, day_shift as dayShift
      FROM practice_events
      WHERE ${dayExpr} = ? AND ${answers.clause}
      ORDER BY reviewed_at ASC`,
@@ -523,7 +523,11 @@ export async function getDaySessionsWithEvents(
     }
 
     const totalCorrect = sessEvents.filter((e) => e.correct).length;
-    const isBegunHere = sessInfo && getDayLabel(new Date(sessInfo.startedAt), resetHour) === day;
+    // Its summary has no clock, so it goes by that of its answers.
+    const [first] = sessEvents;
+    const dayOf = (at: string) =>
+      dayNumber(Date.parse(at), first.dayShift ?? getDayShift(new Date(at), resetHour));
+    const isBegunHere = sessInfo && dayOf(sessInfo.startedAt) === dayOf(first.reviewedAt);
     /** How much of the session's time falls on this day, by its answers. */
     const share = sessEvents.length / (answersIn.get(sessKey) ?? sessEvents.length);
 
@@ -567,7 +571,7 @@ export async function getConfusionEventsForDay(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<ConfusionEventResult[]> {
-  const dayExpr = sqlDayExpr("confused_at", resetHour);
+  const dayExpr = sqlAnswerDay("confused_at", resetHour);
   const answers = answersOf(listId);
   const params = [day, ...answers.args];
   return userDb.getAllAsync<ConfusionEventResult>(
