@@ -1,6 +1,6 @@
 import { state } from "./state";
 import { isJapanese } from "./japanese";
-import { nodeOffsetToAbsolute, getAbsText, getAbsRangeBounds, resolveCaretAt } from "./text";
+import { nodeOffsetToAbsolute, getAbsRangeBounds, getSelectedText, resolveCaretAt } from "./text";
 import { clearHighlight, highlightAbsRange } from "./highlight";
 import { reportFuriganaPinTarget } from "./furigana-pin";
 import {
@@ -129,24 +129,20 @@ export function setupMouseHandlers(): void {
       const lo = Math.min(mouseStartAbs, mouseEndAbs);
       const hi = Math.max(mouseStartAbs, mouseEndAbs);
       if (hi > lo) {
-        const text = getAbsText(lo, hi);
-        if (text.length > 0 && text.length <= 1000) {
-          const prefix = getAbsText(Math.max(0, lo - 10), lo);
-          const suffix = getAbsText(hi, hi + 10);
+        if (hi - lo <= 1000) {
+          const selected = getSelectedText(lo, hi);
           const bounds = getAbsRangeBounds(lo, hi);
           window.ReactNativeWebView.postMessage(
             JSON.stringify({
               type: "selection",
-              text: text,
-              prefix: prefix,
-              suffix: suffix,
+              ...selected,
               startX: mouseStartX,
               startY: mouseStartY,
               selectionX: bounds?.centerX,
               selectionTop: bounds?.top,
             }),
           );
-        } else if (text.length > 1000) {
+        } else {
           window.ReactNativeWebView.postMessage(
             JSON.stringify({ type: "error", message: "Selection too long" }),
           );

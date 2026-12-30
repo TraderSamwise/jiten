@@ -96,10 +96,13 @@ All char-offset functions use `state.pageEl` as the walker root (not `contentEl`
 | `nodeOffsetToAbsolute(node, offset)`       | DOM position → char index              |
 | `getTextFromPosition(node, offset, max)`   | Extract text forward from position     |
 | `getTextBeforePosition(node, offset, max)` | Extract text backward from position    |
-| `getAbsText(start, end)`                   | Extract text between absolute offsets  |
+| `getSelectedText(start, end)`              | A drag's text and what is around it    |
 | `placeToNodeOffset(n)`                     | Resolve a place → DOM node + offset    |
 | `placeToChar(n)`                           | The character at a place               |
 | `countPlaces()`                            | How long the loaded text is, in places |
+
+Those that extract text put a line break where the page starts a new line, which is no
+character of the page and not counted in `max`.
 
 ## Character Measurement
 
