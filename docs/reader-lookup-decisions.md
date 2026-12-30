@@ -2987,6 +2987,25 @@ more on ordinary text; on a count 5.32 ms, was 5.27. 円, 秒, 世紀, 時間 an
 that tap, but 3 in 3番組 is 3番 then and 2020 in 2020年度 2020年. A drag, which goes by the taps, gives 2020年 and 度 たび, 三個 and 所で, and
 5年, 後日 and 本 for 5年後日本. On 6,007 counts 33 taps and 34 drags changed.
 
+### No word stops inside a number in digits, ５０ in ５００
+
+A tap on the 5 of 定価５００円 answered ５０ ごじゅう (JTN-252). ５００ is in the dictionary, but only ５０ is marked as common, so ５０ won
+wherever a tap reached it. 円 is no counter in today's table, so no count helped. The same for ６００ to ９００.
+
+Two digits or more that a further digit follows are no word now, for taps and drags (`stopsInsideDigits`). What ends with the number
+is a real part, and stays: １５００ is no entry, and a tap on its last three digits answers ５００, where it was １５, ５０ and ５００. A single
+digit stays as well, as a number of which no part is a word would have no answer else.
+
+A １ alone answered ワン, which is spelled １ in the dictionary, while いち is 一 first. It is いち now.
+
+On the 4,042 numbers of three digits or more and lone １ in the texts, the books and Tatoeba 918 taps change with today's table: 330
+from ワン to いち, 88 from ５０ to ５００.
+
+**Accepted, by name:** the front of a number that is no entry answers digit by digit, １ in １５００, ２ and ０ in ２０００, １ and ９ in １９４５, where
+it was １５, ２００ and １９. Neither is the number. A number alone needs an answer of its own, as 一九四五 does.
+
+**Not taken: no digit of such a number answers.** １５００円, ３６５日 and １９４５ then have nothing at all, and a drag over ２０００ is empty.
+
 ### 2時 is two o'clock before it is a four-hour watch
 
 Where two words are written like one count, the headword spelling decided: 二時 is the

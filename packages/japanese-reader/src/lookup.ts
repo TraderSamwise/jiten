@@ -23,6 +23,7 @@ import {
   readCount,
   readingBehindTime,
   startsWithCounter,
+  stopsInsideDigits,
   wordsOutOfCounter,
 } from "./counts";
 import {
@@ -342,6 +343,8 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // spelling of 自ずから/おのずから.
   if (isHeadwordEntrySurface(entry, context.matchedText)) score += 60;
   if (isClockCount(entry, context)) score += 200;
+  // ワン is spelled １ alone, and いち 一 first. But １ on a page is いち.
+  if (context.matchedText === "１" && entry.kanji[0]?.text === "一") score += 100;
   if (hasKana(context.matchedText) && !hasKanji(context.matchedText)) {
     score += scoreKanaSpelling(entry);
     // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
@@ -2042,6 +2045,7 @@ async function findFirstWord(
 
   for (const substr of substrings) {
     if (await cutsNumber(before, substr, lookupOnce)) continue;
+    if (stopsInsideDigits(substr, text.slice(substr.length))) continue;
     if (endsInsideCount(before + text, before.length, before.length + substr.length)) continue;
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
@@ -2466,6 +2470,7 @@ async function tapOnce(
       if (startsInHiraganaAndReachesKatakana(substr, text.slice(start + len, start + len + 2)))
         continue;
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
+      if (stopsInsideDigits(substr, text.slice(start + len))) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];
