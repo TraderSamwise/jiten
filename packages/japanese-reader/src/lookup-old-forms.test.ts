@@ -63,6 +63,19 @@ describe("which of the two answers a tap gets", () => {
     expect((await tapped("眞の", 0, known)).span).toEqual([0, "眞"]);
   });
 
+  it("takes a single old kanji with kana behind it rather than a name, but no particle", async () => {
+    const top = async (written: string, spelled: string) =>
+      (
+        await tapInOldForms(written, 0, async (text) => [
+          text === written
+            ? answer(written[0], 0, { lookupKind: "name" })
+            : answer(spelled, 0, { lookupKind: "word" }),
+        ])
+      )[0].matchedText;
+    expect(await top("樂しみ", "楽しみ")).toBe("樂しみ");
+    expect(await top("眞の", "真の")).toBe("眞");
+  });
+
   it("leaves a word without an old form to what the page spells", async () => {
     const answers = { 眞の川: answer("川", 2), 真の川: answer("の川", 1) };
     expect((await tapped("眞の川", 2, answers)).span).toEqual([2, "川"]);
@@ -114,9 +127,18 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
     expect(top.matchStart).toBe(text.indexOf(span));
   });
 
-  it("answers 沢山 at 澤山 where names are asked for too, and not さわやま", async () => {
-    const [top] = await autoLookupWithOffset("澤山の人", 1, wrap(dict!), wrap(ext!));
-    expect(top).toMatchObject({ matchedText: "澤山", lookupKind: "word" });
+  it.each([
+    // The word rather than a name, さわやま and うた.
+    ["澤山の人", "澤山", "たくさん"],
+    ["樂しみだ。", "樂しみ", "たのしみ"],
+    ["嚴しく言う。", "嚴しく", "きびしい"],
+    // The name: the dictionary has a word 両国 with its reading, and 真 is no まこと.
+    ["兩國の橋", "兩國", "りょうごく"],
+    ["眞の力", "眞", "まこと"],
+  ])("in %s, where names are asked for too, is %s %s", async (text, span, reading) => {
+    const [top] = await autoLookupWithOffset(text, 0, wrap(dict!), wrap(ext!));
+    expect(top.matchedText).toBe(span);
+    expect(top.nameMatches?.[0]?.kana ?? top.entries[0].kana[0].text).toBe(reading);
   });
 
   it("answers a drag over a word", async () => {
