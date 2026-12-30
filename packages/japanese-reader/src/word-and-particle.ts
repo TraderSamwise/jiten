@@ -4,6 +4,33 @@ const PARTICLE = "[のがをにはへともやか]";
 const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
 const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 
+/**
+ * One word in the dictionary, and several on a page: ことに 殊に is こと and に. The list is closed, each was
+ * counted, see reader-lookup-decisions.md.
+ */
+const SEVERAL_WORDS_IN_KANA = new Set(
+  "ことに ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから".split(
+    " ",
+  ),
+);
+
+export function isSeveralWordsInKana(text: string): boolean {
+  return SEVERAL_WORDS_IN_KANA.has(text);
+}
+
+/** Whether `withoutWordAndParticle` may have something to take away from `text`. */
+export function mayBeSeveralWords(text: string): boolean {
+  return isSeveralWordsInKana(text) || wordsInFront(text).length > 0;
+}
+
+/**
+ * Whether `word` is 今日 or 今晩 and は, and not the greeting it is listed as. A greeting is all of its
+ * clause, 「今日は。」, and so nothing goes on `after` it, not even a comma.
+ */
+export function isNoGreeting(word: string, after: string): boolean {
+  return /^今[日晩]は$/.test(word) && !/^(?:[。．！？!?」』…―—]|$)/.test(after);
+}
+
 function wordBeforeParticle(text: string): string | null {
   return WORD_AND_PARTICLE.exec(text)?.[1] ?? null;
 }
@@ -47,6 +74,7 @@ export function withoutWordAndParticle<T extends SpelledWord>(
   entries: T[],
   entriesOf: (word: string) => readonly SpelledWord[],
 ): T[] {
+  if (isSeveralWordsInKana(text)) return [];
   if (entries.length === 0 || entries.some((entry) => spelledCommonly(entry, text))) return entries;
   const before = wordBeforeParticle(text);
   if (before === null) return withoutLongerLookalikes(text, entries, entriesOf);

@@ -17,7 +17,7 @@ import { getKanjiBatchAsync } from "./furigana-db";
 import { comparableReading } from "./old-kana";
 import type { ReaderBookmarkMembership } from "./types";
 import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
-import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
+import { isNoGreeting, mayBeSeveralWords, withoutWordAndParticle } from "./word-and-particle";
 
 const BATCH_SIZE = 500;
 const MAX_SURFACE_LENGTH = 10;
@@ -486,6 +486,7 @@ function confirmRuns(
     const confirm = (start: number, length: number, listedReading: string | null = null) => {
       const surface = runText.slice(start, start + length);
       const [before = "", after = ""] = [chars[start - 1], chars[start + length]];
+      if (isNoGreeting(surface, after)) return;
       const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
       const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
       const onPage = [...new Set(readings.filter((reading) => reading !== null))].sort();
@@ -852,7 +853,7 @@ export async function analyseHtmlForBookmarks(
     (allRows.get(word) ?? []).map(({ entryId }) => entries.get(entryId)!);
   wordRows = new Map(
     [...allRows].map(([word, rows]) => {
-      if (wordsInFront(word).length === 0) return [word, rows];
+      if (!mayBeSeveralWords(word)) return [word, rows];
       const listed = listedAs.get(word) ?? word;
       const kept = new Set(withoutWordAndParticle(listed, entriesOf(word), entriesOf));
       return [word, rows.filter(({ entryId }) => kept.has(entries.get(entryId)!))];

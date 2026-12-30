@@ -30,7 +30,7 @@ import {
   wordOfLoneKanji,
   type Usage,
 } from "./usage";
-import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
+import { isNoGreeting, withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 import {
   classifyReaderReadingPattern,
   decodeHtmlEntities,
@@ -1345,6 +1345,14 @@ export function stripRubyTags(html: string): string {
 }
 
 /**
+ * Whether は行 is not the は row of the kana table, はぎょう. That is only named before a particle, a mark or
+ * the end: 私は行かない has 行かない, and した行動 has 行動.
+ */
+function isNoKanaRow(surface: string, after: string): boolean {
+  return /^[ぁ-ん]行$/.test(surface) && !/^(?:[のがをにはへともでや]|\P{L}|$)/u.test(after);
+}
+
+/**
  * Apply furigana map to an HTML string.
  *
  * Wraps matched kanji substrings in <ruby>base<rt>reading</rt></ruby>.
@@ -1522,6 +1530,9 @@ export function applyFuriganaToHtml(
         // その事 is no word in その事故.
         const following = remaining.join("");
         if (cutsKanjiWord(following, 0, surface.length, isCommonWord, isVerbForm)) continue;
+        if (isNoKanaRow(surface, following.slice(surface.length))) continue;
+        // 今日はする is found as the greeting with する.
+        if (isNoGreeting(surface.slice(0, 3), following.slice(3))) continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {

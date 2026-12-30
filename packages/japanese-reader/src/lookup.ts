@@ -57,7 +57,13 @@ import {
   wordOfLoneKanji,
   type Usage,
 } from "./usage";
-import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
+import {
+  isNoGreeting,
+  isSeveralWordsInKana,
+  mayBeSeveralWords,
+  withoutWordAndParticle,
+  wordsInFront,
+} from "./word-and-particle";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 
@@ -185,11 +191,14 @@ function neverInflects(entry: ReaderDictEntry): boolean {
  * The entries a drag may answer for a candidate. It refuses one thing, an inflection of
  * what never inflects: 球界 is no reading of きゅうかく. The tap's stricter question loses
  * words here whose tags do not say that they inflect, 酷すぎる and って言う.
+ * `onPage` is the text from the candidate on, for 今日は.
  */
 function entriesADragMayAnswer(
   candidate: TapCandidate,
   entries: ReaderDictEntry[],
+  onPage: string,
 ): ReaderDictEntry[] {
+  if (isNoGreeting(candidate.word, onPage.slice(candidate.word.length))) return [];
   return entries.filter(
     (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
   );
@@ -1577,7 +1586,7 @@ export async function selectionLookup(
     options,
   );
   const trimmed = text.trim();
-  if (wordsInFront(trimmed).length === 0) return;
+  if (!mayBeSeveralWords(trimmed)) return;
   const lookalikes = (await lookupExactJapanese(dictDb, trimmed)).filter(
     ({ id }) => !shown.has(id),
   );
@@ -1622,7 +1631,8 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  const exactSelection = [...trimmed].length >= 2 ? await lookupOnce(trimmed) : [];
+  const isOneWord = [...trimmed].length >= 2 && !isNoGreeting(trimmed, suffix);
+  const exactSelection = isOneWord ? await lookupOnce(trimmed) : [];
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
       asWordLookupResult({
@@ -1691,6 +1701,7 @@ async function lookupWordsOfSelection(
           const entries = entriesADragMayAnswer(
             candidate,
             entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+            expanded.slice(start),
           );
           if (entries.length > 0) {
             if (!guessed) literalMatched = true;
@@ -1739,7 +1750,11 @@ async function lookupWordsOfSelection(
   const fullCandidates = await inOrderOfUse(deinflect(trimmed), lookupOnce);
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
-    const entries = entriesADragMayAnswer(candidate, await lookupOnce(candidate.word));
+    const entries = entriesADragMayAnswer(
+      candidate,
+      await lookupOnce(candidate.word),
+      trimmed + suffix,
+    );
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
         entries,
@@ -1970,6 +1985,7 @@ async function findFirstWord(
       const allEntries = entriesADragMayAnswer(
         candidate,
         entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+        text,
       );
       // Raised by the literal itself, not by what is left after the entries
       // already shown are removed: a literal whose entries were all shown is
@@ -2075,6 +2091,7 @@ async function findBoundaryWord(
         const allEntries = entriesADragMayAnswer(
           candidate,
           entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+          combined.slice(start),
         );
         if (!guessed && allEntries.length > 0) literalMatched = true;
         const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
@@ -2443,6 +2460,7 @@ async function tapOnce(
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
+        if (isNoGreeting(candidate.word, text.slice(start + candidate.word.length))) continue;
         let entries = await lookupOnce(candidate.word);
         // Rewriting a kanji as kana claims the entry is that word spelled
         // differently, so the entry has to contain the kanji. Without this the
@@ -2683,10 +2701,14 @@ async function autoTapOnce(
   // the word walk just refused: 注文したから came back as the surname たから.
   const okuriganaStarts = await okuriganaStartsForTap(text, tapOffset, dictDb);
   const caches = makeTapCaches(dictDb);
-  const [wordResults, nameResults] = await Promise.all([
+  const [wordResults, allNameResults] = await Promise.all([
     tapOnce(text, tapOffset, dictDb, extDb, okuriganaStarts, caches),
     extDb ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts) : Promise.resolve([]),
   ]);
+  // ことに and なのか are names as well, but no more on a page than 殊に and 七日.
+  const nameResults = allNameResults.filter(
+    ({ matchedText }) => !isSeveralWordsInKana(matchedText),
+  );
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.
   const topName = nameResults[0];
