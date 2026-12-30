@@ -2922,8 +2922,8 @@ With counters on it is always there. The reader hands over the extended database
   一時に いちどきに.
 - **A name wins only if the name setting is on** and people were seen with it at least three times, as for a tap: 八代 やしろ. 五十人
   いとひと is a name nobody was seen with.
-- **What goes on behind a count** has the reading it has there: 生 せい in 6年生 and 間 かん in 20年間, taken from 年生 and 年間.
-  A longer word wins, 生まれ in 1995年生まれ. A common word that begins in the counter wins over the count, as for a tap: 年度 in 2020年度.
+- **What goes on behind a count** has the reading it has there: 生 せい in 6年生 and 間 かん in 三年間, taken from 年生 and 年間.
+  A longer word wins, 生まれ in 1995年生まれ. A common word that begins in the counter wins over the count, as for a tap: 年度 in 2020年度, and 年間 in 七年間, where 七年 is no word as 三年 is.
 - **A count is not cut out of a longer one**, by the rules a tap has: 3時 in 3時間 and 二世 in 二世紀末. No word ends inside one:
   第2 in 第21回. So the renderer looks at what stands before and behind.
 - **A number in digits is composed**, 12 じゅうに and not 一二 いちに.
@@ -2945,12 +2945,17 @@ reader's own options and digits in full width. A reading is wrong if any part of
 
 | wrong readings                  | before | today's table | corrected table |
 | ------------------------------- | ------ | ------------- | --------------- |
-| texts and Tatoeba, counters off | @A1    | @A2           | @A3             |
-| texts and Tatoeba, counters on  | @B1    | @B2           | @B3             |
-| books, counters off             | @C1    | @C2           | @C3             |
-| books, counters on              | @D1    | @D2           | @D3             |
+| texts and Tatoeba, counters off | 905    | 20            | 3               |
+| texts and Tatoeba, counters on  | 751    | 20            | 3               |
+| books, counters off             | 1,535  | 16            | 2               |
+| books, counters on              | 1,219  | 16            | 2               |
 
-"Before" is with today's table. With names on the figures are the same but for the names below. @Z
+"Before" is with today's table. With names on the figures are the same but for the names below. In
+another 48 places ２ヶ月 had no reading over its number at all, as a digit before ヶ was not looked at. Now one has none, 〇〇〇年.
+
+Every other reading of a third of the books, an eighth of Tatoeba and the texts was compared as well: 1,899 sentences
+change with counters off, 1,383 with them on. With them on 40 readings over a count go. They are fractions, a piece of 一〇五行 or 221年間, and 七年 where 年間 is
+the word.
 
 **Accepted, by name:**
 
@@ -2963,6 +2968,21 @@ reader's own options and digits in full width. A reading is wrong if any part of
 - 十四 in 十四、五歳 is still じゅうし, the word.
 - A count longer than ten characters stays in pieces, as every surface does.
 - A count that crosses markup stays in pieces, １<b>８歳</b>.
+- A reader with names and counters off and rules for words on sees the page repainted once when the extended dictionary
+  comes, as one with names on did before. Without it the page opens at once and has its counts in pieces.
+
+**What it costs.** Three pages of text, as the reader builds them at once, median and worst of 20, both versions in turn in
+one process, in ms:
+
+| page                         | `master`      | now           |
+| ---------------------------- | ------------- | ------------- |
+| Bocchan                      | 126.4 / 141.6 | 128.6 / 145.1 |
+| with ruby of its own         | 114.1 / 124.7 | 114.3 / 124.8 |
+| nothing but dates and prices | 115.3 / 118.1 | 101.4 / 104.0 |
+
+The first version took half as long again on the last. Three things keep it down: the text before a surface is looked up only
+for a surface with a number in it or a counter in front; the table is asked once for each counter as long as the
+dictionaries are the same; and a run of digits is extracted from its first digit only, not ９０年 from １９９０年.
 
 **Not changed:** 四五日 is し and いつか, where it is しごにち. 五分 in kanji is ごぶ, also in 五分間 with today's table. 後 behind 日, 分,
 週間 and ヶ月 is あと and 間 behind ヶ月 あいだ, where they are ご and かん: no word of the dictionary tells it, as 年後 does for 年.
