@@ -767,14 +767,12 @@ changes but those that got a particle and する in one.
   answer there, 啜る and さす, and where it has none the two are split.
 - **Entries of their own stay** where they are common or a conjunction: として, とする, もしくは, 音がする, 恋をする,
   しかしながら. にして, をして, にせよ and からして are entries too, but rare ones, and the tap splits them as it must in 仕事をして.
-- A drag and the first word of a paragraph ask the same, and there a common word goes first that has
+- A drag asks the same, and there a common word goes first that has
   the span as a form of its own, 押す for おした. A drag gives both words if it reaches
   into する, and neither again if it was shown.
 - **A drag that begins after the particle** gives する, unless a longer word begins there: 親しい in 彼の[したしい友], 鋭い,
   出来事, 支度. A drag that begins inside する,
   し[た。], gives する and not 下, and one that begins inside から, か[らできている], gives から and できる.
-- **The first word of a paragraph** has nothing before it, so an entry written so goes first unless it
-  inflects: やしろ is 社 there and not や.
 
 | taps, right entry first | before | after  | won | lost |
 | ----------------------- | ------ | ------ | --- | ---- |
@@ -2393,7 +2391,7 @@ not one of the 15 and 20 characters. `tapOffset` counts it, as a place in that t
 That does no harm: an answer cannot hold one, so what is marked is found from the tapped character, on its side.
 
 **A line break and not a cut.** A text that began with the paragraph would send each first character down the path
-for the start of a loaded text, `smartLookup()`, which knows no counts.
+that the start of a loaded text then had, which knew no counts. It is gone, see "The first character of a text".
 
 Before and after, on 103 of the 147 books of JTN-223, the others being marked up by Aozora:
 
@@ -2420,6 +2418,27 @@ the text without it, since theirs is a field for one line. Saved words and a lon
   the same tap answers behind a full stop.
 - A sentence of over 1,000 characters is cut anywhere to be loaded, and the page shows a new line there. A word at the
   cut is no longer whole: 九執|暦. That was at 23 of 1,691 cuts, for books read from the start.
+
+### The first character of a text is tapped like any other
+
+2026-12-31, JTN-244. The first character of the loaded text had a path of its own, `smartLookup` and `autoLookup`, which took the
+longest entry: 今日は雨だ was こんにちは, 一 of 一九四五年 一九 and その事故 その事. They are removed, and `smartLookupWithOffset`
+and `autoLookupWithOffset` answer there as at any other start.
+
+| first words, right entry first | old path |    now | won | lost |
+| ------------------------------ | -------: | -----: | --: | ---: |
+| Tatoeba, 20,690 sentences      |   19,449 | 19,863 | 493 |   79 |
+| the same in auto mode          |   19,385 | 19,802 | 495 |   78 |
+
+What was lost had the same answer behind a 。 before. If every paragraph in the 147 books opened the text, 2,927 of 39,558 would
+change, and each answers now as it does behind a 。, a line break or an ideographic space. Of 100 at random 46 are better, 25
+were wrong and still are, and 29 are worse:
+
+- **A kanji alone before another kanji**, 14 of them: 木下 has もく, 野口 や, 神尾 しん and 旅七日 りょ, where the old path had the
+  word read kun. The same rule (`maybeSortSingleKanjiTapEntries`) is what makes 関羽, 孫権 and 平次 right. 其 is し, 5 of them.
+- The rest are さては, されば, こよなき and other words that lose their end, as elsewhere.
+
+やしろの前 is や and しろ now, where it was 社. No sentence and no paragraph measured begins so.
 
 ### A particle does not begin a word that the next character knows better
 
@@ -2491,8 +2510,10 @@ line break, 。, ！, ？ or an opening bracket), of two answers in kana that be
 
 - **if it is a particle of one kana**, but と, which a quotation has in front of it: 今日は！　とすぼめた is not 賭す, or
 - **if what it leaves over is no such particle**: ぐ of もうすぐ. それは leaves は, so it stays それ.
-- **Unless the next word reaches further**, a common one, inflected or not: もう|これ and もう|こわくない are not 猛虎.
-- **Nor does one more kana win over この, その, あの and どの**: この|子 is not 海鼠子, この|ご婦人 not この期 and その|うなり声 not 嗉嚢.
+- **Unless the next word reaches further**, a common one, inflected or not: もう|これ and もう|こわくない are not 猛虎. Words that are
+  several in kana count too, また|なのか is not またな. What runs into katakana does not: あジ of やあジョン is no 味. That
+  won 3 first words of 20,452 and lost none.
+- **Nor does a longer word win over この, その, あの and どの**: この|子 is not 海鼠子, この|ご婦人 not この期 and その|うなり声 not 嗉嚢.
 
 Words with a kanji and inflected forms are not touched, so counts and その事故 are as before. As one word ひどい風 is ひどい風邪, and
 できましたら no form of 出来る.
@@ -2538,8 +2559,8 @@ has くやんだ, which begins in the word before and not at a start.
 
 **Rejected:**
 
-- **An adverb, a conjunction or a cry wins also if it leaves a particle.** On 5,782 first words 13 won and 18 lost, mostly
-  ここに 個々に and それを. With expressions among them, それは and これは, 14 won and 83 lost.
+- **An adverb, a conjunction or a cry wins also if it leaves a particle.** On 13,614 first words 18 won, あんなに and まずは, and
+  10 lost, かわいそうに and いっしょに. With expressions among them, それは and これは, 22 won and 457 lost. Before JTN-192 it was 13 and 18.
 - **Only words that belong in kana may win.** 72 won and 13 lost for 83 and 6: オウム and いかだ are lost.
 - **Only a next word that belongs in kana stops it.** 85 won and 23 lost: うわさ, お金.
 - **Only a next word in its dictionary form stops it.** もうこわくない had 猛虎, よくきこえない 翌期 and なんていったの 南庭.

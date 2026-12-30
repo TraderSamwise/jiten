@@ -7,7 +7,7 @@
  *
  * Test strategy:
  * - Pure unit tests of deinflect() (no DB needed)
- * - Integration tests of smartLookup() against real dictionary.db
+ * - Integration tests of the lookup against real dictionary.db
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
@@ -985,14 +985,14 @@ describe("generateLookupCandidates", () => {
 
 // ═══════════════════════════════════════════════════════════════════
 // 13. SIMULATED SELECTION SEGMENTATION
-//     When a user selects a phrase, we run smartLookup on it.
+//     When a user selects a phrase, we look it up.
 //     Test that generateLookupCandidates produces the right candidates
 //     for multi-word selections.
 // ═══════════════════════════════════════════════════════════════════
 
 describe("Selection segmentation scenarios", () => {
   test("phrase: 猫が食べた — generates candidates for both 猫 and 食べた", () => {
-    // When processing "猫が食べた", smartLookup tries substrings from longest down.
+    // When processing "猫が食べた", the lookup tries substrings from longest down.
     // We should find:
     // - Full string "猫が食べた" (unlikely to match anything)
     // - "猫が食べ" → probably no match
@@ -1008,7 +1008,7 @@ describe("Selection segmentation scenarios", () => {
     expect(candidates.some((c) => c.matchedText === "猫" && c.searchWord === "猫")).toBe(true);
 
     // Should have deinflection of 食べた (not matching from text start though —
-    // smartLookup only tries prefixes, not arbitrary substrings)
+    // these are only prefixes, not arbitrary substrings)
   });
 
   test("phrase: 彼は走っている — longest match first", () => {

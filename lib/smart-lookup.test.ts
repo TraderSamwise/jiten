@@ -22,7 +22,6 @@ import {
 } from "../packages/japanese-reader/src/deinflect";
 import {
   autoLookupWithOffset,
-  smartLookup,
   smartLookupWithOffset,
 } from "../packages/japanese-reader/src/lookup";
 import { hasBothDbs } from "../test/dictionary-db";
@@ -49,6 +48,8 @@ interface LookupHit {
   reasons: string[];
   results: DictResult[];
 }
+
+type Answer = Omit<LookupHit, "searchWord">;
 
 // ─── Test harness: simplified search that mirrors production logic ───
 
@@ -136,50 +137,29 @@ function searchJapaneseSimple(query: string, limit: number = 5): DictResult[] {
   }));
 }
 
-/**
- * Simulates the full smartLookup pipeline using better-sqlite3.
- * Returns all hits found for the given text.
- */
-function simulateSmartLookup(text: string, maxLen: number = 15): LookupHit[] {
-  const effectiveMaxLen = Math.min(text.length, maxLen);
-  const substrings = generateSubstrings(text, effectiveMaxLen);
-  const hits: LookupHit[] = [];
-  const seenEntryIds = new Set<number>();
-
-  for (const substr of substrings) {
-    const candidates = deinflect(substr);
-
-    for (const candidate of candidates) {
-      const results = searchJapaneseSimple(candidate.word, 5);
-      const newResults = results.filter((r) => !seenEntryIds.has(r.entryId));
-
-      if (newResults.length > 0) {
-        for (const r of newResults) seenEntryIds.add(r.entryId);
-        hits.push({
-          matchedText: substr,
-          searchWord: candidate.word,
-          reasons: candidate.reasons,
-          results: newResults,
-        });
-      }
-    }
-
-    // Same early-stop logic as production
-    const currentLen = substr.length;
-    if (hits.length > 0 && currentLen < effectiveMaxLen - 2) break;
-  }
-
-  return hits;
+/** What a tap on the first character of `text` answers, by the code that the app ships. */
+async function tapFirstWord(text: string): Promise<Answer[]> {
+  const results = await smartLookupWithOffset(text, 0, dictDbAsync, extendedDbAsync);
+  return results.map(({ matchedText, deinflectReasons, entries }) => ({
+    matchedText,
+    reasons: deinflectReasons,
+    results: entries.map((entry) => ({
+      entryId: entry.id,
+      kanjiTexts: entry.kanji.map(({ text: written }) => written),
+      kanaTexts: entry.kana.map(({ text: read }) => read),
+      glossTexts: entry.senses.flatMap(({ glosses }) => glosses.map(({ text: gloss }) => gloss)),
+    })),
+  }));
 }
 
 // Helper: check if any hit contains a specific kanji or kana in its results
-function hitsContainWord(hits: LookupHit[], word: string): boolean {
+function hitsContainWord(hits: Answer[], word: string): boolean {
   return hits.some((h) =>
     h.results.some((r) => r.kanjiTexts.includes(word) || r.kanaTexts.includes(word)),
   );
 }
 
-function hitsContainGloss(hits: LookupHit[], substring: string): boolean {
+function hitsContainGloss(hits: Answer[], substring: string): boolean {
   return hits.some((h) =>
     h.results.some((r) =>
       r.glossTexts.some((g) => g.toLowerCase().includes(substring.toLowerCase())),
@@ -529,32 +509,32 @@ function simulateSmartLookupWithOffset(
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Basic word lookup (dictionary form)", () => {
-  test("猫 — finds 'cat'", () => {
-    const hits = simulateSmartLookup("猫です");
+  test("猫 — finds 'cat'", async () => {
+    const hits = await tapFirstWord("猫です");
     expect(hitsContainWord(hits, "猫")).toBe(true);
     expect(hitsContainGloss(hits, "cat")).toBe(true);
   });
 
-  test("食べる — finds 'to eat'", () => {
-    const hits = simulateSmartLookup("食べる");
+  test("食べる — finds 'to eat'", async () => {
+    const hits = await tapFirstWord("食べる");
     expect(hitsContainWord(hits, "食べる")).toBe(true);
     expect(hitsContainGloss(hits, "eat")).toBe(true);
   });
 
-  test("運河 — finds 'canal'", () => {
-    const hits = simulateSmartLookup("運河の近く");
+  test("運河 — finds 'canal'", async () => {
+    const hits = await tapFirstWord("運河の近く");
     expect(hitsContainWord(hits, "運河")).toBe(true);
     expect(hitsContainGloss(hits, "canal")).toBe(true);
   });
 
-  test("美しい — finds 'beautiful'", () => {
-    const hits = simulateSmartLookup("美しい花");
+  test("美しい — finds 'beautiful'", async () => {
+    const hits = await tapFirstWord("美しい花");
     expect(hitsContainWord(hits, "美しい")).toBe(true);
     expect(hitsContainGloss(hits, "beautiful")).toBe(true);
   });
 
-  test("学校 — finds 'school'", () => {
-    const hits = simulateSmartLookup("学校に行く");
+  test("学校 — finds 'school'", async () => {
+    const hits = await tapFirstWord("学校に行く");
     expect(hitsContainWord(hits, "学校")).toBe(true);
     expect(hitsContainGloss(hits, "school")).toBe(true);
   });
@@ -565,52 +545,52 @@ describeWithDb("Basic word lookup (dictionary form)", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Inflected verb lookup", () => {
-  test("食べました (past polite) → 食べる", () => {
-    const hits = simulateSmartLookup("食べました。");
+  test("食べました (past polite) → 食べる", async () => {
+    const hits = await tapFirstWord("食べました。");
     expect(hitsContainWord(hits, "食べる")).toBe(true);
     // Should have deinflection reason
     const hit = hits.find((h) => h.results.some((r) => r.kanjiTexts.includes("食べる")));
     expect(hit?.reasons.length).toBeGreaterThan(0);
   });
 
-  test("書いた (godan past) → 書く", () => {
-    const hits = simulateSmartLookup("書いた手紙");
+  test("書いた (godan past) → 書く", async () => {
+    const hits = await tapFirstWord("書いた手紙");
     expect(hitsContainWord(hits, "書く")).toBe(true);
   });
 
-  test("読んでいる (progressive) → includes 読む", () => {
-    const hits = simulateSmartLookup("読んでいる本");
+  test("読んでいる (progressive) → includes 読む", async () => {
+    const hits = await tapFirstWord("読んでいる本");
     // Should find 読む through deinflection chain
     expect(hitsContainWord(hits, "読む")).toBe(true);
   });
 
-  test("走っている (progressive godan-る) → 走る", () => {
-    const hits = simulateSmartLookup("走っている");
+  test("走っている (progressive godan-る) → 走る", async () => {
+    const hits = await tapFirstWord("走っている");
     expect(hitsContainWord(hits, "走る")).toBe(true);
   });
 
-  test("話さない (negative) → 話す", () => {
-    const hits = simulateSmartLookup("話さないでください");
+  test("話さない (negative) → 話す", async () => {
+    const hits = await tapFirstWord("話さないでください");
     expect(hitsContainWord(hits, "話す")).toBe(true);
   });
 
-  test("帰ります (polite) → 帰る", () => {
-    const hits = simulateSmartLookup("帰ります");
+  test("帰ります (polite) → 帰る", async () => {
+    const hits = await tapFirstWord("帰ります");
     expect(hitsContainWord(hits, "帰る")).toBe(true);
   });
 
-  test("泳いで (te-form) → 泳ぐ", () => {
-    const hits = simulateSmartLookup("泳いでいる");
+  test("泳いで (te-form) → 泳ぐ", async () => {
+    const hits = await tapFirstWord("泳いでいる");
     expect(hitsContainWord(hits, "泳ぐ")).toBe(true);
   });
 
-  test("遊んだ (past) → 遊ぶ", () => {
-    const hits = simulateSmartLookup("遊んだ後");
+  test("遊んだ (past) → 遊ぶ", async () => {
+    const hits = await tapFirstWord("遊んだ後");
     expect(hitsContainWord(hits, "遊ぶ")).toBe(true);
   });
 
-  test("待って (te-form) → 待つ", () => {
-    const hits = simulateSmartLookup("待ってください");
+  test("待って (te-form) → 待つ", async () => {
+    const hits = await tapFirstWord("待ってください");
     expect(hitsContainWord(hits, "待つ")).toBe(true);
   });
 });
@@ -620,24 +600,24 @@ describeWithDb("Inflected verb lookup", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Irregular verb lookup", () => {
-  test("した (suru past) → する", () => {
-    const hits = simulateSmartLookup("した事");
+  test("した (suru past) → する", async () => {
+    const hits = await tapFirstWord("した事");
     expect(hitsContainWord(hits, "為る") || hitsContainWord(hits, "する")).toBe(true);
   });
 
-  test("勉強しました (compound suru) → 勉強", () => {
-    const hits = simulateSmartLookup("勉強しました");
+  test("勉強しました (compound suru) → 勉強", async () => {
+    const hits = await tapFirstWord("勉強しました");
     // Should find 勉強する or 勉強
     expect(hitsContainWord(hits, "勉強") || hitsContainGloss(hits, "study")).toBe(true);
   });
 
-  test("来た (kuru past) → 来る", () => {
-    const hits = simulateSmartLookup("来た人");
+  test("来た (kuru past) → 来る", async () => {
+    const hits = await tapFirstWord("来た人");
     expect(hitsContainWord(hits, "来る")).toBe(true);
   });
 
-  test("行った (iku special past) → 行く", () => {
-    const hits = simulateSmartLookup("行った事がある");
+  test("行った (iku special past) → 行く", async () => {
+    const hits = await tapFirstWord("行った事がある");
     expect(hitsContainWord(hits, "行く")).toBe(true);
   });
 });
@@ -647,18 +627,18 @@ describeWithDb("Irregular verb lookup", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Adjective lookup", () => {
-  test("高かった (past) → 高い", () => {
-    const hits = simulateSmartLookup("高かった建物");
+  test("高かった (past) → 高い", async () => {
+    const hits = await tapFirstWord("高かった建物");
     expect(hitsContainWord(hits, "高い")).toBe(true);
   });
 
-  test("寒くない (negative) → 寒い", () => {
-    const hits = simulateSmartLookup("寒くないです");
+  test("寒くない (negative) → 寒い", async () => {
+    const hits = await tapFirstWord("寒くないです");
     expect(hitsContainWord(hits, "寒い")).toBe(true);
   });
 
-  test("美味しくて (te-form) → 美味しい", () => {
-    const hits = simulateSmartLookup("美味しくて安い");
+  test("美味しくて (te-form) → 美味しい", async () => {
+    const hits = await tapFirstWord("美味しくて安い");
     expect(hitsContainWord(hits, "美味しい")).toBe(true);
   });
 });
@@ -669,8 +649,8 @@ describeWithDb("Adjective lookup", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Longest match preference", () => {
-  test("学校 is found before 学 when tapping on 学校", () => {
-    const hits = simulateSmartLookup("学校に行く");
+  test("学校 is found before 学 when tapping on 学校", async () => {
+    const hits = await tapFirstWord("学校に行く");
     // First hit should be for the longer match
     const firstKanjiHit = hits.find((h) => h.results.some((r) => r.kanjiTexts.length > 0));
     if (firstKanjiHit) {
@@ -679,8 +659,8 @@ describeWithDb("Longest match preference", () => {
     }
   });
 
-  test("食べ物 is found as compound before 食べ or 食", () => {
-    const hits = simulateSmartLookup("食べ物を買う");
+  test("食べ物 is found as compound before 食べ or 食", async () => {
+    const hits = await tapFirstWord("食べ物を買う");
     expect(hitsContainWord(hits, "食べ物")).toBe(true);
   });
 });
@@ -691,34 +671,34 @@ describeWithDb("Longest match preference", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Real reading scenarios", () => {
-  test("吾輩は猫である — finds the novel title entry", () => {
-    const hits = simulateSmartLookup("吾輩は猫である");
+  test("吾輩は猫である — finds the novel title entry", async () => {
+    const hits = await tapFirstWord("吾輩は猫である");
     // The full phrase is a dictionary entry (I Am a Cat by Natsume Soseki)
     expect(hitsContainWord(hits, "吾輩は猫である")).toBe(true);
   });
 
-  test("吾輩 — standalone lookup finds the word", () => {
-    const hits = simulateSmartLookup("吾輩は");
+  test("吾輩 — standalone lookup finds the word", async () => {
+    const hits = await tapFirstWord("吾輩は");
     expect(hitsContainWord(hits, "吾輩")).toBe(true);
   });
 
-  test("それから — conjunction", () => {
-    const hits = simulateSmartLookup("それから彼は");
+  test("それから — conjunction", async () => {
+    const hits = await tapFirstWord("それから彼は");
     expect(hitsContainWord(hits, "それから") || hitsContainGloss(hits, "and then")).toBe(true);
   });
 
-  test("分からなかった — negative past of 分かる", () => {
-    const hits = simulateSmartLookup("分からなかった");
+  test("分からなかった — negative past of 分かる", async () => {
+    const hits = await tapFirstWord("分からなかった");
     expect(hitsContainWord(hits, "分かる") || hitsContainWord(hits, "分る")).toBe(true);
   });
 
-  test("思っていた — past progressive of 思う", () => {
-    const hits = simulateSmartLookup("思っていた");
+  test("思っていた — past progressive of 思う", async () => {
+    const hits = await tapFirstWord("思っていた");
     expect(hitsContainWord(hits, "思う")).toBe(true);
   });
 
-  test("見つけられなかった — potential negative past of 見つける", () => {
-    const hits = simulateSmartLookup("見つけられなかった");
+  test("見つけられなかった — potential negative past of 見つける", async () => {
+    const hits = await tapFirstWord("見つけられなかった");
     // Through chain: 見つけられなかった → 見つけられる → 見つける
     expect(
       hitsContainWord(hits, "見つける") ||
@@ -727,8 +707,8 @@ describeWithDb("Real reading scenarios", () => {
     ).toBe(true);
   });
 
-  test("kana-only word: おはよう", () => {
-    const hits = simulateSmartLookup("おはようございます");
+  test("kana-only word: おはよう", async () => {
+    const hits = await tapFirstWord("おはようございます");
     expect(
       hitsContainWord(hits, "お早う") ||
         hitsContainGloss(hits, "good morning") ||
@@ -736,12 +716,11 @@ describeWithDb("Real reading scenarios", () => {
     ).toBe(true);
   });
 
-  test("三日目 → finds 三日 with みっか", () => {
-    const hits = simulateSmartLookup("三日目");
+  test("三日目 → finds 三日 with みっか", async () => {
+    const hits = await tapFirstWord("三日目");
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "三日")).toBe(true);
     expect(hits[0].matchedText).toBe("三日");
-    expect(hits[0].searchWord).toBe("三日");
     expect(hits[0].results.some((result) => result.kanaTexts.includes("みっか"))).toBe(true);
   });
 });
@@ -751,17 +730,17 @@ describeWithDb("Real reading scenarios", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Result deduplication", () => {
-  test("same entry is not returned multiple times", () => {
-    const hits = simulateSmartLookup("食べました");
+  test("same entry is not returned multiple times", async () => {
+    const hits = await tapFirstWord("食べました");
     const allEntryIds = hits.flatMap((h) => h.results.map((r) => r.entryId));
     const unique = new Set(allEntryIds);
     expect(allEntryIds.length).toBe(unique.size);
   });
 
-  test("食べる: multiple paths lead to same entry, but entry appears once", () => {
+  test("食べる: multiple paths lead to same entry, but entry appears once", async () => {
     // 食べた could match via ichidan past and other rules
     // The same 食べる entry should only appear once
-    const hits = simulateSmartLookup("食べた");
+    const hits = await tapFirstWord("食べた");
     const taberuEntries = hits.flatMap((h) =>
       h.results.filter((r) => r.kanjiTexts.includes("食べる")),
     );
@@ -776,11 +755,11 @@ describeWithDb("Result deduplication", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Early stop behavior", () => {
-  test("stops trying shorter substrings after finding results", () => {
+  test("stops trying shorter substrings after finding results", async () => {
     // For a long text, once we find matches we shouldn't keep going to length 1
     // This is a behavioral property — we check it by verifying we don't find
     // results for very short substrings when long ones already matched
-    const hits = simulateSmartLookup("食べました。彼は走っている。");
+    const hits = await tapFirstWord("食べました。彼は走っている。");
 
     // We should have found 食べる (from 食べました)
     expect(hitsContainWord(hits, "食べる")).toBe(true);
@@ -795,14 +774,14 @@ describeWithDb("Early stop behavior", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Katakana and loanwords", () => {
-  test("コーヒー — coffee", () => {
-    const hits = simulateSmartLookup("コーヒーを飲む");
+  test("コーヒー — coffee", async () => {
+    const hits = await tapFirstWord("コーヒーを飲む");
     expect(hitsContainWord(hits, "コーヒー")).toBe(true);
     expect(hitsContainGloss(hits, "coffee")).toBe(true);
   });
 
-  test("テレビ — television", () => {
-    const hits = simulateSmartLookup("テレビを見る");
+  test("テレビ — television", async () => {
+    const hits = await tapFirstWord("テレビを見る");
     expect(hitsContainWord(hits, "テレビ")).toBe(true);
   });
 });
@@ -812,24 +791,23 @@ describeWithDb("Katakana and loanwords", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Lookup edge cases", () => {
-  test("single character: 日", () => {
-    const hits = simulateSmartLookup("日");
+  test("single character: 日", async () => {
+    const hits = await tapFirstWord("日");
     expect(hits.length).toBeGreaterThan(0);
   });
 
-  test("particle-only: は", () => {
-    const hits = simulateSmartLookup("は");
+  test("particle-only: は", async () => {
+    const hits = await tapFirstWord("は");
     // は should match the topic particle
     expect(hits.length).toBeGreaterThan(0);
   });
 
-  test("very long text truncates to maxLen", () => {
+  test("a long text answers no more than 15 characters", async () => {
     const longText = "私は毎朝六時に起きて朝ご飯を食べてから学校に行きます。";
-    const hits = simulateSmartLookup(longText, 10);
+    const hits = await tapFirstWord(longText);
     // Should not crash and should find something
     expect(hits.length).toBeGreaterThan(0);
-    // First matched text should not exceed maxLen
-    expect(hits[0].matchedText.length).toBeLessThanOrEqual(10);
+    expect(hits[0].matchedText.length).toBeLessThanOrEqual(15);
   });
 });
 
@@ -1025,7 +1003,7 @@ describeWithDb("Production counter-aware lookup", () => {
   });
 
   test("full lookup returns 二人 with ふたり", async () => {
-    const hits = await smartLookup("二人で", dictDbAsync, extendedDbAsync);
+    const hits = await smartLookupWithOffset("二人で", 0, dictDbAsync, extendedDbAsync);
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].matchedText).toBe("二人");
     expect(hits[0].entries.some((entry) => entry.kana.some((kana) => kana.text === "ふたり"))).toBe(
@@ -1064,15 +1042,15 @@ describeWithDb("Production counter-aware lookup", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("若くもない disambiguation — prefer common 若い over rare 如く", () => {
-  test("若くもない → finds 若い (young), not 如く (to match)", () => {
-    const hits = simulateSmartLookup("若くもないという");
+  test("若くもない → finds 若い (young), not 如く (to match)", async () => {
+    const hits = await tapFirstWord("若くもないという");
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "若い")).toBe(true);
     expect(hitsContainWord(hits, "如く")).toBe(false);
   });
 
-  test("若く as isolated selection → prefers 若い over 如く", () => {
-    const hits = simulateSmartLookup("若く");
+  test("若く as isolated selection → prefers 若い over 如く", async () => {
+    const hits = await tapFirstWord("若く");
     expect(hits.length).toBeGreaterThan(0);
     // Should find 若い (common, priority 65) not 如く (uncommon, priority 0)
     expect(hitsContainWord(hits, "若い")).toBe(true);

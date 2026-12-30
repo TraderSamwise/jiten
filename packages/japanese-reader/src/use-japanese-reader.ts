@@ -34,18 +34,15 @@ import {
   type FuriganaEntry,
   type FuriganaKanjiSet,
 } from "./furigana";
-import { tapInOldForms } from "./lookup-old-forms";
 import { furiganaReadingCandidates, type FuriganaReadingCandidate } from "./furigana-pins";
 import type { FuriganaMatchLevel, ReaderFuriganaRule } from "./furigana-types";
 import {
-  autoLookup,
   autoLookupWithOffset,
   autoSelectionLookup,
   nameLookup,
   nameLookupWithOffset,
   okuriganaStartsForTap,
   selectionLookup,
-  smartLookup,
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
@@ -1809,34 +1806,26 @@ export function useJapaneseReader({
               );
             }
           } else {
-            const tapOffset = msg.tapOffset as number | undefined;
+            const tapOffset = msg.tapOffset as number;
             // Name mode walks spans too, so it refuses the same starts a word
             // walk does: without this, 注文したから answers the surname たから
             // from inside 注文した.
             const nameModeStarts =
-              isNameMode && dictDb && tapOffset && tapOffset > 0
+              isNameMode && dictDb && tapOffset > 0
                 ? await okuriganaStartsForTap(text, tapOffset, dictDb)
                 : undefined;
             const results = isNameMode
-              ? tapOffset && tapOffset > 0
+              ? tapOffset > 0
                 ? await nameLookupWithOffset(text, tapOffset, extendedDb!, nameModeStarts)
                 : await nameLookup(text, extendedDb!)
               : isAutoMode
-                ? tapOffset && tapOffset > 0
-                  ? await autoLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
-                  : await tapInOldForms(text, 0, (written) =>
-                      autoLookup(written, dictDb!, extendedDb),
-                    )
-                : tapOffset && tapOffset > 0
-                  ? await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
-                  : await tapInOldForms(text, 0, (written) =>
-                      smartLookup(written, dictDb!, extendedDb),
-                    );
+                ? await autoLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
+                : await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb);
 
             setLookupResults(results);
             appendBookmarkedWordsInSpan(
               placementId,
-              tapOffset ?? 0,
+              tapOffset,
               results,
               (msg.run as string | null) ?? null,
               (msg.runOffset as number | null) ?? null,
@@ -1855,8 +1844,8 @@ export function useJapaneseReader({
             // highlight now would wipe it and paint a different word under the
             // open sheet.
             if (results.length > 0 && placementId === highlightPlacementRequestRef.current) {
-              const matchStart = results[0].matchStart ?? (tapOffset || 0);
-              const startDelta = matchStart - (tapOffset || 0);
+              const matchStart = results[0].matchStart ?? tapOffset;
+              const startDelta = matchStart - tapOffset;
               readerViewRef.current?.postMessage(
                 JSON.stringify({
                   type: "highlight",
