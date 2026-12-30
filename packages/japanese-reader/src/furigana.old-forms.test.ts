@@ -1,4 +1,4 @@
-/** JTN-242: 讀者 is read as 読者 is, and no kanji beside one that is not known is read alone. */
+/** JTN-242: 讀者 is read as 読者 is, and beside an old form that is not known, no kanji has the reading of a name. */
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -17,6 +17,7 @@ const LEVELS = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: tr
 const settings: ReaderFuriganaSettings = {
   ...defaultReaderFuriganaSettings,
   showNames: true,
+  showCounters: true,
   ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: LEVELS },
 };
 const lone = (reading: string) => ({ reading, kanjiPartLen: 1, wordJlpt: 5 }) as FuriganaEntry;
@@ -95,16 +96,30 @@ describe.skipIf(!hasBothDbs)("furigana from the dictionary", () => {
     ["樣々な", "[樣々:さまざま]な"],
     // An inflected form, with its ending as the page has it.
     ["引繼いだ", "[引繼:ひきつ]いだ"],
+    // Counts, which have a table of their own: はちまき is a word too.
+    ["八卷と六體", "[八卷:はっかん]と[六體:ろくたい]"],
+    ["3臺の車", "[3臺:さんだい]の[車:くるま]"],
+    ["一萬", "[一萬:いちまん]"],
     // The dictionary has this spelling.
     ["學校", "[學校:がっこう]"],
     // A lone kanji is read as before: 真 would be しん, 伝 つて.
     ["眞の傳", "[眞:まこと]の[傳:でん]"],
     ["寫樂", "寫樂"],
+    // A name for just this spelling gives way to a word, さわやま to たくさん, but not where the
+    // dictionary has a word with its reading.
+    ["澤山の人", "[澤山:たくさん]の[人:ひと]"],
+    ["兩國の橋", "[兩國:りょうごく]の[橋:はし]"],
   ])("reads %s", async (text, expected) => {
     const html = `<p>${text}</p>`;
     const surfaces = extractSurfacesFromHtml(html, allKanji);
     expect(render(html, await resolveFuriganaBatch(surfaces, wrap(dict!), wrap(ext!)))).toBe(
       expected,
     );
+  });
+
+  it("sorts a word into on and kun by its new forms", async () => {
+    const words = await resolveFuriganaBatch(["說明", "説明", "眞"], wrap(dict!), wrap(ext!));
+    expect(words["說明"].readingPattern).toBe("mostly_onyomi");
+    expect(words["說明"].readingPattern).toBe(words["説明"].readingPattern);
   });
 });

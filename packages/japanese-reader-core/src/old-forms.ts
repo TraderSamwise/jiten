@@ -1,6 +1,6 @@
 import { isKanji } from "./japanese-text";
 
-/** An old form or another way to write a kanji, then the form in use today, and so on. */
+/** An old form or another way to write a kanji, then the one form that stands for both here, and so on. */
 const FORMS =
   "亞亜惡悪壓圧圍囲醫医爲為壹壱隱隠榮栄營営衞衛驛駅圓円鹽塩緣縁艷艶應応歐欧毆殴櫻桜奧奥橫横溫温穩穏假仮價価畫画會会壞壊懷懐繪絵擴拡殼殻覺覚學学嶽岳樂楽勸勧卷巻歡歓罐缶觀観閒間關関" +
   "陷陥巖巌顏顔歸帰氣気龜亀僞偽戲戯犧犠舊旧據拠擧挙虛虚峽峡挾挟狹狭鄕郷曉暁區区驅駆勳勲薰薫羣群徑径惠恵溪渓經経繼継莖茎螢蛍輕軽鷄鶏雞鶏藝芸擊撃缺欠儉倹劍剣劒剣圈圏檢検權権獻献縣県" +

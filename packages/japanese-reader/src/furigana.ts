@@ -185,6 +185,8 @@ export interface DictMatch {
    * a digit it can be the other: 心中 is しんちゅう, but 心中する しんじゅうする and 1行 mostly a line.
    */
   asWritten?: DictMatch;
+  /** Of a word that is there in new forms only: all that its spelling is read as. */
+  readingsInNewForms?: readonly string[];
 }
 
 interface WordMatch extends DictMatch {
@@ -222,11 +224,13 @@ async function batchLookupCounters(
   const result = new Map<string, CounterMatch>();
   if (!extDb || surfaces.length === 0) return result;
 
-  // A page can write one count three ways: 二分, 2分 and ２分.
+  // A page can write one count three ways, 二分, 2分 and ２分, and 八巻 as 八卷 too.
   const surfacesByForm = new Map<string, string[]>();
   for (const surface of surfaces) {
-    const form = normalizeDigitsToKanji(surface);
-    surfacesByForm.set(form, [...(surfacesByForm.get(form) ?? []), surface]);
+    const written = normalizeDigitsToKanji(surface);
+    for (const form of new Set([written, inNewForms(written)])) {
+      surfacesByForm.set(form, [...(surfacesByForm.get(form) ?? []), surface]);
+    }
   }
 
   const allForms = [...surfacesByForm.keys()];
@@ -481,7 +485,12 @@ async function batchLookup(
     const word = listedAs(written);
     const onPage = <Match extends DictMatch | null | undefined>(match: Match): Match =>
       match && word !== written && match.kanjiForm === word
-        ? { ...match, kanjiForm: written, asWritten: onPage(match.asWritten) }
+        ? {
+            ...match,
+            kanjiForm: written,
+            asWritten: onPage(match.asWritten),
+            readingsInNewForms: ids.flatMap((id) => entryKana.get(id) ?? []),
+          }
         : match;
     const entries = withoutWordAndParticle(word, entriesOf(word), entriesOf);
     const kunReadings = kunReadingsByLiteral.get(word);
@@ -964,9 +973,13 @@ export async function resolveFuriganaBatch(
             } satisfies AutoNameWordCandidate,
           )
         : null;
+    // 兩國 is a name, りょうごく, and one of the words 両国 is read so too.
+    const isNameOfWord =
+      !!bestNameMatch &&
+      !!bestWordMatch?.match.readingsInNewForms?.includes(bestNameMatch.kanaForm);
     const useName =
       !!bestNameMatch &&
-      (!bestWordMatch
+      (!bestWordMatch || isNameOfWord
         ? true
         : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
           (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
@@ -995,9 +1008,11 @@ export async function resolveFuriganaBatch(
     resolved.set(surface, entry);
   }
 
+  // Not each old kanji has its readings in the dictionary, 說.
+  const inUse = (kanjiForm = "") => wordInNewForms(kanjiForm) ?? kanjiForm;
   const missingLiterals = new Set<string>();
   for (const entry of resolved.values()) {
-    for (const ch of entry.fullKanjiForm ?? "") {
+    for (const ch of inUse(entry.fullKanjiForm)) {
       if (isKanji(ch) && !kanjiInfoCache.has(ch)) missingLiterals.add(ch);
     }
   }
@@ -1010,7 +1025,7 @@ export async function resolveFuriganaBatch(
 
   const kanjiByLiteral = new Map<string, KanjiInfo>();
   for (const entry of resolved.values()) {
-    for (const ch of entry.fullKanjiForm ?? "") {
+    for (const ch of inUse(entry.fullKanjiForm)) {
       const kanji = kanjiInfoCache.get(ch);
       if (kanji) kanjiByLiteral.set(ch, kanji);
     }
@@ -1019,7 +1034,7 @@ export async function resolveFuriganaBatch(
   for (const [surface, entry] of resolved) {
     if (entry.fullKanjiForm && entry.fullKanaForm) {
       entry.readingPattern = classifyReaderReadingPattern({
-        kanjiForm: entry.fullKanjiForm,
+        kanjiForm: inUse(entry.fullKanjiForm),
         kanaForm: entry.fullKanaForm,
         irregularReading: entry.irregularReading,
         kanjiByLiteral,
