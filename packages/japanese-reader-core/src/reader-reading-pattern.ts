@@ -1,4 +1,5 @@
 import { toHiragana } from "wanakana";
+import { isKanji } from "./japanese-text";
 
 export interface ReaderKanjiCharacter {
   literal: string;
@@ -53,11 +54,6 @@ function normalizeKana(text: string): string {
   return toHiragana(text.replace(/\./g, "\u0000"))
     .replace(/\u0000/g, ".")
     .replace(/[-ー]/g, "");
-}
-
-function isKanji(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf);
 }
 
 function renderLiteralReading(literal: string): string {

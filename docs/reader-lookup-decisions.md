@@ -2661,12 +2661,11 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does. I
 - 時 in １１時半 answers 時半 じはん, where it answered １１時, twice in Tatoeba.
 - The counter left alone is often another word, 人 ひと in 十二人 and 年 とし in 1941年, or runs into
   the next, 代将 in 十五代将軍 and 人目 ひとめ in 十二人目. The count was wrong before it, and the
-  reading of the whole count is the mend.
+  next section mends it.
 - A word that ends in a numeral or in 数 runs into the count behind it: 一人 in 唯一一人 and 百円 in
   均一百円 are lost. Neither is in Tatoeba or the texts.
-- A longer word that begins with a power of ten is lost behind a numeral, 千円札 in 三千円札,
-  億万長者 in 二億万長者, 千年紀 in 第三千年紀. So is a word that is no count: 千葉 in J2千葉, 百貨店 in
-  4百貨店, 万博 in 2025万博.
+- A longer word that begins with a count of a power of ten is lost behind a numeral, 千円札 in 三千円札 and
+  万年筆 in 1万年筆. Not 百貨店 in 4百貨店, since the next section.
 - 二三人 and 四五日, two or three and four or five, no longer answer 三人 and 五日.
 - A heading is taken for a decimal where a count follows its point without a space, 1.3つの理由.
 - 万人 in 5万人 and 何万人, which Tatoeba's index has as a word, answers 万 and 人. The word is
@@ -2680,6 +2679,75 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does. I
 - 数人 in 20数人 stays, where 十数人 does not give it: behind a digit 数 begins 数学 as well.
 - Behind a comma or a middle dot, which part the thousands and also two numbers: １００円 in
   １，１００円 stays, for the sake of ３日 in ２、３日 and 2・3日.
+
+### A count that is no word of the dictionary is its counter, with a reading of its own
+
+A tap on 18歳 answered 1, 8 and 歳, on 三冊 三 and 冊, on 12人 the word ひと (JTN-180). The dictionary has 三本
+and 二十歳, and stops there. Now the whole count is the answer: the entry is that of the counter, 歳, and the
+reading of the count goes with it as `countReading`, じゅうはっさい, which the pop-up shows in the chip that is
+for the spelling of the page otherwise. Saving saves the counter. `counts.ts` has all of it.
+
+**The reading** is the number up to its last digit, and what the counter table has for the counter with that
+digit: にじゅう and よんさい. 百 changes as 六 does, ひゃっぴき, and 千 as 三, せんびき. Three things are not in the table:
+
+- 分, which the dictionary has from １分 to １０分;
+- 番 and 号, number and ばん or ごう, as they never change. In the table 番 would win over 番組 and 番地;
+- 人 behind a ten: じゅういちにん and not じゅうひとり.
+
+**Only 27 counters have it**, those whose every count from 11 to 999 was compared with Open JTalk, a reading tool
+with rules of its own. じっ and じゅっ, しち and なな were taken as equal. They are the 30 most frequent counters without
+日, 時 and 月, whose counts the dictionary has. Of all 230 readings of counters 96 differ from it somewhere, and some
+rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the readings that people gave to sentences of Tatoeba
+1,732 of 1,809 are the same, and the rest are slips and variants, きゅうねん and くねん.
+
+**It is no count, and stays as it was,** where
+
+- the dictionary has it: 二十歳 はたち, 110番, 三本, 2年生. Such a word is now the answer on every character of the
+  count, also on 歳 of ２０歳未満 and 年 of 高校2年生, where 歳未満 and 年生 were;
+- a common word begins in the counter and runs on in kanji: 番組 in 3番組, 年度 in 2020年度, 年代 in 1990年代. But
+  目, 中 and 頃 are of the whole count: 十二人目 is not 人目 ひとめ, 10人中 not 人中 ひとなか, and 2005年頃 not 年頃
+  としごろ. Counters and suffixes are no
+  such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間;
+- the number is not all there or not one: 何百人, 1万5000円, 1,500円, 3.5倍 and 1・25倍, 二三人, 40分の1, 二〇一〇年, above 9999;
+- it is a name that people were seen with at least three times, in auto mode: 八代 やしろ comes first and はちだい
+  second. 五十人 いとひと is a name nobody was seen with.
+
+**In a drag** two counts of one counter are both shown, 18歳と19歳, though they are one entry. A suffix that begins in
+the count follows it, 6年 and 年生, 15分 and 分間, or the rest is a word of its own, 生 なま and 間 あいだ. Not where a
+longer word begins behind the count, 1995年 and 生まれ. Of 5,225 drags over a count and what follows 1,117 change, and in drags over
+1,737 sentences with two counts or more no count is lost that was there.
+
+**No word ends inside a number in digits**, 第2 in 第21回, nor in a drag inside a count, 中3 in 50人中3人. 100人中15人 is
+100人, 中 and 15人.
+
+**A word that is no count is whole again behind a number:** 千葉 in J2千葉, 百貨店, 万博, 億万長者. The section above
+refuses a span only where a counter follows the power of ten. The dictionary tags most counters, `UNTAGGED`
+has the others. Of its 764 words that begin so 394 are free. 葉 counts leaves, but 千葉 is the place.
+
+| taps, by the worst on each count                               | before | today's table | corrected table |
+| -------------------------------------------------------------- | ------ | ------------- | --------------- |
+| 3,174 counts above ten in Tatoeba, right                       | 1,757  | 2,883         | 2,959           |
+| 313 in the three texts, right                                  | 169    | 252           | 257             |
+| 5,057 counts up to ten in a quarter of Tatoeba, one whole word | 4,097  |               | 4,995           |
+| 1,270 in the three texts, one whole word                       | 1,111  |               | 1,253           |
+| a smaller count, in these and in the 8,280 made ones           | 0      | 0             | 0               |
+
+Of 67,474 taps on 4,000 sentences of Tatoeba 62 change, as in its index 56,553 -> 56,568. Of 39,989 in Bocchan 31
+change. `check:tap-consistency` stays at 98.3% / 100. A tap takes 5.69 ms, was 5.64, and asks the database nothing
+more on ordinary text; on a count 5.32 ms, was 5.27. 円, 秒, 世紀, 時間 and 週間 wait for the corrected table.
+
+**Accepted, by name:**
+
+- The character behind a count can still answer a word from inside it, as before: 年生 on 生 in 1995年生まれ, 本の on の
+  in 10本の.
+- 年後 in 10年後 and 年末 in 2011年末 stay as they were, as words of their own, and the number with them.
+- 八代市 is はちだい and 市, in auto mode as well. The name 八代 did not win before 市 either, where 八 and 代 were.
+- 16分音符 is じゅうろくぶ, and the count in it じゅうろっぷん. The kanji 十六分音符 is a word. 十三本 is counted in 十三本町,
+  and so are other names of places that are no names to the dictionary.
+- A drag over １０年ぶり gives １０年 and ぶり, where it gave 年ぶり, an expression and no suffix. So with 番線.
+- 五十 in 五十年 and 二 in 二歳 are no answers of their own any more. Tatoeba's index has them so four times.
+- 8千円 and 3万人, digits before 千 or 万, stay in pieces, and so do years in kanji by place, 一九九五年.
+- 十字路 and 千代田 are still cut behind a number, as 字 and 代 count.
 
 ### 2時 is two o'clock before it is a four-hour watch
 
@@ -3215,7 +3283,7 @@ nothing had been measured. Now they ask the same functions, `wordOfLoneKanji`, `
 
 彼の is no word in the split of the text either, so a saved 彼 is marked in it. And 々 is part of a word, 人々: it ended one
 before, so 人々, 時々 and 我々 were never marked, and 人, 時 and 我 in them were. The matcher and the page have one
-check for this now, `isJapaneseTextChar` in the core package.
+check for this now, `isJapaneseTextAt` in the core package.
 
 What the evidence is worth was measured first: in 40,000 sentences of Tatoeba, how often a word of N5 to N1 is meant
 after all where it stands against it.
@@ -3746,6 +3814,86 @@ Accepted:
   quote the text before them, and each also took text of the book, in 62 to 3,812 of 200,000.
   This one took none. Only a note that never closes its `「` could.
 - `※` stays where a note names no code, though its description is dropped.
+
+### A kanji of two code units is a kanji, and still counts as two
+
+𠮟 and 𠮷 are outside the first plane, two UTF-16 units each, and 﨑 is in the
+compatibility block. The page took none of them for Japanese (JTN-239), nor did
+the furigana (JTN-240): a tap on 𠮟る did nothing, a saved one was never marked, and
+𠮷野家 was read のえ over 野家. `japanese-text.ts` in the core package now has the
+one test for a kanji that the tap, the marks, the furigana and the long press use.
+A length and a place still count code units, so no saved place moves.
+
+They are rare. 100 text files and 47 downloads of Aozora have 124, all from our
+gaiji, 106 of them 𢌞. Tatoeba has one in 249,030 sentences.
+
+With all furigana on, all 55,685 paragraphs of those books are read as before, and
+so is Bocchan in `yarn sweep:furigana` and `yarn sweep:render`. Of Tatoeba one
+sentence changes, where 𠮟りつける gets しか.
+
+- **𢌞 has no reading, where the author gives none.** It is an old form of 廻, and
+  the dictionary has neither it nor a word with it.
+- **A reading chosen before for a part of such a run.** One for 山 stays over the 山 of
+  山﨑, with さき beside it now. One for 野家 in 𠮷野家 gives way to よしのや, as it
+  always has in 吉野家: the longer word starts first.
+- **A long press takes the whole run**, 山﨑 or 𠮷田. Where 山 was told to have no reading,
+  only a 山 elsewhere, or clearing all of them, takes that back; a reading chosen for
+  山﨑 wins over it.
+- **A run that the dictionary does not have offers nothing**, as for any other kanji.
+  With furigana off, a press on the 田 of 𠮷田 offered the readings of 田 before. The
+  147 books have 43 such places, 26 of them 𢌞轉.
+
+Known, and left:
+
+- 𠮟 written as `&#134047;` in a download with ruby of its own ends the run for the
+  matcher and not for the page, so nothing in that run is marked. None of the 47
+  downloads has such a code.
+- In a book that an older version showed as markup, a place saved exactly between
+  the halves of a pair would move by one. The page never reports such a place.
+- The tests for a kanji in `lookup.ts`, `deinflect.ts`, `usage.ts`, `auto-name.ts` and
+  `word-and-particle.ts` are not changed: a tap on 𠮟る, 𠮟られた, 𠮷野家, 山﨑 and 上﨟
+  gives the right word on each character. `book-notation.ts` has its own on purpose,
+  with 々, 〆 and ヶ, for how far back a 《reading》 goes.
+
+### A word in old forms is read and marked as the same word in the forms of today
+
+讀者 was read もの over 者, and a saved 読者 was not marked in it (JTN-242): the
+dictionary lists some old spellings, 學校, and not most. A word that it does not
+have as the page spells it is now asked for in new forms, and what the dictionary
+says of 読者 then holds for 讀者, with every rule for choosing between words. The
+table is `old-forms.ts` in the core package, which the search for books uses too.
+
+In 100 Aozora books, read as if their authors gave no reading, 7,275 words more are
+read whole, and nothing changes in a paragraph without an old form. Where an author
+does give one, 134 that were wrong, missing or in part are right now, and 16 are
+inside a longer word, 開闢 in 開闢以來. One that was right differs in voicing, 靜心
+しずごころ where the author has しづこゝろ. It takes a few per cent more time. The search for books gives the same key for each of 463,488 names and characters.
+
+- **Only a word of two kanji or more.** With the table over the whole text, 69 of the
+  authors' readings that were right became wrong, 53 of them 眞 まこと, read as 真
+  しん. 傳 went from でん to つて, and 與 from あたえ to むた.
+- **The reading of a name over one kanji is left out beside a kanji that has none**,
+  where either is an old form: うた over 樂 in 寫樂. For every lone reading there, as first planned, it
+  would have taken 363, of which nearly half are right: ひゃく in 百兩, しょ in 諸靈.
+- **A name for just the spelling of the page gives way to the word**, as in new forms.
+  That is so in 413 places of those books. Read one by one, the word is better in about
+  343 (眞理 was まり, 王國 おうくに, 出來 いずき, 澤山 さわやま), and neither is right in about 23.
+- **What gets worse**, and is accepted: 兩國, a place in 44 of its 45 places, is りょうこく
+  and not りょうごく, 大佛次郎 is not おさらぎ, and 豊國祭 not とよくに. Nothing the app asks
+  today tells 両国 from 図書, whose name ずしょ is wrong: both are common words with
+  another usual reading, and 兩國 was never seen as a name. A count can win over a name
+  too: 九條家 is きゅうじょう and not くじょう.
+- Where a longer word is found, a part of it that was marked before is not: 子 in 樣子.
+- **Counts have a table of their own**, which is asked for new forms too. Without that
+  八卷 was read はちまき, the word, and 八巻 はっかん.
+
+Known, and left:
+
+- All kanji of a word are taken in new forms at once, so one that the dictionary has in
+  part in old ones is not found: 龍谷大學, listed as 龍谷大学. Of 101,615 spellings made
+  from the dictionary with the table, 116 are not found, most for this reason.
+- A saved 持って来る is not marked in 持って來た: the rules for the forms of 来る have
+  only 来. Its reading is right.
 
 ## Rejected
 

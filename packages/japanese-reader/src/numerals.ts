@@ -41,6 +41,20 @@ export function normalizeDigitsToKanji(text: string): string {
   return text.replace(/[0-9０-９]/g, (ch) => DIGIT_TO_KANJI[ch] ?? ch);
 }
 
+/** 24 and ２４ as 二十四, up to 9999. A number in kanji stays as it is. Null for 0 and for 007. */
+export function digitsInKanji(number: string): string | null {
+  const digits = normalizeDigitsToKanji(number);
+  if (digits === number) return number;
+  if (digits.length > 4 || digits.startsWith("〇")) return null;
+  return [...digits]
+    .map((digit, i) => {
+      const power = ["", "十", "百", "千"][digits.length - 1 - i];
+      if (digit === "〇") return "";
+      return digit === "一" && power ? power : digit + power;
+    })
+    .join("");
+}
+
 const DIGITS: Record<string, string> = {
   一: "いち",
   二: "に",

@@ -9,7 +9,7 @@ import {
 } from "../../../test/vertical-layout";
 import { pressedRunAt } from "./furigana-pin";
 import { state } from "./state";
-import { resolveCaretAt, resolveCharacterAt } from "./text";
+import { getAbsText, resolveCaretAt, resolveCharacterAt } from "./text";
 import { setupTouchHandlers } from "./touch";
 
 /** Lay out a page, and find a point on a character of it by its place in the text. */
@@ -89,6 +89,20 @@ describe("the character under a point", () => {
     expect(caret).toMatchObject({ startContainer: start, startOffset: 0 });
     expect(characterAt({ x: x + 8, y })).toBe("杏");
     expect(characterAt(at(0, 0.75))).toBe("は");
+  });
+
+  it("may end the node before the one that the gap is in", () => {
+    const at = show('<p>それ<span class="bookmarked-word">杏子</span>は</p>');
+    const range = document.createRange();
+    range.setStart(document.querySelector("p")!.lastChild!, 0);
+    document.caretRangeFromPoint = () => range;
+    expect(characterAt(at(3, 0.75))).toBe("子");
+  });
+
+  it("is that of the word whose reading hangs over the one before it", () => {
+    const at = show("<p>で<ruby>志<rt>こころざし</rt></ruby>は</p>");
+    document.elementFromPoint = () => document.querySelector("rt");
+    expect(characterAt(at(0, 0.75))).toBe("志");
   });
 
   /** Chromium's box for the base of a ruby takes in the room its reading needs. */
@@ -200,4 +214,13 @@ describe("a press on the far half of a word's last kanji", () => {
     expect(sent()).toMatchObject({ type: "selection", text: "で杏" });
     vi.unstubAllGlobals();
   });
+});
+
+/** A drag sends its text and ten code units on either side of it. */
+it("cuts no kanji in half in the text around a drag", () => {
+  const text = `あ${"𠮟る".repeat(9)}。`;
+  show(`<p>${text}</p>`);
+  const cuts = Array.from(text.slice(10), (_, at) => [at, at + 10]);
+  expect(cuts.some(([from, to]) => !text.slice(from, to).isWellFormed())).toBe(true);
+  for (const [from, to] of cuts) expect(getAbsText(from, to).isWellFormed(), `${from}`).toBe(true);
 });

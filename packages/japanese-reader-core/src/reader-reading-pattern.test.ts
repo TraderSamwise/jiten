@@ -32,6 +32,15 @@ describe("classifyReaderReadingPattern", () => {
     expect(pattern).toBe("mostly_onyomi");
   });
 
+  it.each(["﨑", "𠮷"])("knows %s for a kanji", (kanji) => {
+    const pattern = classifyReaderReadingPattern({
+      kanjiForm: `山${kanji}`,
+      kanaForm: "やまさき",
+      kanjiByLiteral: makeMap(makeKanji("山", ["サン"], ["やま"]), makeKanji(kanji, [], ["さき"])),
+    });
+    expect(pattern).toBe("mostly_kunyomi");
+  });
+
   it("classifies clear kunyomi words with okurigana", () => {
     const pattern = classifyReaderReadingPattern({
       kanjiForm: "食べる",

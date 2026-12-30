@@ -1,10 +1,16 @@
 import { describe, test, expect } from "vitest";
-import { isJapanese, isKana, isKanji, guessWordLength, guessWordStart } from "./japanese";
+import { isJapanese, isKana, guessWordLength, guessWordStart } from "./japanese";
 
 describe("isJapanese", () => {
   test("returns true for kanji", () => {
     expect(isJapanese("漢")).toBe(true);
     expect(isJapanese("字")).toBe(true);
+  });
+
+  test("returns true for kanji outside the first plane or kept for compatibility", () => {
+    expect(isJapanese("𠮟る")).toBe(true);
+    expect(isJapanese("山﨑", 1)).toBe(true);
+    expect(isJapanese("😀")).toBe(false);
   });
 
   test("returns true for hiragana", () => {
@@ -50,17 +56,6 @@ describe("isKana", () => {
   });
 });
 
-describe("isKanji", () => {
-  test("returns true for kanji", () => {
-    expect(isKanji("漢")).toBe(true);
-  });
-
-  test("returns false for kana", () => {
-    expect(isKanji("あ")).toBe(false);
-    expect(isKanji("ア")).toBe(false);
-  });
-});
-
 describe("guessWordLength", () => {
   test("handles kanji + okurigana (走って読む)", () => {
     expect(guessWordLength("走って読む")).toBe(3); // 走って
@@ -103,6 +98,15 @@ describe("guessWordLength", () => {
 
   test("digit-only runs together", () => {
     expect(guessWordLength("３００")).toBe(3);
+  });
+});
+
+describe("a guess", () => {
+  test("holds both halves of a kanji such as 𠮟", () => {
+    expect(guessWordLength("𠮟る。")).toBe(3);
+    expect(guessWordStart("を𠮟る", 3)).toBe(1);
+    expect(guessWordStart("を𠮟る", 1)).toBe(1);
+    expect(guessWordStart("😀る", 2)).toBe(2);
   });
 });
 

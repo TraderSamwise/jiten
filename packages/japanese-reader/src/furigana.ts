@@ -1,3 +1,4 @@
+import { characterAt, inNewForms, isKanji, wordInNewForms } from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
   AUTO_NAME_ONLY_CONFIDENCE,
@@ -96,11 +97,6 @@ export function serializeKanjiSet(set: FuriganaKanjiSet): string {
 }
 
 // ─── Character classification (RN-side, mirrors lib/reader/src/japanese.ts) ───
-
-function isKanji(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf);
-}
 
 function isDigit(ch: string): boolean {
   const code = ch.charCodeAt(0);
@@ -227,11 +223,13 @@ async function batchLookupCounters(
   const result = new Map<string, CounterMatch>();
   if (!extDb || surfaces.length === 0) return result;
 
-  // A page can write one count three ways: 二分, 2分 and ２分.
+  // A page can write one count three ways, 二分, 2分 and ２分, and 八巻 as 八卷 too.
   const surfacesByForm = new Map<string, string[]>();
   for (const surface of surfaces) {
-    const form = normalizeDigitsToKanji(surface);
-    surfacesByForm.set(form, [...(surfacesByForm.get(form) ?? []), surface]);
+    const written = normalizeDigitsToKanji(surface);
+    for (const form of new Set([written, inNewForms(written)])) {
+      surfacesByForm.set(form, [...(surfacesByForm.get(form) ?? []), surface]);
+    }
   }
 
   const allForms = [...surfacesByForm.keys()];
@@ -279,7 +277,8 @@ async function batchLookup(
 
   // Phase A: Find which search words exist in the kanji table
   const wordToEntryIds = new Map<string, number[]>();
-  const allWords = [...new Set([...searchWords, ...searchWords.flatMap(wordsInFront)])];
+  const asWritten = [...searchWords, ...searchWords.flatMap(wordsInFront)];
+  const allWords = [...new Set(asWritten.flatMap((word) => [word, wordInNewForms(word) ?? word]))];
 
   for (let i = 0; i < allWords.length; i += BATCH_SIZE) {
     const batch = allWords.slice(i, i + BATCH_SIZE);
@@ -293,6 +292,10 @@ async function batchLookup(
       wordToEntryIds.get(r.text)!.push(r.entry_id);
     }
   }
+
+  /** 讀者 is in the dictionary as 読者, and 學校 as it is. */
+  const listedAs = (word: string) =>
+    wordToEntryIds.has(word) ? word : (wordInNewForms(word) ?? word);
 
   const allIds = new Set<number>();
   for (const ids of wordToEntryIds.values()) {
@@ -426,7 +429,7 @@ async function batchLookup(
     senses: entrySenses.get(id) ?? [],
     kana: (entryKana.get(id) ?? []).map((text) => ({ text })),
   });
-  const entriesOf = (word: string) => (wordToEntryIds.get(word) ?? []).map(spelledAs);
+  const entriesOf = (word: string) => (wordToEntryIds.get(listedAs(word)) ?? []).map(spelledAs);
 
   const typeMaskOf = (id: number) =>
     posTagsToTypeMask((entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech));
@@ -477,7 +480,12 @@ async function batchLookup(
     return bestMatch && { ...bestMatch, asWritten: bestNoun?.match };
   };
 
-  for (const word of searchWords) {
+  for (const written of searchWords) {
+    const word = listedAs(written);
+    const onPage = <Match extends DictMatch | null | undefined>(match: Match): Match =>
+      match && word !== written && match.kanjiForm === word
+        ? { ...match, kanjiForm: written, asWritten: onPage(match.asWritten) }
+        : match;
     const entries = withoutWordAndParticle(word, entriesOf(word), entriesOf);
     const kunReadings = kunReadingsByLiteral.get(word);
     const loneWord = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
@@ -489,9 +497,9 @@ async function batchLookup(
       const isNoun = (id: number) =>
         candidate.reasons.includes(SURU_NOUN_REASON) && typeMaskOf(id) === 0;
       const taking = ids.filter((id) => takesEnding(typeMaskOf(id), candidate) || isNoun(id));
-      return taking.length === ids.length ? best : bestMatchOf(word, taking);
+      return onPage(taking.length === ids.length ? best : bestMatchOf(word, taking));
     };
-    result.set(word, { ...best, withEnding });
+    result.set(written, { ...onPage(best), withEnding });
   }
 
   return result;
@@ -993,9 +1001,11 @@ export async function resolveFuriganaBatch(
     resolved.set(surface, entry);
   }
 
+  // Not each old kanji has its readings in the dictionary, 說.
+  const inUse = (kanjiForm = "") => wordInNewForms(kanjiForm) ?? kanjiForm;
   const missingLiterals = new Set<string>();
   for (const entry of resolved.values()) {
-    for (const ch of entry.fullKanjiForm ?? "") {
+    for (const ch of inUse(entry.fullKanjiForm)) {
       if (isKanji(ch) && !kanjiInfoCache.has(ch)) missingLiterals.add(ch);
     }
   }
@@ -1008,7 +1018,7 @@ export async function resolveFuriganaBatch(
 
   const kanjiByLiteral = new Map<string, KanjiInfo>();
   for (const entry of resolved.values()) {
-    for (const ch of entry.fullKanjiForm ?? "") {
+    for (const ch of inUse(entry.fullKanjiForm)) {
       const kanji = kanjiInfoCache.get(ch);
       if (kanji) kanjiByLiteral.set(ch, kanji);
     }
@@ -1017,7 +1027,7 @@ export async function resolveFuriganaBatch(
   for (const [surface, entry] of resolved) {
     if (entry.fullKanjiForm && entry.fullKanaForm) {
       entry.readingPattern = classifyReaderReadingPattern({
-        kanjiForm: entry.fullKanjiForm,
+        kanjiForm: inUse(entry.fullKanjiForm),
         kanaForm: entry.fullKanaForm,
         irregularReading: entry.irregularReading,
         kanjiByLiteral,
@@ -1363,9 +1373,19 @@ export function applyFuriganaToHtml(
   let rubyDepth = 0;
   let rtDepth = 0;
   let blockedVisibleChars = 0;
+  /** The kanji just before this place, if nothing is known of how it is read. */
+  let unread = "";
+  /** The reading just before this place, if it is over one kanji alone and that of a name. */
+  let lone: { base: string; start: number; end: number } | null = null;
+  // Beside an old form that is not known, 寫樂, the reading of a name, うた, is of no use. That of a
+  // word can be right, as in 百兩.
+  const isOldPair = (left: string, right: string) => inNewForms(left + right) !== left + right;
 
   while (i < html.length) {
-    const ch = html[i];
+    const ch = characterAt(html, i);
+    const [unreadBefore, loneBefore] = [unread, lone];
+    unread = "";
+    lone = null;
 
     // ── Tag detection ──
     if (ch === "<") {
@@ -1407,7 +1427,7 @@ export function applyFuriganaToHtml(
         i = close + 1;
       } else {
         out += ch;
-        i++;
+        i += ch.length;
       }
       continue;
     }
@@ -1415,7 +1435,7 @@ export function applyFuriganaToHtml(
     // ── Inside <rt> or source <ruby> — pass through ──
     if (rtDepth > 0 || rubyDepth > 0) {
       out += ch;
-      i++;
+      i += ch.length;
       continue;
     }
 
@@ -1453,7 +1473,7 @@ export function applyFuriganaToHtml(
 
     if (blockedVisibleChars > 0) {
       out += ch;
-      i++;
+      i += ch.length;
       blockedVisibleChars--;
       continue;
     }
@@ -1503,7 +1523,14 @@ export function applyFuriganaToHtml(
         }
 
         const baseText = surfaceChars.slice(0, entry.kanjiPartLen).join("");
-        out += `<ruby>${escapeHtmlText(baseText)}<rt>${entry.reading}</rt></ruby>`;
+        const isLone = !!entry.isName && entry.kanjiPartLen === 1 && isKanji(baseText);
+        if (isLone && unreadBefore && isOldPair(unreadBefore, baseText)) out += baseText;
+        else {
+          const start = out.length;
+          out += `<ruby>${escapeHtmlText(baseText)}<rt>${entry.reading}</rt></ruby>`;
+          if (isLone && surfaceChars.length === 1)
+            lone = { base: baseText, start, end: out.length };
+        }
 
         // Emit trailing okurigana (chars after kanjiPart within the matched surface)
         if (surfaceChars.length > entry.kanjiPartLen) {
@@ -1521,15 +1548,20 @@ export function applyFuriganaToHtml(
         if (longestRejectedSurfaceChars && longestRejectedSurfaceChars.length > 1) {
           blockedVisibleChars = longestRejectedSurfaceChars.length - 1;
         }
+        if (!longestRejectedSurfaceChars && isKanji(ch)) {
+          unread = ch;
+          if (loneBefore && isOldPair(loneBefore.base, ch))
+            out = out.slice(0, loneBefore.start) + loneBefore.base + out.slice(loneBefore.end);
+        }
         out += ch;
-        i++;
+        i += ch.length;
       }
       continue;
     }
 
     // Default: emit character as-is
     out += ch;
-    i++;
+    i += ch.length;
   }
 
   return out;
@@ -1545,7 +1577,7 @@ function getVisibleCharsFrom(html: string, start: number, limit = 10): string[] 
   const chars: string[] = [];
   let i = start;
   while (i < html.length && chars.length < limit) {
-    const ch = html[i];
+    const ch = characterAt(html, i);
     if (ch === "<") {
       // Stop at closing block tags (</p>, </div>) to avoid crossing paragraph boundaries
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) break;
@@ -1562,7 +1594,7 @@ function getVisibleCharsFrom(html: string, start: number, limit = 10): string[] 
       }
     }
     chars.push(ch);
-    i++;
+    i += ch.length;
   }
   return chars;
 }
@@ -1584,7 +1616,7 @@ function spanCrossesMarkup(html: string, start: number, count: number): boolean 
   let i = start;
   let consumed = 0;
   while (i < html.length && consumed < count) {
-    const ch = html[i];
+    const ch = characterAt(html, i);
     if (ch === "<") {
       // A block boundary ends the span rather than crossing it.
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) return false;
@@ -1599,7 +1631,7 @@ function spanCrossesMarkup(html: string, start: number, count: number): boolean 
       }
     }
     consumed++;
-    i++;
+    i += ch.length;
   }
   return false;
 }
@@ -1608,7 +1640,7 @@ function advanceHtmlPastChars(html: string, start: number, count: number): numbe
   let i = start;
   let consumed = 0;
   while (i < html.length && consumed < count) {
-    const ch = html[i];
+    const ch = characterAt(html, i);
     if (ch === "<") {
       // Stop at closing block tags to avoid crossing paragraph boundaries
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) break;
@@ -1625,7 +1657,7 @@ function advanceHtmlPastChars(html: string, start: number, count: number): numbe
       }
     }
     consumed++;
-    i++;
+    i += ch.length;
   }
   return i;
 }

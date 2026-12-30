@@ -54,8 +54,7 @@ export function setupMouseHandlers(): void {
     state.dragMode = "undecided";
     const caret = resolveCaretAt(e.clientX, e.clientY);
     if (caret && caret.node.nodeType === Node.TEXT_NODE) {
-      const ch = caret.node.textContent!.charAt(caret.offset);
-      if (isJapanese(ch)) {
+      if (isJapanese(caret.node.textContent!, caret.offset)) {
         mouseStartAbs = nodeOffsetToAbsolute(caret.node, caret.offset);
       }
     }

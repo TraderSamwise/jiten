@@ -30,7 +30,7 @@ import {
   paintedBookmarkSpans,
 } from "../packages/japanese-reader/src/bookmarks";
 import { decodeHtmlEntities } from "../packages/japanese-reader-core/src/html-text";
-import { isJapaneseTextChar } from "../packages/japanese-reader-core/src/japanese-text";
+import { isJapaneseTextAt } from "../packages/japanese-reader-core/src/japanese-text";
 
 const DICT = resolve(__dirname, "..", "assets/dictionary.db");
 
@@ -205,9 +205,9 @@ async function paintPage(html: string, placements: BookmarkRunPlacements[]): Pro
   }
   if (box) boxes.push(box);
 
-  const japaneseChars = [...text].filter(isJapaneseTextChar).length;
+  const japaneseChars = [...text].filter((ch) => isJapaneseTextAt(ch, 0)).length;
   const coveredChars = boxes.reduce(
-    (sum, b) => sum + [...b.text].filter(isJapaneseTextChar).length,
+    (sum, b) => sum + [...b.text].filter((ch) => isJapaneseTextAt(ch, 0)).length,
     0,
   );
   return { text, spans, boxes, japaneseChars, coveredChars };

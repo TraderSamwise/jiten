@@ -105,3 +105,22 @@ describe.skipIf(!hasDictDb)("segmentRun", () => {
     expect(tokens("〆台所")).toEqual(["〆", "台所"]);
   });
 });
+
+describe("a kanji of two code units", () => {
+  const split = (text: string, words: string[]) => {
+    let at = 0;
+    return segmentRun(text.split(""), (part) => words.includes(part)).map((length) =>
+      text.slice(at, (at += length)),
+    );
+  };
+
+  it("is one character, so that a word with it weighs what any other does", () => {
+    expect(split("を𠮟るな", ["を", "𠮟る", "るな", "な"])).toEqual(["を", "𠮟る", "な"]);
+    expect(split("𠮷野家", ["野家"])).toEqual(["𠮷", "野家"]);
+    for (const kanji of ["叱", "𠮟"])
+      expect(split(`${kanji}いうえ`, [kanji, `${kanji}い`, "うえ", "いうえ"])).toEqual([
+        kanji,
+        "いうえ",
+      ]);
+  });
+});

@@ -165,7 +165,7 @@ function letterBefore(node: Node, offset: number): Range | null {
   const from = Math.max(0, end - 16);
   const text = walker.currentNode.textContent!.slice(from, end);
   const start = text.search(/[\p{L}\p{N}][\p{M}ﾞﾟ]*$/u);
-  if (!isJapanese(text.charAt(start))) return null;
+  if (!isJapanese(text, start)) return null;
   const range = document.createRange();
   range.setStart(walker.currentNode, from + start);
   range.setEnd(walker.currentNode, end);
@@ -174,14 +174,16 @@ function letterBefore(node: Node, offset: number): Range | null {
 
 /**
  * The character under a point, for a tap or a press. A caret is the nearest gap between two,
- * so over the far half of a character it is the one behind it, which a drag wants. What a tap
- * does not look up, as punctuation, has no word: its far half stays with the one behind it.
+ * so over the far half of a character it is the one behind it, which a drag wants. Punctuation
+ * has no word of its own: its far half stays with the one behind it.
  */
 export function resolveCharacterAt(x: number, y: number): { node: Node; offset: number } | null {
   const behind = resolveCaretAt(x, y);
   const caret = document.caretRangeFromPoint(x, y);
   const node = caret?.startContainer;
   if (node?.nodeType !== Node.TEXT_NODE || isInside(node, NOT_TEXT)) return behind;
+  // A long reading hangs over the characters beside its word.
+  if (document.elementFromPoint(x, y)?.closest("rt")) return behind;
   const letter = letterBefore(node, caret!.startOffset);
   if (!letter || !isOnVisiblePage(letter.getBoundingClientRect())) return behind;
   if (distanceTo(letter, x, y) >= distanceTo(characterRange(behind), x, y)) return behind;
@@ -345,7 +347,12 @@ export function getAbsText(absStart: number, absEnd: number): string {
     pos = nodeEnd;
     if (pos >= absEnd) break;
   }
-  return result;
+  return withoutHalves(result);
+}
+
+/** A cut by length can leave half of a kanji such as 𠮟, which would show as a broken character. */
+function withoutHalves(text: string): string {
+  return text.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "");
 }
 
 // Extract text from position forward, walking through text nodes
@@ -361,7 +368,7 @@ export function getTextFromPosition(
   while (text.length < maxChars && walker.nextNode()) {
     text += walker.currentNode.textContent;
   }
-  return text.slice(0, maxChars);
+  return withoutHalves(text.slice(0, maxChars));
 }
 
 // Extract text backward from position, walking through preceding text nodes
@@ -377,7 +384,7 @@ export function getTextBeforePosition(
     text = walker.currentNode.textContent + text;
   }
   if (text.length > maxChars) {
-    text = text.slice(text.length - maxChars);
+    text = withoutHalves(text.slice(text.length - maxChars));
   }
   return text;
 }
