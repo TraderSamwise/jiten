@@ -79,6 +79,20 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
     expect(await taps(sentence)).toContain(expected);
   });
 
+  it.each([
+    ["三月[はじめ]の", "はじめ: 始め"],
+    ["翌朝[はやく]起きた。", "はやく: 早く"],
+    ["勝手[もと]で", "もと: 下"],
+    ["毎朝[ごはん]を食べる。", "ごはん: ご飯"],
+    ["立場[ちがい]", "ちがい: 違い"],
+  ])("%s begins with the kana of a word, not with a particle", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual([expected]);
+  });
+
+  it("が is a particle in 少年がいる, though 年がい is also spelled 年甲斐", async () => {
+    expect(await taps("少年[がい]ます。")).toEqual(["が: が", "います: 居る"]);
+  });
+
   it("an expression may begin at the particle", async () => {
     expect(await taps("長期の欠席[について]弁明を求めた。")).toEqual(["について: に就いて"]);
   });
@@ -103,13 +117,15 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
 });
 
 it("kanaToParticle has the kana that begin no word in a cut phrase", () => {
-  expect(kanaToParticle("気がいい")).toEqual([1]);
-  expect(kanaToParticle("持ちがいい")).toEqual([1, 2]);
-  expect(kanaToParticle("本の")).toEqual([1]);
-  expect(kanaToParticle("着る")).toEqual([]);
-  expect(kanaToParticle("間ずっと")).toEqual([]);
-  expect(kanaToParticle("一杯やる")).toEqual([]);
-  expect(kanaToParticle("その手")).toEqual([]);
+  expect(kanaToParticle("気がいい", ["気がいい", "気が良い"])).toEqual([1]);
+  expect(kanaToParticle("持ちがいい", ["持ちが良い"])).toEqual([1, 2]);
+  expect(kanaToParticle("本の", ["本の"])).toEqual([1]);
+  expect(kanaToParticle("着る", ["着る"])).toEqual([]);
+  expect(kanaToParticle("間ずっと", ["間ずっと"])).toEqual([]);
+  expect(kanaToParticle("一杯やる", ["一杯やる"])).toEqual([]);
+  expect(kanaToParticle("その手", ["その手"])).toEqual([]);
+  expect(kanaToParticle("月はじめ", ["月初め", "月はじめ"])).toEqual([]);
+  expect(kanaToParticle("年がい", ["年甲斐", "年がい"])).toEqual([1]);
 });
 
 describe("cutsKanjiWord", () => {

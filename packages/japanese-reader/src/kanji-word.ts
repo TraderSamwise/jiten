@@ -78,11 +78,9 @@ export function isClearlyVerbForm(word: string, reasons: readonly string[]): boo
 }
 
 /**
- * Whether a phrase begins or ends inside a word of kanji: 筆を置く in 鉛筆を置く, その事 in その事故.
- *
- * That word must reach the end of the kanji or another word, no longer way round may end at the
- * phrase, and no verb may begin there. So 人気がある stays in 日本人気がある though 日本人 is a word,
- * 気がつく in 今日気がつく, and お昼 in お昼食べた though 昼食 is one. 流行って is a verb as a whole.
+ * Whether a phrase begins or ends inside a word of kanji: 筆を置く in 鉛筆を置く, その事 in その事故. That word
+ * reaches the end of the kanji or another word, and neither a longer word ends at the phrase, 人気がある
+ * in 日本人気がある, nor does a verb begin there, お昼 in お昼食べた though 昼食 is a word.
  */
 export function cutsKanjiWord(
   text: string,
@@ -113,10 +111,19 @@ export function cutsKanjiWord(
   });
 }
 
-/** Where the kana of a phrase stand from its first kanji to its particle: が of 気がいい, ち and が of 持ちがいい. */
-export function kanaToParticle(phrase: string): number[] {
+/**
+ * Where the kana of a phrase stand from its first kanji to its particle: が of 気がいい, ち and が of 持ちがいい.
+ * None in 月はじめ, also spelled 月初め, as that は belongs to a word. が and で are rarely the first kana
+ * of one, so が is marked in 年がい 年甲斐, for 少年がいる.
+ */
+export function kanaToParticle(phrase: string, spellings: readonly string[]): number[] {
   let at = 0;
   while (at < phrase.length && isInKanjiWord(phrase, at)) at++;
   const [kana = ""] = /^[ぁ-ん]??[のがをにはへともで]/.exec(phrase.slice(at)) ?? [];
-  return at > 0 ? [...kana].map((_, i) => at + i) : [];
+  const isOfWord =
+    !/^[がで]/.test(kana) &&
+    spellings.some(
+      (spelling) => spelling.startsWith(phrase.slice(0, at)) && isInKanjiWord(spelling, at),
+    );
+  return at > 0 && !isOfWord ? [...kana].map((_, i) => at + i) : [];
 }

@@ -2567,6 +2567,9 @@ A phrase has more than kanji in it, so 国民 in 日本国民 is never asked abo
 - **A count is left alone** at its end: 7日 in 7日付け, 第1回 in 第1回目, 数ヶ月 in 数ヶ月間.
 - **A refused phrase tells where the particle is.** 気がよい in 天気がよい is 気, が and よい, so only a particle or an expression may
   begin at the が, not 通い, nor 違い at the ち of 気持ちがいい. について and として are expressions. This mends 担う in 元気になった too.
+- **Not where the kana belong to a word**: 月はじめ is refused in 三月はじめ as well, and is spelled 月初め too, so はじめ may begin there.
+  Without this a tap on はじめ gave a name, and a drag は, じ and め. As it is with はやく in 翌朝はやく, もと in 勝手もと, ごはん in 毎朝ごはん and ちがい in
+  立場ちがい. が and で stay particles, as 年がい is 年甲斐 too, and が in 少年がいます was 害.
 
 |                                                     | won    | lost |
 | --------------------------------------------------- | ------ | ---- |
@@ -2596,6 +2599,8 @@ phrase begins or ends between two kanji.
 - **The word across the edge is not the one that is meant**: 万が一気が変わったら has 一気, 日の出前に 出前, 焼き肉屋 肉屋, 声高らかに 声高, and 30分立ち話 分立.
   In the furigana 日の出前 as well, 天の河原, and お前 before 提灯, 方 and 頭 as 前提, 前方 and 前頭, one place each. あの人気に入った has 人気, and
   お昼食べ損ねる 昼食, as the stem 食べ shows nothing.
+- **お before a noun and a stem or an adjective that a noun goes on with**: お昼食べに行く is 昼食, お腹痛すぎる and お腹痛がる 腹痛, and お前
+  gives way to 前後ろ, 前払 and 前進 before 後ろ, 払え and 進め. None of these is in Tatoeba.
 - **A phrase whose noun is the end of a compound.** The compound and the verb are answered, not the phrase: 第一歩を踏み出した, 身体を壊す,
   成功を焦る, 入学試験を受けます, 交通事故にあった, 携帯電話をかける, 結婚式を挙げる, 両手を合わせる.
 - 他人がましい is 他人, が and まし, and was 人がましい. 抵抗しがたい is し and が, and was 抗しがたい. The dictionary has neither whole.
