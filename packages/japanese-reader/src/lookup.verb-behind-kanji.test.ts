@@ -41,6 +41,10 @@ describe.skipIf(!hasBothDbs)("a verb or adjective with other kanji in front", ()
     ["週に二回[見ます]。", "見ます 見る"],
     ["今朝[起きた]とき", "起きた 起きる"],
     ["夜随分[遅く]まで", "遅く 遅い"],
+    ["毎朝[出ていく]父", "出ていく 出て行く"],
+    ["決勝[惜しくも]敗れた。", "惜しくも 惜しくも"],
+    ["二回[来たる]。", "来たる 来る"],
+    ["今朝[採れたて]の", "採れたて 取れたて"],
   ])("%s is itself on every tap", async (sentence, expected) => {
     expect(await taps(sentence)).toEqual([expected]);
     expect(await taps(sentence, autoLookupWithOffset)).toEqual([expected]);
@@ -64,7 +68,10 @@ describe.skipIf(!hasBothDbs)("a verb or adjective with other kanji in front", ()
   it.each([
     ["「相良[さん]、それは」", ["さん さん"]],
     ["左近[さま]の", ["さま 様"]],
-  ])("%s follows a name", async (sentence, expected) => {
+    ["「健太[くん]、来て」", ["くん 君"]],
+    ["智広[くん]が", ["くん 君"]],
+    ["彼大変不安[そう]に", ["そう そう"]],
+  ])("%s follows a name or a noun", async (sentence, expected) => {
     expect(await taps(sentence)).toEqual(expected);
   });
 

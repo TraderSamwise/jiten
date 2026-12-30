@@ -2769,12 +2769,13 @@ points, so 聞いた lost to いた, which has no kanji. In the 4,000 sentences 
 no kanji in front.
 
 `isVerbBehindKanji` lifts the charge where a common verb or adjective begins there and its form shows it, 聞いた and 遅く. It is
-lifted from every reading of the piece, so その他多く is the noun 多く as 多く is alone. It stays in four cases:
+lifted from every reading of the piece, so その他多く is the noun 多く as 多く is alone. It stays where:
 
 - **A longer verb or adjective ends with it**, 年老いた, 堅苦しく and 図抜けた, by any reading of the form. So 差出した, 見上げた and 打続いた are whole.
 - **A common word ends with its kanji**, 不安 in 不安そう.
 - **A word, common or not, is all the kanji there**, 九死 in 九死のうち and 感傷 in 感傷もうけて.
-- **The form ends in さ before ん or ま**: 相良さん is no 良さ, nor 左近さま 近さ.
+- **A longer word of the dictionary begins with it**, 毎朝出ていく, 決勝惜しくも and 二回来たる. It pays the charge, as it shows no form, and 出てい would win.
+- **The form ends in さ before ん or ま, or in く before ん**: 相良さん is no 良さ, 左近さま no 近さ and 健太くん no 太く.
 
 | Compared with `master`           | taps won | lost |
 | -------------------------------- | -------: | ---: |

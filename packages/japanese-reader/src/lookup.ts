@@ -2376,8 +2376,8 @@ async function countUnderTap(params: {
 
 /**
  * Whether a common verb or adjective begins at `start` with other kanji in front: 聞いた in 名前聞いた. Not where
- * a longer one ends with it, 年老いた and 図抜けた, or a noun with its kanji, 不安そう and 九死のうち, nor
- * 良さ of 相良さん.
+ * a longer one ends with it, 年老いた, or a noun with its kanji, 不安そう and 九死のうち, nor where a longer word
+ * begins with it, 出てい of 出ていく, or a name does, 太く of 健太くん.
  */
 async function isVerbBehindKanji(
   text: string,
@@ -2387,7 +2387,9 @@ async function isVerbBehindKanji(
   lookupOnce: LookupWord,
 ): Promise<boolean> {
   if (!tapCandidateStartsMidKanjiRun(text, start)) return false;
-  if (surface.endsWith("さ") && /^[んま]/.test(text.slice(start + surface.length))) return false;
+  const after = text.slice(start + surface.length);
+  if (/さ$/.test(surface) ? /^[んま]/.test(after) : /く$/.test(surface) && after[0] === "ん")
+    return false;
   const verbs: string[] = [];
   for (const candidate of candidates) {
     const { word, reasons } = candidate;
@@ -2403,6 +2405,9 @@ async function isVerbBehindKanji(
     if (isCommonVerb) verbs.push(word);
   }
   if (verbs.length === 0) return false;
+  for (let more = 1; more <= Math.min(3, after.length); more++) {
+    if ((await lookupOnce(surface + after.slice(0, more))).length > 0) return false;
+  }
 
   let end = start;
   while (end < text.length && isKanjiChar(text[end])) end++;
