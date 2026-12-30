@@ -40,6 +40,7 @@ import { useDatabase } from "@/db/provider";
 import { getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
 import { useBookmarkStore } from "@/stores/bookmarks";
+import { useFeature } from "@/stores/flags";
 import { useListsStore, parseListRow, type ListScrollCache } from "@/stores/lists";
 import {
   useListSortMode,
@@ -106,7 +107,8 @@ function ListDetailScreen() {
   const router = useRouter();
   const tabRouter = useTabRouter();
   const userDb = useUserDb();
-  const { dictDb } = useDatabase();
+  const { dictDb, course } = useDatabase();
+  const frames = course?.frames;
   // For the callbacks kept from an earlier render: the full dictionary replaces the small one.
   const dictDbRef = useRef(dictDb);
   dictDbRef.current = dictDb;
@@ -152,14 +154,22 @@ function ListDetailScreen() {
   const [wordsFailure, setWordsFailure] = useState<string | null>(null);
   const failure = wordsFailure ?? (list ? null : listFailure);
   const restoredOffsetRef = useRef<number | null>(null);
-  const [sortMode, setSortMode] = useListSortMode(id);
+  const [chosenSort, setSortMode] = useListSortMode(id);
+  const hasRtk = useFeature("rtk");
+  // Kept for when the course is back.
+  const sortMode = chosenSort === "heisig" && !hasRtk ? "list" : chosenSort;
   const [hasKanji, setHasKanji] = useState(false);
+  const sortModes = SORT_ORDER.filter(
+    (m) => (hasKanji || !KANJI_ONLY_MODES.includes(m)) && (hasRtk || m !== "heisig"),
+  );
   // Mirror sortMode into a ref so a deferred/in-flight load reads the current
   // mode (jotai hydrates async), and a generation counter so only the latest
   // load commits — guards against the mount load clobbering a hydrated sort and
   // against rapid sort toggles racing.
   const sortModeRef = useRef(sortMode);
   sortModeRef.current = sortMode;
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
   const loadGenRef = useRef(0);
   /** Whether allRowsRef and items are of this list and this dictionary. */
   const isShownRef = useRef(false);
@@ -260,7 +270,7 @@ function ListDetailScreen() {
     flashListRef.current?.scrollToOffset({ offset: 0, animated: false });
     loadEntriesFresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortMode]);
+  }, [sortMode, sortMode === "heisig" && frames]);
 
   // Silent refresh after sync (no spinner — entries already visible)
   const prevSyncAt = useRef(lastSyncAt);
@@ -407,7 +417,7 @@ function ListDetailScreen() {
     if (gen !== loadGenRef.current) return;
     const kanjiPresent = rows.some((r) => r.kanji_literal != null);
     if (isDictSort(mode)) {
-      rows = await sortRowsByDictKey(dictDb, rows, mode);
+      rows = await sortRowsByDictKey(dictDb, rows, mode, framesRef.current);
       if (gen !== loadGenRef.current) return;
     }
 
@@ -891,7 +901,7 @@ function ListDetailScreen() {
                   Sort by
                 </Text>
               </View>
-              {SORT_ORDER.filter((m) => hasKanji || !KANJI_ONLY_MODES.includes(m)).map((m) => (
+              {sortModes.map((m) => (
                 <Pressable
                   key={m}
                   className="flex-row items-center justify-between px-4 py-3 border-b border-border"

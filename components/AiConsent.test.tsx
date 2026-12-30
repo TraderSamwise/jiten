@@ -23,6 +23,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("@/lib/auth", () => ({ useAuth: () => auth }));
 
 import { AiConsent, AiSettingsCard } from "@/components/AiConsent";
+import { useFlagsStore } from "@/stores/flags";
 import { requestWordExampleSentences } from "@/lib/word-examples";
 
 const ANSWER = { examples: [{ japanese: "猫だ", reading: "ねこだ", english: "A cat.", note: "" }] };
@@ -83,15 +84,13 @@ it("says what goes to whom, and sends nothing before Allow", async () => {
   expect(question()).toBeNull();
   const examples = await use();
   const text = question()!.textContent;
-  for (const part of [
-    "OpenAI",
-    "the text you selected",
-    "the words",
-    "part of speech",
-    "keyword",
-    "optional",
-  ])
+  for (const part of ["OpenAI", "the text you selected", "the words", "part of speech", "optional"])
     expect(text).toContain(part);
+  // The stories are the course's.
+  expect(text).not.toMatch(/keyword|kanji/);
+  act(() => useFlagsStore.setState({ account: ["rtk"] }));
+  expect(question()!.textContent).toContain("its keyword");
+  act(() => useFlagsStore.setState({ account: [] }));
   expect(examples.outcome).toBe("waiting");
   expect(send).not.toHaveBeenCalled();
 

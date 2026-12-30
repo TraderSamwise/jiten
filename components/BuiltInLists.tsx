@@ -1,15 +1,19 @@
 import React, { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
+import { Redirect } from "expo-router";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { LoadFailed } from "@/components/LoadFailed";
+import { useDatabase } from "@/db/provider";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useBuiltInLists, type BuiltInLists } from "@/hooks/useBuiltInLists";
 import { useTextParams } from "@/hooks/useTextParams";
 import { ChevronLeft } from "@/lib/icons";
+import { isCourseList } from "@/lib/list-scope";
 import { useSafeGoBack } from "@/lib/navigation";
 import { isRtkReviewList } from "@/lib/rtk-review";
 import { useBuiltInListsStore } from "@/stores/built-in-lists";
+import { useFeature } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 
 /** In the place of the built-in lists until they are made. */
@@ -52,8 +56,11 @@ function AfterPreparing({
   const isOpen = openedAt === deletions;
   const lists = useBuiltInLists(!isOpen);
   const hasWords = useListsStore((s) => s.lists.some((l) => l.id === id && !!l.entryCount));
+  // Without its words a lesson has to wait for the course, which is to come as the flag is on.
+  const { course } = useDatabase();
+  const lacksCourse = isCourseList(id) && !course && !hasWords;
   // What failed may be another list, or a repair. The Lists page tells of it.
-  const canOpen = lists.isReady || (!!lists.failure && hasWords);
+  const canOpen = !lacksCourse && (lists.isReady || (!!lists.failure && hasWords));
   if (canOpen && !isOpen) setOpenedAt(deletions);
   if (canOpen || isOpen) return children;
   const preparing = (
@@ -83,6 +90,8 @@ export function withBuiltInLists(
 ) {
   return function ListPage() {
     const id = useTextParams<Record<string, string | undefined>>()[param];
+    const hasRtk = useFeature("rtk");
+    if (id && isCourseList(id) && !hasRtk) return <Redirect href="/lists" />;
     if (!id || !isBuiltInList(id)) return <Page />;
     return (
       <AfterPreparing key={id} id={id} hasHeader={hasHeader}>

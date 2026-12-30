@@ -26,6 +26,7 @@ import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
+import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
 
@@ -58,6 +59,7 @@ function parseBookRow(row: any): Book {
 
 export default function LibraryScreen() {
   const router = useRouter();
+  const hasSyosetu = useFeature("syosetu");
   const userDb = useUserDb();
   const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt } = useSync();
   const [books, setBooks] = useState<Book[]>([]);
@@ -299,13 +301,15 @@ export default function LibraryScreen() {
             onPress={() => router.push("/reader/browse")}
             className="flex-1"
           />
-          <Button
-            label="Syosetu"
-            variant="outline"
-            size="sm"
-            onPress={() => router.push("/reader/browse-syosetu")}
-            className="flex-1"
-          />
+          {hasSyosetu && (
+            <Button
+              label="Syosetu"
+              variant="outline"
+              size="sm"
+              onPress={() => router.push("/reader/browse-syosetu")}
+              className="flex-1"
+            />
+          )}
           <Button
             label="Import"
             variant="outline"

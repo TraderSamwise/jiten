@@ -1,14 +1,11 @@
 import type * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "./user-db";
-import { rebuildAllAssociations } from "./primitive-associations";
-
-const BACKFILL_FLAG = "assoc_index_backfilled_v1";
+import { BACKFILL_FLAG, rebuildAllAssociations } from "./primitive-associations";
 
 /**
- * One-time population of the personal primitive-association index from all existing
- * mnemonics. Requires the strokes tier (which carries the primitive decomposition), so
- * it no-ops until strokes is available and only marks itself done once a real rebuild ran
- * — leaving the flag unset while strokes is still downloading so it retries next launch.
+ * Population of the personal primitive-association index from all existing mnemonics, once
+ * and after stories were saved without the primitives of the course. It needs them, so it
+ * no-ops until they are there, and only marks itself done once a real rebuild ran.
  */
 export async function runAssociationBackfill(
   userDb: WrappedUserDb,

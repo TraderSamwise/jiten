@@ -18,6 +18,7 @@ import type { WrappedUserDb } from "@/db/user-db";
 import { COURSE_RTK, nextCrown, stepsForCrown } from "@/lib/rtk-course";
 import { graduateFrames, lessonListId } from "@/lib/rtk-graduate";
 import { advance, currentItem, isComplete, startSession } from "@/lib/rtk-session";
+import { loadFrames } from "@/db/course";
 import { seedRtkLessonsIfNeeded } from "@/lib/seed-default-lists";
 import { createTestDb } from "@/test/test-db";
 import { DICT_DB_PATH, hasDictDb } from "./dictionary-db";
@@ -56,7 +57,7 @@ async function studiable(listId: string): Promise<string[]> {
 
 describe.skipIf(!hasDictDb)("a learner walks a node", () => {
   it("has the lesson lists before they start, and no cards", async () => {
-    expect(await seedRtkLessonsIfNeeded(userDb, dictDb)).toBe(true);
+    expect(await seedRtkLessonsIfNeeded(userDb, await loadFrames(dictDb))).toBe(true);
     const entries = await userDb.getAllAsync<{ n: number }>(
       "SELECT COUNT(*) AS n FROM list_entries WHERE list_id = ?",
       [lessonListId(1)],
@@ -67,7 +68,7 @@ describe.skipIf(!hasDictDb)("a learner walks a node", () => {
   });
 
   it("finishes the first pass and comes away with cards it can study", async () => {
-    await seedRtkLessonsIfNeeded(userDb, dictDb);
+    await seedRtkLessonsIfNeeded(userDb, await loadFrames(dictDb));
 
     const frames = await loadNodeFrames(dictDb, ref);
     expect(frames.map((f) => f.literal).join("")).toBe("一二三四五");
@@ -96,7 +97,7 @@ describe.skipIf(!hasDictDb)("a learner walks a node", () => {
   });
 
   it("gives the same five frames one card each across all three crowns", async () => {
-    await seedRtkLessonsIfNeeded(userDb, dictDb);
+    await seedRtkLessonsIfNeeded(userDb, await loadFrames(dictDb));
     const frames = await loadNodeFrames(dictDb, ref);
 
     for (const crown of [0, 1, 2]) {
@@ -114,7 +115,7 @@ describe.skipIf(!hasDictDb)("a learner walks a node", () => {
   });
 
   it("does not hand back a crown the learner deleted", async () => {
-    await seedRtkLessonsIfNeeded(userDb, dictDb);
+    await seedRtkLessonsIfNeeded(userDb, await loadFrames(dictDb));
     const frames = await loadNodeFrames(dictDb, ref);
     await awardCrown(userDb, ref, 3);
 

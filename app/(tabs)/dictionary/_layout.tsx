@@ -1,11 +1,15 @@
 import { Stack } from "expo-router";
 import { DictionaryHeader } from "@/components/DictionaryHeader";
+import { guardPages } from "@/components/FeatureGuard";
 
 export { ErrorBoundary } from "@/components/ErrorBoundary";
+
+const PageLayout = guardPages({ "primitive/[id]": "rtk" }, "/dictionary");
 
 export default function DictionaryLayout() {
   return (
     <Stack
+      screenLayout={PageLayout}
       screenOptions={{
         header: (props) => <DictionaryHeader {...props} />,
       }}
