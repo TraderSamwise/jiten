@@ -72,11 +72,14 @@ import {
 } from "./usage";
 import {
   beginsInsideSoreNi,
+  beginsWithEnding,
+  cutsWordBefore,
   isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
   isSeveralWordsSomewhere,
   mayBeSeveralWords,
+  mayCutWord,
   withoutWordAndParticle,
   wordsInFront,
 } from "./word-and-particle";
@@ -2242,6 +2245,8 @@ export async function smartLookupWithOffset(
     const found = await tapOnce(written, at, dictDb, extDb, starts, caches);
     const suffix = await suffixBehindTime(written, at, found[0], caches.entries.lookupOnce);
     if (suffix) return [suffix];
+    const cut = await wordThatIsCut(written, at, found[0], dictDb, extDb, caches);
+    if (cut) return [cut];
     const particle = await particleBeforeWord(written, at, found[0], dictDb, extDb, caches);
     return particle ? [particle] : found;
   });
@@ -2285,6 +2290,46 @@ async function suffixBehindTime(
     if (isReadSo || [...matchedText].some(isOfNumber)) return null;
   }
   return answerWith(text[at], at, reading);
+}
+
+/**
+ * あなた where the answer to a tap on た was たは 他派, and は where it is on は. The first letter of the answer is
+ * tapped for the word it cuts, and the first of that word for whether it is one. `tapOnce` asks no
+ * other, so a tap is three at the most, however many words overlap.
+ */
+async function wordThatIsCut(
+  text: string,
+  tapOffset: number,
+  answer: LookupResult | undefined,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  caches: TapCaches,
+): Promise<LookupResult | null> {
+  const start = answer?.matchStart ?? tapOffset;
+  if (!answer || start >= tapOffset) return null;
+  if (!mayCutWord(text.slice(0, start), answer.matchedText)) return null;
+  const end = start + answer.matchedText.length;
+
+  const [word] = await tapOnce(text, start, dictDb, extDb, undefined, caches);
+  const wordStart = word?.matchStart ?? start;
+  if (wordStart >= start) return null;
+  const wordEnd = wordStart + word.matchedText.length;
+  if (wordEnd <= start || wordEnd >= end) return null;
+  if (!cutsWordBefore(text.slice(wordStart, start), text.slice(wordEnd, end))) return null;
+
+  const [own] = await tapOnce(text, wordStart, dictDb, extDb, undefined, caches);
+  if (own?.matchStart !== wordStart || own.matchedText !== word.matchedText) return null;
+  if (tapOffset < wordEnd) return word;
+
+  const particle = text.slice(wordEnd, end);
+  const entries = (await caches.entries.lookupOnce(particle)).filter(isFunctionWord);
+  if (entries.length === 0) return null;
+  return asWordLookupResult({
+    matchedText: particle,
+    entries: sortEntriesForMatchedSurface(entries, particle, text.slice(end)),
+    deinflectReasons: [],
+    matchStart: wordEnd,
+  });
 }
 
 /**
@@ -2598,6 +2643,7 @@ async function tapOnce(
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
         if (particleStarts.has(start)) entries = entries.filter(isFunctionWord);
+        if (beginsWithEnding(before, substr)) entries = entries.filter(isExpression);
         if (entries.length > 0) {
           isCut ??= await cutsWordHere(start, start + len);
           if (isCut) {
@@ -2807,7 +2853,8 @@ async function autoTapOnce(
     ({ matchedText, matchStart }) =>
       !isSeveralWordsSomewhere(matchedText) &&
       !isSeveralWordsInKana(matchedText) &&
-      !beginsInsideSoreNi(text, matchStart ?? 0),
+      !beginsInsideSoreNi(text, matchStart ?? 0) &&
+      !beginsWithEnding(text.slice(0, matchStart ?? 0), matchedText),
   );
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.
@@ -2820,6 +2867,8 @@ async function autoTapOnce(
   const chosen = chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
   const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
   if (suffix) return [suffix];
+  const cut = await wordThatIsCut(text, tapOffset, chosen[0], dictDb, extDb, caches);
+  if (cut) return [cut];
   if (chosen[0]?.lookupKind === "name") return chosen;
   // After the choice, or a name もなか would win over the も that is left of the word 最中.
   const particle = await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches);

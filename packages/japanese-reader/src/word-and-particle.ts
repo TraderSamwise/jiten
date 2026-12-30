@@ -177,3 +177,26 @@ function withoutLongerLookalikes<T extends SpelledWord>(
     return !readings.some(beginsWith) || readings.some((reading) => beginsWith(reading + particle));
   });
 }
+
+/** What may be left of a span behind the word it cuts: は of たは in あなたは. */
+const LEFT_BEHIND_WORD = /^(?:[のがをにはへともやかでてただばしなねよ]|から|まで)$/;
+/** Alone in front of a span these are no front of a word: は in はこの, and た in 変ったこと. */
+const NO_FRONT_OF_WORD = /^[のがをにはへともやかでたてきくん]$/;
+/** Words that stand behind others as they are, though those have a form that takes their front: 前に and には. */
+const STANDS_BEHIND_WORDS = /^(?:には|ないで|そうだ|ましょうか|よう.*)$/;
+
+/** Whether `span` can be the end of a word and a particle, たは in あなたは, which only a tap on it can tell. */
+export function mayCutWord(before: string, span: string): boolean {
+  if (!/[\p{L}ー]$/u.test(before) || STANDS_BEHIND_WORDS.test(span)) return false;
+  return [1, 2].some((left) => span.length > left && LEFT_BEHIND_WORD.test(span.slice(-left)));
+}
+
+/** Whether a span that leaves `front` of a word before it and `left` behind that word cuts it: あな|た|は. */
+export function cutsWordBefore(front: string, left: string): boolean {
+  return !NO_FRONT_OF_WORD.test(front) && LEFT_BEHIND_WORD.test(left);
+}
+
+/** Whether `span` begins with the た or て of a form, たこ in しまったこと. たって is a word there. */
+export function beginsWithEnding(before: string, span: string): boolean {
+  return before.endsWith("っ") && /^[たて]./u.test(span) && span !== "たって";
+}

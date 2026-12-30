@@ -726,7 +726,44 @@ In kana そう, まして, まい and ねば are known as well, and made no wron
 is きた, and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
 its own.
 
-#### Rejected
+##### A tap does not answer with the end of the word before it
+
+A tap takes the longest word around it, and that word could begin inside the one before:
+in それであなたは a tap on は answered たは 他派, in しまったこと one on こ answered たこ
+(JTN-246). In 4,000 sentences of Tatoeba 920 of 69,105 taps answered with a span that
+the tap on its own first letter does not agree with. Two rules, in
+`word-and-particle.ts`:
+
+1. **A span that cuts a word gives way to it.** The first letter of the span is tapped
+   (`wordThatIsCut`). If that finds a word which begins earlier and ends inside the span,
+   a tap on the first letter of _that_ word finds it too, and only a particle is left
+   behind it, the answer is the word, あなた, or the particle, は.
+2. **A span does not begin with the た or て of a form.** Behind っ a span of two letters
+   or more that begins so is no answer, except たって and expressions.
+
+Counted on recorded taps, before the rules were built: of 4,000 sentences that the rules were
+chosen on, 347 taps are better and 2 worse, and of 4,000 others 373 and none. In 4,000
+sentences of the books 833 of 117,674 taps change, 12 of them known to be worse.
+
+The words of rule 1 that are let stand are one short list, `STANDS_BEHIND_WORDS`: には,
+ないで, そうだ, ましょうか, よう and what begins with it. They stand behind a word as they
+are, though the dictionary has a longer word before them, 一般に before には. The list
+costs 3 taps that the rule would mend and keeps 14 of 15 that it would spoil.
+
+A tap is three walks at the most, never a chain from word to word: about 17 % of taps
+need the second, and 2 % the third.
+
+What gets worse, and is accepted:
+
+- Tatoeba: いいん|だが and みてくれ|た.
+- The books: 三年目にして|はじめて, 授けられし|もの, 騒ぎだ|のに, しなく|ても,
+  だけで|なくて, いい|んだ, たくさん|いた, 見る|もの, なわ|が for わが, なま|で for までに.
+
+Known, and left: of the 556 taps of the 920 that stay, 248 have no tap that shows the word
+before. The two examples of the issue, くやんだ and めのこ, stay as well: what くやんだ leaves in
+front, はじ, is a word too, 恥.
+
+## Rejected
 
 Won and lost are pieces in all the sentences, against 22,980 and 625:
 
@@ -4427,6 +4464,17 @@ compound, which a fixed per-entry ranking cannot express either way.
 
 **Do not re-derive this.** The first-listed reading is a real signal, the
 obvious replacement is measurably worse, and the measurement is one command.
+
+### Rejected: two more rules for a span that begins inside the word before
+
+Both were counted for JTN-246, beside the two rules that were built.
+
+- **A whole word may be left behind the one that is cut**, and not only a particle, where
+  the span is shorter than the word before. 92 taps better and 11 worse, and no
+  narrower form of it did better.
+- **A span is refused if what it leaves in front stands neither as a word nor as several**,
+  which would mend くやんだ and きりわかって. 20 better and 1 worse, of which about 10 are
+  not mended by the built rules, for a second lookup on up to 47 % of all taps.
 
 ### Alternatives weighed on 2026-09-28 and not taken
 
