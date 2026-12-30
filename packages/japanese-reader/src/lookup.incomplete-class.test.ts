@@ -57,15 +57,24 @@ describe.skipIf(!hasBothDbs)("a word whose tags name no class that inflects", ()
   });
 
   it("a drag over a sentence has 酷すぎる, and not 火 and 途", async () => {
-    expect(await drag("それはひどすぎたと思う。")).toContain("ひどすぎた: 酷すぎる");
+    const words = await drag("それはひどすぎたと思う。");
+    expect(words).toContain("ひどすぎた: 酷すぎる");
+    expect(words.filter((word) => /火|途|過ぎる/.test(word.split(": ")[1]))).toEqual([]);
   });
 
   it.each([
-    ["たら、[そう]言ってくれ。", "そう: そう"],
-    ["大阪の[間]にあります。", "間: 間"],
-    ["便りは[全然]なかった。", "全然: 全然"],
-    ["残雪な[お]うずたかし。", "なお: 尚"],
-  ])("%s stays as it is", async (sentence, expected) => {
-    expect(await taps(sentence)).toEqual([expected]);
+    ["たら、[そう言って]くれ。", ["そう: そう", "言って: 言う"]],
+    ["大阪の[間にあります]。", ["間: 間", "に: に", "あります: 有る"]],
+    ["便りは[全然なかった]。", ["全然: 全然", "なかった: 無い"]],
+    ["行く[って言った]のに。", ["って: って", "言った: 言う"]],
+    ["[人気のあった]店", ["人気: 人気", "の: 乃", "あった: 有る"]],
+    ["そう[ざあました]わね。", ["ざ: ざあ", "あました: 余す"]],
+    ["残雪な[お]うずたかし。", ["なお: 尚"]],
+  ])("%s is not one word", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual(expected);
+  });
+
+  it("信ずた is no form of 信ずる", async () => {
+    expect(await taps("無しと[信]ずた。")).not.toContain("信ずた: 信ずる");
   });
 });

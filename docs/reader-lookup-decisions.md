@@ -2407,8 +2407,16 @@ What the wanted words share is their end, a verb that only follows a stem. So an
 - **ずる**, 88 of them, in the form of 信ずれば only. The others belong to 信じる. With all of them 残雪なおうずたかし had 応ずる.
 
 Every place where such a form can stand was tapped before and after, in all of Tatoeba, Bocchan, the six stories and a
-large Aozora sample, 405,672 sentences: 143 taps change. All were read, and one is no better, 変ずる in 豹変ずれば, where it was 豹変. Nothing changes in
-the 4,000 sentences, on taps or in drags, nor in Bocchan, and the furigana and the marking do not ask this.
+large Aozora sample, 405,672 sentences: 146 taps change, all were read, and four are no better. Nothing changes in the 4,000
+sentences, on taps or in drags, nor in Bocchan, and the furigana and the marking do not ask this.
+
+**Accepted, by name:**
+
+- 変ずる in 豹変ずれば, where it was 豹変, and し得る in 洩《もら》し得た, 贏《あま》し得たる and 外《はず》し得た, where it was し. The し is of もらす, あます and はずす.
+- **A verb in す written in kana before 得る**: みなし得ない, もてなし得ない and こなし得た have なし得る on a tap on なし, where they had 見なす, もてなす
+  and 熟す, and はたし得なかった and ゆるし得なかった し得る. A tap on とみなし得る did so already. It comes once in the 405,672 sentences, はたし得て,
+  and does not change there, but formal prose writes みなす like this. A guard for the kana in front would lose それはなし得ない.
+- 早過ぎる in 素早すぎた and 酷すぎる in 極悪非道すぎた, as in 素早すぎる before.
 
 **Rejected:**
 
