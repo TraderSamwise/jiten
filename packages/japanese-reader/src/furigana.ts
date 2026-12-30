@@ -1351,11 +1351,11 @@ export function stripRubyTags(html: string): string {
 }
 
 /**
- * What goes on from 行 where は行 is no row of the kana table, はぎょう: 私は行かない, した行動. か行から and か行変格 are one,
- * and so is か行なら.
+ * What goes on from 行 where は行 is no row of the kana table, はぎょう: 私は行かない, した行動. か行から, か行なら,
+ * か行変格 and か行以外 are one.
  */
 const NO_KANA_ROW =
-  /^(?:か(?!ら)|[きくけこいうわえおっん]|な[いうわえおっ]|(?!変格|[上下]?[一二三四五]段|活用|音便|転呼)\p{Script=Han})/u;
+  /^(?:か(?!ら)|[きくけこいうわえおっん]|な[いうわえおっ]|(?!変格|[上下]?[一二三四五]段|活用|音|転呼|[以全同等])\p{Script=Han})/u;
 
 /**
  * Apply furigana map to an HTML string.

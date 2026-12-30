@@ -58,6 +58,7 @@ import {
   type Usage,
 } from "./usage";
 import {
+  isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
   mayBeSeveralWords,
@@ -187,6 +188,19 @@ function neverInflects(entry: ReaderDictEntry): boolean {
   );
 }
 
+/** The cry 「ほう、そうか」 where ほう stands as one, and else what the dictionary has for `word`. */
+function entriesMeantHere(
+  word: string,
+  entries: ReaderDictEntry[],
+  before: string,
+  after: string,
+): ReaderDictEntry[] {
+  if (!isCry(word, before, after)) return entries;
+  return entries.filter(({ senses }) =>
+    senses.some((sense) => sense.partOfSpeech?.includes("int")),
+  );
+}
+
 /**
  * The entries a drag may answer for a candidate. It refuses one thing, an inflection of
  * what never inflects: 球界 is no reading of きゅうかく. The tap's stricter question loses
@@ -200,8 +214,9 @@ function entriesADragMayAnswer(
   onPage: string,
 ): ReaderDictEntry[] {
   const { word } = candidate;
-  if (isSeveralWordsHere(word, before, onPage.slice(word.length))) return [];
-  return entries.filter(
+  const after = onPage.slice(word.length);
+  if (isSeveralWordsHere(word, before, after)) return [];
+  return entriesMeantHere(word, entries, before, after).filter(
     (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
   );
 }
@@ -1620,8 +1635,9 @@ async function lookupWordsOfSelection(
   const { lookupOnce } = caches.entries;
   const trimmed = text.trim();
   if (!trimmed) return;
-  const prefix = options?.prefix || "";
-  const suffix = options?.suffix || "";
+  // The line breaks that a drag takes with it still part it from the text around.
+  const prefix = (options?.prefix ?? "") + text.slice(0, text.length - text.trimStart().length);
+  const suffix = text.slice(text.trimEnd().length) + (options?.suffix ?? "");
   const surroundings = prefix + trimmed + suffix;
   const counterHints = await buildCounterHintMap(
     generateSubstrings(surroundings, Math.min(surroundings.length, 20)),
@@ -1635,10 +1651,9 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  // A drag may take the end of the line with it.
-  const behind = text.slice(text.trimEnd().length) + suffix;
-  const isOneWord = [...trimmed].length >= 2 && !isSeveralWordsHere(trimmed, prefix, behind);
-  const exactSelection = isOneWord ? await lookupOnce(trimmed) : [];
+  const isOneWord = [...trimmed].length >= 2 && !isSeveralWordsHere(trimmed, prefix, suffix);
+  const found = isOneWord ? await lookupOnce(trimmed) : [];
+  const exactSelection = entriesMeantHere(trimmed, found, prefix, suffix);
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
       asWordLookupResult({
@@ -1761,7 +1776,7 @@ async function lookupWordsOfSelection(
       candidate,
       await lookupOnce(candidate.word),
       prefix,
-      trimmed + behind,
+      trimmed + suffix,
     );
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
@@ -2470,9 +2485,10 @@ async function tapOnce(
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
-        const behindWord = text.slice(start + candidate.word.length);
-        if (isSeveralWordsHere(candidate.word, text.slice(0, start), behindWord)) continue;
+        const [before, after] = [text.slice(0, start), text.slice(start + candidate.word.length)];
+        if (isSeveralWordsHere(candidate.word, before, after)) continue;
         let entries = await lookupOnce(candidate.word);
+        entries = entriesMeantHere(candidate.word, entries, before, after);
         // Rewriting a kanji as kana claims the entry is that word spelled
         // differently, so the entry has to contain the kanji. Without this the
         // rewrite lands on whatever else shares the reading — 出てき on 水滴,
@@ -2535,9 +2551,12 @@ async function tapOnce(
             entries: sortedEntries,
             kanjiCache,
           });
-          const hasCommon = entries.some(
-            (entry) => entry.common && entryMatchesSearchSurface(entry, candidate.word),
-          );
+          // The cry ほう is not listed as common, and ほ 帆 is.
+          const hasCommon =
+            isCry(candidate.word, before, after) ||
+            entries.some(
+              (entry) => entry.common && entryMatchesSearchSurface(entry, candidate.word),
+            );
           const asWritten = !guessed && !candidate.spelledKanji && candidate.reasons.length === 0;
           if (!guessed && !candidate.spelledKanji) literalMatched = true;
           if (asWritten) {

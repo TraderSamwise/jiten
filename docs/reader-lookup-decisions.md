@@ -4544,7 +4544,8 @@ leaves しも over 下 in 下に, which is した or もと in 441 places of the
 The dictionary has 今日は as こんにちは only, and a book had こんにち over 今日 in every 今日は雨だ (JTN-192). A tap answered "hello".
 今日は and 今晩は are the greeting now only where **nothing of the clause follows** (`isSeveralWordsHere`): before 。, ！, ？, 」, ）, ――, … or the
 end of the line, and not before a comma. In front anything may stand. The tap, the drag, the furigana and the marks go by the same. In HTML
-`characterBehind` says what follows, and a paragraph, a heading, a list item and a `<br>` end the line.
+`characterBehind` says what follows, past spaces, and a paragraph, a heading, a list item, a table cell and a `<br>` end the line. 今日は 雨だ
+is "today".
 
 | 今日は shown as こんにち     | before | after |
 | ---------------------------- | -----: | ----: |
@@ -4553,7 +4554,9 @@ end of the line, and not before a comma. In front anything may stand. The tap, t
 
 Of those 15 ten are the greeting. The others are "today" at the end of what is said, どうしたんだろう、今日は」, and stay wrong.
 
-**ことに is 殊に where a clause begins**, 音楽、ことにクラシック, and behind は, が or に, 月夜はことに低い. Elsewhere it is こと and に. Tatoeba has the
+**ことに is 殊に where a clause begins**, 音楽、ことにクラシック, and behind は, が, に, も, で or を, 月夜はことに低い and
+中でもことに美しい. Elsewhere it is こと and に, also behind て, ってことになった. In the books and Tatoeba 10 stand right behind は, が or に, no noun
+among them, and none behind the others. Tatoeba has the
 adverb once in 1,442, but the books have it in 125 places at the start of a clause, which a review found, and nearly every line read there is the adverb.
 
 **Twelve kana that are a word and a particle on a page**, and one word in the dictionary, are only those words
@@ -4581,15 +4584,15 @@ nothing over kana. The index of Tatoeba decided each, over all 152,364 sentences
 | Words in a drag over the whole sentence  |      193 |    2 |
 
 The 2 are かなり in 今日はかなり, where はか 墓 cuts in, and は in そんなことには, which is には now. With all words of N5 to N1 saved the marks in
-those sentences go from 1,220 to 1,269, and only こんにちは, 七日 and 九 are gone. In Bocchan and every 20th line of the books 754 taps change in word
+those sentences go from 1,220 to 1,269, and only こんにちは, こんばんは, 七日 and 九 are gone. In Bocchan and every 20th line of the books 754 taps change in word
 mode. They were read by their groups, and about 25 are no better, as the particle that is free now falls into an older cut: この in ここの, 墓 in 今日はか.
 
 **ほう in kana is 方.** It answered 報, first of four common nouns with the same score. The index has 239 ほう, all are 方, and 216 are answered so now. The others are cut, いほう 違法. This is one word, and no
-rule for nouns that sound alike.
+rule for nouns that sound alike. As a clause of its own it is the cry, 「ほう、そうか」 (`isCry`), 45 times in the books and never 方.
 
 **は行 in 私は行かない is no はぎょう.** The rows of the kana table, か行, さ行 and so on, are in the dictionary, and the furigana took the は of any
 は行く for one. In Tatoeba and the books 609 lines had it, 3 have it now, before a mark or a ruby. It is no row where the text goes on as 行く, 行う
-or a word in kanji does (`NO_KANA_ROW`), but か行から, か行なら and か行変格 are. The tap was right.
+or a word in kanji does (`NO_KANA_ROW`), but か行から, か行なら, か行変格 and か行以外 are. The tap was right.
 
 **Accepted, by name:**
 

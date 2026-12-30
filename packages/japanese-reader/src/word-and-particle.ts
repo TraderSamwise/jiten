@@ -23,19 +23,24 @@ export function mayBeSeveralWords(text: string): boolean {
   return text === "ことに" || isSeveralWordsInKana(text) || wordsInFront(text).length > 0;
 }
 
+/** Whether ほう is all of its clause, and so the cry 「ほう、そうか」 and not 方. */
+export function isCry(word: string, before: string, after: string): boolean {
+  return word === "ほう" && !/[\p{L}\p{N}]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(after);
+}
+
 export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
 }
 
-const ENDS_CLAUSE = /^(?:[。．！？!?」』）)】〕］》〉”"…―—\r\n]|$)/;
+const ENDS_CLAUSE = /^[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》〉”"…―—\r\n]|$)/;
 
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
- * of its clause, 「今日は。」, and ことに is 殊に where a clause begins or a particle is before it, 音楽、ことに.
+ * of its clause, 「今日は。」, and ことに is 殊に where a clause begins or a particle is before it, 中でもことに.
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
-  return word === "ことに" && /[^はがに\P{L}]$/u.test(before);
+  return word === "ことに" && /[^はがにもでを\P{L}]$/u.test(before);
 }
 
 function wordBeforeParticle(text: string): string | null {

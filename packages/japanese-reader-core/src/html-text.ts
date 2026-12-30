@@ -54,7 +54,7 @@ const BLOCKS =
 const BREAKS_LINE = new RegExp(`^(?:br|t[dh]|${BLOCKS})$`, "i");
 
 /**
- * The character that stands at `at` on the page or next behind it, whatever tags and readings are between.
+ * The character that stands at `at` on the page or next behind it, past tags, readings and spaces.
  * A line break where a line or a block ends there, and nothing at the end.
  */
 export function characterBehind(html: string, at: number): string {
@@ -64,8 +64,11 @@ export function characterBehind(html: string, at: number): string {
     tag.lastIndex = entity.lastIndex = i;
     const [whole, name = ""] = tag.exec(html) ?? [];
     if (whole === undefined) {
-      const written = entity.exec(html)?.[0];
-      return written ? decodeHtmlEntities(written) : String.fromCodePoint(html.codePointAt(i)!);
+      const written = entity.exec(html)?.[0] ?? String.fromCodePoint(html.codePointAt(i)!);
+      const character = decodeHtmlEntities(written);
+      if (!/^[ \t\u00a0\u3000]$/.test(character)) return character;
+      i += written.length;
+      continue;
     }
     if (BREAKS_LINE.test(name)) return "\n";
     i += whole.length;
