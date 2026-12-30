@@ -2661,12 +2661,11 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does. I
 - 時 in １１時半 answers 時半 じはん, where it answered １１時, twice in Tatoeba.
 - The counter left alone is often another word, 人 ひと in 十二人 and 年 とし in 1941年, or runs into
   the next, 代将 in 十五代将軍 and 人目 ひとめ in 十二人目. The count was wrong before it, and the
-  reading of the whole count is the mend.
+  next section mends it.
 - A word that ends in a numeral or in 数 runs into the count behind it: 一人 in 唯一一人 and 百円 in
   均一百円 are lost. Neither is in Tatoeba or the texts.
-- A longer word that begins with a power of ten is lost behind a numeral, 千円札 in 三千円札,
-  億万長者 in 二億万長者, 千年紀 in 第三千年紀. So is a word that is no count: 千葉 in J2千葉, 百貨店 in
-  4百貨店, 万博 in 2025万博.
+- A longer word that begins with a count of a power of ten is lost behind a numeral, 千円札 in 三千円札 and
+  万年筆 in 1万年筆. Not 百貨店 in 4百貨店, since the next section.
 - 二三人 and 四五日, two or three and four or five, no longer answer 三人 and 五日.
 - A heading is taken for a decimal where a count follows its point without a space, 1.3つの理由.
 - 万人 in 5万人 and 何万人, which Tatoeba's index has as a word, answers 万 and 人. The word is
@@ -2680,6 +2679,75 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does. I
 - 数人 in 20数人 stays, where 十数人 does not give it: behind a digit 数 begins 数学 as well.
 - Behind a comma or a middle dot, which part the thousands and also two numbers: １００円 in
   １，１００円 stays, for the sake of ３日 in ２、３日 and 2・3日.
+
+### A count that is no word of the dictionary is its counter, with a reading of its own
+
+A tap on 18歳 answered 1, 8 and 歳, on 三冊 三 and 冊, on 12人 the word ひと (JTN-180). The dictionary has 三本
+and 二十歳, and stops there. Now the whole count is the answer: the entry is that of the counter, 歳, and the
+reading of the count goes with it as `countReading`, じゅうはっさい, which the pop-up shows in the chip that is
+for the spelling of the page otherwise. Saving saves the counter. `counts.ts` has all of it.
+
+**The reading** is the number up to its last digit, and what the counter table has for the counter with that
+digit: にじゅう and よんさい. 百 changes as 六 does, ひゃっぴき, and 千 as 三, せんびき. Three things are not in the table:
+
+- 分, which the dictionary has from １分 to １０分;
+- 番 and 号, number and ばん or ごう, as they never change. In the table 番 would win over 番組 and 番地;
+- 人 behind a ten: じゅういちにん and not じゅうひとり.
+
+**Only 27 counters have it**, those whose every count from 11 to 999 was compared with Open JTalk, a reading tool
+with rules of its own. じっ and じゅっ, しち and なな were taken as equal. They are the 30 most frequent counters without
+日, 時 and 月, whose counts the dictionary has. Of all 230 readings of counters 96 differ from it somewhere, and some
+rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the readings that people gave to sentences of Tatoeba
+1,732 of 1,809 are the same, and the rest are slips and variants, きゅうねん and くねん.
+
+**It is no count, and stays as it was,** where
+
+- the dictionary has it: 二十歳 はたち, 110番, 三本, 2年生. Such a word is now the answer on every character of the
+  count, also on 歳 of ２０歳未満 and 年 of 高校2年生, where 歳未満 and 年生 were;
+- a common word begins in the counter and runs on in kanji: 番組 in 3番組, 年度 in 2020年度, 年代 in 1990年代. But
+  目, 中 and 頃 are of the whole count: 十二人目 is not 人目 ひとめ, 10人中 not 人中 ひとなか, and 2005年頃 not 年頃
+  としごろ. Counters and suffixes are no
+  such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間;
+- the number is not all there or not one: 何百人, 1万5000円, 1,500円, 3.5倍 and 1・25倍, 二三人, 40分の1, 二〇一〇年, above 9999;
+- it is a name that people were seen with at least three times, in auto mode: 八代 やしろ comes first and はちだい
+  second. 五十人 いとひと is a name nobody was seen with.
+
+**In a drag** two counts of one counter are both shown, 18歳と19歳, though they are one entry. A suffix that begins in
+the count follows it, 6年 and 年生, 15分 and 分間, or the rest is a word of its own, 生 なま and 間 あいだ. Not where a
+longer word begins behind the count, 1995年 and 生まれ. Of 5,225 drags over a count and what follows 1,117 change, and in drags over
+1,737 sentences with two counts or more no count is lost that was there.
+
+**No word ends inside a number in digits**, 第2 in 第21回, nor in a drag inside a count, 中3 in 50人中3人. 100人中15人 is
+100人, 中 and 15人.
+
+**A word that is no count is whole again behind a number:** 千葉 in J2千葉, 百貨店, 万博, 億万長者. The section above
+refuses a span only where a counter follows the power of ten. The dictionary tags most counters, `UNTAGGED`
+has the others. Of its 764 words that begin so 394 are free. 葉 counts leaves, but 千葉 is the place.
+
+| taps, by the worst on each count                               | before | today's table | corrected table |
+| -------------------------------------------------------------- | ------ | ------------- | --------------- |
+| 3,174 counts above ten in Tatoeba, right                       | 1,757  | 2,883         | 2,959           |
+| 313 in the three texts, right                                  | 169    | 252           | 257             |
+| 5,057 counts up to ten in a quarter of Tatoeba, one whole word | 4,097  |               | 4,995           |
+| 1,270 in the three texts, one whole word                       | 1,111  |               | 1,253           |
+| a smaller count, in these and in the 8,280 made ones           | 0      | 0             | 0               |
+
+Of 67,474 taps on 4,000 sentences of Tatoeba 62 change, as in its index 56,553 -> 56,568. Of 39,989 in Bocchan 31
+change. `check:tap-consistency` stays at 98.3% / 100. A tap takes 5.69 ms, was 5.64, and asks the database nothing
+more on ordinary text; on a count 5.32 ms, was 5.27. 円, 秒, 世紀, 時間 and 週間 wait for the corrected table.
+
+**Accepted, by name:**
+
+- The character behind a count can still answer a word from inside it, as before: 年生 on 生 in 1995年生まれ, 本の on の
+  in 10本の.
+- 年後 in 10年後 and 年末 in 2011年末 stay as they were, as words of their own, and the number with them.
+- 八代市 is はちだい and 市, in auto mode as well. The name 八代 did not win before 市 either, where 八 and 代 were.
+- 16分音符 is じゅうろくぶ, and the count in it じゅうろっぷん. The kanji 十六分音符 is a word. 十三本 is counted in 十三本町,
+  and so are other names of places that are no names to the dictionary.
+- A drag over １０年ぶり gives １０年 and ぶり, where it gave 年ぶり, an expression and no suffix. So with 番線.
+- 五十 in 五十年 and 二 in 二歳 are no answers of their own any more. Tatoeba's index has them so four times.
+- 8千円 and 3万人, digits before 千 or 万, stay in pieces, and so do years in kanji by place, 一九九五年.
+- 十字路 and 千代田 are still cut behind a number, as 字 and 代 count.
 
 ### 2時 is two o'clock before it is a four-hour watch
 
