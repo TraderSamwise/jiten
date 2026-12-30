@@ -279,6 +279,7 @@ test.each([
   ["｜犬《いぬ》", "marked", true],
   ["犬［＃「犬」に傍点］と※［＃「石」、U+25954］", "aozora", false],
   ["彼は《技》を", "aozora", false],
+  ["犬［＃「犬」に傍点］は《技》を", "aozora", false],
   ["犬《いぬ》", "marked", false],
   ["犬《いぬ》", "plain", false],
 ] as const)("%s, read as %s: has a reading %s", (text, format, has) => {

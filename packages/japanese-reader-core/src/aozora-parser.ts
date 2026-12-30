@@ -97,29 +97,33 @@ function blockNote(attributes: string): string {
   return Number(size) === 0 ? "［＃地付き］" : `［＃地から${size}字上げ］`;
 }
 
-/** How many blocks in each other a line has the notes of. In books it is three, and they may not close. */
+/** How many blocks in each other a line has the notes of. Books have three, and some never close. */
 const DEEPEST = 4;
+
+/** Blanks and tags before the first character of a line. A gaiji is a picture, and is one. */
+const LEAD = /^(?:\s|&nbsp;|<(?!img\b)[^<>]*>)*/i;
 
 /** Each line of a block has the notes, so that the text can be cut between any two of them. */
 function noteBlocks(xhtml: string): string {
-  const open: string[] = [];
+  /** For each open block, the notes that a line in it has. */
+  const open: string[][] = [];
+  const notes = () => open[open.length - 1] ?? [];
   const follow = (html: string) =>
     html.replace(/<(\/?)div\b([^<>]*)>/gi, (_tag, closes: string, attributes: string) => {
       if (closes) open.pop();
-      else open.push(blockNote(attributes));
-      return closes ? "" : open[open.length - 1];
+      const note = closes ? "" : blockNote(attributes);
+      if (!closes) open.push(note ? [...notes(), note].slice(-DEEPEST) : notes());
+      return note;
     });
   const noteLine = (line: string) => {
-    const lead = /^(?:\s|&nbsp;|<[^<>]*>)*/.exec(line)![0];
+    // One with only a picture that is not shown is blank too.
+    const isBlank = aozoraXhtmlToText(line).trim() === "";
+    const lead = isBlank ? line : LEAD.exec(line)![0];
     follow(lead);
-    return lead.length < line.length
-      ? lead + open.slice(-DEEPEST).join("") + follow(line.slice(lead.length))
-      : line;
+    if (isBlank) return line;
+    return lead + notes().join("") + follow(line.slice(lead.length));
   };
-  return xhtml
-    .split(/(<br\b[^>]*>|\n)/i)
-    .map(noteLine)
-    .join("");
+  return xhtml.split(LINES).map(noteLine).join("");
 }
 
 /** A download with what we show of its layout also in the notes that Aozora's own text has for it. */
@@ -210,19 +214,17 @@ function withNote(html: string, note: string, text: string, isFirst: boolean): s
     const name = dots ? "bouten" : left ? "overline_solid" : "underline_solid";
     return `${html.slice(0, -plain.length)}<em class="${name}">${plain}</em>`;
   }
+  // What is first on its line takes all of it, with the space it begins with.
+  const before = isFirst ? html.trimEnd() : html;
+  const open = (style: string) => `${before}<span style="${style}">${html.slice(before.length)}`;
   const indent = /^［＃([\d０-９]+)字下げ］$/.exec(note)?.[1].normalize("NFKC");
-  if (indent && !isFirst) return `${html}<span style="margin-inline-start: ${indentOf(indent)}">`;
-  if (indent) {
-    // All lines of the paragraph, with the space it begins with.
-    const before = html.trimEnd();
-    const span = `<span style="display: block; margin-inline-start: ${indentOf(indent)}">`;
-    return before + span + html.slice(before.length);
-  }
+  if (indent)
+    return open(`${isFirst ? "display: block; " : ""}margin-inline-start: ${indentOf(indent)}`);
   const [atEnd, raised = "0"] = /^［＃地(?:付き|から([\d０-９]+)字上げ)］$/.exec(note) ?? [];
   if (atEnd) {
     // After other text it is on a line of its own, as in the markup that Aozora makes of it.
     const room = indentOf(raised.normalize("NFKC"));
-    return `${html}<span style="display: block; text-align: end; margin-inline-end: ${room}">`;
+    return open(`display: block; text-align: end; margin-inline-end: ${room}`);
   }
   return note === "［＃字下げ終わり］" ? `${html}</span>` : html;
 }

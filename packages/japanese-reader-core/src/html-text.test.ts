@@ -166,6 +166,22 @@ describe("noteFormatting", () => {
       '<div class="jisage_2"><div class="chitsuki_3">一</div>\n二</div>',
       "［＃2字下げ］［＃地から3字上げ］一\n［＃2字下げ］二",
     ],
+    [
+      "a line of a block that begins with a gaiji",
+      `<div class="jisage_2"><h4>${gaiji}る</h4></div>`,
+      "［＃2字下げ］※［＃「目＋爭」、第3水準1-88-85］る",
+    ],
+    [
+      "one that begins with dots on a gaiji",
+      `<div class="chitsuki_1"><em class="sesame_dot">${gaiji}</em>る</div>`,
+      "［＃地から1字上げ］※［＃「目＋爭」、第3水準1-88-85］" +
+        "［＃「※［＃「目＋爭」、第3水準1-88-85］」に傍点］る",
+    ],
+    [
+      "a block with others in it that are not noted",
+      `<div class="jisage_2">${"<div>".repeat(6)}一${"</div>".repeat(6)}\n二</div>\n三`,
+      "［＃2字下げ］一\n［＃2字下げ］二\n三",
+    ],
     ["the end of a line", '一。<div class="chitsuki_0">終</div>', "一。［＃地付き］終"],
     ["a tag on two lines", '<div class="jisage_2"\nstyle="x">一</div>', "［＃2字下げ］一"],
   ])("notes %s", (_name, xhtml, text) => {
@@ -176,6 +192,7 @@ describe("noteFormatting", () => {
     "<em>犬</em><strong>猫</strong>",
     '<div class="x">犬</div></div><h3>猫</h3>',
     '<div class="jisage_2">\n　<br />\n</div>',
+    '<div class="jisage_2"><img class="illustration" src="a.png" /></div>',
     '<em class="sesame_dot"> </em>',
     // A note that quotes this would end at the bracket in it.
     '<em class="sesame_dot">］犬［</em>',

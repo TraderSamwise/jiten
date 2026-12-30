@@ -213,6 +213,13 @@ describe("Indent annotations", () => {
     );
   });
 
+  test("text at the end of a line has the space with it that it begins with", () => {
+    expect(parseAozoraToHtml("　［＃地付き］終", { strip: false })).toBe(
+      '<p><span style="display: block; text-align: end; ' +
+        'margin-inline-end: min(0em, 50%)">　終</p>',
+    );
+  });
+
   test("many notes on one line are read in a moment", () => {
     const notes = "［＃３字下げ］［＃地付き］".repeat(5_000);
     expect(parseAozoraToHtml(notes)).toContain("<span");
