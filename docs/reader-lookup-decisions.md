@@ -3747,6 +3747,39 @@ Accepted:
   This one took none. Only a note that never closes its `「` could.
 - `※` stays where a note names no code, though its description is dropped.
 
+### A kanji of two code units is a kanji, and still counts as two
+
+𠮟 and 𠮷 are outside the first plane, two UTF-16 units each, and 﨑 is in the
+compatibility block. The page took none of them for Japanese (JTN-239), nor did
+the furigana (JTN-240): a tap on 𠮟る did nothing, a saved one was never marked, and
+𠮷野家 was read のえ over 野家. `japanese-text.ts` in the core package now has the
+one test for a kanji that the tap, the marks, the furigana and the long press use.
+A length and a place still count code units, so no saved place moves.
+
+They are rare. 100 text files and 47 downloads of Aozora have 124, all from our
+gaiji, 106 of them 𢌞. Tatoeba has one in 249,030 sentences.
+
+With all furigana on, all 55,685 paragraphs of those books are read as before, and
+so is Bocchan in `yarn sweep:furigana` and `yarn sweep:render`. Of Tatoeba one
+sentence changes, where 𠮟りつける gets しか.
+
+- **𢌞 has no reading, where the author gives none.** It is an old form of 廻, and
+  the dictionary has neither it nor a word with it.
+- **A reading chosen for 山 before stays over the 山 of 山﨑.** A long press there now
+  asks for 山﨑, and one on the reading itself still asks for 山.
+
+Known, and left:
+
+- 𠮟 written as `&#134047;` in a download with ruby of its own ends the run for the
+  matcher and not for the page, so nothing in that run is marked. None of the 47
+  downloads has such a code.
+- In a book that an older version showed as markup, a place saved exactly between
+  the halves of a pair would move by one. The page never reports such a place.
+- The tests for a kanji in `lookup.ts`, `deinflect.ts`, `usage.ts`, `auto-name.ts` and
+  `word-and-particle.ts` are not changed: a tap on 𠮟る, 𠮟られた, 𠮷野家, 山﨑 and 上﨟
+  gives the right word on each character. `book-notation.ts` has its own on purpose,
+  with 々, 〆 and ヶ, for how far back a 《reading》 goes.
+
 ## Rejected
 
 ### Rejected: a name-frequency floor in the furigana resolver

@@ -353,11 +353,15 @@ describe("a book given to the page whole, with its own ruby", () => {
     });
 
     it("sends no half of a kanji that is two code units, from the middle of one or at its edges", async () => {
-      const line = `あ${"𠮟る".repeat(12)}。`;
+      // Kana between them, so that the 15 before a tap and the 20 from it both end in one.
+      const line = `あ${"𠮟る".repeat(4)}い${"𠮟る".repeat(8)}。`;
       await boot(0, `<p>${line}</p>`);
       const node = [...layOut().lines.keys()].find((n) => n.textContent === line)!;
       const page = (at: number) => pointOn(node, at, 0.25);
-      const points = [0, 1, 3, 4, 16, 18, 19, 21, 22].map((at) => ({ at, point: page(at) }));
+      const places = [0, 1, 3, 4, 13, 14, 16, 17, 19, 20, 22, 23];
+      expect(places.some((at) => at > 15 && !line.slice(at - 15).isWellFormed())).toBe(true);
+      expect(places.some((at) => !line.slice(at, at + 20).isWellFormed())).toBe(true);
+      const points = places.map((at) => ({ at, point: page(at) }));
       for (const { at, point } of points) {
         post.mockClear();
         const sent = tapAt(point);

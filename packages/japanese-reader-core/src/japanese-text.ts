@@ -6,6 +6,11 @@ function codePointAround(text: string, at: number): number {
   return pair > 0xffff ? pair : (text.codePointAt(at) ?? 0);
 }
 
+/** The whole character that starts here, which is two code units where it is a pair. */
+export function characterAt(text: string, at: number): string {
+  return text.slice(at, isInsidePair(text, at + 1) ? at + 2 : at + 1);
+}
+
 /** Whether a cut at this place would leave half a character on each side. */
 export function isInsidePair(text: string, at: number): boolean {
   return (text.codePointAt(at - 1) ?? 0) > 0xffff;
@@ -20,6 +25,11 @@ export function isKanjiAt(text: string, at: number): boolean {
     (code >= 0xf900 && code <= 0xfaff) || // 﨑, kept apart from 崎 for compatibility
     (code >= 0x20000 && code <= 0x3ffff) // 𠮟
   );
+}
+
+/** Whether a character is a kanji. */
+export function isKanji(character: string): boolean {
+  return isKanjiAt(character, 0);
 }
 
 /**

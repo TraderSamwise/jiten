@@ -866,7 +866,7 @@ export async function analyseHtmlForBookmarks(
     const refused = new Set<string>();
     if (![...surface].some(isKanjiChar)) return refused;
     const candidates = readingsOf(surface);
-    const loneKanji = alone && surface.length === 1 ? kanjiByLiteral.get(surface) : undefined;
+    const loneKanji = alone && [...surface].length === 1 ? kanjiByLiteral.get(surface) : undefined;
     const kunReadings = loneKanji ? bareKunReadings(loneKanji.readingsKun) : null;
     const meant = candidates.map(({ word, entries: all }) =>
       entriesMeantBy(all, word, kunReadings),

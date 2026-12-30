@@ -20,13 +20,6 @@ export function isKana(ch: string): boolean {
   return (code >= 0x3040 && code <= 0x309f) || (code >= 0x30a0 && code <= 0x30ff);
 }
 
-/** What a long press takes, the same as furigana.ts: a reading chosen for 𠮟 would not be shown. */
-export function isKanji(ch: string): boolean {
-  if (!ch) return false;
-  const code = ch.charCodeAt(0);
-  return (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf);
-}
-
 export function isDigit(ch: string): boolean {
   if (!ch) return false;
   const code = ch.charCodeAt(0);
