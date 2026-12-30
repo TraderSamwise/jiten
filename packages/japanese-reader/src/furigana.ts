@@ -1702,11 +1702,12 @@ export function applyFuriganaToHtml(
         if (tail && goesBefore(tail, surfaceChars)) break;
 
         const entry = furiganaMap.get(surface)!;
-        const behind = remaining.slice(surfaceChars.length).join("");
+        const textBehind = remaining.slice(surfaceChars.length).join("");
         // Looked up only where it matters, as most of a page is no count.
         const isConcerned = concernsCount(surface);
         const before = isConcerned ? (textBefore ??= visibleTextBefore(html, at)) : "";
-        if (isConcerned && !standsBetween(before, surface, behind, entry, furiganaMap)) continue;
+        if (isConcerned && !standsBetween(before, surface, textBehind, entry, furiganaMap))
+          continue;
 
         if (isPrefixOfRejectedLongerSurface(surfaceChars, longestRejectedSurfaceChars)) {
           continue;
@@ -1741,7 +1742,7 @@ export function applyFuriganaToHtml(
           const reading =
             (before.endsWith("第") ? entry.asCount : null) ??
             counterBehindNumber(before, surface) ??
-            numberBeforeCounter(surface, behind) ??
+            numberBeforeCounter(surface, textBehind) ??
             entry.reading;
           out += `<ruby>${escapeHtmlText(baseText)}<rt>${reading}</rt></ruby>`;
           if (isLone && surfaceChars.length === 1)
