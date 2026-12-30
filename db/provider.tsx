@@ -527,7 +527,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       // It is small, so whoever starts to want it, or wants it tried again, gets it at once.
       takeCourseNow.current = async () => {
         // The run may have begun on another network.
-        if (!(await isOnWifi())) return updateBgItem("course", { state: "deferred", progress: 0 });
+        const onWifi = await isOnWifi();
+        // It can have come in the meantime.
+        if (openCourseRef.current) return;
+        if (!onWifi) return updateBgItem("course", { state: "deferred", progress: 0 });
         couldTakeCourse = true;
         updateBgItem("course", { state: "pending", progress: 0 });
         await takeCourse();

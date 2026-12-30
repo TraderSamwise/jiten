@@ -770,6 +770,28 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await waitFor(() => expect(shown.current.course).not.toBeNull());
     });
 
+    it("is ready once it is open, though a question for Wi-Fi is answered later", async () => {
+      await AsyncStorage.removeItem("audio-db-version");
+      act(() => useFlagsStore.setState({ account: ["rtk"] }));
+      const releases: Record<string, () => void> = {};
+      device.whileDownloading = () =>
+        new Promise((resolve) => (releases[device.downloads.at(-1)!] = resolve));
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(device.downloads).toEqual([FILES.course]));
+      let answer = () => {};
+      device.askedForNetwork = new Promise((resolve) => (answer = resolve));
+      await comeBack();
+      await act(async () => releases[FILES.course]());
+      await waitFor(() => expect(jobs()).toMatchObject({ course: "ready", audio: "downloading" }));
+      device.onWifi = false;
+      await act(async () => answer());
+      await settle();
+      expect(jobs().course).toBe("ready");
+      await act(async () => releases[FILES.audio]());
+    });
+
     it("waits for Wi-Fi", async () => {
       device.onWifi = false;
       act(() => useFlagsStore.setState({ account: ["rtk"] }));
