@@ -32,6 +32,11 @@ export function isKanji(character: string): boolean {
   return isKanjiAt(character, 0);
 }
 
+/** Whether a text has kana or kanji. */
+export function hasJapanese(text: string): boolean {
+  return /[\u3040-\u30ff]/.test(text) || [...text].some(isKanji);
+}
+
 /**
  * Whether a word can go on over this code unit. Anything else ends a run, for the matcher of saved
  * words and for the page alike: they find each other's runs by their text.

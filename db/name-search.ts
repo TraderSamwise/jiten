@@ -1,25 +1,10 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { toHiragana, toKatakana } from "wanakana";
+import { hasJapanese } from "@tradersamwise/jiten-reader-core";
 import { hasNameFreqColumn } from "@tradersamwise/jiten-reader-react-native";
 import type { NameEntry } from "./types";
 
 export type NameFilter = "all" | "person" | "place";
-
-function hasJapanese(input: string): boolean {
-  for (const ch of input) {
-    const c = ch.codePointAt(0)!;
-    if (
-      (c >= 0x3040 && c <= 0x309f) ||
-      (c >= 0x30a0 && c <= 0x30ff) ||
-      (c >= 0x4e00 && c <= 0x9fff) ||
-      (c >= 0x3400 && c <= 0x4dbf) ||
-      (c >= 0xf900 && c <= 0xfaff)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
 
 const KANA = /^[ぁ-ゖァ-ヺー]+$/;
 
