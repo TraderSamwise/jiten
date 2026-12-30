@@ -37,11 +37,11 @@ afterEach(cleanup);
 it.each([
   ["Sign In", SignInScreen],
   ["Sign Up", SignUpScreen],
-])("%s says that it is not ready, and there is a way back", (label, Screen) => {
+])("%s says that it is not ready, and there is a way back", async (label, Screen) => {
   h.goBack = vi.fn();
   render(<Screen />);
   fireEvent.click(screen.getByText(label));
-  expect(screen.getByText(/The sign-in service has not loaded.*connection/)).toBeTruthy();
+  await screen.findByText(/The sign-in service has not loaded.*connection/);
   fireEvent.click(screen.getByText("Back"));
   expect(h.goBack).toHaveBeenCalledOnce();
 });
