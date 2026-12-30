@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { setAiConsent } from "./ai-consent";
+import { AiUnavailableError } from "./ai-errors";
 import { requestContextSentences } from "./context-sentences";
 import { requestFillBlankQuestions } from "./fill-blank";
 import { requestKanjiMnemonic } from "./kanji-mnemonic-ai";
@@ -161,6 +162,16 @@ describe.each(REQUESTS)("%s", (_name, request) => {
     expect(message).toMatch(/Sign in/);
     const failing = () => Promise.reject(new Error("ClerkJS: Network error at /tokens"));
     expect(await messageOf(request(failing))).toMatch(noConnection);
+  });
+
+  test("an AI that is not available: the server's words, and asked once", async () => {
+    const body = { error: "The AI is not available at the moment.", code: "ai_unavailable" };
+    const fetchMock = vi.fn(async () => Response.json(body, { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const outcome = request(signedIn).catch((err: unknown) => err);
+    expect(await outcome).toBeInstanceOf(AiUnavailableError);
+    expect(await outcome).toMatchObject({ message: body.error });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   test("a page of the host instead of an answer", async () => {

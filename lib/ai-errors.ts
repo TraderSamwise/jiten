@@ -1,11 +1,14 @@
 /**
  * Errors shared by every AI-backed feature. All are settled outcomes: the quota is already
- * spent, so a caller that retries pays twice for the same answer, or the user said no.
+ * spent, so a caller that retries pays twice for the same answer, the user said no, or the
+ * AI is not to be had for now.
  */
 
 /** What the user reads, from the server or, if that is silent too, from the app. */
 export const AI_TOO_SLOW = "The AI took too long to answer. Try again in a moment.";
 export const AI_UNUSABLE = "The AI sent back no usable answer. Try again.";
+export const AI_UNAVAILABLE =
+  "The AI is not available at the moment. Everything else works as usual.";
 
 /** The daily AI quota is spent — stop generating, don't retry. */
 export class AiQuotaError extends Error {
@@ -17,6 +20,12 @@ export class AiQuotaError extends Error {
 export class AiUnusableResponseError extends Error {
   readonly code = "unusable_response";
   readonly name = "AiUnusableResponseError";
+}
+
+/** The AI answers nobody for now, and trying again soon does not help. */
+export class AiUnavailableError extends Error {
+  readonly code = "ai_unavailable";
+  readonly name = "AiUnavailableError";
 }
 
 /** The user has not allowed text to go to the AI, so nothing was sent. */
@@ -32,6 +41,7 @@ export function isSettledAiFailure(err: unknown): boolean {
   return (
     err instanceof AiQuotaError ||
     err instanceof AiUnusableResponseError ||
+    err instanceof AiUnavailableError ||
     err instanceof AiNotAllowedError
   );
 }

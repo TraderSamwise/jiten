@@ -1,5 +1,10 @@
 import { assertAiAllowed, NO_ACCOUNT, requireAiConsent } from "./ai-consent";
-import { AI_TOO_SLOW, AiQuotaError, AiUnusableResponseError } from "./ai-errors";
+import {
+  AI_TOO_SLOW,
+  AiQuotaError,
+  AiUnavailableError,
+  AiUnusableResponseError,
+} from "./ai-errors";
 import { createApiClient } from "./api-client";
 import { getApiErrorMessage } from "./api-error";
 import { withLimit } from "./with-limit";
@@ -59,6 +64,7 @@ export async function requestAi(
       throw new AiQuotaError(message);
     }
     if (code === "unusable_response") throw new AiUnusableResponseError(message);
+    if (code === "ai_unavailable") throw new AiUnavailableError(message);
     throw new Error(message);
   };
 

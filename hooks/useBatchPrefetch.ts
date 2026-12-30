@@ -1,7 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 
 import { assertAiAllowed } from "@/lib/ai-consent";
-import { isSettledAiFailure, AiNotAllowedError, AiQuotaError } from "@/lib/ai-errors";
+import {
+  isSettledAiFailure,
+  AiNotAllowedError,
+  AiQuotaError,
+  AiUnavailableError,
+} from "@/lib/ai-errors";
 
 /** Nothing is cached, so a second failure in a row means stop, not retry harder. */
 const MAX_CONSECUTIVE_FAILURES = 2;
@@ -125,8 +130,12 @@ export function useBatchPrefetch<TItem, TRound>({
           await runBatchWithRetry(batch);
           failuresRef.current = 0;
         } catch (err) {
-          // Neither gets better with the next batch.
-          if (err instanceof AiQuotaError || err instanceof AiNotAllowedError) {
+          // None of these gets better with the next batch.
+          if (
+            err instanceof AiQuotaError ||
+            err instanceof AiNotAllowedError ||
+            err instanceof AiUnavailableError
+          ) {
             setQuotaExhausted(err instanceof AiQuotaError);
             setError(err.message);
             stop();
