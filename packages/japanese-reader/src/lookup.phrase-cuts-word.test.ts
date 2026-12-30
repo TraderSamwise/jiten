@@ -122,5 +122,6 @@ describe("cutsKanjiWord", () => {
     expect(cuts("[7日]付け", "日", "日付")).toBe(false);
     expect(cuts("2[ヶ月]間", "月", "月間")).toBe(false);
     expect(cuts("[第1回]目", "回", "回目")).toBe(false);
+    expect(cuts("[ヶ月]経つ", "月", "月経")).toBe(false);
   });
 });

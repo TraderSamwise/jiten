@@ -1,6 +1,8 @@
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
+/** ヶ月 in ヶ月間 and ヶ月経つ, whatever number is in front. */
+const MONTHS = /^[ヶケヵカか箇]月/;
 const MAX_WORD = 5;
 
 /** A place between two kanji where a phrase begins or ends, and the kanji around it. */
@@ -18,10 +20,11 @@ function edgesInsideKanji(text: string, start: number, end: number): Edge[] {
     let tail = at;
     while (tail < text.length && KANJI.test(text[tail])) tail++;
     if (head === at || tail === at) return [];
-    // 国民 in 日本国民 is no phrase, and 7日 in 7日付け, ヶ月 in 2ヶ月間 and 第1回 in 第1回目 are counts.
+    // 国民 in 日本国民 is no phrase, and 7日 in 7日付け and 第1回 in 第1回目 are counts.
     const isStart = at === start;
+    const phrase = text.slice(start, end);
     const isCount =
-      (start > 0 && isOfNumber(text[start - 1])) || NUMERAL.test(text.slice(start, end));
+      NUMERAL.test(phrase) || MONTHS.test(phrase) || (start > 0 && isOfNumber(text[start - 1]));
     const isPhrase = isStart ? end > tail : start < head && !isCount;
     return isPhrase ? [{ at, isStart, head, tail }] : [];
   });
