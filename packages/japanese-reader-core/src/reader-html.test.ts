@@ -149,6 +149,8 @@ describe("generateReaderHtml", () => {
     ["a frame", "#page div.keigakomi", "border: 0 !important;"],
     ["emphasis dots", ".bouten", "background: radial-gradient("],
     ["emphasis dots beside readings", ".furigana-active .bouten", "line-height: 1;"],
+    ["a reading in a large heading", "p.o-midashi ruby rt", "font-size: calc(0.5em / 1.17);"],
+    ["dots in a large heading", ".furigana-active p.o-midashi .bouten", "vertical-align: -0.3em;"],
     ["emphasis dots on a reading", ".furigana-active .bouten ruby", "text-emphasis: none;"],
   ])("%s adds nothing to the width of a line", (_name, selector, rule) => {
     const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
@@ -168,6 +170,19 @@ describe("generateReaderHtml", () => {
     expect(rules[0]).toContain("text-decoration: underline;");
     expect(rules[0]).toContain("text-decoration-thickness: 1px;");
   });
+
+  test.each([
+    ["o", "1.17em"],
+    ["ko", "0.83em"],
+  ])(
+    "a heading of an imported text has the size a browser gives a download's: %s",
+    (name, size) => {
+      const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+      const start = html.lastIndexOf(`\np.${name}-midashi {`);
+      expect(html.slice(start, html.indexOf("}", start))).toContain(`font-size: ${size};`);
+      expect(html).toMatch(/\np\.ko-midashi \{\s*font-weight: bold;/);
+    },
+  );
 
   test("a word longer than an indented line goes on in the next", () => {
     const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });

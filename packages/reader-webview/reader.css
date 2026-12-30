@@ -56,6 +56,21 @@ p {
   margin-block-end: 0;
 }
 
+/* The headings of an imported text, as a browser has those of a download, which are h3 to h5. */
+p.o-midashi,
+p.naka-midashi,
+p.ko-midashi {
+  font-weight: bold;
+}
+
+p.o-midashi {
+  font-size: 1.17em;
+}
+
+p.ko-midashi {
+  font-size: 0.83em;
+}
+
 /* Also outside a <ruby>, where the brackets of one that was taken away are left. */
 rp {
   display: none;
@@ -70,6 +85,19 @@ ruby rt {
 @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
   ruby rt {
     margin-right: -3px;
+  }
+}
+
+/* In a large heading a reading is no larger than in the text, and closer, or the line grows. */
+h3 ruby rt,
+p.o-midashi ruby rt {
+  font-size: calc(0.5em / 1.17);
+}
+
+@supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
+  h3 ruby rt,
+  p.o-midashi ruby rt {
+    margin-right: -4px;
   }
 }
 
@@ -118,6 +146,12 @@ ruby rt {
   vertical-align: -0.25em;
   position: relative;
   right: -0.25em;
+}
+
+.furigana-active h3 .bouten,
+.furigana-active p.o-midashi .bouten {
+  vertical-align: -0.3em;
+  right: -0.3em;
 }
 
 /* As WebKit has it. Chrome puts dots outside the reading, where a line has no room for them. */
