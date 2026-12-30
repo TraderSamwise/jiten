@@ -954,9 +954,10 @@ A tap has 向って, 居ります and 勝てない right, but still answers 話�
 | Bocchan                    |            7,471 |                16 |     3 |      13 |
 | Aozora, 400,000 characters |           22,632 |                24 |     1 |      23 |
 | Tatoeba, 20,000 sentences  |           67,440 |                20 |     1 |      19 |
-| the 75,399 forms           |           75,399 |               174 |     0 |     288 |
+| the 75,399 forms           |           75,399 |               174 |     3 |     276 |
 
-The five that are left are right: 極まってる, 胡座する あぐら and 来れてない. All 55 changes in the texts were read, and 53 are better. Of the forms 178 have
+The five that are left in the texts are right: 極まってる, 胡座する あぐら and 来れてない. The three forms are 獲れない えれない, 獲る える without its ら,
+where とれない is meant, as before. All 55 changes in the texts were read, and 53 are better. Of the forms 175 have
 another reading, a few a worse one that is named below, and the rest another level or pattern. Of the 67,299 surfaces of Bocchan 23 change, and `yarn sweep:render`
 has 11 of 100 chunks changed. No more queries, and no difference in time that could be measured. The marks of saved words follow what is printed: 向って, 居り,
 勝てない and 話している are marked again, and 話 in 話している no longer.
