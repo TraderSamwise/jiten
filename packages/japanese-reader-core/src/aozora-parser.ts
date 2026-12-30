@@ -153,9 +153,11 @@ const END_OF_LINE_BLOCK = new RegExp(`^(?:地付き|地から${SIZE}上げ)`);
 /** What kind of block a note is on, and the note that a line in one that begins there has. */
 function blockOf([, edge, what]: RegExpMatchArray): { kind: string; note: string } {
   if (edge === "で") {
+    if (/見出し/.test(what)) return { kind: "heading", note: "" };
     const kind = /字下げ/.test(what) ? "indent" : /地付き|字上げ/.test(what) ? "end" : "";
     return { kind, note: "" };
   }
+  if (/^[大中小]見出し$/.test(what)) return { kind: "heading", note: `［＃${what}］` };
   const indent = INDENT_OF_BLOCK.exec(what);
   const [note = ""] = indent ?? END_OF_LINE_BLOCK.exec(what) ?? [];
   return { kind: note && (indent ? "indent" : "end"), note: note && `［＃${note}］` };
@@ -168,7 +170,7 @@ function blockOf([, edge, what]: RegExpMatchArray): { kind: string; note: string
 export function noteBlockLines(text: string): string {
   if (!text.includes("［＃ここから")) return text;
   const blocks = [...text.matchAll(BLOCK_NOTE)].map(blockOf);
-  for (const kind of ["indent", "end"]) {
+  for (const kind of ["indent", "end", "heading"]) {
     const last = blocks.filter((block) => block.kind === kind).pop();
     if (last) last.note = "";
   }
@@ -324,13 +326,35 @@ function piecesToHtml(pieces: Piece[]): string {
   return html;
 }
 
+const HEADING_NOTE = /^［＃(?:「(.*)」は)?([大中小])見出し］$/;
+const HEADINGS: Record<string, string> = { 大: "o", 中: "naka", 小: "ko" };
+
+/** The class of a paragraph that is all a heading, named as in the markup of a download. */
+function headingClass(pieces: Piece[]): string {
+  const shown = textOf(pieces).trim();
+  const last = pieces.findIndex(({ note }) => /見出し終わり］$/.test(note ?? ""));
+  let isOpen = false;
+  for (const [i, { note = "" }] of pieces.entries()) {
+    const [, quoted, size] = HEADING_NOTE.exec(note) ?? [];
+    if (!size || (isOpen && !quoted)) continue;
+    isOpen ||= !quoted;
+    const heading = quoted
+      ? readLine(quoted, "aozora")
+      : pieces.slice(i, last < i ? undefined : last);
+    if (shown && textOf(heading).trim() === shown) return ` class="${HEADINGS[size]}-midashi"`;
+  }
+  return "";
+}
+
 /** The page's HTML for text of a book, a paragraph for each line that is not blank. */
 export function bookTextToHtml(text: string, format: TextFormat): string {
   const html: string[] = [];
   let paragraph: Piece[] = [];
   const endParagraph = () => {
     if (paragraph.length > 0)
-      html.push(`<p>${toFullwidthPunctuation(piecesToHtml(paragraph))}</p>`);
+      html.push(
+        `<p${headingClass(paragraph)}>${toFullwidthPunctuation(piecesToHtml(paragraph))}</p>`,
+      );
     paragraph = [];
   };
 

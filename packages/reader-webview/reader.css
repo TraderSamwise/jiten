@@ -56,6 +56,21 @@ p {
   margin-block-end: 0;
 }
 
+/* The headings of an imported text, as a browser has those of a download, which are h3 to h5. */
+p.o-midashi,
+p.naka-midashi,
+p.ko-midashi {
+  font-weight: bold;
+}
+
+p.o-midashi {
+  font-size: 1.17em;
+}
+
+p.ko-midashi {
+  font-size: 0.83em;
+}
+
 /* Also outside a <ruby>, where the brackets of one that was taken away are left. */
 rp {
   display: none;

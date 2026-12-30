@@ -198,6 +198,46 @@ describe("Indent annotations", () => {
     expect(parseAozoraToHtml(noteBlockLines(text))).toContain('<em class="bouten">　犬</em>');
   });
 
+  describe("a line that is all a heading", () => {
+    const parts = (text: string) => parseAozoraToHtml(noteBlockLines(text), { strip: false });
+
+    test.each([
+      ["大", "o-midashi"],
+      ["中", "naka-midashi"],
+      ["小", "ko-midashi"],
+    ])("has the class of a download's: %s", (size, name) => {
+      const heading = `<p class="${name}">第一章</p>`;
+      expect(parts(`第一章［＃「第一章」は${size}見出し］`)).toBe(heading);
+      expect(parts(`［＃${size}見出し］第一章［＃${size}見出し終わり］`)).toBe(heading);
+      expect(
+        parts(`［＃ここから${size}見出し］\n第一章\n［＃ここで${size}見出し終わり］\n犬。`),
+      ).toBe(`<p></p>${heading}<p></p><p>犬。</p>`);
+    });
+
+    test("also with an indent, a reading and dots", () => {
+      const html = parts(
+        "［＃３字下げ］山猫《やまねこ》の巣［＃「巣」に傍点］［＃「山猫の巣」は中見出し］",
+      );
+      expect(html).toMatch(/^<p class="naka-midashi"><span style="display: block; margin/);
+      expect(html).toContain("<ruby>山猫<rt>やまねこ</rt></ruby>の<em");
+    });
+
+    test.each([
+      ["a heading that is a part of its line", "註［＃「註」は大見出し］（本文が続く。）"],
+      ["one in the line, 窓見出し", "註［＃「註」は窓大見出し］"],
+      ["one that goes on, 同行見出し", "［＃同行中見出し］一［＃同行中見出し終わり］本文。"],
+      ["a line without text", "　［＃大見出し］［＃大見出し終わり］"],
+      ["a heading over lines that never ends", "［＃ここから大見出し］\n犬。\n猫。"],
+      ["a note whose words are not there", "犬［＃「猫」は大見出し］"],
+    ])("but not %s", (_name, text) => {
+      expect(parts(text)).not.toContain("class=");
+    });
+
+    test("is read in a moment with many notes", () => {
+      expect(parts("［＃大見出し］犬［＃大見出し終わり］".repeat(20_000))).not.toContain("class=");
+    }, 5_000);
+  });
+
   test("a note inside a line does not break it", () => {
     expect(parseAozoraToHtml("前［＃３字下げ］後")).toBe(
       '<p>前<span style="margin-inline-start: min(3em, 50%)">後</p>',

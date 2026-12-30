@@ -169,6 +169,19 @@ describe("generateReaderHtml", () => {
     expect(rules[0]).toContain("text-decoration-thickness: 1px;");
   });
 
+  test.each([
+    ["o", "1.17em"],
+    ["ko", "0.83em"],
+  ])(
+    "a heading of an imported text has the size a browser gives a download's: %s",
+    (name, size) => {
+      const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+      const start = html.lastIndexOf(`\np.${name}-midashi {`);
+      expect(html.slice(start, html.indexOf("}", start))).toContain(`font-size: ${size};`);
+      expect(html).toMatch(/\np\.ko-midashi \{\s*font-weight: bold;/);
+    },
+  );
+
   test("a word longer than an indented line goes on in the next", () => {
     const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
     const start = html.indexOf("\n#page {");
