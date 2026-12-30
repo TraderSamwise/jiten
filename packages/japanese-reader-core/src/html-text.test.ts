@@ -10,6 +10,7 @@ import {
 import { describedCharacter } from "./gaiji";
 import {
   characterBehind,
+  textOfLineBefore,
   decodeHtmlEntities,
   escapeHtmlText,
   htmlToText,
@@ -492,5 +493,19 @@ describe("characterBehind", () => {
     ["今日は\n雨", "\n"],
   ])("in %s", (html, expected) => {
     expect(characterBehind(html, html.indexOf("は") + 1)).toBe(expected);
+  });
+});
+
+describe("textOfLineBefore", () => {
+  it.each([
+    ["これ|は", "これ"],
+    ["<b>これ</b>|は", "これ"],
+    ["<ruby>点<rt>てん</rt></ruby>|は", "点"],
+    ["<ruby>点<rp>（</rp><rt><span>てん</span></rt><rp>）</rp></ruby>|は", "点"],
+    ["これ<br />|は", ""],
+    ["<h4>これ</h4><p>|は", ""],
+    ["「これ&gt;|は", "「これ>"],
+  ])("in %s", (html, expected) => {
+    expect(textOfLineBefore(html.replace("|", ""), html.indexOf("|"))).toBe(expected);
   });
 });

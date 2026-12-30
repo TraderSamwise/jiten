@@ -1398,6 +1398,7 @@ function scoreTapCandidate(
   result: LookupResult,
   start: number,
   hasCommon: boolean,
+  isVerbBehindKanji: boolean,
 ): number {
   const length = [...result.matchedText].length;
   let score = length * 100;
@@ -1417,7 +1418,7 @@ function scoreTapCandidate(
   else if (tapCandidateStartsAtKanaRunStart(text, start)) score += 50;
   else if (tapCandidateStartsMidKanaRun(text, start)) score -= 65;
 
-  if (tapCandidateStartsMidKanjiRun(text, start)) score -= 140;
+  if (tapCandidateStartsMidKanjiRun(text, start) && !isVerbBehindKanji) score -= 140;
   if (tapCandidateEndsMidKanjiRun(text, start, result.matchedText)) score -= 140;
   if (tapCandidateEndsBeforeKanaContinuation(text, start, result.matchedText)) score -= 120;
   if (hasCommon) score += 120;
@@ -2381,6 +2382,59 @@ async function countUnderTap(params: {
   return countReading ? answerWith(entries, counter, end, countReading) : null;
 }
 
+/** 試食会って何？ and 健太って誰 quote a noun or a name. In 夕飯作って待つ and 今行って何する is a verb. */
+const ASKS_WHAT_IT_IS =
+  /^(?:誰|だれ|どんな|どういう|(?:何|なに|どこ|いつ)(?:[？?。！!」]|だ|で|な|$))/;
+
+/**
+ * Whether a common verb or adjective begins at `start` with other kanji in front: 聞いた in 名前聞いた. Not where
+ * a longer one ends with it, 年老いた, or a noun with its kanji, 不安そう and 九死のうち, nor where a longer word
+ * begins with it, 出てい of 出ていく, or a name does, 太く of 健太くん.
+ */
+async function isVerbBehindKanji(
+  text: string,
+  start: number,
+  surface: string,
+  candidates: TapCandidate[],
+  lookupOnce: LookupWord,
+): Promise<boolean> {
+  if (!tapCandidateStartsMidKanjiRun(text, start)) return false;
+  const after = text.slice(start + surface.length);
+  if (/さ$/.test(surface) ? /^[んまえ]/.test(after) : /く$/.test(surface) && after[0] === "ん")
+    return false;
+  if (surface.endsWith("って") && ASKS_WHAT_IT_IS.test(after)) return false;
+  const verbs: string[] = [];
+  for (const candidate of candidates) {
+    const { word, reasons } = candidate;
+    if (candidateIsGuess(candidate) || reasons.length === 0) continue;
+    if (!isClearlyVerbForm(word, reasons)) continue;
+    const isCommonVerb = (await lookupOnce(word)).some(
+      (entry) =>
+        entry.common &&
+        entryInflects(entry) &&
+        !isExpression(entry) &&
+        entryAdmitsTapInflection(candidate, entry),
+    );
+    if (isCommonVerb) verbs.push(word);
+  }
+  if (verbs.length === 0) return false;
+  for (let more = 1; more <= Math.min(3, after.length); more++) {
+    if ((await lookupOnce(surface + after.slice(0, more))).length > 0) return false;
+  }
+
+  let end = start;
+  while (end < text.length && isKanjiChar(text[end])) end++;
+  for (let from = start - 1; from >= Math.max(0, start - 6) && isKanjiChar(text[from]); from--) {
+    const isWholeRun = from === 0 || !isKanjiChar(text[from - 1]);
+    const nouns = await lookupOnce(text.slice(from, end));
+    if (nouns.some(({ common }) => common || isWholeRun)) return false;
+    for (const verb of verbs) {
+      if ((await lookupOnce(text.slice(from, start) + verb)).some(entryInflects)) return false;
+    }
+  }
+  return true;
+}
+
 /** What `smartLookupWithOffset` finds before it asks the next character. */
 async function tapOnce(
   text: string,
@@ -2503,6 +2557,9 @@ async function tapOnce(
       // and must not be answered with にしても, which merely happens to be the
       // commoner of the two.
       let isCut: boolean | null = null;
+      let isVerb: boolean | null = null;
+      const isVerbHere = async () =>
+        (isVerb ??= await isVerbBehindKanji(text, start, substr, candidates, lookupOnce));
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
@@ -2601,7 +2658,7 @@ async function tapOnce(
           // span is right — scoring them moved 毎朝励み off the noun 励み and
           // onto 励む, which is a different answer, not a longer one.
           let score =
-            scoreTapCandidate(text, result, start, hasCommon) +
+            scoreTapCandidate(text, result, start, hasCommon, await isVerbHere()) +
             (longerCountStarts.has(start) ||
             isFrontOfLongerCount(text, start, start + len, counterHints)
               ? 0
