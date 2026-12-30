@@ -2812,7 +2812,8 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
   目, 中 and 頃 are of the whole count: 十二人目 is not 人目 ひとめ, 10人中 not 人中 ひとなか, and 2005年頃 not 年頃
   としごろ. Counters and suffixes are no such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間. The word
   begins at the start of the counter: 月間, monthly, is none in 六ヶ月間;
-- the number is not all there or not one: 何百人, 3.5倍 and 1・25倍, 二三人, 40分の1;
+- the number is not all there or not one: 何百人, 何一人, 数10人, 3.5倍 and 1・25倍, 二三人, 40分の1. But 数 is of 日数 in 日数四週間,
+  which is counted;
 - it is the rest of a range, 五歳 in 十四、五歳, which is fifteen. The number before the comma is above ten and the one
   behind goes on from its last digit: 二、三人 and 10、11人 are counts. 三人 in 十二、三人 and 七日 in 十六、七日 are no answers
   there either, though they are words. 五 is, and 歳, and 人 as にん and not ひと. 日 there is ひ and 時 とき, wrong as
@@ -2957,7 +2958,8 @@ With counters on it is always there. The reader hands over the extended database
 
 - **The level of a count is that of its counter's entry**, the entry a tap gives: 歳 N3 for １８歳. A count that the dictionary
   has as a word keeps its own level, if it has one: 二十歳 N5, but 十本 has that of 本.
-- **A word of the dictionary is read as the word**: 二十歳 はたち, 十分 じゅうぶん, 三本, 2年生. With counters on a word in kanji is always
+- **A word of the dictionary is read as the word**: 二十歳 はたち, 十分 じゅうぶん, 三本, 2年生. Of two readings it is the first,
+  七人 しちにん, but はっぽん goes before はちほん and じゅっかい before じっかい. With counters on a word in kanji is always
   shown only if its reading is that of a count, and はたち is none. In digits, 20歳, it is always shown. In kanji 四分 stays しぶん, a quarter.
 - **The clock and the month** are read as the count in digits, ２時 にじ and 5月 ごがつ, and 二時 is にじ in kanji too. １時に is not
   一時に いちどきに.
@@ -2966,9 +2968,10 @@ With counters on it is always there. The reader hands over the extended database
 - **What goes on behind a count** has the reading it has there: 生 せい in 6年生 and 間 かん in 三年間, taken from 年生 and 年間.
   A longer word wins, 生まれ in 1995年生まれ. A common word that begins in the counter wins over the count, as for a tap: 年度 in 2020年度, and 年間 in 七年間, where 七年 is no word as 三年 is.
   Not if another common word begins inside it and runs further: 45人生徒 is no 人生, nor 7年長生き 年長.
-- **後 is ご and 間 かん right behind a length of time**, 二日後 and 六ヶ月間, also before a particle: 五分後で, 五分後から. 後ろ, 後半, 間隔
+- **後 is ご and 間 かん right behind a length of time**, 二日後, 六ヶ月間, 半年後 and 一時間半後, also before a particle: 五分後で, 五分後から. 後ろ, 後半, 間隔
   and 間違える are longer words. Behind 番, 人 and 代 nothing is said, 一番後ろ. A tap and a drag have the same rule, `suffixBehindTime`,
-  where they said のち, あいだ, and 月間 for 六ヶ月間. In 二日後に the に is a word of its own then.
+  where they said のち, あいだ, and 月間 for 六ヶ月間. In 二日後に the に is a word of its own
+  then, also in a drag, where どんな behind it was にど and んな. Not には and にも, nor にわたって behind 間.
 - **一 is of the word in 同一種類**, 統一年度 and 均一, though 一種類 is a count. 唯一 is a word only before one, 唯一人間; 唯一人 is ただ and
   ひとり.
 - **Behind 第 it is always the count**: 十八番 is おはこ, 第十八番 is not.
