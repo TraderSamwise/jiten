@@ -2826,7 +2826,7 @@ and no tap is worse. The third case was added after they were judged, and mends 
 
 **Accepted:** 寒いとこない is とこ and ない, also where it means 来ない, as kana does not tell. So are 連絡しないとこない and あなたとこなければよかった. Nouns and names in たこ and いこ,
 かいこ and けいこ, are cut before と and any word that begins like a form of the two: たことあった場所, けいこと ありがとう, ないしょ, ないて, なくした and ねえちゃん. So is
-こないだ before って and け, あなたとこないだって. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
+こないだ before って and け, あなたとこないだって, and こなし where nothing or に, で, の or だ follows, すいすいとこなし、, as いいとこなし、 looks the same. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
 
 **Still wrong:** いもの and いとこ out of まずいものなし and かゆいとこ. ない can lose to a longer word, 内科 in ないかな and 乃至 in ないし. With names on, こ can be the name ことな.
 
