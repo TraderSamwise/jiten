@@ -14,16 +14,12 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import Database from "better-sqlite3";
 import * as path from "path";
 import type { SQLiteDatabase } from "expo-sqlite";
-import { toHiragana } from "wanakana";
-import {
-  deinflect,
-  generateSubstrings,
-  generateLookupCandidates,
-} from "../packages/japanese-reader/src/deinflect";
 import {
   autoLookupWithOffset,
+  selectionLookup,
   smartLookupWithOffset,
 } from "../packages/japanese-reader/src/lookup";
+import type { LookupResult } from "../packages/japanese-reader/src/types";
 import { hasBothDbs } from "../test/dictionary-db";
 
 const DB_PATH = path.resolve(__dirname, "..", "assets", "dictionary.db");
@@ -33,25 +29,20 @@ const EXT_DB_PATH = path.resolve(__dirname, "..", "assets", "dictionary-extended
 // do not have. Skipping is honest; failing would claim the code is broken.
 const describeWithDb = hasBothDbs ? describe : describe.skip;
 
-// ─── Minimal types mirroring production ───
+// ─── What an answer says, in short ───
 
-interface DictResult {
+interface AnswerEntry {
   entryId: number;
   kanjiTexts: string[];
   kanaTexts: string[];
   glossTexts: string[];
 }
 
-interface LookupHit {
+interface Answer {
   matchedText: string;
-  searchWord: string;
   reasons: string[];
-  results: DictResult[];
+  results: AnswerEntry[];
 }
-
-type Answer = Omit<LookupHit, "searchWord">;
-
-// ─── Test harness: simplified search that mirrors production logic ───
 
 let db: Database.Database;
 let extDb: Database.Database;
@@ -83,73 +74,33 @@ function wrapBetterSqlite(db: Database.Database): SQLiteDatabase {
   } as unknown as SQLiteDatabase;
 }
 
-function searchJapaneseSimple(query: string, limit: number = 5): DictResult[] {
-  const hiragana = toHiragana(query);
-
-  // Prioritize exact matches over prefix matches (mirrors production ranking)
-  const matchRows = db
-    .prepare(
-      `SELECT DISTINCT entry_id FROM (
-         SELECT entry_id, 1 as pri FROM kanji WHERE text = ?
-         UNION
-         SELECT entry_id, 1 as pri FROM kana WHERE text = ? OR text = ?
-         UNION
-         SELECT entry_id, 2 as pri FROM kanji WHERE text LIKE ?
-         UNION
-         SELECT entry_id, 2 as pri FROM kana WHERE text LIKE ? OR text LIKE ?
-       ) ORDER BY pri LIMIT ?`,
-    )
-    .all(query, query, hiragana, `${query}%`, `${query}%`, `${hiragana}%`, limit) as {
-    entry_id: number;
-  }[];
-
-  if (matchRows.length === 0) return [];
-
-  const ids = matchRows.map((r) => r.entry_id);
-  const placeholders = ids.map(() => "?").join(",");
-
-  const kanjiRows = db
-    .prepare(`SELECT entry_id, text FROM kanji WHERE entry_id IN (${placeholders})`)
-    .all(...ids) as { entry_id: number; text: string }[];
-
-  const kanaRows = db
-    .prepare(`SELECT entry_id, text FROM kana WHERE entry_id IN (${placeholders})`)
-    .all(...ids) as { entry_id: number; text: string }[];
-
-  const senseRows = db
-    .prepare(`SELECT entry_id, glosses FROM senses WHERE entry_id IN (${placeholders})`)
-    .all(...ids) as { entry_id: number; glosses: string }[];
-
-  return ids.map((id) => ({
-    entryId: id,
-    kanjiTexts: kanjiRows.filter((r) => r.entry_id === id).map((r) => r.text),
-    kanaTexts: kanaRows.filter((r) => r.entry_id === id).map((r) => r.text),
-    glossTexts: senseRows
-      .filter((r) => r.entry_id === id)
-      .flatMap((r) => {
-        try {
-          const glosses = JSON.parse(r.glosses) as { text: string }[];
-          return glosses.map((g) => g.text);
-        } catch {
-          return [r.glosses];
-        }
-      }),
-  }));
-}
-
-/** What a tap on the first character of `text` answers, by the code that the app ships. */
-async function tapFirstWord(text: string): Promise<Answer[]> {
-  const results = await smartLookupWithOffset(text, 0, dictDbAsync, extendedDbAsync);
-  return results.map(({ matchedText, deinflectReasons, entries }) => ({
+function toAnswer({ matchedText, deinflectReasons, entries }: LookupResult): Answer {
+  return {
     matchedText,
     reasons: deinflectReasons,
     results: entries.map((entry) => ({
       entryId: entry.id,
-      kanjiTexts: entry.kanji.map(({ text: written }) => written),
-      kanaTexts: entry.kana.map(({ text: read }) => read),
-      glossTexts: entry.senses.flatMap(({ glosses }) => glosses.map(({ text: gloss }) => gloss)),
+      kanjiTexts: entry.kanji.map(({ text }) => text),
+      kanaTexts: entry.kana.map(({ text }) => text),
+      glossTexts: entry.senses.flatMap(({ glosses }) => glosses.map(({ text }) => text)),
     })),
-  }));
+  };
+}
+
+/** What the reader answers for a tap. */
+async function tap(text: string, tapOffset = 0): Promise<Answer[]> {
+  const results = await smartLookupWithOffset(text, tapOffset, dictDbAsync, extendedDbAsync);
+  return results.map(toAnswer);
+}
+
+/** What the reader answers for a drag. */
+async function drag(text: string, context: { prefix?: string; suffix?: string } = {}) {
+  const answers: Answer[] = [];
+  await selectionLookup(text, dictDbAsync, (result) => answers.push(toAnswer(result)), {
+    ...context,
+    extendedDb: extendedDbAsync,
+  });
+  return answers;
 }
 
 // Helper: check if any hit contains a specific kanji or kana in its results
@@ -167,374 +118,37 @@ function hitsContainGloss(hits: Answer[], substring: string): boolean {
   );
 }
 
-function isKanaChar(ch?: string): boolean {
-  if (!ch) return false;
-  const c = ch.codePointAt(0)!;
-  return (c >= 0x3040 && c <= 0x309f) || (c >= 0x30a0 && c <= 0x30ff);
-}
-
-function isKanjiChar(ch?: string): boolean {
-  if (!ch) return false;
-  const c = ch.codePointAt(0)!;
-  return (
-    (c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0xf900 && c <= 0xfaff)
-  );
-}
-
-function hasExactKanjiSurfaceMatch(hit: LookupHit): boolean {
-  return hit.results.some((result) => result.kanjiTexts.includes(hit.matchedText));
-}
-
-function hasExactKanaSurfaceMatch(hit: LookupHit): boolean {
-  return hit.results.some((result) => result.kanaTexts.includes(hit.matchedText));
-}
-
-function resultMatchesSearchSurface(result: DictResult, surface: string): boolean {
-  const hiraganaSurface = toHiragana(surface);
-  return (
-    result.kanjiTexts.includes(surface) ||
-    result.kanaTexts.includes(surface) ||
-    result.kanaTexts.includes(hiraganaSurface)
-  );
-}
-
-function isResultCommon(entryId: number): boolean {
-  const row = db.prepare("SELECT common FROM entries WHERE id = ?").get(entryId) as
-    | { common: number }
-    | undefined;
-  return row ? row.common === 1 : false;
-}
-
-function startsAtKanaToKanjiBoundary(text: string, start: number): boolean {
-  if (start <= 0 || start >= text.length) return false;
-  return isKanaChar(text[start - 1]) && isKanjiChar(text[start]);
-}
-
-function startsAtKanaRunStart(text: string, start: number): boolean {
-  if (!isKanaChar(text[start])) return false;
-  return start === 0 || !isKanaChar(text[start - 1]);
-}
-
-function startsMidKanaRun(text: string, start: number): boolean {
-  if (!isKanaChar(text[start])) return false;
-  return start > 0 && isKanaChar(text[start - 1]);
-}
-
-function startsMidKanjiRun(text: string, start: number): boolean {
-  if (!isKanjiChar(text[start])) return false;
-  return start > 0 && isKanjiChar(text[start - 1]);
-}
-
-function endsMidKanjiRun(text: string, start: number, matchedText: string): boolean {
-  const end = start + matchedText.length - 1;
-  if (end < 0 || end >= text.length) return false;
-  if (!isKanjiChar(text[end])) return false;
-  return end < text.length - 1 && isKanjiChar(text[end + 1]);
-}
-
-function endsBeforeKanaContinuation(text: string, start: number, matchedText: string): boolean {
-  const chars = [...matchedText];
-  if (chars.length !== 1) return false;
-  if (!isKanjiChar(chars[0])) return false;
-  const end = start + matchedText.length - 1;
-  return end < text.length - 1 && isKanaChar(text[end + 1]);
-}
-
-function endsMidKanaRun(text: string, start: number, matchedText: string): boolean {
-  const chars = [...matchedText];
-  if (chars.length === 0 || !chars.every((ch) => isKanaChar(ch))) return false;
-  const end = start + matchedText.length - 1;
-  return end < text.length - 1 && isKanaChar(text[end + 1]);
-}
-
-function hasExactSurfaceMatch(hit: LookupHit): boolean {
-  return hasExactKanjiSurfaceMatch(hit) || hasExactKanaSurfaceMatch(hit);
-}
-
-function strictlyContainsCandidate(
-  outerStart: number,
-  outerMatchedText: string,
-  innerStart: number,
-  innerMatchedText: string,
-): boolean {
-  const outerEnd = outerStart + outerMatchedText.length;
-  const innerEnd = innerStart + innerMatchedText.length;
-  return outerStart <= innerStart && outerEnd >= innerEnd && outerMatchedText !== innerMatchedText;
-}
-
-function shouldPreferContainingExactCandidate(
-  outerHit: LookupHit,
-  outerStart: number,
-  innerHit: LookupHit,
-  innerStart: number,
-): boolean {
-  if (!hasExactSurfaceMatch(outerHit) || !hasExactSurfaceMatch(innerHit)) return false;
-  if (
-    !strictlyContainsCandidate(outerStart, outerHit.matchedText, innerStart, innerHit.matchedText)
-  ) {
-    return false;
-  }
-
-  return [...outerHit.matchedText].some(isKanjiChar);
-}
-
-function shouldPreferShorterExactSurface(
-  shorterHit: LookupHit,
-  shorterStart: number,
-  longerHit: LookupHit,
-  longerStart: number,
-): boolean {
-  if (!hasExactSurfaceMatch(shorterHit) || hasExactSurfaceMatch(longerHit)) return false;
-  if ([...shorterHit.matchedText].length < 2) return false;
-  if (
-    [...shorterHit.matchedText].some(isKanaChar) &&
-    ![...shorterHit.matchedText].some(isKanjiChar)
-  )
-    return false;
-  if (shorterStart !== longerStart) return false;
-  if (longerHit.reasons.length === 0) return false;
-  return strictlyContainsCandidate(
-    longerStart,
-    longerHit.matchedText,
-    shorterStart,
-    shorterHit.matchedText,
-  );
-}
-
-function shouldPreferLongerDeinflectedOkurigana(
-  longerHit: LookupHit,
-  longerStart: number,
-  shorterHit: LookupHit,
-  shorterStart: number,
-): boolean {
-  if (longerStart !== shorterStart) return false;
-  if (longerHit.reasons.length === 0) return false;
-  if ([...shorterHit.matchedText].length !== 1) return false;
-  if (!hasExactSurfaceMatch(shorterHit)) return false;
-  if (!isKanjiChar(shorterHit.matchedText[0])) return false;
-  if (
-    !strictlyContainsCandidate(
-      longerStart,
-      longerHit.matchedText,
-      shorterStart,
-      shorterHit.matchedText,
-    )
-  ) {
-    return false;
-  }
-  const rest = [...longerHit.matchedText].slice(1);
-  return rest.some((ch) => isKanaChar(ch));
-}
-
-function shouldPreferLongerKanaDeinflection(
-  text: string,
-  longerHit: LookupHit,
-  longerStart: number,
-  shorterHit: LookupHit,
-  shorterStart: number,
-): boolean {
-  if (longerStart !== shorterStart) return false;
-  if (longerHit.reasons.length === 0) return false;
-  if (!hasExactSurfaceMatch(shorterHit)) return false;
-  if (![...shorterHit.matchedText].some(isKanaChar)) return false;
-  if ([...shorterHit.matchedText].some(isKanjiChar)) return false;
-  if (
-    !strictlyContainsCandidate(
-      longerStart,
-      longerHit.matchedText,
-      shorterStart,
-      shorterHit.matchedText,
-    )
-  ) {
-    return false;
-  }
-  return endsMidKanaRun(text, shorterStart, shorterHit.matchedText);
-}
-
-function scoreTapHit(
-  text: string,
-  tapOffset: number,
-  hit: LookupHit,
-  start: number,
-  hasCommon: boolean,
-): number {
-  let score = hit.matchedText.length * 100;
-  const isKanaOnly =
-    [...hit.matchedText].some(isKanaChar) && ![...hit.matchedText].some(isKanjiChar);
-  const isMixedKanjiKana =
-    [...hit.matchedText].some(isKanjiChar) && [...hit.matchedText].some(isKanaChar);
-  const suffixCharsAfterTap = start + hit.matchedText.length - 1 - tapOffset;
-
-  if (hasExactKanjiSurfaceMatch(hit)) score += 160;
-  else if (hasExactKanaSurfaceMatch(hit)) score += 45;
-
-  if (startsAtKanaToKanjiBoundary(text, start)) score += 120;
-  else if (startsAtKanaRunStart(text, start)) score += 50;
-  else if (startsMidKanaRun(text, start)) score -= 65;
-
-  if (startsMidKanjiRun(text, start)) score -= 140;
-  if (endsMidKanjiRun(text, start, hit.matchedText)) score -= 140;
-  if (endsBeforeKanaContinuation(text, start, hit.matchedText)) score -= 120;
-
-  if (hasCommon) score += 120;
-  if (hit.reasons.length > 0) {
-    score -= 20;
-    if (hasCommon && isMixedKanjiKana) score += 100;
-  }
-  if (isKanaOnly && suffixCharsAfterTap > 0) score -= suffixCharsAfterTap * 30;
-  if (start < tapOffset) score += 8;
-
-  return score;
-}
-
-/**
- * Simulates smartLookupWithOffset using better-sqlite3.
- * Tries substrings containing the tap position, longest first,
- * preferring starts at/near the tap offset (same as production).
- */
-function simulateSmartLookupWithOffset(
-  text: string,
-  tapOffset: number,
-  maxLen: number = 15,
-): LookupHit[] {
-  let bestOverall: { hit: LookupHit; score: number; length: number; start: number } | null = null;
-
-  for (let len = Math.min(text.length, maxLen); len >= 1; len--) {
-    const minStart = Math.max(0, tapOffset - len + 1);
-    const maxStart = Math.min(tapOffset, text.length - len);
-    let bestForLength: { hit: LookupHit; score: number; length: number; start: number } | null =
-      null;
-
-    for (let start = Math.min(tapOffset, maxStart); start >= minStart; start--) {
-      const substr = text.slice(start, start + len);
-      const candidates = deinflect(substr);
-
-      for (const candidate of candidates) {
-        const results = searchJapaneseSimple(candidate.word, 5);
-        if (results.length > 0) {
-          const hasCommon = results.some(
-            (result) =>
-              isResultCommon(result.entryId) && resultMatchesSearchSurface(result, candidate.word),
-          );
-          const hit: LookupHit = {
-            matchedText: substr,
-            searchWord: candidate.word,
-            reasons: candidate.reasons,
-            results,
-          };
-          const score = scoreTapHit(text, tapOffset, hit, start, hasCommon);
-          if (!bestForLength || score > bestForLength.score) {
-            bestForLength = { hit, score, length: len, start };
-          }
-        }
-      }
-    }
-
-    if (!bestForLength) continue;
-    if (!bestOverall) {
-      bestOverall = bestForLength;
-      continue;
-    }
-
-    const currentContainsBest = shouldPreferContainingExactCandidate(
-      bestForLength.hit,
-      bestForLength.start,
-      bestOverall.hit,
-      bestOverall.start,
-    );
-    if (currentContainsBest) {
-      bestOverall = bestForLength;
-      continue;
-    }
-
-    const bestContainsCurrent = shouldPreferContainingExactCandidate(
-      bestOverall.hit,
-      bestOverall.start,
-      bestForLength.hit,
-      bestForLength.start,
-    );
-    if (bestContainsCurrent) continue;
-
-    const currentIsBetterShorterExact = shouldPreferShorterExactSurface(
-      bestForLength.hit,
-      bestForLength.start,
-      bestOverall.hit,
-      bestOverall.start,
-    );
-    if (currentIsBetterShorterExact) {
-      bestOverall = bestForLength;
-      continue;
-    }
-
-    const currentIsBetterLongerDeinflected = shouldPreferLongerDeinflectedOkurigana(
-      bestForLength.hit,
-      bestForLength.start,
-      bestOverall.hit,
-      bestOverall.start,
-    );
-    if (currentIsBetterLongerDeinflected) {
-      bestOverall = bestForLength;
-      continue;
-    }
-
-    const currentIsBetterLongerKanaDeinflection = shouldPreferLongerKanaDeinflection(
-      text,
-      bestForLength.hit,
-      bestForLength.start,
-      bestOverall.hit,
-      bestOverall.start,
-    );
-    if (currentIsBetterLongerKanaDeinflection) {
-      bestOverall = bestForLength;
-      continue;
-    }
-
-    const lengthDiff = bestOverall.length - bestForLength.length;
-    if (lengthDiff >= 2) break;
-    if (lengthDiff <= -2) {
-      bestOverall = bestForLength;
-      continue;
-    }
-
-    if (bestForLength.score > bestOverall.score) {
-      bestOverall = bestForLength;
-    }
-  }
-
-  return bestOverall ? [bestOverall.hit] : [];
-}
-
 // ═══════════════════════════════════════════════════════════════════
 // 1. BASIC WORD LOOKUP — tapping on a dictionary-form word
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Basic word lookup (dictionary form)", () => {
   test("猫 — finds 'cat'", async () => {
-    const hits = await tapFirstWord("猫です");
+    const hits = await tap("猫です");
     expect(hitsContainWord(hits, "猫")).toBe(true);
     expect(hitsContainGloss(hits, "cat")).toBe(true);
   });
 
   test("食べる — finds 'to eat'", async () => {
-    const hits = await tapFirstWord("食べる");
+    const hits = await tap("食べる");
     expect(hitsContainWord(hits, "食べる")).toBe(true);
     expect(hitsContainGloss(hits, "eat")).toBe(true);
   });
 
   test("運河 — finds 'canal'", async () => {
-    const hits = await tapFirstWord("運河の近く");
+    const hits = await tap("運河の近く");
     expect(hitsContainWord(hits, "運河")).toBe(true);
     expect(hitsContainGloss(hits, "canal")).toBe(true);
   });
 
   test("美しい — finds 'beautiful'", async () => {
-    const hits = await tapFirstWord("美しい花");
+    const hits = await tap("美しい花");
     expect(hitsContainWord(hits, "美しい")).toBe(true);
     expect(hitsContainGloss(hits, "beautiful")).toBe(true);
   });
 
   test("学校 — finds 'school'", async () => {
-    const hits = await tapFirstWord("学校に行く");
+    const hits = await tap("学校に行く");
     expect(hitsContainWord(hits, "学校")).toBe(true);
     expect(hitsContainGloss(hits, "school")).toBe(true);
   });
@@ -546,7 +160,7 @@ describeWithDb("Basic word lookup (dictionary form)", () => {
 
 describeWithDb("Inflected verb lookup", () => {
   test("食べました (past polite) → 食べる", async () => {
-    const hits = await tapFirstWord("食べました。");
+    const hits = await tap("食べました。");
     expect(hitsContainWord(hits, "食べる")).toBe(true);
     // Should have deinflection reason
     const hit = hits.find((h) => h.results.some((r) => r.kanjiTexts.includes("食べる")));
@@ -554,43 +168,43 @@ describeWithDb("Inflected verb lookup", () => {
   });
 
   test("書いた (godan past) → 書く", async () => {
-    const hits = await tapFirstWord("書いた手紙");
+    const hits = await tap("書いた手紙");
     expect(hitsContainWord(hits, "書く")).toBe(true);
   });
 
   test("読んでいる (progressive) → includes 読む", async () => {
-    const hits = await tapFirstWord("読んでいる本");
+    const hits = await tap("読んでいる本");
     // Should find 読む through deinflection chain
     expect(hitsContainWord(hits, "読む")).toBe(true);
   });
 
   test("走っている (progressive godan-る) → 走る", async () => {
-    const hits = await tapFirstWord("走っている");
+    const hits = await tap("走っている");
     expect(hitsContainWord(hits, "走る")).toBe(true);
   });
 
   test("話さない (negative) → 話す", async () => {
-    const hits = await tapFirstWord("話さないでください");
+    const hits = await tap("話さないでください");
     expect(hitsContainWord(hits, "話す")).toBe(true);
   });
 
   test("帰ります (polite) → 帰る", async () => {
-    const hits = await tapFirstWord("帰ります");
+    const hits = await tap("帰ります");
     expect(hitsContainWord(hits, "帰る")).toBe(true);
   });
 
   test("泳いで (te-form) → 泳ぐ", async () => {
-    const hits = await tapFirstWord("泳いでいる");
+    const hits = await tap("泳いでいる");
     expect(hitsContainWord(hits, "泳ぐ")).toBe(true);
   });
 
   test("遊んだ (past) → 遊ぶ", async () => {
-    const hits = await tapFirstWord("遊んだ後");
+    const hits = await tap("遊んだ後");
     expect(hitsContainWord(hits, "遊ぶ")).toBe(true);
   });
 
   test("待って (te-form) → 待つ", async () => {
-    const hits = await tapFirstWord("待ってください");
+    const hits = await tap("待ってください");
     expect(hitsContainWord(hits, "待つ")).toBe(true);
   });
 });
@@ -601,23 +215,23 @@ describeWithDb("Inflected verb lookup", () => {
 
 describeWithDb("Irregular verb lookup", () => {
   test("した (suru past) → する", async () => {
-    const hits = await tapFirstWord("した事");
+    const hits = await tap("した事");
     expect(hitsContainWord(hits, "為る") || hitsContainWord(hits, "する")).toBe(true);
   });
 
   test("勉強しました (compound suru) → 勉強", async () => {
-    const hits = await tapFirstWord("勉強しました");
+    const hits = await tap("勉強しました");
     // Should find 勉強する or 勉強
     expect(hitsContainWord(hits, "勉強") || hitsContainGloss(hits, "study")).toBe(true);
   });
 
   test("来た (kuru past) → 来る", async () => {
-    const hits = await tapFirstWord("来た人");
+    const hits = await tap("来た人");
     expect(hitsContainWord(hits, "来る")).toBe(true);
   });
 
   test("行った (iku special past) → 行く", async () => {
-    const hits = await tapFirstWord("行った事がある");
+    const hits = await tap("行った事がある");
     expect(hitsContainWord(hits, "行く")).toBe(true);
   });
 });
@@ -628,17 +242,17 @@ describeWithDb("Irregular verb lookup", () => {
 
 describeWithDb("Adjective lookup", () => {
   test("高かった (past) → 高い", async () => {
-    const hits = await tapFirstWord("高かった建物");
+    const hits = await tap("高かった建物");
     expect(hitsContainWord(hits, "高い")).toBe(true);
   });
 
   test("寒くない (negative) → 寒い", async () => {
-    const hits = await tapFirstWord("寒くないです");
+    const hits = await tap("寒くないです");
     expect(hitsContainWord(hits, "寒い")).toBe(true);
   });
 
   test("美味しくて (te-form) → 美味しい", async () => {
-    const hits = await tapFirstWord("美味しくて安い");
+    const hits = await tap("美味しくて安い");
     expect(hitsContainWord(hits, "美味しい")).toBe(true);
   });
 });
@@ -650,7 +264,7 @@ describeWithDb("Adjective lookup", () => {
 
 describeWithDb("Longest match preference", () => {
   test("学校 is found before 学 when tapping on 学校", async () => {
-    const hits = await tapFirstWord("学校に行く");
+    const hits = await tap("学校に行く");
     // First hit should be for the longer match
     const firstKanjiHit = hits.find((h) => h.results.some((r) => r.kanjiTexts.length > 0));
     if (firstKanjiHit) {
@@ -660,7 +274,7 @@ describeWithDb("Longest match preference", () => {
   });
 
   test("食べ物 is found as compound before 食べ or 食", async () => {
-    const hits = await tapFirstWord("食べ物を買う");
+    const hits = await tap("食べ物を買う");
     expect(hitsContainWord(hits, "食べ物")).toBe(true);
   });
 });
@@ -672,33 +286,33 @@ describeWithDb("Longest match preference", () => {
 
 describeWithDb("Real reading scenarios", () => {
   test("吾輩は猫である — finds the novel title entry", async () => {
-    const hits = await tapFirstWord("吾輩は猫である");
+    const hits = await tap("吾輩は猫である");
     // The full phrase is a dictionary entry (I Am a Cat by Natsume Soseki)
     expect(hitsContainWord(hits, "吾輩は猫である")).toBe(true);
   });
 
   test("吾輩 — standalone lookup finds the word", async () => {
-    const hits = await tapFirstWord("吾輩は");
+    const hits = await tap("吾輩は");
     expect(hitsContainWord(hits, "吾輩")).toBe(true);
   });
 
   test("それから — conjunction", async () => {
-    const hits = await tapFirstWord("それから彼は");
+    const hits = await tap("それから彼は");
     expect(hitsContainWord(hits, "それから") || hitsContainGloss(hits, "and then")).toBe(true);
   });
 
   test("分からなかった — negative past of 分かる", async () => {
-    const hits = await tapFirstWord("分からなかった");
+    const hits = await tap("分からなかった");
     expect(hitsContainWord(hits, "分かる") || hitsContainWord(hits, "分る")).toBe(true);
   });
 
   test("思っていた — past progressive of 思う", async () => {
-    const hits = await tapFirstWord("思っていた");
+    const hits = await tap("思っていた");
     expect(hitsContainWord(hits, "思う")).toBe(true);
   });
 
   test("見つけられなかった — potential negative past of 見つける", async () => {
-    const hits = await tapFirstWord("見つけられなかった");
+    const hits = await tap("見つけられなかった");
     // Through chain: 見つけられなかった → 見つけられる → 見つける
     expect(
       hitsContainWord(hits, "見つける") ||
@@ -708,7 +322,7 @@ describeWithDb("Real reading scenarios", () => {
   });
 
   test("kana-only word: おはよう", async () => {
-    const hits = await tapFirstWord("おはようございます");
+    const hits = await tap("おはようございます");
     expect(
       hitsContainWord(hits, "お早う") ||
         hitsContainGloss(hits, "good morning") ||
@@ -717,7 +331,7 @@ describeWithDb("Real reading scenarios", () => {
   });
 
   test("三日目 → finds 三日 with みっか", async () => {
-    const hits = await tapFirstWord("三日目");
+    const hits = await tap("三日目");
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "三日")).toBe(true);
     expect(hits[0].matchedText).toBe("三日");
@@ -731,7 +345,7 @@ describeWithDb("Real reading scenarios", () => {
 
 describeWithDb("Result deduplication", () => {
   test("same entry is not returned multiple times", async () => {
-    const hits = await tapFirstWord("食べました");
+    const hits = await tap("食べました");
     const allEntryIds = hits.flatMap((h) => h.results.map((r) => r.entryId));
     const unique = new Set(allEntryIds);
     expect(allEntryIds.length).toBe(unique.size);
@@ -740,7 +354,7 @@ describeWithDb("Result deduplication", () => {
   test("食べる: multiple paths lead to same entry, but entry appears once", async () => {
     // 食べた could match via ichidan past and other rules
     // The same 食べる entry should only appear once
-    const hits = await tapFirstWord("食べた");
+    const hits = await tap("食べた");
     const taberuEntries = hits.flatMap((h) =>
       h.results.filter((r) => r.kanjiTexts.includes("食べる")),
     );
@@ -759,7 +373,7 @@ describeWithDb("Early stop behavior", () => {
     // For a long text, once we find matches we shouldn't keep going to length 1
     // This is a behavioral property — we check it by verifying we don't find
     // results for very short substrings when long ones already matched
-    const hits = await tapFirstWord("食べました。彼は走っている。");
+    const hits = await tap("食べました。彼は走っている。");
 
     // We should have found 食べる (from 食べました)
     expect(hitsContainWord(hits, "食べる")).toBe(true);
@@ -775,13 +389,13 @@ describeWithDb("Early stop behavior", () => {
 
 describeWithDb("Katakana and loanwords", () => {
   test("コーヒー — coffee", async () => {
-    const hits = await tapFirstWord("コーヒーを飲む");
+    const hits = await tap("コーヒーを飲む");
     expect(hitsContainWord(hits, "コーヒー")).toBe(true);
     expect(hitsContainGloss(hits, "coffee")).toBe(true);
   });
 
   test("テレビ — television", async () => {
-    const hits = await tapFirstWord("テレビを見る");
+    const hits = await tap("テレビを見る");
     expect(hitsContainWord(hits, "テレビ")).toBe(true);
   });
 });
@@ -792,19 +406,19 @@ describeWithDb("Katakana and loanwords", () => {
 
 describeWithDb("Lookup edge cases", () => {
   test("single character: 日", async () => {
-    const hits = await tapFirstWord("日");
+    const hits = await tap("日");
     expect(hits.length).toBeGreaterThan(0);
   });
 
   test("particle-only: は", async () => {
-    const hits = await tapFirstWord("は");
+    const hits = await tap("は");
     // は should match the topic particle
     expect(hits.length).toBeGreaterThan(0);
   });
 
   test("a long text answers no more than 15 characters", async () => {
     const longText = "私は毎朝六時に起きて朝ご飯を食べてから学校に行きます。";
-    const hits = await tapFirstWord(longText);
+    const hits = await tap(longText);
     // Should not crash and should find something
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].matchedText.length).toBeLessThanOrEqual(15);
@@ -817,11 +431,11 @@ describeWithDb("Lookup edge cases", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("Tap-offset greedy lookup (smartLookupWithOffset)", () => {
-  test("tapping 積 in 蓄積させること → finds 蓄積, not 積もる", () => {
+  test("tapping 積 in 蓄積させること → finds 蓄積, not 積もる", async () => {
     // Simulate: text = "蓄積させること", tapOffset = 1 (tapped 積)
     const text = "蓄積させること";
     const tapOffset = 1; // index of 積
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     // Should find 蓄積 (accumulation)
     expect(hitsContainWord(hits, "蓄積")).toBe(true);
@@ -829,96 +443,96 @@ describeWithDb("Tap-offset greedy lookup (smartLookupWithOffset)", () => {
     expect(hitsContainWord(hits, "積もる")).toBe(false);
   });
 
-  test("tapping 蓄 in 蓄積させること → still finds 蓄積", () => {
+  test("tapping 蓄 in 蓄積させること → still finds 蓄積", async () => {
     const text = "蓄積させること";
     const tapOffset = 0; // index of 蓄
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "蓄積")).toBe(true);
   });
 
-  test("tapping い in 誘いなど → prefers 誘い over 異な", () => {
+  test("tapping い in 誘いなど → prefers 誘い over 異な", async () => {
     const text = "誘いなど";
     const tapOffset = 1; // index of い
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "誘い")).toBe(true);
     expect(hitsContainWord(hits, "異なる")).toBe(false);
     expect(hits[0].matchedText).toBe("誘い");
   });
 
-  test("tapping い in くいなど → prefers くい over いな", () => {
+  test("tapping い in くいなど → prefers くい over いな", async () => {
     const text = "くいなど";
     const tapOffset = 1; // index of い
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].matchedText).toBe("くい");
   });
 
-  test("tapping ち in 珍妙な → prefers 珍妙 over 珍", () => {
+  test("tapping ち in 珍妙な → prefers 珍妙 over 珍", async () => {
     const text = "珍妙なのか";
     const tapOffset = 1; // index of ち in ちんみょう
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "珍妙")).toBe(true);
     expect(hitsContainWord(hits, "珍")).toBe(false);
     expect(hits[0].matchedText).toBe("珍妙");
   });
 
-  test("tapping 家 in 家臣に対して → prefers 家臣 over 家", () => {
+  test("tapping 家 in 家臣に対して → prefers 家臣 over 家", async () => {
     const text = "家臣に対して";
     const tapOffset = 0; // index of 家
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "家臣")).toBe(true);
     expect(hitsContainWord(hits, "家")).toBe(false);
     expect(hits[0].matchedText).toBe("家臣");
   });
 
-  test("tapping き in 浮き輪を → prefers 浮き輪 over 浮き", () => {
+  test("tapping き in 浮き輪を → prefers 浮き輪 over 浮き", async () => {
     const text = "浮き輪を";
     const tapOffset = 1; // index of き in うきわ
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "浮き輪")).toBe(true);
     expect(hitsContainWord(hits, "浮き")).toBe(false);
     expect(hits[0].matchedText).toBe("浮き輪");
   });
 
-  test("tapping 大 in 大皿に → prefers 大皿 over 大", () => {
+  test("tapping 大 in 大皿に → prefers 大皿 over 大", async () => {
     const text = "大皿に";
     const tapOffset = 0; // index of 大
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "大皿")).toBe(true);
     expect(hitsContainWord(hits, "大")).toBe(false);
     expect(hits[0].matchedText).toBe("大皿");
   });
 
-  test("tapping 軒 in 一軒に → prefers 一軒 over 軒", () => {
+  test("tapping 軒 in 一軒に → prefers 一軒 over 軒", async () => {
     const text = "一軒に";
     const tapOffset = 1; // index of 軒
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "一軒")).toBe(true);
     expect(hitsContainWord(hits, "軒")).toBe(false);
     expect(hits[0].matchedText).toBe("一軒");
   });
 
-  test("tapping 杯 in 乾杯して → prefers 乾杯 over 杯", () => {
+  test("tapping 杯 in 乾杯して → is the verb, not 杯", async () => {
     const text = "乾杯して";
     const tapOffset = 1; // index of 杯
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "乾杯")).toBe(true);
     expect(hitsContainWord(hits, "杯")).toBe(false);
-    expect(hits[0].matchedText).toBe("乾杯");
+    expect(hits[0].matchedText).toBe("乾杯して");
   });
 
-  test("tapping 日 in 三日に → prefers 三日 with みっか", () => {
+  test("tapping 日 in 三日に → prefers 三日 with みっか", async () => {
     const text = "三日に";
     const tapOffset = 1; // index of 日
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "三日")).toBe(true);
     expect(hits[0].matchedText).toBe("三日");
@@ -1043,33 +657,33 @@ describeWithDb("Production counter-aware lookup", () => {
 
 describeWithDb("若くもない disambiguation — prefer common 若い over rare 如く", () => {
   test("若くもない → finds 若い (young), not 如く (to match)", async () => {
-    const hits = await tapFirstWord("若くもないという");
+    const hits = await tap("若くもないという");
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "若い")).toBe(true);
     expect(hitsContainWord(hits, "如く")).toBe(false);
   });
 
   test("若く as isolated selection → prefers 若い over 如く", async () => {
-    const hits = await tapFirstWord("若く");
+    const hits = await tap("若く");
     expect(hits.length).toBeGreaterThan(0);
     // Should find 若い (common, priority 65) not 如く (uncommon, priority 0)
     expect(hitsContainWord(hits, "若い")).toBe(true);
   });
 
-  test("tapping く in 若くもない → finds 若い", () => {
+  test("tapping く in 若くもない → finds 若い", async () => {
     // With correct backward context, tapOffset=1 points to く
     const text = "若くもないという";
     const tapOffset = 1; // index of く
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "若い")).toBe(true);
     expect(hitsContainWord(hits, "如く")).toBe(false);
   });
 
-  test("tapping 若 in 若くもない → finds 若い", () => {
+  test("tapping 若 in 若くもない → finds 若い", async () => {
     const text = "若くもないという";
     const tapOffset = 0; // index of 若
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "若い")).toBe(true);
   });
@@ -1082,13 +696,13 @@ describeWithDb("若くもない disambiguation — prefer common 若い over rar
 // ═══════════════════════════════════════════════════════════════════
 
 describeWithDb("kana inflection disambiguation — prefer common deinflected words", () => {
-  test("tapping い in いかれるって → finds 行く, not the exact slang いかれる", () => {
+  test("tapping い in いかれるって → finds 行く, not the exact slang いかれる", async () => {
     const text = "いかれるって";
     const tapOffset = 0;
-    const hits = simulateSmartLookupWithOffset(text, tapOffset);
+    const hits = await tap(text, tapOffset);
     expect(hits.length).toBeGreaterThan(0);
     expect(hitsContainWord(hits, "行く")).toBe(true);
-    expect(hits[0].searchWord).not.toBe("いかれる");
+    expect(hits[0].results[0].kanaTexts).not.toContain("いかれる");
   });
 });
 
@@ -1099,263 +713,41 @@ describeWithDb("kana inflection disambiguation — prefer common deinflected wor
 //     correct word spanning the boundary.
 // ═══════════════════════════════════════════════════════════════════
 
-function isEntryCommon(entryId: number): boolean {
-  const row = db.prepare("SELECT common FROM entries WHERE id = ?").get(entryId) as
-    | { common: number }
-    | undefined;
-  return row ? row.common === 1 : false;
-}
-
-function simulateFindFirstWord(
-  text: string,
-  seenEntryIds: Set<number>,
-): { hit: LookupHit; matchLength: number } | null {
-  const maxLen = Math.min(text.length, 15);
-  const substrings = generateSubstrings(text, maxLen);
-
-  for (const substr of substrings) {
-    const candidates = deinflect(substr);
-
-    let best: { hit: LookupHit; matchLength: number } | null = null;
-    let bestCommon = false;
-
-    for (const candidate of candidates) {
-      const allResults = searchJapaneseSimple(candidate.word, 5);
-      const newResults = allResults.filter((r) => !seenEntryIds.has(r.entryId));
-
-      if (newResults.length > 0) {
-        const hasCommon = newResults.some((r) => isEntryCommon(r.entryId));
-        const match = {
-          hit: {
-            matchedText: substr,
-            searchWord: candidate.word,
-            reasons: candidate.reasons,
-            results: newResults,
-          },
-          matchLength: substr.length,
-        };
-
-        if (!best || (hasCommon && !bestCommon)) {
-          best = match;
-          bestCommon = hasCommon;
-        }
-      }
-    }
-
-    if (best) return best;
-  }
-
-  return null;
-}
-
-function simulateFindBoundaryWord(
-  prefix: string,
-  selectionStart: string,
-  seenEntryIds: Set<number>,
-): { hit: LookupHit; selectionCharsConsumed: number } | null {
-  const before = prefix.slice(-10);
-  const after = selectionStart.slice(0, 15);
-  const combined = before + after;
-  const boundary = before.length;
-
-  const normalResult = simulateFindFirstWord(selectionStart, seenEntryIds);
-
-  for (let len = Math.min(combined.length, 15); len >= 2; len--) {
-    const minStart = Math.max(0, boundary - len + 1);
-    const maxStart = Math.min(boundary - 1, combined.length - len);
-
-    for (let start = maxStart; start >= minStart; start--) {
-      if (start + len <= boundary) continue;
-
-      const substr = combined.slice(start, start + len);
-      const candidates = deinflect(substr);
-
-      let best: LookupHit | null = null;
-      let bestCommon = false;
-
-      for (const candidate of candidates) {
-        const allResults = searchJapaneseSimple(candidate.word, 5);
-        const newResults = allResults.filter((r) => !seenEntryIds.has(r.entryId));
-
-        if (newResults.length > 0) {
-          const hasCommon = newResults.some((r) => isEntryCommon(r.entryId));
-          if (!best || (hasCommon && !bestCommon)) {
-            best = {
-              matchedText: substr,
-              searchWord: candidate.word,
-              reasons: candidate.reasons,
-              results: newResults,
-            };
-            bestCommon = hasCommon;
-          }
-        }
-      }
-
-      if (best) {
-        const selChars = start + len - boundary;
-        if (normalResult && normalResult.matchLength > selChars) continue;
-        return {
-          hit: best,
-          selectionCharsConsumed: selChars,
-        };
-      }
-    }
-  }
-
-  return null;
-}
-
-function simulateSelectionLookup(
-  text: string,
-  options?: { prefix?: string; suffix?: string },
-): LookupHit[] {
-  const trimmed = text.trim();
-  if (!trimmed) return [];
-
-  const results: LookupHit[] = [];
-  const prefix = options?.prefix || "";
-  const suffix = options?.suffix || "";
-
-  // Expansion step: try substrings of expanded text that fully contain the selection
-  if (prefix.length > 0 || suffix.length > 0) {
-    const expanded = prefix + trimmed + suffix;
-    const selStart = prefix.length;
-    const selEnd = prefix.length + trimmed.length;
-
-    for (let len = Math.min(expanded.length, 20); len > trimmed.length; len--) {
-      const minStart = Math.max(0, selEnd - len);
-      const maxStart = Math.min(selStart, expanded.length - len);
-      for (let start = minStart; start <= maxStart; start++) {
-        const substr = expanded.slice(start, start + len);
-        const candidates = deinflect(substr);
-
-        let best: LookupHit | null = null;
-        let bestCommon = false;
-
-        for (const candidate of candidates) {
-          const res = searchJapaneseSimple(candidate.word, 5);
-          if (res.length > 0) {
-            const hasCommon = res.some((r) => isEntryCommon(r.entryId));
-            const hit: LookupHit = {
-              matchedText: substr,
-              searchWord: candidate.word,
-              reasons: candidate.reasons,
-              results: res,
-            };
-            if (!best || (hasCommon && !bestCommon)) {
-              best = hit;
-              bestCommon = hasCommon;
-            }
-          }
-        }
-
-        if (best) return [best];
-      }
-    }
-  }
-
-  // Try the full selected text exact
-  const fullResults = searchJapaneseSimple(trimmed, 5);
-  if (fullResults.length > 0) {
-    return [
-      {
-        matchedText: trimmed,
-        searchWord: trimmed,
-        reasons: [],
-        results: fullResults,
-      },
-    ];
-  }
-
-  // Try deinflecting the full selected text
-  const fullCandidates = deinflect(trimmed);
-  for (const candidate of fullCandidates) {
-    if (candidate.word === trimmed) continue;
-    const res = searchJapaneseSimple(candidate.word, 5);
-    if (res.length > 0) {
-      return [
-        {
-          matchedText: trimmed,
-          searchWord: candidate.word,
-          reasons: candidate.reasons,
-          results: res,
-        },
-      ];
-    }
-  }
-
-  // Walk through the selection, finding each word and advancing
-  const seenEntryIds = new Set<number>();
-  let pos = 0;
-
-  while (pos < trimmed.length) {
-    if (/[\s、。「」『』（）\u3000]/.test(trimmed[pos])) {
-      pos++;
-      continue;
-    }
-
-    // At the start, try expanding the first word into the prefix
-    if (pos === 0 && prefix.length > 0) {
-      const boundaryResult = simulateFindBoundaryWord(prefix, trimmed.slice(0, 15), seenEntryIds);
-      if (boundaryResult) {
-        for (const r of boundaryResult.hit.results) seenEntryIds.add(r.entryId);
-        results.push(boundaryResult.hit);
-        pos += boundaryResult.selectionCharsConsumed;
-        continue;
-      }
-    }
-
-    const remaining = trimmed.slice(pos);
-    const textToSearch = suffix.length > 0 ? remaining + suffix.slice(0, 10) : remaining;
-    const wordResult = simulateFindFirstWord(textToSearch, seenEntryIds);
-
-    if (wordResult) {
-      for (const r of wordResult.hit.results) seenEntryIds.add(r.entryId);
-      results.push(wordResult.hit);
-      pos += Math.min(wordResult.matchLength, remaining.length);
-    } else {
-      pos++;
-    }
-  }
-
-  return results;
-}
-
 describeWithDb("Selection lookup with boundary expansion (drag selection)", () => {
-  test("selecting くもないという with prefix 若 → first word is 若い, not 曇る", () => {
-    const results = simulateSelectionLookup("くもないという", { prefix: "若" });
+  test("selecting くもないという with prefix 若 → first word is 若い, not 曇る", async () => {
+    const results = await drag("くもないという", { prefix: "若" });
     expect(results.length).toBeGreaterThan(0);
     // First result should be 若い (young), found by expanding into prefix
     expect(hitsContainWord([results[0]], "若い")).toBe(true);
     expect(hitsContainWord([results[0]], "曇る")).toBe(false);
   });
 
-  test("selecting 色い with prefix 茶 → expansion step finds 茶色い", () => {
-    const results = simulateSelectionLookup("色い", { prefix: "茶" });
+  test("selecting 色い with prefix 茶 → expansion step finds 茶色い", async () => {
+    const results = await drag("色い", { prefix: "茶" });
     expect(results.length).toBeGreaterThan(0);
     expect(hitsContainWord(results, "茶色い")).toBe(true);
   });
 
-  test("selecting くもない with prefix 若 → finds 若い", () => {
-    const results = simulateSelectionLookup("くもない", { prefix: "若" });
+  test("selecting くもない with prefix 若 → finds 若い", async () => {
+    const results = await drag("くもない", { prefix: "若" });
     expect(results.length).toBeGreaterThan(0);
     expect(hitsContainWord(results, "若い")).toBe(true);
   });
 
-  test("selecting べた with prefix 食 → expansion step finds 食べる", () => {
-    const results = simulateSelectionLookup("べた", { prefix: "食" });
+  test("selecting べた with prefix 食 → expansion step finds 食べる", async () => {
+    const results = await drag("べた", { prefix: "食" });
     expect(results.length).toBeGreaterThan(0);
     expect(hitsContainWord(results, "食べる")).toBe(true);
   });
 
-  test("no prefix → normal word walk works", () => {
-    const results = simulateSelectionLookup("若くもないという");
+  test("no prefix → normal word walk works", async () => {
+    const results = await drag("若くもないという");
     expect(results.length).toBeGreaterThan(0);
     expect(hitsContainWord(results, "若い")).toBe(true);
   });
 
-  test("selecting 若くもないというのに姿 with suffix 勢がよく → last word is 姿勢, not 姿", () => {
-    const results = simulateSelectionLookup("若くもないというのに姿", {
+  test("selecting 若くもないというのに姿 with suffix 勢がよく → last word is 姿勢, not 姿", async () => {
+    const results = await drag("若くもないというのに姿", {
       suffix: "勢がよく",
     });
     expect(results.length).toBeGreaterThan(0);
