@@ -64,17 +64,17 @@ function placesInKanji(run: string, next = ""): string | null {
  * 三万. Null if it is none, or may be two: 二三 is two or three, but 一九四五 a year.
  */
 export function numberInKanji(written: string): string | null {
-  const plain = /^[0-9０-９]{1,3}([,，][0-9０-９]{3})+(?![0-9０-９,，])/.test(written)
-    ? written.replace(/[,，]/g, "")
-    : written;
-  const isByPlace = /^[〇一二三四五六七八九]+$/.test(plain) && /〇|^.{4}$/.test(plain);
-  const number = isByPlace
+  const plain = written.replace(
+    /(?<![0-9０-９,，])[0-9０-９]{1,3}(?:[,，][0-9０-９]{3})+(?![0-9０-９,，])/g,
+    (groups) => groups.replace(/[,，]/g, ""),
+  );
+  const number = /^[一二三四五六七八九]{4}$/.test(plain)
     ? placesInKanji(plain)
     : plain.replace(
-        /[0-9０-９]+/g,
+        /[0-9０-９]+|[一二三四五六七八九]*〇[〇一二三四五六七八九]*/g,
         (run, at: number) => placesInKanji(run, plain[at + run.length]) ?? "?",
       );
-  if (!number || /^[万億]|〇|兆/.test(number)) return null;
+  if (!number || /^[万億]|兆/.test(number)) return null;
   return kanjiNumeralReading(number) === null ? null : number;
 }
 
