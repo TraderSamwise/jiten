@@ -37,18 +37,45 @@ export function normalizeDigitsToKanji(text: string): string {
   return text.replace(/[0-9０-９]/g, (ch) => DIGIT_TO_KANJI[ch] ?? ch);
 }
 
-/** 24 and ２４ as 二十四, up to 9999. A number in kanji stays as it is. Null for 0 and for 007. */
-export function digitsInKanji(number: string): string | null {
-  const digits = normalizeDigitsToKanji(number);
-  if (digits === number) return number;
-  if (digits.length > 4 || digits.startsWith("〇")) return null;
-  return [...digits]
-    .map((digit, i) => {
-      const power = ["", "十", "百", "千"][digits.length - 1 - i];
-      if (digit === "〇") return "";
-      return digit === "一" && power ? power : digit + power;
-    })
-    .join("");
+/** Digits by place as a number is said: 2003 and 二〇〇三 as 二千三. Null for 007. */
+function placesInKanji(run: string, next = ""): string | null {
+  const digits = normalizeDigitsToKanji(run);
+  if (digits.startsWith("〇") || digits.length > 12) return null;
+  let number = "";
+  for (let end = digits.length, power = 0; end > 0; end -= 4, power++) {
+    const group = digits.slice(Math.max(0, end - 4), end);
+    const said = [...group]
+      .map((digit, i) => {
+        const unit = ["", "十", "百", "千"][group.length - 1 - i];
+        if (digit === "〇") return "";
+        return digit === "一" && unit ? unit : digit + unit;
+      })
+      .join("");
+    // 1000万 is いっせんまん, though 1000 is せん and 1500万 せんごひゃくまん.
+    const isCounted = power > 0 || /[万億]/.test(next);
+    const full = isCounted ? said.replace(/^千$/, "一千") : said;
+    if (said) number = full + ["", "万", "億"][power] + number;
+  }
+  return number;
+}
+
+/**
+ * A number in kanji as it is said, however the page writes it: 1,500 and 一五〇〇 as 千五百, 3万 as
+ * 三万. Null if it is none, or may be two: 二三 is two or three, but 一九四五 a year.
+ */
+export function numberInKanji(written: string): string | null {
+  const plain = written.replace(
+    /(?<![0-9０-９,，])[0-9０-９]{1,3}(?:[,，][0-9０-９]{3})+(?![0-9０-９,，])/g,
+    (groups) => groups.replace(/[,，]/g, ""),
+  );
+  const number = /^[一二三四五六七八九]{4}$/.test(plain)
+    ? placesInKanji(plain)
+    : plain.replace(
+        /[0-9０-９]+|[一二三四五六七八九]*〇[〇一二三四五六七八九]*/g,
+        (run, at: number) => placesInKanji(run, plain[at + run.length]) ?? "?",
+      );
+  if (!number || /^[万億]|兆/.test(number)) return null;
+  return kanjiNumeralReading(number) === null ? null : number;
 }
 
 const DIGITS: Record<string, string> = {
