@@ -3,7 +3,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
-import { countAt, readingOfCount } from "./counts";
+import { countAt, isRestOfRange, readingOfCount } from "./counts";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 
@@ -39,6 +39,28 @@ describe("the reading of a count", () => {
   ])("%s%s", (number, counter, toTen, reading) => {
     expect(readingOfCount(number, counter, toTen.split(" "))).toBe(reading);
   });
+});
+
+describe("the rest of a range", () => {
+  it.each([
+    ["十四、", "五"],
+    ["二十四、", "五"],
+    ["百四、", "五十"],
+    ["25、", "6"],
+    ["１２，", "３"],
+  ])("%s%s", (before, number) => expect(isRestOfRange(before, number)).toBe(true));
+
+  it.each([
+    ["二、", "三"],
+    ["2,", "3"],
+    ["10、", "11"],
+    ["21、", "22"],
+    ["二十一、", "二十二"],
+    ["十四、", "七"],
+    ["十一、", "二十"],
+    ["12,", "300"],
+    ["十四", "五"],
+  ])("is not in %s%s", (before, number) => expect(isRestOfRange(before, number)).toBe(false));
 });
 
 describe("the count under a tap", () => {
@@ -116,6 +138,14 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["２|分進む", "２分", "にふん"],
     ["高校2|年生だ", "2年生", "にねんせい"],
     ["|三本の", "三本", "さんぼん"],
+    ["腹八|分目に", "腹八分目", "はらはちぶんめ"],
+    ["第|2分団の", "第2", "だいに"],
+    ["第2|分団の", "分団", "ぶんだん"],
+    ["十四、五|歳の", "歳", "さい"],
+    ["十四、|五歳の", "五", "ご"],
+    ["十二、三|人の", "人", "にん"],
+    ["十二、|三人の", "三", "さん"],
+    ["二、|三人の", "三人", "さんにん"],
     ["|十八番だ", "十八番", "おはこ"],
     ["3|番組の", "番組", "ばんぐみ"],
     ["20|年間も", "年間", "ねんかん"],
@@ -147,6 +177,9 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
   it.each([
     ["18歳で三冊", ["18歳 じゅうはっさい", "で", "三冊 さんさつ"]],
     ["18歳と19歳", ["18歳 じゅうはっさい", "と", "19歳 じゅうきゅうさい"]],
+    ["18歳は18歳だ", ["18歳 じゅうはっさい", "は", "だ"]],
+    ["十二、三人", ["十二", "三", "人"]],
+    ["45分の分", ["45分 よんじゅうごふん", "の", "分"]],
     ["6年生の妹", ["6年 ろくねん", "年生", "の", "妹"]],
     ["15分間", ["15分 じゅうごふん", "分間"]],
     ["5分間", ["5分", "分間"]],

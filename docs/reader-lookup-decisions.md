@@ -2709,6 +2709,10 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
   としごろ. Counters and suffixes are no
   such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間;
 - the number is not all there or not one: 何百人, 1万5000円, 1,500円, 3.5倍 and 1・25倍, 二三人, 40分の1, 二〇一〇年, above 9999;
+- it is the rest of a range, 五歳 in 十四、五歳, which is fifteen. The number before the comma is above ten and the one
+  behind goes on from its last digit: 二、三人 and 10、11人 are counts. 三人 in 十二、三人 and 七日 in 十六、七日 are no answers
+  there either, though they are words. 五 is, and 歳, and 人 as にん and not ひと;
+- 分 stands behind 第, as in 第2分団 and 第2分隊, since minutes are not numbered so;
 - it is a name that people were seen with at least three times, in auto mode: 八代 やしろ comes first and はちだい
   second. 五十人 いとひと is a name nobody was seen with.
 
@@ -2742,6 +2746,9 @@ more on ordinary text; on a count 5.32 ms, was 5.27. 円, 秒, 世紀, 時間 an
   in 10本の.
 - 年後 in 10年後 and 年末 in 2011年末 stay as they were, as words of their own, and the number with them.
 - 八代市 is はちだい and 市, in auto mode as well. The name 八代 did not win before 市 either, where 八 and 代 were.
+- 三点五倍 shows 三点, points scored, and 1/2個 2個. Neither is in Tatoeba or the texts, 四点二光年 is once.
+- ３時間目 answers ３時間 on 時, where it answered 時間目. 目 is of the whole count, as in 十二人目.
+- In a drag 十一番目の玉 is 十一番 and 目の玉, the eyeball, and １０秒でいいから falls to pieces behind １０秒. Three times in all.
 - 16分音符 is じゅうろくぶ, and the count in it じゅうろっぷん. The kanji 十六分音符 is a word. 十三本 is counted in 十三本町,
   and so are other names of places that are no names to the dictionary.
 - A drag over １０年ぶり gives １０年 and ぶり, where it gave 年ぶり, an expression and no suffix. So with 番線.
