@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
-import { cutsKanjiWord, kanjiWordsAtEdges } from "./kanji-word";
+import { cutsKanjiWord, kanaToParticle, kanjiWordsAtEdges } from "./kanji-word";
 import { selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 
@@ -52,6 +52,7 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
     ["[その事故]。", ["その: 其の", "事故: 事故"]],
     ["[その手紙]。", ["その: 其の", "手紙: 手紙"]],
     ["[天気がよい]。", ["天気: 天気", "が: が", "よい: 良い"]],
+    ["[気持ちがいい]。", ["気持ち: 気持ち", "が: が", "いい: いい"]],
     ["[元気になった]。", ["元気: 元気", "に: に", "なった: 成る"]],
   ])("%s has the word whole", async (sentence, expected) => {
     expect(await taps(sentence)).toEqual(expected);
@@ -83,6 +84,13 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
   it("a drag has 電話 and する, and not 話をする", async () => {
     expect(await drag("電話をする。")).toEqual(["電話: 電話", "を: を", "する: 為る"]);
   });
+});
+
+it("kanaToParticle has the kana that begin no word in a cut phrase", () => {
+  expect(kanaToParticle("気がいい")).toEqual([1]);
+  expect(kanaToParticle("持ちがいい")).toEqual([1, 2]);
+  expect(kanaToParticle("着る")).toEqual([]);
+  expect(kanaToParticle("その手")).toEqual([]);
 });
 
 describe("cutsKanjiWord", () => {

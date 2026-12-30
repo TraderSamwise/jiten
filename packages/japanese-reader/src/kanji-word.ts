@@ -69,3 +69,14 @@ export function cutsKanjiWord(
     return false;
   });
 }
+
+const UP_TO_PARTICLE = new RegExp(
+  `^(${KANJI.source}+)([ぁ-ん]{0,2}?[のがをにはへともやかで]).`,
+  "u",
+);
+
+/** Where the kana of a phrase stand from its first kanji to its particle: が of 気がいい, ち and が of 持ちがいい. */
+export function kanaToParticle(phrase: string): number[] {
+  const [, kanji = "", kana = ""] = UP_TO_PARTICLE.exec(phrase) ?? [];
+  return [...kana].map((_, i) => kanji.length + i);
+}

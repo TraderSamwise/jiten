@@ -23,7 +23,7 @@ import {
   particleVariants,
   posTagsToTypeMask,
 } from "./deinflect";
-import { cutsKanjiWord, kanjiWordsAtEdges } from "./kanji-word";
+import { cutsKanjiWord, kanaToParticle, kanjiWordsAtEdges } from "./kanji-word";
 import {
   getKanjiAsync,
   lookupExactJapanese,
@@ -1024,11 +1024,9 @@ const SURU_WORDS = new Set(["する", "できる", "される", "させる"]);
 /** What でも is besides a particle: a conjunction, and とも a phrase. ほど is a noun as well. */
 const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
 
-/** A particle, a form of だ or an expression, as に就いて. */
+/** First of all a particle, a form of だ or an expression, as に就いて. */
 function isFunctionWord({ senses }: ReaderDictEntry): boolean {
-  return senses.some(({ partOfSpeech: tags }) =>
-    tags?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag)),
-  );
+  return !!senses[0]?.partOfSpeech?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag));
 }
 
 function isConjunction({ senses }: ReaderDictEntry): boolean {
@@ -2212,7 +2210,7 @@ async function tapOnce(
   // proves nothing against 一個.
   const longerCountStarts = new Set<number>();
   // The が of 天気がよい, known from 気がよい. No noun or verb begins there, as がよい 通い, but について may.
-  const particlesOfCutPhrases = new Set<number>();
+  const particleStarts = new Set<number>();
 
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     // Valid start positions: substring must contain the tap position
@@ -2299,15 +2297,11 @@ async function tapOnce(
         // stripping する is a perfectly good answer.
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
-        if (particlesOfCutPhrases.has(start)) entries = entries.filter(isFunctionWord);
+        if (particleStarts.has(start)) entries = entries.filter(isFunctionWord);
         if (entries.length > 0) {
           isCut ??= await cutsWordHere(start, start + len);
           if (isCut) {
-            let particle = start;
-            while (isKanjiChar(text[particle])) particle++;
-            if (particle > start && PARTICLE_OF_ONE_KANA.test(text[particle])) {
-              particlesOfCutPhrases.add(particle);
-            }
+            for (const at of kanaToParticle(substr)) particleStarts.add(start + at);
             break;
           }
           const surface = candidate.inDigits ? candidate.word : substr;
