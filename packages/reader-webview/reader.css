@@ -102,6 +102,7 @@ ruby rt {
    the middle, as the box of some fonts is wider than their characters. */
 .bouten {
   font-style: normal;
+  font-weight: inherit;
   padding: 0 0.3em;
   background: radial-gradient(circle, currentColor 0.055em, transparent 0.08em) calc(50% + 0.65em)
     top / 0.3em 1em repeat-y;
@@ -118,6 +119,29 @@ ruby rt {
   vertical-align: -0.25em;
   position: relative;
   right: -0.25em;
+}
+
+/* The lines beside words in an Aozora download, named for text that runs across: what is under
+   it there is on the right here, which is the side of an overline. They widen no line. */
+[class^="underline_" i] {
+  font-style: normal;
+  text-decoration: overline;
+}
+[class^="overline_" i] {
+  font-style: normal;
+  text-decoration: underline;
+}
+[class$="line_double" i] {
+  text-decoration-style: double;
+}
+[class$="line_dotted" i] {
+  text-decoration-style: dotted;
+}
+[class$="line_dashed" i] {
+  text-decoration-style: dashed;
+}
+[class$="line_wave" i] {
+  text-decoration-style: wavy;
 }
 
 ::highlight(word-highlight) {

@@ -156,6 +156,16 @@ describe("generateReaderHtml", () => {
     expect(html.slice(start, html.indexOf("}", start))).toContain(rule);
   });
 
+  test.each([
+    ["underline", "overline"],
+    ["overline", "underline"],
+  ])("a side line named %s is an %s, as lines run down", (name, line) => {
+    const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+    const start = html.indexOf(`\n[class^="${name}_" i] {`);
+    expect(start).toBeGreaterThan(-1);
+    expect(html.slice(start, html.indexOf("}", start))).toContain(`text-decoration: ${line};`);
+  });
+
   test("a word longer than an indented line goes on in the next", () => {
     const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
     const start = html.indexOf("\n#page {");
