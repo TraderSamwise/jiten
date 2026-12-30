@@ -2,14 +2,13 @@
  * Surface-form helpers shared by the AI games, which all have to reconcile a
  * conjugated form the model wrote against the headword it was asked about.
  *
- * This is imported by Vercel function code under `server/`, which resolves relative
- * paths only, so what it imports is a file without imports of its own.
+ * Dependency-free on purpose: this is imported by Vercel function code under
+ * `server/`, which resolves relative paths only.
  */
 
-import { isKanji } from "../packages/japanese-reader-core/src/japanese-text";
-
 export const KANA_ONLY = /^[ぁ-ゖァ-ヺーヽヾゝゞ]+$/;
-export const isKanjiOfWord = (character: string) => character === "々" || isKanji(character);
+/** 𠮟, 﨑 and 々 too, but not 〆. */
+export const HAS_KANJI = /\p{Script=Han}/u;
 
 /** For comparing what the model wrote with what it was given: Tシャツ is Ｔシャツ. */
 export const normalizeWord = (text: string) => text.normalize("NFKC").trim();
@@ -36,7 +35,7 @@ export function occurrences(haystack: string, needle: string): number {
  * or digits (Ｔシャツ, ２０) has to be there as it is, and 2020 is not ２０.
  */
 export function matchesHeadword(targetSurface: string, headword: string): boolean {
-  const headwordKanji = [...headword].filter(isKanjiOfWord);
+  const headwordKanji = [...headword].filter((ch) => HAS_KANJI.test(ch));
   if (headwordKanji.length === 0) {
     const [surface, word] = [normalizeWord(targetSurface), normalizeWord(headword)];
     const rest = surface.slice(word.length);
@@ -47,7 +46,7 @@ export function matchesHeadword(targetSurface: string, headword: string): boolea
 
   // お待ちください / ご飯 — an honorific prefix is no part of the word, but may be in both (御中).
   const opening = (text: string) => [...text.replace(/^[おご御]+(?=.)/, "")][0];
-  return !isKanjiOfWord([...headword][0]) || opening(targetSurface) === opening(headword);
+  return !HAS_KANJI.test([...headword][0]) || opening(targetSurface) === opening(headword);
 }
 
 /**

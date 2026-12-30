@@ -223,7 +223,7 @@ describe("a word page", () => {
     expect(text()).toContain("猫");
   });
 
-  it("leads from each kanji of the word to its page, 𠮟 and 﨑 too", async () => {
+  it("has each kanji of the word on its own, as the link that it is, 𠮟 and 﨑 too", async () => {
     addWord(1, ["山﨑𠮟る"]);
     await open(<WordDetail entryId={1} />);
     for (const kanji of ["山", "﨑", "𠮟"]) expect(screen.getByText(kanji).textContent).toBe(kanji);
