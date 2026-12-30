@@ -3063,7 +3063,7 @@ With counters on it is always there. The reader hands over the extended database
   where they said のち, あいだ, and 月間 for 六ヶ月間. In 二日後に the に is a word of its own
   then, also in a drag, where どんな behind it was にど and んな. Not には and にも, nor にわたって behind 間.
 - **A word that ends in a whole number keeps it before a word that begins with a counter**: 第二本部, 日本一人気, 唯一人間. Otherwise
-  the number is of the count or word behind, 第 and 二回, 唯 and 一人, 第 and 二十 in 第二十年度, 今 and 一人前. In 同一種類, 統一年度, 均一 and 単一 the 一 is always of the word.
+  the number is of the count or word behind, 第 and 二回, 唯 and 一人, 第 and 十五 in 第十五年度, 今 and 一人前. In 同一種類, 統一年度, 均一 and 単一 the 一 is always of the word.
 - **A word that the level rules hide shows nothing**, also not the reading that its first kanji has behind a count: 生 せい in
   1995年生まれ. The figures below are with all levels on, so such a case does not show in them.
 - **Behind 第 it is always the count**: 十八番 is おはこ, 第十八番 is not.
