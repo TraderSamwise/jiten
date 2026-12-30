@@ -40,6 +40,10 @@ export interface FuriganaEntry {
   irregularReading?: boolean;
   isName?: boolean;
   isCounter?: boolean;
+  /** A common word as it is written, which a phrase may not cut in two. */
+  isCommonWord?: boolean;
+  /** A form of a common verb or adjective, 食べた, which keeps its kanji from the noun before it. */
+  isVerbForm?: boolean;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";
