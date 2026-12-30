@@ -57,6 +57,7 @@ export function aozoraXhtmlToText(xhtml: string, { gaijiNotes = true } = {}): st
   return htmlToText(replaceGaiji(xhtml, (note) => (gaijiNotes ? `※${note}` : "※")));
 }
 
+const LINE_BREAKS = /<br\b[^>]*>/gi;
 const NO_SPAN = "(?:(?!</?span)[\\s\\S])*";
 /** A note can quote a word that has a note of its own. */
 const NOTE_TAG = `<span class="notes">${NO_SPAN}(?:<span[^>]*>${NO_SPAN}</span\\s*>${NO_SPAN})*</span\\s*>`;
@@ -73,7 +74,7 @@ const WITH_NOTES = new RegExp(
  * without the editors' notes and the other pictures, which a download does not have.
  */
 export function showAozoraMarkup(html: string): string {
-  return replaceGaiji(html, describedCharacter)
+  const shown = replaceGaiji(html, describedCharacter)
     .replace(WITH_NOTES, (_match, word: string, notes: string) => {
       // One that tells of a mistake can name a character too, which is not the one here.
       const described = notes.match(NOTE_TAGS)!.filter((note) => !/底本|ママ/.test(note));
@@ -81,6 +82,19 @@ export function showAozoraMarkup(html: string): string {
     })
     .replace(NOTE_TAGS, "")
     .replace(/<img\b[^>]*>/gi, "");
+  return endWithText(shown);
+}
+
+/**
+ * A download ends in blank lines, which would be a page to turn to after the book is read.
+ * Only their tags go: the line breaks in the text are counted in every place saved so far.
+ */
+function endWithText(html: string): string {
+  const end = html.replace(LINE_BREAKS, (tag) => " ".repeat(tag.length)).trimEnd().length;
+  const text = html.slice(0, end);
+  // A rule is thinner than what is counted as a page, so it needs a line after it to be on one.
+  if (/<hr\b[^>]*>$/i.test(text)) return html;
+  return text + html.slice(end).replace(LINE_BREAKS, "");
 }
 
 /** The markup for a note, after `html`, the part of the paragraph before it, which ends in `text`. */

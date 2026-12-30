@@ -191,6 +191,17 @@ describe("showAozoraMarkup", () => {
       `<ruby>※<rt>よみ</rt>と${ruby("𥥔")}`,
     ],
     ["and so are other pictures", '一<img class="illustration" src="a.png" alt="図" />', "一"],
+    [
+      "blank lines at the end are gone, but not what they counted",
+      "一<br />\n<br />\n二<br />\n<br>\n　<BR />\n",
+      "一<br />\n<br />\n二\n\n　\n",
+    ],
+    [
+      "nothing else at the end is",
+      '一<br />\n<div style="border: solid 1px"><br />\n<br /></div><br />\n<br />',
+      '一<br />\n<div style="border: solid 1px"><br />\n<br /></div>\n',
+    ],
+    ["nor are those after a rule", "一<br />\n<hr /><br />\n", "一<br />\n<hr /><br />\n"],
   ])("%s", (_name, html, shown) => {
     expect(showAozoraMarkup(html)).toBe(shown);
   });
@@ -204,5 +215,10 @@ describe("showAozoraMarkup", () => {
   it("reads many words with no end in a moment", () => {
     const html = "<ruby>石<rt>いし".repeat(20_000);
     expect(showAozoraMarkup(html)).toBe(html);
+  }, 5_000);
+
+  it("reads many blank lines in a moment", () => {
+    const blank = "<br />\n".repeat(100_000);
+    expect(showAozoraMarkup(`${blank}一${blank}`)).toBe(`${blank}一${"\n".repeat(100_000)}`);
   }, 5_000);
 });

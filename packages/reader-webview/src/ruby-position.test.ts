@@ -92,16 +92,14 @@ describe("a book given to the page whole, with its own ruby", () => {
     }
   });
 
-  it("ends with its text, not on a page of the blank lines after it", async () => {
+  it("reopens at the end of the text when left on a blank last page", async () => {
     const html = BOOK + "<br />\r\n".repeat(12);
     await boot(0, html);
     while (!lastScroll().isLastPage) press("ArrowLeft");
-    expect(firstLine()).not.toBe("");
-    // Such a page was turned to before, and saved as the place after the text.
-    await boot(lastScroll().loadedEndChar - 12, html);
+    expect(firstLine()).toBe("");
+    await boot(lastScroll().charOffset, html);
     expect("無鉄砲でいいいい").toContain(firstLine());
     expect(firstLine()).not.toBe("");
-    expect(lastScroll().isLastPage).toBe(true);
   });
 
   it("starts on the line holding the place when lines have become shorter", async () => {

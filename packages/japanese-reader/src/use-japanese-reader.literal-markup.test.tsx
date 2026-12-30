@@ -493,14 +493,14 @@ describe("a book with ruby tags that is not an Aozora download", () => {
 
   test("an Aozora download shows its ruby, and only markup that lays out text", async () => {
     const page = await readThrough(
-      `${ruby}<button title="x">と</button>猫。<br />`,
+      `<br />${ruby}<button title="x">と</button>猫。`,
       "aozora",
       {},
       { ...SETTINGS, sourceFuriganaEnabled: true },
     );
     for (const shown of [page, await page.lookAfterSettingChange()]) {
       expect(shown.text).toBe("犬（いぬ）と猫。");
-      expect(shown.elements).toEqual(["RUBY", "RP", "RT", "BR"]);
+      expect(shown.elements).toEqual(["BR", "RUBY", "RP", "RT"]);
     }
   });
 

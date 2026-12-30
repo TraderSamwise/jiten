@@ -18,8 +18,6 @@ export const layout = {
    * make room for furigana do. Padding after them lies under it at first.
    */
   overhang: OVERHANG,
-  /** How many of the last lines lie past the box they are in, where a book gives it a width. */
-  linesRunOut: 0,
   /** Nothing has a box, as in a frame that is not displayed. */
   hidden: false,
 };
@@ -43,7 +41,6 @@ interface Layout {
   beginPad: number;
 }
 let laidOut: Layout | null = null;
-const lineOfRule = new WeakMap<Node, number>();
 let changes: MutationObserver | null = null;
 
 /** Asked for every character measured, so it is kept until the document changes. */
@@ -63,12 +60,6 @@ export function layOut(): Layout {
     column = 0;
   };
   for (const node of nodes) {
-    // A rule has a line of its own.
-    if (node.nodeName === "HR") {
-      if (column > 0) breakLine();
-      lineOfRule.set(node, line);
-      column = 1;
-    }
     if (node.nodeName === "BR" || (node.nodeName === "P" && column > 0)) breakLine();
     if (node.nodeType !== Node.TEXT_NODE) continue;
     lines.set(
@@ -89,21 +80,19 @@ export function layOut(): Layout {
     charsPerLine: layout.charsPerLine,
     lineWidth,
     pageWidth,
-    linesEnd: beginPad + (line + 1 - layout.linesRunOut) * lineWidth,
+    linesEnd: beginPad + (line + 1) * lineWidth,
     endPad: styleOf("end-spacer", "width"),
     beginPad,
   });
 }
 
-function scrollWidthOf({ pageWidth, linesEnd, endPad, lineWidth }: Layout): number {
-  const drawnEnd = linesEnd + layout.linesRunOut * lineWidth + layout.overhang;
-  return Math.max(pageWidth, drawnEnd, linesEnd + endPad);
+function scrollWidthOf({ pageWidth, linesEnd, endPad }: Layout): number {
+  return Math.max(pageWidth, linesEnd + layout.overhang, linesEnd + endPad);
 }
 
 function rectOfElement(this: Element): DOMRect {
   if (layout.hidden) return new DOMRect();
   const { pageWidth, linesEnd, endPad } = layOut();
-  if (this.tagName === "HR") return rectOfLines(lineOfRule.get(this)!, lineOfRule.get(this)!, 100);
   if (this.id !== "end-spacer") return new DOMRect(0, 0, pageWidth, 100);
   return new DOMRect(pageWidth - linesEnd - page().scrollLeft - endPad, 0, endPad, 100);
 }
@@ -150,7 +139,6 @@ export function installLayout(): void {
   layout.charsPerLine = null;
   layout.contentWidth = PAGE_WIDTH;
   layout.overhang = OVERHANG;
-  layout.linesRunOut = 0;
   layout.hidden = false;
   laidOut = null;
   changes?.disconnect();

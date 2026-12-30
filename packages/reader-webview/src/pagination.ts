@@ -149,34 +149,12 @@ function linesWidth(): number {
   return right - endSpacer().getBoundingClientRect().right - state.pageEl!.scrollLeft;
 }
 
-/**
- * How far there is something to see. Books from Aozora end in blank lines, which are nothing
- * to turn to, and a book can give a block less width than its lines take.
- */
-function shownWidth(): number {
-  const page = state.pageEl!;
-  if (!isDisplayed()) return 0;
-  const lefts = [...page.querySelectorAll("img, hr")].map((el) => el.getBoundingClientRect().left);
-  const walker = placeWalker();
-  for (let node = walker.lastChild(); node; node = walker.previousNode()) {
-    const left = leftOfLastChar(node as Text);
-    if (left === null) continue;
-    lefts.push(left);
-    break;
-  }
-  const { right } = page.getBoundingClientRect();
-  return lefts.length > 0 ? right - Math.min(...lefts) - page.scrollLeft : 0;
-}
+/** Text past the last line, where a book gives a block less width than its lines take. */
+let runOutWidth = 0;
 
-function leftOfLastChar(node: Text): number | null {
-  const range = document.createRange();
-  for (let i = node.data.trimEnd().length - 1; i >= 0; i--) {
-    range.setStart(node, i);
-    range.setEnd(node, i + 1);
-    const char = range.getBoundingClientRect();
-    if (char.width >= 1 || char.height >= 1) return char.left;
-  }
-  return null;
+/** How wide the content is, without the padding after it. A lone page counts as full. */
+function contentWidth(): number {
+  return linesWidth() + runOutWidth;
 }
 
 /** Count the pages, and pad the END (left side in vertical-rl) so the last is reachable. */
@@ -185,8 +163,12 @@ function fitPagesToContent(): void {
   const spacer = endSpacer();
   spacer.style.width = "0px";
   state.pageEl!.appendChild(spacer); // Content may have been added after it.
-  state.totalPages = Math.max(1, ceilPages(shownWidth(), state.columnWidth));
-  spacer.style.width = Math.max(0, state.totalPages * state.columnWidth - linesWidth()) + "px";
+  const lines = linesWidth();
+  const past = state.pageEl!.scrollWidth - lines;
+  // Less than a line is not text to turn to.
+  runOutWidth = past >= getLineW() ? past : 0;
+  state.totalPages = Math.max(1, ceilPages(contentWidth(), state.columnWidth));
+  spacer.style.width = Math.max(0, state.totalPages * state.columnWidth - lines) + "px";
   // Without the padding the page may have been scrolled back. What sticks out is not scrolled to.
   const kept = Math.max(scrollLeft, -lastOffset());
   // Setting it, even to what it is, stops a smooth scroll.
@@ -463,7 +445,7 @@ function isAtLastOffset(): boolean {
 function isEndShown(): boolean {
   if (!isDisplayed()) return false;
   const shownTo = state.columnWidth - state.pageEl!.scrollLeft;
-  return isAtLastOffset() || shownTo >= shownWidth() - 1;
+  return isAtLastOffset() || shownTo >= contentWidth() - 1;
 }
 
 // Helper: report last visible char to RN for streaming prefetch.
@@ -550,6 +532,7 @@ export function cancelPageAnimation(): boolean {
 export function nextPage(): void {
   layOutIfDue();
   cancelPageAnimation();
+  resetPageShift();
   state.canonicalCharOffset = -1;
   const cW = state.columnWidth;
   const maxScroll = (state.totalPages - 1) * cW;
@@ -560,6 +543,7 @@ export function nextPage(): void {
 export function prevPage(): void {
   layOutIfDue();
   cancelPageAnimation();
+  resetPageShift();
   state.canonicalCharOffset = -1;
   const cW = state.columnWidth;
   const target = Math.max(-state.pageEl!.scrollLeft - cW, 0);
@@ -608,12 +592,13 @@ export function contractPageForHighlight(): boolean {
 export function animateResetShift(): void {
   if (state.shiftOffset === 0) return;
   const target = state.preShiftScroll;
-  state.shiftOffset = 0;
   const current = -state.pageEl!.scrollLeft;
   const distance = current - target;
   const steps = 8;
   let step = 0;
   function tick() {
+    // Reset at once meanwhile, by a touch, a page turn or text put before the page.
+    if (state.shiftOffset === 0) return;
     step++;
     const t = step / steps;
     const ease = 1 - (1 - t) * (1 - t);
@@ -621,8 +606,7 @@ export function animateResetShift(): void {
     if (step < steps) {
       setTimeout(tick, 16);
     } else {
-      state.pageEl!.scrollLeft = -target;
-      state.preShiftScroll = 0;
+      resetPageShift();
     }
   }
   setTimeout(tick, 16);

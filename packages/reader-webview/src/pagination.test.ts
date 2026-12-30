@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installLayout, layout, LINE_WIDTH, PAGE_WIDTH } from "../../../test/vertical-layout";
 import {
   alignToTargetChar,
+  animateResetShift,
   contractPageForHighlight,
   nextPage,
   paginate,
@@ -13,7 +14,6 @@ import {
   resetPageShift,
 } from "./pagination";
 import { state } from "./state";
-import { countPlaces } from "./text";
 
 interface ScrollMessage {
   type: string;
@@ -29,15 +29,21 @@ describe("reportScroll isLastPage", () => {
   let post: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    // jsdom has no layout, so Range lacks getBoundingClientRect. The offset
-    // reported comes from canonicalCharOffset. isLastPage is what these tests
-    // assert on, and goes by where the last of the text is.
-    Range.prototype.getBoundingClientRect = () =>
-      new DOMRect(-600 - state.pageEl!.scrollLeft, 0, 10, 10);
+    // jsdom has no layout, so Range lacks getBoundingClientRect. reportScroll
+    // only needs it to not throw — the offset it reports comes from
+    // canonicalCharOffset, and isLastPage is what these tests assert on.
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
     document.body.innerHTML = `<div id="page">本文</div>`;
     state.pageEl = document.getElementById("page");
     state.contentEl = state.pageEl;
     state.canonicalCharOffset = 42;
+    const spacer = document.createElement("div");
+    spacer.id = "end-spacer";
+    state.pageEl!.appendChild(spacer);
+    vi.spyOn(state.pageEl!, "scrollWidth", "get").mockReturnValue(700);
+    vi.spyOn(spacer, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(-600 - state.pageEl!.scrollLeft, 0, 0, 10),
+    );
     vi.spyOn(state.pageEl!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 10));
     state.columnWidth = 100;
     state.totalPages = 7;
@@ -248,11 +254,11 @@ describe("the end of what is loaded", () => {
       expectEndsAfter(2 + 10);
     });
 
-    it("arrives at the page, not where a selection has shifted it", () => {
+    /** The page that starts with line 1, shown from two lines before the text. */
+    function showShifted() {
       show(lines(12));
       alignToTargetChar(PER_LINE);
-      prevPage();
-      nextPage();
+      reportScroll();
       const scrollTo = function (this: Element, to: ScrollToOptions) {
         this.scrollLeft = to.left!;
       };
@@ -262,11 +268,37 @@ describe("the end of what is loaded", () => {
         expect(contractPageForHighlight()).toBe(true);
       }
       expect(firstShown()).toBe(-2);
-      prependBackSlice(lines(7), 7 * PER_LINE);
-      expect(firstShown()).toBe(7 + 1);
+    }
+
+    it.each([0, 60, 200])(
+      "arrives at the page, not where a selection shifted it, %i ms after that is let go",
+      (ms) => {
+        vi.useFakeTimers();
+        try {
+          showShifted();
+          if (ms > 0) animateResetShift();
+          vi.advanceTimersByTime(ms);
+          prependBackSlice(lines(7), 7 * PER_LINE);
+          expect(firstShown()).toBe(7 + 1);
+          vi.advanceTimersByTime(200);
+          resetPageShift();
+          expect(firstShown()).toBe(7 + 1);
+          expect(state.reportedPlace).toBe(PER_LINE);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it("is turned to from the page, not from where a selection shifted it", () => {
+      showShifted();
+      nextPage();
+      expect(firstShown()).toBe(1 + PER_PAGE);
       resetPageShift();
-      expect(firstShown()).toBe(7 + 1);
-      expect(state.reportedPlace).toBe(PER_LINE);
+      expect(firstShown()).toBe(1 + PER_PAGE);
+      showShifted();
+      prevPage();
+      expect(offset()).toBe(0);
     });
 
     it("moves with the padding before the start", () => {
@@ -276,61 +308,6 @@ describe("the end of what is loaded", () => {
       expect(offset()).toBe(0);
       expectEndsAfter(9 + 3);
     });
-  });
-
-  const blank = (count: number) => "<br />\r\n".repeat(count);
-
-  it.each(COUNTS)("is the last line with text, not the %i blank ones after it", (after) => {
-    for (let count = 1; count <= 11; count++) {
-      show(lines(count) + blank(after));
-      expect(state.totalPages).toBe(Math.ceil(count / PER_PAGE));
-      for (let first = 0; first < count; first++) {
-        alignToTargetChar(first * PER_LINE);
-        let shown = first;
-        for (; shown + PER_PAGE < count; shown += PER_PAGE) {
-          expect(isFinished()).toBe(false);
-          nextPage();
-        }
-        expect(firstShown()).toBe(shown);
-        expect({ first, finished: isFinished(), off: isNextOff() }).toEqual({
-          first,
-          finished: true,
-          off: true,
-        });
-      }
-    }
-  });
-
-  it.each(["<hr />", "<p>\u3000</p><hr />", "<hr /><p>（終）</p>", `${blank(4)}<hr />`])(
-    "is a rule or a caption, if that is last: %s",
-    (last) => {
-      show(lines(PER_PAGE) + last + blank(7));
-      expect(state.totalPages).toBe(2);
-      reportScroll();
-      expect(isFinished()).toBe(false);
-      nextPage();
-      expect(isFinished()).toBe(true);
-      expect(isNextOff()).toBe(true);
-    },
-  );
-
-  it.each([1, 3, 5, 8])("goes on past %i blank lines between two parts of a book", (between) => {
-    show(lines(7) + blank(between));
-    alignToTargetChar(PER_LINE);
-    nextPage();
-    expect(firstShown()).toBe(6);
-    expect(isNextOff()).toBe(true);
-    const place = state.reportedPlace;
-    replaceOffscreenContent(countPlaces(), blank(between) + lines(12));
-    expect(firstShown()).toBe(6);
-    nextPage();
-    expect(firstShown()).toBe(6 + PER_PAGE);
-    expect(offset() % PAGE_WIDTH).toBe(0);
-    const earlier = blank(between) + lines(3) + blank(between);
-    prependBackSlice(earlier, earlier.replace(/<[^>]*>|\r/g, "").length);
-    prevPage();
-    expect(state.reportedPlace).toBe(place);
-    expect(offset() % PAGE_WIDTH).toBe(0);
   });
 
   it("is found again when what sticks out changes", () => {
@@ -346,8 +323,8 @@ describe("the end of what is loaded", () => {
   });
 
   it("is after lines that a book has run out of their own box", () => {
-    layout.linesRunOut = 6;
-    show(lines(7 + 6));
-    expectEndsAfter(7 + 6);
+    layout.overhang = LINE_WIDTH * 6;
+    show(lines(7));
+    expectEndsAfter(7 + 6, 0);
   });
 });
