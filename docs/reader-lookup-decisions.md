@@ -2568,8 +2568,8 @@ A phrase has more than kanji in it, so 国民 in 日本国民 is never asked abo
 - **A refused phrase tells where the particle is.** 気がよい in 天気がよい is 気, が and よい, so only a particle or an expression may
   begin at the が, not 通い, nor 違い at the ち of 気持ちがいい. について and として are expressions. This mends 担う in 元気になった too.
 - **Not where the kana belong to a word**: 月はじめ is refused in 三月はじめ as well, and is spelled 月初め too, so はじめ may begin there.
-  Without this, for one release, a tap on はじめ gave a name, and a drag は, じ and め. As it is with はやく in 翌朝はやく, もと in 勝手もと,
-  ごはん in 毎朝ごはん and ども in 若者ども. の, が, と and で stay particles, see below.
+  Without this, for one release, a tap on はじめ gave a name, and a drag は, じ and め. As it is with はやく in 翌朝はやく, ごはん in
+  毎朝ごはん and ども in 若者ども. The は of two kana stays a particle, and の, が, と, で and も always do, see below.
 
 |                                                     | won    | lost |
 | --------------------------------------------------- | ------ | ---- |
@@ -2594,9 +2594,10 @@ old answer was nearer: 命がけ in 生命がけ is け 家 now, 先き in 爪�
 
 The mend for はじめ was measured on its own, and **partly on a sample**. Every place where a phrase with such a second spelling
 stands whole behind another kanji, in all 152,364 sentences and all of the 156,642 lines, and where it may be inflected too, in 53 of 100
-parts of the sentences and 21 of 160 of the lines, a part being every 100th or 160th. 80 taps change, in 31 lines of the books, and none in
+parts of the sentences and 21 of 160 of the lines, a part being every 100th or 160th. 78 taps change, in 30 lines of the books, and none in
 Tatoeba. All were read, and the drag over each: ども in 24, はじめ and はじめて in 23, はやく, にくい, はずれ, さがし. None is worse. まとい in 手足まとい is 待つ,
-where it had no answer or と and 胃, and がた in 夜明けがた is 型 and was 多.
+where it had no answer or と and 胃. In 夜明けがた the が is けが 怪我 and was が, and the た is がた 型 and was 多. Neither was right before.
+The runs had wider forms of the rule, and the last one changes fewer places.
 
 **Speed**, in Node: a tap makes 74.9 queries for 74.4 and takes 3.0 ms at the median for 2.9. The dictionary is only asked where a
 phrase begins or ends between two kanji.
@@ -2610,6 +2611,7 @@ phrase begins or ends between two kanji.
   gives way to 前後ろ, 前払 and 前進 before 後ろ, 払え and 進め. None of these is in Tatoeba.
 - **A phrase whose noun is the end of a compound.** The compound and the verb are answered, not the phrase: 第一歩を踏み出した, 身体を壊す,
   成功を焦る, 入学試験を受けます, 交通事故にあった, 携帯電話をかける, 結婚式を挙げる, 両手を合わせる.
+- 最後はいい気分だ has 廃位, from 後背位, and 父親にちかい 二値, from 親日家. A review found them, none is in the texts here.
 - 他人がましい is 他人, が and まし, and was 人がましい. 抵抗しがたい is し and が, and was 抗しがたい. The dictionary has neither whole.
 - は in ディーラーはこの中古 is 箱, once この中 is refused in 中古, and が in ことがよい人間 通い, once よい人 is.
 
@@ -2621,8 +2623,9 @@ phrase begins or ends between two kanji.
   the first form of this lost 5: 日記をつける behind 毎, 人気がある behind 日本, 生活を送る behind 大学.
 - **Nothing longer than the particle at the particle.** について, として and にとって were lost, 80 taps.
 - **All kana up to the particle**, however many. ずっと was lost in 1年間ずっと, 72 taps.
-- **The same for の, が, と and で**, where the phrase has a second spelling. 年がい is 年甲斐, and 少年がいます had 害. 気のう 気嚢 gave 能 in
-  空気のうごき, and 中とじ 中綴じ took the と of 連中とじゃ. の and と lost 10 taps in the texts read here and won none.
+- **The same for の, が, と, で and も, and for は in two kana**, where the phrase has a second spelling. 年がい is 年甲斐, and 少年がいます had 害. 気のう 気嚢
+  gave 能 in 空気のうごき, and 中とじ 中綴じ took the と of 連中とじゃ: の and と lost 10 taps in the texts read here and won none. A review found
+  も and は, which these texts hardly have: 両親もとても had 下 from 親もと, 大雨もようやく 模様, and 意見はりっぱだ 梁 from 見はり. も costs お勝手もと, 2 taps.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
