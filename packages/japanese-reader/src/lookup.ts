@@ -76,6 +76,7 @@ import {
   isSeveralWordsHere,
   isSeveralWordsInKana,
   isSeveralWordsSomewhere,
+  reachesIntoQuotedPronoun,
   mayBeSeveralWords,
   withoutWordAndParticle,
   wordsInFront,
@@ -1737,6 +1738,7 @@ async function lookupWordsOfSelection(
         const substr = expanded.slice(start, start + len);
         if (await cutsNumber(expanded.slice(0, start), substr, lookupOnce)) continue;
         if (stopsInsideDigits(substr, expanded.slice(start + len))) continue;
+        if (reachesIntoQuotedPronoun(expanded, start, start + len)) continue;
         const split = await wordAndSuru(substr, lookupOnce);
         if (split) {
           if (exactSelection.length > 0) return;
@@ -1804,7 +1806,12 @@ async function lookupWordsOfSelection(
   }
 
   // Try deinflecting the full selected text
-  const fullCandidates = await inOrderOfUse(deinflect(trimmed), lookupOnce);
+  const isForm = !reachesIntoQuotedPronoun(
+    prefix + trimmed,
+    prefix.length,
+    prefix.length + trimmed.length,
+  );
+  const fullCandidates = isForm ? await inOrderOfUse(deinflect(trimmed), lookupOnce) : [];
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
     const entries = entriesADragMayAnswer(
@@ -2382,17 +2389,11 @@ async function countUnderTap(params: {
   return countReading ? answerWith(entries, counter, end, countReading) : null;
 }
 
-const QUESTION_WORD =
-  "(?!どうだった)(?:誰|だれ|何(?:者|歳|人|時|年|曜日)?|なに|なん|どこ|どれ|どう|いつ|いくら|いくつ)(?:から|まで)?";
-const SENTENCE_ENDS = "$|[？?。！!…」』]";
 /**
- * 試食会って何？ and 健太って誰だよ quote a noun or a name: the question ends there. In 友達作って誰と遊ぶ and
- * 皆笑って何だか楽しい it goes on, and って belongs to a verb.
+ * 試食会って何？ and 健太って誰 quote a noun or a name. In 夕飯作って待つ, 今行って何する and 皆笑って何だか楽しい is a verb.
  */
-const ASKS_WHAT_IT_IS = new RegExp(
-  `^(?:${QUESTION_WORD}(?:${SENTENCE_ENDS}|だ(?!か)|で(?:す|しょ|した)|な[のん]|か(?:な|しら)|よ)|誰の|何それ|` +
-    `(?:どんな|どういう)(?:$|[^をにがでとは]{1,4}(?:${SENTENCE_ENDS}|だ|です|なの)))`,
-);
+const ASKS_WHAT_IT_IS =
+  /^(?:誰|だれ|どんな|どういう|(?:何|なに|どこ|いつ)(?:[？?。！!」\n]|だ(?!か)|で(?!も)|な(?!ら)|$)|何(?:者|歳(?!に)|かな)|なん(?:[？?]|だ(?!か)|です))/;
 
 /**
  * Whether a common verb or adjective begins at `start` with other kanji in front: 聞いた in 名前聞いた. Not where
@@ -2537,6 +2538,7 @@ async function tapOnce(
         continue;
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
       if (stopsInsideDigits(substr, text.slice(start + len))) continue;
+      if (reachesIntoQuotedPronoun(text, start, start + len)) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];
