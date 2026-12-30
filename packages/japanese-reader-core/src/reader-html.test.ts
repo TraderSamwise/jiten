@@ -149,6 +149,7 @@ describe("generateReaderHtml", () => {
     ["a frame", "#page div.keigakomi", "border: 0 !important;"],
     ["emphasis dots", ".bouten", "background: radial-gradient("],
     ["emphasis dots beside readings", ".furigana-active .bouten", "line-height: 1;"],
+    ["emphasis dots on a reading", ".furigana-active .bouten ruby", "text-emphasis: none;"],
   ])("%s adds nothing to the width of a line", (_name, selector, rule) => {
     const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
     const start = html.indexOf(`\n${selector} {`);
@@ -165,6 +166,7 @@ describe("generateReaderHtml", () => {
     const rules = html.split("}").filter((rule) => rule.includes(`[class^="${name}" i]`));
     expect(rules.at(-1)).toContain(`text-underline-position: ${side};`);
     expect(rules[0]).toContain("text-decoration: underline;");
+    expect(rules[0]).toContain("text-decoration-thickness: 1px;");
   });
 
   test("a word longer than an indented line goes on in the next", () => {
