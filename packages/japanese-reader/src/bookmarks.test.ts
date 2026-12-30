@@ -27,22 +27,25 @@ function createBookmarkTestDb() {
       if (sql.includes("SELECT text, entry_id FROM kana WHERE text IN")) {
         return kanaRows.filter((row) => params?.includes(row.text)) as T[];
       }
-      if (sql.includes("SELECT entry_id, text, tags FROM kanji WHERE entry_id IN")) {
+      if (sql.includes("FROM kanji WHERE entry_id IN")) {
         return kanjiRows
           .filter((row) => params?.includes(row.entry_id))
-          .map((row) => ({ entry_id: row.entry_id, text: row.text, tags: null })) as T[];
+          .map((row) => ({ ...row, common: 0, tags: null })) as T[];
+      }
+      if (sql.includes("FROM kana WHERE entry_id IN")) {
+        return kanaRows.filter((row) => params?.includes(row.entry_id)) as T[];
       }
       // The reading-pattern test behind the on-yomi gate; these fixtures carry
       // no kanji readings, so every reading classifies as irregular and the
       // gate stays out of the way.
-      if (sql.includes("FROM kanji_characters WHERE literal IN")) {
+      if (sql.includes("FROM kanji_characters")) {
         return [] as T[];
       }
       if (sql.includes("FROM senses WHERE entry_id IN")) {
         return senseRows.filter((row) => params?.includes(row.entry_id)) as T[];
       }
-      if (sql.includes("SELECT id, common FROM entries WHERE id IN")) {
-        return (params ?? []).map((id) => ({ id, common: 0 })) as T[];
+      if (sql.includes("FROM entries WHERE id IN")) {
+        return (params ?? []).map((id) => ({ id, common: 0, jlpt_level: null })) as T[];
       }
       throw new Error(`Unexpected SQL in bookmark test db: ${sql}`);
     },
@@ -134,15 +137,17 @@ describe("resolveBookmarkedWordSurfacesInHtml, inflected", () => {
         return kanji.filter((row) => params?.includes(row.text)) as T[];
       if (sql.includes("FROM kana WHERE text IN"))
         return kana.filter((row) => params?.includes(row.text)) as T[];
-      if (sql.includes("SELECT entry_id, text, tags FROM kanji WHERE entry_id IN"))
+      if (sql.includes("FROM kanji WHERE entry_id IN"))
         return kanji
           .filter((row) => params?.includes(row.entry_id))
-          .map((row) => ({ entry_id: row.entry_id, text: row.text, tags: null })) as T[];
-      if (sql.includes("FROM kanji_characters WHERE literal IN")) return [] as T[];
+          .map((row) => ({ ...row, common: 0, tags: null })) as T[];
+      if (sql.includes("FROM kana WHERE entry_id IN"))
+        return kana.filter((row) => params?.includes(row.entry_id)) as T[];
+      if (sql.includes("FROM kanji_characters")) return [] as T[];
       if (sql.includes("FROM senses WHERE entry_id IN"))
         return senses.filter((row) => params?.includes(row.entry_id)) as T[];
-      if (sql.includes("SELECT id, common FROM entries WHERE id IN"))
-        return (params ?? []).map((id) => ({ id, common: 0 })) as T[];
+      if (sql.includes("FROM entries WHERE id IN"))
+        return (params ?? []).map((id) => ({ id, common: 0, jlpt_level: null })) as T[];
       throw new Error(`Unexpected SQL: ${sql}`);
     },
     async getFirstAsync<T>(): Promise<T | null> {

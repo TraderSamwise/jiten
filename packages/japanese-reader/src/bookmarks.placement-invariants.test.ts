@@ -1,43 +1,16 @@
 /**
  * @vitest-environment jsdom
  *
- * Two invariants nothing else would catch.
- *
- * The matcher and the painter agree on where a bookmark goes only because
- * they agree, character for character, on what a run IS — and the painter
- * carries its own copy of that rule, because the webview bundle has no
- * dependencies. A drift between the two copies would not fail a test; it
- * would silently stop every placement from being found.
- *
- * And a surface the matcher accepts must have somewhere to be painted. The
+ * A surface the matcher accepts must have somewhere to be painted. The
  * accept loop and the placements come from two different passes, so a future
  * guard could admit a surface that `confirmRuns` never recorded an occurrence
  * for, and it would simply never appear on the page.
  */
 import Database from "better-sqlite3";
-import { readFileSync } from "fs";
-import { resolve } from "path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, hasDictDb } from "../../../test/dictionary-db";
 import { matchBookmarksInHtml } from "./bookmarks";
-
-const WEBVIEW_SRC = resolve(__dirname, "../../reader-webview/src/bookmarks.ts");
-const MATCHER_SRC = resolve(__dirname, "bookmarks.ts");
-
-/** The body of the predicate, with its name and whitespace taken out. */
-function predicateBody(path: string): string {
-  const src = readFileSync(path, "utf-8");
-  const at = src.indexOf("function isJapaneseTextChar(ch: string): boolean {");
-  expect(at, `isJapaneseTextChar missing from ${path}`).toBeGreaterThan(-1);
-  return src.slice(at, src.indexOf("\n}", at)).replace(/\s+/g, "");
-}
-
-describe("the painter's copy of the run rule", () => {
-  it("is the same rule the matcher uses", () => {
-    expect(predicateBody(WEBVIEW_SRC)).toBe(predicateBody(MATCHER_SRC));
-  });
-});
 
 const db = hasDictDb ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 afterAll(() => db?.close());

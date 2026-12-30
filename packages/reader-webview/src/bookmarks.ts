@@ -1,3 +1,4 @@
+import { isJapaneseTextChar } from "../../japanese-reader-core/src/japanese-text";
 import { state } from "./state";
 import { textWalker } from "./text";
 import { withPreservedHighlight } from "./highlight";
@@ -60,21 +61,6 @@ function collectRuns(root: Node): { text: string; runs: TextRun[] } {
   }
 
   return { text, runs };
-}
-
-/**
- * The same character class the matcher uses to cut a page into runs. Copied
- * rather than imported: this bundle is standalone and has no dependencies.
- */
-function isJapaneseTextChar(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (
-    (code >= 0x3040 && code <= 0x30ff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0xff10 && code <= 0xff19) ||
-    (code >= 0x0030 && code <= 0x0039)
-  );
 }
 
 /**

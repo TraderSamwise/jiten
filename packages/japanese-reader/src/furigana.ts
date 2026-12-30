@@ -132,11 +132,22 @@ export function stripOkurigana(
  * What 来る is read as in `surface`: 持ってき over 持って来た. The dictionary form's own
  * reading, 持ってく, is only right in 来る and 来れば.
  */
-function readingInSurface(surface: string, { kanjiForm, kanaForm }: DictMatch): string | null {
+function readingInSurface(
+  surface: string,
+  { kanjiForm, kanaForm }: Pick<DictMatch, "kanjiForm" | "kanaForm">,
+): string | null {
   if (!/[来來]る$/.test(kanjiForm) || !kanaForm.endsWith("くる")) return null;
   const ending = /[来來]([^来來]*)$/.exec(surface)?.[1];
   const kuru = ending && readingOfKuru(ending);
   return kuru ? kanaForm.slice(0, -2) + kuru : null;
+}
+
+/** What `surface` is read as if it is a form of `kanjiForm`, いった for 行った. Null if it does not show. */
+export function readingOfForm(surface: string, kanjiForm: string, kanaForm: string): string | null {
+  const { kanjiPart, reading } = stripOkurigana(kanjiForm, kanaForm);
+  if (!surface.startsWith(kanjiPart)) return null;
+  const stem = readingInSurface(surface, { kanjiForm, kanaForm }) ?? reading;
+  return toHiragana(stem + surface.slice(kanjiPart.length));
 }
 
 // ─── Batch dictionary lookup ───

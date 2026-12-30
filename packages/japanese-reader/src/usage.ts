@@ -191,6 +191,51 @@ export function wordOfLoneKanji<T extends ReadWord>(
   return first ?? null;
 }
 
+/** Whether `a` is likelier than `b` by more than the number of senses, the weakest evidence and the last. */
+function isClearlyLikelier(a: Usage | null, b: Usage | null): boolean {
+  return a !== null && b !== null && compareUsage(a.slice(0, -1), b.slice(0, -1)) > 0;
+}
+
+/**
+ * The entries that a page can mean by `word`, which has kanji: the usual one, and all that nothing
+ * clearly tells from it. `kunReadings` are given where the word is one kanji and stands alone.
+ *
+ * 彼 is かれ and never あれ, 私 is not あたし, and 入る not いる. 方 stays かた and ほう, 開く ひらく and あく, and
+ * 市場 しじょう and いちば.
+ */
+export function entriesMeantBy<T extends ReadWord>(
+  entries: readonly T[],
+  word: string,
+  kunReadings: ReadonlySet<string> | null,
+): T[] {
+  // 居る is a rare spelling of いる, and still means it. 何時 いつ is a noun and only rare.
+  const spelledSo = entries.filter(
+    (entry) =>
+      isCommonWordFor(entry, word) || (isVerbOrAdjective(entry) && isUsualSpelling(entry, word)),
+  );
+  if (spelledSo.length === 0) return [...entries];
+  const usual = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
+  if (usual) {
+    return entries.filter(
+      (entry) =>
+        entry === usual ||
+        (ownsKanji(usual, word) && ownsKanji(entry, word) && entry.jlptLevel === usual.jlptLevel),
+    );
+  }
+  return spelledSo.filter(
+    (entry) =>
+      !spelledSo.some((other) => isClearlyLikelier(usageOf(other, word), usageOf(entry, word))),
+  );
+}
+
+/** Of one inflected form, whether it is clearly `other` and not `entry`: 行った is 行く, not 行う. */
+export function isClearlyFormOf(
+  other: { entry: UsedWord; word: string },
+  { entry, word }: { entry: UsedWord; word: string },
+): boolean {
+  return isClearlyLikelier(usageOfForm(other.entry, other.word), usageOfForm(entry, word));
+}
+
 /**
  * `items` with the likelier first within each group, on the places that the group has. One
  * without a group or a usage stays where it is.
