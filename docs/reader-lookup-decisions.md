@@ -3905,7 +3905,8 @@ answer is taken where it has an old form in it and
 - or it has two kanji or more, and reaches further than what the page spells, or as far
   where the page spells only a name, さわやま at 澤山,
 - or it has one kanji and the kana behind it, 樂しみ and 靜か. Not with の: 眞の stays 眞
-  まこと, where 真の is しんの, and 當の stays 當, though 当の is a word.
+  まこと, where 真の is しんの, and 當の stays 當, though 当の is a word. 眞に is しんに now, and
+  three authors' places have まことに.
 
 The walk is as it was, and a text without such a form is asked for once. In 100 text
 files of Aozora, 781 old kanji and 5,772 other characters, evenly chosen:
@@ -3915,12 +3916,11 @@ files of Aozora, 781 old kanji and 5,772 other characters, evenly chosen:
 | Old kanji where a tap found nothing before         | 459        | 177             |
 | Now                                                | 30         | 7               |
 | Right on 1,203 words that the authors read, before | 183        | 258             |
-| Now                                                | 478        | 513             |
+| Now                                                | 478        | 510             |
 
-The measure is what a tap on the new spelling answers today. Of 774 taps, 762 agree with
-words only and 694 with names too. What does not:
+The measure is what a tap on the new spelling answers today. Of 774 taps, 763 agree with words only and 698 with names too. What does not:
 
-- **A name over a lone kanji stays**, 66 with names: 傳 でん and not 伝 つて, 眞 まこと and
+- **A name over a lone kanji stays**, 63 with names: 傳 でん and not 伝 つて, 眞 まこと and
   not 真 しん.
 - **A word that reaches as far stays**: 花瓣 かべん and not 花弁 はなびら. So does 實に at the 實
   of 現實に, though a tap on 現 finds 現實.
