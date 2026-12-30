@@ -131,13 +131,15 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
 
   it.each([
     // The word rather than a name, さわやま and うた.
-    ["澤山の人", "澤山", "たくさん"],
-    ["樂しみだ。", "樂しみ", "たのしみ"],
-    ["嚴しく言う。", "嚴しく", "きびしい"],
+    ["は澤山の人", "澤山", "たくさん"],
+    ["は樂しみだ。", "樂しみ", "たのしみ"],
+    ["は嚴しく言う。", "嚴しく", "きびしい"],
+    ["は靜かな夜", "靜か", "しずか"],
+    ["は單に、", "單に", "たんに"],
     // The name, as 真 is no まこと.
-    ["眞の力", "眞", "まこと"],
+    ["は眞の力", "眞", "まこと"],
   ])("in %s, where names are asked for too, is %s %s", async (text, span, reading) => {
-    const [top] = await autoLookupWithOffset(text, 0, wrap(dict!), wrap(ext!));
+    const [top] = await autoLookupWithOffset(text, 1, wrap(dict!), wrap(ext!));
     expect(top.matchedText).toBe(span);
     expect(top.nameMatches?.[0]?.kana ?? top.entries[0].kana[0].text).toBe(reading);
   });
@@ -148,6 +150,7 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
     ["", "澤山", "たくさん"],
     ["", "王國", "おうこく"],
     ["本を", "十二册", "じゅうにさつ"],
+    ["この", "點", "てん"],
   ])("answers a drag over %s%s with %s", async (prefix, text, reading) => {
     const [top] = await autoSelectionLookup(text, wrap(dict!), wrap(ext!), { prefix });
     expect(top).toMatchObject({ matchedText: text, lookupKind: "word" });

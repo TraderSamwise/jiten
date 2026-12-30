@@ -3904,7 +3904,8 @@ answer is taken where it has an old form in it and
 - there was none,
 - or it has two kanji or more, and reaches further than what the page spells, or as far
   where the page spells only a name, さわやま at 澤山,
-- or it has one kanji and the kana behind it, 樂しみ, and not only a particle, 眞の.
+- or it has one kanji and the kana behind it, 樂しみ and 靜か. Not with の: 眞の stays 眞
+  まこと, where 真の is しんの, and 當の stays 當, though 当の is a word.
 
 The walk is as it was, and a text without such a form is asked for once. In 100 text
 files of Aozora, 781 old kanji and 5,772 other characters, evenly chosen:
@@ -3921,12 +3922,16 @@ words only and 694 with names too. What does not:
 
 - **A name over a lone kanji stays**, 66 with names: 傳 でん and not 伝 つて, 眞 まこと and
   not 真 しん.
-- **A word that reaches as far stays**, 14: 花瓣 かべん and not 花弁 はなびら.
+- **A word that reaches as far stays**: 花瓣 かべん and not 花弁 はなびら. So does 實に at the 實
+  of 現實に, though a tap on 現 finds 現實.
 - **Old kana is not touched**: 歸つた with a large つ, 相爭ふ. That is 10 of the 30.
 
 Some of the forms are in use today. Of 249,031 sentences in Tatoeba 76 have one, and 9 of
 those are read differently, such as 現實 and 犧牲. In Bocchan it is one word, and it gets
 worse: 青嶋, the island あおしま, answers チンタオ and is read so, as 青島 is.
+
+With names asked for too, 中嶋さん is the word "island in a pond" and no longer the name,
+as 中島さん is; the name is second in the popup. A search for names only is not changed.
 
 A drag asks the tap where it finds nothing, and chooses between a word and a name by the new
 spelling too: 澤山 is たくさん. Counts follow their new forms, 三册 さんさつ and 二十五歲

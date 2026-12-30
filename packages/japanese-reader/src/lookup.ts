@@ -1825,11 +1825,12 @@ async function lookupWordsOfSelection(
       const isNew = tapped.countReading
         ? !seenCounts.has(tapped.matchedText)
         : !seenEntryIds.has(tapped.entries[0].id);
-      const answers = isLoneKanji ? (await longestMatch(1))?.results : isNew ? [tapped] : [];
+      const ofKanji = isLoneKanji && (await longestMatch(1))?.results;
+      const answers = ofKanji || (isNew ? [tapped] : []);
       const isCount = countAt(surroundings, at)?.end === at + length;
       const tail = isCount ? await tailOfCount(at, at + length) : null;
-      if (tail && !seenEntryIds.has(tail.entries[0].id)) answers?.push(tail);
-      for (const answer of answers ?? []) {
+      if (tail && !seenEntryIds.has(tail.entries[0].id)) answers.push(tail);
+      for (const answer of answers) {
         // 18歳 and 19歳 are both the entry 歳.
         const entries = answer.countReading
           ? answer.entries

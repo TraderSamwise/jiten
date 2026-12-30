@@ -1,6 +1,5 @@
 import { characterAt, inNewForms, isKanji } from "@tradersamwise/jiten-reader-core";
 import type { LookupResult } from "./types";
-import { wordsInFront } from "./word-and-particle";
 
 type Tap = (text: string, tapOffset: number) => Promise<LookupResult[]>;
 
@@ -53,7 +52,7 @@ export async function tapInOldForms(
   if ([...after.matchedText].filter(isKanji).length > 1) {
     return reach > 0 || (reach === 0 && isWordForName) ? onPage : asWritten;
   }
-  // 樂しみ rather than 樂, and 氣がする rather than 氣, but not a word and a particle, 真の.
-  const isWithParticle = wordsInFront(inNewForms(after.matchedText)).length === 1;
-  return reach > 0 && !isWithParticle && after.lookupKind !== "name" ? onPage : asWritten;
+  // 樂しみ rather than 樂, and 靜か rather than 靜, but 眞 and の are no 真の.
+  const isWithNo = after.matchedText.endsWith("の");
+  return reach > 0 && !isWithNo && after.lookupKind !== "name" ? onPage : asWritten;
 }
