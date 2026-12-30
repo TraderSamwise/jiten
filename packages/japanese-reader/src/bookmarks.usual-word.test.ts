@@ -38,6 +38,8 @@ const WORDS: [string, string, string, number | null, string?][] = [
   ["人々*", "ひとびと", "n", 5],
   ["家*", "いえ", "n", 5],
   ["家*", "うち", "n", 5],
+  ["向こう* 向う*", "むこう", "n", 4],
+  ["向かう* 向う*", "むかう", "v5u", 4],
 ];
 const KUN: Record<string, string[]> = {
   彼: ["かれ", "かの"],
@@ -186,6 +188,16 @@ describe("a mark does not contradict the reading beside it", () => {
   it("reads the kana of old books", async () => {
     expect(await marked(`${ruby("休暇", "きうか")}を`, "きゅうか")).toEqual(["休暇"]);
     expect(await marked(`${ruby("休暇", "やすみ")}を`, "きゅうか")).toEqual([]);
+  });
+
+  it("takes old kana only for a reading that is none of today's", async () => {
+    expect(await marked(`${ruby("向", "むこ")}うに`, "むこう")).toEqual(["向う"]);
+    expect(await marked(`${ruby("向", "むこ")}うに`, "むかう")).toEqual([]);
+  });
+
+  it("decides by the spelling where dots are over the word", async () => {
+    expect(await marked(`${ruby("本", "・")}を`, "ほん")).toEqual(["本"]);
+    expect(await marked(`${ruby("本", "ヽ")}を`, "もと")).toEqual([]);
   });
 
   it("takes several readings in one ruby together", async () => {

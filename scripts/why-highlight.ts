@@ -206,7 +206,7 @@ async function paintPage(html: string, placements: BookmarkRunPlacements[]): Pro
   let lastBlock: Element | null = null;
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (ancestor(node, (el) => el.tagName === "RT")) continue;
+    if (ancestor(node, (el) => /^R[TP]$/.test(el.tagName))) continue;
     const chunk = node.textContent ?? "";
     if (chunk.length === 0) continue;
 
@@ -270,7 +270,7 @@ async function reportPage(
   const wordsAt = new Map<number, BookmarkSurfaceProvenance[]>();
   let paragraphStart = 0;
   for (const paragraph of html.split("</p>")) {
-    const text = decodeHtmlEntities(paragraph.replace(/<rt.*?<\/rt>|<[^>]*>/g, ""));
+    const text = decodeHtmlEntities(paragraph.replace(/<r([tp]).*?<\/r\1>|<[^>]*>/g, ""));
     for (const { start, placement, index } of paintedBookmarkSpans(text, placements)) {
       wordsAt.set(paragraphStart + start, placement.words[index]);
     }

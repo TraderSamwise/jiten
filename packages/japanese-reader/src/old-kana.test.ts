@@ -15,6 +15,15 @@ describe("a reading in the kana of old books", () => {
     ["かは", "かわ"],
     ["ゐる", "いる"],
     ["ヒト", "ひと"],
+    ["こゝろ", "こころ"],
+    ["かゞみ", "かがみ"],
+    ["ばゝ", "ばば"],
+    ["いうじん", "ゆうじん"],
+    ["いふ", "いう"],
+    ["ひつえう", "ひつよう"],
+    ["こうえふ", "こうよう"],
+    ["たふれる", "たおれる"],
+    ["あふぐ", "あおぐ"],
   ])("%s is %s", (old, today) => {
     expect(comparableReading(old)).toBe(comparableReading(today));
   });

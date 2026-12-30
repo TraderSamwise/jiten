@@ -5,6 +5,8 @@ import {
   isJapaneseTextChar,
 } from "@tradersamwise/jiten-reader-core";
 
+import { toHiragana } from "wanakana";
+
 import type { ReaderSqlDb } from "./backend";
 import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from "./deinflect";
 import { readingOfForm } from "./furigana";
@@ -28,6 +30,9 @@ function opensRubyNote(html: string, at: number): boolean {
 function closesRubyNote(html: string, at: number): boolean {
   return /^<\/r[tp]>/.test(html.slice(at, at + 5));
 }
+
+/** Dots over a word are for emphasis, 言葉《・・》, and say nothing about how it is read. */
+const HAS_KANA = /[ぁ-ゖァ-ヺ]/;
 
 /**
  * One run of visible Japanese characters, and where each of them starts in
@@ -91,9 +96,9 @@ function extractVisibleRuns(html: string): VisibleRun[] {
         if (reading !== null && baseStart !== null) {
           const said = decodeHtmlEntities(reading).replace(/\s/g, "");
           const last = ruby.at(-1);
-          if (run.length > baseStart) {
+          if (HAS_KANA.test(said) && run.length > baseStart) {
             ruby.push({ start: baseStart, length: run.length - baseStart, reading: said });
-          } else if (last && last.start + last.length === baseStart) {
+          } else if (HAS_KANA.test(said) && last && last.start + last.length === baseStart) {
             // <rb>東</rb><rb>京</rb><rt>とう</rt><rt>きょう</rt>
             last.reading += said;
           }
@@ -422,7 +427,7 @@ function shownReading(
     reading += note?.reading ?? chars[at];
     at += note?.length ?? 1;
   }
-  return comparableReading(reading);
+  return toHiragana(reading);
 }
 
 /**
@@ -834,11 +839,19 @@ export async function analyseHtmlForBookmarks(
     const meant = candidates.map(({ word, entries: all }) =>
       entriesMeantBy(all, word, kunReadings),
     );
+    const readingsBy = ({ word, entries: all }: (typeof candidates)[number]) =>
+      all.flatMap(({ kana }) => kana.map(({ text }) => readingOfForm(surface, word, text)));
+    const known = new Set(candidates.flatMap(readingsBy).map((own) => own && toHiragana(own)));
     candidates.forEach(({ word, reasons, entries: all }, i) => {
       for (const entry of all) {
-        const readings = entry.kana.map(({ text }) => readingOfForm(surface, word, text));
+        const readings = readingsBy({ word, reasons, entries: [entry] });
         const isReadAs = (reading: string) =>
-          readings.some((own) => own === null || comparableReading(own) === reading);
+          readings.some(
+            (own) =>
+              own === null ||
+              toHiragana(own) === reading ||
+              (!known.has(reading) && comparableReading(own) === comparableReading(reading)),
+          );
         // The page says which word it is where it shows a reading. Elsewhere the usual one is meant.
         const isRefused =
           shown.length > 0
