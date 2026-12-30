@@ -34,6 +34,7 @@ import {
   type FuriganaEntry,
   type FuriganaKanjiSet,
 } from "./furigana";
+import { tapInOldForms } from "./lookup-old-forms";
 import { furiganaReadingCandidates, type FuriganaReadingCandidate } from "./furigana-pins";
 import type { FuriganaMatchLevel, ReaderFuriganaRule } from "./furigana-types";
 import {
@@ -1823,10 +1824,14 @@ export function useJapaneseReader({
               : isAutoMode
                 ? tapOffset && tapOffset > 0
                   ? await autoLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
-                  : await autoLookup(text, dictDb!, extendedDb)
+                  : await tapInOldForms(text, 0, (written) =>
+                      autoLookup(written, dictDb!, extendedDb),
+                    )
                 : tapOffset && tapOffset > 0
                   ? await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
-                  : await smartLookup(text, dictDb!, extendedDb);
+                  : await tapInOldForms(text, 0, (written) =>
+                      smartLookup(written, dictDb!, extendedDb),
+                    );
 
             setLookupResults(results);
             appendBookmarkedWordsInSpan(

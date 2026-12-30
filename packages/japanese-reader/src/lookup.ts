@@ -1,4 +1,4 @@
-import { classifyReaderReadingPattern } from "@tradersamwise/jiten-reader-core";
+import { classifyReaderReadingPattern, wordInNewForms } from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
   AUTO_DUAL_MIN_MATCH_LENGTH,
@@ -31,6 +31,7 @@ import {
   lookupExactName,
   inHiragana,
 } from "./lookup-db";
+import { tapInOldForms } from "./lookup-old-forms";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   bareKunReadings,
@@ -733,7 +734,7 @@ function wordExactButRarelySpelled(result: LookupResult): boolean {
   for (const entry of result.entries) {
     if (!entry.common) continue;
     for (const kanji of entry.kanji) {
-      if (kanji.text === result.matchedText) return !kanji.common;
+      if (isSpelling(kanji.text, result.matchedText)) return !kanji.common;
     }
   }
   return false;
@@ -742,10 +743,14 @@ function wordExactButRarelySpelled(result: LookupResult): boolean {
 function topWordExactSurfaceMatch(result: LookupResult): boolean {
   return result.entries.some(
     (entry) =>
-      entry.kanji.some((k) => k.text === result.matchedText) ||
+      entry.kanji.some((k) => isSpelling(k.text, result.matchedText)) ||
       entry.kana.some((k) => k.text === result.matchedText),
   );
 }
+
+/** 沢山 is how the dictionary spells 澤山. */
+const isSpelling = (listed: string, onPage: string) =>
+  listed === onPage || listed === wordInNewForms(onPage);
 
 /**
  * The surface is how a name is WRITTEN, not merely how one is read. ためだった
@@ -1826,13 +1831,14 @@ async function lookupWordsOfSelection(
       const isNew = tapped.countReading
         ? !seenCounts.has(tapped.matchedText)
         : !seenEntryIds.has(tapped.entries[0].id);
-      const answers = isLoneKanji ? (await longestMatch(1))?.results : isNew ? [tapped] : [];
+      const ofKanji = isLoneKanji && (await longestMatch(1))?.results;
+      const answers = ofKanji || (isNew ? [tapped] : []);
       const tail =
         count?.start === at && count.end === at + length
           ? await tailOfCount(at, at + length)
           : null;
-      if (tail && !seenEntryIds.has(tail.entries[0].id)) answers?.push(tail);
-      for (const answer of answers ?? []) {
+      if (tail && !seenEntryIds.has(tail.entries[0].id)) answers.push(tail);
+      for (const answer of answers) {
         // 18歳 and 19歳 are both the entry 歳.
         const entries = answer.countReading
           ? answer.entries
@@ -2187,9 +2193,12 @@ export async function smartLookupWithOffset(
   precomputedOkuriganaStarts?: ReadonlySet<number>,
   caches: TapCaches = makeTapCaches(dictDb),
 ): Promise<LookupResult[]> {
-  const found = await tapOnce(text, tapOffset, dictDb, extDb, precomputedOkuriganaStarts, caches);
-  const particle = await particleBeforeWord(text, tapOffset, found[0], dictDb, extDb, caches);
-  return particle ? [particle] : found;
+  return tapInOldForms(text, tapOffset, async (written, at) => {
+    const starts = written === text ? precomputedOkuriganaStarts : undefined;
+    const found = await tapOnce(written, at, dictDb, extDb, starts, caches);
+    const particle = await particleBeforeWord(written, at, found[0], dictDb, extDb, caches);
+    return particle ? [particle] : found;
+  });
 }
 
 /**
@@ -2614,6 +2623,15 @@ export async function autoLookupWithOffset(
   tapOffset: number,
   dictDb: ReaderSqlDb,
   extDb?: ReaderSqlDb | null,
+): Promise<LookupResult[]> {
+  return tapInOldForms(text, tapOffset, (written, at) => autoTapOnce(written, at, dictDb, extDb));
+}
+
+async function autoTapOnce(
+  text: string,
+  tapOffset: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
 ): Promise<LookupResult[]> {
   // Both walks have to refuse the same starts, or the name walk answers a span
   // the word walk just refused: 注文したから came back as the surname たから.
