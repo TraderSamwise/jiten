@@ -73,10 +73,38 @@ ruby rt {
   }
 }
 
+/* Nothing may make a line wider than the others, or the lines after it are off the page grid. */
+#page sub,
+#page sup {
+  line-height: 0;
+}
+
+/* !important, as the book's own style has the border. */
+#page div.keigakomi {
+  border: 0 !important;
+  outline: 1px solid;
+  outline-offset: -1px;
+}
+
+/* Drawn, since a line without readings has no room for the browser's dots, and grows. */
 .bouten {
   font-style: normal;
+  padding-right: 0.3em;
+  background: radial-gradient(circle, currentColor 0.055em, transparent 0.08em) right top / 0.3em
+    1em repeat-y;
+}
+
+/* The browser's, which leave out the words with a reading. The word is lowered and moved back,
+   so that its dots count as inside the line. */
+.furigana-active .bouten {
+  padding-right: 0;
+  background: none;
   -webkit-text-emphasis: filled dot;
   text-emphasis: filled dot;
+  line-height: 1;
+  vertical-align: -0.25em;
+  position: relative;
+  right: -0.25em;
 }
 
 ::highlight(word-highlight) {

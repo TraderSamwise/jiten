@@ -69,9 +69,31 @@ const WITH_NOTES = new RegExp(
   "gi",
 );
 
+/** Room for so many characters, but for at most half a line: on a small phone some leave too little. */
+function indentOf(characters: string): string {
+  return `min(${characters}em, 50%)`;
+}
+
+const BLOCK_TAGS = /<div class="(?:jisage_|chitsuki_|jizume_|burasage)[^>]*>/gi;
+
 /**
- * The markup of an Aozora book as the page shows it: with a character for each gaiji, and
- * without the editors' notes and the other pictures, which a download does not have.
+ * Aozora's blocks have their sizes for lines that run across. Here lines run down, and the space
+ * would be blank lines beside the block, of a width that is not whole lines, so pages cut text.
+ */
+function turnBlocks(html: string): string {
+  return html.replace(BLOCK_TAGS, (tag) =>
+    tag
+      .replace(/\bmargin-left: *([\d.]+)em/i, (_, n) => `margin-inline-start: ${indentOf(n)}`)
+      .replace(/\bmargin-right: *([\d.]+)em/i, (_, n) => `margin-inline-end: ${indentOf(n)}`)
+      .replace(/\btext-indent: *-([\d.]+)em/i, "text-indent: max(-$1em, -50%)")
+      .replace(/\btext-align: *right/i, "text-align: end")
+      .replace(/\bwidth:/i, "max-inline-size:"),
+  );
+}
+
+/**
+ * The markup of an Aozora book as the page shows it: with its blocks along the lines, a character
+ * for each gaiji, and without the editors' notes and the other pictures, which a download lacks.
  */
 export function showAozoraMarkup(html: string): string {
   const shown = replaceGaiji(html, describedCharacter)
@@ -82,7 +104,7 @@ export function showAozoraMarkup(html: string): string {
     })
     .replace(NOTE_TAGS, "")
     .replace(/<img\b[^>]*>/gi, "");
-  return endWithText(shown);
+  return endWithText(turnBlocks(shown));
 }
 
 /**
@@ -107,8 +129,9 @@ function withNote(html: string, note: string, text: string): string {
     const plain = escapeHtmlText(word);
     return `${html.slice(0, -plain.length)}<em class="bouten">${plain}</em>`;
   }
-  const indent = /^［＃(\d+)字下げ］$/.exec(note)?.[1];
-  if (indent) return `${html}<span style="margin-inline-start: ${indent}em">`;
+  const indent = /^［＃([\d０-９]+)字下げ］$/.exec(note)?.[1].normalize("NFKC");
+  if (indent)
+    return `${html}<span style="display: block; margin-inline-start: ${indentOf(indent)}">`;
   return note === "［＃字下げ終わり］" ? `${html}</span>` : html;
 }
 

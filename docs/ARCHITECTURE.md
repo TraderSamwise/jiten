@@ -275,6 +275,7 @@ Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split int
 - `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into Aozora's own text notation before it is parsed
 - A gaiji, `※［＃「目＋爭」、第3水準1-88-85］`, is shown as the character its note names, by its code in Unicode or JIS X 0213 (`gaiji.ts`, with a table made by `scripts/build-gaiji-table.py`), and as `※` if it names none. Other notes are not shown
 - Only an Aozora download with `<ruby>` is shown as markup, reduced by `keepBookMarkup()`, with its gaiji and notes treated the same by `showAozoraMarkup()`; from any other source tags are text. The blank lines it ends in are taken off, or they would be a page to turn to after the book is read; their line breaks stay in the text, as places count them
+- An indent, noted as `［＃３字下げ］` or a block of a download (`jisage`, `chitsuki`, `burasage`), runs along the line and takes at most half of it. Aozora's markup has it as `margin-left`, for lines that run across. Here that would be blank space beside the block, so `turnBlocks()` turns it
 
 #### Text model & slicing (`lib/reader-model.ts`)
 
@@ -294,6 +295,7 @@ Handles format-aware text measurement and slicing for streaming pagination:
 
 - Injects CSS (theme colors, font size, line height)
 - **Line height must ALWAYS be a whole number of pixels, set explicitly in px units.** Fractional or relative line heights (e.g. `1.5`) cause sub-pixel drift in `columnWidth`/`lineW` calculations, breaking page alignment. Non-furigana: `Math.round(fontSize * 1.5)px`. Furigana: `fontSize * 2px`. This invariant must hold in `reader-html.ts`, `[bookId].tsx` (both `reloadContent` and `setFontSize` messages), and the fallbacks in `pagination.ts`.
+- **Nothing may make a line or a block wider than whole lines.** A page is a whole number of lines wide, so all text after it would be off the grid, and cut in half at page edges. In `reader.css` that is why raised and lowered text has no line height, a frame is an `outline`, and emphasis dots are drawn where a line has no room for the browser's
 - Embeds content in `<div id="page">`
 - Injects `window.__READER_CONFIG__` with the character to open at, slice id and bounds, total chars, theme
 - Appends the reader JS bundle
