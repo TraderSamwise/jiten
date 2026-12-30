@@ -1316,9 +1316,13 @@ function chooseAutoLookupVariants(
 
   const taggedNames = nameResults.map(asNameLookupResult);
   const bestName = taggedNames[0];
-  // 五十人 is a surname as well, いとひと.
-  if (wordResult.countReading && bestName.matchedText.length <= wordResult.matchedText.length) {
-    return [taggedWord];
+  // No word of the dictionary, so a name has to show here what it shows against a shorter word:
+  // 八代 is mostly やしろ, but nobody was seen with 五十人, いとひと.
+  if (wordResult.countReading && bestName.matchedText.length === wordResult.matchedText.length) {
+    const { matchedText, nameMatches } = bestName;
+    return nameMayOverrideShorterWord(matchedText, nameMatches?.[0]?.freq)
+      ? [bestName, taggedWord]
+      : [taggedWord];
   }
   const wordExactSurface = topWordExactSurfaceMatch(taggedWord);
   const wordHasCommon = taggedWord.entries.some((entry) => entry.common);
@@ -2135,8 +2139,8 @@ async function particleBeforeWord(
 }
 
 /**
- * The count under the tap as its counter with the reading of the whole, 18歳 as 歳, where the
- * dictionary has only a piece of it.
+ * The count under the tap where the answer is only a piece of it: the word that it is, or its
+ * counter with the reading of the whole, 18歳 as 歳.
  */
 async function countUnderTap(params: {
   text: string;
@@ -2150,8 +2154,8 @@ async function countUnderTap(params: {
   const count = extDb && countAt(text, tapOffset);
   if (!count) return null;
   const { start, end, counter, counterReading } = count;
-  if (answer && answer.start <= start && answer.start + answer.length >= end) return null;
   if (answer && answer.start < start) return null;
+  if (answer?.start === start && answer.length >= end - start) return null;
   // 番組 in 3番組 and 年間 in 20年間. But 目 behind a count is never 人目, the public eye.
   const after = /^[\u4e00-\u9fff]{0,3}/.exec(text.slice(end))![0];
   if (after && after[0] !== "目") {
@@ -2164,18 +2168,25 @@ async function countUnderTap(params: {
     const found = await lookupCuttable(words);
     if ([...found.values()].some((entries) => entries.some(({ common }) => common))) return null;
   }
+  const matchedText = text.slice(start, end);
+  const answerWith = (entries: ReaderDictEntry[], word: string, countReading?: string) =>
+    asWordLookupResult({
+      matchedText,
+      entries: sortEntriesForMatchedSurface(entries, word, text.slice(end)),
+      deinflectReasons: [],
+      matchStart: start,
+      countReading,
+    });
+  // 歳未満 hides it from a tap on 歳 in 20歳未満.
+  for (const word of [inDictionaryDigits(matchedText, text.slice(0, start)), matchedText]) {
+    const words = word ? await lookupOnce(word) : [];
+    if (word && words.length > 0) return answerWith(words, word);
+  }
   const entries = (await lookupOnce(counter)).filter(({ kana }) =>
     kana.some(({ text }) => text === counterReading),
   );
   const countReading = entries.length > 0 && (await readCount(count, extDb, lookupOnce));
-  if (!countReading) return null;
-  return asWordLookupResult({
-    matchedText: text.slice(start, end),
-    entries: sortEntriesForMatchedSurface(entries, counter, text.slice(end)),
-    deinflectReasons: [],
-    matchStart: start,
-    countReading,
-  });
+  return countReading ? answerWith(entries, counter, countReading) : null;
 }
 
 /** What `smartLookupWithOffset` finds before it asks the next character. */

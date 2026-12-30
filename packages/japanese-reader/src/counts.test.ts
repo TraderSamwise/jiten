@@ -110,6 +110,8 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
 
   it.each([
     ["|二十歳の", "二十歳", "はたち"],
+    ["２０|歳未満の", "２０歳", "はたち"],
+    ["２|分進む", "２分", "にふん"],
     ["|三本の", "三本", "さんぼん"],
     ["|十八番だ", "十八番", "おはこ"],
     ["3|番組の", "番組", "ばんぐみ"],
@@ -127,6 +129,12 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
       "にん",
       "ごじゅうにん",
     ]);
+  });
+
+  it("comes second to a name that people were seen with, 八代 やしろ", async () => {
+    const [top] = await autoLookupWithOffset("八代さんは", 0, wrap(dict!), wrap(ext!));
+    const offered = [top.lookupKind, ...(top.alternateResults ?? []).map((r) => r.countReading)];
+    expect(offered).toEqual(["name", undefined, "はちだい"]);
   });
 
   it("is one word of a drag", async () => {
