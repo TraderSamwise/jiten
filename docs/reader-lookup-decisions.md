@@ -3169,8 +3169,9 @@ Of 1,952 places with 後 or 間 behind a count, 326 taps and 433 drags change, a
 - 十四 in 十四、五歳 is still じゅうし, the word.
 - A count longer than ten characters stays in pieces, as every surface does.
 - 唯一人生き残った is 唯一 and 人生, and with names on さん二人出立 さん二 and 人出, as before (JTN-252). **Rejected: asking whether the word behind
-  is itself cut**, as 生き残る cuts 人生. It mends the first, but 人並 in 唯一人並み is cut by 並み, 年会 in 唯一年会費 by 会費, and nothing here
-  knows that 人並み and 年会費 are words. Of 4,874 sentences with 唯一, 日本一 and the like put in front 20 changed, all for the worse.
+  is itself cut**, as 生き残る cuts 人生. It mends the first, but 人並 in 唯一人並み is cut by 並み, 年会 in 唯一年会費 by 会費, as the check asks
+  only for common words in kanji and so misses 人並み and 年会費. Of 4,874 ends of sentences put behind 唯一, 日本一 and the like 20 changed, 18
+  for the worse.
 - A count that crosses markup stays in pieces, １<b>８歳</b>.
 - 三年後期間 is 後 and 期間, 1990年後半ばかり 後 and 半ば, as before, and 第一人物 is 第 and 一人物. None is in the texts. A drag over exactly
   後に behind 二日 gives ご and に, and のちに last.
