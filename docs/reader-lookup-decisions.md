@@ -771,7 +771,7 @@ changes but those that got a particle and する in one.
   the span as a form of its own, 押す for おした. A drag gives both words if it reaches
   into する, and neither again if it was shown.
 - **A drag that begins after the particle** gives する, unless a longer word begins there: 親しい in 彼の[したしい友], 鋭い,
-  出来事, 支度. すると "thereupon" is no such word, in 運動を[すると目が…] it is する and と. A drag that begins inside する,
+  出来事, 支度. A drag that begins inside する,
   し[た。], gives する and not 下, and one that begins inside から, か[らできている], gives から and できる.
 - **The first word of a paragraph** has nothing before it, so an entry written so goes first unless it
   inflects: やしろ is 社 there and not や.
@@ -798,8 +798,7 @@ verb. No word that was right at the start is lost.
 **Accepted, by name:** rare verbs written in kana, in a drag and as the first word only, where the tap had the particle
 before: 臥す and 臥する at がした, 模する at もする, 伸す at のした, 圧す at へした, 醸す at かもした, 枯らす at からした, 物する at ものした,
 位する at くらいした and 介する at かいした. None is in the samples or the books. かいして 介して in kana was 匙 on a tap and is かい and する.
-ごしよう in ごしようください was 御 and is 誤使用. After する for すると a drag goes on from と, and can then take it for the
-start of another word: とや 鳥屋 in するとやっかいな, とそん 渡宋 in するとそんなに. A tap on し in 会員にしたい is した, of a span that was にした,
+ごしよう in ごしようください was 御 and is 誤使用. A tap on し in 会員にしたい is した, of a span that was にした,
 and not したい. まできました "came as far as" is still wrong, ま 間 before and 摩する now.
 
 **Rejected:**
@@ -2256,6 +2255,69 @@ not say so. 信ずる is `vz`, し得る `v2a-s`, 酷すぎる `adj-pn`, って�
 **Rejected: the word as written always beats an inflected one.** It also fixes
 嗅覚, and moves 474 of 11,034 selections, mostly the wrong way: いて becomes 射手,
 みた becomes 与, がする becomes 臥する, よかろう becomes 良かろう.
+
+### A drag over several words asks the tap where each one ends
+
+A drag over 私のこと gave 私, のこ 鋸 "saw" and と, and one over 外にいました gave にい 二位 and ました 増す (JTN-198). It took the
+longest match from the left, and that joins a particle to the front of the next word. Of 4,000 Tatoeba sentences
+dragged whole, 1,326 had a word cut like this, 1,625 words, and a particle did it in 1,136. があ in 地震があった was
+the most common, and there were 210 such forms in one sample, so no list of them would do.
+
+A tap was already right at 1,103 of the 1,625. So the walk of a drag asks what a tap at its place answers
+(`wordByTapsAt`), with the text before the drag as a real tap has it:
+
+- **The answer counts if it begins there.** は in あなたは何を is たは to a tap, and the drag has shown あなた already. Then
+  the drag takes the longest match, as it did.
+- **The tap behind the word is asked too**, whether the word goes on. ま of まり is 間 to a tap and り is まり, and
+  年老い of 年老いた is a noun until た.
+- **A word that the end of the selection cuts** is completed no further than before.
+- **A kanji standing alone** keeps the entries and the order that a drag gave it.
+- A drag over one word never comes to the walk and is as it was.
+
+| Tatoeba, two samples                  | right before | right after | won   | lost | cut before | cut after |
+| ------------------------------------- | ------------ | ----------- | ----- | ---- | ---------- | --------- |
+| 4,000 sentences, 31,542 words         | 25,024       | 26,387      | 1,464 | 101  | 1,625      | 924       |
+| 3,830 drags over 2 to 4 words, 11,395 | 9,017        | 9,571       | 567   | 13   | 433        | 238       |
+
+None of the 118 short drags that one word answers has changed. Of 4,010 kanji standing alone 2 have, where a word
+before them in the drag now shows one of their entries. In Bocchan 649 places of 1,270 sentences change and in the six
+stories 463 of 771. They have no index to count by and were read. The taps are the same, 5,855 of them and 76 sentences,
+and so is the furigana of 22,433 pieces.
+
+**Speed.** One query for each form of each word was slow already. The taps share what they have asked, and the drag asks
+for 40 places at once (`prefetchTaps`):
+
+| Bocchan, median (worst) | queries before  | queries after | Node, ms before | Node, ms after |
+| ----------------------- | --------------- | ------------- | --------------- | -------------- |
+| a sentence              | 314 (934)       | 22 (58)       | 9 (44)          | 19 (53)        |
+| 400 characters          | 5,084 (5,528)   | 256 (263)     | 131 (178)       | 262 (358)      |
+| 1,000, the longest drag | 12,489 (13,243) | 569 (610)     | 311 (339)       | 580 (654)      |
+
+Node reads the file itself, so a query is almost free there and the computing shows. On a phone each query crosses to
+the native side and back. The first word comes after 15 ms for 2, as it waits for its 40 places. No phone was measured.
+
+`toHiragana` took a third of that time and most text has nothing for it to change, so `inHiragana` looks first. It gave the
+same for 500,926 spellings and pieces of text.
+
+**Accepted, by name:**
+
+- About 60 of the 101 are a longer entry where the index has two words: これ以上, コーヒーを入れる, 右へ曲がる, スポーツ記者, すると.
+- **The tap's own mistakes are now the drag's too:** へ行こう 並行 "parallel" in 大学へ行こう, のなか 野中 in 水のなかに, したもの 下物,
+  かと 過渡, かとい 勝つ in かということ, いド 緯度 in すばらしいドラマ, and in the books ホホ 頬 in ホホホ. To mend the tap mends them.
+- **Words whose tags do not say that they inflect.** A tap refuses them and a drag does not, see the section before
+  this one. A drag over just the word still answers it, but それはひどすぎたと思う has 火, 途 and 過ぎる, where it had 酷すぎる.
+  So have し得た, なし得た, 信ずれば, 早すぎた, 人気のあった, ざあました and って言った. None is in the 4,000 sentences. What the drag had
+  from that permission there and has no longer is mostly もい, でい, だとい and った.
+- どしたくない 度する in a drag that begins inside など, な[どしたくない].
+
+**Rejected:**
+
+- **The tap at the first place alone.** 26,555 words are right by the index, 168 more, but that is それは as それ and は,
+  which the dictionary has as one. It lost ような, とても, たくさん, お金, 年老いた and アイスクリーム, and イナゴ became 否 and ゴ.
+- **The tap's order for a kanji standing alone.** 43 of 2,988 had another word first, 今, 君, 時, 朝 and 額 among the wrong ones.
+- **One tap after another, each with its own queries.** Right, but a sentence took 44 ms for 10 and a page 1.8 s for 0.3.
+
+The marking of saved words has a splitter of its own, `segmentRun`, that cuts 637 of the same words. It is not changed here.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 

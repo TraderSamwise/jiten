@@ -1,0 +1,78 @@
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { selectionLookup } from "./lookup";
+
+const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
+const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+
+let queries = 0;
+const wrap = (db: Database.Database) => ({
+  async getAllAsync<T>(sql: string, params?: unknown[]): Promise<T[]> {
+    queries++;
+    return db.prepare(sql).all(...(params ?? [])) as T[];
+  },
+  async getFirstAsync<T>(sql: string, params?: unknown[]): Promise<T | null> {
+    queries++;
+    return (db.prepare(sql).get(...(params ?? [])) as T) ?? null;
+  },
+});
+
+/** The words of a drag over what stands in brackets. */
+async function drag(sentence: string) {
+  const [prefix, text, suffix] = sentence.split(/[[\]]/);
+  const found: string[] = [];
+  await selectionLookup(
+    text,
+    wrap(dict!),
+    ({ matchedText, entries: [top] }) =>
+      found.push(`${matchedText}: ${top.kanji[0]?.text ?? top.kana[0]?.text}`),
+    { prefix, suffix, extendedDb: wrap(ext!) },
+  );
+  return found;
+}
+
+describe.skipIf(!hasBothDbs)("the words of a drag", () => {
+  it.each([
+    ["[私のこと]", ["私: 私", "の: 乃", "こと: 事"]],
+    ["今日は[あなたのこと]を話す。", ["あなた: 貴方", "の: 乃", "こと: 事"]],
+    ["[外にいました]", ["外: 外", "に: に", "いました: 居る"]],
+    ["[下におく]", ["下: 下", "に: に", "おく: 置く"]],
+    ["[地震があった]", ["地震: 地震", "が: が", "あった: 有る"]],
+  ])("%s has no particle joined to the next word", async (sentence, words) => {
+    expect(await drag(sentence)).toEqual(words);
+  });
+
+  it.each([
+    ["[まりは地面に]", "まり: 鞠"],
+    ["[年老いた両親]", "年老いた: 年老いる"],
+    ["[しまいに苦しがって]", "しまいに: 終いに"],
+  ])("%s begins with the whole word, which a tap has from its last character", async (s, word) => {
+    expect((await drag(s))[0]).toBe(word);
+  });
+
+  it("は after あなた is not the end of たは", async () => {
+    expect(await drag("[あなたは学生]ですか")).toEqual(["あなた: 貴方", "は: は", "学生: 学生"]);
+  });
+
+  it("gives no word that begins behind the selection", async () => {
+    expect(await drag("[私の家に]いた。")).toEqual(["私: 私", "の: 乃", "家: 家", "に: に"]);
+  });
+
+  it("gives a word once", async () => {
+    const words = await drag("[私のことと君のこと]");
+    expect(words.filter((word) => word === "こと: 事")).toHaveLength(1);
+    expect(words.filter((word) => word === "の: 乃")).toHaveLength(1);
+  });
+
+  it("asks the dictionary for many places at once", async () => {
+    queries = 0;
+    await drag("[ある日の夕方、私は駅の前で友だちを待っていたが、彼はとうとう来なかった。]");
+    expect(queries).toBeLessThan(60);
+  });
+});
