@@ -1,8 +1,9 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
 import type { MarkEntry } from "./review-marks";
+import { isFeatureOn } from "@/stores/flags";
 import { getDayStartISO, getLogicalToday, shiftDay } from "./day-boundary";
-import { SMART_PREFIX, smartListIdFor } from "./list-scope";
+import { isCourseList, SMART_PREFIX, smartListIdFor } from "./list-scope";
 import { answersWith } from "./practice-stats";
 
 export const MARKED_PREFIX = "_marked_";
@@ -40,11 +41,13 @@ const flagKey = (word: FlaggedWord) => word.kanjiLiteral ?? String(word.entryId)
 /**
  * Where the answer to each word is to be stored: the description of a `_marked_` list, which is
  * never shown. Hard can also flag a word in a temporary list, and only a `_smart_` one tells
- * where the word is from.
+ * where the word is from. While the course is off none is stored in its lists, whose answers
+ * count nowhere then.
  */
 export function describeFlags(marks: MarkEntry[]): string {
+  const hasRtk = isFeatureOn("rtk");
   const storedIn = ({ listId }: MarkEntry) =>
-    listId && !isMarkedListId(listId)
+    listId && !isMarkedListId(listId) && (hasRtk || !isCourseList(listId))
       ? smartListIdFor(sourceListIdFromSmart(listId) ?? listId)
       : null;
   return JSON.stringify(Object.fromEntries(marks.map((mark) => [flagKey(mark), storedIn(mark)])));

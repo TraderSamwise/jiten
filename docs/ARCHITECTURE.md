@@ -1004,7 +1004,7 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 - A meaning stands where a keyword did, also on flashcards. The settings of a list keep the keyword and the cloze unless something else is chosen.
 - The learner's own story stays, to read and to edit. `{self}` in it is their own keyword or the meaning, and a link to a primitive is plain text. The field for the keyword is gone.
 - The figures of all lists leave the course's answers out (`answersOf()` in `lib/list-scope.ts`), but not the streak. A mix-up counts by its events, which do not sync, so those from another device count as they are.
-- Kanji the learner marked for review in a lesson stay marked, and show with the others.
+- Kanji the learner marked for review in a lesson stay marked, and show with the others. Answers to them are stored under the temporary list then (`describeFlags()`), so that they count for all lists.
 - The cards of the lessons sync to a device that has no lesson lists. A restore gives the cards of a file their list (`withListsOfCards()`), as they would be refused without.
 - The server adds no crowd story to a prompt (`server/lib/account-flags.ts`).
 
