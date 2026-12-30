@@ -138,6 +138,7 @@ it("kanaToParticle has the kana that begin no word in a cut phrase", () => {
   expect(kanaToParticle("年がい", ["年甲斐", "年がい"])).toEqual([1]);
   expect(kanaToParticle("親もと", ["親元", "親もと"])).toEqual([1]);
   expect(kanaToParticle("見はり", ["見張り", "見はり"])).toEqual([1]);
+  expect(kanaToParticle("角に", ["角煮"])).toEqual([1]);
   expect(kanaToParticle("出はじめ", ["出始め"])).toEqual([]);
 });
 

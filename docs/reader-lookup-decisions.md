@@ -2569,7 +2569,7 @@ A phrase has more than kanji in it, so 国民 in 日本国民 is never asked abo
   begin at the が, not 通い, nor 違い at the ち of 気持ちがいい. について and として are expressions. This mends 担う in 元気になった too.
 - **Not where the kana belong to a word**: 月はじめ is refused in 三月はじめ as well, and is spelled 月初め too, so はじめ may begin there.
   Without this, for one release, a tap on はじめ gave a name, and a drag は, じ and め. As it is with はやく in 翌朝はやく, ごはん in
-  毎朝ごはん and ども in 若者ども. The は of two kana stays a particle, and の, が, と, で and も always do, see below.
+  毎朝ごはん and ども in 若者ども. A は, に, へ or を with one kana behind it at most stays a particle, and の, が, と, で and も always do, see below.
 
 |                                                     | won    | lost |
 | --------------------------------------------------- | ------ | ---- |
@@ -2592,9 +2592,10 @@ old answer was nearer: 命がけ in 生命がけ is け 家 now, 先き in 爪�
 ある日 in ある人物 and ある日曜日 have 有る, not 或る.
 はやく in 翌朝はやく was passed as right there and was 焼く. It is mended with はじめ.
 
-The mend for はじめ was measured on its own, and **partly on a sample**. Every place where a phrase with such a second spelling
-stands whole behind another kanji, in all 152,364 sentences and all of the 156,642 lines, and where it may be inflected too, in 53 of 100
-parts of the sentences and 21 of 160 of the lines, a part being every 100th or 160th. 78 taps change, in 30 lines of the books, and none in
+The mend for はじめ was measured on its own, and **partly on a sample**. Phrases with such a second spelling that stand whole behind
+another kanji were tried in all 152,364 sentences and all of the 156,642 lines, and inflected ones in 53 of 100 parts of the sentences
+and 21 of 160 of the lines, a part being every 100th or 160th. Those with only a が or で near their kanji were left out of the first of
+these, and a review found two lines more there, 説明しがたい with し難い now, for が. Otherwise 78 taps change, in 30 lines of the books, and none in
 Tatoeba. All were read, and the drag over each: ども in 24, はじめ and はじめて in 23, はやく, にくい, はずれ, さがし. None is worse. まとい in 手足まとい is 待つ,
 where it had no answer or と and 胃. In 夜明けがた the が is けが 怪我 and was が, and the た is がた 型 and was 多. Neither was right before.
 The runs had wider forms of the rule, and the last one changes fewer places.
@@ -2611,7 +2612,10 @@ phrase begins or ends between two kanji.
   gives way to 前後ろ, 前払 and 前進 before 後ろ, 払え and 進め. None of these is in Tatoeba.
 - **A phrase whose noun is the end of a compound.** The compound and the verb are answered, not the phrase: 第一歩を踏み出した, 身体を壊す,
   成功を焦る, 入学試験を受けます, 交通事故にあった, 携帯電話をかける, 結婚式を挙げる, 両手を合わせる.
-- 最後はいい気分だ has 廃位, from 後背位, and 父親にちかい 二値, from 親日家. A review found them, none is in the texts here.
+- **A particle before a word, where a rarer phrase has the same kana**: 名前はなおみです has 鼻緒, from 前鼻緒, 最後はいちばん and 午後はいちばん 配置, from
+  後背地, 最後はいい and 午後はいい 廃位, from 後背位, 後半はちょうど 波長, from 半波長, 右手にもつ 荷物, from 手荷物, 父親にちかい 二値, from 親日家, and rarely others of
+  the kind, 結核はいきなり and 順序にだんだん. Two reviews made them up, and none is in the texts here, 1,645 places of Tatoeba and the books where it could
+  be. Whether the phrase is common does not tell them apart: 朝早く and 来難い are not either.
 - 他人がましい is 他人, が and まし, and was 人がましい. 抵抗しがたい is し and が, and was 抗しがたい. The dictionary has neither whole.
 - は in ディーラーはこの中古 is 箱, once この中 is refused in 中古, and が in ことがよい人間 通い, once よい人 is.
 
