@@ -3917,9 +3917,9 @@ files of Aozora, 781 old kanji and 5,772 other characters, evenly chosen:
 | Now                                                | 478        | 513             |
 
 The measure is what a tap on the new spelling answers today. Of 774 taps, 762 agree with
-words only and 692 with names too. What does not:
+words only and 694 with names too. What does not:
 
-- **A name over a lone kanji stays**, 68 with names: 傳 でん and not 伝 つて, 眞 まこと and
+- **A name over a lone kanji stays**, 66 with names: 傳 でん and not 伝 つて, 眞 まこと and
   not 真 しん.
 - **A word that reaches as far stays**, 14: 花瓣 かべん and not 花弁 はなびら.
 - **Old kana is not touched**: 歸つた with a large つ, 相爭ふ. That is 10 of the 30.
@@ -3928,7 +3928,11 @@ Some of the forms are in use today. Of 249,031 sentences in Tatoeba 76 have one,
 those are read differently, such as 現實 and 犧牲. In Bocchan it is one word, and it gets
 worse: 青嶋, the island あおしま, answers チンタオ and is read so, as 青島 is.
 
-A tap took 10 ms and not 8, on average over all of these, on a busy MacBook.
+A drag asks the tap where it finds nothing, and chooses between a word and a name by the new
+spelling too: 澤山 is たくさん. Counts follow their new forms, 三册 さんさつ and 二十五歲
+にじゅうごさい, and so does 八卷, which is はちまち to a tap as 八巻 is.
+
+A tap took about a third longer, on average over all of these.
 
 ## Rejected
 
