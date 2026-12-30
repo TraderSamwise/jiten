@@ -1513,7 +1513,7 @@ export function applyFuriganaToHtml(
         // must not mark shorter ones blocked on its way past.
         if (spanCrossesMarkup(html, i, surfaceChars.length)) continue;
         // その事 is no word in その事故.
-        if (cutsKanjiWord(remaining.join(""), 0, surfaceChars.length, isCommonWord)) continue;
+        if (cutsKanjiWord(remaining.join(""), 0, surface.length, isCommonWord)) continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {

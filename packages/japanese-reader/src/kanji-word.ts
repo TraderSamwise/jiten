@@ -1,9 +1,12 @@
+import { isKanjiAt } from "@tradersamwise/jiten-reader-core";
+
 import { isOfNumber, NUMERAL } from "./numerals";
 
-const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 /** ヶ月 in ヶ月間 and ヶ月経つ, whatever number is in front. */
 const MONTHS = /^[ヶケヵカか箇]月/;
 const MAX_WORD = 5;
+
+const isInKanjiWord = (text: string, at: number) => text[at] === "々" || isKanjiAt(text, at);
 
 /** A place between two kanji where a phrase begins or ends, and the kanji around it. */
 interface Edge {
@@ -16,9 +19,9 @@ interface Edge {
 function edgesInsideKanji(text: string, start: number, end: number): Edge[] {
   return [start, end].flatMap((at) => {
     let head = at;
-    while (head > 0 && KANJI.test(text[head - 1])) head--;
+    while (head > 0 && isInKanjiWord(text, head - 1)) head--;
     let tail = at;
-    while (tail < text.length && KANJI.test(text[tail])) tail++;
+    while (tail < text.length && isInKanjiWord(text, tail)) tail++;
     if (head === at || tail === at) return [];
     // 国民 in 日本国民 is no phrase, and 7日 in 7日付け and 第1回 in 第1回目 are counts.
     const isStart = at === start;
@@ -73,10 +76,10 @@ export function cutsKanjiWord(
   });
 }
 
-const UP_TO_PARTICLE = new RegExp(`^(${KANJI.source}+)([ぁ-ん]??[のがをにはへともで])`, "u");
-
 /** Where the kana of a phrase stand from its first kanji to its particle: が of 気がいい, ち and が of 持ちがいい. */
 export function kanaToParticle(phrase: string): number[] {
-  const [, kanji = "", kana = ""] = UP_TO_PARTICLE.exec(phrase) ?? [];
-  return [...kana].map((_, i) => kanji.length + i);
+  let at = 0;
+  while (at < phrase.length && isInKanjiWord(phrase, at)) at++;
+  const [kana = ""] = /^[ぁ-ん]??[のがをにはへともで]/.exec(phrase.slice(at)) ?? [];
+  return at > 0 ? [...kana].map((_, i) => at + i) : [];
 }
