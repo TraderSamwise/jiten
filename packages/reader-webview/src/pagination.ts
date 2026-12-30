@@ -43,6 +43,7 @@ function layOutIfDue(): void {
 /** Before a change to what is shown or how: keep the place, or the one being turned to. */
 export function holdPlace(): number {
   const turned = cancelPageAnimation();
+  resetPageShift();
   if (state.canonicalCharOffset < 0) {
     state.canonicalCharOffset = turned ? measurePlace() : state.reportedPlace;
   }
@@ -532,6 +533,7 @@ export function cancelPageAnimation(): boolean {
 export function nextPage(): void {
   layOutIfDue();
   cancelPageAnimation();
+  resetPageShift();
   state.canonicalCharOffset = -1;
   const cW = state.columnWidth;
   const maxScroll = (state.totalPages - 1) * cW;
@@ -542,6 +544,7 @@ export function nextPage(): void {
 export function prevPage(): void {
   layOutIfDue();
   cancelPageAnimation();
+  resetPageShift();
   state.canonicalCharOffset = -1;
   const cW = state.columnWidth;
   const target = Math.max(-state.pageEl!.scrollLeft - cW, 0);
@@ -590,12 +593,13 @@ export function contractPageForHighlight(): boolean {
 export function animateResetShift(): void {
   if (state.shiftOffset === 0) return;
   const target = state.preShiftScroll;
-  state.shiftOffset = 0;
   const current = -state.pageEl!.scrollLeft;
   const distance = current - target;
   const steps = 8;
   let step = 0;
   function tick() {
+    // Reset at once meanwhile, by a touch, a page turn or text put before the page.
+    if (state.shiftOffset === 0) return;
     step++;
     const t = step / steps;
     const ease = 1 - (1 - t) * (1 - t);
@@ -603,8 +607,7 @@ export function animateResetShift(): void {
     if (step < steps) {
       setTimeout(tick, 16);
     } else {
-      state.pageEl!.scrollLeft = -target;
-      state.preShiftScroll = 0;
+      resetPageShift();
     }
   }
   setTimeout(tick, 16);
@@ -646,6 +649,8 @@ export function reportEndArrived(): void {
 export function prependBackSlice(html: string, charCount?: number): void {
   // The rest of a turn would scroll to where its page was before the prepend.
   const turned = cancelPageAnimation();
+  // So would letting go of a selection that has shifted the page.
+  resetPageShift();
   // How far the page is into what was there. The padding at the end stays: without it the
   // last page could not be scrolled to.
   const prevBeginPad = beginPadding();
