@@ -154,6 +154,8 @@ ruby.highlight {
 }
 
 #page {
+  /* What is put in front of the page is made up for in script. WebKit 27 would do it again. */
+  overflow-anchor: none;
   width: 100%;
   height: 100%;
   overflow: hidden;

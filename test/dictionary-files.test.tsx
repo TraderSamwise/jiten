@@ -78,7 +78,13 @@ vi.mock("@/stores/settings", async () => {
   ];
   return Object.fromEntries(names.map((name) => [`${name}Atom`, atom(0)]));
 });
-for (const name of ["DeleteDataModal", "HardSyncModal", "PitchAccent", "ProgressBar"])
+for (const name of [
+  "DeleteAccountModal",
+  "DeleteDataModal",
+  "HardSyncModal",
+  "PitchAccent",
+  "ProgressBar",
+])
   vi.doMock(`@/components/${name}`, () => ({ [name]: () => null }));
 vi.mock("@/components/AiConsent", () => ({ AiSettingsCard: () => null }));
 vi.mock("@/components/ui/text", async () => ({ Text: (await import("react-native")).Text }));

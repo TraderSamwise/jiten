@@ -391,6 +391,11 @@ export async function holdDictionary(held: boolean) {
   await settle();
 }
 
+/** The next screen to open is that of another list. */
+export function studyList(id: string) {
+  h.listId = id;
+}
+
 /** As an address without the list opens it. */
 export async function openStudyOfNoList() {
   h.userDb = createTestDb();

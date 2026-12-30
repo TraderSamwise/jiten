@@ -69,7 +69,8 @@ it("rises once when the rating of an earlier card is changed", async () => {
   await openPage(<StudyScreen />, { listId: "l" });
   await settle(320);
   fireEvent.click(screen.getByText("Fail").parentElement!);
-  // Until its label has gone, too.
+  // Its label is only drawn at the end of a wait, and then goes after 900 ms.
+  await settle();
   await settle(1000);
   fireEvent.click(screen.getByRole("button", { name: "Previous card" }));
   await settle(320);

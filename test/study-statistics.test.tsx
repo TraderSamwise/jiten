@@ -170,6 +170,23 @@ describe("the days of the due cards", () => {
     });
   });
 
+  it("have the new words of one day, and only under today", async () => {
+    at("Europe/Berlin", "2026-05-14T09:00:00"); // a Thursday
+    await db.runAsync("UPDATE lists SET flashcard_mode = 'srs', new_per_session = 4");
+    for (let id = 1; id <= 30; id++)
+      await db.runAsync(
+        `INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES (?, 'l', ?, '')`,
+        [`e${id}`, id],
+      );
+    expect(await days("srs")).toMatch(/^Today 4, Tomorrow, Saturday, .*[a-z+]$/);
+    cleanup();
+    await dueAt("2026-05-14T12:00:00", "2026-05-15T12:00:00"); // of three words
+    await db.runAsync("UPDATE srs_cards SET last_review = ?, elapsed_days = 0", [
+      new Date().toISOString(),
+    ]);
+    expect(await days("srs")).toMatch(/^Today 2, Tomorrow 2, Saturday, /);
+  });
+
   it("have a card finished today under tomorrow, as the session does", async () => {
     at("Europe/Berlin", "2026-05-14T09:00:00"); // a Thursday
     await dueAt("2026-05-15T00:12:00", "2026-05-15T00:12:00");

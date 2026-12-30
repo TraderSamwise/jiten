@@ -287,6 +287,8 @@ describe("seedDefaultListsIfNeeded", () => {
   test("lets a backup win over a list made anew after the user deleted it", async () => {
     await seedDefaultListsIfNeeded(db, dictDb);
     const id = makeDefaultListId("JLPT N5 Kanji");
+    // Later than the list was made, which can be within the same millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 2));
     await db.runAsync("UPDATE lists SET study_position = 1, updated_at = ? WHERE id = ?", [
       new Date().toISOString(),
       id,

@@ -1,9 +1,9 @@
+import { smartListIdFor } from "./list-scope";
 import { describe, test, expect, beforeEach, afterAll } from "vitest";
 import { createTestDb, withStatements } from "@/test/test-db";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
 import {
-  smartListIdFor,
   isSmartListId,
   isMarkedListId,
   isEphemeralListId,
