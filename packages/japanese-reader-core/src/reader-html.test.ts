@@ -156,14 +156,15 @@ describe("generateReaderHtml", () => {
     expect(html.slice(start, html.indexOf("}", start))).toContain(rule);
   });
 
+  // The page is in Japanese, where a browser puts an underline on the right by itself.
   test.each([
-    ["underline", "overline"],
-    ["overline", "underline"],
-  ])("a side line named %s is an %s, as lines run down", (name, line) => {
+    ["underline_", "right"],
+    ["overline_", "left"],
+  ])("a side line named %s is on the %s, as lines run down", (name, side) => {
     const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
-    const start = html.indexOf(`\n[class^="${name}_" i] {`);
-    expect(start).toBeGreaterThan(-1);
-    expect(html.slice(start, html.indexOf("}", start))).toContain(`text-decoration: ${line};`);
+    const rules = html.split("}").filter((rule) => rule.includes(`[class^="${name}" i]`));
+    expect(rules.at(-1)).toContain(`text-underline-position: ${side};`);
+    expect(rules[0]).toContain("text-decoration: underline;");
   });
 
   test("a word longer than an indented line goes on in the next", () => {

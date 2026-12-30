@@ -121,15 +121,16 @@ ruby rt {
   right: -0.25em;
 }
 
-/* The lines beside words in an Aozora download, named for text that runs across: what is under
-   it there is on the right here, which is the side of an overline. They widen no line. */
-[class^="underline_" i] {
-  font-style: normal;
-  text-decoration: overline;
-}
+/* The lines beside words in an Aozora download, named for text that runs across: what is under it
+   there is on the right here. The side is given, as Japanese text swaps the usual ones. */
+[class^="underline_" i],
 [class^="overline_" i] {
   font-style: normal;
   text-decoration: underline;
+  text-underline-position: right;
+}
+[class^="overline_" i] {
+  text-underline-position: left;
 }
 [class$="line_double" i] {
   text-decoration-style: double;
