@@ -2474,14 +2474,15 @@ sentences, on taps or in drags, nor in Bocchan, and the furigana and the marking
 ### The potential of an ichidan verb without the ら
 
 食べれない, 借りれます and 信じれない were tapped as 食べ, 増す and 焦れる (JTN-235). The table had れる for る of godan verbs only,
-切れる of 切る. Tatoeba has such a form, written with a kanji, 109 times in 249,030 sentences, and of the 552 taps on them 178
-were right; on two forms every tap was. It has the rule for ichidan verbs now, and 541 are right, on 105 forms every tap.
+切れる of 切る. Tatoeba has such a form 109 times in 249,030 sentences, not counting 出れない and other verbs of one kanji, those in
+kana only, and those with an entry of their own as 寝れない. Of the 552 taps on them 178 were right, and on two forms every tap was. It has the rule for ichidan verbs now, and 541 are right, on 105 forms every tap.
 
 - **It is a guess**, which only speaks where nothing else reads the same characters: 呆れる, 入れる, 寝れる and 見れる are words of their own.
   It is so beside the godan rule too. That comes to 食べる as well, as a verb it is not, and is no reason to call the other sure.
 - **In kana the stem must end as やめ does, in the え row.** All that it found for one in the い row was wrong: いきれる 熱れる and かばいきれない as
   生きる, とじれながら as 綴じる, ひねっこびれた as 媚びる. And a saved 飽きる was marked in some 40 あきれた.
-- **Not behind a potential**: 開けれない was a potential of 開ける, itself a potential of 開く, and 止めれない one of 止む.
+- **A second potential is a guess as well.** 開けれない was a potential of 開ける, itself a potential of 開く, and 止めれない one of 止む. Skipping
+  it split 歩けれない and 泳げれる, which are said for 歩けない and 泳げる and are not in the texts here; a review found that.
 - **Not in a bare れ**, which is mostly of another word: 獲れ is a form of 獲る とる, and こそよけれ of よい.
 
 The special case that the furigana had for this, in `takesEnding`, is gone.
@@ -2497,7 +2498,7 @@ same. A saved 寝る, 見る or 食べる is now marked in 寝れない, 見れ�
   themselves, so nothing prefers the entry there.
 - 居れない is 居る いる, and was 居る おる: 4 taps in one place.
 - 出きれない, of 出切る, is 出来る on all five characters, and was on two.
-- 食べれそうにない is still 食べ and そうにない, with no answer on the れ, 3 places. The rule for a bare れ wins them, but prints え over 獲れ, とれ, and marks 白ける in 面白けれ.
+- 食べれそうにない is still 食べ and そうにない, with no answer on the れ, 3 places, and so would 食べれすぎる be. The rule for a bare れ wins them, but prints え over 獲れ, とれ, and marks 白ける in 面白けれ.
 - A saved 変える is marked in かえれる where that is 帰れる, 2 places, and a saved 廻る みる in 馳け廻れる.
 
 **Rejected:**

@@ -142,9 +142,11 @@ describe("entryMask against a real part of speech", () => {
     expect(admits("獲れ", "獲る", ["v5r", "vt"])).toBe(true);
   });
 
-  it("does not take a potential of a potential", () => {
-    expect(admits("開けれない", "開く", ["v5k", "vi"])).toBe(false);
-    expect(admits("開けない", "開く", ["v5k", "vi"])).toBe(true);
+  it("takes a second potential for a guess", () => {
+    const guessedAt = (surface: string, word: string) =>
+      deinflect(surface).find((candidate) => candidate.word === word)?.guessed;
+    expect(guessedAt("歩けれない", "歩く")).toBe(true);
+    expect(guessedAt("歩けない", "歩く")).toBe(false);
   });
 
   it("leaves the potential of a godan verb no guess", () => {

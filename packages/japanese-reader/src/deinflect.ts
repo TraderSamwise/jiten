@@ -1304,13 +1304,13 @@ export function deinflect(word: string): DeinflectCandidate[] {
       if (rule.stem && !rule.stem.test(current.word.slice(0, stemLen))) continue;
       if (!(current.typeMask & rule.typeIn)) continue;
       const last = current.reasons.at(-1);
-      // 開けれる is 開ける, and not a potential of 開ける, the potential of 開く.
-      if (rule.reason === "potential" && last === "potential") continue;
       // A bare れ is mostly of another word, 獲れ of 獲る とる and よけれ of よい. This gives up 食べれそう.
       if (rule.stem === RA_LESS_STEM && last === "masu-stem") continue;
 
       const base = current.word.slice(0, stemLen) + rule.to;
-      const guessed = current.guessed || !!rule.guess;
+      // 歩けれる is said for 歩ける, but 開けれる is 開ける rather than a second potential of 開く.
+      const isSecondPotential = rule.reason === "potential" && last === "potential";
+      const guessed = current.guessed || !!rule.guess || isSecondPotential;
       // 食べる of 食べれる is a guess, though the rule for 切れる comes to 食べる too, as a godan verb.
       const sure = seen.get(base);
       const isOtherClass = guessed && sure && !sure.guessed && !(sure.entryMask & rule.typeOut);

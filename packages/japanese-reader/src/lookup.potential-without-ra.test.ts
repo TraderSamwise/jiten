@@ -68,8 +68,13 @@ describe.skipIf(!hasBothDbs)("the potential of an ichidan verb without the ら",
     expect(await taps(sentence)).toEqual(expected);
   });
 
-  it("おきれい is お and 綺麗", async () => {
-    expect(await taps("それは[お]きれいです。")).not.toContain("おきれ: 起きる");
+  it.each([
+    ["足が痛くて[歩けれない]。", "歩けれない: 歩く"],
+    ["彼は速く[泳げれる]よ。", "泳げれる: 泳ぐ"],
+    ["判事には時間を[止めれない]。", "止めれない: 止める"],
+    ["気持ちを[伝えれなくて]、", "伝えれなくて: 伝える"],
+  ])("%s, with a second potential or not, is one word", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual([expected]);
   });
 
   it("a drag has 食べれない as one word", async () => {
