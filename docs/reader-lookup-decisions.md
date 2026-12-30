@@ -3004,9 +3004,13 @@ reader's own options and digits in full width. A reading is wrong if any part of
 "Before" is with today's table. With names on the figures are the same but for the names below. In
 another 48 places ２ヶ月 had no reading over its number at all, as a digit before ヶ was not looked at. Now one has none, 〇〇〇年.
 
-Every other reading of a third of the books, an eighth of Tatoeba and the texts was compared as well: 1,899 sentences
-change with counters off, 1,383 with them on. With them on 40 readings over a count go. They are fractions, a piece of 一〇五行 or 221年間, and 七年 where 年間 is
+Every other reading of a third of the books, an eighth of Tatoeba and the texts was compared as well: 1,965 sentences
+change with counters off, 1,443 with them on. With them on 38 readings over a count go. They are fractions, a piece of 一〇五行 or 221年間, and 七年 where 年間 is
 the word.
+
+Of 1,952 places with 後 or 間 behind a count, 326 taps and 433 drags change, all to ご and かん or in the words behind them:
+日本 is whole in ３日間日本に, where 間日 was まび. Of 43,084 taps on 18,000 counts the others that change are on 〜ヶ月間, 個月, 數 and
+日数四週間.
 
 **Accepted, by name:**
 
@@ -3032,9 +3036,9 @@ one process, in ms:
 
 | page                         | `master`      | now           |
 | ---------------------------- | ------------- | ------------- |
-| Bocchan                      | 126.4 / 141.6 | 128.6 / 145.1 |
-| with ruby of its own         | 114.1 / 124.7 | 114.3 / 124.8 |
-| nothing but dates and prices | 115.3 / 118.1 | 101.4 / 104.0 |
+| Bocchan                      | 125.6 / 145.4 | 127.9 / 144.0 |
+| with ruby of its own         | 124.1 / 129.2 | 122.1 / 131.1 |
+| nothing but dates and prices | 115.8 / 132.6 | 103.2 / 118.3 |
 
 The first version took half as long again on the last. Three things keep it down: the text before a surface is looked up only
 for a surface with a number in it or a counter in front; the table is asked once for each counter as long as the
