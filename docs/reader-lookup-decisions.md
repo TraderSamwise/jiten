@@ -2929,7 +2929,8 @@ nothing had been measured. Now they ask the same functions, `wordOfLoneKanji`, `
    readings, a word has to fit both, and a reading that is there only the first time counts for all.
 2. **Without one, a word goes where the usual one is clearly likelier**:
    - it is no common spelling of it, and it is one of another word: 彼 あれ, 悪い 憎い, 何時 いつ;
-   - the kanji stands alone and is usually another word: 本 もと, 中 ちゅう. Alone is with no kanji or number beside it and
+   - the kanji stands alone and is usually another word: 本 もと, 中 ちゅう. No suffix and no counter stands alone,
+     so 的 is まと and 歳 とし there, as on a tap. Alone is with no kanji or number beside it and
      no katakana in front, so ちゅう stays in 休暇中 and ダイエット中, and ねん in 3年;
    - another verb with this spelling or form is more common or easier: 入る いる, 行った 行う.
 3. **Where nothing clearly tells them apart both stay**: two words that own a kanji on one level, かた and ほう, いえ and うち;
@@ -2995,7 +2996,7 @@ Saving or removing a word still asks nothing.
 - **空 から**, 6, **球 たま**, 6, **側 がわ** behind kana, 5, **辛い つらい**, 3.
 - **この behind 誰が**, 8: 誰が is no word any more, and the split takes がこ.
 - **A reading in the book that the dictionary does not list for the word**: 誰 たれ, 妹 いもと, 淋しい さむしい and 可愛い かあいい, and
-  a kanji whose ruby stops before old okurigana, 昔《むか》し and 私《わたく》し, 25 times in 吾輩は猫である. Nearly all other
+  a kanji whose ruby stops before old okurigana, 昔《むか》し and 私《わたく》し, 54 times in 吾輩は猫である. Nearly all other
   readings that refuse every word are glosses, 宅《うち》 and 室《へや》, where the saved word is not what the page says.
 
 **Not in this change.** Words that only sound alike in kana, きた 北 and あった 合う, are 2% of the marks. The same evidence is weaker

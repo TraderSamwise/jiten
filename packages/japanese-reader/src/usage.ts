@@ -96,6 +96,10 @@ export function isSuffix({ senses }: UsedWord): boolean {
   return SUFFIX.test(senses[0]?.partOfSpeech?.[0] ?? "");
 }
 
+export function isOnlyCounter({ senses }: UsedWord): boolean {
+  return senses[0]?.partOfSpeech?.every((tag) => tag === "ctr") ?? false;
+}
+
 function isCommonSpelling({ kanji }: UsedWord, word: string): boolean {
   return kanji.some(({ text, common }) => common && text === word);
 }
@@ -214,7 +218,10 @@ export function entriesMeantBy<T extends ReadWord>(
       isCommonWordFor(entry, word) || (isVerbOrAdjective(entry) && isUsualSpelling(entry, word)),
   );
   if (spelledSo.length === 0) return [...entries];
-  const usual = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
+  // With no noun and no number in front it is no suffix and no counter: 的 is まと, 歳 とし.
+  const alone = entries.filter((entry) => !isSuffix(entry) && !isOnlyCounter(entry));
+  const usual =
+    kunReadings && wordOfLoneKanji(alone.length > 0 ? alone : entries, word, kunReadings);
   if (usual) {
     return entries.filter(
       (entry) =>
