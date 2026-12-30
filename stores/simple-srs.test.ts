@@ -22,12 +22,14 @@ describe("dateToSrsEpochDays / srsEpochDaysToDate", () => {
     expect(dateToSrsEpochDays(epoch)).toBe(0);
   });
 
-  test("round-trips accurately", () => {
-    const now = new Date();
-    const days = dateToSrsEpochDays(now);
-    const back = srsEpochDaysToDate(days);
-    expect(Math.abs(back.getTime() - now.getTime())).toBeLessThan(1);
-  });
+  // Days are fractions, and a Date drops what is left below a millisecond: the second loses one.
+  test.each(["2026-12-30T06:00:00.000Z", "2026-12-30T07:41:53.468Z", "2001-01-01T00:00:00.001Z"])(
+    "%s comes back to within a millisecond",
+    (iso) => {
+      const back = srsEpochDaysToDate(dateToSrsEpochDays(new Date(iso)));
+      expect(Math.abs(back.getTime() - Date.parse(iso))).toBeLessThanOrEqual(1);
+    },
+  );
 
   test("one day = 1.0 in epoch days", () => {
     const d1 = new Date("2025-06-15T00:00:00Z");
