@@ -9,7 +9,7 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
-  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから".split(
+  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない".split(
     " ",
   ),
 );
@@ -101,13 +101,28 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
 const PRONOUN_IN_KANA =
   /(?:[こそあど]れ|だれ|(?<![そど])ここ|[そど]こ|いつ|[こそあど]っち|みんな|なに|なん|あなた|あんた|おまえ|わたし|あたし|おれ|ぼく|きみ|かれ|(?<!あ)やつ|うち|たち)$/;
 
+const NAI_OR_ARU = "(?:な[いかくけさし]|ね[えぇー]|あ[るりっれ]|[無有])";
+const NOUN_AND_NAI = new RegExp(`^[たい](?:こと|とこ)${NAI_OR_ARU}`);
+const KOTO_AND_NAI = new RegExp(`^[ただいるうくぐすつぬぶむなの]こと${NAI_OR_ARU}`);
+
+/** Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります. */
+function cutsNounBeforeNai(text: string, start: number, end: number): boolean {
+  if (start >= 2 && end - start > 1 && KOTO_AND_NAI.test(text.slice(start - 2))) return true;
+  return [start, end].some((at) => at >= 2 && NOUN_AND_NAI.test(text.slice(at - 2)));
+}
+
 /**
  * Whether a span from `start` to `end` runs into the って behind a pronoun: これって is no form of 凝る. Of all verbs
  * only 操る, あやつって, has a stem that ends in one.
  */
-export function reachesIntoQuotedPronoun(text: string, start: number, end: number): boolean {
+function reachesIntoQuotedPronoun(text: string, start: number, end: number): boolean {
   const quote = text.indexOf("って", start + 1);
   return quote >= 0 && quote < end && PRONOUN_IN_KANA.test(text.slice(0, quote));
+}
+
+/** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
+export function runsAcrossWords(text: string, start: number, end: number): boolean {
+  return reachesIntoQuotedPronoun(text, start, end) || cutsNounBeforeNai(text, start, end);
 }
 
 function wordBeforeParticle(text: string): string | null {
