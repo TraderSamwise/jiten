@@ -941,6 +941,8 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 **The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
 
+The iPhone app declares the same data to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with a native build, so it also has what a setting can switch on over the air (sign-in with Google, error reports).
+
 `lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
 
 ## Cloud Sync
@@ -980,7 +982,7 @@ They are read when the JavaScript is bundled: from `.env.production` for the app
 - **On an iPhone**, Apple's sheet gives a token, which Clerk takes. Google has the browser sheet of the system, which comes back to `jiten://sso-callback`: Clerk has no native Google sign-in before `@clerk/expo` 3. Clerk refuses that address unless it is on its list for mobile redirects.
 - **On the website** the page is left for the provider's, and `app/sso-callback.tsx` goes on from there.
 - **On Android** there is no button.
-- **A build without Apple's sheet** gets this code over the air too. It has no `ExpoAppleAuthentication`, so it has no button, and nothing loads that package. Google's is not shown on an iPhone without Apple's: App Store Guideline 4.8 wants an equivalent beside it.
+- **A build without Apple's sheet** gets this code over the air too. It has no `ExpoAppleAuthentication`, so it has no button, and nothing loads that package. Google's is not shown on an iPhone without Apple's: App Store Guideline 4.8 wants an equivalent beside it. `test/build-without-apple.test.ts` keeps it so. Such a package may only be loaded where it is used, with `import()`.
 - **Not Clerk's own hooks** (`useSignInWithApple()`, `useSSO()`): they give the same answer when the user cancels and when there is no connection, and ask Apple for a name that nobody needs.
 - **The same address as an existing account:** Clerk signs in to that account if both have confirmed the address. With an address that Apple hides it is another account.
 - **An account without a password** is deleted like any other. The rule about the last sign-in goes by the session's age, whatever it was opened with.

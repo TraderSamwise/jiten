@@ -27,18 +27,29 @@ const SENTRY_PLUGIN =
     : null;
 
 /**
- * What leaves the device with an account and is kept: at Clerk, in the cloud database, at OpenAI
- * and in error reports. App Store Connect asks the same, so its answers have to change with this.
+ * What leaves the device and is kept, here or at a service. It also has what only a setting that
+ * can go out over the air switches on, as this comes with the build. App Store Connect asks the
+ * same, for what is switched on.
  */
-const COLLECTED_DATA = [
+const LINKED_DATA = [
   "EmailAddress",
-  "Name", // Google gives it to Clerk
+  "Name", // From Google, if sign-in with it is switched on.
   "UserID",
-  "OtherUserContent", // lists, notes, saved books and articles, and what the AI is asked
-  "ProductInteraction", // study progress, practice sessions, places in books
-  "CrashData",
+  "CoarseLocation", // The city of a sign-in, which Clerk works out from the internet address.
+  "OtherUserContent", // Lists, notes, saved books and articles, and what the AI is asked.
+  "ProductInteraction", // Study progress, practice sessions, places in books.
+  "OtherUsageData", // How many requests an account made.
+  "CrashData", // Error reports have the account's id, if they are switched on.
   "OtherDiagnosticData",
 ];
+const UNLINKED_DATA = ["DeviceID"]; // The number of the installation that expo-updates sends.
+
+const collected = (isLinked) => (type) => ({
+  NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+  NSPrivacyCollectedDataTypeLinked: isLinked,
+  NSPrivacyCollectedDataTypeTracking: false,
+  NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+});
 
 module.exports = {
   expo: {
@@ -71,12 +82,10 @@ module.exports = {
       privacyManifests: {
         NSPrivacyTracking: false,
         NSPrivacyTrackingDomains: [],
-        NSPrivacyCollectedDataTypes: COLLECTED_DATA.map((type) => ({
-          NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
-          NSPrivacyCollectedDataTypeLinked: true,
-          NSPrivacyCollectedDataTypeTracking: false,
-          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
-        })),
+        NSPrivacyCollectedDataTypes: [
+          ...LINKED_DATA.map(collected(true)),
+          ...UNLINKED_DATA.map(collected(false)),
+        ],
       },
     },
     android: {
