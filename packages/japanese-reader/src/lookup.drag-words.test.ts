@@ -60,6 +60,23 @@ describe.skipIf(!hasBothDbs)("the words of a drag", () => {
     expect(await drag("[あなたは学生]ですか")).toEqual(["あなた: 貴方", "は: は", "学生: 学生"]);
   });
 
+  it("ends where the tap behind a word answers the same word, しか for な", async () => {
+    expect(await drag("[これしかなかった]")).toEqual([
+      "これ: 此れ",
+      "しか: しか",
+      "なかった: 無い",
+    ]);
+    expect((await drag("[彼とはなかった]")).at(-1)).toBe("なかった: 無い");
+    expect((await drag("[これしかなかっ]た")).slice(0, 2)).toEqual(["これ: 此れ", "しか: しか"]);
+  });
+
+  it.each([
+    ["海外旅行を[するとき、普通は]", "とき: 時"],
+    ["申請を[するところだ。]", "ところ: 所"],
+  ])("%s has no すると, as the next word begins inside it", async (sentence, next) => {
+    expect((await drag(sentence)).slice(0, 2)).toEqual(["する: 為る", next]);
+  });
+
   it("gives no word that begins behind the selection", async () => {
     expect(await drag("[私の家に]いた。")).toEqual(["私: 私", "の: 乃", "家: 家", "に: に"]);
   });

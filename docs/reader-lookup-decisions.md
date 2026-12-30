@@ -2269,19 +2269,23 @@ A tap was already right at 1,103 of the 1,625. So the walk of a drag asks what a
 - **The answer counts if it begins there.** は in あなたは何を is たは to a tap, and the drag has shown あなた already. Then
   the drag takes the longest match, as it did.
 - **The tap behind the word is asked too**, whether the word goes on. ま of まり is 間 to a tap and り is まり, and
-  年老い of 年老いた is a noun until た.
-- **A word that the end of the selection cuts** is completed no further than before.
+  年老い of 年老いた is a noun until た. The word stays the shorter one where the next begins inside the longer: とき in
+  するとき, though と is すると to a tap. Its answer has to reach the place asked, or a drag over これしかなかった never
+  ends: な of しかなかった is しか to a tap.
+- **A word that the end of the selection cuts** is completed, but no further than the longest match from its place
+  would be. 3 of the 3,830 short drags reach further than before all the same, as they come to another place:
+  くより[家にい]たい ends in いたい, where it had にい. 122 reach less far.
 - **A kanji standing alone** keeps the entries and the order that a drag gave it.
 - A drag over one word never comes to the walk and is as it was.
 
 | Tatoeba, two samples                  | right before | right after | won   | lost | cut before | cut after |
 | ------------------------------------- | ------------ | ----------- | ----- | ---- | ---------- | --------- |
-| 4,000 sentences, 31,542 words         | 25,024       | 26,387      | 1,464 | 101  | 1,625      | 924       |
-| 3,830 drags over 2 to 4 words, 11,395 | 9,017        | 9,571       | 567   | 13   | 433        | 238       |
+| 4,000 sentences, 31,542 words         | 25,024       | 26,415      | 1,495 | 104  | 1,625      | 904       |
+| 3,830 drags over 2 to 4 words, 11,395 | 9,017        | 9,580       | 577   | 14   | 433        | 233       |
 
 None of the 118 short drags that one word answers has changed. Of 4,010 kanji standing alone 2 have, where a word
-before them in the drag now shows one of their entries. In Bocchan 649 places of 1,270 sentences change and in the six
-stories 463 of 771. They have no index to count by and were read. The taps are the same, 5,855 of them and 76 sentences,
+before them in the drag now shows one of their entries. In Bocchan 663 places of 1,270 sentences change and in the six
+stories 477 of 771. They have no index to count by and were read. The taps are the same, 5,855 of them and 76 sentences,
 and so is the furigana of 22,433 pieces.
 
 **Speed.** One query for each form of each word was slow already. The taps share what they have asked, and the drag asks
@@ -2301,7 +2305,13 @@ same for 500,926 spellings and pieces of text.
 
 **Accepted, by name:**
 
-- About 60 of the 101 are a longer entry where the index has two words: これ以上, コーヒーを入れる, 右へ曲がる, スポーツ記者, すると.
+- About 60 of the 104 are a longer entry where the index has two words: これ以上, コーヒーを入れる, 右へ曲がる, スポーツ記者.
+- **わからない after か.** か is かわ 川 to a tap, so のかわからない has 川 and 駆る, though every other tap in it says 分かる. Of 250
+  sentences with かわから or かわかり 136 had 分かる and 50 have. 276 sentences in all of Tatoeba, 1 in 900.
+- **すると for する and と.** 運動をすると has すると "thereupon", as と is that to a tap: 79 of 128 such sentences lost する. する
+  has it still in 11 of 27 before とき and ところ, where 18 had. Where a tap on す itself says すると, as in 間違いをするところだった,
+  the rest is ころ 頃.
+- **なの** is な and の in 55 of 250 sentences that had it as one.
 - **The tap's own mistakes are now the drag's too:** へ行こう 並行 "parallel" in 大学へ行こう, のなか 野中 in 水のなかに, したもの 下物,
   かと 過渡, かとい 勝つ in かということ, いド 緯度 in すばらしいドラマ, and in the books ホホ 頬 in ホホホ. To mend the tap mends them.
 - **Words whose tags do not say that they inflect.** A tap refuses them and a drag does not, see the section before
@@ -2312,8 +2322,11 @@ same for 500,926 spellings and pieces of text.
 
 **Rejected:**
 
-- **The tap at the first place alone.** 26,555 words are right by the index, 168 more, but that is それは as それ and は,
+- **The tap at the first place alone.** 26,555 words are right by the index, 140 more, but that is それは as それ and は,
   which the dictionary has as one. It lost ような, とても, たくさん, お金, 年老いた and アイスクリーム, and イナゴ became 否 and ゴ.
+- **Ending the first word as well where the next tap's word begins.** It mends わからない and leaves only 288 words cut. But
+  the tap on は of あなたは is たは, so あなた became あな: 1,200 words won and 1,076 lost. It needs a way to tell たは from とても in
+  はとても, and then it is worth more than all the rest here.
 - **The tap's order for a kanji standing alone.** 43 of 2,988 had another word first, 今, 君, 時, 朝 and 額 among the wrong ones.
 - **One tap after another, each with its own queries.** Right, but a sentence took 44 ms for 10 and a page 1.8 s for 0.3.
 

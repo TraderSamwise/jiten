@@ -1746,7 +1746,8 @@ async function lookupWordsOfSelection(
 /**
  * The word at `at` by the taps on it. A tap that answers a word from further in front is no answer
  * here: は in あなたは何を is たは to it. The tap behind the word is asked as well, whether the word
- * goes on. ま of まり is 間 to a tap, and り is まり.
+ * goes on: ま of まり is 間 to a tap, and り is まり. It does not where the next word begins inside
+ * what it would be, as とき does in するとき, though と is すると to a tap.
  */
 async function wordByTapsAt(
   at: number,
@@ -1754,9 +1755,14 @@ async function wordByTapsAt(
   tapAt: (place: number) => Promise<LookupResult | null>,
 ): Promise<LookupResult | null> {
   let word: LookupResult | null = null;
+  let shorter: LookupResult | null = null;
   for (let place = at; place < end; ) {
     const tapped = await tapAt(place);
-    if (tapped?.matchStart !== at) break;
+    const start = tapped?.matchStart ?? at;
+    if (start > at && start < place) return shorter ?? word;
+    // A tap on な of しかなかった answers しか, which does not reach it.
+    if (!tapped || start !== at || at + tapped.matchedText.length <= place) break;
+    shorter = word;
     word = tapped;
     place = at + tapped.matchedText.length;
   }
