@@ -2318,7 +2318,8 @@ same for 500,926 spellings and pieces of text.
   かと 過渡, かとい 勝つ in かということ, いド 緯度 in すばらしいドラマ, and in the books ホホ 頬 in ホホホ. To mend the tap mends them.
 - **Words whose tags do not say that they inflect.** A tap refuses them and a drag does not, see the section before
   this one. A drag over just the word still answers it, but それはひどすぎたと思う has 火, 途 and 過ぎる, where it had 酷すぎる.
-  So have し得た, なし得た, 信ずれば, 早すぎた, 人気のあった, ざあました and って言った. None is in the 4,000 sentences. What the drag had
+  So had し得た, なし得た, 信ずれば and 早すぎた, all mended since, see "A verb on a stem lends its class". 人気のあった, ざあました and
+  って言った are still so. None is in the 4,000 sentences. What the drag had
   from that permission there and has no longer is mostly もい, でい, だとい and った.
 - どしたくない 度する in a drag that begins inside など, な[どしたくない].
 
@@ -2371,7 +2372,7 @@ character to every other in 500 sentences, asked more than 1.9 taps for a charac
 
 **Accepted, by name.** The counts are taps in all 152,571 Tatoeba sentences that have an index, unless it says otherwise:
 
-- のだ before そうだ, ろうか and けど is の. In a drag のだそうだ is の, だそう 出す and だ, and のだけれど has 抱く: 6 of 60,000 sentences.
+- のだ before そうだ, ろうか and けど is の. In a drag のだそうだ is の, だそう 出す and だ, and のだけれど has 抱く: 3 of 60,000 sentences, and のだけど 3.
 - には is に, the most frequent of all, 54 of 119 in 60,000 sentences: before はなれない, はもってこい, いろいろ, どうしても,
   まったく and たいてい. The next word mostly survives, but not 大抵 in 夏にはたいてい.
 - とき is と, 36: before いつも and いくら, behind it がくる, and in ときちょうど 基調, ときよく 清い and ときのこと 茸.
@@ -2392,6 +2393,30 @@ character to every other in 500 sentences, asked more than 1.9 taps for a charac
   before ならない, お母さん before と, 満タン before に. Part of what more it wins is その事 in
   その事故 and the like.
 - **The best answer that ends with the particle**, not the particle itself. It gave 谷 for に in 持ちだったに and とは in ことは.
+
+### A verb on a stem lends its class
+
+A tap in それはひどすぎたと思う answered 火, 途 and 過ぎる (JTN-226). It inflects a word only if its tags name a class that inflects, and
+酷すぎる is tagged `adj-pn`, which says where it stands. 1,880 entries are like this and end as a verb or an adjective can. Letting
+them all inflect matches 580,000 places in Tatoeba and the books, かった as かく 斯く and まして as まする, nearly all of it noise.
+
+What the wanted words share is their end, a verb that only follows a stem. So an entry whose tags are only `adj-f`, `adj-pn`,
+`exp`, `vz` or `v2a-s` inflects as its last verb (`inflectsAsItsLastVerb`), which reaches 93 entries:
+
+- **すぎる and 得る**, as an ichidan verb: 早過ぎる, 酷すぎる, なし得る, 変わり得る and し得る.
+- **ずる**, 88 of them, in the form of 信ずれば only. The others belong to 信じる. With all of them 残雪なおうずたかし had 応ずる.
+
+Every place where such a form can stand was tapped before and after, in all of Tatoeba, Bocchan, the six stories and a
+large Aozora sample, 405,672 sentences: 143 taps change. All were read, and one is no better, 変ずる in 豹変ずれば, where it was 豹変. Nothing changes in
+the 4,000 sentences, on taps or in drags, nor in Bocchan, and the furigana and the marking do not ask this.
+
+**Rejected:**
+
+- **`adj-f` and `adj-pn` as `exp`, without a class.** 15 taps are lost and none won in the 4,000 sentences: そう言って became one word
+  in そう言ってくれ, 間にあります too, and 全然なかった had 然る.
+- **The same for words of four characters or more.** That keeps out 然る, but そう言う and 間にある have four as 酷すぎる has, and
+  14 of the 15 are still lost. The length does not tell them apart, the last verb does: 言う and ある are words of their own there.
+- **A class for `vz` and `v2a-s` in `posTagsToTypeMask`.** The marking of saved words asks that too, and has none for them on purpose.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
