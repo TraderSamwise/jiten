@@ -7,7 +7,7 @@ import { ResetPassword, type SignIn } from "@/components/auth/ResetPassword";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
-import { answered, NOT_LOADED, SignInError } from "@/lib/clerk-errors";
+import { answered, clerkErrorMessage, NOT_LOADED, SignInError } from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
 import { useSafeGoBack } from "@/lib/navigation";
 
@@ -38,7 +38,7 @@ function SignInScreen() {
       (result.status as string) === "needs_client_trust"
     ) {
       // Client trust (new device) or MFA — send email verification code
-      await result.prepareSecondFactor({ strategy: "email_code" });
+      await answered(result, (r) => r.prepareSecondFactor({ strategy: "email_code" }));
       goTo("verification");
     } else {
       throw new Error(`Clerk wants something else: ${result.status}`);
@@ -48,21 +48,26 @@ function SignInScreen() {
   const handleSignIn = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      const result = await answered(
-        signIn,
-        ({ id }) => id,
-        () => signIn.create({ identifier: email, password }),
-      );
-      await proceed(result);
+      await proceed(await answered(signIn, (r) => r.create({ identifier: email, password })));
     }, "Sign in failed");
+
+  function handleReset(result: SignIn) {
+    goTo("password");
+    run(async () => {
+      try {
+        await proceed(result);
+      } catch (err) {
+        const cause = clerkErrorMessage(err, "Please sign in with it.");
+        throw new SignInError(`Your new password is set, but you are not signed in yet. ${cause}`);
+      }
+    }, "");
+  }
 
   const handleVerify = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      const result = await answered(
-        signIn,
-        ({ status }) => status,
-        () => signIn.attemptSecondFactor({ strategy: "email_code", code }),
+      const result = await answered(signIn, (r) =>
+        r.attemptSecondFactor({ strategy: "email_code", code }),
       );
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
@@ -72,7 +77,7 @@ function SignInScreen() {
   const handleResendCode = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      await signIn.prepareSecondFactor({ strategy: "email_code" });
+      await answered(signIn, (r) => r.prepareSecondFactor({ strategy: "email_code" }));
       setCode("");
     }, "Failed to resend code");
 
@@ -88,7 +93,7 @@ function SignInScreen() {
           <ResetPassword
             email={email}
             onChangeEmail={setEmail}
-            onReset={proceed}
+            onReset={handleReset}
             onBack={() => goTo("password")}
           />
         ) : step === "password" ? (

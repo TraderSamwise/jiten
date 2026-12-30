@@ -42,7 +42,12 @@ export async function startClerk(answer: (request: Request) => Answer) {
     const change = answer(request);
     if (isNew)
       resources[kind] = { object: kind.slice(0, -1).replace("ins", "in"), id: `${kind}_${++made}` };
-    return { response: Object.assign(resources[kind], change), client: null };
+    Object.assign(resources[kind], change);
+    const { sign_ins: sign_in, sign_ups: sign_up } = resources;
+    return {
+      response: resources[kind],
+      client: { object: "client", id: "client", sessions: [], sign_in, sign_up },
+    };
   };
 
   vi.stubGlobal("fetch", async (url: URL, init: RequestInit = {}) => {

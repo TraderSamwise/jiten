@@ -15,11 +15,16 @@ const NOTHING_TO_RESET = [
   "no_password_set",
 ];
 
+interface ResetFactor {
+  strategy: "reset_password_email_code";
+  emailAddressId: string;
+}
+
 interface ResetPasswordProps {
   email: string;
   onChangeEmail: (email: string) => void;
-  /** Signs in with what Clerk says once the new password is set. */
-  onReset: (signIn: SignIn) => Promise<void>;
+  /** The new password is set. Goes on with what Clerk says to that. */
+  onReset: (signIn: SignIn) => void;
   onBack: () => void;
 }
 
@@ -27,39 +32,38 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const { signIn, isLoaded } = useSignIn();
   const { error, loading, run, clearError } = useAuthRequest();
   const [step, setStep] = useState<"email" | "code" | "password">("email");
-  const [wasSent, setWasSent] = useState(false);
+  const [factor, setFactor] = useState<ResetFactor | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
 
-  async function askForCode() {
+  /** Null if there is no account with this address, or it has no password. */
+  async function findWayToReset() {
     if (!isLoaded) throw new SignInError(NOT_LOADED);
-    const attempt = await answered(
-      signIn,
-      ({ id }) => id,
-      () => signIn.create({ identifier: email.trim() }),
-    );
-    const factor = attempt.supportedFirstFactors?.find(
+    const attempt = await answered(signIn, (r) => r.create({ identifier: email.trim() }));
+    const found = attempt.supportedFirstFactors?.find(
       (f) => f.strategy === "reset_password_email_code",
     );
-    if (!factor) return false;
-    await answered(
-      attempt,
-      (r) => r.firstFactorVerification.strategy,
-      (r) =>
-        r.prepareFirstFactor({ strategy: factor.strategy, emailAddressId: factor.emailAddressId }),
-    );
-    return true;
+    return found ? { strategy: found.strategy, emailAddressId: found.emailAddressId } : null;
   }
 
-  const sendCode = () =>
+  /** Another code belongs to the same sign-in, so the last one stays good if this fails. */
+  async function askForCode(way: ResetFactor | null) {
+    if (!isLoaded) throw new SignInError(NOT_LOADED);
+    try {
+      const next = way ?? (await findWayToReset());
+      if (next) await answered(signIn, (r) => r.prepareFirstFactor(next));
+      return next;
+    } catch (err) {
+      if (NOTHING_TO_RESET.includes(clerkErrorCode(err) ?? "")) return null;
+      throw err;
+    }
+  }
+
+  const sendCode = (way: ResetFactor | null) =>
     run(async () => {
       if (!/\S@\S/.test(email)) throw new SignInError("Please enter your email address.");
       // Nobody is told that there is no such account: the next step looks the same.
-      const sent = await askForCode().catch((err) => {
-        if (NOTHING_TO_RESET.includes(clerkErrorCode(err) ?? "")) return false;
-        throw err;
-      });
-      setWasSent(sent);
+      setFactor(await askForCode(way));
       setCode("");
       setStep("code");
     }, "The code could not be sent");
@@ -67,11 +71,10 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const verifyCode = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      if (!wasSent) throw new SignInError(WRONG_CODE);
-      await answered(
-        signIn,
-        ({ status }) => status,
-        () => signIn.attemptFirstFactor({ strategy: "reset_password_email_code", code }),
+      if (!code.trim()) throw new SignInError("Please enter the code.");
+      if (!factor) throw new SignInError(WRONG_CODE);
+      await answered(signIn, (r) =>
+        r.attemptFirstFactor({ strategy: factor.strategy, code: code.trim() }),
       );
       setStep("password");
     }, "The code could not be checked");
@@ -79,12 +82,9 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const savePassword = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      const result = await answered(
-        signIn,
-        ({ status }) => status,
-        () => signIn.resetPassword({ password, signOutOfOtherSessions: true }),
+      onReset(
+        await answered(signIn, (r) => r.resetPassword({ password, signOutOfOtherSessions: true })),
       );
-      await onReset(result);
     }, "The password could not be changed");
 
   if (step === "email")
@@ -97,12 +97,12 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
           value={email}
           onChangeText={onChangeEmail}
           returnKeyType="go"
-          onSubmitEditing={sendCode}
+          onSubmitEditing={() => sendCode(null)}
         />
         <FormError error={error} />
         <Button
           label={loading ? "Sending..." : "Send code"}
-          onPress={sendCode}
+          onPress={() => sendCode(null)}
           disabled={loading}
         />
         <Button
@@ -132,7 +132,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
           className="mt-2"
           variant="ghost"
           label="Resend code"
-          onPress={sendCode}
+          onPress={() => sendCode(factor)}
           disabled={loading}
         />
         <Button

@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
-import { clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
+import { answered, clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
 import { useSafeGoBack } from "@/lib/navigation";
 
@@ -26,8 +26,8 @@ function SignUpScreen() {
     setError("");
     setLoading(true);
     try {
-      await signUp.create({ emailAddress: email, password });
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      await answered(signUp, (r) => r.create({ emailAddress: email, password }));
+      await answered(signUp, (r) => r.prepareEmailAddressVerification({ strategy: "email_code" }));
       setPendingVerification(true);
     } catch (err) {
       setError(clerkErrorMessage(err, "Sign up failed"));
@@ -41,7 +41,7 @@ function SignUpScreen() {
     setError("");
     setLoading(true);
     try {
-      const result = await signUp.attemptEmailAddressVerification({ code });
+      const result = await answered(signUp, (r) => r.attemptEmailAddressVerification({ code }));
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
       }
@@ -57,7 +57,7 @@ function SignUpScreen() {
     setError("");
     setLoading(true);
     try {
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      await answered(signUp, (r) => r.prepareEmailAddressVerification({ strategy: "email_code" }));
       setCode("");
     } catch (err) {
       setError(clerkErrorMessage(err, "Failed to resend code"));

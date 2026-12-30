@@ -46,15 +46,21 @@ export function clerkErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+/** Made anew from every answer of Clerk's, also from one that changes nothing. */
+interface FromAnswer {
+  firstFactorVerification?: object;
+  verifications?: object;
+}
+
 /**
- * Sends a request that is to change a `part` of Clerk's resource. On a phone, or in a browser
- * that is offline, one that does not get through ends without an error and changes nothing.
+ * Sends a request of Clerk's `signIn` or `signUp`. On a phone, or in a browser that is offline,
+ * one that does not get through ends without an error, and leaves the resource as it was.
  */
-export async function answered<T>(
+export async function answered<T extends FromAnswer>(
   resource: T,
-  part: (resource: T) => unknown,
   request: (resource: T) => Promise<T>,
 ): Promise<T> {
+  const part = (r: T) => r.firstFactorVerification ?? r.verifications;
   const before = part(resource);
   const result = await request(resource);
   if (part(result) === before) throw new SignInError(NO_CONNECTION);
