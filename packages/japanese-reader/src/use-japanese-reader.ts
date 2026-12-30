@@ -618,8 +618,8 @@ export function useJapaneseReader({
       // The tap reports offsets in its own clipped window; the placements are
       // offsets in the run. The tapped character is the fixed point of both.
       const start = (top.matchStart ?? tapOffset) - tapOffset + runOffset;
-      // The window fuses paragraphs, so a match can begin outside the run the
-      // tap landed in. Nothing painted there belongs to this word.
+      // A run ends at the first mark, and a word can go on behind one. Nothing
+      // painted outside the run belongs to this word.
       if (start < 0 || start + top.matchedText.length > run.length) return;
       const contained = bookmarksInsideSpan(
         run,

@@ -94,8 +94,8 @@ function findMatches(text: string, byRun: Map<string, [number, number][]>): Book
  * The visible run the tap landed in, and where in it the tap was.
  *
  * The tap's own text window is fifteen characters back and twenty forward, so
- * it clips runs at both ends and fuses paragraphs — it cannot be used to look
- * a placement up. This reports the run itself.
+ * it clips runs at both ends and cannot be used to look a placement up. This
+ * reports the run itself.
  */
 export function tappedRun(node: Node, offset: number): { run: string; offset: number } | null {
   let block: Node = node;

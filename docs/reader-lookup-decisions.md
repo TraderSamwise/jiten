@@ -2380,6 +2380,47 @@ same for 500,926 spellings and pieces of text.
 
 The marking of saved words has a splitter of its own, `segmentRun`, that cuts 637 of the same words. It is not changed here.
 
+### A word ends with its paragraph
+
+2026-12-30, JTN-244. The page has nothing between two paragraphs, and a tap sent the text of both as one.
+After a heading, a line of verse or a list, which end without a mark, a word could reach into the next:
+今日聞けば|かの幸 answered 馬鹿 for a tap on か, and 十二月二日|酔生夢死 二日酔い. A drag had the same around it.
+
+Now there is a line break where the page starts a new line (`getTextFromPosition()` and its neighbours in
+`reader-webview/src/text.ts`): between two blocks, a part of a paragraph on a line of its own among them, and at a
+`<br>`. The books that Aozora marks up have line breaks in their text already and get no second one. A line break is
+not one of the 15 and 20 characters. It is in no offset either: an answer cannot hold one, so what is marked lies on
+the side that was tapped.
+
+**A line break and not a cut.** A text that began with the paragraph would send each first character down the path
+for the start of a loaded text, `smartLookup()`, which knows no counts.
+
+Before and after, on 103 of the 147 books of JTN-223, the others being marked up by Aozora:
+
+| breaks                         |          tapped |   taps | reach across before | now | answer changed |
+| ------------------------------ | --------------: | -----: | ------------------: | --: | -------------: |
+| letters on both sides, words   |           5,760 | 31,500 |                 439 |   0 |            800 |
+| the same, words and names      | 1,440, a sample |  7,842 |                 114 |   0 |            206 |
+| up to 20 characters away       |   288, a sample |  6,372 |                  23 |   0 |             73 |
+| a space or a mark at the break |  3,135, sampled | 15,404 |                   0 |   0 |              0 |
+
+Of 100 changed answers, read at random, 73 are better, 23 were wrong and still are, and 4 are worse. Most of the
+breaks are in 一握の砂 and 神曲. Of 1,203 drags at such breaks 41 changed.
+
+On three parts of each of the 147 books, 141,004 taps send the same characters as before but for the line breaks, and
+68,562 drags too. What is marked before the answer is there changed only where it had run into another line.
+
+A drag over two paragraphs has the line break in its text too, as one in a book marked up by Aozora always had. So
+have what is copied and what is explained, where it is one of the 500 characters. The dictionary apps under "Open in" get
+the text without it, since theirs is a field for one line. Saved words and a long press look at one paragraph alone.
+
+**Accepted, by name:**
+
+- 朝はやく on は is はやく, 第三時 on 三 is 三時, 候 at the end of a line is こう and 諸天使 on 天 is 諸天. Each is what
+  the same tap answers behind a full stop.
+- A sentence of over 1,000 characters is cut anywhere to be loaded, and the page shows a new line there. A word at the
+  cut is no longer whole: 九執|暦. That was at 23 of 1,691 cuts, for books read from the start.
+
 ### A particle does not begin a word that the next character knows better
 
 A tap on か of どうすればいいのかわからない answered かわ 川, and one on わ, the next character, わからない (JTN-229). So it was with は of
@@ -3032,8 +3073,8 @@ segments identically and a lookup by text is exact wherever it succeeds.
 Two consequences had to be handled rather than hoped away:
 
 - **The tap's text window cannot be used to find a placement.** It is fifteen
-  characters back and twenty forward and it concatenates across paragraphs, so
-  the run it contains is clipped at both ends or fused with another. The
+  characters back and twenty forward, so the run it contains is clipped at both
+  ends, and until JTN-244 it was fused with that of the next paragraph too. The
   webview now reports the tapped run and the tap's offset within it
   (`tappedRun`), and `bookmarksInsideSpan` takes run coordinates.
 - **The matcher's copy of the page has to be cut where the DOM is cut.** The
@@ -3303,8 +3344,8 @@ segments identically and a lookup by text is exact wherever it succeeds.
 Two consequences had to be handled rather than hoped away:
 
 - **The tap's text window cannot be used to find a placement.** It is fifteen
-  characters back and twenty forward and it concatenates across paragraphs, so
-  the run it contains is clipped at both ends or fused with another. The
+  characters back and twenty forward, so the run it contains is clipped at both
+  ends, and until JTN-244 it was fused with that of the next paragraph too. The
   webview now reports the tapped run and the tap's offset within it
   (`tappedRun`), and `bookmarksInsideSpan` takes run coordinates.
 - **The matcher's copy of the page has to be cut where the DOM is cut.** The
