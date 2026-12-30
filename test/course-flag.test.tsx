@@ -239,6 +239,7 @@ it("leaves the course's mix-ups out of those of all lists", async () => {
       { entryId: 0, kanjiLiteral: a },
       { entryId: 0, kanjiLiteral: b },
       "visual_kanji",
+      0,
       list,
       mode,
     );

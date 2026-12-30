@@ -60,9 +60,10 @@ const WITHOUT_COURSE = `COALESCE(list_id, '') NOT LIKE '%${COURSE_LIST}%' AND NO
     AND COALESCE(practice_mode, '') LIKE 'rtk#_%' ESCAPE '#')` as const;
 
 /**
- * Where the answers that count for a list are stored, or those of all lists: a Smart Review
- * stores them under a list of its own, but they are answers to the words of this one. All
- * lists are without the course while that is off.
+ * Where the answers that count for a list are stored, or those of all lists. A Smart Review
+ * stores them under a list of its own, and Marked for Review under that same one
+ * (`listFlaggedIn()`), but they are answers to the words of this one. All lists are without
+ * the course while that is off.
  */
 export function answersOf(listId?: string | null): ListScope {
   if (listId) return listSet([listId, smartListIdFor(listId)]);

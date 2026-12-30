@@ -1,4 +1,4 @@
-import { classifyReaderReadingPattern } from "@tradersamwise/jiten-reader-core";
+import { classifyReaderReadingPattern, wordInNewForms } from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
   AUTO_DUAL_MIN_MATCH_LENGTH,
@@ -14,6 +14,19 @@ import {
 } from "./auto-name";
 import type { ReaderSqlDb } from "./backend";
 import {
+  beginsInsideNumber,
+  countAt,
+  counterBehindNumber,
+  endsInsideCount,
+  endsInsideNumber,
+  isParticleBehindSuffix,
+  readCount,
+  readingBehindTime,
+  startsWithCounter,
+  stopsInsideDigits,
+  wordsOutOfCounter,
+} from "./counts";
+import {
   ANY_TYPE_MASK,
   CONTRACTION_REASONS,
   SURU_NOUN_REASON,
@@ -24,27 +37,50 @@ import {
   posTagsToTypeMask,
 } from "./deinflect";
 import {
+  cutsKanjiWord,
+  isClearlyVerbForm,
+  kanaToParticle,
+  kanjiWordsAtEdges,
+  verbFormsAtEdges,
+} from "./kanji-word";
+import {
   getKanjiAsync,
   lookupExactJapanese,
   lookupExactJapaneseMany,
   lookupExactName,
+  inHiragana,
 } from "./lookup-db";
+import { tapInOldForms } from "./lookup-old-forms";
+import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   bareKunReadings,
   commonerFirst,
   entryInflects,
   isCommonWordFor,
+  isOnlyCounter,
   isSuffix,
+  isTail,
   kanaFit,
   ownsKanji,
   scoreKanaSpelling,
   sortByScoreAndUse,
   usageOfForm,
+  withoutImpossibleForms,
   wordOfLoneKanji,
   type Usage,
 } from "./usage";
-import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
+import {
+  beginsInsideSoreNi,
+  isCry,
+  isSeveralWordsHere,
+  isSeveralWordsInKana,
+  isSeveralWordsSomewhere,
+  runsAcrossWords,
+  mayBeSeveralWords,
+  withoutWordAndParticle,
+  wordsInFront,
+} from "./word-and-particle";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 
@@ -113,6 +149,21 @@ interface TapCandidate {
 /** でした, でして, でしたら and でしたり: the forms です has, and でございます too. */
 const COPULA_REASONS = new Set(["past", "te-form", "conditional", "tari"]);
 
+const ICHIDAN = posTagsToTypeMask(["v1"]);
+/** Tags that say where a word stands, 酷すぎる `adj-pn`, or a class that no rule undoes, 信ずる `vz`. */
+const NO_KNOWN_CLASS = /^(adj-f|adj-pn|exp|vt|vi|vz|v2a-s)$/;
+
+/**
+ * 酷すぎた, なし得た and 信ずれば, by a verb that only follows a stem. Not そう言う and 間にある,
+ * where the last verb is a word of its own: そう言って is そう and 言って.
+ */
+function inflectsAsItsLastVerb({ word, reasons }: TapCandidate, tags: string[]): boolean {
+  if (!tags.every((tag) => NO_KNOWN_CLASS.test(tag))) return false;
+  // The other forms of 信ずる are those of 信じる.
+  if (/.ずる$/.test(word)) return reasons.every((reason) => reason === "conditional");
+  return /.(すぎる|過ぎる|得る)$/.test(word);
+}
+
 /**
  * Whether the entry can be the part of speech the deinflection needed.
  *
@@ -133,6 +184,7 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
   const entryMask = posTagsToTypeMask(tags);
   if (entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0) return true;
+  if ((required & ICHIDAN) !== 0 && inflectsAsItsLastVerb(candidate, tags)) return true;
   // です has no verb class, yet でした is its past. Only its own forms: the rules read
   // it as a godan verb, and 英語でしましょう would be its polite volitional.
   const copula =
@@ -152,16 +204,35 @@ function neverInflects(entry: ReaderDictEntry): boolean {
   );
 }
 
+/** The cry 「ほう、そうか」 where ほう stands as one, and else what the dictionary has for `word`. */
+function entriesMeantHere(
+  word: string,
+  entries: ReaderDictEntry[],
+  before: string,
+  after: string,
+): ReaderDictEntry[] {
+  if (!isCry(word, before, after)) return entries;
+  return entries.filter(({ senses }) =>
+    senses.some((sense) => sense.partOfSpeech?.includes("int")),
+  );
+}
+
 /**
  * The entries a drag may answer for a candidate. It refuses one thing, an inflection of
  * what never inflects: 球界 is no reading of きゅうかく. The tap's stricter question loses
  * words here whose tags do not say that they inflect, 酷すぎる and って言う.
+ * `before` and `onPage`, the text from the candidate on, are for 今日は and ことに.
  */
 function entriesADragMayAnswer(
   candidate: TapCandidate,
   entries: ReaderDictEntry[],
+  before: string,
+  onPage: string,
 ): ReaderDictEntry[] {
-  return entries.filter(
+  const { word } = candidate;
+  const after = onPage.slice(word.length);
+  if (isSeveralWordsHere(word, before, after)) return [];
+  return entriesMeantHere(word, entries, before, after).filter(
     (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
   );
 }
@@ -221,7 +292,7 @@ function isCounterEntry(entry: ReaderDictEntry): boolean {
 }
 
 function entryMatchesSearchSurface(entry: ReaderDictEntry, surface: string): boolean {
-  const hiraganaSurface = toHiragana(surface);
+  const hiraganaSurface = inHiragana(surface);
   return (
     entry.kanji.some((kanji) => kanji.text === surface) ||
     entry.kana.some((kana) => kana.text === surface || kana.text === hiraganaSurface)
@@ -238,8 +309,6 @@ function hasExactEntrySurface(entry: ReaderDictEntry, matchedText: string): bool
 function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): boolean {
   return entry.kanji[0]?.text === matchedText || entry.kana[0]?.text === matchedText;
 }
-
-const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
 
 /**
  * Whether the page writes a count that the dictionary spells with digits, as it does the
@@ -275,8 +344,12 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // spelling of 自ずから/おのずから.
   if (isHeadwordEntrySurface(entry, context.matchedText)) score += 60;
   if (isClockCount(entry, context)) score += 200;
+  // ワン is spelled １ alone, and いち 一 first. But １ on a page is いち.
+  if (context.matchedText === "１" && entry.kanji[0]?.text === "一") score += 100;
   if (hasKana(context.matchedText) && !hasKanji(context.matchedText)) {
     score += scoreKanaSpelling(entry);
+    // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
+    if (context.matchedText === "ほう" && entry.kanji[0]?.text === "方") score += 10;
   }
 
   if (isCounterEntry(entry)) {
@@ -387,8 +460,7 @@ const ENDS_A_NOUN = /[\u30a0-\u30ff\u3005\u4e00-\u9fff\u3400-\u4dbf]$/;
 /** A suffix needs a noun in front of it, and a counter a number: 歳 is さい in 5歳, but とし in いい歳. */
 function standsAfter(entry: ReaderDictEntry, before: string): boolean {
   if (isSuffix(entry)) return ENDS_A_NOUN.test(before);
-  const isOnlyCounter = entry.senses[0]?.partOfSpeech?.every((tag) => tag === "ctr");
-  return !isOnlyCounter || NUMERAL.test(before.slice(-1));
+  return !isOnlyCounter(entry) || NUMERAL.test(before.slice(-1));
 }
 
 /** The word that the furigana reads over a kanji with no other kanji behind it, before the rest. */
@@ -422,18 +494,21 @@ async function usualWordOfLoneKanjiFirst(params: {
   return [usual, ...entries.filter((entry) => entry !== usual)];
 }
 
-/**
- * Whether the count is cut out of a longer one: 五人 has part of the number in 十五人,
- * and 二時 is the front of 二時間.
- */
-function isCutFromLongerCount(
+/** `beginsInsideNumber`, but not for a word that is no count, 百貨店 in 4百貨店. */
+async function cutsNumber(before: string, span: string, lookupOnce: LookupWord): Promise<boolean> {
+  if (!beginsInsideNumber(before, span)) return false;
+  const [, rest] = /^[十百千万億]+(.+)$/.exec(span) ?? [];
+  return !rest || isOfNumber(rest[0]) || (await startsWithCounter(rest, lookupOnce));
+}
+
+/** Whether the count is the front of a longer one, as 二時 is of 二時間. */
+function isFrontOfLongerCount(
   text: string,
   start: number,
   end: number,
   hints: ReadonlyMap<string, CounterHint>,
 ): boolean {
-  if (!NUMERAL.test(text[start]) && text[start] !== "何") return false;
-  if (start > 0 && NUMERAL.test(text[start - 1])) return true;
+  if (!isOfNumber(text[start])) return false;
   for (let to = end + 1; to <= text.length; to++) {
     if (hints.has(text.slice(start, to))) return true;
   }
@@ -457,7 +532,7 @@ async function buildCounterHintMap(
   if (!extDb || typeof extDb.getAllAsync !== "function" || surfaces.length === 0) return hints;
 
   const normalizedSurfaces = [...new Set(surfaces.map(normalizeDigitsToKanji))];
-  const hiraganaSurfaces = [...new Set(surfaces.map((surface) => toHiragana(surface)))];
+  const hiraganaSurfaces = [...new Set(surfaces.map(inHiragana))];
   if (normalizedSurfaces.length === 0 || hiraganaSurfaces.length === 0) return hints;
 
   const placeholdersKanji = normalizedSurfaces.map(() => "?").join(",");
@@ -473,7 +548,7 @@ async function buildCounterHintMap(
 
   for (const surface of surfaces) {
     const normalized = normalizeDigitsToKanji(surface);
-    const hiragana = toHiragana(surface);
+    const hiragana = inHiragana(surface);
     const written = rows.filter((row) => row.combined_kanji === normalized);
     const heard = NOT_COUNTED_FROM_KANA.test(hiragana)
       ? []
@@ -483,6 +558,107 @@ async function buildCounterHintMap(
     hints.set(surface, { countedForms: new Set(spelled.map((row) => row.combined_kanji)) });
   }
 
+  return hints;
+}
+
+/** The most characters of a word that a tap looks for. */
+const LONGEST_TAP = 15;
+/** Few enough that the first word of a long drag does not wait for the rest. */
+const PLACES_ASKED_AT_ONCE = 40;
+
+/** What one tap has asked the dictionary, for a drag that asks a tap at every place. */
+interface TapCaches {
+  entries: ReturnType<typeof makeEntryCache>;
+  kanji: Map<string, KanjiReadingRecord>;
+  hints: Map<string, CounterHint | null>;
+  readings: Map<string, SpanReadings>;
+}
+
+/** What a span can be before the dictionary is asked. A number in digits goes between the two. */
+interface SpanReadings {
+  inflected: TapCandidate[];
+  respelled: TapCandidate[];
+}
+
+function makeTapCaches(dictDb: ReaderSqlDb): TapCaches {
+  return {
+    entries: makeEntryCache(dictDb),
+    kanji: new Map(),
+    hints: new Map(),
+    readings: new Map(),
+  };
+}
+
+async function readingsOfSpan(
+  span: string,
+  dictDb: ReaderSqlDb,
+  caches: TapCaches,
+): Promise<SpanReadings> {
+  const known = caches.readings.get(span);
+  if (known) return known;
+  const respelled: TapCandidate[] = particleVariants(span).map((word) => ({
+    word,
+    reasons: [],
+    particleSwapped: true,
+  }));
+  // Its one kanji written as a reading instead: the same surface written another way and not an
+  // inflection, so it has no reason and must not collect the bonus of inflected matches.
+  // kanaSpellings owns the "exactly one kanji" test.
+  const { literal } = kanaSpellings(span, []);
+  if (literal) {
+    if (!caches.kanji.has(literal)) {
+      caches.kanji.set(literal, await getKanjiAsync(dictDb, literal));
+    }
+    const record = caches.kanji.get(literal);
+    const readings = record ? [...record.readingsOn, ...record.readingsKun] : [];
+    for (const word of record ? kanaSpellings(span, readings).spellings : []) {
+      respelled.push({ word, reasons: [], spelledKanji: literal });
+    }
+  }
+  const readingsOfIt = { inflected: deinflect(span), respelled };
+  caches.readings.set(span, readingsOfIt);
+  return readingsOfIt;
+}
+
+/** Asks at once for all that taps from `start` to `end` ask one after another. */
+async function prefetchTaps(
+  text: string,
+  start: number,
+  end: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  caches: TapCaches,
+): Promise<void> {
+  const spans = new Set<string>();
+  for (let from = Math.max(0, start - LONGEST_TAP + 1); from < Math.min(end, text.length); from++) {
+    for (let length = 1; length <= LONGEST_TAP && from + length <= text.length; length++) {
+      if (from + length > start) spans.add(text.slice(from, from + length));
+    }
+  }
+  const words: string[] = [];
+  for (const span of spans) {
+    const { inflected, respelled } = await readingsOfSpan(span, dictDb, caches);
+    for (const { word } of inflected) words.push(word);
+    for (const { word } of respelled) words.push(word);
+  }
+  await counterHintsOf([...spans], extDb, caches.hints);
+  await caches.entries.prefetch(words);
+}
+
+/** `buildCounterHintMap` for `surfaces` alone, which asks only for those not in `known`. */
+async function counterHintsOf(
+  surfaces: string[],
+  extDb: ReaderSqlDb | null | undefined,
+  known: TapCaches["hints"],
+): Promise<Map<string, CounterHint>> {
+  const missing = surfaces.filter((surface) => !known.has(surface));
+  const found = await buildCounterHintMap(missing, extDb);
+  for (const surface of missing) known.set(surface, found.get(surface) ?? null);
+  const hints = new Map<string, CounterHint>();
+  for (const surface of surfaces) {
+    const hint = known.get(surface);
+    if (hint) hints.set(surface, hint);
+  }
   return hints;
 }
 
@@ -522,16 +698,14 @@ function isKanaChar(ch?: string): boolean {
  * fused to the front of a loanword. Katakana into hiragana is left open,
  * because that is how ググる, サボる and ノックする are built, and the long
  * vowel mark and the iteration marks are not treated as katakana here: they
- * attach to kana of either script (ねー, そうねー).
+ * attach to kana of either script (ねー, そうねー). Nor is a vowel, a small kana
+ * or ン that stands alone, as books write へエ, まア, ちょッと and あかン坊.
+ * `next` is the two characters behind the span: は|イ is the front of はイエス and はイ・ビョンホン, not of はイ・・・.
  */
-function startsInHiraganaAndReachesKatakana(substr: string): boolean {
-  const first = substr.codePointAt(0);
-  if (first === undefined || first < 0x3041 || first > 0x309f) return false;
-  for (const ch of substr) {
-    const code = ch.codePointAt(0)!;
-    if (code >= 0x30a1 && code <= 0x30fa) return true;
-  }
-  return false;
+function startsInHiraganaAndReachesKatakana(substr: string, next = ""): boolean {
+  if (!/^[ぁ-ゟ]/.test(substr)) return false;
+  const run = /[ァ-ヺ]([ァ-ヺー]|・(?!・))/.exec(substr + next);
+  return (!!run && run.index < substr.length) || /[カ-ヂツ-モヤユヨ-ヲヴ-ヺ]/.test(substr);
 }
 
 function isKanjiChar(ch?: string): boolean {
@@ -570,7 +744,7 @@ function wordExactButRarelySpelled(result: LookupResult): boolean {
   for (const entry of result.entries) {
     if (!entry.common) continue;
     for (const kanji of entry.kanji) {
-      if (kanji.text === result.matchedText) return !kanji.common;
+      if (isSpelling(kanji.text, result.matchedText)) return !kanji.common;
     }
   }
   return false;
@@ -579,10 +753,14 @@ function wordExactButRarelySpelled(result: LookupResult): boolean {
 function topWordExactSurfaceMatch(result: LookupResult): boolean {
   return result.entries.some(
     (entry) =>
-      entry.kanji.some((k) => k.text === result.matchedText) ||
+      entry.kanji.some((k) => isSpelling(k.text, result.matchedText)) ||
       entry.kana.some((k) => k.text === result.matchedText),
   );
 }
+
+/** 沢山 is how the dictionary spells 澤山. */
+const isSpelling = (listed: string, onPage: string) =>
+  listed === onPage || listed === wordInNewForms(onPage);
 
 /**
  * The surface is how a name is WRITTEN, not merely how one is read. ためだった
@@ -840,23 +1018,212 @@ function makeEntryCache(dictDb: ReaderSqlDb) {
 
 type LookupWord = (word: string) => Promise<ReaderDictEntry[]>;
 
-/** `deinflect` finds 行う at 行った before 行く. See `commonerFirst`. */
+/**
+ * `deinflect` finds 行う at 行った before 行く, see `commonerFirst`. 話している is the common verb 話す, and
+ * not 話 with する, which 話 is not listed with. こうしている stays 斯う, as 抗す is rare.
+ */
 async function inOrderOfUse(
   candidates: TapCandidate[],
   lookupOnce: LookupWord,
 ): Promise<TapCandidate[]> {
   const usage = new Map<TapCandidate, Usage>();
+  const commonVerbs = new Set<TapCandidate>();
+  const nounsWithSuru = new Set<TapCandidate>();
   for (const candidate of candidates) {
     if (candidate.reasons.length === 0) continue;
     const { word } = candidate;
-    const verbs = (await lookupOnce(word)).filter(
+    const entries = await lookupOnce(word);
+    const viaSuru = candidate.reasons.includes(SURU_NOUN_REASON);
+    // 落ちたりもしている is も and している and not 燃やす, and もうしている is もう and not 申す.
+    const isNoNoun = isParticle(word, entries) || (!hasKanji(word) && entries.some(isAdverbInKana));
+    if (viaSuru && !isNoNoun && !entries.some(entryTakesSuru)) nounsWithSuru.add(candidate);
+    const verbs = entries.filter(
       (entry) => usageOfForm(entry, word) && entryAdmitsTapInflection(candidate, entry),
     );
     const [likeliest] = sortByScoreAndUse(verbs, word, () => 0);
     const used = likeliest && usageOfForm(likeliest, word);
     if (used) usage.set(candidate, used);
+    if (used && likeliest.common && !viaSuru) commonVerbs.add(candidate);
   }
-  return commonerFirst(candidates, (candidate) => usage.get(candidate) ?? null);
+  const kept = withoutImpossibleForms(
+    candidates.filter((candidate) => commonVerbs.has(candidate) || nounsWithSuru.has(candidate)),
+    (candidate) => ({
+      takesEnding: commonVerbs.has(candidate),
+      inflects: false,
+      steps: candidate.reasons.length,
+      guessed: candidateIsGuess(candidate),
+    }),
+  );
+  return commonerFirst(
+    candidates.filter((candidate) => !nounsWithSuru.has(candidate) || kept.includes(candidate)),
+    (candidate) => usage.get(candidate) ?? null,
+  );
+}
+
+/** する and what stands for it in a form: できる, される and させる are entries of their own. */
+const SURU_WORDS = new Set(["する", "できる", "される", "させる"]);
+/** What でも is besides a particle: a conjunction, and とも a phrase. ほど is a noun as well. */
+const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
+
+function isExpression({ senses }: ReaderDictEntry): boolean {
+  return !!senses[0]?.partOfSpeech?.includes("exp");
+}
+
+/** First of all a particle, a form of だ or an expression, as に就いて. */
+function isFunctionWord({ senses }: ReaderDictEntry): boolean {
+  return !!senses[0]?.partOfSpeech?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag));
+}
+
+function isConjunction({ senses }: ReaderDictEntry): boolean {
+  return senses.some(({ partOfSpeech: tags }) => tags?.includes("conj"));
+}
+
+const PARTICLE_OF_ONE_KANA = /^[のがをにはへともやかで]/;
+
+/** を and は, and what the dictionary has as a particle only, から and ばかり. Not the す of すする. */
+function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
+  if (word.length === 1) return PARTICLE_OF_ONE_KANA.test(word);
+  return entries.some(({ common, senses }) => {
+    const tags = senses.map(({ partOfSpeech }) => partOfSpeech ?? []);
+    const isParticleSense = (sense: string[]) => sense.includes("prt");
+    return (
+      common &&
+      tags.some(isParticleSense) &&
+      tags.every((sense) => isParticleSense(sense) || sense.every((tag) => FUNCTION_TAGS.has(tag)))
+    );
+  });
+}
+
+/** Behind these stands neither a particle nor the end of a word. */
+const SENTENCE_START = /(^|[\s。．！？!?「『（(〔［【〈《“"])$/;
+const isParticleOfOneKana = (word: string) => word.length === 1 && PARTICLE_OF_ONE_KANA.test(word);
+
+interface FoundAt {
+  result: LookupResult;
+  start: number;
+}
+
+/**
+ * Whether the shorter of two answers is only the front of the longer, where a sentence begins: へ of へえ and
+ * 芝 of しばし, which score more as they are common. それ of それは is not, as it leaves a particle, nor is もう
+ * of もうこわくない, whose next word reaches further than もうこ 猛虎.
+ */
+async function cutsWordAtStart(
+  text: string,
+  { result: longer, start }: FoundAt,
+  { result: shorter, start: shorterStart }: FoundAt,
+  { lookupOnce, prefetch }: ReturnType<typeof makeEntryCache>,
+): Promise<boolean> {
+  const [word, front] = [longer.matchedText, shorter.matchedText];
+  if (shorterStart !== start || !word.startsWith(front)) return false;
+  // As one word ひどい風 is a bad cold, ひどい風邪.
+  if (hasKanji(word) || longer.deinflectReasons.length > 0) return false;
+  if (!SENTENCE_START.test(text.slice(0, start))) return false;
+  // That of a quotation stands there too: 今日は！　とすぼめた is not 賭す.
+  if (front === "と") return false;
+  const left = word.slice(front.length);
+  if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) return false;
+  // この子 and その木 in kana are not 海鼠子 and その気.
+  if (/^[こそあど]の$/.test(front)) return false;
+
+  const rest = text.slice(start + front.length);
+  const reachesFurther: string[] = [];
+  for (let len = left.length + 1; len <= Math.min(rest.length, 8); len++) {
+    const next = rest.slice(0, len);
+    // あ of やあジョン and what follows is not 味.
+    if (startsInHiraganaAndReachesKatakana(next, rest.slice(len, len + 2))) break;
+    // また|なのか is not またな.
+    if (isSeveralWordsInKana(next)) return false;
+    reachesFurther.push(next);
+  }
+  await prefetch(reachesFurther);
+  for (const candidate of reachesFurther.flatMap(deinflect)) {
+    const entries = await lookupOnce(candidate.word);
+    if (entries.some((entry) => entry.common && entryAdmitsTapInflection(candidate, entry))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** もう and また, which are usually in kana. なお and みな are 直す and 見なす in なおしている and みなしている. */
+function isAdverbInKana(entry: ReaderDictEntry): boolean {
+  return (
+    kanaFit(entry) === 2 && entry.senses.some(({ partOfSpeech: tags }) => tags?.includes("adv"))
+  );
+}
+
+interface WordAndSuru {
+  word: LookupResult;
+  suru: LookupResult;
+  isParticle: boolean;
+}
+
+/**
+ * The two words that `span` is, を and した for をした, or null. する may follow any noun, so the
+ * rules take をした for one word, the noun を. No word of one kana takes する, and no particle.
+ */
+async function splitBeforeSuru(span: string, lookupOnce: LookupWord): Promise<WordAndSuru | null> {
+  for (const { word, reasons } of deinflect(span)) {
+    if (!reasons.includes(SURU_NOUN_REASON) || !span.startsWith(word)) continue;
+    const entries = await lookupOnce(word);
+    const particle = isParticle(word, entries);
+    if (entries.length === 0 || !(particle || /^[ぁ-ヿ]$/.test(word))) continue;
+    const rest = span.slice(word.length);
+    const [form] = deinflect(rest)
+      .filter((candidate) => SURU_WORDS.has(candidate.word))
+      .sort((a, b) => a.reasons.length - b.reasons.length);
+    if (!form) continue;
+    const verbs = (await lookupOnce(form.word)).filter(
+      (entry) => entryInflects(entry) && entryAdmitsTapInflection(form, entry),
+    );
+    if (verbs.length === 0) continue;
+    return {
+      word: asWordLookupResult({
+        matchedText: word,
+        entries: sortEntriesForMatchedSurface(entries, word, rest),
+        deinflectReasons: [],
+      }),
+      suru: asWordLookupResult({
+        matchedText: rest,
+        entries: sortEntriesForMatchedSurface(verbs, rest, "", null, form.word),
+        deinflectReasons: form.reasons,
+      }),
+      isParticle: particle,
+    };
+  }
+  return null;
+}
+
+/**
+ * What else `span` is: 枯らす for からした, 啜る for すする. A rare word is no reason against a
+ * particle, がした is not 臥す, but it is one against 酢 and する, and so is しかしながら.
+ */
+async function otherThanSuru(
+  span: string,
+  { isParticle: rareIsNone }: WordAndSuru,
+  lookupOnce: LookupWord,
+): Promise<LookupResult | null> {
+  for (const candidate of await inOrderOfUse(deinflect(span), lookupOnce)) {
+    if (candidate.reasons.includes(SURU_NOUN_REASON)) continue;
+    const entries = (await lookupOnce(candidate.word)).filter((entry) =>
+      entryAdmitsTapInflection(candidate, entry),
+    );
+    const isConjunctionAsWritten = candidate.word === span && entries.some(isConjunction);
+    if (!isConjunctionAsWritten && !entries.some(({ common }) => common || !rareIsNone)) continue;
+    return asWordLookupResult({
+      matchedText: span,
+      entries: sortEntriesForMatchedSurface(entries, span, "", null, candidate.word),
+      deinflectReasons: candidate.reasons,
+    });
+  }
+  return null;
+}
+
+/** `splitBeforeSuru`, unless the span is another word. */
+async function wordAndSuru(span: string, lookupOnce: LookupWord): Promise<WordAndSuru | null> {
+  const split = await splitBeforeSuru(span, lookupOnce);
+  return split && !(await otherThanSuru(span, split, lookupOnce)) ? split : null;
 }
 
 /**
@@ -1032,6 +1399,7 @@ function scoreTapCandidate(
   result: LookupResult,
   start: number,
   hasCommon: boolean,
+  isVerbBehindKanji: boolean,
 ): number {
   const length = [...result.matchedText].length;
   let score = length * 100;
@@ -1051,7 +1419,7 @@ function scoreTapCandidate(
   else if (tapCandidateStartsAtKanaRunStart(text, start)) score += 50;
   else if (tapCandidateStartsMidKanaRun(text, start)) score -= 65;
 
-  if (tapCandidateStartsMidKanjiRun(text, start)) score -= 140;
+  if (tapCandidateStartsMidKanjiRun(text, start) && !isVerbBehindKanji) score -= 140;
   if (tapCandidateEndsMidKanjiRun(text, start, result.matchedText)) score -= 140;
   if (tapCandidateEndsBeforeKanaContinuation(text, start, result.matchedText)) score -= 120;
   if (hasCommon) score += 120;
@@ -1073,6 +1441,15 @@ function chooseAutoLookupVariants(
 
   const taggedNames = nameResults.map(asNameLookupResult);
   const bestName = taggedNames[0];
+  // No word of the dictionary, so a name has to show here what it shows against a shorter word:
+  // 八代 is mostly やしろ, but nobody was seen with 五十人, いとひと.
+  if (wordResult.countReading && bestName.matchedText.length <= wordResult.matchedText.length) {
+    const { matchedText, nameMatches } = bestName;
+    return matchedText === wordResult.matchedText &&
+      nameMayOverrideShorterWord(matchedText, nameMatches?.[0]?.freq)
+      ? [bestName, taggedWord]
+      : [taggedWord];
+  }
   const wordExactSurface = topWordExactSurfaceMatch(taggedWord);
   const wordHasCommon = taggedWord.entries.some((entry) => entry.common);
   const nameConfidence = computeAutoNameConfidence(
@@ -1258,7 +1635,7 @@ export async function selectionLookup(
     options,
   );
   const trimmed = text.trim();
-  if (wordsInFront(trimmed).length === 0) return;
+  if (!mayBeSeveralWords(trimmed)) return;
   const lookalikes = (await lookupExactJapanese(dictDb, trimmed)).filter(
     ({ id }) => !shown.has(id),
   );
@@ -1284,14 +1661,17 @@ async function lookupWordsOfSelection(
   onResult: (result: LookupResult) => void,
   options?: SelectionOptions,
 ): Promise<void> {
-  const { lookupOnce } = makeEntryCache(dictDb);
+  const caches = makeTapCaches(dictDb);
+  const { lookupOnce } = caches.entries;
   const trimmed = text.trim();
   if (!trimmed) return;
-  const prefix = options?.prefix || "";
-  const suffix = options?.suffix || "";
-  const expandedForHints = prefix + trimmed + suffix;
+  // A line break that a drag takes with it still parts it from the text around.
+  const [startsLine, endsLine] = [/^\s*[\r\n]/.test(text), /[\r\n]\s*$/.test(text)];
+  const prefix = (options?.prefix ?? "") + (startsLine ? "\n" : "");
+  const suffix = (endsLine ? "\n" : "") + (options?.suffix ?? "");
+  const surroundings = prefix + trimmed + suffix;
   const counterHints = await buildCounterHintMap(
-    generateSubstrings(expandedForHints, Math.min(expandedForHints.length, 20)),
+    generateSubstrings(surroundings, Math.min(surroundings.length, 20)),
     options?.extendedDb,
   );
 
@@ -1302,7 +1682,13 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  const exactSelection = [...trimmed].length >= 2 ? await lookupOnce(trimmed) : [];
+  // 後に is ご and に behind 二日, though the drag spells のちに.
+  const isSuffixOfTime =
+    readingBehindTime(prefix, trimmed[0]) && isParticleBehindSuffix(trimmed.slice(1));
+  const isOneWord =
+    [...trimmed].length >= 2 && !isSuffixOfTime && !isSeveralWordsHere(trimmed, prefix, suffix);
+  const found = isOneWord ? await lookupOnce(trimmed) : [];
+  const exactSelection = entriesMeantHere(trimmed, found, prefix, suffix);
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
       asWordLookupResult({
@@ -1350,6 +1736,17 @@ async function lookupWordsOfSelection(
       const maxStart = Math.min(selStart, expanded.length - len);
       for (let start = minStart; start <= maxStart; start++) {
         const substr = expanded.slice(start, start + len);
+        if (await cutsNumber(expanded.slice(0, start), substr, lookupOnce)) continue;
+        if (stopsInsideDigits(substr, expanded.slice(start + len))) continue;
+        if (runsAcrossWords(expanded, start, start + len)) continue;
+        const split = await wordAndSuru(substr, lookupOnce);
+        if (split) {
+          if (exactSelection.length > 0) return;
+          const suruStart = start + split.word.matchedText.length;
+          if (selStart < suruStart) onResult(split.word);
+          if (selEnd > suruStart) onResult(split.suru);
+          return;
+        }
         const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
         let best: LookupResult | null = null;
@@ -1362,6 +1759,8 @@ async function lookupWordsOfSelection(
           const entries = entriesADragMayAnswer(
             candidate,
             entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+            expanded.slice(0, start),
+            expanded.slice(start),
           );
           if (entries.length > 0) {
             if (!guessed) literalMatched = true;
@@ -1399,11 +1798,24 @@ async function lookupWordsOfSelection(
 
   if (exactSelection.length > 0) return;
 
+  const split = await wordAndSuru(trimmed, lookupOnce);
+  if (split) {
+    onResult(split.word);
+    onResult(split.suru);
+    return;
+  }
+
   // Try deinflecting the full selected text
-  const fullCandidates = await inOrderOfUse(deinflect(trimmed), lookupOnce);
+  const isForm = !runsAcrossWords(surroundings, prefix.length, prefix.length + trimmed.length);
+  const fullCandidates = isForm ? await inOrderOfUse(deinflect(trimmed), lookupOnce) : [];
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
-    const entries = entriesADragMayAnswer(candidate, await lookupOnce(candidate.word));
+    const entries = entriesADragMayAnswer(
+      candidate,
+      await lookupOnce(candidate.word),
+      prefix,
+      trimmed + suffix,
+    );
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
         entries,
@@ -1426,7 +1838,52 @@ async function lookupWordsOfSelection(
   // Walk through the selection, finding each word and advancing
   const seenEntryIds = new Set<number>();
   let pos = 0;
+  let askedUntil = 0;
+  const taps = new Map<number, LookupResult | null>();
+  const tapAt = async (place: number): Promise<LookupResult | null> => {
+    const known = taps.get(place);
+    if (known !== undefined) return known;
+    if (place >= askedUntil) {
+      askedUntil = place + PLACES_ASKED_AT_ONCE;
+      // One more, as a tap can ask the next character.
+      const end = Math.min(askedUntil, prefix.length + trimmed.length) + 1;
+      await prefetchTaps(surroundings, place, end, dictDb, options?.extendedDb, caches);
+    }
+    // As much on either side as the reader sends with a tap.
+    const from = Math.max(0, place - 15);
+    const [result] = await smartLookupWithOffset(
+      surroundings.slice(from, place + 20),
+      place - from,
+      dictDb,
+      options?.extendedDb,
+      undefined,
+      caches,
+    );
+    const answer = result ? { ...result, matchStart: from + (result.matchStart ?? 0) } : null;
+    taps.set(place, answer);
+    return answer;
+  };
 
+  /** 年生 behind 6年, where 生 alone is なま. But 生まれ behind 1995年 is the longer word. */
+  const tailOfCount = async (start: number, end: number): Promise<LookupResult | null> => {
+    const selectionEnd = prefix.length + trimmed.length;
+    const tail = end < selectionEnd ? await tapAt(end) : null;
+    const from = tail?.matchStart ?? end;
+    const to = from + (tail?.matchedText.length ?? 0);
+    if (!tail || from <= start || from >= end || to > selectionEnd) return null;
+    if (!isTail(tail.entries[0]) || !hasKanji(surroundings.slice(end, to))) return null;
+    const next = await findFirstWord(
+      dictDb,
+      surroundings.slice(0, end),
+      surroundings.slice(end, end + LONGEST_TAP),
+      lookupOnce,
+      new Set(),
+      counterHints,
+    );
+    return next && next.matchLength > to - end ? null : tail;
+  };
+
+  const seenCounts = new Set<string>();
   while (pos < trimmed.length) {
     // Skip punctuation and whitespace
     if (/[\s、。「」『』（）\u3000]/.test(trimmed[pos])) {
@@ -1434,40 +1891,113 @@ async function lookupWordsOfSelection(
       continue;
     }
 
-    // At the start, try expanding the first word into the prefix
-    if (pos === 0 && prefix.length > 0) {
-      const boundaryResult = await findBoundaryWord(
-        dictDb,
-        prefix,
-        trimmed.slice(0, 15),
-        lookupOnce,
-        seenEntryIds,
-        counterHints,
-      );
-      if (boundaryResult) {
-        for (const e of boundaryResult.result.entries) seenEntryIds.add(e.id);
-        onResult(asWordLookupResult(boundaryResult.result));
-        pos += boundaryResult.selectionCharsConsumed;
-        continue;
-      }
-    }
-
+    // Longest first alone joins a particle to the next word: 私のこと had のこ 鋸 and と.
+    const at = prefix.length + pos;
     const remaining = trimmed.slice(pos);
     // Extend with suffix so words at the end of the selection can be
     // found even when the selection cuts them short (e.g. 姿 → 姿勢)
     const textToSearch = suffix.length > 0 ? remaining + suffix.slice(0, 10) : remaining;
-    const wordResult = await findFirstWord(
-      dictDb,
-      prefix + trimmed.slice(0, pos),
-      textToSearch,
-      lookupOnce,
-      seenEntryIds,
-      counterHints,
-    );
+    const longestMatch = (longest?: number) =>
+      findFirstWord(
+        dictDb,
+        surroundings.slice(0, at),
+        textToSearch,
+        lookupOnce,
+        seenEntryIds,
+        counterHints,
+        remaining.length,
+        longest,
+      );
+
+    /** At the start, try expanding the first word into the prefix. */
+    const expandsIntoPrefix = async () => {
+      if (pos > 0 || prefix.length === 0) return false;
+      const boundaryResult = await findBoundaryWord(
+        dictDb,
+        prefix,
+        trimmed.slice(0, 15),
+        trimmed.slice(15) + suffix,
+        lookupOnce,
+        seenEntryIds,
+        counterHints,
+      );
+      if (!boundaryResult) return false;
+      for (const result of boundaryResult.results) {
+        for (const e of result.entries) seenEntryIds.add(e.id);
+        onResult(asWordLookupResult(result));
+      }
+      pos += boundaryResult.selectionCharsConsumed;
+      return true;
+    };
+
+    if (readingBehindTime(surroundings.slice(0, at), surroundings[at])) {
+      const tap = await tapAt(at);
+      // 数年間 where the selection begins at 間, but 間 behind 三日: the tap knows 日間 from 年間.
+      if (tap && (tap.matchStart ?? at) < at && (await expandsIntoPrefix())) continue;
+      const answer = tap?.matchStart === at ? tap : (await longestMatch())?.results[0];
+      const ofTime = await suffixBehindTime(surroundings, at, answer, lookupOnce);
+      // に behind 後 is a word by itself: にど is no word in 後にどんな. But には and にも are.
+      const withNi = /^後に(?![はも])/.exec(surroundings.slice(at))?.[0];
+      const particle =
+        ofTime && withNi && remaining.length > 1
+          ? await suffixBehindTime(
+              surroundings,
+              at + 1,
+              { ...ofTime, matchedText: withNi, matchStart: at },
+              lookupOnce,
+            )
+          : null;
+      for (const result of [ofTime, particle]) {
+        const entries = result?.entries.filter(({ id }) => !seenEntryIds.has(id)) ?? [];
+        for (const { id } of entries) seenEntryIds.add(id);
+        if (result && entries.length > 0) onResult({ ...result, entries, matchStart: undefined });
+        pos += result ? 1 : 0;
+      }
+      if (ofTime) continue;
+    }
+
+    const tapped = await wordByTapsAt(at, prefix.length + trimmed.length, tapAt);
+    const length = tapped?.matchedText.length ?? 0;
+    // A word that the end of the selection cuts is completed, but no further than without the tap.
+    const isTapped =
+      length <= remaining.length || length <= ((await longestMatch())?.matchLength ?? 0);
+    if (tapped && isTapped) {
+      // A kanji standing alone keeps the order that a drag gives its words.
+      const count = countAt(surroundings, at);
+      const isLoneKanji = length === 1 && isKanjiChar(tapped.matchedText) && !count?.isRestOfRange;
+      const isNew = tapped.countReading
+        ? !seenCounts.has(tapped.matchedText)
+        : !seenEntryIds.has(tapped.entries[0].id);
+      const ofKanji = isLoneKanji && (await longestMatch(1))?.results;
+      const answers = ofKanji || (isNew ? [tapped] : []);
+      const tail =
+        count?.start === at && count.end === at + length
+          ? await tailOfCount(at, at + length)
+          : null;
+      if (tail && !seenEntryIds.has(tail.entries[0].id)) answers.push(tail);
+      for (const answer of answers) {
+        // 18歳 and 19歳 are both the entry 歳.
+        const entries = answer.countReading
+          ? answer.entries
+          : answer.entries.filter(({ id }) => !seenEntryIds.has(id));
+        // Nor does ７時間 hide 時間 behind it.
+        if (answer.countReading) seenCounts.add(answer.matchedText);
+        else for (const { id } of entries) seenEntryIds.add(id);
+        onResult(asWordLookupResult({ ...answer, entries, matchStart: undefined }));
+      }
+      pos += tail ? tail.matchStart! + tail.matchedText.length - at : length;
+      continue;
+    }
+
+    if (await expandsIntoPrefix()) continue;
+
+    const wordResult = await longestMatch();
 
     if (wordResult) {
-      for (const e of wordResult.result.entries) seenEntryIds.add(e.id);
-      onResult(asWordLookupResult(wordResult.result));
+      for (const result of wordResult.results) {
+        for (const e of result.entries) seenEntryIds.add(e.id);
+        onResult(asWordLookupResult(result));
+      }
       pos += Math.min(wordResult.matchLength, remaining.length);
     } else {
       pos++;
@@ -1475,7 +2005,37 @@ async function lookupWordsOfSelection(
   }
 }
 
-/** Find the longest matching word at the start of text. */
+/**
+ * The word at `at` by the taps on it. A tap that answers a word from further in front is no answer
+ * here: は in あなたは何を is たは to it. The tap behind the word is asked as well, whether the word
+ * goes on: ま of まり is 間 to a tap, and り is まり. It does not where the next word begins inside
+ * what it would be, as とき does in するとき, though と is すると to a tap.
+ */
+export async function wordByTapsAt(
+  at: number,
+  end: number,
+  tapAt: (place: number) => Promise<LookupResult | null>,
+): Promise<LookupResult | null> {
+  let word: LookupResult | null = null;
+  let shorter: LookupResult | null = null;
+  for (let place = at; place < end; ) {
+    const tapped = await tapAt(place);
+    const start = tapped?.matchStart ?? at;
+    if (start > at && start < place) return shorter ?? word;
+    // A tap on な of しかなかった answers しか, which does not reach it. To go on from there would
+    // be to ask the same place for ever.
+    if (!tapped || start !== at || at + tapped.matchedText.length <= place) break;
+    shorter = word;
+    word = tapped;
+    place = at + tapped.matchedText.length;
+  }
+  return word;
+}
+
+/**
+ * Find the longest matching word at the start of text, or the two that it is with する. The verb
+ * is no answer where it begins after the `selected` characters, した for 仕事を|した.
+ */
 async function findFirstWord(
   dictDb: ReaderSqlDb,
   before: string,
@@ -1483,15 +2043,28 @@ async function findFirstWord(
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
-): Promise<{ result: LookupResult; matchLength: number } | null> {
-  const maxLen = Math.min(text.length, 15);
+  selected = text.length,
+  longest = 15,
+): Promise<{ results: LookupResult[]; matchLength: number } | null> {
+  const maxLen = Math.min(text.length, longest);
   const substrings = generateSubstrings(text, maxLen);
 
   for (const substr of substrings) {
+    if (await cutsNumber(before, substr, lookupOnce)) continue;
+    if (stopsInsideDigits(substr, text.slice(substr.length))) continue;
+    if (runsAcrossWords(before + text, before.length, before.length + substr.length)) continue;
+    if (endsInsideCount(before + text, before.length, before.length + substr.length)) continue;
+    const split = await wordAndSuru(substr, lookupOnce);
+    if (split) {
+      const isNew = ({ entries }: LookupResult) => entries.some(({ id }) => !seenEntryIds.has(id));
+      const parts =
+        split.word.matchedText.length < selected ? [split.word, split.suru] : [split.word];
+      return { results: parts.filter(isNew), matchLength: substr.length };
+    }
     const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
     // Try all candidates for this substring length, prefer common entries
-    let best: { result: LookupResult; matchLength: number } | null = null;
+    let best: LookupResult | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
     let literalMatched = false;
 
@@ -1501,6 +2074,8 @@ async function findFirstWord(
       const allEntries = entriesADragMayAnswer(
         candidate,
         entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+        before,
+        text,
       );
       // Raised by the literal itself, not by what is left after the entries
       // already shown are removed: a literal whose entries were all shown is
@@ -1523,17 +2098,14 @@ async function findFirstWord(
           ),
         });
         const hasCommon = newEntries.some((e) => e.common);
-        const match = {
-          result: {
-            matchedText: substr,
-            entries: sortedEntries,
-            deinflectReasons: candidate.reasons,
-          },
-          matchLength: substr.length,
+        const match: LookupResult = {
+          matchedText: substr,
+          entries: sortedEntries,
+          deinflectReasons: candidate.reasons,
         };
         const score =
           (hasCommon ? 100 : 0) +
-          scoreCounterHint(match.result, counterHints.get(substr)) -
+          scoreCounterHint(match, counterHints.get(substr)) -
           candidate.reasons.length * 5;
 
         if (!best || score > bestScore) {
@@ -1543,7 +2115,7 @@ async function findFirstWord(
       }
     }
 
-    if (best) return best;
+    if (best) return { results: [best], matchLength: substr.length };
   }
 
   return null;
@@ -1558,10 +2130,11 @@ async function findBoundaryWord(
   dictDb: ReaderSqlDb,
   prefix: string,
   selectionStart: string,
+  behind: string,
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
-): Promise<{ result: LookupResult; selectionCharsConsumed: number } | null> {
+): Promise<{ results: LookupResult[]; selectionCharsConsumed: number } | null> {
   const before = prefix.slice(-10);
   const after = selectionStart.slice(0, 15);
   const combined = before + after;
@@ -1586,6 +2159,19 @@ async function findBoundaryWord(
       if (start + len <= boundary) continue;
 
       const substr = combined.slice(start, start + len);
+      if (await cutsNumber(combined.slice(0, start), substr, lookupOnce)) continue;
+      if (stopsInsideDigits(substr, combined.slice(start + len) + behind)) continue;
+      if (runsAcrossWords(combined + behind, start, start + len)) continue;
+      const split = await wordAndSuru(substr, lookupOnce);
+      if (split) {
+        const selectionCharsConsumed = start + len - boundary;
+        // 親しい after を is the longer word and stays, but すると there is する and と.
+        const isShorter = !!normalResult && normalResult.matchLength > selectionCharsConsumed;
+        if (isShorter && normalResult.results[0]?.matchedText !== "すると") continue;
+        const startsInWord = boundary < start + split.word.matchedText.length;
+        const results = startsInWord ? [split.word, split.suru] : [split.suru];
+        return { results, selectionCharsConsumed };
+      }
       const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
       let best: LookupResult | null = null;
@@ -1598,6 +2184,8 @@ async function findBoundaryWord(
         const allEntries = entriesADragMayAnswer(
           candidate,
           entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+          combined.slice(0, start),
+          combined.slice(start),
         );
         if (!guessed && allEntries.length > 0) literalMatched = true;
         const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
@@ -1631,87 +2219,12 @@ async function findBoundaryWord(
         const selChars = start + len - boundary;
         // Only use boundary match if it's at least as long overall as the normal match
         if (normalResult && normalResult.matchLength > selChars) continue;
-        return {
-          result: best,
-          selectionCharsConsumed: selChars,
-        };
+        return { results: [best], selectionCharsConsumed: selChars };
       }
     }
   }
 
   return null;
-}
-
-/**
- * Full word lookup pipeline: generate candidates from text, search dictionary,
- * deduplicate, and return results ordered by match length.
- */
-export async function smartLookup(
-  text: string,
-  dictDb: ReaderSqlDb,
-  extDb?: ReaderSqlDb | null,
-): Promise<LookupResult[]> {
-  const { lookupOnce } = makeEntryCache(dictDb);
-  const maxLen = Math.min(text.length, 15);
-  const substrings = generateSubstrings(text, maxLen);
-  const counterHints = await buildCounterHintMap(substrings, extDb);
-  const results: LookupResult[] = [];
-  const seenEntryIds = new Set<number>();
-
-  for (const substr of substrings) {
-    const inOrder = await inOrderOfUse(deinflect(substr), lookupOnce);
-    const [written] = sortEntriesForMatchedSurface(
-      await lookupOnce(substr),
-      substr,
-      text.slice(substr.length),
-      counterHints.get(substr),
-    );
-    // Only the first character of a paragraph comes here, so nothing stands before it.
-    const rather =
-      written && !hasKanji(substr)
-        ? await findInflectedRather(written, inOrder, substr, "", lookupOnce)
-        : null;
-    const candidates = rather ? [rather, ...inOrder.filter((other) => other !== rather)] : inOrder;
-    let literalMatched = false;
-
-    for (const candidate of candidates) {
-      const guessed = candidateIsGuess(candidate);
-      if (guessed && literalMatched) continue;
-      const allEntries = entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word));
-      if (!guessed && allEntries.length > 0) literalMatched = true;
-
-      const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
-
-      if (newEntries.length > 0) {
-        const sortedEntries = await usualWordOfLoneKanjiFirst({
-          dictDb,
-          before: "",
-          matchedText: substr,
-          after: text.slice(substr.length),
-          entries: sortEntriesForMatchedSurface(
-            newEntries,
-            substr,
-            text.slice(substr.length),
-            counterHints.get(substr),
-            candidate.word,
-          ),
-        });
-        for (const e of newEntries) seenEntryIds.add(e.id);
-        results.push(
-          asWordLookupResult({
-            matchedText: substr,
-            entries: sortedEntries,
-            deinflectReasons: candidate.reasons,
-          }),
-        );
-      }
-    }
-
-    // Stop as soon as we find the longest match — no sub-word noise
-    if (results.length > 0) break;
-  }
-
-  return results;
 }
 
 /**
@@ -1727,38 +2240,246 @@ export async function smartLookupWithOffset(
   dictDb: ReaderSqlDb,
   extDb?: ReaderSqlDb | null,
   precomputedOkuriganaStarts?: ReadonlySet<number>,
+  caches: TapCaches = makeTapCaches(dictDb),
+): Promise<LookupResult[]> {
+  return tapInOldForms(text, tapOffset, async (written, at) => {
+    const starts = written === text ? precomputedOkuriganaStarts : undefined;
+    const found = await tapOnce(written, at, dictDb, extDb, starts, caches);
+    const suffix = await suffixBehindTime(written, at, found[0], caches.entries.lookupOnce);
+    if (suffix) return [suffix];
+    const particle = await particleBeforeWord(written, at, found[0], dictDb, extDb, caches);
+    return particle ? [particle] : found;
+  });
+}
+
+/**
+ * 後 ご and 間 かん right behind a length of time, where the answer was のち, あいだ or 月間 for 六ヶ月間,
+ * and the particle behind them, に for のちに. A longer word stays, 後半 and 間隔, and so do 二日間 and
+ * 年間, which are read so.
+ */
+async function suffixBehindTime(
+  text: string,
+  at: number,
+  answer: LookupResult | undefined,
+  lookupOnce: LookupWord,
+): Promise<LookupResult | null> {
+  const { matchedText = text.charAt(at), matchStart = at, entries: [found] = [] } = answer ?? {};
+  const answerWith = async (word: string, start: number, reading?: string) => {
+    const entries = (await lookupOnce(word)).filter(
+      ({ kana }) => !reading || kana.some(({ text }) => text === reading),
+    );
+    if (entries.length === 0) return null;
+    return asWordLookupResult({
+      matchedText: word,
+      entries: sortEntriesForMatchedSurface(entries, word, text.slice(start + word.length)),
+      deinflectReasons: [],
+      matchStart: start,
+    });
+  };
+  const behind = matchedText.slice(1);
+  if (matchStart < at && isParticleBehindSuffix(behind)) {
+    const isSuffix = readingBehindTime(text.slice(0, matchStart), matchedText[0]);
+    return isSuffix ? answerWith(behind, matchStart + 1) : null;
+  }
+  const reading = readingBehindTime(text.slice(0, at), text.charAt(at));
+  if (!reading) return null;
+  if (matchStart === at && behind && !isParticleBehindSuffix(behind)) return null;
+  if (matchStart < at) {
+    const front = counterBehindNumber(text.slice(0, matchStart), text.slice(matchStart, at));
+    const isReadSo = !!front && !!found?.kana[0]?.text.startsWith(front);
+    if (isReadSo || [...matchedText].some(isOfNumber)) return null;
+  }
+  return answerWith(text[at], at, reading);
+}
+
+/**
+ * The particle that a tap took for the front of a word: か of わからない is かわ 川 to it, and は of
+ * とても はと 鳩. The next character knows better, if a word begins there that reaches further. It is
+ * asked by `tapOnce`, which asks no other, so a row of particles costs one tap more and not a row.
+ */
+async function particleBeforeWord(
+  text: string,
+  tapOffset: number,
+  answer: LookupResult | undefined,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  caches: TapCaches,
+): Promise<LookupResult | null> {
+  if (!answer || answer.matchStart !== tapOffset || answer.matchedText.length < 2) return null;
+  if (!PARTICLE_OF_ONE_KANA.test(answer.matchedText)) return null;
+  // Only the と of a quotation stands behind a pause, so とても before 良い is とても there.
+  if (/(^|[\s、。，．！？!?…―「『（(])$/.test(text.slice(0, tapOffset))) return null;
+  const next = tapOffset + 1;
+  const [word] = await tapOnce(text, next, dictDb, extDb, undefined, caches);
+  if (word?.matchStart !== next) return null;
+  if (word.matchedText.length < answer.matchedText.length) return null;
+  const particle = text[tapOffset];
+  const entries = await caches.entries.lookupOnce(particle);
+  if (entries.length === 0) return null;
+  return asWordLookupResult({
+    matchedText: particle,
+    entries: sortEntriesForMatchedSurface(entries, particle, text.slice(next)),
+    deinflectReasons: [],
+    matchStart: tapOffset,
+  });
+}
+
+/**
+ * The count under the tap where the answer is only a piece of it: the word that it is, or its
+ * counter with the reading of the whole, 18歳 as 歳.
+ */
+async function countUnderTap(params: {
+  text: string;
+  tapOffset: number;
+  answer: { start: number; length: number } | null;
+  extDb: ReaderSqlDb | null | undefined;
+  lookupOnce: LookupWord;
+  lookupCuttable: (words: string[]) => Promise<Map<string, ReaderDictEntry[]>>;
+}): Promise<LookupResult | null> {
+  const { text, tapOffset, answer, extDb, lookupOnce, lookupCuttable } = params;
+  const count = extDb && countAt(text, tapOffset);
+  if (!count) return null;
+  const { start, end, counter, counterReading, isRestOfRange: isRest } = count;
+  if (answer && answer.start < start) return null;
+  if (answer?.start === start && answer.length >= end - start) return null;
+  const answerWith = (
+    entries: ReaderDictEntry[],
+    word: string,
+    to = end,
+    countReading?: string,
+  ): LookupResult =>
+    asWordLookupResult({
+      matchedText: text.slice(start, to),
+      entries: sortEntriesForMatchedSurface(entries, word, text.slice(to)),
+      deinflectReasons: [],
+      matchStart: start,
+      countReading,
+    });
+  const wordTo = async (to: number): Promise<LookupResult | null> => {
+    const written = text.slice(start, to);
+    for (const word of [inDictionaryDigits(written, text.slice(0, start)), written]) {
+      const entries = word ? await lookupOnce(word) : [];
+      if (word && entries.length > 0) return answerWith(entries, word, to);
+    }
+    return null;
+  };
+  const after = /^[\u4e00-\u9fff]{0,3}/.exec(text.slice(end))![0];
+  // 2年生 on 年 too, where 年生 is found.
+  for (let more = isRest ? 0 : after.length; more > 0; more--) {
+    const longer = await wordTo(end + more);
+    if (longer) return longer;
+  }
+  const found = await lookupCuttable(wordsOutOfCounter(counter, text.slice(end)));
+  if ([...found.values()].some((entries) => entries.some(({ common }) => common))) return null;
+  // 歳未満 hides 20歳 from a tap on 歳 in 20歳未満.
+  const word = isRest ? null : await wordTo(end);
+  if (word) return word;
+  const entries = (await lookupOnce(counter)).filter(({ kana }) =>
+    kana.some(({ text }) => text === counterReading),
+  );
+  if (isRest) {
+    // 人 in 十二、三人 is にん still, and not ひと.
+    const matchStart = end - counter.length;
+    if (tapOffset < matchStart || entries.length === 0) return null;
+    return { ...answerWith(entries, counter), matchedText: counter, matchStart };
+  }
+  const countReading = entries.length > 0 && (await readCount(count, extDb, lookupOnce));
+  return countReading ? answerWith(entries, counter, end, countReading) : null;
+}
+
+/** 試食会って何？ and 健太って誰 quote a noun or a name. In 夕飯作って待つ and 今行って何する is a verb. */
+const ASKS_WHAT_IT_IS =
+  /^(?:誰|だれ|どんな|どういう|(?:何|なに|どこ|いつ)(?:[？?。！!」]|だ|で|な|$))/;
+
+/**
+ * Whether a common verb or adjective begins at `start` with other kanji in front: 聞いた in 名前聞いた. Not where
+ * a longer one ends with it, 年老いた, or a noun with its kanji, 不安そう and 九死のうち, nor where a longer word
+ * begins with it, 出てい of 出ていく, or a name does, 太く of 健太くん.
+ */
+async function isVerbBehindKanji(
+  text: string,
+  start: number,
+  surface: string,
+  candidates: TapCandidate[],
+  lookupOnce: LookupWord,
+): Promise<boolean> {
+  if (!tapCandidateStartsMidKanjiRun(text, start)) return false;
+  const after = text.slice(start + surface.length);
+  if (/さ$/.test(surface) ? /^[んまえ]/.test(after) : /く$/.test(surface) && after[0] === "ん")
+    return false;
+  if (surface.endsWith("って") && ASKS_WHAT_IT_IS.test(after)) return false;
+  const verbs: string[] = [];
+  for (const candidate of candidates) {
+    const { word, reasons } = candidate;
+    if (candidateIsGuess(candidate) || reasons.length === 0) continue;
+    if (!isClearlyVerbForm(word, reasons)) continue;
+    const isCommonVerb = (await lookupOnce(word)).some(
+      (entry) =>
+        entry.common &&
+        entryInflects(entry) &&
+        !isExpression(entry) &&
+        entryAdmitsTapInflection(candidate, entry),
+    );
+    if (isCommonVerb) verbs.push(word);
+  }
+  if (verbs.length === 0) return false;
+  for (let more = 1; more <= Math.min(3, after.length); more++) {
+    if ((await lookupOnce(surface + after.slice(0, more))).length > 0) return false;
+  }
+
+  let end = start;
+  while (end < text.length && isKanjiChar(text[end])) end++;
+  for (let from = start - 1; from >= Math.max(0, start - 6) && isKanjiChar(text[from]); from--) {
+    const isWholeRun = from === 0 || !isKanjiChar(text[from - 1]);
+    const nouns = await lookupOnce(text.slice(from, end));
+    if (nouns.some(({ common }) => common || isWholeRun)) return false;
+    for (const verb of verbs) {
+      if ((await lookupOnce(text.slice(from, start) + verb)).some(entryInflects)) return false;
+    }
+  }
+  return true;
+}
+
+/** What `smartLookupWithOffset` finds before it asks the next character. */
+async function tapOnce(
+  text: string,
+  tapOffset: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  precomputedOkuriganaStarts: ReadonlySet<number> | undefined,
+  caches: TapCaches,
 ): Promise<LookupResult[]> {
   const negativeScopeParticle = await lookupNegativeScopeParticleAtTap(text, tapOffset, dictDb);
   if (negativeScopeParticle) return [asWordLookupResult(negativeScopeParticle)];
 
-  const kanjiCache = new Map<string, KanjiReadingRecord>();
-  const { lookupOnce, prefetch } = makeEntryCache(dictDb);
+  const kanjiCache = caches.kanji;
+  const { lookupOnce, prefetch } = caches.entries;
   // 10人 cuts 人気 in 10人気. A counter or suffix is not cut: 30分|間, 11時|半.
   const lookupCuttable = async (words: string[]) => {
     const found = await lookupExactJapaneseMany(dictDb, words);
-    const isTail = (entry: ReaderDictEntry) =>
-      entry.senses.every(({ partOfSpeech: tags }) => tags?.every((tag) => /^(ctr|suf)$/.test(tag)));
     return new Map([...found].map(([word, entries]) => [word, entries.filter((e) => !isTail(e))]));
   };
+  const cutsWordHere = async (start: number, end: number) => {
+    const words = kanjiWordsAtEdges(text, start, end);
+    if (words.length === 0) return false;
+    // 事實 in その事實 is listed as 事実.
+    const spellings = (word: string) => [word, wordInNewForms(word) ?? word];
+    const found = await lookupCuttable([...new Set(words.flatMap(spellings))]);
+    const isWord = (word: string) =>
+      spellings(word).some((spelling) => found.get(spelling)?.some((entry) => entry.common));
+    if (!cutsKanjiWord(text, start, end, isWord, () => false)) return false;
 
-  /**
-   * Spellings of `substr` with its one kanji written as a reading instead.
-   * Looked up as they stand — they are a different way of writing the same
-   * surface, not an inflection of it, so they carry no deinflection reason and
-   * must not collect the bonus that scoreTapCandidate pays inflected matches.
-   */
-  const kanaSpellingCandidates = async (
-    substr: string,
-  ): Promise<{ literal: string; spellings: string[] }> => {
-    const none = { literal: "", spellings: [] as string[] };
-    // kanaSpellings owns the "exactly one kanji" test, so the definition of a
-    // kanji lives in one place rather than being restated here.
-    const { literal } = kanaSpellings(substr, []);
-    if (!literal) return none;
-    if (!kanjiCache.has(literal)) kanjiCache.set(literal, await getKanjiAsync(dictDb, literal));
-    const record = kanjiCache.get(literal);
-    if (!record) return none;
-    return kanaSpellings(substr, [...record.readingsOn, ...record.readingsKun]);
+    const verbForms = new Set<string>();
+    for (const form of verbFormsAtEdges(text, start, end)) {
+      for (const candidate of deinflect(form)) {
+        if (!isClearlyVerbForm(candidate.word, candidate.reasons)) continue;
+        const verbs = (await lookupOnce(candidate.word)).filter(
+          (entry) => entry.common && entryInflects(entry) && !isExpression(entry),
+        );
+        if (verbs.some((entry) => entryAdmitsTapInflection(candidate, entry))) verbForms.add(form);
+      }
+    }
+    return cutsKanjiWord(text, start, end, isWord, (form) => verbForms.has(form));
   };
   const tapSurfaces = new Set<string>();
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
@@ -1768,7 +2489,7 @@ export async function smartLookupWithOffset(
       tapSurfaces.add(text.slice(start, start + len));
     }
   }
-  const counterHints = await buildCounterHintMap([...tapSurfaces], extDb);
+  const counterHints = await counterHintsOf([...tapSurfaces], extDb, caches.hints);
   const okuriganaStarts =
     precomputedOkuriganaStarts ??
     (await findOkuriganaStarts(text, tapOffset, prefetch, lookupOnce));
@@ -1784,6 +2505,8 @@ export async function smartLookupWithOffset(
   // 一歩 is not paid for its front. A word that is no count, 一刻 in いっこください,
   // proves nothing against 一個.
   const longerCountStarts = new Set<number>();
+  // The が of 天気がよい, known from 気がよい. No noun or verb begins there, as がよい 通い, but について may.
+  const particleStarts = new Set<number>();
 
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     // Valid start positions: substring must contain the tap position
@@ -1807,8 +2530,14 @@ export async function smartLookupWithOffset(
       // than the best and a condemned span would still shield the rest.
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
-      if (startsInHiraganaAndReachesKatakana(substr)) continue;
-      const candidates: TapCandidate[] = [...deinflect(substr)];
+      if (startsInHiraganaAndReachesKatakana(substr, text.slice(start + len, start + len + 2)))
+        continue;
+      if (endsInsideNumber(substr, text.slice(start + len))) continue;
+      if (stopsInsideDigits(substr, text.slice(start + len))) continue;
+      if (runsAcrossWords(text, start, start + len)) continue;
+      if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
+      const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
+      const candidates = [...inflected];
       const inDigits = inDictionaryDigits(substr, text.slice(0, start));
       if (inDigits && (await lookupOnce(inDigits)).length > 0) {
         // Only what follows: 今1 of 今10時 would count as 今一.
@@ -1816,13 +2545,7 @@ export async function smartLookupWithOffset(
           candidates.push({ word: inDigits, reasons: [], inDigits: true });
         }
       }
-      for (const variant of particleVariants(substr)) {
-        candidates.push({ word: variant, reasons: [], particleSwapped: true });
-      }
-      const spelled = await kanaSpellingCandidates(substr);
-      for (const spelling of spelled.spellings) {
-        candidates.push({ word: spelling, reasons: [], spelledKanji: spelled.literal });
-      }
+      candidates.push(...respelled);
       spans.push({ start, substr, candidates });
     }
     await prefetch(spans.flatMap((span) => span.candidates.map((candidate) => candidate.word)));
@@ -1839,10 +2562,17 @@ export async function smartLookupWithOffset(
       // span as written found nothing — にしては is an entry in its own right
       // and must not be answered with にしても, which merely happens to be the
       // commoner of the two.
+      let isCut: boolean | null = null;
+      let isVerb: boolean | null = null;
+      const isVerbHere = async () =>
+        (isVerb ??= await isVerbBehindKanji(text, start, substr, candidates, lookupOnce));
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
+        const [before, after] = [text.slice(0, start), text.slice(start + candidate.word.length)];
+        if (isSeveralWordsHere(candidate.word, before, after)) continue;
         let entries = await lookupOnce(candidate.word);
+        entries = entriesMeantHere(candidate.word, entries, before, after);
         // Rewriting a kanji as kana claims the entry is that word spelled
         // differently, so the entry has to contain the kanji. Without this the
         // rewrite lands on whatever else shares the reading — 出てき on 水滴,
@@ -1873,7 +2603,14 @@ export async function smartLookupWithOffset(
         // stripping する is a perfectly good answer.
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
+        if (particleStarts.has(start)) entries = entries.filter(isFunctionWord);
         if (entries.length > 0) {
+          isCut ??= await cutsWordHere(start, start + len);
+          if (isCut) {
+            const spellings = entries.flatMap((entry) => entry.kanji.map(({ text }) => text));
+            for (const at of kanaToParticle(substr, spellings)) particleStarts.add(start + at);
+            break;
+          }
           const surface = candidate.inDigits ? candidate.word : substr;
           let sortedEntries = sortEntriesForMatchedSurface(
             entries,
@@ -1898,9 +2635,12 @@ export async function smartLookupWithOffset(
             entries: sortedEntries,
             kanjiCache,
           });
-          const hasCommon = entries.some(
-            (entry) => entry.common && entryMatchesSearchSurface(entry, candidate.word),
-          );
+          // The cry ほう is not listed as common, and ほ 帆 is.
+          const hasCommon =
+            isCry(candidate.word, before, after) ||
+            entries.some(
+              (entry) => entry.common && entryMatchesSearchSurface(entry, candidate.word),
+            );
           const asWritten = !guessed && !candidate.spelledKanji && candidate.reasons.length === 0;
           if (!guessed && !candidate.spelledKanji) literalMatched = true;
           if (asWritten) {
@@ -1924,9 +2664,9 @@ export async function smartLookupWithOffset(
           // span is right — scoring them moved 毎朝励み off the noun 励み and
           // onto 励む, which is a different answer, not a longer one.
           let score =
-            scoreTapCandidate(text, result, start, hasCommon) +
+            scoreTapCandidate(text, result, start, hasCommon, await isVerbHere()) +
             (longerCountStarts.has(start) ||
-            isCutFromLongerCount(text, start, start + len, counterHints)
+            isFrontOfLongerCount(text, start, start + len, counterHints)
               ? 0
               : scoreCounterHint(result, counterHints.get(substr)));
           if (asWritten && !hasKanji(substr)) {
@@ -2016,26 +2756,33 @@ export async function smartLookupWithOffset(
       continue;
     }
 
+    if (await cutsWordAtStart(text, bestOverall, bestForLength, caches.entries)) continue;
     if (bestForLength.score > bestOverall.score) {
       bestOverall = bestForLength;
     }
   }
 
+  const count = await countUnderTap({
+    text,
+    tapOffset,
+    answer: bestOverall,
+    extDb,
+    lookupOnce,
+    lookupCuttable,
+  });
+  if (count) return [count];
   if (!bestOverall) return [];
   const { result, start, length } = bestOverall;
+  if (result.deinflectReasons.includes(SURU_NOUN_REASON)) {
+    const span = text.slice(start, start + length);
+    const split = await splitBeforeSuru(span, lookupOnce);
+    const other = split && !split.isParticle && (await otherThanSuru(span, split, lookupOnce));
+    if (other) return [{ ...other, matchStart: start }];
+    const suruStart = start + (split?.word.matchedText.length ?? 0);
+    if (split && tapOffset < suruStart) return [{ ...split.word, matchStart: start }];
+    if (split) return [{ ...split.suru, matchStart: suruStart }];
+  }
   return [asWordLookupResult({ ...result, matchedText: text.slice(start, start + length) })];
-}
-
-export async function autoLookup(
-  text: string,
-  dictDb: ReaderSqlDb,
-  extDb?: ReaderSqlDb | null,
-): Promise<LookupResult[]> {
-  const [wordResults, nameResults] = await Promise.all([
-    smartLookup(text, dictDb, extDb),
-    extDb ? nameLookup(text, extDb) : Promise.resolve([]),
-  ]);
-  return chooseAutoLookupResults(wordResults, nameResults);
 }
 
 export async function autoLookupWithOffset(
@@ -2044,13 +2791,30 @@ export async function autoLookupWithOffset(
   dictDb: ReaderSqlDb,
   extDb?: ReaderSqlDb | null,
 ): Promise<LookupResult[]> {
+  return tapInOldForms(text, tapOffset, (written, at) => autoTapOnce(written, at, dictDb, extDb));
+}
+
+async function autoTapOnce(
+  text: string,
+  tapOffset: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+): Promise<LookupResult[]> {
   // Both walks have to refuse the same starts, or the name walk answers a span
   // the word walk just refused: 注文したから came back as the surname たから.
   const okuriganaStarts = await okuriganaStartsForTap(text, tapOffset, dictDb);
-  const [wordResults, nameResults] = await Promise.all([
-    smartLookupWithOffset(text, tapOffset, dictDb, extDb, okuriganaStarts),
+  const caches = makeTapCaches(dictDb);
+  const [wordResults, allNameResults] = await Promise.all([
+    tapOnce(text, tapOffset, dictDb, extDb, okuriganaStarts, caches),
     extDb ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts) : Promise.resolve([]),
   ]);
+  // ことに and なのか are names as well, but no more on a page than 殊に and 七日.
+  const nameResults = allNameResults.filter(
+    ({ matchedText, matchStart }) =>
+      !isSeveralWordsSomewhere(matchedText) &&
+      !isSeveralWordsInKana(matchedText) &&
+      !beginsInsideSoreNi(text, matchStart ?? 0),
+  );
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.
   const topName = nameResults[0];
@@ -2059,7 +2823,13 @@ export async function autoLookupWithOffset(
     (await spanCutsAWord(text, topName.matchStart, topName.matchedText.length, (words) =>
       lookupExactJapaneseMany(dictDb, words),
     ));
-  return chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  const chosen = chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
+  if (suffix) return [suffix];
+  if (chosen[0]?.lookupKind === "name") return chosen;
+  // After the choice, or a name もなか would win over the も that is left of the word 最中.
+  const particle = await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches);
+  return particle ? [particle] : chosen;
 }
 
 export async function autoSelectionLookup(
@@ -2117,6 +2887,7 @@ export async function nameLookupWithOffset(
     for (let start = Math.min(tapOffset, maxStart); start >= minStart; start--) {
       if (okuriganaStarts?.has(start)) continue;
       const substr = text.slice(start, start + len);
+      if (beginsInsideNumber(text.slice(0, start), substr)) continue;
       const names = await lookupExactName(extDb, substr);
       if (names.length > 0) {
         return [

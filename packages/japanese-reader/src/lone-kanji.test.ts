@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { resolveFuriganaBatch } from "./furigana";
-import { selectionLookup, smartLookup, smartLookupWithOffset } from "./lookup";
+import { selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 
 /**
@@ -112,7 +112,7 @@ describe("a kanji with no other kanji beside it", () => {
     for (const after of ["が", "。", ""]) {
       expect((await tap("その", kanji, after))?.[0]).toBe(reading);
     }
-    expect(readings(await smartLookup(`${kanji}が`, dict))?.[0]).toBe(reading);
+    expect((await tap("", kanji, "が"))?.[0]).toBe(reading);
     const dragged: LookupResult[] = [];
     await selectionLookup(kanji, dict, (result) => dragged.push(result), { suffix: "が" });
     expect(readings(dragged)?.[0]).toBe(reading);

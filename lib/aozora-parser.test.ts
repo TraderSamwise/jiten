@@ -8,6 +8,7 @@
 import { describe, test, expect } from "vitest";
 import {
   hasAozoraMarkup,
+  noteBlockLines,
   parseAozoraToHtml,
   plainTextToHtml,
   shownLength,
@@ -136,8 +137,27 @@ describe("Emphasis dots (bouten)", () => {
     expect(parseAozoraToHtml(text)).toBe(`<p>${shown}</p>`);
   });
 
-  test("a note with its word elsewhere adds nothing", () => {
-    expect(parseAozoraToHtml("［＃「重要」に傍点］な事だ")).toBe("<p>な事だ</p>");
+  test.each(["に傍点", "に白丸傍点", "の左にばつ傍点", "に傍線", "の左に波線"])(
+    "a note with its word elsewhere adds nothing: %s",
+    (kind) => {
+      expect(parseAozoraToHtml(`［＃「重要」${kind}］な事だ`)).toBe("<p>な事だ</p>");
+      expect(parseAozoraToHtml(`重要な［＃「重要」${kind}］事だ`)).toBe("<p>重要な事だ</p>");
+    },
+  );
+
+  test.each(
+    ["", "白ゴマ", "丸", "白丸", "黒三角", "白三角", "二重丸", "蛇の目", "ばつ"].flatMap((kind) => [
+      `に${kind}傍点`,
+      `の左に${kind}傍点`,
+    ]),
+  )("every kind is shown as the one dot: %s", (kind) => {
+    expect(parseAozoraToHtml(`犬［＃「犬」${kind}］と`)).toBe(`<p>${dots("犬")}と</p>`);
+  });
+
+  test.each(["傍線", "二重傍線", "鎖線", "破線", "波線"])("a side line is one: %s", (kind) => {
+    const line = (name: string) => `<p><em class="${name}">犬</em>と</p>`;
+    expect(parseAozoraToHtml(`犬［＃「犬」に${kind}］と`)).toBe(line("underline_solid"));
+    expect(parseAozoraToHtml(`犬［＃「犬」の左に${kind}］と`)).toBe(line("overline_solid"));
   });
 
   test("a note with a reading in it leaves no half of a ruby tag", () => {
@@ -156,11 +176,121 @@ describe("Emphasis dots (bouten)", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe("Indent annotations", () => {
-  test("n-character indent", () => {
-    const html = parseAozoraToHtml("［＃3字下げ］インデントされたテキスト");
-    expect(html).toContain('style="margin-inline-start: 3em"');
-    expect(html).toContain("インデントされたテキスト");
+  test.each(["3", "３"])("indent of %s characters, on every line of the paragraph", (n) => {
+    expect(parseAozoraToHtml(`［＃${n}字下げ］インデントされたテキスト`)).toBe(
+      '<p><span style="display: block; margin-inline-start: min(3em, 50%)">' +
+        "インデントされたテキスト</p>",
+    );
   });
+
+  test.each([
+    ["［＃３字下げ、折り返して５字下げ］犬", "min(5em, 50%); text-indent: max(-2em, -50%)"],
+    ["［＃改行天付き、折り返して１字下げ］犬", "min(1em, 50%); text-indent: max(-1em, -50%)"],
+    ["［＃９字下げ、折り返して２字下げ］犬", "min(2em, 50%); text-indent: min(7em, 25%)"],
+  ])("the first line of a paragraph can have its own indent: %s", (text, style) => {
+    expect(parseAozoraToHtml(text)).toBe(
+      `<p><span style="display: block; margin-inline-start: ${style}">犬</p>`,
+    );
+  });
+
+  test("dots on the space a line begins with stay in an indented block", () => {
+    const text = "［＃ここから２字下げ］\n　犬［＃「　犬」に傍点］\n［＃ここで字下げ終わり］";
+    expect(parseAozoraToHtml(noteBlockLines(text))).toContain('<em class="bouten">　犬</em>');
+  });
+
+  describe("a line that is all a heading", () => {
+    const parts = (text: string) => parseAozoraToHtml(noteBlockLines(text), { strip: false });
+
+    test.each([
+      ["大", "o-midashi"],
+      ["中", "naka-midashi"],
+      ["小", "ko-midashi"],
+    ])("has the class of a download's: %s", (size, name) => {
+      const heading = `<p class="${name}">第一章</p>`;
+      expect(parts(`第一章［＃「第一章」は${size}見出し］`)).toBe(heading);
+      expect(parts(`［＃${size}見出し］第一章［＃${size}見出し終わり］`)).toBe(heading);
+      expect(
+        parts(`［＃ここから${size}見出し］\n第一章\n［＃ここで${size}見出し終わり］\n犬。`),
+      ).toBe(`<p></p>${heading}<p></p><p>犬。</p>`);
+    });
+
+    test("also with an indent, a reading and dots", () => {
+      const html = parts(
+        "［＃３字下げ］山猫《やまねこ》の巣［＃「巣」に傍点］［＃「山猫の巣」は中見出し］",
+      );
+      expect(html).toMatch(/^<p class="naka-midashi"><span style="display: block; margin/);
+      expect(html).toContain("<ruby>山猫<rt>やまねこ</rt></ruby>の<em");
+    });
+
+    test.each([
+      ["大", "1.71em"],
+      ["中", "2em"],
+      ["小", "2.41em"],
+    ])("is indented by characters of the text, whatever its own size: %s", (size, indent) => {
+      expect(parts(`［＃２字下げ］犬［＃「犬」は${size}見出し］`)).toContain(`min(${indent}, 50%)`);
+      expect(parts(`［＃地から２字上げ］犬［＃「犬」は${size}見出し］`)).toContain(
+        `margin-inline-end: min(${indent}, 50%)`,
+      );
+    });
+
+    test.each([
+      ["a heading that is a part of its line", "註［＃「註」は大見出し］（本文が続く。）"],
+      ["one in the line, 窓見出し", "註［＃「註」は窓大見出し］"],
+      ["one that goes on, 同行見出し", "［＃同行中見出し］一［＃同行中見出し終わり］本文。"],
+      ["a line without text", "　［＃大見出し］［＃大見出し終わり］"],
+      ["a heading over lines that never ends", "［＃ここから大見出し］\n犬。\n猫。"],
+      ["a note whose words are not there", "犬［＃「猫」は大見出し］"],
+    ])("but not %s", (_name, text) => {
+      expect(parts(text)).not.toContain("class=");
+    });
+
+    test("is read in a moment with many notes", () => {
+      expect(parts("［＃大見出し］犬［＃大見出し終わり］".repeat(20_000))).not.toContain("class=");
+    }, 5_000);
+  });
+
+  test("a note inside a line does not break it", () => {
+    expect(parseAozoraToHtml("前［＃３字下げ］後")).toBe(
+      '<p>前<span style="margin-inline-start: min(3em, 50%)">後</p>',
+    );
+  });
+
+  test("an indent is not closed by the end of one before it", () => {
+    expect(parseAozoraToHtml("［＃字下げ終わり］［＃３字下げ］犬")).toBe(
+      '<p></span><span style="display: block; margin-inline-start: min(3em, 50%)">犬</p>',
+    );
+  });
+
+  test("an indent takes the space with it that the line begins with", () => {
+    expect(parseAozoraToHtml("　［＃３字下げ］犬", { strip: false })).toBe(
+      '<p><span style="display: block; margin-inline-start: min(3em, 50%)">　犬</p>',
+    );
+  });
+
+  test.each([
+    ["［＃地付き］終", "0"],
+    ["［＃地から２字上げ］終", "2"],
+    ["犬。［＃地から２字上げ］終", "2"],
+    [`［＃地から${"９".repeat(40)}字上げ］終`, "9".repeat(40)],
+  ])("text at the end of a line, with room for at most half of it: %s", (text, room) => {
+    const [before, after] = text.split(/［.*］/);
+    expect(parseAozoraToHtml(text)).toBe(
+      `<p>${before}<span style="display: block; text-align: end; ` +
+        `margin-inline-end: min(${room}em, 50%)">${after}</p>`,
+    );
+  });
+
+  test("text at the end of a line has the space with it that it begins with", () => {
+    expect(parseAozoraToHtml("　［＃地付き］終", { strip: false })).toBe(
+      '<p><span style="display: block; text-align: end; ' +
+        'margin-inline-end: min(0em, 50%)">　終</p>',
+    );
+  });
+
+  test("many notes on one line are read in a moment", () => {
+    const notes = "［＃３字下げ］［＃地付き］".repeat(5_000);
+    expect(parseAozoraToHtml(notes)).toContain("<span");
+  }, 5_000);
 
   test("indent end marker", () => {
     const html = parseAozoraToHtml("テキスト［＃字下げ終わり］");

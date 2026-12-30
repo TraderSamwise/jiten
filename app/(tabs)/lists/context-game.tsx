@@ -56,8 +56,9 @@ import { evaluateTypingInput } from "@/lib/typing-core";
 import type { CharStatus } from "@/lib/typing-utils";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
 import { useSingleRun } from "@/hooks/useSingleRun";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import {
+  dayResetHourAtom,
   contextPlayAudioAtom,
   contextShowEnglishAtom,
   contextWordFilterAtom,
@@ -117,6 +118,7 @@ function ContextGameScreen() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
+  const dayResetHour = useAtomValue(dayResetHourAtom);
   const [showEnglish, setShowEnglish] = useAtom(contextShowEnglishAtom);
   const [playAudio, setPlayAudio] = useAtom(contextPlayAudioAtom);
   const [selectedFilter, setSelectedFilter] = useAtom(contextWordFilterAtom);
@@ -419,6 +421,7 @@ function ContextGameScreen() {
         entryId: round.entry.id,
         listId,
         practiceMode: "context_game",
+        resetHour: dayResetHour,
         correct: isCorrect,
         assisted: wasAssisted,
         responseMs: Date.now() - waited - roundStartTime.current,

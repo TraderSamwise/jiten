@@ -1,3 +1,4 @@
+import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { isDominantNameReading } from "./auto-name";
 import type { ReaderSqlDb } from "./backend";
 import { nameReadingDominance, stripOkurigana } from "./furigana";
@@ -51,17 +52,6 @@ const MAX_SCAN_ROWS = 400;
 
 /** How many senses of one reading a row may name before it stops being a label. */
 const MAX_LABEL_PARTS = 3;
-
-/** Code-point aware, so a surrogate-pair kanji like \u{20B9F} is one. */
-function isKanji(ch: string): boolean {
-  const code = ch.codePointAt(0)!;
-  return (
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0xf900 && code <= 0xfaff) ||
-    (code >= 0x20000 && code <= 0x2ebef)
-  );
-}
 
 function isHiragana(ch: string): boolean {
   const code = ch.charCodeAt(0);

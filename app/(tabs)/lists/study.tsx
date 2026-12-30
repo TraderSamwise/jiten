@@ -97,7 +97,7 @@ import {
   dayResetHourAtom,
 } from "@/stores/settings";
 import { markForReview, removeMark, unmarkForReview } from "@/lib/review-marks";
-import { isEphemeralListId } from "@/lib/smart-review";
+import { isEphemeralListId, listFlaggedIn } from "@/lib/smart-review";
 import { getDayStartISO, getLogicalToday, sqlDayExpr } from "@/lib/day-boundary";
 import {
   shouldCheckConfusion,
@@ -1395,7 +1395,7 @@ function StudyScreen() {
     try {
       await logSessionSummary(drizzleDb, {
         sessionId,
-        listId,
+        listId: listFlaggedIn(list) ?? listId,
         practiceMode,
         startedAt,
         durationMs,
@@ -2105,14 +2105,17 @@ function StudyScreen() {
     if (correct) sessionRef.current.correct++;
     if (!drizzleDb || !listId) return null;
     const id = generateId();
+    const word =
+      item.kind === "entry"
+        ? { entryId: item.entry.id, kanjiLiteral: null }
+        : { entryId: 0, kanjiLiteral: item.kanji.literal };
     logPracticeEvent(drizzleDb, {
       id,
-      ...(item.kind === "entry"
-        ? { entryId: item.entry.id }
-        : { entryId: 0, kanjiLiteral: item.kanji.literal }),
+      ...word,
       // The card's own list, not the screen's: a scoped session spans many.
-      listId: item.srsCard?.listId ?? listId,
+      listId: listFlaggedIn(list, word) ?? item.srsCard?.listId ?? listId,
       practiceMode: askedMode(),
+      resetHour: dayResetHour,
       correct,
       responseMs: revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null,
       sessionId: sessionRef.current.id,
@@ -2660,6 +2663,7 @@ function StudyScreen() {
       card.id,
     ]);
 
+    const confusedIn = listFlaggedIn(list, card) ?? card.listId ?? listId;
     const recording: Promise<RecordedConfusion | null>[] = [];
     if (results.length > 0) {
       setConfusedFailedEntry(entry);
@@ -2674,7 +2678,8 @@ function StudyScreen() {
             { entryId: entry.id },
             { entryId: result.entry.id },
             "visual_kanji",
-            card.listId ?? listId,
+            dayResetHour,
+            confusedIn,
             "flashcard",
           ).catch(() => null),
         );
@@ -2695,7 +2700,8 @@ function StudyScreen() {
           { entryId: entry.id },
           { entryId: mr.entry.id },
           "meaning",
-          card.listId ?? listId,
+          dayResetHour,
+          confusedIn,
           "flashcard",
         ).catch(() => null),
       );
@@ -3509,6 +3515,7 @@ function StudyScreen() {
                               const entryId = item.kind === "entry" ? item.entry.id : 0;
                               const kanjiLiteral =
                                 item.kind === "kanji" ? item.kanji.literal : null;
+                              const flaggedIn = item.srsCard?.listId ?? listId ?? null;
                               const key = `${entryId}-${kanjiLiteral ?? ""}`;
                               const since = flagged.get(key);
                               if (since) {
@@ -3522,6 +3529,7 @@ function StudyScreen() {
                                     drizzleDb,
                                     entryId,
                                     kanjiLiteral,
+                                    flaggedIn,
                                     dayResetHour,
                                     new Date(since),
                                   );
@@ -3534,7 +3542,7 @@ function StudyScreen() {
                                     drizzleDb,
                                     entryId,
                                     kanjiLiteral,
-                                    studyCard.item.srsCard?.listId ?? listId ?? null,
+                                    flaggedIn,
                                     dayResetHour,
                                   );
                               }

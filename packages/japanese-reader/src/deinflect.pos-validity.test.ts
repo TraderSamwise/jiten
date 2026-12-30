@@ -115,4 +115,47 @@ describe("entryMask against a real part of speech", () => {
       expect(admits(surface, "する", ["vs-i", "vt", "vi"])).toBe(true);
     }
   });
+
+  it("knows the potential without ら of an ichidan verb, as a guess", () => {
+    const pairs =
+      "食べれない 食べる 開けれた 開ける 過ぎれない 過ぎる 見れます 見る やめれない やめる";
+    for (const [, surface, word] of pairs.matchAll(/(\S+) (\S+)/g)) {
+      expect(admits(surface, word, ["v1", "vt"])).toBe(true);
+      expect(admits(surface, word, ["n"])).toBe(false);
+      const found = deinflect(surface).filter((candidate) => candidate.word === word);
+      const asIchidan = found.filter(
+        ({ entryMask }) => (entryMask & posTagsToTypeMask(["v1"])) !== 0,
+      );
+      expect(asIchidan.map(({ guessed }) => guessed)).toEqual([true]);
+    }
+  });
+
+  it("has no such potential of a word in kana that is mostly another", () => {
+    expect(admits("あきれた", "あきる", ["v1", "vi"])).toBe(false);
+    expect(admits("まみれた", "まみる", ["v1", "vt"])).toBe(false);
+    expect(admits("いきれない", "いきる", ["v1", "vi"])).toBe(false);
+  });
+
+  it("has no such potential in a bare れ", () => {
+    expect(admits("よけれ", "よける", ["v1", "vt"])).toBe(false);
+    expect(admits("獲れ", "獲る", ["v1", "vt"])).toBe(false);
+    expect(admits("獲れ", "獲る", ["v5r", "vt"])).toBe(true);
+  });
+
+  it("takes a second potential for a guess", () => {
+    const guessedAt = (surface: string, word: string) =>
+      deinflect(surface).find((candidate) => candidate.word === word)?.guessed;
+    expect(guessedAt("歩けれない", "歩く")).toBe(true);
+    expect(guessedAt("歩けない", "歩く")).toBe(false);
+  });
+
+  it("leaves the potential of a godan verb no guess", () => {
+    for (const [surface, word] of [
+      ["切れない", "切る"],
+      ["入れる", "入る"],
+      ["しれない", "しる"],
+    ]) {
+      expect(deinflect(surface).find((candidate) => candidate.word === word)?.guessed).toBe(false);
+    }
+  });
 });

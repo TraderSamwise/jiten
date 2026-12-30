@@ -1,0 +1,387 @@
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { plainTextToHtml } from "@tradersamwise/jiten-reader-core";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import {
+  applyFuriganaToHtml,
+  extractSurfacesFromHtml,
+  resolveFuriganaBatch,
+  type FuriganaEntry,
+} from "./furigana";
+import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
+import type { LookupResult } from "./types";
+import { isSeveralWordsHere, mayBeSeveralWords, withoutWordAndParticle } from "./word-and-particle";
+
+const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
+const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+const wrap = (db: Database.Database) => ({
+  async getAllAsync<T>(sql: string, params?: unknown[]): Promise<T[]> {
+    return db.prepare(sql).all(...(params ?? [])) as T[];
+  },
+  async getFirstAsync<T>(sql: string, params?: unknown[]): Promise<T | null> {
+    return (db.prepare(sql).get(...(params ?? [])) as T) ?? null;
+  },
+});
+const word = ({ matchedText, entries: [top] }: LookupResult) =>
+  top ? `${matchedText} ${top.kana[0].text}` : `${matchedText} (a name)`;
+
+/** The words that a tap finds on each character in brackets, once each. */
+async function taps(sentence: string, lookup = smartLookupWithOffset) {
+  const [before, part] = sentence.split(/[[\]]/);
+  const text = sentence.replace(/[[\]]/g, "");
+  const found = new Set<string>();
+  for (let i = 0; i < part.length; i++) {
+    const [top] = await lookup(text, before.length + i, wrap(dict!), wrap(ext!));
+    found.add(word(top));
+  }
+  return [...found];
+}
+
+async function drag(sentence: string) {
+  const [prefix, text, suffix] = sentence.split(/[[\]]/);
+  const found: string[] = [];
+  await selectionLookup(text, wrap(dict!), (result) => found.push(word(result)), {
+    prefix,
+    suffix,
+    extendedDb: wrap(ext!),
+  });
+  return found;
+}
+
+const EVERY_LEVEL = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+async function furigana(text: string, html = plainTextToHtml(text)) {
+  const kanji = { all: true, chars: new Set<string>() };
+  const words = { includeNames: false, includeCounters: false };
+  const surfaces = extractSurfacesFromHtml(html, kanji);
+  const found = await resolveFuriganaBatch(surfaces, wrap(dict!), wrap(ext!), words);
+  const shown = applyFuriganaToHtml(
+    html,
+    new Map<string, FuriganaEntry>(Object.entries(found)),
+    kanji,
+    {
+      sourceDefault: true,
+      showNames: false,
+      showCounters: false,
+      ruleLevels: {
+        matchAnyKanji: EVERY_LEVEL,
+        matchWordLevel: EVERY_LEVEL,
+        matchIrregularReading: EVERY_LEVEL,
+        matchMostlyKunyomi: EVERY_LEVEL,
+        matchMostlyOnyomi: EVERY_LEVEL,
+        matchMixedOnKun: EVERY_LEVEL,
+      },
+    },
+  );
+  return [...shown.matchAll(/<rt>(.*?)<\/rt>/g)].map(([, reading]) => reading);
+}
+
+describe("several words in kana that the dictionary has as one", () => {
+  it("goes by the kana alone, and leaves the kanji and the longer phrase", () => {
+    const entry = {
+      common: true,
+      kanji: [{ text: "殊に", common: true }],
+      kana: [{ text: "ことに" }],
+    };
+    expect(withoutWordAndParticle("殊に", [entry], () => [])).toEqual([entry]);
+    expect(withoutWordAndParticle("ほうが", [entry], () => [])).toEqual([]);
+    expect(mayBeSeveralWords("ことに")).toBe(true);
+    for (const text of ["ことにする", "からだ", "のうち", "もっとも"]) {
+      expect(mayBeSeveralWords(text)).toBe(false);
+    }
+  });
+
+  describe.skipIf(!hasBothDbs)("in the dictionary", () => {
+    it.each([
+      ["日々の生活の[ことに]は触れない。", ["こと こと", "には には"]],
+      ["[ここに]犬がいる。", ["ここ ここ", "に に"]],
+      ["辞書の[ほうが]正しい。", ["ほう ほう", "が が"]],
+      ["[それを]やる。", ["それ それ", "を を"]],
+      ["ワーナー[さんと]話した。", ["さん さん", "と と"]],
+      ["酒が入った[ところから]知恵は出ない。", ["ところ ところ", "から から"]],
+    ])("a tap in %s", async (sentence, expected) => {
+      expect(await taps(sentence)).toEqual(expected);
+      expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
+    });
+
+    it.each([
+      ["全力で[ことに]当たる。"],
+      ["誰もが[ことに]当たる。"],
+      ["彼は[ことに]臨む。"],
+      ["全員で[ことに]あたれ。"],
+      ["いつも[ことに]ふれて話す。"],
+      ["全力で[ことに]取り組む。"],
+      ["みんなで[ことに]かかる。"],
+      ["いつでも[ことに]備える。"],
+      ["全員で[ことに]当たらねばならない。"],
+      ["全力で[ことに]当たりたい。"],
+      ["みんなで[ことに]のぞまねばならない。"],
+    ])("%s has こと and に, though a particle stands before it", async (sentence) => {
+      const found = await taps(sentence);
+      expect(found).toContain("こと こと");
+      expect(found).not.toContain("ことに ことに");
+    });
+
+    it.each([
+      "中でも[ことに]当時は",
+      "今年は[ことに]あたらしい",
+      "冬は[ことに]あたりが静かだ",
+      "それは[ことに]当たり前だ",
+      "これは[ことに]のぞましい",
+      "それは[ことに]挑戦的だ",
+      "冬は[ことに]備えが大切だ",
+    ])("%s is 殊に", async (sentence) => {
+      expect(await taps(sentence)).toContain("ことに ことに");
+    });
+
+    it.each(["日々の生活の[ことに]ついて", "一通[なのか]な", "[ここの]学生は"])(
+      "%s is no name either",
+      async (sentence) => {
+        const found = await taps(sentence, autoLookupWithOffset);
+        expect(found.filter((name) => /^(?:ことに|なのか|ここの) /.test(name))).toEqual([]);
+      },
+    );
+
+    it("a drag over exactly the kana has the words first and the rare word last", async () => {
+      expect(await drag("日々の生活の[ことに]。")).toEqual(["こと こと", "に に", "ことに ことに"]);
+      expect(await drag("私には[それを]やる")).toEqual(["それ それ", "を を", "それを それを"]);
+    });
+
+    it.each([
+      ["[ことに]六百円の金だ。"],
+      ["いい声だ。[ことに]大学卒業生だ。"],
+      ["私は音楽、[ことに]クラシックが好きだ。"],
+      ["月夜は[ことに]低い。"],
+      ["眉のあとが[ことに]蒼く見える。"],
+      ["中でも[ことに]美しい。"],
+      ["この花を[ことに]好む。"],
+      ["そこで[ことに]気をつける。"],
+    ])("%s is 殊に, where a clause begins or a particle stands before it", async (sentence) => {
+      // はこ 箱 still takes the は and こ of 月夜はことに.
+      expect(await taps(sentence)).toContain("ことに ことに");
+      expect(await taps(sentence, autoLookupWithOffset)).toContain("ことに ことに");
+      expect((await drag(sentence))[0]).toBe("ことに ことに");
+    });
+
+    it("ほう is 方, and not 報", async () => {
+      const [ho] = await smartLookupWithOffset("辞書のほうが正しい。", 3, wrap(dict!), wrap(ext!));
+      expect(ho.entries[0].kanji[0].text).toBe("方");
+    });
+
+    it.each(["「[ほう]、そうか。」", "「[ほう]」", "……[ほう]！"])(
+      "%s is the cry",
+      async (sentence) => {
+        const [before] = sentence.split("[");
+        const text = sentence.replace(/[[\]]/g, "");
+        const [ho] = await smartLookupWithOffset(text, before.length, wrap(dict!), wrap(ext!));
+        expect([ho.matchedText, ho.entries[0].kanji.length]).toEqual(["ほう", 0]);
+        const words: LookupResult[] = [];
+        const [prefix, part, suffix] = sentence.split(/[[\]]/);
+        await selectionLookup(part, wrap(dict!), (word) => words.push(word), { prefix, suffix });
+        expect(words[0].entries[0].id).toBe(ho.entries[0].id);
+      },
+    );
+
+    it.each(["食欲の[ほう]。", "ゆきの [ほう] が すき", "わたしの [ほう]。", "方（[ほう]）"])(
+      "%s is 方",
+      async (sentence) => {
+        const at = sentence.indexOf("[");
+        const text = sentence.replace(/[[\]]/g, "");
+        const [ho] = await smartLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
+        expect(ho.entries[0].kanji[0]?.text).toBe("方");
+      },
+    );
+
+    it.each([
+      ["[ところが]、実際は違う。", "ところが ところが"],
+      ["留学するんだが、[ところが]実際はそうはいかない。", "ところが ところが"],
+      ["「[ところで]お前は誰だ。」", "ところで ところで"],
+      ["――[すると]、雨が降りだした。", "すると すると"],
+      ["[それに]、お金もない。", "それに それに"],
+      ["[それに]昨夜は寒かった。", "それに それに"],
+      ["[それに]もし雨が降れば。", "それに それに"],
+      ["[それに]かわいい。", "それに それに"],
+      ["安いし、[それに]おいしい。", "それに それに"],
+      ["[そこで]もう一度考えた。", "そこで そこで"],
+      ["[そこで]もっと安い店を探した。", "そこで そこで"],
+      ["しかし[時に]失敗する。", "時に ときに"],
+      ["嫌だよ。……[それに]お前は若い。", "それに それに"],
+      ["[そこで]彼は考えた。", "そこで そこで"],
+      ["犯罪は[時に]起こる。", "時に ときに"],
+      ["[時に]、腹帯は紅であった。", "時に ときに"],
+    ])("%s has the one word", async (sentence, expected) => {
+      expect(await taps(sentence)).toEqual([expected]);
+      expect((await drag(sentence))[0]).toBe(expected);
+    });
+
+    it.each([
+      ["彼は似た[ところが]ある。", ["ところ ところ", "が が"]],
+      ["帰宅した[ところで]ある。", ["ところ ところ"]],
+      ["会議を[すると]疲れる。", ["する する", "と と"]],
+      ["[それに]決めましょう。", ["それ それ", "に に"]],
+      ["すぐ[それに]さわる。", ["それ それ", "に に"]],
+      ["馬を見つけ、[それに]乗って逃げた。", ["それ それ", "に に"]],
+      ["[それに]つづいて彼も来た。", ["それ それ", "に に"]],
+      ["[それに]関する費用だ。", ["それ それ", "に に"]],
+      ["家を壊し、[それに]火をつけた。", ["それ それ", "に に"]],
+      ["家を建て、[そこで]暮らした。", ["そこ そこ", "で で"]],
+      ["彼は[そこで]待った。", ["そこ そこ", "で で"]],
+      ["[そこで]の仕事だ。", ["そこ そこ"]],
+      ["その[時に]会った。", ["に に"]],
+      ["十[時に]会う。", ["に に"]],
+      ["本を読む[ときに]使う。", ["とき とき", "に に"]],
+    ])("%s has the words", async (sentence, expected) => {
+      const found = await taps(sentence);
+      expect(found).toEqual(expect.arrayContaining(expected));
+      const part = sentence.split(/[[\]]/)[1];
+      expect(found.filter((word) => word.startsWith(`${part} `))).toEqual([]);
+    });
+
+    it.each(["[また]それに乗った。", "[もう]そこで待った。", "[また]ときに笑う。"])(
+      "%s begins with the short word, as それに and the like go on from it",
+      async (sentence) => {
+        const word = sentence.slice(1, 3);
+        expect(await taps(sentence)).toEqual([`${word} ${word}`]);
+      },
+    );
+
+    it("a name is not cut out of それに", async () => {
+      const found = await autoLookupWithOffset(
+        "こどものはなこが来た。",
+        5,
+        wrap(dict!),
+        wrap(ext!),
+      );
+      expect(found[0].matchedText).toBe("はなこ");
+      expect(await taps("女は[それに]いちいち酌をした。", autoLookupWithOffset)).toEqual([
+        "それ それ",
+        "に に",
+      ]);
+    });
+
+    it("the word in kanji and the phrase stay", async () => {
+      expect(await taps("[殊に]美しい。")).toEqual(["殊に ことに"]);
+      expect(await taps("行く[ことにする]。")).toEqual(["ことにする ことにする"]);
+    });
+  });
+});
+
+describe("今日は is きょう and は, and only as a clause of its own the greeting", () => {
+  it.each([
+    ["。", false],
+    ["」と", false],
+    ["……", false],
+    ["", false],
+    ["、", true],
+    ["雨だ", true],
+    [" 雨だ", true],
+    ["　雨だ", true],
+    [" ", false],
+    ["　\n雨だ", false],
+    ["\nと彼は言った", false],
+    ["\r\nと彼は言った", false],
+    ["）と", false],
+    ["】", false],
+  ])("before %j", (after, isNone) => {
+    expect(isSeveralWordsHere("今日は", "", after)).toBe(isNone);
+    expect(isSeveralWordsHere("今晩は", "", after)).toBe(isNone);
+    expect(isSeveralWordsHere("明日は", "", after)).toBe(false);
+  });
+
+  describe.skipIf(!hasBothDbs)("in the dictionary", () => {
+    it.each([
+      ["今日は雨だ。", ["きょう", "あめ"]],
+      ["今日は、雨だ。", ["きょう", "あめ"]],
+      ["「今日は。」", ["こんにち"]],
+      ["「今日は」", ["こんにち"]],
+      ["今日は", ["こんにち"]],
+      ["今日はする。", ["きょう"]],
+      ["今日は行かない。", ["きょう", "い"]],
+    ])("the furigana of %s", async (text, expected) => {
+      expect(await furigana(text)).toEqual(expected);
+    });
+
+    it.each([
+      ["<p>今日は</p><p>と言う</p>", "こんにち"],
+      ["<p>今日は<br>と言う</p>", "こんにち"],
+      ["<h4>今日は</h4>と言う", "こんにち"],
+      ["<ul><li>今日は</li><li>と言う</li></ul>", "こんにち"],
+      ["<p>（今日は）と言う</p>", "こんにち"],
+      ["<p>今日は </p><p>と言う</p>", "こんにち"],
+      ["<p>今日は　</p>", "こんにち"],
+      ["<p>今日は 雨だ</p>", "きょう"],
+      ['<p>今日は "特別"な日だ</p>', "きょう"],
+      ["<p>今日は<b>雨</b>だ</p>", "きょう"],
+      ["<p><b>これ</b>は行全体</p>", "ぎょう"],
+      ["<h4>これ</h4><p>は行全体</p>", "はぎょう"],
+      ["<dl><dt>これ</dt><dd>は行全体</dd></dl>", "はぎょう"],
+      ["<p>今日は<ruby>雨<rt>あめ</rt></ruby>だ</p>", "きょう"],
+    ])("the furigana in %s", async (html, expected) => {
+      expect((await furigana("", html))[0]).toBe(expected);
+    });
+
+    it.each([
+      ["[今日は]雨だ。", ["今日 きょう", "は は"]],
+      ["[今日はしない]。", ["今日 きょう", "は は", "しない する"]],
+      ["「[今日は]。」", ["今日は こんにちは"]],
+      ["「[今晩は]」", ["今晩は こんばんは"]],
+      ["[今晩は]早く寝る。", ["今晩 こんばん", "は は"]],
+      ["[今日は]\nと彼は言った。", ["今日は こんにちは"]],
+      ["（[今日は]）", ["今日は こんにちは"]],
+    ])("a tap in %s", async (sentence, expected) => {
+      expect(await taps(sentence)).toEqual(expected);
+      expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
+    });
+
+    it.each([
+      ["[今日は]雨だ。", ["今日 きょう", "は は", "今日は こんにちは"]],
+      ["[今日は雨]だ。", ["今日 きょう", "は は", "雨 あめ"]],
+      ["[今日はする]。", ["今日 きょう", "は は", "する する"]],
+      ["[今日]は雨だ。", ["今日 きょう"]],
+      ["「[今日は]。」", ["今日は こんにちは"]],
+      ["[今日は]\nと彼は言った。", ["今日は こんにちは"]],
+      ["（[今日は]）", ["今日は こんにちは"]],
+      ["[今日は\n]と彼は言った。", ["今日は こんにちは"]],
+      ["音楽[\nことに]クラシック", ["ことに ことに"]],
+      ["姿[ 勢]がいい", ["姿勢 しせい"]],
+    ])("a drag over %s", async (sentence, expected) => {
+      expect(await drag(sentence)).toEqual(expected);
+    });
+  });
+});
+
+describe.skipIf(!hasBothDbs)(
+  "は行 is a row of the kana table only before a particle or a mark",
+  () => {
+    it.each([
+      ["私は行かない。", ["わたし", "い"]],
+      ["買い物には行けない。", ["かいもの", "い"]],
+      ["どっか行きたい。", ["い"]],
+      ["とった行動は正しい。", ["こうどう", "ただ"]],
+      ["は行の音", ["はぎょう", "おと"]],
+      ["か行、さ行", ["かぎょう", "さぎょう"]],
+      ["五段のら行", ["ごだん", "らぎょう"]],
+      ["か行変格活用", ["かぎょう", "へんかくかつよう"]],
+      ["ら行五段活用", ["らぎょう", "ごだんかつよう"]],
+      ["あ行からわ行まで", ["あぎょう", "わぎょう"]],
+      ["これはか行だ。", ["かぎょう"]],
+      ["か行以外の音", ["かぎょう", "いがい", "おと"]],
+      ["か行全体", ["かぎょう", "ぜんたい"]],
+      ["は行全体", ["はぎょう", "ぜんたい"]],
+      ["設定は行全体に", ["せってい", "ぎょう", "ぜんたい"]],
+      ["まとめた行以外", ["ぎょう", "いがい"]],
+      ["私は行音痴だ", ["わたし", "ぎょう", "おんち"]],
+      ["「置換」は行全体に", ["ちかん", "ぎょう", "ぜんたい"]],
+      ["か行、は行全体", ["かぎょう", "はぎょう", "ぜんたい"]],
+      ["使った行燈", ["つか", "あんどん"]],
+      ["こうした行って参る。", ["い", "まい"]],
+    ])("%s", async (text, expected) => {
+      expect(await furigana(text)).toEqual(expected);
+    });
+  },
+);

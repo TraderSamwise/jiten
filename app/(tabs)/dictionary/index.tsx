@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, SectionList, ActivityIndicator, ScrollView } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
+import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useResultsAnnouncement, type Told } from "@/hooks/useResultsAnnouncement";
@@ -36,13 +37,7 @@ interface Section {
   data: (DictEntry | GlossGroup)[];
 }
 
-function isSingleKanji(input: string): boolean {
-  if ([...input].length !== 1) return false;
-  const c = input.codePointAt(0)!;
-  return (
-    (c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0xf900 && c <= 0xfaff)
-  );
-}
+const isSingleKanji = (input: string) => [...input].length === 1 && isKanji(input);
 
 /** Several of these pages can lie open, one over the other, and all show the search of the store. */
 const TOLD: Told = { result: null };

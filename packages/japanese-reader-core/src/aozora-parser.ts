@@ -57,6 +57,150 @@ export function aozoraXhtmlToText(xhtml: string, { gaijiNotes = true } = {}): st
   return htmlToText(replaceGaiji(xhtml, (note) => (gaijiNotes ? `※${note}` : "※")));
 }
 
+/** Every kind of emphasis dot, which are all shown as the one. In capitals before 2010. */
+const DOT_NAMES =
+  "(?:(?:white_)?sesame_dot|(?:black|white)_(?:circle|up-pointing_triangle)|bullseye|fisheye|saltire)(?:_after)?";
+
+/** What Aozora's text would say of words with this class, or nothing if we do not show it. */
+function emphasisNote(className: string): string {
+  if (new RegExp(`^${DOT_NAMES}$`, "i").test(className)) return "に傍点";
+  if (/^underline_/i.test(className)) return "に傍線";
+  return /^overline_/i.test(className) ? "の左に傍線" : "";
+}
+
+const EMPHASIS =
+  /<(em|strong) class="([^"<>]*)"[^<>]*>((?:(?!<\/?(?:em|strong)\b)[\s\S])*)<\/\1>/gi;
+
+/** What is on each line, and what is between them. */
+const LINES = /(<br\b[^>]*>|\n)/i;
+
+function noteEmphasis(xhtml: string): string {
+  return xhtml.replace(EMPHASIS, (tags, _tag, className: string, words: string) => {
+    const kind = emphasisNote(className);
+    if (!kind) return tags;
+    const noteLine = (line: string) => {
+      const word = line.trim();
+      const note = `［＃「${word}」${kind}］`;
+      // With brackets of its own in it, a word can end its note too early.
+      const [read, ...others] = readLine(aozoraXhtmlToText(note), "aozora");
+      if (!read?.note || others.length > 0 || aozoraXhtmlToText(word).trim() === "") return line;
+      return line.replace(word, () => word + note);
+    };
+    return words.split(LINES).map(noteLine).join("");
+  });
+}
+
+function blockNote(attributes: string): string {
+  const [, name, size] = /\bclass="(jisage|chitsuki)_(\d{1,3})"/i.exec(attributes) ?? [];
+  if (!name) return "";
+  if (/jisage/i.test(name)) return `［＃${size}字下げ］`;
+  return Number(size) === 0 ? "［＃地付き］" : `［＃地から${size}字上げ］`;
+}
+
+/** How many blocks in each other a line has the notes of. Books have three, and some never close. */
+const DEEPEST = 4;
+
+/** Blanks and tags before the first character of a line. A gaiji is a picture, and is one. */
+const LEAD = /^(?:\s|&nbsp;|<(?!img\b)[^<>]*>)*/i;
+
+/** The blocks that a line can be in, as it is read from the start of a text to its end. */
+interface Blocks {
+  /** What a line can begin with before its notes: the notes can be before or after its blanks. */
+  lead: RegExp;
+  /** Whether nothing is shown of a line. It has no notes then, or it would count as one. */
+  isBlank: (line: string) => boolean;
+  /** Opens and closes what does so in a part of a line, and gives the part as it is to be. */
+  follow: (part: string) => string;
+  /** The notes of the blocks that are open. */
+  notes: () => string[];
+}
+
+/** Each line of a block has the notes, so that the text can be cut between any two of them. */
+function noteLines(lines: string[], { lead, isBlank, follow, notes }: Blocks): string[] {
+  return lines.map((line) => {
+    const isEmpty = isBlank(line);
+    const start = isEmpty ? line : lead.exec(line)![0];
+    follow(start);
+    if (isEmpty) return line;
+    return start + notes().join("") + follow(line.slice(start.length));
+  });
+}
+
+function noteBlocks(xhtml: string): string {
+  /** For each open block, the notes that a line in it has. */
+  const open: string[][] = [];
+  const notes = () => open[open.length - 1] ?? [];
+  const follow = (html: string) =>
+    html.replace(/<(\/?)div\b([^<>]*)>/gi, (_tag, closes: string, attributes: string) => {
+      if (closes) open.pop();
+      const note = closes ? "" : blockNote(attributes);
+      if (!closes) open.push(note ? [...notes(), note].slice(-DEEPEST) : notes());
+      return note;
+    });
+  // One with only a picture that is not shown is blank too.
+  const isBlank = (line: string) => aozoraXhtmlToText(line).trim() === "";
+  return noteLines(xhtml.split(LINES), { lead: LEAD, isBlank, follow, notes }).join("");
+}
+
+const BLOCK_NOTE = /［＃ここ(から|で)([^［］\n]*)］/g;
+/** In a book it is two at most. Each line of a block has it, so it is not to be as long as it likes. */
+const SIZE = "[\\d０-９]{1,3}字";
+const INDENT_OF_BLOCK = new RegExp(
+  `^(?:${SIZE}下げ(?:、折り返して${SIZE}下げ)?|改行天付き、折り返して${SIZE}下げ)`,
+);
+const END_OF_LINE_BLOCK = new RegExp(`^(?:地付き|地から${SIZE}上げ)`);
+
+/** What kind of block a note is on, and the note that a line in one that begins there has. */
+function blockOf([, edge, what]: RegExpMatchArray): { kind: string; note: string } {
+  if (edge === "で") {
+    if (/見出し/.test(what)) return { kind: "heading", note: "" };
+    const kind = /字下げ/.test(what) ? "indent" : /地付き|字上げ/.test(what) ? "end" : "";
+    return { kind, note: "" };
+  }
+  if (/^[大中小]見出し$/.test(what)) return { kind: "heading", note: `［＃${what}］` };
+  const indent = INDENT_OF_BLOCK.exec(what);
+  const [note = ""] = indent ?? END_OF_LINE_BLOCK.exec(what) ?? [];
+  return { kind: note && (indent ? "indent" : "end"), note: note && `［＃${note}］` };
+}
+
+/**
+ * A text in Aozora's notation with the notes on its blocks, ［＃ここから２字下げ］, on each of
+ * their lines too. A block ends where the next of its kind begins, and is none if it never ends.
+ */
+export function noteBlockLines(text: string): string {
+  if (!text.includes("［＃ここから")) return text;
+  const blocks = [...text.matchAll(BLOCK_NOTE)].map(blockOf);
+  for (const kind of ["indent", "end", "heading"]) {
+    const last = blocks.filter((block) => block.kind === kind).pop();
+    if (last) last.note = "";
+  }
+  const open = new Map<string, string>();
+  let read = 0;
+  const follow = (part: string) => {
+    for (let n = part.match(BLOCK_NOTE)?.length ?? 0; n > 0; n--) {
+      const { kind, note } = blocks[read++];
+      if (note) open.set(kind, note);
+      else open.delete(kind);
+    }
+    return part;
+  };
+  const isBlank = (line: string) =>
+    (open.size > 0 || line.includes("［＃ここ")) && textOf(readLine(line, "aozora")).trim() === "";
+  const lead = /^(?:\s*［＃ここ(?:から|で)[^［］\n]*］)*/;
+  return noteLines(text.split("\n"), {
+    lead,
+    isBlank,
+    follow,
+    notes: () => [...open.values()],
+  }).join("\n");
+}
+
+/** A download with what we show of its layout also in the notes that Aozora's own text has for it. */
+export function noteFormatting(xhtml: string): string {
+  return noteBlocks(noteEmphasis(xhtml.replace(/<[^<>]*>/g, (tag) => tag.replace(/\n/g, " "))));
+}
+
+const LINE_BREAKS = /<br\b[^>]*>/gi;
 const NO_SPAN = "(?:(?!</?span)[\\s\\S])*";
 /** A note can quote a word that has a note of its own. */
 const NOTE_TAG = `<span class="notes">${NO_SPAN}(?:<span[^>]*>${NO_SPAN}</span\\s*>${NO_SPAN})*</span\\s*>`;
@@ -68,12 +212,43 @@ const WITH_NOTES = new RegExp(
   "gi",
 );
 
+/** Room for so many characters, but for at most half a line: on a small phone some leave too little. */
+function indentOf(characters: string, scale = 1): string {
+  // They are characters of the text, also in a heading, which is `scale` times their size.
+  const size = scale === 1 ? characters : (Number(characters) / scale).toFixed(2);
+  return `min(${size}em, 50%)`;
+}
+
+/** Where the first line of a block begins, from where the others do. The two must leave room. */
+function hangingOf(characters: string | number): string {
+  return Number(characters) < 0 ? `max(${characters}em, -50%)` : `min(${characters}em, 25%)`;
+}
+
+const BLOCK_TAGS = /<div class="(?:jisage_|chitsuki_|jizume_|burasage)[^>]*>/gi;
+
 /**
- * The markup of an Aozora book as the page shows it: with a character for each gaiji, and
- * without the editors' notes and the other pictures, which a download does not have.
+ * Aozora's blocks have their sizes for lines that run across. Here lines run down, and the space
+ * would be blank lines beside the block, of a width that is not whole lines, so pages cut text.
+ */
+function turnBlocks(html: string): string {
+  return html.replace(BLOCK_TAGS, (tag) =>
+    tag
+      .replace(/\bmargin-left: *([\d.]+)em/i, (_, n) => `margin-inline-start: ${indentOf(n)}`)
+      .replace(/\bmargin-right: *([\d.]+)em/i, (_, n) => `margin-inline-end: ${indentOf(n)}`)
+      .replace(/\btext-indent: *(-?[\d.]+)em/i, (_, n) => `text-indent: ${hangingOf(n)}`)
+      .replace(/\btext-align: *right/i, "text-align: end")
+      .replace(/\bwidth:/i, "max-inline-size:"),
+  );
+}
+
+const DOTS = new RegExp(`(<(?:em|strong) class=")${DOT_NAMES}"`, "gi");
+
+/**
+ * The markup of an Aozora book as the page shows it: with its blocks along the lines, a character
+ * for each gaiji, and without the editors' notes and the other pictures, which a download lacks.
  */
 export function showAozoraMarkup(html: string): string {
-  return replaceGaiji(html, describedCharacter)
+  const shown = replaceGaiji(html, describedCharacter)
     .replace(WITH_NOTES, (_match, word: string, notes: string) => {
       // One that tells of a mistake can name a character too, which is not the one here.
       const described = notes.match(NOTE_TAGS)!.filter((note) => !/底本|ママ/.test(note));
@@ -81,33 +256,108 @@ export function showAozoraMarkup(html: string): string {
     })
     .replace(NOTE_TAGS, "")
     .replace(/<img\b[^>]*>/gi, "");
+  return endWithText(turnBlocks(shown).replace(DOTS, '$1bouten"'));
 }
 
-/** The markup for a note, after `html`, the part of the paragraph before it, which ends in `text`. */
-function withNote(html: string, note: string, text: string): string {
-  // The dots go on the word before the note, which only repeats it.
-  const quoted = /^［＃「(.+)」に傍点］$/.exec(note)?.[1] ?? "";
+/**
+ * A download ends in blank lines, which would be a page to turn to after the book is read.
+ * Only their tags go: the line breaks in the text are counted in every place saved so far.
+ */
+function endWithText(html: string): string {
+  const end = html.replace(LINE_BREAKS, (tag) => " ".repeat(tag.length)).trimEnd().length;
+  const text = html.slice(0, end);
+  // A rule is thinner than what is counted as a page, so it needs a line after it to be on one.
+  const [afterRule, ...before] = text.split(/<hr\b[^>]*>/i).reverse();
+  if (before.length > 0 && !afterRule.replace(/<[^>]*>/g, "").trim()) return html;
+  return text + html.slice(end).replace(LINE_BREAKS, "");
+}
+
+const EMPHASIS_NOTE =
+  /^［＃「(.+)」(の左)?に(?:((?:白ゴマ|白?丸|[黒白]三角|二重丸|蛇の目|ばつ)?傍点)|(?:二重)?傍線|鎖線|破線|波線)］$/;
+
+/** After normalizing, which makes the digits and the brackets ASCII. */
+const HANGING_NOTE = /^\[#(?:(\d+)字下げ|改行天付き)、折り返して(\d+)字下げ\]$/;
+
+/**
+ * The markup for a note, after `html`, the part of the paragraph before it, which ends in `text`
+ * and is only space if the note `isFirst`.
+ */
+function withNote(
+  html: string,
+  note: string,
+  text: string,
+  isFirst: boolean,
+  scale: number,
+): string {
+  // The dots or the line go on the word before the note, which only repeats it.
+  const [, quoted = "", left, dots] = EMPHASIS_NOTE.exec(note) ?? [];
   const word = textOf(readLine(quoted, "aozora"));
   if (word && text.endsWith(word)) {
     const plain = escapeHtmlText(word);
-    return `${html.slice(0, -plain.length)}<em class="bouten">${plain}</em>`;
+    const name = dots ? "bouten" : left ? "overline_solid" : "underline_solid";
+    return `${html.slice(0, -plain.length)}<em class="${name}">${plain}</em>`;
   }
-  const indent = /^［＃(\d+)字下げ］$/.exec(note)?.[1];
-  if (indent) return `${html}<span style="margin-inline-start: ${indent}em">`;
+  // What is first on its line takes all of it, with the space it begins with.
+  const before = isFirst ? html.trimEnd() : html;
+  const open = (style: string) => `${before}<span style="${style}">${html.slice(before.length)}`;
+  const indent = /^［＃([\d０-９]+)字下げ］$/.exec(note)?.[1].normalize("NFKC");
+  if (indent)
+    return open(
+      `${isFirst ? "display: block; " : ""}margin-inline-start: ${indentOf(indent, scale)}`,
+    );
+  const [, first = "0", others] = HANGING_NOTE.exec(note.normalize("NFKC")) ?? [];
+  if (others && isFirst) {
+    const hanging = hangingOf(+((Number(first) - Number(others)) / scale).toFixed(2));
+    return open(
+      `display: block; margin-inline-start: ${indentOf(others, scale)}; text-indent: ${hanging}`,
+    );
+  }
+  const [atEnd, raised = "0"] = /^［＃地(?:付き|から([\d０-９]+)字上げ)］$/.exec(note) ?? [];
+  if (atEnd) {
+    // After other text it is on a line of its own, as in the markup that Aozora makes of it.
+    const room = indentOf(raised.normalize("NFKC"), scale);
+    return open(`display: block; text-align: end; margin-inline-end: ${room}`);
+  }
   return note === "［＃字下げ終わり］" ? `${html}</span>` : html;
 }
 
-function piecesToHtml(pieces: Piece[]): string {
+function piecesToHtml(pieces: Piece[], scale = 1): string {
   let html = "";
   /** What `html` ends in, up to where any markup is. */
   let plain = "";
+  let isFirst = true;
   for (const { text, word, reading, note } of pieces) {
-    if (note) html = withNote(html, note, plain);
+    if (note) html = withNote(html, note, plain, isFirst, scale);
     else if (word) html += `<ruby>${piecesToHtml(word)}<rt>${escapeHtmlText(reading!)}</rt></ruby>`;
     else html += escapeHtmlText(text);
     plain = note || word ? "" : plain + text;
+    if (text.trim() !== "") isFirst = false;
   }
   return html;
+}
+
+const HEADING_NOTE = /^［＃(?:「(.*)」は)?([大中小])見出し］$/;
+/** The class of each size, as in the markup of a download, and how it compares with the text. */
+const HEADINGS: Record<string, { name: string; scale: number }> = {
+  大: { name: "o-midashi", scale: 1.17 },
+  中: { name: "naka-midashi", scale: 1 },
+  小: { name: "ko-midashi", scale: 0.83 },
+};
+
+/** What a paragraph is if all of it is a heading. */
+function headingOf(pieces: Piece[]) {
+  const shown = textOf(pieces).trim();
+  const last = pieces.findIndex(({ note }) => /見出し終わり］$/.test(note ?? ""));
+  let isOpen = false;
+  for (const [i, { note = "" }] of pieces.entries()) {
+    const [, quoted, size] = HEADING_NOTE.exec(note) ?? [];
+    if (!size || (isOpen && !quoted)) continue;
+    isOpen ||= !quoted;
+    const heading = quoted
+      ? readLine(quoted, "aozora")
+      : pieces.slice(i, last < i ? undefined : last);
+    if (shown && textOf(heading).trim() === shown) return HEADINGS[size];
+  }
 }
 
 /** The page's HTML for text of a book, a paragraph for each line that is not blank. */
@@ -115,8 +365,11 @@ export function bookTextToHtml(text: string, format: TextFormat): string {
   const html: string[] = [];
   let paragraph: Piece[] = [];
   const endParagraph = () => {
-    if (paragraph.length > 0)
-      html.push(`<p>${toFullwidthPunctuation(piecesToHtml(paragraph))}</p>`);
+    if (paragraph.length > 0) {
+      const { name, scale } = headingOf(paragraph) ?? {};
+      const content = toFullwidthPunctuation(piecesToHtml(paragraph, scale));
+      html.push(`<p${name ? ` class="${name}"` : ""}>${content}</p>`);
+    }
     paragraph = [];
   };
 
