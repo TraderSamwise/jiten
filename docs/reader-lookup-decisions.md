@@ -737,31 +737,48 @@ the tap on its own first letter does not agree with. Two rules, in
 1. **A span that cuts a word gives way to it.** The first letter of the span is tapped
    (`wordThatIsCut`). If that finds a word which begins earlier and ends inside the span,
    a tap on the first letter of _that_ word finds it too, and only a particle is left
-   behind it, the answer is the word, あなた, or the particle, は.
+   behind it, the answer is the word, あなた, or the particle, は. The letter left may be the
+   front of から, など, なら, より, だけ, たち, ない or です, and then that is the answer: a tap on
+   か in しないから finds から, and not ないか 内科.
 2. **A span does not begin with the た or て of a form.** Behind っ a span of two letters
-   or more that begins so is no answer, except たって and expressions.
+   or more that begins so is no answer, except たって and expressions. Names follow this
+   rule and the first one too.
 
-Counted on recorded taps, before the rules were built: of 4,000 sentences that the rules were
-chosen on, 347 taps are better and 2 worse, and of 4,000 others 373 and none. In 4,000
-sentences of the books 833 of 117,674 taps change, 12 of them known to be worse.
+Counted against master with #261, with every tap in automatic mode, in which the reader
+starts, and in word mode. The rules were chosen on the first set; the index of Tatoeba
+judges both. The books have no index, and their changed taps were read one by one:
+
+| 4,000 sentences each | Mode      | Taps changed | Better | Worse    | Right both ways | Neither |
+| -------------------- | --------- | ------------ | ------ | -------- | --------------- | ------- |
+| Tatoeba, first       | automatic | 374          | 329    | 1        | 10              | 34      |
+|                      | words     | 405          | 359    | 1        | 9               | 36      |
+| Tatoeba, second      | automatic | 407          | 372    | 0        | 6               | 29      |
+|                      | words     | 415          | 383    | 0        | 2               | 30      |
+| Books                | automatic | 790          | most   | about 16 |                 |         |
+|                      | words     | 854          | most   | about 16 |                 |         |
+
+Most of "neither" is better as well, に and not 蟹 in 明らかに, where the index has one word.
 
 The words of rule 1 that are let stand are one short list, `STANDS_BEHIND_WORDS`: には,
 ないで, そうだ, ましょうか, よう and what begins with it. They stand behind a word as they
 are, though the dictionary has a longer word before them, 一般に before には. The list
 costs 3 taps that the rule would mend and keeps 14 of 15 that it would spoil.
 
-A tap is three walks at the most, never a chain from word to word: about 17 % of taps
-need the second, and 2 % the third.
+A tap is three walks at the most, never a chain from word to word.
 
 What gets worse, and is accepted:
 
-- Tatoeba: いいん|だが and みてくれ|た.
-- The books: 三年目にして|はじめて, 授けられし|もの, 騒ぎだ|のに, しなく|ても,
-  だけで|なくて, いい|んだ, たくさん|いた, 見る|もの, なわ|が for わが, なま|で for までに.
+- Tatoeba: みてくれ|た.
+- The books: 授けられし|もの, 騒ぎだ|のに, だけで|なくて, いい|んだ, たくさんい|た, なわ|が for わが,
+  なま|で for までに, 天地返し|と|は for とは. In どなったってしようあるか six taps answer ったく, where たって
+  and しよう were right; 言ったってしょうがない and the like are not changed.
+- A drag asks the tap, so 778 of 77,071 change, most for the better: は and あなた, not はあ and
+  なた. In more pieces than before are そうで behind なった, にも in 今すぐにも, かの where it means
+  "that", しばし in もうしばし, and old spellings: やう, わかつてる, しなかつた.
 
-Known, and left: of the 556 taps of the 920 that stay, 248 have no tap that shows the word
-before. The two examples of the issue, くやんだ and めのこ, stay as well: what くやんだ leaves in
-front, はじ, is a word too, 恥.
+Known, and left: about 550 of the 920 taps stay as they were, and for 248 of them no tap
+shows the word before. The two examples of the issue, くやんだ and めのこ, stay as well: what くやんだ leaves in
+front, はじ, is a word too, 恥. いったいどうして was 胎動 and is 異動.
 
 ## Rejected
 
@@ -5184,6 +5201,8 @@ boundary between two real words and wins on length alone, and with no kanji
 anywhere near it there is nothing local to say so — JMdict tags the right side
 `prt` often enough to be suggestive but not reliably. Ruling these out needs part-of-speech and
 connection costs across the whole line, i.e. an analyzer. Leaving the last 2.1%.
+Since then the ones where a particle is left behind the cut word are mended, see "A tap does not
+answer with the end of the word before it".
 
 ## Not a bug
 
