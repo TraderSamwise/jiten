@@ -1,9 +1,9 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
 import { getDayStartISO, getLogicalToday, shiftDay } from "./day-boundary";
+import { SMART_PREFIX, smartListIdFor } from "./list-scope";
 import { answersWith } from "./practice-stats";
 
-export const SMART_PREFIX = "_smart_";
 export const MARKED_PREFIX = "_marked_";
 
 // 7-day half-life for time-decay of flag/fail events. Flagged-today events
@@ -16,10 +16,6 @@ export const PRIORITY_HALF_LIFE_DAYS = 7;
 // rank slots before overflowing into the present.
 const PRIORITY_BASE_ISO = "2000-01-01T00:00:00.000Z";
 const PRIORITY_BASE_MS = Date.parse(PRIORITY_BASE_ISO);
-
-export function smartListIdFor(sourceListId: string): string {
-  return `${SMART_PREFIX}${sourceListId}`;
-}
 
 export function sourceListIdFromSmart(smartListId: string): string | null {
   return smartListId.startsWith(SMART_PREFIX) ? smartListId.slice(SMART_PREFIX.length) : null;
@@ -87,7 +83,7 @@ export async function countMarkedInWindow(
  *
  * Selection: distinct cards flagged on `sourceListId` within the window.
  * Score: time-decayed sum of flag events (within window) + wrong answers
- *   (all-time, on the source list, in every mode). Half-life is
+ *   (all-time, on the source list or in its Smart Review, in every mode). Half-life is
  *   PRIORITY_HALF_LIFE_DAYS.
  * Sort: score DESC, tie-break by most recent flag DESC.
  *

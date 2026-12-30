@@ -9,6 +9,7 @@ import path from "path";
 import Database from "better-sqlite3";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
+import type { AccountDeletion } from "@/lib/delete-account";
 import { createTestDb } from "./test-db";
 
 const h = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ const h = vi.hoisted(() => ({
   onUserDb: new Set<() => void>(),
   databases: {} as Record<string, unknown>,
   params: {} as Record<string, string>,
+  accountDeletion: undefined as AccountDeletion | undefined,
   isFocused: true,
   onFocus: new Set<() => void>(),
   /** Where the router was sent. */
@@ -154,7 +156,7 @@ vi.mock("@/lib/auth", () => {
   return {
     useAuth: () => auth,
     useUser: () => ({}),
-    useAccountDeletion: () => undefined,
+    useAccountDeletion: () => h.accountDeletion,
     withClerk: (Page: unknown) => Page,
   };
 });
@@ -174,6 +176,7 @@ vi.mock("@/db/sync-provider", () => {
     markDirty() {},
     noteClock() {},
     triggerSync: async () => {},
+    clearCloud: async () => {},
     withoutSync: (task: () => Promise<unknown>) => task(),
   };
   return { useSync: () => sync };
@@ -328,6 +331,10 @@ export function setFocused(isFocused: boolean) {
 export function closeExtendedDb() {
   h.databases = { ...h.databases, extendedDb: null };
 }
+
+/** Undefined as for someone without an account. */
+export const setAccountDeletion = (deletion?: AccountDeletion) =>
+  void (h.accountDeletion = deletion);
 
 /** Null as while it is opened, and while another window has it. */
 export async function setUserDb(userDb: UserDb | null) {

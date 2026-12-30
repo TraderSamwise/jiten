@@ -115,6 +115,11 @@ describe("the end of what is loaded", () => {
   const isNextOff = () => state.btnNext!.disabled;
   const offset = () => Math.abs(state.pageEl!.scrollLeft);
   const padding = () => document.getElementById("end-spacer")!.style.width;
+  /** Which line of the text the page starts with. */
+  const firstShown = () => {
+    const before = parseFloat(document.getElementById("begin-spacer")?.style.width ?? "0");
+    return (offset() - before) / LINE_WIDTH;
+  };
 
   function show(html: string) {
     document.body.innerHTML =
@@ -180,17 +185,47 @@ describe("the end of what is loaded", () => {
       expectEndsAfter(7);
     });
 
-    it.each(COUNTS)("is shown once its last line is, off the page grid: %i lines", (count) => {
+    it.each(COUNTS)("is shown once its last line is, from any line on: %i lines", (count) => {
       show(lines(count));
       for (let first = 0; first < count; first++) {
         alignToTargetChar(first * PER_LINE);
-        const from = Math.min(first, (state.totalPages - 1) * PER_PAGE);
-        expect(offset()).toBe(from * LINE_WIDTH);
+        expect(firstShown()).toBe(first);
+        expect(offset() % PAGE_WIDTH).toBe(0);
         expect({ first, finished: isFinished() }).toEqual({
           first,
-          finished: from + PER_PAGE >= count,
+          finished: first + PER_PAGE >= count,
         });
       }
+    });
+
+    it.each(COUNTS)("cuts no turn short, from any line on: %i lines", (count) => {
+      show(lines(count));
+      for (let opened = 0; opened < count; opened++) {
+        alignToTargetChar(opened * PER_LINE);
+        let first = opened;
+        for (; first + PER_PAGE < count; first += PER_PAGE) {
+          expect(firstShown()).toBe(first);
+          expect(isNextOff()).toBe(false);
+          nextPage();
+        }
+        nextPage();
+        expect(firstShown()).toBe(first);
+        expect(isNextOff()).toBe(true);
+        for (; first > opened; first -= PER_PAGE) prevPage();
+        expect(firstShown()).toBe(opened);
+      }
+    });
+
+    it.each([1, 2, 3, 4, 5, 6, 7])("stays a page on when %i lines arrive before it", (earlier) => {
+      show(lines(12));
+      alignToTargetChar(PER_LINE);
+      prevPage();
+      prependBackSlice(lines(earlier), earlier * PER_LINE);
+      nextPage();
+      expect(firstShown()).toBe(earlier + 1);
+      nextPage();
+      expect(firstShown()).toBe(earlier + 1 + PER_PAGE);
+      expect(offset() % PAGE_WIDTH).toBe(0);
     });
 
     it("moves with content that arrives before and after", () => {
@@ -207,10 +242,13 @@ describe("the end of what is loaded", () => {
       show(lines(7));
       nextPage();
       prependBackSlice(lines(3), 3 * PER_LINE);
-      expect(offset()).toBe(PAGE_WIDTH);
+      expect(firstShown()).toBe(3 + PER_PAGE);
+      prevPage();
+      expect(firstShown()).toBe(3);
       prevPage();
       expect(offset()).toBe(0);
-      expectEndsAfter(10);
+      // Two lines of padding, so that the pages turned start where they did.
+      expectEndsAfter(2 + 10);
     });
 
     it("moves with the padding before the start", () => {

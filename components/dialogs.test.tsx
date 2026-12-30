@@ -44,6 +44,7 @@ vi.mock("@/db/sync-provider", () => ({
 
 import { AiConsentDialog } from "@/components/AiConsent";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
+import { DeleteAccountModal } from "@/components/DeleteAccountModal";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { ExportListModal } from "@/components/ExportListModal";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
@@ -95,8 +96,18 @@ const CASES: Case[] = [
   },
   {
     name: "Delete Data",
-    dialog: <DeleteDataModal {...always} isSignedIn={false} />,
+    dialog: <DeleteDataModal {...always} />,
     actions: ["Cancel", "Delete"],
+  },
+  {
+    name: "Delete Account",
+    dialog: (
+      <DeleteAccountModal
+        {...always}
+        accountDeletion={{ check: async () => {}, run: async () => {} }}
+      />
+    ),
+    actions: ["Cancel", "Delete Account"],
   },
   {
     name: "Export List",

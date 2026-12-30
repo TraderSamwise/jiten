@@ -32,7 +32,11 @@
       </p>
 
       <h2>What an account adds</h2>
-      <p>Our sign-in service Clerk keeps your email address and password.</p>
+      <p>
+        Our sign-in service Clerk keeps your email address and password. For each device or browser
+        you sign in on, it keeps when you signed in and last used Jiten, and can keep the internet
+        address, the city and country that belong to it, the kind of device and the browser.
+      </p>
       <p>A cloud database keeps a copy of:</p>
       <ul>
         <li>your lists with their study settings, and your flashcards with their progress;</li>
@@ -50,9 +54,10 @@
         there.
       </p>
       <p>
-        To keep to limits, our server counts the requests of your account for sync access and AI, by
-        minute and by day. On the website it also counts requests to book sites, by a scrambled form
-        of your internet address that changes every day. The address itself is not stored.
+        To keep to limits, our server counts the requests of your account: for AI over a minute and
+        over a day, for sync access over ten minutes. On the website it also counts requests to book
+        sites, by a scrambled form of your internet address that changes every day. The address
+        itself is not stored.
       </p>
 
       <h2>AI features</h2>
@@ -83,8 +88,9 @@
       <dl>
         <dt>Clerk</dt>
         <dd>
-          Accounts and sign-in: your email address and password. Jiten contacts Clerk when it
-          starts, also if you have no account.
+          Accounts and sign-in: your email address and password, and the record of where you are
+          signed in that is described above. Jiten contacts Clerk when it starts, also if you have
+          no account.
         </dd>
         <dt>Turso</dt>
         <dd>The cloud database: the copy of your study data, and the counts of requests.</dd>
@@ -96,11 +102,16 @@
         <dt>OpenAI</dt>
         <dd>AI features, if you allow them: the text listed above, sent by our server.</dd>
         <dt>Cloudflare</dt>
-        <dd>The dictionary files are downloaded from there.</dd>
+        <dd>
+          The dictionary files are downloaded from there. On the website it also checks that whoever
+          signs up is not a bot.
+        </dd>
         <dt>Expo</dt>
         <dd>
-          The app asks it for updates when it starts, with a random number that stands for this
-          installation. The website does not.
+          The app asks it for updates when it starts and when you tap Check for Updates. It sends a
+          random number that stands for this installation, the kind of system, and which version and
+          updates of the app you have. If the app stopped with an error or could not start normally
+          before, it can also send the text of that error. The website does not.
         </dd>
         <dt>Sentry</dt>
         <dd>
@@ -110,12 +121,12 @@
         </dd>
         <dt>Book and article sites</dt>
         <dd>
-          When you open an online book, its site receives the request. When you search Syosetu, it
-          receives the words you type. A search of Aozora Bunko runs on your device, in a list
-          downloaded from there. The app asks these sites directly. The website asks them through
-          our server, so they see the kind of your browser, but not your internet address. A few
-          books of Aozora Bunko lie on other sites, which your browser asks directly. The picture of
-          an article comes from the site of the article.
+          When you open an online book, its site receives the request. When you search a site of web
+          novels, it receives the words you type. A search of Aozora Bunko runs on your device, in a
+          list downloaded from there. The app asks these sites directly. The website asks them
+          through our server, so they see the kind of your browser, but not your internet address. A
+          few books of Aozora Bunko lie on other sites, which your browser asks directly. The
+          picture of an article comes from the site of the article.
         </dd>
         <dt>Apple or Google</dt>
         <dd>
@@ -171,11 +182,11 @@
         </li>
       </ul>
       <p>
-        <strong>Your account:</strong> in Settings, tap Delete Data and turn on Delete Account. This
-        removes your account, all your data in the cloud and your study data on this device, and
-        cannot be undone. You may have to sign in again first. Your settings and the files you
-        exported stay, and so does what is on your other devices, until you remove the app or clear
-        the data of the website there.
+        <strong>Your account:</strong> in Settings, where your account is shown, tap Delete Account.
+        This removes your account, all your data in the cloud and your study data on this device,
+        and cannot be undone. You may have to sign in again first. Your settings, except the
+        permission for AI, and the files you exported stay, and so does what is on your other
+        devices, until you remove the app or clear the data of the website there.
       </p>
       <p>
         After that, the counts of requests go within days. Our services delete their logs, error
