@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installLayout, layout, LINE_WIDTH, PAGE_WIDTH } from "../../../test/vertical-layout";
 import {
   alignToTargetChar,
+  contractPageForHighlight,
   nextPage,
   paginate,
   prependBackSlice,
   prevPage,
   replaceOffscreenContent,
   reportScroll,
+  resetPageShift,
 } from "./pagination";
 import { state } from "./state";
 
@@ -249,6 +251,27 @@ describe("the end of what is loaded", () => {
       expect(offset()).toBe(0);
       // Two lines of padding, so that the pages turned start where they did.
       expectEndsAfter(2 + 10);
+    });
+
+    it("arrives at the page, not where a selection has shifted it", () => {
+      show(lines(12));
+      alignToTargetChar(PER_LINE);
+      prevPage();
+      nextPage();
+      const scrollTo = function (this: Element, to: ScrollToOptions) {
+        this.scrollLeft = to.left!;
+      };
+      Element.prototype.scrollTo = scrollTo as never;
+      for (let shifted = 0; shifted < 3; shifted++) {
+        state.lastShiftTime = 0;
+        expect(contractPageForHighlight()).toBe(true);
+      }
+      expect(firstShown()).toBe(-2);
+      prependBackSlice(lines(7), 7 * PER_LINE);
+      expect(firstShown()).toBe(7 + 1);
+      resetPageShift();
+      expect(firstShown()).toBe(7 + 1);
+      expect(state.reportedPlace).toBe(PER_LINE);
     });
 
     it("moves with the padding before the start", () => {
