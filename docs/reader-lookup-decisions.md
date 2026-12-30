@@ -2711,7 +2711,7 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
 - it is the rest of a range, 五歳 in 十四、五歳, which is fifteen. The number before the comma is above ten and the one
   behind goes on from its last digit: 二、三人 and 10、11人 are counts. 三人 in 十二、三人 and 七日 in 十六、七日 are no answers
   there either, though they are words. 五 is, and 歳, and 人 as にん and not ひと. 日 there is ひ and 時 とき, wrong as
-  before, for they are none of the 27. 一九九五、六年 and 一万二、三千円 are ranges as well;
+  before, for they are none of the 27. 一九九五、六年, 一万二、三千円 and 十四、五万円 are ranges as well, 四、五万円 is not;
 - 分 stands behind 第, as in 第2分団 and 第2分隊, since minutes are not numbered so;
 - it is a name that people were seen with at least three times, in auto mode: 八代 やしろ comes first and はちだい
   second. 五十人 いとひと is a name nobody was seen with.
@@ -2719,8 +2719,10 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
 **The number may stand in any writing** (`numberInKanji`): 1,500円, 10000円, 3万人, 8千円, 1万5000円, 一九四五年, 二〇一〇年, 三〇歳.
 Kanji by place are a number with 〇 or if there are four. 二三 is two or three, and 八五年 can be a year or 85 of them, so
 both stay as they were. 万 changes a counter as 千 does, いちまんぼん, and 億 one that does not change after 六. 千階 and 億本
-have no reading. Of 650 such counts four differ from Open JTalk, which has いちまんぼん but じゅうまんほん. In Tatoeba, the
-texts and the 147 books, 883 counts are written so. 686 change on a tap, each to the whole count.
+have no reading, nor has a number with 兆, nor 五〇〇円 in 一、五〇〇円. Of 650 such counts four differ from Open JTalk, which
+has いちまんぼん but じゅうまんほん. In Tatoeba, the texts and the 147 books, 883 counts are written so. 686 change on a tap,
+each to the whole count. 二〇〇〇年代 and 一九四〇年度 stay in pieces, as 1990年代 and 2020年度 do. 三〇五号室 is 三〇五号 and 室, and
+号室 is not found on 号 there.
 
 **In a drag** two counts of one counter are both shown, 18歳と19歳, though they are one entry. A suffix that begins in
 the count follows it, 6年 and 年生, 15分 and 分間, or the rest is a word of its own, 生 なま and 間 あいだ. Not where a

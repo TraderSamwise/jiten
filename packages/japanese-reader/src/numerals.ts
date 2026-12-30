@@ -51,9 +51,9 @@ function placesInKanji(run: string, next = ""): string | null {
         return digit === "一" && unit ? unit : digit + unit;
       })
       .join("");
-    // 1000万 is いっせんまん, though 1000 is せん.
+    // 1000万 is いっせんまん, though 1000 is せん and 1500万 せんごひゃくまん.
     const isCounted = power > 0 || /[万億]/.test(next);
-    const full = isCounted ? said.replace(/^千/, "一千") : said;
+    const full = isCounted ? said.replace(/^千$/, "一千") : said;
     if (said) number = full + ["", "万", "億"][power] + number;
   }
   return number;
@@ -74,7 +74,7 @@ export function numberInKanji(written: string): string | null {
         /[0-9０-９]+/g,
         (run, at: number) => placesInKanji(run, plain[at + run.length]) ?? "?",
       );
-  if (!number || /^[万億]|〇/.test(number)) return null;
+  if (!number || /^[万億]|〇|兆/.test(number)) return null;
   return kanjiNumeralReading(number) === null ? null : number;
 }
 
