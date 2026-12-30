@@ -2211,7 +2211,7 @@ async function suffixBehindTime(
   answer: LookupResult | undefined,
   lookupOnce: LookupWord,
 ): Promise<LookupResult | null> {
-  const { matchedText = text[at], matchStart = at, entries: [found] = [] } = answer ?? {};
+  const { matchedText = text.charAt(at), matchStart = at, entries: [found] = [] } = answer ?? {};
   const answerWith = async (word: string, start: number, reading?: string) => {
     const entries = (await lookupOnce(word)).filter(
       ({ kana }) => !reading || kana.some(({ text }) => text === reading),
@@ -2229,7 +2229,7 @@ async function suffixBehindTime(
     const isSuffix = readingBehindTime(text.slice(0, matchStart), matchedText[0]);
     return isSuffix ? answerWith(behind, matchStart + 1) : null;
   }
-  const reading = readingBehindTime(text.slice(0, at), text[at]);
+  const reading = readingBehindTime(text.slice(0, at), text.charAt(at));
   if (!reading) return null;
   if (matchStart === at && behind && !isParticleBehindSuffix(behind)) return null;
   if (matchStart < at) {

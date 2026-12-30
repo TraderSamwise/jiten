@@ -79,7 +79,7 @@ const NUMBER_GOES_ON = new RegExp(
     "[〇一二三四五六七八九十百千万億]\\|[〇一二三四五六七八九]",
     "[0-9０-９][.．]\\|[0-9０-９]",
     "[何数數幾]\\|[十百千万億]",
-    "[十百千万億]\\|([何幾]|数(?!え))",
+    "[十百千万億]\\|([何幾]|[数數](?![えへ]))",
   ].join("|"),
 );
 
@@ -145,10 +145,10 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
   return number && kanjiNumeralReading(number);
 }
 
-/** 後 is ご and 間 is かん right behind a length of time: 二日後, 五分後で, 六ヶ月間. Not in 一番後ろ or 二人の間. */
+/** 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. */
 export function readingBehindTime(before: string, char: string): string | null {
   const isTime =
-    /[0-9０-９〇一二三四五六七八九十百千万億何数數幾](世紀|年|[ヶヵカケか箇]?月|週間|日|時間|分|秒)$/;
+    /[0-9０-９〇一二三四五六七八九十百千万億何数數幾半](世紀|年|[ヶヵカケか箇個]?月|週間|日|時間|分|秒)半?$/;
   return isTime.test(before) ? ({ 後: "ご", 間: "かん" }[char] ?? null) : null;
 }
 
