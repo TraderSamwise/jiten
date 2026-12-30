@@ -13,6 +13,7 @@ import {
   type AutoNameWordCandidate,
 } from "./auto-name";
 import type { ReaderSqlDb } from "./backend";
+import { countAt, readCount, startsWithCounter } from "./counts";
 import {
   ANY_TYPE_MASK,
   CONTRACTION_REASONS,
@@ -460,6 +461,13 @@ async function usualWordOfLoneKanjiFirst(params: {
  */
 function beginsInsideNumber(before: string, span: string): boolean {
   return NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) && ![...span].every(isOfNumber);
+}
+
+/** The same, but for a word that is no count, 百貨店 in 4百貨店. */
+async function cutsNumber(before: string, span: string, lookupOnce: LookupWord): Promise<boolean> {
+  if (!beginsInsideNumber(before, span)) return false;
+  const [, rest] = /^[十百千万億]+(.+)$/.exec(span) ?? [];
+  return !rest || isOfNumber(rest[0]) || (await startsWithCounter(rest, lookupOnce));
 }
 
 /** Whether the count is the front of a longer one, as 二時 is of 二時間. */
@@ -1308,6 +1316,10 @@ function chooseAutoLookupVariants(
 
   const taggedNames = nameResults.map(asNameLookupResult);
   const bestName = taggedNames[0];
+  // 五十人 is a surname as well, いとひと.
+  if (wordResult.countReading && bestName.matchedText.length <= wordResult.matchedText.length) {
+    return [taggedWord];
+  }
   const wordExactSurface = topWordExactSurfaceMatch(taggedWord);
   const wordHasCommon = taggedWord.entries.some((entry) => entry.common);
   const nameConfidence = computeAutoNameConfidence(
@@ -1586,7 +1598,7 @@ async function lookupWordsOfSelection(
       const maxStart = Math.min(selStart, expanded.length - len);
       for (let start = minStart; start <= maxStart; start++) {
         const substr = expanded.slice(start, start + len);
-        if (beginsInsideNumber(expanded.slice(0, start), substr)) continue;
+        if (await cutsNumber(expanded.slice(0, start), substr, lookupOnce)) continue;
         const split = await wordAndSuru(substr, lookupOnce);
         if (split) {
           if (exactSelection.length > 0) return;
@@ -1827,7 +1839,7 @@ async function findFirstWord(
   const substrings = generateSubstrings(text, maxLen);
 
   for (const substr of substrings) {
-    if (beginsInsideNumber(before, substr)) continue;
+    if (await cutsNumber(before, substr, lookupOnce)) continue;
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
       const isNew = ({ entries }: LookupResult) => entries.some(({ id }) => !seenEntryIds.has(id));
@@ -1930,7 +1942,7 @@ async function findBoundaryWord(
       if (start + len <= boundary) continue;
 
       const substr = combined.slice(start, start + len);
-      if (beginsInsideNumber(combined.slice(0, start), substr)) continue;
+      if (await cutsNumber(combined.slice(0, start), substr, lookupOnce)) continue;
       const split = await wordAndSuru(substr, lookupOnce);
       if (split) {
         const selectionCharsConsumed = start + len - boundary;
@@ -2122,6 +2134,50 @@ async function particleBeforeWord(
   });
 }
 
+/**
+ * The count under the tap as its counter with the reading of the whole, 18歳 as 歳, where the
+ * dictionary has only a piece of it.
+ */
+async function countUnderTap(params: {
+  text: string;
+  tapOffset: number;
+  answer: { start: number; length: number } | null;
+  extDb: ReaderSqlDb | null | undefined;
+  lookupOnce: LookupWord;
+  lookupCuttable: (words: string[]) => Promise<Map<string, ReaderDictEntry[]>>;
+}): Promise<LookupResult | null> {
+  const { text, tapOffset, answer, extDb, lookupOnce, lookupCuttable } = params;
+  const count = extDb && countAt(text, tapOffset);
+  if (!count) return null;
+  const { start, end, counter, counterReading } = count;
+  if (answer && answer.start <= start && answer.start + answer.length >= end) return null;
+  if (answer && answer.start < start) return null;
+  // 番組 in 3番組 and 年間 in 20年間. But 目 behind a count is never 人目, the public eye.
+  const after = /^[\u4e00-\u9fff]{0,3}/.exec(text.slice(end))![0];
+  if (after && after[0] !== "目") {
+    const words: string[] = [];
+    for (let from = 0; from < counter.length; from++) {
+      for (let to = 1; to <= after.length; to++) {
+        words.push(counter.slice(from) + after.slice(0, to));
+      }
+    }
+    const found = await lookupCuttable(words);
+    if ([...found.values()].some((entries) => entries.some(({ common }) => common))) return null;
+  }
+  const entries = (await lookupOnce(counter)).filter(({ kana }) =>
+    kana.some(({ text }) => text === counterReading),
+  );
+  const countReading = entries.length > 0 && (await readCount(count, extDb, lookupOnce));
+  if (!countReading) return null;
+  return asWordLookupResult({
+    matchedText: text.slice(start, end),
+    entries: sortEntriesForMatchedSurface(entries, counter, text.slice(end)),
+    deinflectReasons: [],
+    matchStart: start,
+    countReading,
+  });
+}
+
 /** What `smartLookupWithOffset` finds before it asks the next character. */
 async function tapOnce(
   text: string,
@@ -2191,7 +2247,7 @@ async function tapOnce(
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
       if (startsInHiraganaAndReachesKatakana(substr)) continue;
-      if (beginsInsideNumber(text.slice(0, start), substr)) continue;
+      if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];
       const inDigits = inDictionaryDigits(substr, text.slice(0, start));
@@ -2400,6 +2456,15 @@ async function tapOnce(
     }
   }
 
+  const count = await countUnderTap({
+    text,
+    tapOffset,
+    answer: bestOverall,
+    extDb,
+    lookupOnce,
+    lookupCuttable,
+  });
+  if (count) return [count];
   if (!bestOverall) return [];
   const { result, start, length } = bestOverall;
   if (result.deinflectReasons.includes(SURU_NOUN_REASON)) {

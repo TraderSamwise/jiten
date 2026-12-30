@@ -1,0 +1,168 @@
+/**
+ * The reading of a count that is no word of the dictionary: 18歳 じゅうはっさい, 三冊 さんさつ.
+ *
+ * It is the number up to its last digit and the reading that the counter has with that digit,
+ * so nothing is read by rule but where the two meet. See docs/reader-lookup-decisions.md.
+ */
+import type { ReaderSqlDb } from "./backend";
+import { digitsInKanji, kanjiNumeralReading } from "./numerals";
+import type { ReaderDictEntry } from "./types";
+
+/** The counters whose every count from 11 to 999 was checked. A wrong reading is worse than none. */
+const COUNTERS: Record<string, string> = {
+  年: "ねん",
+  歳: "さい",
+  才: "さい",
+  円: "えん",
+  人: "にん",
+  分: "ふん",
+  世紀: "せいき",
+  度: "ど",
+  代: "だい",
+  名: "めい",
+  番: "ばん",
+  回: "かい",
+  冊: "さつ",
+  号: "ごう",
+  倍: "ばい",
+  本: "ほん",
+  枚: "まい",
+  個: "こ",
+  点: "てん",
+  匹: "ひき",
+  階: "かい",
+  時間: "じかん",
+  週間: "しゅうかん",
+  ヶ月: "かげつ",
+  ヵ月: "かげつ",
+  カ月: "かげつ",
+  ケ月: "かげつ",
+  か月: "かげつ",
+  箇月: "かげつ",
+  台: "だい",
+  秒: "びょう",
+  種類: "しゅるい",
+};
+
+/** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
+const UNCHANGING = new Set(["番", "号"]);
+
+const ONE_TO_TEN = "一二三四五六七八九十";
+const COUNT = new RegExp(
+  `([0-9０-９]+|[〇一二三四五六七八九十百千万億]+)(${Object.keys(COUNTERS)
+    .sort((a, b) => b.length - a.length)
+    .join("|")})`,
+  "g",
+);
+
+export interface CountOnPage {
+  start: number;
+  end: number;
+  /** In kanji, however the page writes it. */
+  number: string;
+  counter: string;
+  /** How the counter is read on its own. */
+  counterReading: string;
+}
+
+/** The count that the character at `at` is part of, unless its number is not all there or not one. */
+export function countAt(text: string, at: number): CountOnPage | null {
+  for (const match of text.matchAll(COUNT)) {
+    const [written, digits, counter] = match;
+    const start = match.index;
+    const end = start + written.length;
+    if (at >= end) continue;
+    if (at < start) return null;
+    const number = digitsInKanji(digits);
+    if (!number || !kanjiNumeralReading(number) || /[〇万億]/.test(number)) return null;
+    const before = text.slice(0, start);
+    // 何百人 and 1万5000円, 3.5倍, 1,500円. But 2,3人 is two or three.
+    if (/([何数幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．]?)$/.test(before)) return null;
+    if (/[0-9０-９][,，]$/.test(before) && digits.length === 3) return null;
+    // 40分の1 is a fraction.
+    if (counter === "分" && /^の[0-9０-９〇一二三四五六七八九十百千万億]/.test(text.slice(end)))
+      return null;
+    return { start, end, number, counter, counterReading: COUNTERS[counter] };
+  }
+  return null;
+}
+
+/** How the counter is read with each of 1 to 10, or null where that is not known. */
+async function readingsToTen(
+  { counter, counterReading }: CountOnPage,
+  extDb: ReaderSqlDb,
+  lookupOnce: (word: string) => Promise<ReaderDictEntry[]>,
+): Promise<string[] | null> {
+  const numbers = [...ONE_TO_TEN];
+  if (UNCHANGING.has(counter)) {
+    return numbers.map((number) => kanjiNumeralReading(number) + counterReading);
+  }
+  // The table has no 分 either, but the dictionary has １分 to １０分.
+  if (counter === "分") {
+    const words = [..."１２３４５６７８９", "１０"].map((number) => lookupOnce(`${number}分`));
+    const readings = (await Promise.all(words)).map((entries) => {
+      const kana = entries.flatMap((entry) => entry.kana.map(({ text }) => text));
+      // じゅっぷん rather than じっぷん, as the table has it with every counter.
+      return kana.find((text) => /[ふぷ]ん$/.test(text))?.replace(/^じっ/, "じゅっ");
+    });
+    return readings.every((reading) => reading !== undefined) ? readings : null;
+  }
+  const spelled = counter === "才" ? "歳" : counter.replace(/^[ヵカケか箇]月$/, "ヶ月");
+  const rows = await extDb.getAllAsync<{ number_kanji: string; reading: string }>(
+    `SELECT number_kanji, reading FROM counter_readings WHERE counter_kanji = ? AND counter_reading = ?`,
+    [spelled, counterReading],
+  );
+  const known = new Map(rows.map((row) => [row.number_kanji, row.reading]));
+  return numbers.every((number) => known.has(number)) ? numbers.map((n) => known.get(n)!) : null;
+}
+
+/** 二十四 and さい: にじゅうよん up to the last digit, then what 四歳 is. */
+export function readingOfCount(number: string, counter: string, toTen: string[]): string | null {
+  const last = number.slice(-1);
+  const front = number.slice(0, -1);
+  const digit = ONE_TO_TEN.indexOf(last);
+  if (digit >= 0) {
+    if (!front) return toTen[digit];
+    // ひとり and ふたり, but じゅういちにん and じゅうににん.
+    const reading = counter === "人" && digit < 2 ? ["いちにん", "ににん"][digit] : toTen[digit];
+    return kanjiNumeralReading(front) + reading;
+  }
+  const whole = kanjiNumeralReading(number);
+  if (!whole) return null;
+  // 百 changes as 六 does, ろっぴき and ひゃっぴき, and 千 as 三, さんびき and せんびき.
+  const [, joint, rest] =
+    (last === "百" ? /^ろ([くっ])(.+)$/ : /^さ(ん)(.+)$/).exec(toTen[last === "百" ? 5 : 2]) ?? [];
+  return joint ? whole.slice(0, -1) + joint + rest : null;
+}
+
+export async function readCount(
+  count: CountOnPage,
+  extDb: ReaderSqlDb,
+  lookupOnce: (word: string) => Promise<ReaderDictEntry[]>,
+): Promise<string | null> {
+  const toTen = await readingsToTen(count, extDb, lookupOnce);
+  return toTen && readingOfCount(count.number, count.counter, toTen);
+}
+
+/** Counters that the dictionary does not tag as one. */
+const UNTAGGED = /^(円|分|世紀|番|号|週|秒|月|時|文?字|里|割|匁|丈|尋|角|辺|進|方|夫|パーセント)/;
+
+/**
+ * Whether a count can go on so behind 十, 百, 千, 万 or 億. 円 does in 千円, 貨 does not in 百貨店.
+ * 葉 is for leaves, but 千葉 is the place.
+ */
+export async function startsWithCounter(
+  text: string,
+  lookupOnce: (word: string) => Promise<ReaderDictEntry[]>,
+): Promise<boolean> {
+  if (text.startsWith("葉")) return false;
+  if (UNTAGGED.test(text)) return true;
+  for (let length = 1; length <= Math.min(3, text.length); length++) {
+    const entries = await lookupOnce(text.slice(0, length));
+    if (
+      entries.some(({ senses }) => senses.some(({ partOfSpeech }) => partOfSpeech.includes("ctr")))
+    )
+      return true;
+  }
+  return false;
+}

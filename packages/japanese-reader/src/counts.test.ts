@@ -1,0 +1,143 @@
+/** The reading of a count that is no word of the dictionary, and which counts get one. */
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { countAt, readingOfCount } from "./counts";
+import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
+import type { LookupResult } from "./types";
+
+const HON =
+  "いっぽん にほん さんぼん よんほん ごほん ろっぽん ななほん はっぽん きゅうほん じゅっぽん";
+const HIKI =
+  "いっぴき にひき さんびき よんひき ごひき ろっぴき ななひき はっぴき きゅうひき じゅっぴき";
+const NIN = "ひとり ふたり さんにん よにん ごにん ろくにん しちにん はちにん きゅうにん じゅうにん";
+const NEN =
+  "いちねん にねん さんねん よねん ごねん ろくねん ななねん はちねん きゅうねん じゅうねん";
+const SAI =
+  "いっさい にさい さんさい よんさい ごさい ろくさい ななさい はっさい きゅうさい じゅっさい";
+
+describe("the reading of a count", () => {
+  it.each([
+    ["三", "本", HON, "さんぼん"],
+    ["十八", "歳", SAI, "じゅうはっさい"],
+    ["二十一", "本", HON, "にじゅういっぽん"],
+    ["四十", "本", HON, "よんじゅっぽん"],
+    ["百", "本", HON, "ひゃっぽん"],
+    ["三百", "匹", HIKI, "さんびゃっぴき"],
+    ["百十", "匹", HIKI, "ひゃくじゅっぴき"],
+    ["二百四十", "歳", SAI, "にひゃくよんじゅっさい"],
+    ["二千", "本", HON, "にせんぼん"],
+    ["三千", "匹", HIKI, "さんぜんびき"],
+    ["一", "人", NIN, "ひとり"],
+    ["十一", "人", NIN, "じゅういちにん"],
+    ["百二", "人", NIN, "ひゃくににん"],
+    ["二十四", "人", NIN, "にじゅうよにん"],
+    ["百", "人", NIN, "ひゃくにん"],
+    ["千", "人", NIN, "せんにん"],
+    ["千九百九十四", "年", NEN, "せんきゅうひゃくきゅうじゅうよねん"],
+  ])("%s%s", (number, counter, toTen, reading) => {
+    expect(readingOfCount(number, counter, toTen.split(" "))).toBe(reading);
+  });
+});
+
+describe("the count under a tap", () => {
+  const found = (marked: string) => {
+    const count = countAt(marked.replace("|", ""), marked.indexOf("|"));
+    return count && [count.number, count.counter];
+  };
+
+  it.each([
+    ["彼は|18歳で", ["十八", "歳"]],
+    ["彼は1|８歳で", ["十八", "歳"]],
+    ["２０10|年に", ["二千十", "年"]],
+    ["３|週間後", ["三", "週間"]],
+    ["2,|3人で", ["三", "人"]],
+  ])("%s", (marked, count) => expect(found(marked)).toEqual(count));
+
+  it.each([
+    "1,|500円の",
+    "3.|5倍の",
+    "1万|5000円の",
+    "何|百人もの",
+    "二|三人の",
+    "4|0分の1に",
+    "二〇|一〇年に",
+    "|007号の",
+    "|0歳の",
+    "|12345円の",
+    "|三万人の",
+  ])("is none in %s", (marked) => expect(found(marked)).toBeNull());
+});
+
+const open = (path: string) => (hasBothDbs ? new Database(path, { readonly: true }) : null);
+const dict = open(DICT_DB_PATH);
+const ext = open(EXT_DB_PATH);
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+const wrap = (db: Database.Database) => ({
+  getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
+    db.prepare(sql).all(...params) as T[],
+  getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
+    (db.prepare(sql).get(...params) as T) ?? null,
+});
+
+const shown = ({ matchedText, entries, countReading }: LookupResult) => [
+  matchedText,
+  entries[0]?.kanji[0]?.text,
+  entries[0]?.kana[0]?.text,
+  countReading,
+];
+
+describe.skipIf(!hasBothDbs)("a tap on a count", () => {
+  const tap = async (marked: string, lookup = smartLookupWithOffset) =>
+    shown((await lookup(marked.replace("|", ""), marked.indexOf("|"), wrap(dict!), wrap(ext!)))[0]);
+
+  it.each([
+    ["彼は|18歳です", "18歳", "歳", "さい", "じゅうはっさい"],
+    ["彼は１８|歳です", "１８歳", "歳", "さい", "じゅうはっさい"],
+    ["役員|十二人の", "十二人", "人", "にん", "じゅうににん"],
+    ["本を三|冊買う", "三冊", "冊", "さつ", "さんさつ"],
+    ["|15分ほど", "15分", "分", "ふん", "じゅうごふん"],
+    ["柱は１０|本の", "１０本", "本", "ほん", "じゅっぽん"],
+    ["２1|番の", "２1番", "番", "ばん", "にじゅういちばん"],
+    ["十二|人目の", "十二人", "人", "にん", "じゅうににん"],
+  ])("%s opens the counter", async (marked, span, kanji, kana, reading) => {
+    expect(await tap(marked)).toEqual([span, kanji, kana, reading]);
+  });
+
+  it.each([
+    ["|二十歳の", "二十歳", "はたち"],
+    ["|三本の", "三本", "さんぼん"],
+    ["|十八番だ", "十八番", "おはこ"],
+    ["3|番組の", "番組", "ばんぐみ"],
+    ["20|年間も", "年間", "ねんかん"],
+    ["４０|分の１だ", "分の１", "ぶんのいち"],
+  ])("%s is a word as before", async (marked, span, kana) => {
+    const [matched, , reading, count] = await tap(marked);
+    expect([matched, reading, count]).toEqual([span, kana, undefined]);
+  });
+
+  it("is not a surname in auto mode, where 五十人 is いとひと", async () => {
+    expect(await tap("|五十人が", autoLookupWithOffset)).toEqual([
+      "五十人",
+      "人",
+      "にん",
+      "ごじゅうにん",
+    ]);
+  });
+
+  it("is one word of a drag", async () => {
+    const words: LookupResult[] = [];
+    await selectionLookup("18歳で三冊", wrap(dict!), (word) => words.push(word), {
+      extendedDb: wrap(ext!),
+    });
+    expect(words.map(({ matchedText, countReading }) => [matchedText, countReading])).toEqual([
+      ["18歳", "じゅうはっさい"],
+      ["で", undefined],
+      ["三冊", "さんさつ"],
+    ]);
+  });
+});

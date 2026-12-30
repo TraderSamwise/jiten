@@ -45,32 +45,29 @@ async function drag(marked: string): Promise<string[]> {
 
 describe.skipIf(!hasBothDbs)("a count inside a larger number", () => {
   it.each([
-    ["会議は|十二人|の役員で", ["十二", "十二", "人"]],
-    ["彼女は|９０歳|まで", ["９０", "９０", "歳"]],
     ["3.|5倍|の速さ", ["5", "倍"]],
     ["もう|何十人|も", ["何十", "何十", "人"]],
     ["|数十人|いる", ["数十", "数十", "人"]],
     ["|幾千年|も", ["幾千", "幾千", "年"]],
     ["彼は|十何人|かの", ["十", "何", "人"]],
     ["|十数人|が", ["十数", "十数", "人"]],
-    ["今は|７時１５分|です", ["７時", "７時", "１５", "１５", "分"]],
     ["|５千円|も", ["５", "千", "円"]],
-    ["先月|二千円|貸した", ["二", "千", "円"]],
+    ["|三千円札|で", ["三千", "三千", "円", "札"]],
     ["|七三郎|との対抗", ["七三", "七三", "郎"]],
   ])("is no answer to a tap in %s", async (marked, answers) => {
     expect(await taps(marked)).toEqual(answers);
   });
 
   it.each([
-    ["これは|三十三本|です", ["三十", "三", "本"]],
-    ["会議は十二|人|の役員で", ["人"]],
+    ["もう何十|人|もの", ["人"]],
+    ["百万|方マイル|の", ["方", "マイル"]],
     ["三百六十|五日休まず|に", ["十五", "日", "休まずに"]],
   ])("is no word of the drag in %s", async (marked, words) => {
     expect(await drag(marked)).toEqual(words);
   });
 
   it("is no name either where names are looked up as well", async () => {
-    expect(await taps("バラを|百三本|買った", autoLookupWithOffset)).toEqual(["百", "三", "本"]);
+    expect(await taps("憲法第|百三条|に", autoLookupWithOffset)).toEqual(["百", "三", "条"]);
   });
 
   it("is the answer to a drag over that and no more", async () => {
@@ -85,6 +82,9 @@ describe.skipIf(!hasBothDbs)("a word that no number runs into", () => {
     ["|百万円|を", ["百万", "百万", "円"]],
     ["|七五三|の日", ["七五三", "七五三", "七五三"]],
     ["午後|三時|に", ["三時", "三時"]],
+    ["J2|千葉|の監督", ["千葉", "千葉"]],
+    ["大手4|百貨店|が", ["百貨店", "百貨店", "百貨店"]],
+    ["二|億万長者|の", ["億万長者", "億万長者", "億万長者", "億万長者"]],
     ["４|四半期|連続", ["四半期", "四半期", "四半期"]],
     ["トップ10|一覧|", ["一覧", "一覧"]],
     ["１．|一般的|な", ["一般的", "一般的", "一般的"]],
