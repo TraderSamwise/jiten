@@ -2994,6 +2994,9 @@ Saving or removing a word still asks nothing.
 - **行う in 行った**, 9 of 230, and **決める in Soseki's 極める**, which is きわめる.
 - **空 から**, 6, **球 たま**, 6, **側 がわ** behind kana, 5, **辛い つらい**, 3.
 - **この behind 誰が**, 8: 誰が is no word any more, and the split takes がこ.
+- **A reading in the book that the dictionary does not list for the word**: 誰 たれ, 妹 いもと, 淋しい さむしい and 可愛い かあいい, and
+  a kanji whose ruby stops before old okurigana, 昔《むか》し and 私《わたく》し, 25 times in 吾輩は猫である. Nearly all other
+  readings that refuse every word are glosses, 宅《うち》 and 室《へや》, where the saved word is not what the page says.
 
 **Not in this change.** Words that only sound alike in kana, きた 北 and あった 合う, are 2% of the marks. The same evidence is weaker
 there: it would take 取る from とって, 優しい from やさしく and 誰 from だれ. A drag's walk in place of `segmentRun` was measured
