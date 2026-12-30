@@ -261,12 +261,17 @@ const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
 /** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
 const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
 /**
- * Where a number goes on over the bar between two characters. 何 does beside a power of ten only,
- * as 何か in 万一|何か is a word. １．|一般的 is a heading, and 十|数える is to count to ten.
+ * Where a number goes on over the bar between two characters. It does not in 3|四半期, １．|一般的,
+ * 万一|何か and 十|数える: 何, 数 and 幾 are of a number beside a power of ten only.
  */
 const NUMBER_GOES_ON = new RegExp(
-  `${NUMERAL.source}\\|${NUMERAL.source}|[0-9０-９][.．]\\|[0-9０-９]|` +
-    `[何数幾]\\|[十百千万億]|[十百千万億]\\|([何幾]|数(?!え))`,
+  [
+    "[0-9０-９〇一二三四五六七八九十百千万億]\\|[0-9０-９十百千万億]",
+    "[〇一二三四五六七八九十百千万億]\\|[〇一二三四五六七八九]",
+    "[0-9０-９][.．]\\|[0-9０-９]",
+    "[何数幾]\\|[十百千万億]",
+    "[十百千万億]\\|([何幾]|数(?!え))",
+  ].join("|"),
 );
 
 /**
