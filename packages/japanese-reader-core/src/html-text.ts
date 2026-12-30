@@ -82,6 +82,14 @@ export function characterBehind(html: string, at: number): string {
   return space;
 }
 
+/** The end of the text before `at` on its line, 設定 in <b>設定</b>は行全体に. */
+export function textOfLineBefore(html: string, at: number): string {
+  const breaks = new RegExp(`</?(?:br|t[dh]|${BLOCKS})\\b[^>]*>`, "i");
+  const lines = html.slice(Math.max(0, at - 200), at).split(breaks);
+  const line = lines[lines.length - 1].replace(/<(r[tp])\b[^>]*>[^<]*<\/\1\s*>|<[^>]*>/gi, "");
+  return decodeHtmlEntities(line);
+}
+
 /** The text of a web page, on the lines a browser would show it on, with its readings. */
 export function webPageToText(html: string): string {
   const flat = html

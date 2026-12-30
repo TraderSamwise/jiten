@@ -4757,7 +4757,8 @@ Of those 15 ten are the greeting. The others are "today" at the end of what is s
 
 **ことに is 殊に where a clause begins**, 音楽、ことにクラシック, and behind は, が, に, も, で or を, 月夜はことに低い and
 中でもことに美しい. Elsewhere it is こと and に, also behind て, ってことになった. In the books and Tatoeba 10 stand right behind は, が or に, no noun
-among them, and none behind the others. A verb that takes に says otherwise, 全力でことに当たる (`TAKES_NI`): none of 54 in those texts has the adverb. Tatoeba has the
+among them, and none behind the others. A verb that takes に says otherwise, 全力でことに当たる (`TAKES_NI`). None of 54 in those texts
+has the adverb, but none stands behind a particle either. Tatoeba has the
 adverb once in 1,442, but the books have it in 125 places at the start of a clause, which a review found, and nearly every line read there is the adverb.
 
 **Twelve kana that are a word and a particle on a page**, and one word in the dictionary, are only those words
@@ -4788,6 +4789,37 @@ The 2 are かなり in 今日はかなり, where はか 墓 cuts in, and は in 
 those sentences go from 1,220 to 1,269, and only こんにちは, こんばんは, 七日 and 九 are gone. In Bocchan and every 20th line of the books 754 taps change in word
 mode. They were read by their groups, and about 25 are no better, as the particle that is free now falls into an older cut: この in ここの, 墓 in 今日はか.
 
+**Seven more are one word only where a clause begins**, that is with no letter in front (`isSeveralWordsHere`):
+
+| word                       | by the index of Tatoeba, where a clause begins | inside one          |
+| -------------------------- | ---------------------------------------------- | ------------------- |
+| ところが, ところで, すると | the one word in 64 of 65                       | in 7 of 787         |
+| それに                     | in 15 of 156                                   | in 1 of 98          |
+| そこで                     | in 18 of 95                                    | in none of 90       |
+| 時に, ときに               | see below                                      | in 24 of some 1,030 |
+
+- **A pause begins a clause too.** `SENTENCE_START` leaves out 、 and ――, but behind them ところが, ところで and すると are the one word in all 9 places of
+  Tatoeba, and the books have 124 more.
+- **そこで** is "and so" at the start of a sentence and behind ――, nearly always in the books though not in Tatoeba. Before the particles は, も and の it is
+  そこ and で, and so it is behind a comma, by 29 of 50 places read there.
+- **それに** is "besides" at the start of a sentence, unless a particle or a verb with に follows, それについて and それに気づく (`TAKES_SORE_NI`). The list was
+  made from the 463 such places in the books here, so it was tried on others: 272 places of more Aozora works, by other authors, that
+  no version of it was made from. Behind a comma it is それ and に, by 41 of 50 read, but not behind し of a
+  finished clause, where 20 of 21 are "besides": 安いし、それにおいしい.
+
+| それに at the start of a sentence, no comma behind | right of 272 unseen |
+| -------------------------------------------------- | ------------------: |
+| always "besides"                                   |                 199 |
+| always それ and に                                 |                  73 |
+| the list                                           |                 258 |
+
+A list three times as long found nothing more on 142 others. Tatoeba's index is no judge of this, it has それに疲れているんです as それ and に.
+
+- **時に and ときに** go with ことに: behind は, が, も, で, しかし and そして they are the adverb, 犯罪は時に, 24 of 25 in Tatoeba with 時には. その時に is その時 and に.
+- In the 4,000 sentences 79 taps are won and none is lost, 81 and none in auto mode, and 52 words and none in a drag. The marks of saved words are as they
+  were. In Bocchan and every 20th line of the books 413 taps change. They were read by their groups, and some 7 are no better, as the free と falls into an older cut, いとこ
+  in ひどいところで.
+
 **ほう in kana is 方.** It answered 報, first of four common nouns with the same score. The index has 239 ほう, all are 方, and 216 are answered so now. The others are cut, いほう 違法. This is one word, and no
 rule for nouns that sound alike. As a clause of its own it is the cry, 「ほう、そうか」 (`isCry`), 45 times in the books and never 方. ゆきの ほう が and
 方（ほう） are none.
@@ -4799,6 +4831,8 @@ is a whole line, as another word stands before the は. The tap was right.
 
 **Accepted, by name:**
 
+- 言ったところで "even if" is ところ and で, 11 of 100 behind た. Behind a comma それに and そこで are never "besides" and "and so",
+  unless one follows them too: 家が広いから、それにどうせ has それ and に.
 - なのか in kana is never 七日, which a text for beginners may have, 来月のなのかに会う. None of the texts here does, and 83 places have な, の and か.
 - 今日は～ and 今日は♪ are "today".
 - た行って is 行って, also where the row is meant.

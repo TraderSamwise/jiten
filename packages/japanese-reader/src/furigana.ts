@@ -65,6 +65,7 @@ import {
 import {
   classifyReaderReadingPattern,
   characterBehind,
+  textOfLineBefore,
   decodeHtmlEntities,
   escapeHtmlText,
   type ReaderReadingPattern,
@@ -1518,6 +1519,8 @@ export function stripRubyTags(html: string): string {
   );
 }
 
+const WORD_BEFORE = /[\p{L}\p{N}」』）)】〕”]$/u;
+
 /**
  * What goes on from 行 where は行 is no row of the kana table, はぎょう: 私は行かない, した行動. か行から, か行なら,
  * か行変格 and か行以外 are one.
@@ -1729,7 +1732,7 @@ export function applyFuriganaToHtml(
         // この設定は行全体に is a whole line, and so are た行以外 and ら行以降 behind another word.
         const isLine =
           /^[はらたやな]行$/.test(surface) && /^(?:[以全同等]|音(?!便))/.test(following.slice(2));
-        if (isLine && /[\p{L}\p{N}]$/u.test(html.slice(Math.max(0, i - 2), i))) continue;
+        if (isLine && WORD_BEFORE.test(textOfLineBefore(html, i))) continue;
         // 今日はする is found as the greeting with する.
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;

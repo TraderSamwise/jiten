@@ -112,7 +112,7 @@ describe.skipIf(!hasBothDbs)("a count of one or two kana", () => {
     ["|くじらがいる", "くじら"],
     ["も|くじをみる", "もくじ"],
     ["ふたりに|かった", "かった"],
-    ["寝る時|にどんどん", "時に"],
+    ["寝る時|にどんどん", "に"],
   ])("does not win across the words in %s", async (marked, span) => {
     expect((await tap(marked)).span).toBe(span);
   });
