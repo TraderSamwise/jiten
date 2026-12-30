@@ -235,6 +235,30 @@ describe("showAozoraMarkup", () => {
     );
   });
 
+  it.each([
+    ["em", "sesame_dot"],
+    ["em", "white_sesame_dot"],
+    ["em", "black_circle"],
+    ["em", "white_circle"],
+    ["em", "black_up-pointing_triangle"],
+    ["em", "white_up-pointing_triangle"],
+    ["em", "bullseye"],
+    ["em", "fisheye"],
+    ["em", "saltire"],
+    ["em", "sesame_dot_after"],
+    ["strong", "SESAME_DOT"],
+  ])("gives <%s class=%j> the dots of an imported text", (tag, name) => {
+    const dots = /class="[^"]*"/.exec(parseAozoraToHtml("犬［＃「犬」に傍点］"))![0];
+    expect(showAozoraMarkup(`<${tag} class="${name}">犬</${tag}>`)).toBe(
+      `<${tag} ${dots}>犬</${tag}>`,
+    );
+  });
+
+  it("leaves other emphasis as it is", () => {
+    const html = '<em class="underline_wave">一</em><em>二</em><span class="bullseye">三</span>';
+    expect(showAozoraMarkup(html)).toBe(html);
+  });
+
   it("leaves the style of anything else as it is", () => {
     const html =
       '<div style="margin-left: 3em">一</div><span class="jisage_3" style="margin-left: 3em">二</span>' +

@@ -267,7 +267,7 @@ pass to hook, by design.
 Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split into text, words with readings and notes is decided in one place, `readLine()` (`book-notation.ts`), which the text model counts by too. There are three formats: `aozora` for Aozora's texts and imported files, `marked` for Syosetu chapters and articles, where only a word after `｜` has a reading and all else is text, and `plain`.
 
 - Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`. Without `｜` the reading belongs to the run of kanji before it (`々` and a described `※［＃…］` included)
-- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`
+- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`. Every kind of dot in a download gets that class too, and every kind of side line (傍線) is a plain underline, on its own side
 - Strips header/footer boilerplate, heading annotations, indent markers
 - Halfwidth punctuation → fullwidth (for vertical text consistency)
 - `hasAozoraMarkup()` detects format; `plainTextToHtml()` wraps plain text in `<p>` tags
