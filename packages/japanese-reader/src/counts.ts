@@ -5,7 +5,7 @@
  * so nothing is read by rule but where the two meet. See docs/reader-lookup-decisions.md.
  */
 import type { ReaderSqlDb } from "./backend";
-import { digitsInKanji, kanjiNumeralReading } from "./numerals";
+import { kanjiNumeralReading, numberInKanji } from "./numerals";
 import type { ReaderDictEntry } from "./types";
 
 /** The counters whose every count from 11 to 999 was checked. A wrong reading is worse than none. */
@@ -49,7 +49,9 @@ const UNCHANGING = new Set(["番", "号"]);
 
 const ONE_TO_TEN = "一二三四五六七八九十";
 const COUNT = new RegExp(
-  `([0-9０-９]+|[〇一二三四五六七八九十百千万億]+)(${Object.keys(COUNTERS)
+  `([0-9０-９〇一二三四五六七八九十百千万億][0-9０-９,，〇一二三四五六七八九十百千万億]*)(${Object.keys(
+    COUNTERS,
+  )
     .sort((a, b) => b.length - a.length)
     .join("|")})`,
   "g",
@@ -69,16 +71,17 @@ export interface CountOnPage {
 
 /** A number, the one before it and the comma between them: 五 is fifteen in 十四、五歳. */
 const RANGE =
-  /([0-9０-９]+|[一二三四五六七八九十百千]+)[、,，・]([0-9０-９]+|[一二三四五六七八九十百千]+)$/;
-const POWERS = ["", "十", "百", "千"];
+  /([0-9０-９]+|[〇一二三四五六七八九十百千万]+)[、,，・]([0-9０-９]+|[〇一二三四五六七八九十百千万]+)$/;
+const POWERS = ["", "十", "百", "千", "万"];
 
 /** Whether `number` only goes on from the end of the one before: 十四、五, 百四、五十. Not 二、三 or 10、11. */
 export function isRestOfRange(before: string, number: string): boolean {
   const [, first, second] = RANGE.exec(before + number) ?? [];
   if (!first || second !== number) return false;
-  const [, power, last] = /([十百千])([一二三四五六七八])$/.exec(digitsInKanji(first) ?? "") ?? [];
+  const [, power, last] =
+    /([十百千万])([一二三四五六七八])$/.exec(numberInKanji(first) ?? "") ?? [];
   const [, next, nextPower] =
-    /^([二三四五六七八九])([十百千]?)$/.exec(digitsInKanji(second) ?? "") ?? [];
+    /^([二三四五六七八九])([十百千]?)$/.exec(numberInKanji(second) ?? "") ?? [];
   return (
     ONE_TO_TEN.indexOf(next) === ONE_TO_TEN.indexOf(last) + 1 &&
     POWERS.indexOf(nextPower) < POWERS.indexOf(power)
@@ -88,15 +91,16 @@ export function isRestOfRange(before: string, number: string): boolean {
 /** The count that the character at `at` is part of, unless its number is not all there or not one. */
 export function countAt(text: string, at: number): CountOnPage | null {
   for (const match of text.matchAll(COUNT)) {
-    const [written, digits, counter] = match;
-    const start = match.index;
-    const end = start + written.length;
+    const [written, run, counter] = match;
+    const end = match.index + written.length;
     if (at >= end) continue;
-    if (at < start) return null;
-    const number = digitsInKanji(digits);
-    if (!number || !kanjiNumeralReading(number) || /[〇万億]/.test(number)) return null;
+    // 1,500円 is one number, but 2,3人 is two or three.
+    const digits = numberInKanji(run) ? run : run.slice(run.search(/[^,，]*$/));
+    const start = end - counter.length - digits.length;
+    const number = numberInKanji(digits);
+    if (at < start || !number) return null;
     const before = text.slice(0, start);
-    // 何百人 and 1万5000円, 3.5倍 and 1・25倍, 1,500円. But 2,3人 is two or three.
+    // 何百人, 3.5倍 and 1・25倍.
     if (/([何数幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．・]?)$/.test(before)) return null;
     if (/[0-9０-９][,，、]$/.test(before) && digits.length === 3) return null;
     // 40分の1 is a fraction.
@@ -158,10 +162,14 @@ export function readingOfCount(number: string, counter: string, toTen: string[])
   }
   const whole = kanjiNumeralReading(number);
   if (!whole) return null;
-  // 百 changes as 六 does, ろっぴき and ひゃっぴき, and 千 as 三, さんびき and せんびき.
+  // 百 changes as 六 does, ろっぴき and ひゃっぴき, and 千 and 万 as 三, さんびき and せんびき.
+  const asSix = last === "百" || last === "億";
   const [, joint, rest] =
-    (last === "百" ? /^ろ([くっ])(.+)$/ : /^さ(ん)(.+)$/).exec(toTen[last === "百" ? 5 : 2]) ?? [];
-  return joint ? whole.slice(0, -1) + joint + rest : null;
+    (asSix ? /^ろ([くっ])(.+)$/ : /^さ(ん)(.+)$/).exec(toTen[asSix ? 5 : 2]) ?? [];
+  // 億 before a sound that changes is not sure, and 千階 is not せんがい as 三階 is さんがい.
+  if (!joint || (last === "億" && joint === "っ") || (counter === "階" && joint === "ん"))
+    return null;
+  return whole.slice(0, -1) + joint + rest;
 }
 
 export async function readCount(

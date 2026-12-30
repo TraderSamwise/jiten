@@ -2706,16 +2706,21 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
   count, also on 歳 of ２０歳未満 and 年 of 高校2年生, where 歳未満 and 年生 were;
 - a common word begins in the counter and runs on in kanji: 番組 in 3番組, 年度 in 2020年度, 年代 in 1990年代. But
   目, 中 and 頃 are of the whole count: 十二人目 is not 人目 ひとめ, 10人中 not 人中 ひとなか, and 2005年頃 not 年頃
-  としごろ. Counters and suffixes are no
-  such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間;
-- the number is not all there or not one: 何百人, 1万5000円, 1,500円, 3.5倍 and 1・25倍, 二三人, 40分の1, 二〇一〇年, above 9999;
+  としごろ. Counters and suffixes are no such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間;
+- the number is not all there or not one: 何百人, 3.5倍 and 1・25倍, 二三人, 40分の1;
 - it is the rest of a range, 五歳 in 十四、五歳, which is fifteen. The number before the comma is above ten and the one
   behind goes on from its last digit: 二、三人 and 10、11人 are counts. 三人 in 十二、三人 and 七日 in 十六、七日 are no answers
   there either, though they are words. 五 is, and 歳, and 人 as にん and not ひと. 日 there is ひ and 時 とき, wrong as
-  before, for they are none of the 27. A number with 万 or in kanji by place, 一九九五、六年, is not seen as a range;
+  before, for they are none of the 27. 一九九五、六年 and 一万二、三千円 are ranges as well;
 - 分 stands behind 第, as in 第2分団 and 第2分隊, since minutes are not numbered so;
 - it is a name that people were seen with at least three times, in auto mode: 八代 やしろ comes first and はちだい
   second. 五十人 いとひと is a name nobody was seen with.
+
+**The number may stand in any writing** (`numberInKanji`): 1,500円, 10000円, 3万人, 8千円, 1万5000円, 一九四五年, 二〇一〇年, 三〇歳.
+Kanji by place are a number with 〇 or if there are four. 二三 is two or three, and 八五年 can be a year or 85 of them, so
+both stay as they were. 万 changes a counter as 千 does, いちまんぼん, and 億 one that does not change after 六. 千階 and 億本
+have no reading. Of 650 such counts four differ from Open JTalk, which has いちまんぼん but じゅうまんほん. In Tatoeba, the
+texts and the 147 books, 883 counts are written so. 686 change on a tap, each to the whole count.
 
 **In a drag** two counts of one counter are both shown, 18歳と19歳, though they are one entry. A suffix that begins in
 the count follows it, 6年 and 年生, 15分 and 分間, or the rest is a word of its own, 生 なま and 間 あいだ. Not where a
@@ -2756,7 +2761,6 @@ more on ordinary text; on a count 5.32 ms, was 5.27. 円, 秒, 世紀, 時間 an
   and so are other names of places that are no names to the dictionary.
 - A drag over １０年ぶり gives １０年 and ぶり, where it gave 年ぶり, an expression and no suffix. So with 番線.
 - 五十 in 五十年 and 二 in 二歳 are no answers of their own any more. Tatoeba's index has them so four times.
-- 8千円 and 3万人, digits before 千 or 万, stay in pieces, and so do years in kanji by place, 一九九五年.
 - 十字路 and 千代田 are still cut behind a number, as 字 and 代 count.
 
 ### 2時 is two o'clock before it is a four-hour watch
