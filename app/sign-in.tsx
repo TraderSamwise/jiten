@@ -6,10 +6,17 @@ import { CodeField, EmailField, FormError, PasswordField } from "@/components/au
 import { ProviderButtons } from "@/components/auth/ProviderButtons";
 import { ResetPassword } from "@/components/auth/ResetPassword";
 import { PageLinks } from "@/components/PageLinks";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
-import { answered, clerkErrorMessage, NOT_LOADED, SignInError } from "@/lib/clerk-errors";
+import {
+  answered,
+  clerkErrorMessage,
+  NOT_ENOUGH,
+  NOT_LOADED,
+  SignInError,
+} from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
 import { useSafeGoBack } from "@/lib/navigation";
 import type { SignIn } from "@/lib/provider-sign-in";
@@ -55,6 +62,7 @@ function SignInScreen() {
     }, "Sign in failed");
 
   function handleReset(result: SignIn) {
+    setPassword(""); // The old one, or a wrong one.
     goTo("password");
     run(async () => {
       try {
@@ -72,7 +80,7 @@ function SignInScreen() {
       const result = await answered(signIn, (r) =>
         r.attemptSecondFactor({ strategy: "email_code", code }),
       );
-      if (result.status !== "complete") throw new Error(`Clerk wants more: ${result.status}`);
+      if (result.status !== "complete") throw new SignInError(NOT_ENOUGH, { cause: result.status });
       await setActive({ session: result.createdSessionId });
     }, "Verification failed");
 
@@ -142,9 +150,9 @@ function SignInScreen() {
           </>
         ) : (
           <>
-            <Text className="text-muted-foreground text-center mb-4">
-              We sent a verification code to {email}
-            </Text>
+            <AnnouncedText className="text-muted-foreground text-center mb-4">
+              {`We sent a verification code to ${email}`}
+            </AnnouncedText>
 
             <CodeField value={code} onChangeText={setCode} onSubmitEditing={handleVerify} />
 

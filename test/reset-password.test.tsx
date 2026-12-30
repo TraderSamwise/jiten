@@ -258,6 +258,11 @@ it.each([true, false])("says that there is no connection, at every step (%s)", a
   await sees(/We sent a verification code to/);
   await loses("Resend code");
   await loses("Verify");
+  const finish = script.attempt_second_factor;
+  script.attempt_second_factor = () => ({ status: "needs_second_factor" });
+  click("Verify");
+  await sees(/Your code was right, but/);
+  script.attempt_second_factor = finish;
   click("Verify");
   await waitFor(() => expect(h.setActive).toHaveBeenCalled());
 });
@@ -266,6 +271,9 @@ it("says that the password is set if only the sign-in fails", async () => {
   script.reset_password = () => ({ status: "needs_second_factor" });
   const send = script.prepare_second_factor;
   script.prepare_second_factor = refuse(429, "too_many_requests");
+  click("Back to Sign In");
+  type("Password", "wrong horse");
+  click("Forgot password?");
   await askForCode();
   await enterCode();
   await sees(/Choose a new password/);
@@ -273,8 +281,12 @@ it("says that the password is set if only the sign-in fails", async () => {
   click("Save and Sign In");
   await sees(/Your new password is set, but you are not signed in yet.*too many tries/);
   script.prepare_second_factor = send;
-  script.sign_ins = () => ({ status: "complete", created_session_id: "session" });
+  expect(screen.getByLabelText<HTMLInputElement>("Password").value).toBe("");
+  script.sign_ins = () => ({ status: "needs_identifier" });
   type("Password", "correct horse");
+  click("Sign In");
+  await sees("Sign in failed");
+  script.sign_ins = () => ({ status: "complete", created_session_id: "session" });
   click("Sign In");
   await waitFor(() => expect(h.setActive).toHaveBeenCalled());
 });
@@ -287,19 +299,29 @@ it("says so for a sign-up too", async () => {
   click("Sign Up");
   await sees(/could not be reached/);
   clerk.server.isOnline = true;
+  script.sign_ups = () => {
+    clerk.server.isOnline = false; // Lost before the code is asked for.
+    return { status: "missing_requirements" };
+  };
+  click("Sign Up");
+  await waitFor(() => expect(requests()).toHaveLength(1));
+  await sees(/could not be reached/);
+  clerk.server.isOnline = true;
   script.sign_ups = () => ({ status: "missing_requirements" });
   script.prepare_verification = () => ({});
   script.attempt_verification = () => ({ status: "complete", created_session_id: "session" });
   click("Sign Up");
   await sees(/We sent a verification code to/);
   clerk.server.isOnline = false;
+  click("Resend code");
+  await sees(/could not be reached/);
   click("Verify Email");
   await sees(/could not be reached/);
   clerk.server.isOnline = true;
   const finish = script.attempt_verification;
   script.attempt_verification = () => ({ status: "missing_requirements" });
   click("Verify Email");
-  await sees("Verification failed");
+  await sees(/Your code was right, but/);
   script.attempt_verification = finish;
   click("Verify Email");
   await waitFor(() => expect(h.setActive).toHaveBeenCalledWith({ session: "session" }));
