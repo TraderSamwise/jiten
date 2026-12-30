@@ -29,7 +29,6 @@ export { furiganaReadingCandidates } from "./furigana-pins";
 export type { FuriganaCandidateSource, FuriganaReadingCandidate } from "./furigana-pins";
 export { getSelectionToolbarPosition } from "@tradersamwise/jiten-reader-core";
 export {
-  autoLookup,
   autoLookupWithOffset,
   autoSelectionLookup,
   chooseAutoLookupResults,
@@ -37,7 +36,6 @@ export {
   nameLookup,
   nameLookupWithOffset,
   selectionLookup,
-  smartLookup,
   smartLookupWithOffset,
 } from "./lookup";
 export { useJapaneseReader } from "./use-japanese-reader";

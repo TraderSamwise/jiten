@@ -3,12 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import { resolveFuriganaBatch } from "./furigana";
-import {
-  autoLookupWithOffset,
-  selectionLookup,
-  smartLookup,
-  smartLookupWithOffset,
-} from "./lookup";
+import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 import {
   commonerFirst,
@@ -292,7 +287,9 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
         extendedDb: wrap(ext!),
       });
       expect(head(found[0])).toBe(expected);
-      expect(head((await smartLookup(text, wrap(dict!), wrap(ext!)))[0])).toBe(expected);
+      expect(head((await smartLookupWithOffset(text, 0, wrap(dict!), wrap(ext!)))[0])).toBe(
+        expected,
+      );
     }
   });
 
@@ -303,7 +300,9 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
       ["しまった。", "仕舞った"],
       ["以内に", "以内"],
     ]) {
-      expect(head((await smartLookup(text, wrap(dict!), wrap(ext!)))[0])).toBe(expected);
+      expect(head((await smartLookupWithOffset(text, 0, wrap(dict!), wrap(ext!)))[0])).toBe(
+        expected,
+      );
     }
   });
 

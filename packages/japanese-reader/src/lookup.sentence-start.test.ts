@@ -33,6 +33,7 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["しばしは若きこころもて見る。", "しばし 暫し"],
     ["もうすぐ夕食です。", "もうすぐ もう直ぐ"],
     ["もうすぐエスカレーターです。", "もうすぐ もう直ぐ"],
+    ["やあジョン、元気かい。", "やあ やあ"],
     ["かの者三度我に語りて言う。", "かの 彼の"],
     ["こら、何をする。", "こら こら"],
     ["あまたたび夢に見た人か。", "あまた 数多"],
@@ -41,6 +42,18 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     for (const before of ["彼は来た。", "と言った。「", "本当か？", "来た\n", ""])
       expect(await tap(text, before), before).toBe(expected);
     expect(await tap(text, "彼は来た。", autoLookupWithOffset)).toBe(expected);
+  });
+
+  it.each([
+    ["今日は雨だ。", "今日 今日"],
+    ["一九四五年八月のことだ。", "一九四五年 年"],
+    ["それは彼の家だ。", "それ 其れ"],
+    ["あ、", "あ あっ"],
+  ])("is the same at the very first character as at any start: %s", async (text, expected) => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
+      for (const before of ["", "\n", "\u3000", "来た。\n\u3000"])
+        expect(await tap(text, before, lookup), JSON.stringify(before)).toBe(expected);
+    }
   });
 
   it("is so for a tap on any character of it, and in a drag", async () => {
@@ -79,6 +92,7 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["あのこはだれ。", "あの 彼の"],
     ["このご婦人にタクシーを。", "この 此の"],
     ["もうこわくない。", "もう もう"],
+    ["またなのか。", "また 又"],
     ["もうたべられない。", "もう もう"],
     ["よくきこえない。", "よく 良く"],
     ["なんていったの。", "なんて 何て"],
