@@ -42,20 +42,23 @@ const beginsWithAny = (words: string[]) => new RegExp(`^(?:${words.join("|")})`)
 
 /** Verbs that take に, 全力でことに当たる and 新しいことに挑む. ことに当時は, ことに当たり前だ and ことにのぞましい are 殊に. */
 const TAKES_NI = beginsWithAny([
-  "(?:当た?|あた)(?:[るれろっ]|ら[なずせれ]|り[ま、な])",
-  "臨[まみむめん]|のぞ(?:[むめん]|み[ま、た]|ま[なずせ])|挑(?:[まみむめん]|戦(?![的者]))",
+  "当た(?!り[がはのを前年])|当[っる]|当り(?![がはのを前年])|あた(?:[るれろっ]|ら(?!し)|り(?!まえ|[がはのを]))",
+  "臨[まみむめん]|のぞ(?:[むめん]|み(?!が)|ま(?![しれ]))|挑(?:[まみむめん]|戦(?![的者]))",
   "対[しすせ]|従[わいうえおっ]|際し|処[しす]|触れ(?!合)|ふれ[たてるま]|つけて",
-  "取り?組|とりく[まみむめん]|取り?かか|とりかか|立ち?向か|たちむか|備え|そなえ",
-  "かか(?:[るっれろ]|わ|り[ま、]|ら[なず])|関わ|及[ばびぶべん]|およ[ばびぶべん]",
+  "取り?組(?!み方)|とりく[まみむめん]|取り?かか|とりかか|立ち?向か|たちむか|備え(?!が)|そなえ(?!が)",
+  "かか(?:[るっれろ]|わ|り(?!が)|ら[なず])|関わ(?!りが)|及[ばびぶべん]|およ[ばびぶべん]",
 ]);
+
+/** The particles は and も, and not はじめて, はっきり, もう or もし. */
+const HA_OR_MO = "は(?!じめ|っき|や[くい、]|た[とし])|も(?![うしちっとは])";
+const GOES_ON_FROM_THERE = beginsWithAny([HA_OR_MO, "の"]);
 
 /** What それ and に go on with at the start of a sentence too, それについて and それに気づく. それに昨夜は is "besides". */
 const TAKES_SORE_NI = beginsWithAny([
-  "は|も(?!う)|すら|さえ|だけ|つ[いけれきづ]|続|よ[っりる]|よく似|かか|かわ|代[えわっ]|加え|くわえ|伴|ともな",
-  "対[しす]|たい[しす]|関[しすわ]|反[しす対論]|比[べしぶ]|くらべ|引[きかく]|ひき[かくつ]|応[えじず]|答え|こたえ",
-  "従|したが|基づ|もとづ|似[たてる合]|違い|ちがい|相[違当応]|近[いくづ]|気[づ付にも]|気がつ|初めて気|決[まめ]",
-  "し[てよなまちろ]|いたし|致し|する|な[るっ]|当た|あた[るりっ]|触れ|ふれ|添え|そえ|乗[っりる込]|のりこ|手を|火を|目を|耳を|口を|習|就い|即|付け|連れ|依|和し|列ん|問う|ゃ",
-  "優る|まさる|超[えし]|匹敵|間に合|掴ま|つかま|支払|同[意情]|異[議論存]|むか[いっ]|向[かい]",
+  HA_OR_MO,
+  "もとづ|すら(?!す)|さえ|つ(?:いて|け[てま]|れ|づ)|続い|次い|就い?て|よ(?:っ[てた]|[りる])|し[てたよ]|しま[しす]",
+  "いたし|致し|対[しす]|たい[しす]|反し|加[えう]|比べ|くらべ|引き?[かく比]|ひき[かく]|気[づ付]|気が[つ付]",
+  "違い|ちがい|相違|応じ|答え|従[いうっ]|乗っ|決め",
 ]);
 
 /** One word where a clause begins, and elsewhere several: 行ったところ|が and 恋をする|と. */
@@ -67,18 +70,29 @@ export function isSeveralWordsSomewhere(word: string): boolean {
   return SEVERAL_INSIDE_CLAUSE.has(word) || ADVERBS_IN_NI.has(word);
 }
 
+/** Whether a word that begins at `at` is cut out of these, れにい out of それにいちいち. */
+export function beginsInsideSeveralWords(text: string, at: number): boolean {
+  return [...SEVERAL_WORDS_IN_KANA, ...SEVERAL_INSIDE_CLAUSE, ...ADVERBS_IN_NI].some((word) => {
+    const found = text.indexOf(word, Math.max(0, at - word.length + 1));
+    return found >= 0 && found < at;
+  });
+}
+
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
- * of its clause, 「今日は。」. そこで and それに are mostly several behind a comma too, 家を建て、そこで暮らす.
+ * of its clause, 「今日は。」. そこで and それに are mostly several behind a comma too, 家を建て、そこで暮らす, but not
+ * in 安いし、それにおいしい.
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;
   if (word === "ことに" && TAKES_NI.test(after)) return true;
-  if (/[\p{L}\p{N}]$/u.test(before))
-    return !ADVERBS_IN_NI.has(word) || !/[はがにもでを]$/.test(before);
-  if (after.startsWith("、") || !(word === "それに" || word === "そこで")) return false;
-  return /[、，]$/.test(before) || (word === "それに" ? TAKES_SORE_NI : /^[はもの]/).test(after);
+  if (/[\p{L}\p{N}]$/u.test(before)) {
+    return !ADVERBS_IN_NI.has(word) || !/(?:[はがにもでを]|しかし|そして)$/.test(before);
+  }
+  if (after.startsWith("、")) return false;
+  if (word === "そこで") return /[、，]$/.test(before) || GOES_ON_FROM_THERE.test(after);
+  return word === "それに" && (/[^し][、，]$/.test(before) || TAKES_SORE_NI.test(after));
 }
 
 function wordBeforeParticle(text: string): string | null {

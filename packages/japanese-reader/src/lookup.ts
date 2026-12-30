@@ -58,6 +58,7 @@ import {
   type Usage,
 } from "./usage";
 import {
+  beginsInsideSeveralWords,
   isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
@@ -2786,8 +2787,10 @@ async function autoTapOnce(
   ]);
   // ことに and なのか are names as well, but no more on a page than 殊に and 七日.
   const nameResults = allNameResults.filter(
-    ({ matchedText }) =>
-      !isSeveralWordsSomewhere(matchedText) && !isSeveralWordsInKana(matchedText),
+    ({ matchedText, matchStart }) =>
+      !isSeveralWordsSomewhere(matchedText) &&
+      !isSeveralWordsInKana(matchedText) &&
+      !beginsInsideSeveralWords(text, matchStart ?? 0),
   );
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.

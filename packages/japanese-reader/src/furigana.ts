@@ -39,6 +39,7 @@ import {
 import {
   classifyReaderReadingPattern,
   characterBehind,
+  textOfLineBefore,
   decodeHtmlEntities,
   escapeHtmlText,
   type ReaderReadingPattern,
@@ -1351,14 +1352,6 @@ export function stripRubyTags(html: string): string {
 }
 
 const WORD_BEFORE = /[\p{L}\p{N}」』）)】〕”]$/u;
-
-/** The end of the text before `at` on its line, 設定 in <b>設定</b>は行全体に. */
-function textOfLineBefore(html: string, at: number): string {
-  const line = html
-    .slice(Math.max(0, at - 200), at)
-    .split(/<\/?(?:br|p|div|h[1-6]|li|t[dhr])\b[^>]*>/i);
-  return line[line.length - 1].replace(/<(r[tp])\b[^>]*>[^<]*<\/\1\s*>|<[^>]*>/gi, "");
-}
 
 /**
  * What goes on from 行 where は行 is no row of the kana table, はぎょう: 私は行かない, した行動. か行から, か行なら,

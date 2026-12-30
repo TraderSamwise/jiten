@@ -4624,7 +4624,8 @@ Of those 15 ten are the greeting. The others are "today" at the end of what is s
 
 **ことに is 殊に where a clause begins**, 音楽、ことにクラシック, and behind は, が, に, も, で or を, 月夜はことに低い and
 中でもことに美しい. Elsewhere it is こと and に, also behind て, ってことになった. In the books and Tatoeba 10 stand right behind は, が or に, no noun
-among them, and none behind the others. A verb that takes に says otherwise, 全力でことに当たる (`TAKES_NI`): none of 54 in those texts has the adverb. Tatoeba has the
+among them, and none behind the others. A verb that takes に says otherwise, 全力でことに当たる (`TAKES_NI`). None of 54 in those texts
+has the adverb, but none stands behind a particle either. Tatoeba has the
 adverb once in 1,442, but the books have it in 125 places at the start of a clause, which a review found, and nearly every line read there is the adverb.
 
 **Twelve kana that are a word and a particle on a page**, and one word in the dictionary, are only those words
@@ -4666,13 +4667,21 @@ mode. They were read by their groups, and about 25 are no better, as the particl
 
 - **A pause begins a clause too.** `SENTENCE_START` leaves out 、 and ――, but behind them ところが, ところで and すると are the one word in all 9 places of
   Tatoeba, and the books have 124 more.
-- **そこで** is "and so" at the start of a sentence and behind ――, nearly always in the books though not in Tatoeba. Before は, も and の it is そこ and で,
-  and so it is behind a comma, by 29 of 50 places read there.
-- **それに** is "besides" there, unless it goes on as それ and に do, それについて and それに気づく (`TAKES_SORE_NI`). Behind a comma it is それ and に, by 41 of 50 places
-  read in the books. Of 463 at the start of a
-  sentence there the list takes 304, 80 of them read and right. The other 159 were all read, and some 15 are not "besides", それに蚊が群りついた. The index
-  has それに疲れているんです as それ and に, and is no judge of this.
-- **時に and ときに** go with ことに: behind は, が, も and で they are the adverb, 犯罪は時に, 24 of 25 in Tatoeba with 時には. その時に is その時 and に.
+- **そこで** is "and so" at the start of a sentence and behind ――, nearly always in the books though not in Tatoeba. Before the particles は, も and の it is
+  そこ and で, and so it is behind a comma, by 29 of 50 places read there.
+- **それに** is "besides" at the start of a sentence, unless a particle or a verb with に follows, それについて and それに気づく (`TAKES_SORE_NI`). The list was
+  made from the 463 such places in the books here, so it was tried on others: 272 places of more Aozora works, by other authors, that
+  no version of it was made from. Behind a comma it is それ and に, by 41 of 50 read, but not behind し、, where 20 of 21 are "besides": 安いし、それにおいしい.
+
+| それに at the start of a sentence, no comma behind | right of 272 unseen |
+| -------------------------------------------------- | ------------------: |
+| always "besides"                                   |                 199 |
+| always それ and に                                 |                  73 |
+| the list                                           |                 258 |
+
+A list three times as long found nothing more on 142 others. Tatoeba's index is no judge of this, it has それに疲れているんです as それ and に.
+
+- **時に and ときに** go with ことに: behind は, が, も, で, しかし and そして they are the adverb, 犯罪は時に, 24 of 25 in Tatoeba with 時には. その時に is その時 and に.
 - The marks of saved words are as they were.
 
 **ほう in kana is 方.** It answered 報, first of four common nouns with the same score. The index has 239 ほう, all are 方, and 216 are answered so now. The others are cut, いほう 違法. This is one word, and no

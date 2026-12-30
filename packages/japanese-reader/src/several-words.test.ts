@@ -118,6 +118,9 @@ describe("several words in kana that the dictionary has as one", () => {
       ["全力で[ことに]取り組む。"],
       ["みんなで[ことに]かかる。"],
       ["いつでも[ことに]備える。"],
+      ["全員で[ことに]当たらねばならない。"],
+      ["全力で[ことに]当たりたい。"],
+      ["みんなで[ことに]のぞまねばならない。"],
     ])("%s has こと and に, though a particle stands before it", async (sentence) => {
       const found = await taps(sentence);
       expect(found).toContain("こと こと");
@@ -131,6 +134,7 @@ describe("several words in kana that the dictionary has as one", () => {
       "それは[ことに]当たり前だ",
       "これは[ことに]のぞましい",
       "それは[ことに]挑戦的だ",
+      "冬は[ことに]備えが大切だ",
     ])("%s is 殊に", async (sentence) => {
       expect(await taps(sentence)).toContain("ことに ことに");
     });
@@ -200,6 +204,12 @@ describe("several words in kana that the dictionary has as one", () => {
       ["――[すると]、雨が降りだした。", "すると すると"],
       ["[それに]、お金もない。", "それに それに"],
       ["[それに]昨夜は寒かった。", "それに それに"],
+      ["[それに]もし雨が降れば。", "それに それに"],
+      ["[それに]かわいい。", "それに それに"],
+      ["安いし、[それに]おいしい。", "それに それに"],
+      ["[そこで]もう一度考えた。", "そこで そこで"],
+      ["[そこで]もっと安い店を探した。", "そこで そこで"],
+      ["しかし[時に]失敗する。", "時に ときに"],
       ["嫌だよ。……[それに]お前は若い。", "それに それに"],
       ["[そこで]彼は考えた。", "そこで そこで"],
       ["犯罪は[時に]起こる。", "時に ときに"],
@@ -216,6 +226,7 @@ describe("several words in kana that the dictionary has as one", () => {
       ["[それに]決めましょう。", ["それ それ", "に に"]],
       ["すぐ[それに]さわる。", ["それ それ", "に に"]],
       ["馬を見つけ、[それに]乗って逃げた。", ["それ それ", "に に"]],
+      ["[それに]つづいて彼も来た。", ["それ それ", "に に"]],
       ["家を建て、[そこで]暮らした。", ["そこ そこ", "で で"]],
       ["彼は[そこで]待った。", ["そこ そこ", "で で"]],
       ["[そこで]の仕事だ。", ["そこ そこ"]],
@@ -227,6 +238,13 @@ describe("several words in kana that the dictionary has as one", () => {
       expect(found).toEqual(expect.arrayContaining(expected));
       const part = sentence.split(/[[\]]/)[1];
       expect(found.filter((word) => word.startsWith(`${part} `))).toEqual([]);
+    });
+
+    it("a name is not cut out of それに", async () => {
+      expect(await taps("女は[それに]いちいち酌をした。", autoLookupWithOffset)).toEqual([
+        "それ それ",
+        "に に",
+      ]);
     });
 
     it("the word in kanji and the phrase stay", async () => {
@@ -284,6 +302,7 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
       ["<p>今日は<b>雨</b>だ</p>", "きょう"],
       ["<p><b>これ</b>は行全体</p>", "ぎょう"],
       ["<h4>これ</h4><p>は行全体</p>", "はぎょう"],
+      ["<dl><dt>これ</dt><dd>は行全体</dd></dl>", "はぎょう"],
       ["<p>今日は<ruby>雨<rt>あめ</rt></ruby>だ</p>", "きょう"],
     ])("the furigana in %s", async (html, expected) => {
       expect((await furigana("", html))[0]).toBe(expected);
