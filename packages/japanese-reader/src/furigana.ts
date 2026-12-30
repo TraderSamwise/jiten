@@ -1027,9 +1027,10 @@ export async function resolveFuriganaBatch(
       const counted = countReadings.get(surface) ?? readingOnTheClock(surface);
       const asCounted = listed.flatMap((match) => (counted && match.readAs(counted)) || []);
       const word = asCounted[0] ?? listed[0];
-      // The dictionary has はちほん before はっぽん. はたち for ２０歳 is no such spelling.
+      // The dictionary has はちほん before はっぽん. But しちにん is as good as ななにん.
       const isPlain = !!count && !!word?.kanaForm.endsWith(count.counterReading);
-      const isAsCounted = asCounted.length > 0 && (isPlain || CLOCK.test(surface));
+      const changesSound = isPlain && !!counted?.includes("っ");
+      const isAsCounted = asCounted.length > 0 && (changesSound || CLOCK.test(surface));
       const reading = isAsCounted ? counted : (word?.kanaForm ?? counted);
       // 八代 is mostly やしろ, but nobody was seen with 五十人, いとひと.
       const sightings = (nameLookupMap.get(surface) ?? []).map(({ freq }) => freq ?? 0);
