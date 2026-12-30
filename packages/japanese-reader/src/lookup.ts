@@ -970,9 +970,11 @@ function isConjunction({ senses }: ReaderDictEntry): boolean {
   return senses.some(({ partOfSpeech: tags }) => tags?.includes("conj"));
 }
 
+const PARTICLE_OF_ONE_KANA = /^[のがをにはへともやかで]/;
+
 /** を and は, and what the dictionary has as a particle only, から and ばかり. Not the す of すする. */
 function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
-  if (word.length === 1) return /[のがをにはへともやかで]/.test(word);
+  if (word.length === 1) return PARTICLE_OF_ONE_KANA.test(word);
   return entries.some(({ common, senses }) => {
     const tags = senses.map(({ partOfSpeech }) => partOfSpeech ?? []);
     const isParticleSense = (sense: string[]) => sense.includes("prt");
@@ -1647,7 +1649,8 @@ async function lookupWordsOfSelection(
     if (known !== undefined) return known;
     if (place >= askedUntil) {
       askedUntil = place + PLACES_ASKED_AT_ONCE;
-      const end = Math.min(askedUntil, prefix.length + trimmed.length);
+      // One more, as a tap can ask the next character.
+      const end = Math.min(askedUntil, prefix.length + trimmed.length) + 1;
       await prefetchTaps(surroundings, place, end, dictDb, options?.extendedDb, caches);
     }
     // As much on either side as the reader sends with a tap.
@@ -2044,6 +2047,50 @@ export async function smartLookupWithOffset(
   precomputedOkuriganaStarts?: ReadonlySet<number>,
   caches: TapCaches = makeTapCaches(dictDb),
 ): Promise<LookupResult[]> {
+  const found = await tapOnce(text, tapOffset, dictDb, extDb, precomputedOkuriganaStarts, caches);
+  const particle = await particleBeforeWord(text, tapOffset, found[0], dictDb, extDb, caches);
+  return particle ? [particle] : found;
+}
+
+/**
+ * The particle that a tap took for the front of a word: か of わからない is かわ 川 to it, and は of
+ * とても はと 鳩. The next character knows better, if a word begins there that reaches further. It is
+ * asked by `tapOnce`, which asks no other, so a row of particles costs one tap more and not a row.
+ */
+async function particleBeforeWord(
+  text: string,
+  tapOffset: number,
+  answer: LookupResult | undefined,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  caches: TapCaches,
+): Promise<LookupResult | null> {
+  if (!answer || answer.matchStart !== tapOffset || answer.matchedText.length < 2) return null;
+  if (!PARTICLE_OF_ONE_KANA.test(answer.matchedText)) return null;
+  const next = tapOffset + 1;
+  const [word] = await tapOnce(text, next, dictDb, extDb, undefined, caches);
+  if (word?.matchStart !== next) return null;
+  if (word.matchedText.length < answer.matchedText.length) return null;
+  const particle = text[tapOffset];
+  const entries = await caches.entries.lookupOnce(particle);
+  if (entries.length === 0) return null;
+  return asWordLookupResult({
+    matchedText: particle,
+    entries: sortEntriesForMatchedSurface(entries, particle, text.slice(next)),
+    deinflectReasons: [],
+    matchStart: tapOffset,
+  });
+}
+
+/** What `smartLookupWithOffset` finds before it asks the next character. */
+async function tapOnce(
+  text: string,
+  tapOffset: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  precomputedOkuriganaStarts: ReadonlySet<number> | undefined,
+  caches: TapCaches,
+): Promise<LookupResult[]> {
   const negativeScopeParticle = await lookupNegativeScopeParticleAtTap(text, tapOffset, dictDb);
   if (negativeScopeParticle) return [asWordLookupResult(negativeScopeParticle)];
 
@@ -2347,8 +2394,9 @@ export async function autoLookupWithOffset(
   // Both walks have to refuse the same starts, or the name walk answers a span
   // the word walk just refused: 注文したから came back as the surname たから.
   const okuriganaStarts = await okuriganaStartsForTap(text, tapOffset, dictDb);
+  const caches = makeTapCaches(dictDb);
   const [wordResults, nameResults] = await Promise.all([
-    smartLookupWithOffset(text, tapOffset, dictDb, extDb, okuriganaStarts),
+    tapOnce(text, tapOffset, dictDb, extDb, okuriganaStarts, caches),
     extDb ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts) : Promise.resolve([]),
   ]);
   // 東京|市 is not きょういち. Only asked where a name could override, which is
@@ -2359,7 +2407,11 @@ export async function autoLookupWithOffset(
     (await spanCutsAWord(text, topName.matchStart, topName.matchedText.length, (words) =>
       lookupExactJapaneseMany(dictDb, words),
     ));
-  return chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  const chosen = chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  if (chosen[0]?.lookupKind === "name") return chosen;
+  // After the choice, or a name もなか would win over the も that is left of the word 最中.
+  const particle = await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches);
+  return particle ? [particle] : chosen;
 }
 
 export async function autoSelectionLookup(

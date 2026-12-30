@@ -20,8 +20,8 @@ of argued about.
   can touch names: auto mode is a different walk and the committed gate is
   word-mode only. `scripts/tap-consistency.ts` is the committed gate over the same corpus
   (`yarn check:tap-consistency`); it reports the share of taps that agree with
-  every other tap landing inside their own span, currently **98.2%** (11,163
-  agreeing, 111 disagreeing pairs).
+  every other tap landing inside their own span, currently **98.3%** (100
+  disagreeing pairs).
 - **Taps on modern sentences.** `yarn sweep:tatoeba` taps 2,000 sentences of
   Tatoeba, whose index names the word behind each piece, and counts how often the
   first entry is that word. Bocchan can only show what changed; this also shows
@@ -2306,8 +2306,8 @@ same for 500,926 spellings and pieces of text.
 **Accepted, by name:**
 
 - About 60 of the 104 are a longer entry where the index has two words: これ以上, コーヒーを入れる, 右へ曲がる, スポーツ記者.
-- **わからない after か.** か is かわ 川 to a tap, so のかわからない has 川 and 駆る, though every other tap in it says 分かる. Of 250
-  sentences with かわから or かわかり 136 had 分かる and 50 have. About 280 sentences in all of Tatoeba, 1 in 900.
+- **わからない after か.** か was かわ 川 to a tap, so のかわからない had 川 and 駆る, though every other tap in it said 分かる. Of 250
+  sentences with かわから or かわかり 136 had 分かる and 50 were left. Mended since, see the next section.
 - **A right word that the next tap cuts into** ends too early: まだ in これはまだ is はま 浜 and だ, ただ in それはただ はた 旗 and だ, and
   ラクダが ラク 楽 and ダが. Of 47,132 words in 6,000 other sentences 13 are lost so, and 36 won.
 - **すると for する and と.** 運動をすると has すると "thereupon", as と is that to a tap: 79 of 128 such sentences lost する. する
@@ -2333,6 +2333,54 @@ same for 500,926 spellings and pieces of text.
 - **One tap after another, each with its own queries.** Right, but a sentence took 44 ms for 10 and a page 1.8 s for 0.3.
 
 The marking of saved words has a splitter of its own, `segmentRun`, that cuts 637 of the same words. It is not changed here.
+
+### A particle does not begin a word that the next character knows better
+
+A tap on か of どうすればいいのかわからない answered かわ 川, and one on わ, the next character, わからない (JTN-229). So it was with は of
+はとても 鳩, が of がわかった 側 and も of もなかった 最中, and since the drags ask the tap, a drag cut the same words.
+
+In 4,000 Tatoeba sentences 583 taps answered a word that a tap further in it cuts into and reaches past. The later
+word was right by the index in 338 and the earlier in 94. Behind a particle of one kana it was 248 against 11. So:
+
+- **If the answer begins with の, が, を, に, は, へ, と, も, や, か or で** and the tap is on it, the next character is asked
+  (`particleBeforeWord`). If a word begins there and reaches further, the particle is the answer, alone.
+- あなたは stays, as た of it is あなた to a tap. はい, はな and から stay where no longer word begins behind the は or か.
+- **It ends.** The next character is asked by `tapOnce`, which does not have this rule, so there is one tap more and
+  never a third. A test has a row of particles where each begins a longer word than the one before.
+- **Auto mode** chooses between word and name first, and by the answer as it was. After it, the name もなか would have
+  won over the も of お金もなかった.
+
+|                                                   | right before | right after | won | lost |
+| ------------------------------------------------- | ------------ | ----------- | --- | ---- |
+| `yarn sweep:tatoeba`, 33,700 taps                 | 27,979       | 28,125      | 147 | 1    |
+| Taps in 4,000 sentences, those among them, 67,758 | 56,273       | 56,539      | 277 | 11   |
+| The same 4,000 dragged whole, 31,542 words        | 26,415       | 26,882      | 506 | 39   |
+| 3,830 drags over 2 to 4 words, 11,395             | 9,580        | 9,757       | 188 | 11   |
+
+The words that a drag cuts into go from 904 to 633, and from 233 to 155 in the short ones. Of the 250 sentences with
+わからない behind か 179 have 分かる, where 50 had. In Bocchan 124 of 37,411 taps change, 121 in auto mode, and none becomes
+another name. A drag changes in 121 places there and in 196 in the six stories. All were read.
+`yarn check:tap-consistency`: 98.3%, 100 pairs, from 98.2% and 111. The furigana is the same.
+
+**Speed**, in Node: a tap takes 4.2 ms at the median where it took 4.1, and the 4% that ask the next character 6.2 for 4.5.
+A sentence is dragged in 18 ms as before, and 1,000 characters in 545 for 534. No drag of 106,727, among them one from every
+character to every other in 500 sentences, asked more than 1.9 taps for a character.
+
+**Accepted, by name:**
+
+- のだ before そうだ and ろうか is の, and in a drag のだそうだ is の, だそう 出す and だ.
+- はいって behind が, 山嵐がはいって来た, is は and いって来た.
+- とき before はいつも, がくる and きいて is と. には in にはなれない and にはもってこい is に, にも before もう too, and か月 in 6か月間 is か.
+- A drag over へやじゅう "all over the room" has 野獣 "wild beast".
+
+**Not mended:** 彼はいつも and 私はとても疲れた, where the next character too says はい and はと. 運動をすると and なの.
+
+**Rejected:**
+
+- **The same for every word, not only behind a particle.** 519 words stay cut, but 134 taps are lost for 463 won: 行かなければ
+  before ならない, お母さん before と, 満タン before に. Part of what more it wins is その事 in
+  その事故 and the like.
+- **The best answer that ends with the particle**, not the particle itself. It gave 谷 for に in 持ちだったに and とは in ことは.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
