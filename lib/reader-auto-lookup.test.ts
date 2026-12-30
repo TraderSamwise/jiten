@@ -274,7 +274,7 @@ describe("autoSelectionLookup", () => {
   });
 
   it("keeps top-level segmented word results and nests word/name ambiguity per segment", async () => {
-    vi.spyOn(lookupDb, "lookupExactJapanese").mockImplementation(async (_db, query) => {
+    const wordsSpelled = (query: string) => {
       if (query === "第一") {
         return [
           makeWordEntry({ id: 1, common: true, kanji: [{ text: "第一", common: true, tags: [] }] }),
@@ -295,7 +295,14 @@ describe("autoSelectionLookup", () => {
         ];
       }
       return [];
-    });
+    };
+    vi.spyOn(lookupDb, "lookupExactJapanese").mockImplementation(async (_db, query) =>
+      wordsSpelled(query),
+    );
+    vi.spyOn(lookupDb, "lookupExactJapaneseMany").mockImplementation(
+      async (_db, queries) => new Map(queries.map((query) => [query, wordsSpelled(query)])),
+    );
+    vi.spyOn(lookupDb, "getKanjiAsync").mockResolvedValue(null);
 
     vi.spyOn(lookupDb, "lookupExactName").mockImplementation(async (_db, query) => {
       if (query === "第一") {

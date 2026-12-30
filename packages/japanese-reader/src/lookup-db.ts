@@ -14,6 +14,13 @@ import type {
   ReaderPitchAccent,
 } from "./types";
 
+/** `toHiragana`, which is slow and most text has nothing for it to change. */
+export function inHiragana(text: string): string {
+  return /^[\s\u3001-\u3003\u3005\u300c-\u300f\uff08\uff09\u3041-\u3096\u4e00-\u9fff]*$/.test(text)
+    ? text
+    : toHiragana(text);
+}
+
 interface RawEntryRow {
   id: number;
   common: number;
@@ -215,7 +222,7 @@ export async function lookupExactJapanese(
   db: ReaderSqlDb,
   text: string,
 ): Promise<ReaderDictEntry[]> {
-  const hiragana = toHiragana(text);
+  const hiragana = inHiragana(text);
   const normalized = normalizeDigitsToKanji(text);
   const rows = await db.getAllAsync<{ entry_id: number }>(
     `SELECT DISTINCT entry_id FROM (
@@ -251,7 +258,7 @@ export async function lookupExactJapaneseMany(
   const kanaForms = new Map<string, string[]>();
   for (const word of unique) {
     kanjiForms.set(word, [...new Set([word, normalizeDigitsToKanji(word)])]);
-    kanaForms.set(word, [...new Set([toHiragana(word), word])]);
+    kanaForms.set(word, [...new Set([inHiragana(word), word])]);
   }
   const kanjiSurfaces = [...new Set([...kanjiForms.values()].flat())];
   const kanaSurfaces = [...new Set([...kanaForms.values()].flat())];
@@ -322,7 +329,7 @@ export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<Re
   // in running prose a run written only in numerals is never a name.
   if (isKanjiNumeralRun(text)) return [];
   try {
-    const hiragana = toHiragana(text);
+    const hiragana = inHiragana(text);
     // Ordered by how often the spelling is actually read each way, so a tap on
     // 杏子 leads with きょうこ like its furigana does rather than with
     // whichever of thirteen rows SQLite returned first. Readings with no count
