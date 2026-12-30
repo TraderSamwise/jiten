@@ -225,6 +225,8 @@ describe("a saved word is marked inside a phrase of the dictionary", () => {
     ["（今日は）", "こんにちは", ["今日は"]],
     ["今日は<br>と彼を", "こんにちは", ["今日は"]],
     ["今日は、雨だ。", "こんにちは", []],
+    ["今日は ", "こんにちは", ["今日は"]],
+    ["今日は 雨だ。", "こんにちは", []],
     ["「今日は。」と今日は、雨だ。", "こんにちは", ["今日は"]],
     // The page is painted by the text of a run, which is the same in both.
     ["「今日は。」「今日は、雨だ。」", "こんにちは", []],

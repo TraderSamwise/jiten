@@ -70,6 +70,7 @@ import {
   type Usage,
 } from "./usage";
 import {
+  isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
   mayBeSeveralWords,
@@ -199,6 +200,19 @@ function neverInflects(entry: ReaderDictEntry): boolean {
   );
 }
 
+/** The cry 「ほう、そうか」 where ほう stands as one, and else what the dictionary has for `word`. */
+function entriesMeantHere(
+  word: string,
+  entries: ReaderDictEntry[],
+  before: string,
+  after: string,
+): ReaderDictEntry[] {
+  if (!isCry(word, before, after)) return entries;
+  return entries.filter(({ senses }) =>
+    senses.some((sense) => sense.partOfSpeech?.includes("int")),
+  );
+}
+
 /**
  * The entries a drag may answer for a candidate. It refuses one thing, an inflection of
  * what never inflects: 球界 is no reading of きゅうかく. The tap's stricter question loses
@@ -212,8 +226,9 @@ function entriesADragMayAnswer(
   onPage: string,
 ): ReaderDictEntry[] {
   const { word } = candidate;
-  if (isSeveralWordsHere(word, before, onPage.slice(word.length))) return [];
-  return entries.filter(
+  const after = onPage.slice(word.length);
+  if (isSeveralWordsHere(word, before, after)) return [];
+  return entriesMeantHere(word, entries, before, after).filter(
     (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
   );
 }
@@ -677,16 +692,14 @@ function isKanaChar(ch?: string): boolean {
  * fused to the front of a loanword. Katakana into hiragana is left open,
  * because that is how ググる, サボる and ノックする are built, and the long
  * vowel mark and the iteration marks are not treated as katakana here: they
- * attach to kana of either script (ねー, そうねー).
+ * attach to kana of either script (ねー, そうねー). Nor is a vowel, a small kana
+ * or ン that stands alone, as books write へエ, まア, ちょッと and あかン坊.
+ * `next` is the two characters behind the span: は|イ is the front of はイエス and はイ・ビョンホン, not of はイ・・・.
  */
-function startsInHiraganaAndReachesKatakana(substr: string): boolean {
-  const first = substr.codePointAt(0);
-  if (first === undefined || first < 0x3041 || first > 0x309f) return false;
-  for (const ch of substr) {
-    const code = ch.codePointAt(0)!;
-    if (code >= 0x30a1 && code <= 0x30fa) return true;
-  }
-  return false;
+function startsInHiraganaAndReachesKatakana(substr: string, next = ""): boolean {
+  if (!/^[ぁ-ゟ]/.test(substr)) return false;
+  const run = /[ァ-ヺ]([ァ-ヺー]|・(?!・))/.exec(substr + next);
+  return (!!run && run.index < substr.length) || /[カ-ヂツ-モヤユヨ-ヲヴ-ヺ]/.test(substr);
 }
 
 function isKanjiChar(ch?: string): boolean {
@@ -1073,6 +1086,53 @@ function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
       tags.every((sense) => isParticleSense(sense) || sense.every((tag) => FUNCTION_TAGS.has(tag)))
     );
   });
+}
+
+/** Behind these stands neither a particle nor the end of a word. */
+const SENTENCE_START = /(^|[\s。．！？!?「『（(〔［【〈《“"])$/;
+const isParticleOfOneKana = (word: string) => word.length === 1 && PARTICLE_OF_ONE_KANA.test(word);
+
+interface FoundAt {
+  result: LookupResult;
+  start: number;
+}
+
+/**
+ * Whether the shorter of two answers is only the front of the longer, where a sentence begins: へ of へえ and
+ * 芝 of しばし, which score more as they are common. それ of それは is not, as it leaves a particle, nor is もう
+ * of もうこわくない, whose next word reaches further than もうこ 猛虎.
+ */
+async function cutsWordAtStart(
+  text: string,
+  { result: longer, start }: FoundAt,
+  { result: shorter, start: shorterStart }: FoundAt,
+  { lookupOnce, prefetch }: ReturnType<typeof makeEntryCache>,
+): Promise<boolean> {
+  const [word, front] = [longer.matchedText, shorter.matchedText];
+  if (shorterStart !== start || !word.startsWith(front)) return false;
+  // As one word ひどい風 is a bad cold, ひどい風邪.
+  if (hasKanji(word) || longer.deinflectReasons.length > 0) return false;
+  if (!SENTENCE_START.test(text.slice(0, start))) return false;
+  // That of a quotation stands there too: 今日は！　とすぼめた is not 賭す.
+  if (front === "と") return false;
+  const left = word.slice(front.length);
+  if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) return false;
+  // The next word may be of one kana, この子 and その木, or begin with it.
+  if (/^[こそあど]の$/.test(front) && left.length === 1) return false;
+
+  const rest = text.slice(start + front.length);
+  const reachesFurther: string[] = [];
+  for (let len = left.length + 1; len <= Math.min(rest.length, 8); len++) {
+    reachesFurther.push(rest.slice(0, len));
+  }
+  await prefetch(reachesFurther);
+  for (const candidate of reachesFurther.flatMap(deinflect)) {
+    const entries = await lookupOnce(candidate.word);
+    if (entries.some((entry) => entry.common && entryAdmitsTapInflection(candidate, entry))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** もう and また, which are usually in kana. なお and みな are 直す and 見なす in なおしている and みなしている. */
@@ -1593,8 +1653,10 @@ async function lookupWordsOfSelection(
   const { lookupOnce } = caches.entries;
   const trimmed = text.trim();
   if (!trimmed) return;
-  const prefix = options?.prefix || "";
-  const suffix = options?.suffix || "";
+  // A line break that a drag takes with it still parts it from the text around.
+  const [startsLine, endsLine] = [/^\s*[\r\n]/.test(text), /[\r\n]\s*$/.test(text)];
+  const prefix = (options?.prefix ?? "") + (startsLine ? "\n" : "");
+  const suffix = (endsLine ? "\n" : "") + (options?.suffix ?? "");
   const surroundings = prefix + trimmed + suffix;
   const counterHints = await buildCounterHintMap(
     generateSubstrings(surroundings, Math.min(surroundings.length, 20)),
@@ -1608,10 +1670,9 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  // A drag may take the end of the line with it.
-  const behind = text.slice(text.trimEnd().length) + suffix;
-  const isOneWord = [...trimmed].length >= 2 && !isSeveralWordsHere(trimmed, prefix, behind);
-  const exactSelection = isOneWord ? await lookupOnce(trimmed) : [];
+  const isOneWord = [...trimmed].length >= 2 && !isSeveralWordsHere(trimmed, prefix, suffix);
+  const found = isOneWord ? await lookupOnce(trimmed) : [];
+  const exactSelection = entriesMeantHere(trimmed, found, prefix, suffix);
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
       asWordLookupResult({
@@ -1734,7 +1795,7 @@ async function lookupWordsOfSelection(
       candidate,
       await lookupOnce(candidate.word),
       prefix,
-      trimmed + behind,
+      trimmed + suffix,
     );
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
@@ -2467,7 +2528,8 @@ async function tapOnce(
       // than the best and a condemned span would still shield the rest.
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
-      if (startsInHiraganaAndReachesKatakana(substr)) continue;
+      if (startsInHiraganaAndReachesKatakana(substr, text.slice(start + len, start + len + 2)))
+        continue;
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
@@ -2500,9 +2562,10 @@ async function tapOnce(
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
-        const behindWord = text.slice(start + candidate.word.length);
-        if (isSeveralWordsHere(candidate.word, text.slice(0, start), behindWord)) continue;
+        const [before, after] = [text.slice(0, start), text.slice(start + candidate.word.length)];
+        if (isSeveralWordsHere(candidate.word, before, after)) continue;
         let entries = await lookupOnce(candidate.word);
+        entries = entriesMeantHere(candidate.word, entries, before, after);
         // Rewriting a kanji as kana claims the entry is that word spelled
         // differently, so the entry has to contain the kanji. Without this the
         // rewrite lands on whatever else shares the reading — 出てき on 水滴,
@@ -2565,9 +2628,12 @@ async function tapOnce(
             entries: sortedEntries,
             kanjiCache,
           });
-          const hasCommon = entries.some(
-            (entry) => entry.common && entryMatchesSearchSurface(entry, candidate.word),
-          );
+          // The cry ほう is not listed as common, and ほ 帆 is.
+          const hasCommon =
+            isCry(candidate.word, before, after) ||
+            entries.some(
+              (entry) => entry.common && entryMatchesSearchSurface(entry, candidate.word),
+            );
           const asWritten = !guessed && !candidate.spelledKanji && candidate.reasons.length === 0;
           if (!guessed && !candidate.spelledKanji) literalMatched = true;
           if (asWritten) {
@@ -2683,6 +2749,7 @@ async function tapOnce(
       continue;
     }
 
+    if (await cutsWordAtStart(text, bestOverall, bestForLength, caches.entries)) continue;
     if (bestForLength.score > bestOverall.score) {
       bestOverall = bestForLength;
     }
