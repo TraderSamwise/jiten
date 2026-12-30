@@ -1880,7 +1880,9 @@ function isCutByWord(
     for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
       const entry = furiganaMap.get(text.slice(from, to));
       if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
-      if (!isParticleBehindSuffix(text.slice(word.length, to))) return true;
+      if (isParticleBehindSuffix(text.slice(word.length, to))) continue;
+      // 期日 cuts no 後期 in 後期日程, where 日程 cuts it.
+      if (!isCutByWord(text.slice(from, to), text.slice(from), furiganaMap)) return true;
     }
   return false;
 }

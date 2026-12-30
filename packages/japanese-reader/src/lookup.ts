@@ -1670,7 +1670,11 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  const isOneWord = [...trimmed].length >= 2 && !isSeveralWordsHere(trimmed, prefix, suffix);
+  // 後に is ご and に behind 二日, though the drag spells のちに.
+  const isSuffixOfTime =
+    readingBehindTime(prefix, trimmed[0]) && isParticleBehindSuffix(trimmed.slice(1));
+  const isOneWord =
+    [...trimmed].length >= 2 && !isSuffixOfTime && !isSeveralWordsHere(trimmed, prefix, suffix);
   const found = isOneWord ? await lookupOnce(trimmed) : [];
   const exactSelection = entriesMeantHere(trimmed, found, prefix, suffix);
   if (exactSelection.length > 0) {

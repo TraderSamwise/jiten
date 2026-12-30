@@ -248,6 +248,8 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["あの三日", "間の", "間"],
     ["六ヶ月", "間に", "間"],
     ["十年", "後の", "年後"],
+    ["二日", "後に", "後"],
+    ["そのすぐ", "後に", "後に"],
   ])("begins right where the selection does, %s|%s", async (prefix, text, word) => {
     const found: string[] = [];
     await selectionLookup(text, wrap(dict!), ({ matchedText }) => found.push(matchedText), {
