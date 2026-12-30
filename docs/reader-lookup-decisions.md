@@ -2847,6 +2847,29 @@ Of 363 places with one in all of Tatoeba and the books 360 change to って, and
 **Accepted:** what stands before the pronoun is not asked, so a verb with a kana in front that makes one of it is cut: 魚いっぱいつってきた is いつ and って. No text here
 has one. 首どここってる is as before.
 
+### こと before ない and ある is こと
+
+Everyday speech leaves the particle out, 名前聞いたことない. A tap on its と, な or い answered 都内 (とない), on its こ 凧 or いたこ, and on the と of 聞いたことあります
+とある (JTN-254). Of 637 places in Tatoeba and the books with こと, とこ, もの or もん between a verb and ない or ある both words were right at 393, and are at 615.
+
+- **とない and もんない are on the list `SEVERAL_WORDS_IN_KANA`**, as nobody writes 都内 or 門内 in kana. That is about half of it, and mends もっとない and 二度とない.
+- **No span ends or begins inside こと or とこ** (`cutsNounBeforeNai`) where た or い is in front and ない or ある right behind. So ことに, ことば and ことになる are not asked.
+- **No longer span begins on the と of こと** behind the other endings of a verb too, る, だ and な, 読んだことあります, and って, 忘れるってことあります.
+
+What counts as ない and ある is a list of how their forms begin, `NAI_OR_ARU`. A review found あなたとこないだ行った店, すいすいとこなした, けいことなかよくなった and けいことあるいた cut without that, which no text here has.
+
+In all texts 278 places change, and all were read: none is worse, and あの人見たことある is no better. Of 120 sentences that somebody wrote without knowing the rule 25 change,
+and no tap is worse. The third case was added after they were judged, and mends one of them.
+
+**Accepted:** 寒いとこない is とこ and ない, also where it means 来ない, as kana does not tell. So are 連絡しないとこない and あなたとこなければよかった. Nouns and names in たこ and いこ,
+かいこ and けいこ, are cut before と and any word that begins like a form of the two: たことあった場所, けいこと ありがとう, ないしょ, ないて, なくした and ねえちゃん. So is
+こないだ before って and け, あなたとこないだって, and こなし where nothing or に, で, の or だ follows, すいすいとこなし、, as いいとこなし、 looks the same. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
+
+**Still wrong:** いもの and いとこ out of まずいものなし and かゆいとこ. ない can lose to a longer word, 内科 in ないかな and 乃至 in ないし. With names on, こ can be the name ことな.
+
+**Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
+the second case: they win nothing, and じゃがいものないカレー loses its じゃがいも.
+
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
 The fourth case above, 敷きこんで, is not the guard. The dictionary has no
