@@ -120,13 +120,11 @@ export function beginsInsideNumber(before: string, span: string): boolean {
 /**
  * What may begin in the counter and run on behind the count, 番組 in 3番組 and 年間 in 20年間. If one is a
  * common word it is no count. 目, 中 and 頃 are of the whole count: 十二人目 is not 人目, the public
- * eye, 10人中 not 人中, in public, and 2005年頃 not 年頃, of age.
+ * eye, 10人中 not 人中, in public, and 2005年頃 not 年頃, of age. 月間 is no word in 六ヶ月間.
  */
 export function wordsOutOfCounter(counter: string, behind: string): string[] {
   const after = /^(?![目中頃])[\u4e00-\u9fff]{0,3}/.exec(behind)?.[0] ?? "";
-  return [...counter].flatMap((_, from) =>
-    [...after].map((_, to) => counter.slice(from) + after.slice(0, to + 1)),
-  );
+  return [...after].map((_, to) => counter + after.slice(0, to + 1));
 }
 
 /** How a counter is read by itself behind a number that is not read with it, 人 in 何百人. */

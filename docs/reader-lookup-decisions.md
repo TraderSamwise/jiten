@@ -2769,7 +2769,8 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
   count, also on 歳 of ２０歳未満 and 年 of 高校2年生, where 歳未満 and 年生 were;
 - a common word begins in the counter and runs on in kanji: 番組 in 3番組, 年度 in 2020年度, 年代 in 1990年代. But
   目, 中 and 頃 are of the whole count: 十二人目 is not 人目 ひとめ, 10人中 not 人中 ひとなか, and 2005年頃 not 年頃
-  としごろ. Counters and suffixes are no such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間;
+  としごろ. Counters and suffixes are no such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間. The word
+  begins at the start of the counter: 月間, monthly, is none in 六ヶ月間;
 - the number is not all there or not one: 何百人, 3.5倍 and 1・25倍, 二三人, 40分の1;
 - it is the rest of a range, 五歳 in 十四、五歳, which is fifteen. The number before the comma is above ten and the one
   behind goes on from its last digit: 二、三人 and 10、11人 are counts. 三人 in 十二、三人 and 七日 in 十六、七日 are no answers

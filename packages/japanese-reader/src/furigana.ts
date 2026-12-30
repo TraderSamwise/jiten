@@ -28,6 +28,7 @@ import {
 } from "./counts";
 import {
   isKanjiNumeralRun,
+  isOfNumber,
   kanjiNumeralReading,
   normalizeDigitsToKanji,
   numberInKanji,
@@ -1794,7 +1795,8 @@ function standsBetween(
   const count = countAt(text, start);
   const own = countOf(surface);
   if (!own) {
-    // 3時 in 3時間.
+    // 3時 in 3時間, and 二世 in 二世紀末, where 世紀末 is a word.
+    if (count?.start === start && count.end > end && ![...surface].every(isOfNumber)) return false;
     return !entry.isCounter || !(beginsInsideNumber(before, surface) || (count?.end ?? 0) > end);
   }
   // It is ににん in 十一、二人, and not ふたり.
