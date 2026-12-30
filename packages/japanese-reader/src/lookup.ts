@@ -23,6 +23,7 @@ import {
   readCount,
   readingBehindTime,
   startsWithCounter,
+  stopsInsideDigits,
   wordsOutOfCounter,
 } from "./counts";
 import {
@@ -342,6 +343,8 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // spelling of 自ずから/おのずから.
   if (isHeadwordEntrySurface(entry, context.matchedText)) score += 60;
   if (isClockCount(entry, context)) score += 200;
+  // ワン is spelled １ alone, and いち 一 first. But １ on a page is いち.
+  if (context.matchedText === "１" && entry.kanji[0]?.text === "一") score += 100;
   if (hasKana(context.matchedText) && !hasKanji(context.matchedText)) {
     score += scoreKanaSpelling(entry);
     // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
@@ -1732,6 +1735,7 @@ async function lookupWordsOfSelection(
       for (let start = minStart; start <= maxStart; start++) {
         const substr = expanded.slice(start, start + len);
         if (await cutsNumber(expanded.slice(0, start), substr, lookupOnce)) continue;
+        if (stopsInsideDigits(substr, expanded.slice(start + len))) continue;
         const split = await wordAndSuru(substr, lookupOnce);
         if (split) {
           if (exactSelection.length > 0) return;
@@ -1908,6 +1912,7 @@ async function lookupWordsOfSelection(
         dictDb,
         prefix,
         trimmed.slice(0, 15),
+        trimmed.slice(15) + suffix,
         lookupOnce,
         seenEntryIds,
         counterHints,
@@ -2042,6 +2047,7 @@ async function findFirstWord(
 
   for (const substr of substrings) {
     if (await cutsNumber(before, substr, lookupOnce)) continue;
+    if (stopsInsideDigits(substr, text.slice(substr.length))) continue;
     if (endsInsideCount(before + text, before.length, before.length + substr.length)) continue;
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
@@ -2119,6 +2125,7 @@ async function findBoundaryWord(
   dictDb: ReaderSqlDb,
   prefix: string,
   selectionStart: string,
+  behind: string,
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
@@ -2148,6 +2155,7 @@ async function findBoundaryWord(
 
       const substr = combined.slice(start, start + len);
       if (await cutsNumber(combined.slice(0, start), substr, lookupOnce)) continue;
+      if (stopsInsideDigits(substr, combined.slice(start + len) + behind)) continue;
       const split = await wordAndSuru(substr, lookupOnce);
       if (split) {
         const selectionCharsConsumed = start + len - boundary;
@@ -2466,6 +2474,7 @@ async function tapOnce(
       if (startsInHiraganaAndReachesKatakana(substr, text.slice(start + len, start + len + 2)))
         continue;
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
+      if (stopsInsideDigits(substr, text.slice(start + len))) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];
