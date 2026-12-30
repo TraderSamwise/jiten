@@ -49,16 +49,11 @@ export async function tapInOldForms(
   if (inNewForms(after.matchedText) === after.matchedText) return asWritten;
   if (!before) return onPage;
   const isWordForName = before.lookupKind === "name" && after.lookupKind !== "name";
-  const isFurther = after.matchedText.length > before.matchedText.length;
-  if ([...after.matchedText].filter(isKanji).length < 2) {
-    // 樂しみ rather than 樂, and 氣がする rather than 氣, but not a word and a particle, 真の.
-    const isWithParticle = wordsInFront(inNewForms(after.matchedText)).length === 1;
-    return isFurther && !isWithParticle && after.lookupKind !== "name" ? onPage : asWritten;
+  const reach = after.matchedText.length - before.matchedText.length;
+  if ([...after.matchedText].filter(isKanji).length > 1) {
+    return reach > 0 || (reach === 0 && isWordForName) ? onPage : asWritten;
   }
-  if (isFurther) return onPage;
-  if (after.matchedText.length < before.matchedText.length || !isWordForName) return asWritten;
-  // 兩國 is a name, りょうごく, and one of the words 両国 is read so too.
-  const nameReading = before.nameMatches?.[0]?.kana;
-  const isNameOfWord = after.entries.some(({ kana }) => kana.some((k) => k.text === nameReading));
-  return isNameOfWord ? asWritten : onPage;
+  // 樂しみ rather than 樂, and 氣がする rather than 氣, but not a word and a particle, 真の.
+  const isWithParticle = wordsInFront(inNewForms(after.matchedText)).length === 1;
+  return reach > 0 && !isWithParticle && after.lookupKind !== "name" ? onPage : asWritten;
 }

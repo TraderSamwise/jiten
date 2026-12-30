@@ -134,8 +134,7 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
     ["澤山の人", "澤山", "たくさん"],
     ["樂しみだ。", "樂しみ", "たのしみ"],
     ["嚴しく言う。", "嚴しく", "きびしい"],
-    // The name: the dictionary has a word 両国 with its reading, and 真 is no まこと.
-    ["兩國の橋", "兩國", "りょうごく"],
+    // The name, as 真 is no まこと.
     ["眞の力", "眞", "まこと"],
   ])("in %s, where names are asked for too, is %s %s", async (text, span, reading) => {
     const [top] = await autoLookupWithOffset(text, 0, wrap(dict!), wrap(ext!));

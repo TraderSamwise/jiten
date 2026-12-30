@@ -3827,6 +3827,41 @@ Known, and left:
 - A saved 持って来る is not marked in 持って來た: the rules for the forms of 来る have
   only 来. Its reading is right.
 
+### A tap on a word in old forms answers what a tap on its new forms does
+
+A tap on 讀 of 讀者 found nothing, and one on 者 found もの. `tapInOldForms` in
+`lookup-old-forms.ts` asks the same tap for the text in new forms as well. That
+answer is taken where it has an old form in it and
+
+- there was none,
+- or it has two kanji or more, and reaches further than what the page spells, or as far
+  where the page spells only a name, さわやま at 澤山,
+- or it has one kanji and the kana behind it, 樂しみ, and not only a particle, 眞の.
+
+The walk is as it was, and a text without such a form is asked for once. In 100 text
+files of Aozora, 781 old kanji and 5,772 other characters, evenly chosen:
+
+|                                                    | words only | words and names |
+| -------------------------------------------------- | ---------- | --------------- |
+| Old kanji where a tap found nothing before         | 459        | 177             |
+| Now                                                | 30         | 7               |
+| Right on 1,203 words that the authors read, before | 183        | 258             |
+| Now                                                | 478        | 513             |
+
+The measure is what a tap on the new spelling answers today. Of 774 taps, 762 agree with
+words only and 692 with names too. What does not:
+
+- **A name over a lone kanji stays**, 68 with names: 傳 でん and not 伝 つて, 眞 まこと and
+  not 真 しん.
+- **A word that reaches as far stays**, 14: 花瓣 かべん and not 花弁 はなびら.
+- **Old kana is not touched**: 歸つた with a large つ, 相爭ふ. That is 10 of the 30.
+
+Some of the forms are in use today. Of 249,031 sentences in Tatoeba 76 have one, and 9 of
+those are read differently, such as 現實 and 犧牲. In Bocchan it is one word, and it gets
+worse: 青嶋, the island あおしま, answers チンタオ and is read so, as 青島 is.
+
+A tap took 10 ms and not 8, on average over all of these, on a busy MacBook.
+
 ## Rejected
 
 ### Rejected: a name-frequency floor in the furigana resolver
