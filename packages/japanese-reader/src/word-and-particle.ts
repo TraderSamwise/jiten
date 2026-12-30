@@ -38,18 +38,25 @@ export function isGreeting(word: string): boolean {
 /** Behind a space a straight quote or a dash opens something, 今日は "特別"な日だ. */
 const ENDS_CLAUSE = /^(?:[”"…―—]|[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》〉\r\n]|$))/;
 
+const beginsWithAny = (words: string[]) => new RegExp(`^(?:${words.join("|")})`);
+
 /** Verbs that take に, 全力でことに当たる and 新しいことに挑む. ことに当時は, ことに当たり前だ and ことにのぞましい are 殊に. */
-const TAKES_NI = new RegExp(
-  [
-    "(?:当た?|あた)(?:[るれろっ]|ら[なずせれ]|り[ま、な])",
-    "臨[まみむめん]|のぞ(?:[むめん]|み[ま、た]|ま[なずせ])|挑(?:[まみむめん]|戦(?![的者]))",
-    "対[しすせ]|従[わいうえおっ]|際し|処[しす]|触れ(?!合)|ふれ[たてるま]|つけて",
-    "取り?組|とりく[まみむめん]|取り?かか|とりかか|立ち?向か|たちむか|備え|そなえ",
-    "かか(?:[るっれろ]|わ|り[ま、]|ら[なず])|関わ|及[ばびぶべん]|およ[ばびぶべん]",
-  ]
-    .map((verbs) => `^(?:${verbs})`)
-    .join("|"),
-);
+const TAKES_NI = beginsWithAny([
+  "(?:当た?|あた)(?:[るれろっ]|ら[なずせれ]|り[ま、な])",
+  "臨[まみむめん]|のぞ(?:[むめん]|み[ま、た]|ま[なずせ])|挑(?:[まみむめん]|戦(?![的者]))",
+  "対[しすせ]|従[わいうえおっ]|際し|処[しす]|触れ(?!合)|ふれ[たてるま]|つけて",
+  "取り?組|とりく[まみむめん]|取り?かか|とりかか|立ち?向か|たちむか|備え|そなえ",
+  "かか(?:[るっれろ]|わ|り[ま、]|ら[なず])|関わ|及[ばびぶべん]|およ[ばびぶべん]",
+]);
+
+/** What それ and に go on with at the start of a sentence too, それについて and それに気づく. それに昨夜は is "besides". */
+const TAKES_SORE_NI = beginsWithAny([
+  "は|も(?!う)|すら|さえ|だけ|つ[いけれきづ]|続|よ[っりる]|よく似|かか|かわ|代[えわっ]|加え|くわえ|伴|ともな",
+  "対[しす]|たい[しす]|関[しすわ]|反[しす対論]|比[べしぶ]|くらべ|引[きかく]|ひき[かくつ]|応[えじず]|答え|こたえ",
+  "従|したが|基づ|もとづ|似[たてる合]|違い|ちがい|相[違当応]|近[いくづ]|気[づ付にも]|気がつ|初めて気|決[まめ]",
+  "し[てよなまちろ]|いたし|致し|する|な[るっ]|当た|あた[るりっ]|触れ|ふれ|添え|そえ|乗[っりる込]|のりこ|手を|火を|目を|耳を|口を|習|就い|即|付け|連れ|依|和し|列ん|問う|ゃ",
+  "優る|まさる|超[えし]|匹敵|間に合|掴ま|つかま|支払|同[意情]|異[議論存]|むか[いっ]|向[かい]",
+]);
 
 /** One word where a clause begins, and elsewhere several: 行ったところ|が and 恋をする|と. */
 const SEVERAL_INSIDE_CLAUSE = new Set(["ところが", "ところで", "すると", "それに", "そこで"]);
@@ -62,8 +69,7 @@ export function isSeveralWordsSomewhere(word: string): boolean {
 
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
- * of its clause, 「今日は。」. それに is mostly それ and に where a clause begins too, unless a comma follows, and so
- * is そこで behind a comma or before は, も and の.
+ * of its clause, 「今日は。」. そこで and それに are mostly several behind a comma too, 家を建て、そこで暮らす.
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
@@ -71,10 +77,8 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before))
     return !ADVERBS_IN_NI.has(word) || !/[はがにもでを]$/.test(before);
-  if (after.startsWith("、")) return false;
-  return (
-    word === "それに" || (word === "そこで" && (/[、，]$/.test(before) || /^[はもの]/.test(after)))
-  );
+  if (after.startsWith("、") || !(word === "それに" || word === "そこで")) return false;
+  return /[、，]$/.test(before) || (word === "それに" ? TAKES_SORE_NI : /^[はもの]/).test(after);
 }
 
 function wordBeforeParticle(text: string): string | null {
