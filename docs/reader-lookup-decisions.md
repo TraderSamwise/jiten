@@ -2549,10 +2549,9 @@ somewhere else on the page. That half survives a dictionary fix. Case 37.
 A counted form got its 420 wherever it stood. 五人 won inside 十五人目, 2人 inside 12人,
 and a row for 時 would make a tap on 時 in 二時間ほど answer 二時.
 
-A count written with a numeral is now paid only where it stands alone:
-
-- not when the character before it is a numeral too: 五人 in 十五人;
-- not when the table holds a longer count from the same start: 二時 in 二時間.
+A count written with a numeral is now paid only where it stands alone. It is not when the
+table holds a longer count from the same start, as 二時 in 二時間. 五人 in 十五人 was not paid
+either, and is no answer at all by now: see the next section.
 
 | population, today's table                       | taps   | change |
 | ----------------------------------------------- | ------ | ------ |
@@ -2582,6 +2581,69 @@ A count written with a numeral is now paid only where it stands alone:
 kanji past it.** It gives 種類 in 2種類 and 番組 in 三番組, and takes the count away
 from just as many: 3 in 3年間 and 3回目 answered only the number, and 月 in 一ヶ月間
 answered 月間. Nothing in the dictionary tells 年間 from 番組.
+
+### A smaller count is never the answer inside a larger number
+
+Not being paid was not enough. 二人 is a word of the dictionary, so it won in 十二人 without the
+420, as ５分 did in １５分 and 千円 in 二千円 (JTN-180). It is worse than a piece: it tells the
+reader another number than the page does.
+
+A span is no answer now where it begins inside a number and runs on past it. 二 and 十二 in 十二人
+are inside the number and stay. A number goes on from one character to the next where
+
+- both are numerals, but not a digit and then 一 to 九: 3四半期, 2三振 and トップ10一覧 are a
+  number and a word;
+- a point stands between two digits, 5倍 in 3.5倍. １．一般的 is a heading;
+- one is 何, 数 or 幾 and the other 十, 百, 千, 万 or 億: 十人 in 何十人, 数人 in 十数人. 何か in
+  万一何か is a word of its own, and so is 数える in 十数える, to count to ten.
+
+A drag has the same check wherever it looks for words of its own, as its walk does not always ask
+a tap. So has the walk over names, or 百三本 is the name 三本 in auto mode once it is not the word.
+
+3,487 counts above ten stand before the 30 most frequent counters in Tatoeba and in three
+texts, Bocchan among them. By the worst tap on each:
+
+| the count                      | before | after |
+| ------------------------------ | ------ | ----- |
+| right on every tap             | 1,691  | 1,926 |
+| a piece: 2 and 4 in 24歳       | 725    | 969   |
+| another word: 人 ひと, 年 とし | 501    | 592   |
+| a smaller count                | 570    | 0     |
+
+| population                                                       | taps   | change     |
+| ---------------------------------------------------------------- | ------ | ---------- |
+| `test/corpus/bocchan.txt`                                        | 39,989 | 26         |
+| 4,000 sentences of Tatoeba, as in its index 56,538 -> 56,537     | 67,474 | 14         |
+| 11 to 99, 100, 365 and 2000 with 30 counters, a smaller count in | 28,680 | 3,991 -> 0 |
+
+In drags over the same 8,280 counts, 2,017 held a smaller count and none does. In auto mode 1,383 of
+11,106 taps on such counts from 11 to 199 did, 22 of them as a name, and none does.
+`check:tap-consistency` stays at 98.3% / 100.
+
+**Accepted, by name:**
+
+- 時 in １１時半 answers 時半 じはん, where it answered １１時, twice in Tatoeba.
+- The counter left alone is often another word, 人 ひと in 十二人 and 年 とし in 1941年, or runs into
+  the next, 代将 in 十五代将軍 and 人目 ひとめ in 十二人目. The count was wrong before it, and the
+  reading of the whole count is the mend.
+- A word that ends in a numeral or in 数 runs into the count behind it: 一人 in 唯一一人 and 百円 in
+  均一百円 are lost. Neither is in Tatoeba or the texts.
+- A longer word that begins with a power of ten is lost behind a numeral, 千円札 in 三千円札,
+  億万長者 in 二億万長者, 千年紀 in 第三千年紀. So is a word that is no count: 千葉 in J2千葉, 百貨店 in
+  4百貨店, 万博 in 2025万博.
+- 二三人 and 四五日, two or three and four or five, no longer answer 三人 and 五日.
+- A heading is taken for a decimal where a count follows its point without a space, 1.3つの理由.
+- 万人 in 5万人 and 何万人, which Tatoeba's index has as a word, answers 万 and 人. The word is
+  read ばんにん and means everybody.
+- 万分の1 in 25万分の1 is 万 and 分の1.
+
+**Not changed:**
+
+- A drag over 二人 alone in 十二人 answers 二人: a drag says where the word ends. A drag for names
+  alone is not told what stands before it.
+- 数人 in 20数人 stays, where 十数人 does not give it: behind a digit 数 begins 数学 as well.
+- Behind a comma or a middle dot, which part the thousands and also two numbers: １００円 in
+  １，１００円 stays, for the sake of ３日 in ２、３日 and 2・3日.
 
 ### 2時 is two o'clock before it is a four-hour watch
 
