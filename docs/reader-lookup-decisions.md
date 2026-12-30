@@ -942,8 +942,8 @@ the dictionary, 174 of 93 spellings had a reading that no entry of that form has
 2. **Among the words that a form can be of, one that inflects otherwise is left out if another takes the ending**, 勝る for
    勝つ. A noun or an adverb yields only to a word that is as few endings away. 話 with する yields to 話す, but
    仲良くしよう is なかよく and not 仲良い, and 極まってる stays きまってる, as Soseki has it.
-3. **A verb such as 開ける has the potential without ら as well**, 開けれない and 過ぎれない. The rules undo it for godan verbs only, so
-   that it was a form of 開く, ひらけれない, until a review found it (`takesEnding` in `usage.ts`).
+3. **A verb such as 開ける has the potential without ら as well**, 開けれない and 過ぎれない. The rules undid it for godan verbs only, so
+   that it was a form of 開く, ひらけれない. They know it now, see "The potential of an ichidan verb without the ら".
 4. Where no word takes the ending all stays as it was: 野球して.
 
 The second rule is `withoutImpossibleForms` in `usage.ts`. It knows nothing of the furigana, so that the tap can ask it.
@@ -2459,8 +2459,8 @@ sentences, on taps or in drags, nor in Bocchan, and the furigana and the marking
 
 - 変ずる in 豹変ずれば, where it was 豹変, and し得る in 洩《もら》し得た, 贏《あま》し得たる and 外《はず》し得た, where it was し. The し is of もらす, あます and はずす.
 - **A verb in す written in kana before 得る**: みなし得ない, もてなし得ない and こなし得た have なし得る on a tap on なし, where they had 見なす, もてなす
-  and 熟す, and はたし得なかった and ゆるし得なかった し得る. A tap on とみなし得る did so already. It comes once in the 405,672 sentences, はたし得て,
-  and does not change there, but formal prose writes みなす like this. A guard for the kana in front would lose それはなし得ない.
+  and 熟す, and はたし得なかった and ゆるし得なかった し得る. A tap on とみなし得る did so already. The few in the 405,672 sentences,
+  はたし得て, もたらし得る and 言いだし得ず, do not change, but formal prose writes みなす like this. A guard for the kana in front would lose それはなし得ない.
 - 早過ぎる in 素早すぎた and 酷すぎる in 極悪非道すぎた, as in 素早すぎる before.
 
 **Rejected:**
@@ -2470,6 +2470,45 @@ sentences, on taps or in drags, nor in Bocchan, and the furigana and the marking
 - **The same for words of four characters or more.** That keeps out 然る, but そう言う and 間にある have four as 酷すぎる has, and
   14 of the 15 are still lost. The length does not tell them apart, the last verb does: 言う and ある are words of their own there.
 - **A class for `vz` and `v2a-s` in `posTagsToTypeMask`.** The marking of saved words asks that too, and has none for them on purpose.
+
+### The potential of an ichidan verb without the ら
+
+食べれない, 借りれます and 信じれない were tapped as 食べ, 増す and 焦れる (JTN-235). The table had れる for る of godan verbs only,
+切れる of 切る. Tatoeba has such a form 109 times in 249,030 sentences, not counting 出れない and other verbs of one kanji, those
+in kana only, and those with an entry of their own as 寝れない. Of the 552 taps on them 178 were right, and on two forms every
+tap was. It has the rule for ichidan verbs now, and 541 are right, on 105 forms every tap.
+
+- **It is a guess**, which only speaks where nothing else reads the same characters: 呆れる, 入れる, 寝れる and 見れる are words of their own.
+  It is so beside the godan rule too. That comes to 食べる as well, as a verb it is not, and is no reason to call the other sure.
+- **In kana the stem must end as やめ does, in the え row.** All that it found for one in the い row was wrong: いきれる 熱れる and かばいきれない as
+  生きる, とじれながら as 綴じる, ひねっこびれた as 媚びる. And a saved 飽きる was marked in some 40 あきれた.
+- **A second potential is a guess as well.** 開けれない was a potential of 開ける, itself a potential of 開く, and 止めれない one of 止む. Skipping
+  it split 歩けれない and 泳げれる, which are said for 歩けない and 泳げる and are not in the texts here; a review found that.
+- **Not in a bare れ**, which is mostly of another word: 獲れ is a form of 獲る とる, and こそよけれ of よい.
+
+The special case that the furigana had for this, in `takesEnding`, is gone.
+
+Every place in Tatoeba, Bocchan, the six stories and the Aozora sample where the stem of an ichidan verb stands before れ was
+compared, 8,664 places with 63,278 taps. 618 taps change, in 125 sentences, and all were read. In the 4,000 sentences 7 taps and
+a drag are won, 支えれなかった, and none is lost. In Bocchan nothing changes. The furigana of 6,760 pieces round those places is the
+same. A saved 寝る, 見る or 食べる is now marked in 寝れない, 見れます and 食べれない.
+
+**Accepted, by name:**
+
+- 寝れなくて, 寝れなく and 着れなく are 寝る and 着る, and were 寝れる and 着れる: 18 taps in 4 sentences. 寝れない keeps 寝れる. なくて and なく are guesses
+  themselves, so nothing prefers the entry there.
+- 居れない is 居る いる, and was 居る おる: 4 taps in one place.
+- 出きれない, of 出切る, is 出来る on all five characters, and was on two.
+- 食べれそうにない is still 食べ and そうにない, with no answer on the れ, 3 places, and so would 食べれすぎる be. The rule for a bare れ wins them, but prints え over 獲れ, とれ, and marks 白ける in 面白けれ.
+- A second potential loses to another verb that has the form without a guess: 温まれれない is 温む, 引っかかれれない 引っかく and いけれない 生ける,
+  and were 温まる, 引っかかる and 行く. The furigana of 温まれれない is ぬる with it. None is in the texts here.
+- A saved 変える is marked in かえれる where that is 帰れる, 2 places, and a saved 廻る みる in 馳け廻れる.
+
+**Rejected:**
+
+- **The rule as no guess.** 1,142 taps change, and many for the worse: あきれた as 飽きる, ひきいれて as 率いる, 寝れない as 寝る.
+- **Stems with a kanji only.** That finds nothing wrong either, but loses やめれない, あげれる, とめれる, つけれる and かけれる, 8 places.
+- **A guess marks only what nothing else reads**, in `bookmarks.ts`. It keeps 飽きる out of あきれた, but also a saved 思う out of 思わぬ.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
