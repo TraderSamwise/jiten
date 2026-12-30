@@ -3795,22 +3795,35 @@ have as the page spells it is now asked for in new forms, and what the dictionar
 says of 読者 then holds for 讀者, with every rule for choosing between words. The
 table is `old-forms.ts` in the core package, which the search for books uses too.
 
-In 100 Aozora books, read as if their authors gave no reading, 7,241 words more are
+In 100 Aozora books, read as if their authors gave no reading, 7,275 words more are
 read whole, and nothing changes in a paragraph without an old form. Where an author
-does give one, 134 that were wrong, missing or in part are right now, none that was
-right is wrong, and 16 are inside a longer word, 開闢 in 開闢以來. It takes 0.4 % more
-time. The search for books gives the same key for each of 463,488 names and characters.
+does give one, 134 that were wrong, missing or in part are right now, and 16 are
+inside a longer word, 開闢 in 開闢以來. One that was right differs in voicing, 靜心
+しずごころ where the author has しづこゝろ. It takes 1 % more time. The search for books gives the same key for each of 463,488 names and characters.
 
 - **Only a word of two kanji or more.** With the table over the whole text, 69 of the
   authors' readings that were right became wrong, 53 of them 眞 まこと, read as 真
   しん. 傳 went from でん to つて, and 與 from あたえ to むた.
-- **The reading of a name over one kanji is left out beside an old form that has
-  none**: うた over 樂 in 寫樂. For every lone reading there, as first planned, it
+- **The reading of a name over one kanji is left out beside a kanji that has none**,
+  where either is an old form: うた over 樂 in 寫樂. For every lone reading there, as first planned, it
   would have taken 363, of which nearly half are right: ひゃく in 百兩, しょ in 諸靈.
-- **What gets worse:** a name can now lose to a word, as it does in new forms. 兩國 is
-  りょうこく where it was りょうごく, 高峯 こうほう where it was たかみね, and 眞二 まふた
-  where it was しんじ.
+- **A name for just the spelling of the page mostly gives way to the word**, in 365
+  places of those books: 眞理 was まり, 王國 おうくに, 出來 いずき, 澤山 さわやま. Read one by
+  one, the word is better in nearly all of them. A name stays where the dictionary
+  reads a word of that spelling so too, 兩國 りょうごく, a place in 44 of its 45 places.
+  How often a name was seen says nothing here: 兩國 never was. Left wrong is 大佛次郎,
+  who is おさらぎ.
 - Where a longer word is found, a part of it that was marked before is not: 子 in 樣子.
+- **Counts have a table of their own**, which is asked for new forms too. Without that
+  八卷 was read はちまき, the word, and 八巻 はっかん.
+
+Known, and left:
+
+- All kanji of a word are taken in new forms at once, so one that the dictionary has in
+  part in old ones is not found: 龍谷大學, listed as 龍谷大学. Of 101,615 spellings made
+  from the dictionary with the table, that is 116.
+- A saved 持って来る is not marked in 持って來た: the rules for the forms of 来る have
+  only 来. Its reading is right.
 
 ## Rejected
 
