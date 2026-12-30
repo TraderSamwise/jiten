@@ -1766,7 +1766,7 @@ async function lookupWordsOfSelection(
     const from = tail?.matchStart ?? end;
     const to = from + (tail?.matchedText.length ?? 0);
     if (!tail || from <= start || from >= end || to > selectionEnd) return null;
-    if (!isTail(tail.entries[0])) return null;
+    if (!isTail(tail.entries[0]) || !hasKanji(surroundings.slice(end, to))) return null;
     const next = await findFirstWord(
       dictDb,
       surroundings.slice(0, end),
