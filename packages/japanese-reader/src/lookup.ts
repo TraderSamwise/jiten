@@ -471,7 +471,12 @@ function beginsInsideNumber(before: string, span: string): boolean {
   return NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) && ![...span].every(isOfNumber);
 }
 
-/** The same, but for a word that is no count, 百貨店 in 4百貨店. */
+/** 第2 in 第21回 and 中1 in 中15人: a word that ends inside a number in digits. */
+function endsInsideNumber(span: string, after: string): boolean {
+  return /[0-9０-９]$/.test(span) && /^[0-9０-９]/.test(after) && ![...span].every(isOfNumber);
+}
+
+/** `beginsInsideNumber`, but not for a word that is no count, 百貨店 in 4百貨店. */
 async function cutsNumber(before: string, span: string, lookupOnce: LookupWord): Promise<boolean> {
   if (!beginsInsideNumber(before, span)) return false;
   const [, rest] = /^[十百千万億]+(.+)$/.exec(span) ?? [];
@@ -1912,6 +1917,10 @@ async function findFirstWord(
 
   for (const substr of substrings) {
     if (await cutsNumber(before, substr, lookupOnce)) continue;
+    // 中3, the third year of middle school, in 50人中3人.
+    const count = countAt(before + text, before.length + substr.length - 1);
+    const isInCount = count && count.end > before.length + substr.length;
+    if (isInCount && count.start > before.length) continue;
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
       const isNew = ({ entries }: LookupResult) => entries.some(({ id }) => !seenEntryIds.has(id));
@@ -2251,9 +2260,9 @@ async function countUnderTap(params: {
     const longer = await wordTo(end + more);
     if (longer) return longer;
   }
-  // 番組 in 3番組 and 年間 in 20年間. But 目 and 中 are of the whole count: 十二人目 is not
-  // 人目, the public eye, and 10人中 not 人中, in public.
-  if (after && !/^[目中]/.test(after)) {
+  // 番組 in 3番組 and 年間 in 20年間. But 目, 中 and 頃 are of the whole count: 十二人目 is
+  // not 人目, the public eye, 10人中 not 人中, in public, and 2005年頃 not 年頃, of age.
+  if (after && !/^[目中頃]/.test(after)) {
     const words: string[] = [];
     for (let from = 0; from < counter.length; from++) {
       for (let to = 1; to <= after.length; to++) {
@@ -2340,6 +2349,7 @@ async function tapOnce(
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
       if (startsInHiraganaAndReachesKatakana(substr)) continue;
+      if (endsInsideNumber(substr, text.slice(start + len))) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];

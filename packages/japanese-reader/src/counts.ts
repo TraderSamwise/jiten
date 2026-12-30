@@ -76,11 +76,11 @@ export function countAt(text: string, at: number): CountOnPage | null {
     const number = digitsInKanji(digits);
     if (!number || !kanjiNumeralReading(number) || /[〇万億]/.test(number)) return null;
     const before = text.slice(0, start);
-    // 何百人 and 1万5000円, 3.5倍, 1,500円. But 2,3人 is two or three.
-    if (/([何数幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．]?)$/.test(before)) return null;
-    if (/[0-9０-９][,，]$/.test(before) && digits.length === 3) return null;
+    // 何百人 and 1万5000円, 3.5倍 and 1・25倍, 1,500円. But 2,3人 is two or three.
+    if (/([何数幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．・]?)$/.test(before)) return null;
+    if (/[0-9０-９][,，、]$/.test(before) && digits.length === 3) return null;
     // 40分の1 is a fraction.
-    if (counter === "分" && /^の[0-9０-９〇一二三四五六七八九十百千万億]/.test(text.slice(end)))
+    if (counter === "分" && /^[のノ][0-9０-９〇一二三四五六七八九十百千万億]/.test(text.slice(end)))
       return null;
     return { start, end, number, counter, counterReading: COUNTERS[counter] };
   }
@@ -145,7 +145,8 @@ export async function readCount(
 }
 
 /** Counters that the dictionary does not tag as one. */
-const UNTAGGED = /^(円|分|世紀|番|号|週|秒|月|時|文?字|里|割|匁|丈|尋|角|辺|進|方|夫|パーセント)/;
+const UNTAGGED =
+  /^(円|分|世紀|番|号|週|秒|月|時|文?字|里|割|匁|丈|尋|角|辺|進|方|夫|戦|言|パーセント)/;
 
 /**
  * Whether a count can go on so behind 十, 百, 千, 万 or 億. 円 does in 千円, 貨 does not in 百貨店.

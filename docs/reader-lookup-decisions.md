@@ -2705,15 +2705,19 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
 - the dictionary has it: 二十歳 はたち, 110番, 三本, 2年生. Such a word is now the answer on every character of the
   count, also on 歳 of ２０歳未満 and 年 of 高校2年生, where 歳未満 and 年生 were;
 - a common word begins in the counter and runs on in kanji: 番組 in 3番組, 年度 in 2020年度, 年代 in 1990年代. But
-  目 and 中 are of the whole count: 十二人目 is not 人目 ひとめ, and 10人中 not 人中 ひとなか. Counters and suffixes are no
+  目, 中 and 頃 are of the whole count: 十二人目 is not 人目 ひとめ, 10人中 not 人中 ひとなか, and 2005年頃 not 年頃
+  としごろ. Counters and suffixes are no
   such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間;
-- the number is not all there or not one: 何百人, 1万5000円, 1,500円, 3.5倍, 二三人, 40分の1, 二〇一〇年, above 9999;
+- the number is not all there or not one: 何百人, 1万5000円, 1,500円, 3.5倍 and 1・25倍, 二三人, 40分の1, 二〇一〇年, above 9999;
 - it is a name that people were seen with at least three times, in auto mode: 八代 やしろ comes first and はちだい
   second. 五十人 いとひと is a name nobody was seen with.
 
 **In a drag** two counts of one counter are both shown, 18歳と19歳, though they are one entry. A suffix that begins in
 the count follows it, 6年 and 年生, 15分 and 分間, or the rest is a word of its own, 生 なま and 間 あいだ. Not where a
 longer word begins behind the count, 1995年 and 生まれ. Of 5,225 drags over a count and what follows 1,140 change.
+
+**No word ends inside a number in digits**, 第2 in 第21回, nor in a drag inside a count, 中3 in 50人中3人. 100人中15人 is
+100人, 中 and 15人.
 
 **A word that is no count is whole again behind a number:** 千葉 in J2千葉, 百貨店, 万博, 億万長者. The section above
 refuses a span only where a counter follows the power of ten. The dictionary tags most counters, `UNTAGGED`
@@ -2735,6 +2739,8 @@ more on ordinary text; on a count 5.32 ms, was 5.27. 円, 秒, 世紀, 時間 an
 
 - The character behind a count can still answer a word from inside it, as before: 年生 on 生 in 1995年生まれ, 本の on の
   in 10本の.
+- 年後 in 10年後 and 年末 in 2011年末 stay as they were, as words of their own, and the number with them.
+- 八代市 is はちだい and 市, in auto mode as well. The name 八代 did not win before 市 either, where 八 and 代 were.
 - 16分音符 is じゅうろくぶ, and the count in it じゅうろっぷん. The kanji 十六分音符 is a word. 十三本 is counted in 十三本町,
   and so are other names of places that are no names to the dictionary.
 - A drag over １０年ぶり gives １０年 and ぶり, where it gave 年ぶり, an expression and no suffix. So with 番線.
