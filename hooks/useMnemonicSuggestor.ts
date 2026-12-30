@@ -37,7 +37,7 @@ export function useMnemonicSuggestor(
   cursor: number,
   primitives: KanjiPrimitive[],
 ) {
-  const { strokesDb } = useDatabase();
+  const courseDb = useDatabase().course?.db ?? null;
   const userDb = useUserDb();
   const suppressed = useRef<Set<string>>(new Set());
   const [ambient, setAmbient] = useState<AmbientSuggestion | null>(null);
@@ -71,7 +71,7 @@ export function useMnemonicSuggestor(
     let cancelled = false;
     const handle = setTimeout(async () => {
       try {
-        const map = await resolveKanjiWordCandidates(strokesDb, userDb, literal, [word.text], {
+        const map = await resolveKanjiWordCandidates(courseDb, userDb, literal, [word.text], {
           excludeCurrentNote: true,
         });
         if (cancelled || suppressed.current.has(suppressionKey(word.text))) return;
@@ -85,7 +85,7 @@ export function useMnemonicSuggestor(
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [text, cursor, literal, strokesDb, userDb]);
+  }, [text, cursor, literal, courseDb, userDb]);
 
   const suppress = useCallback((word: string) => {
     suppressed.current.add(suppressionKey(word));

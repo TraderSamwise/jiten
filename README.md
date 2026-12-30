@@ -21,7 +21,7 @@ offline, with optional encrypted cloud sync across devices.
   learned, using a word-level classification of every common JMdict entry.
 - **Study / SRS** — spaced-repetition flashcards (FSRS algorithm) for vocabulary and kanji,
   with custom lists and review statistics.
-- **Kanji tools** — stroke-order, radical search, and primitive-based mnemonic study.
+- **Kanji tools** — stroke-order, radical search, and your own mnemonic stories.
 - **Mini-games** — typing, connection, and two games built on AI-generated sentences:
   Read in Context (type the reading of a word in a sentence) and Fill in the Blank
   (choose which of your words completes a sentence).

@@ -1,4 +1,5 @@
 import type * as SQLite from "expo-sqlite";
+import type { Frames } from "@/db/course";
 import type { SortMode } from "@/stores/list-sort";
 
 export type SortRow = { entry_id: number; kanji_literal: string | null };
@@ -27,6 +28,8 @@ export async function sortRowsByDictKey(
   dictDb: SQLite.SQLiteDatabase,
   rows: SortRow[],
   mode: SortMode,
+  /** For "heisig". */
+  frames?: Frames,
 ): Promise<SortRow[]> {
   if (mode !== "freq" && mode !== "heisig" && mode !== "strokes") return rows;
 
@@ -38,21 +41,24 @@ export async function sortRowsByDictKey(
   const kanjiVal = new Map<string, number>();
   const wordVal = new Map<number, number>();
 
-  if (kanjiLiterals.length) {
+  if (mode === "heisig") {
+    for (const literal of kanjiLiterals) {
+      const index = frames?.get(literal)?.index;
+      if (index != null) kanjiVal.set(literal, index);
+    }
+  } else if (kanjiLiterals.length) {
     const krows = await chunkedIn<{
       literal: string;
-      heisig_index: number | null;
       stroke_count: number;
       frequency_rank: number | null;
     }>(
       dictDb,
       (ph) =>
-        `SELECT literal, heisig_index, stroke_count, frequency_rank FROM kanji_characters WHERE literal IN (${ph})`,
+        `SELECT literal, stroke_count, frequency_rank FROM kanji_characters WHERE literal IN (${ph})`,
       kanjiLiterals,
     );
     for (const k of krows) {
-      const v =
-        mode === "heisig" ? k.heisig_index : mode === "strokes" ? k.stroke_count : k.frequency_rank;
+      const v = mode === "strokes" ? k.stroke_count : k.frequency_rank;
       if (v != null) kanjiVal.set(k.literal, v);
     }
   }

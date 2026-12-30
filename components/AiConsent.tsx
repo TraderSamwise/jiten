@@ -10,22 +10,28 @@ import { Text } from "@/components/ui/text";
 import { useAiAllowed } from "@/hooks/useAiAllowed";
 import { setAiConsent } from "@/lib/ai-consent";
 import { useAuth } from "@/lib/auth";
+import { useFeature } from "@/stores/flags";
 
 /** Has to name all that the app gives to `requestAi()`. */
 const SENT = [
   "To explain a sentence: the text you selected and the title of the book.",
   "For example sentences and games: the words, with their readings, meanings, part of speech and level.",
-  "For a kanji story: the kanji, its keyword and the names of its parts.",
 ];
+/** Only the course has them. */
+const SENT_FOR_STORIES = "For a kanji story: the kanji, its keyword and the names of its parts.";
 
 function WhatIsSent() {
+  const hasRtk = useFeature("rtk");
+  const sent = hasRtk ? [...SENT, SENT_FOR_STORIES] : SENT;
   return (
     <View className="gap-2">
       <Text className="text-sm text-foreground">
-        Explanations, example sentences, sentence games and kanji stories are written by the AI of
-        OpenAI, another company. When you use one, Jiten sends OpenAI:
+        {hasRtk
+          ? "Explanations, example sentences, sentence games and kanji stories"
+          : "Explanations, example sentences and sentence games"}{" "}
+        are written by the AI of OpenAI, another company. When you use one, Jiten sends OpenAI:
       </Text>
-      {SENT.map((line) => (
+      {sent.map((line) => (
         <Text key={line} className="text-sm text-muted-foreground">
           {line}
         </Text>

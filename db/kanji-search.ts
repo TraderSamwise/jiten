@@ -43,11 +43,8 @@ function rowToKanjiCharacter(row: Record<string, unknown>): KanjiCharacter {
     nanori: parseJsonArray<string>(row.nanori as string | null),
     radicalClassical: row.radical_classical as number | null,
     radicalNelson: row.radical_nelson as number | null,
-    heisigIndex: row.heisig_index as number | null,
     unicodeCodepoint: row.unicode_codepoint as string,
     strokePaths: parseJsonArray<StrokePath>(row.stroke_paths as string | null),
-    heisigKeyword: (row.heisig_keyword as string | null) ?? null,
-    heisigLesson: (row.heisig_lesson as number | null) ?? null,
     glyphOrigin: (row.glyph_origin as string | null) ?? null,
   };
 }
@@ -445,7 +442,7 @@ export async function getKanjiUsingRadicalAsync(
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT kc.*, COUNT(*) OVER () AS total FROM kanji_characters kc
      WHERE ${sql} AND kc.literal != ?
-     ORDER BY kc.heisig_index IS NULL, kc.heisig_index, kc.frequency_rank IS NULL, kc.frequency_rank
+     ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
      LIMIT ?`,
     [...params, radical, limit],
   );
@@ -463,16 +460,4 @@ export async function getKanjiLiteralsByJlptAsync(
       : "SELECT literal FROM kanji_characters WHERE jlpt_level = ?";
   const rows = await db.getAllAsync<{ literal: string }>(sql, level === null ? [] : [level]);
   return rows.map((r) => r.literal);
-}
-
-/** Get kanji by RTK lesson number (async). */
-export async function getKanjiByLessonAsync(
-  db: SQLite.SQLiteDatabase,
-  lesson: number,
-): Promise<KanjiCharacter[]> {
-  const rows = await db.getAllAsync<Record<string, unknown>>(
-    "SELECT * FROM kanji_characters WHERE heisig_lesson = ? ORDER BY heisig_index",
-    [lesson],
-  );
-  return rows.map(rowToKanjiCharacter);
 }

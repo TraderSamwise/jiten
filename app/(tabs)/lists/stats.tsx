@@ -9,6 +9,7 @@ import { useUserDb } from "@/db/user-provider";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { getEntries } from "@/db/search";
+import { useFeature } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 import { useTabRouter, useSafeGoBack } from "@/lib/navigation";
 import { withBuiltInLists } from "@/components/BuiltInLists";
@@ -83,6 +84,7 @@ function StatsScreen() {
   const { lastSyncAt } = useSync();
   const list = useListsStore((s) => s.lists.find((l) => l.id === listId));
   const dayResetHour = useAtomValue(dayResetHourAtom);
+  const hasRtk = useFeature("rtk");
 
   const [scope, setScope] = useState<"list" | "all">(listId ? "list" : "all");
   const [loading, setLoading] = useState(true);
@@ -129,7 +131,7 @@ function StatsScreen() {
     return () => {
       isCurrent = false;
     };
-  }, [userDb, dictDb, scope, listId, dayResetHour, recount, lastSyncAt, attempt]);
+  }, [userDb, dictDb, scope, listId, dayResetHour, recount, lastSyncAt, attempt, hasRtk]);
 
   useEffect(() => {
     if (!selectedDay) return;
@@ -144,7 +146,7 @@ function StatsScreen() {
     return () => {
       isCurrent = false;
     };
-  }, [userDb, dictDb, selectedDay, effectiveListId, dayResetHour, dayAttempt]);
+  }, [userDb, dictDb, selectedDay, effectiveListId, dayResetHour, dayAttempt, hasRtk]);
 
   /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
   async function loadAllData(isCurrent: () => boolean) {

@@ -2,9 +2,10 @@ import { create } from "zustand";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList, ListItem } from "@/db/types";
 import { parseFaces } from "@/lib/card-faces";
-import { cardsIn, EVERY_LIST, isListShown } from "@/lib/list-scope";
+import { cardsIn, EVERY_LIST, isListShown, isNotOfCourse } from "@/lib/list-scope";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
 import { noteListChange, readBetweenChanges } from "@/stores/bookmark-changes";
+import { isFeatureOn } from "@/stores/flags";
 import type { SortMode } from "@/stores/list-sort";
 
 type ListEntryRow = { entry_id: number; kanji_literal: string | null };
@@ -82,6 +83,7 @@ export const useListsStore = create<ListsState>((set, get) => ({
          AND l.id NOT LIKE '\\_marked\\_%' ESCAPE '\\'
          AND l.id <> '${RTK_REVIEW_LIST_ID}'
          AND ${isListShown("l.id")}
+         ${isFeatureOn("rtk") ? "" : `AND ${isNotOfCourse("l.id")}`}
        GROUP BY l.id ORDER BY l.created_at DESC`,
         );
         // A card holds the schedules of both SRS modes, so only that of the list's mode is

@@ -13,8 +13,9 @@ const h = vi.hoisted(() => ({
   note: null as { mnemonic: string; keyword: string | null } | null,
   userDb: null as { getFirstAsync: (sql: string, args: unknown[]) => Promise<unknown> } | null,
   dictDb: {} as object | null,
-  strokesDb: {} as object | null,
-  kanji: [{ literal: "親", heisigKeyword: "parent" }],
+  frames: new Map([["親", { index: 1, keyword: "parent", lesson: 1 }]]),
+  course: null as object | null,
+  kanji: [{ literal: "親", meanings: ["parent, in the dictionary"] }],
   primitives: [{ position: 1, glyph: "見", keyword: "see" }],
   /** Which literals the hook actually read, so an empty result is observable. */
   reads: [] as string[],
@@ -24,7 +25,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 
 vi.mock("@/db/provider", () => ({
-  useDatabase: () => ({ dictDb: h.dictDb, strokesDb: h.strokesDb }),
+  useDatabase: () => ({ dictDb: h.dictDb, course: h.course }),
 }));
 
 vi.mock("@/db/kanji-search", () => ({
@@ -57,7 +58,7 @@ beforeEach(() => {
     },
   };
   h.dictDb = {};
-  h.strokesDb = {};
+  h.course = { frames: h.frames, db: {} };
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -75,6 +76,16 @@ describe("reading a kanji's notes", () => {
     const { result } = renderHook(() => useMnemonicData("親"));
     await settled(() => result.current.primaryKeywords, ["mum and dad", "parent"]);
     expect(result.current.mnemonic).toBe("a [parent] up a tree");
+  });
+
+  it("has the meaning stand for the keyword in the story without the course", async () => {
+    h.course = null;
+    h.note = { mnemonic: "a [parent] up a {self}", keyword: null };
+    const { result } = renderHook(() => useMnemonicData("親"));
+    await settled(() => result.current.self, "parent, in the dictionary");
+    expect(result.current.primaryKeywords).toEqual([]);
+    expect(result.current.primitives).toEqual([]);
+    expect(h.primitiveLoads).toEqual([]);
   });
 
   it("keeps nothing from a kanji with no note at all", async () => {

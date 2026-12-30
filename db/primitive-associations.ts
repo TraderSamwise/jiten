@@ -59,6 +59,9 @@ export function extractAssocWords(text: string): string[] {
   return [...out];
 }
 
+/** In `app_flags` once the index has every story. */
+export const BACKFILL_FLAG = "assoc_index_backfilled_v1";
+
 /**
  * Recompute one kanji's association rows. NOT transaction-wrapped, so it can run
  * inside rebuildAllAssociations' single transaction (SQLite has no nested txns).
@@ -69,9 +72,12 @@ async function writeNoteAssociations(
   literal: string,
   mnemonic: string | null,
 ): Promise<void> {
-  // Can't recompute without the primitives tier — leave existing rows intact
-  // rather than wiping them until the strokes DB is available.
-  if (mnemonic && !strokesDb) return;
+  // Can't recompute without the primitives — leave existing rows intact, and have the
+  // index made anew once they are there.
+  if (mnemonic && !strokesDb) {
+    await userDb.runAsync("DELETE FROM app_flags WHERE key = ?", [BACKFILL_FLAG]);
+    return;
+  }
   await userDb.runAsync("DELETE FROM primitive_note_assoc WHERE literal = ?", [literal]);
   if (!mnemonic || !strokesDb) return;
 

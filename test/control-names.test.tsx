@@ -68,6 +68,7 @@ import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { WordDetail } from "@/components/WordDetail";
 import { useBookmarkStore } from "@/stores/bookmarks";
+import { useFlagsStore } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 import { useSearchStore } from "@/stores/search";
 
@@ -127,6 +128,7 @@ const LIST = { listId: "l" };
 const FlashcardSettings = () => <FlashcardSettingsModal visible onClose={() => {}} listId="l" />;
 
 describe("every control has a name", () => {
+  beforeEach(() => useFlagsStore.setState({ account: ["rtk", "syosetu"] }));
   /** The page, its address, and what is pressed on it one after the other. */
   it.each<[string, React.ReactElement, Record<string, string>, ...string[]]>([
     ["the header of the dictionary", <Header key="" />, {}],

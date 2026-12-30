@@ -5,10 +5,11 @@ import { parseMnemonicMarkup } from "@/lib/mnemonic-markup";
 import { canonicalStem, targetForPrimitive } from "@/db/primitive-associations";
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
 import type { KanjiPrimitive } from "@/db/types";
+import { useFeature } from "@/stores/flags";
 
 interface Props {
   mnemonic: string | null | undefined;
-  /** The kanji's own keyword, rendered for {self}. */
+  /** The kanji's own keyword, or what stands for it, rendered for {self}. */
   selfKeyword: string | null;
   /** The kanji's decomposition, used to resolve bare [label] references by keyword. */
   primitives: KanjiPrimitive[];
@@ -31,6 +32,7 @@ export function MnemonicText({
   className = "text-base text-foreground",
   numberOfLines,
 }: Props) {
+  const hasRtk = useFeature("rtk");
   const nodes = useMemo(() => (mnemonic ? parseMnemonicMarkup(mnemonic) : []), [mnemonic]);
 
   // Resolve a ref to its navigation target and inline glyph, or null when the label
@@ -43,6 +45,8 @@ export function MnemonicText({
     if (explicitTarget) {
       if (!/^p\d+$/.test(explicitTarget))
         return { target: explicitTarget, glyph: explicitTarget, displayGlyph: null };
+      // Of the course, as its page is.
+      if (!hasRtk) return null;
       const byId = primitives.find((p) => targetForPrimitive(p) === explicitTarget);
       return {
         target: explicitTarget,

@@ -4,10 +4,7 @@ import { sortRowsByDictKey, type SortRow } from "./list-sort-keys";
 
 // Minimal fake dict DB: answers the two IN(...) queries this module issues.
 function fakeDict(
-  kanji: Record<
-    string,
-    { heisig_index: number | null; stroke_count: number; frequency_rank: number | null }
-  >,
+  kanji: Record<string, { stroke_count: number; frequency_rank: number | null }>,
   words: Record<number, { priority: number; common: number }>,
 ) {
   return {
@@ -29,11 +26,18 @@ const W = (id: number): SortRow => ({ entry_id: id, kanji_literal: null });
 const lits = (rows: SortRow[]) => rows.map((r) => r.kanji_literal ?? r.entry_id);
 
 describe("sortRowsByDictKey", () => {
+  const frames = new Map(
+    [
+      ["日", 12],
+      ["一", 1],
+      ["鬱", 2097],
+    ].map(([literal, index]) => [String(literal), { index: +index, keyword: null, lesson: null }]),
+  );
   const dict = fakeDict(
     {
-      日: { heisig_index: 12, stroke_count: 4, frequency_rank: 1 },
-      一: { heisig_index: 1, stroke_count: 1, frequency_rank: 2 },
-      鬱: { heisig_index: 2097, stroke_count: 29, frequency_rank: null },
+      日: { stroke_count: 4, frequency_rank: 1 },
+      一: { stroke_count: 1, frequency_rank: 2 },
+      鬱: { stroke_count: 29, frequency_rank: null },
     },
     { 100: { priority: 5, common: 1 }, 200: { priority: 40, common: 0 } },
   );
@@ -45,7 +49,7 @@ describe("sortRowsByDictKey", () => {
   });
 
   it("sorts by heisig index ascending", async () => {
-    const out = await sortRowsByDictKey(dict, [K("鬱"), K("日"), K("一")], "heisig");
+    const out = await sortRowsByDictKey(dict, [K("鬱"), K("日"), K("一")], "heisig", frames);
     expect(lits(out)).toEqual(["一", "日", "鬱"]);
   });
 
@@ -65,7 +69,7 @@ describe("sortRowsByDictKey", () => {
   });
 
   it("is stable for equal/missing keys (words fall last under heisig)", async () => {
-    const out = await sortRowsByDictKey(dict, [K("日"), W(100), K("一")], "heisig");
+    const out = await sortRowsByDictKey(dict, [K("日"), W(100), K("一")], "heisig", frames);
     expect(lits(out)).toEqual(["一", "日", 100]); // words have no heisig -> last, kanji keep order
   });
 });
