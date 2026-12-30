@@ -275,6 +275,7 @@ Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split int
 - `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into Aozora's own text notation before it is parsed
 - A gaiji, `※［＃「目＋爭」、第3水準1-88-85］`, is shown as the character its note names, by its code in Unicode or JIS X 0213 (`gaiji.ts`, with a table made by `scripts/build-gaiji-table.py`), and as `※` if it names none. Other notes are not shown
 - Only an Aozora download with `<ruby>` is shown as markup, reduced by `keepBookMarkup()`, with its gaiji and notes treated the same by `showAozoraMarkup()`; from any other source tags are text. The blank lines it ends in are taken off, or they would be a page to turn to after the book is read; their line breaks stay in the text, as places count them
+- An indent, noted as `［＃３字下げ］` or a block of a download (`jisage`, `chitsuki`, `burasage`), runs along the line and takes at most half of it. Aozora's markup has it as `margin-left`, for lines that run across. Here that would be blank space beside the block, so `turnBlocks()` turns it
 
 #### Text model & slicing (`lib/reader-model.ts`)
 
@@ -294,6 +295,7 @@ Handles format-aware text measurement and slicing for streaming pagination:
 
 - Injects CSS (theme colors, font size, line height)
 - **Line height must ALWAYS be a whole number of pixels, set explicitly in px units.** Fractional or relative line heights (e.g. `1.5`) cause sub-pixel drift in `columnWidth`/`lineW` calculations, breaking page alignment. Non-furigana: `Math.round(fontSize * 1.5)px`. Furigana: `fontSize * 2px`. This invariant must hold in `reader-html.ts`, `[bookId].tsx` (both `reloadContent` and `setFontSize` messages), and the fallbacks in `pagination.ts`.
+- **Nothing should make a line or a block wider than whole lines.** A page is a whole number of lines wide, so all text after it would be off the grid, and cut in half at page edges. In `reader.css` that is why raised, lowered and resized text has no line height, a frame is an `outline`, a rule has a negative margin, and emphasis dots are drawn where a line has no room for the browser's. Raised, lowered or very large words that have a reading still do it, as there is no room for them
 - Embeds content in `<div id="page">`
 - Injects `window.__READER_CONFIG__` with the character to open at, slice id and bounds, total chars, theme
 - Appends the reader JS bundle
@@ -1548,6 +1550,9 @@ A user's day is enough for 100 explained sentences, or 400 to 500 words in the g
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
+One that OpenAI does not take (429 or 503) is given back to both daily counters
+(`giveBackDailyQuota()`), but not to the short window. Any other error status keeps the charge, as
+the request itself can be the cause.
 The service-wide counter exists because per-user limits bound nothing in aggregate: N
 accounts cost N x their limit.
 
@@ -1667,6 +1672,10 @@ sessions. Consequences worth knowing before changing it:
 - Failure classes are distinguished so quota is never spent twice on a settled answer.
   `AiQuotaError` and `AiUnusableResponseError` (a 200 whose sentences were all unplayable),
   in `lib/ai-errors.ts`, are never retried; a transient failure is retried once.
+- OpenAI answers 429 both for a short overload and for an account that is out of credit or at a
+  spending limit. `api/_shared/openai.ts` tells them apart by the error's code. The first asks the
+  user to try again; the second is a 503 with the code `ai_unavailable`, an `AiUnavailableError`
+  in the app, which is not retried and ends a game's prefetch.
 - Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
   after 70s, the sign-in and the reading of the answer included but not the question whether AI may
   be used, and what it throws is a sentence for the user. Clerk has no token for someone who is

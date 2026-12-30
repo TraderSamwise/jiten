@@ -73,10 +73,51 @@ ruby rt {
   }
 }
 
+/* Nothing may make a line wider than the others, or the lines after it are off the page grid. */
+#page sub,
+#page sup {
+  line-height: 0;
+}
+
+/* Chrome puts other sizes on a baseline that makes a line without readings grow. A block in one
+   would inherit this and have lines of no width. WebKit, which can lack :has(), does not need it. */
+#page:not(.furigana-active) small:not(:has(div, p, h1, h2, h3, h4, h5, h6)),
+#page:not(.furigana-active) span[style*="font-size"]:not(:has(div, p, h1, h2, h3, h4, h5, h6)) {
+  line-height: 0;
+}
+
+/* The width of its two borders. */
+#page hr {
+  margin-left: -2px;
+}
+
+/* !important, as the book's own style has the border. */
+#page div.keigakomi {
+  border: 0 !important;
+  outline: 1px solid;
+  outline-offset: -1px;
+}
+
+/* Drawn, since a line without readings has no room for the browser's dots, and grows. Placed from
+   the middle, as the box of some fonts is wider than their characters. */
 .bouten {
   font-style: normal;
+  padding: 0 0.3em;
+  background: radial-gradient(circle, currentColor 0.055em, transparent 0.08em) calc(50% + 0.65em)
+    top / 0.3em 1em repeat-y;
+}
+
+/* The browser's, which leave out the words with a reading. The word is lowered and moved back,
+   so that its dots count as inside the line. */
+.furigana-active .bouten {
+  padding: 0;
+  background: none;
   -webkit-text-emphasis: filled dot;
   text-emphasis: filled dot;
+  line-height: 1;
+  vertical-align: -0.25em;
+  position: relative;
+  right: -0.25em;
 }
 
 ::highlight(word-highlight) {
@@ -156,6 +197,8 @@ ruby.highlight {
 #page {
   /* What is put in front of the page is made up for in script. WebKit 27 would do it again. */
   overflow-anchor: none;
+  /* A long word or a row of dashes would go on past the end of an indented line. */
+  overflow-wrap: break-word;
   width: 100%;
   height: 100%;
   overflow: hidden;

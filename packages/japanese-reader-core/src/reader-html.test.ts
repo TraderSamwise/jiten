@@ -137,6 +137,31 @@ describe("generateReaderHtml", () => {
     expect(html).toContain("text-emphasis: filled dot");
   });
 
+  // A wider line puts all text after it off the page grid. Only a browser can measure that.
+  test.each([
+    ["raised and lowered text", "#page sup", "line-height: 0;"],
+    [
+      "text of another size",
+      '#page:not(.furigana-active) span[style*="font-size"]:not(:has(div, p, h1, h2, h3, h4, h5, h6))',
+      "line-height: 0;",
+    ],
+    ["a rule", "#page hr", "margin-left: -2px;"],
+    ["a frame", "#page div.keigakomi", "border: 0 !important;"],
+    ["emphasis dots", ".bouten", "background: radial-gradient("],
+    ["emphasis dots beside readings", ".furigana-active .bouten", "line-height: 1;"],
+  ])("%s adds nothing to the width of a line", (_name, selector, rule) => {
+    const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+    const start = html.indexOf(`\n${selector} {`);
+    expect(start).toBeGreaterThan(-1);
+    expect(html.slice(start, html.indexOf("}", start))).toContain(rule);
+  });
+
+  test("a word longer than an indented line goes on in the next", () => {
+    const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+    const start = html.indexOf("\n#page {");
+    expect(html.slice(start, html.indexOf("}", start))).toContain("overflow-wrap: break-word;");
+  });
+
   test("includes page-break styling (hidden)", () => {
     const html = generateReaderHtml(sampleContent, {
       fontSize: 22,

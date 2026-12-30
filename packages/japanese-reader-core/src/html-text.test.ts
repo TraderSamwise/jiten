@@ -208,6 +208,47 @@ describe("showAozoraMarkup", () => {
     expect(showAozoraMarkup(html)).toBe(shown);
   });
 
+  it.each([
+    ["an indent", "jisage_3", "margin-left: 3em", "margin-inline-start: min(3em, 50%)"],
+    [
+      "text set to the end of the line",
+      "chitsuki_4",
+      "text-align:right; margin-right: 4em",
+      "text-align: end; margin-inline-end: min(4em, 50%)",
+    ],
+    [
+      "an indent of all lines but the first",
+      "burasage",
+      "margin-left: 1.5em; text-indent: -1.5em;",
+      "margin-inline-start: min(1.5em, 50%); text-indent: max(-1.5em, -50%);",
+    ],
+    [
+      "a first line with a larger indent",
+      "burasage",
+      "margin-left: 5em; text-indent: 10em;",
+      "margin-inline-start: min(5em, 50%); text-indent: min(10em, 25%);",
+    ],
+    ["short lines", "jizume_17", "width: 17em", "max-inline-size: 17em"],
+  ])("%s is along the line", (_name, name, style, shown) => {
+    expect(showAozoraMarkup(`<div class="${name}" style="${style}">一</div>`)).toBe(
+      `<div class="${name}" style="${shown}">一</div>`,
+    );
+  });
+
+  it("leaves the style of anything else as it is", () => {
+    const html =
+      '<div style="margin-left: 3em">一</div><span class="jisage_3" style="margin-left: 3em">二</span>' +
+      '<div class="keigakomi" style="border: solid 1px">margin-left: 3em</div><hr style="width: 9em" />三';
+    expect(showAozoraMarkup(html)).toBe(html);
+  });
+
+  it("indents a line as the note on it in Aozora's text does", () => {
+    const styleOf = (html: string) => /margin-inline-start: [^";]*/.exec(html)?.[0];
+    const download = showAozoraMarkup('<div class="jisage_5" style="margin-left: 5em">一</div>');
+    expect(styleOf(download)).toBeDefined();
+    expect(styleOf(parseAozoraToHtml("［＃５字下げ］一"))).toBe(styleOf(download));
+  });
+
   it.each(["U+003C", "U+0026", "U+003E"])("no character of markup comes from %s", (code) => {
     const picture = `<img class="gaiji" alt="※(「石」、${code})" />`;
     for (const gaiji of [picture, `※${note(`「石」、${code}`)}`, `${ruby("※")}${note(code)}`])

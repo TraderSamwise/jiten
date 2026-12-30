@@ -104,16 +104,21 @@ describe.skipIf(!hasBothDbs)("a drag does not inflect what never inflects", () =
 
   // Their tags do not say how they inflect, or not that they do.
   it.each([
-    ["信ずれば救われる", "信ずれば 信ずる"],
-    ["理解し得た", "し得た し得る"],
-    ["人気のあった店", "人気のあった 人気のある"],
-    ["それはひどすぎたと思う", "ひどすぎた 酷すぎる"],
-    ["まだ早すぎた", "早すぎた 早過ぎる"],
-    ["それをなし得た人", "なし得た なし得る"],
-    ["そうざあましたわね", "ざあました ざます"],
+    ["", "信ずれば", "救われる", "信ずれば 信ずる"],
+    ["理解", "し得た", "", "し得た し得る"],
+    ["", "人気のあった", "店", "人気のあった 人気のある"],
+    ["それは", "ひどすぎた", "と思う", "ひどすぎた 酷すぎる"],
+    ["まだ", "早すぎた", "", "早すぎた 早過ぎる"],
+    ["それを", "なし得た", "人", "なし得た なし得る"],
+    ["そう", "ざあました", "わね", "ざあました ざます"],
+    ["行く", "って言った", "のに", "って言った って言う"],
+  ])("%s[%s]%s keeps the word", async (prefix, text, suffix, expected) => {
+    expect((await answers(text, prefix, suffix))[0]).toBe(expected);
+  });
+
+  it.each([
     ["元気そうでした", "そうでした そうです"],
     ["まだ学生でしてね", "でして です"],
-    ["行くって言ったのに", "って言った って言う"],
     ["でございましょう", "でございましょう で御座います"],
   ])("keeps %s", async (text, expected) => {
     expect(await answers(text)).toContain(expected);
