@@ -350,7 +350,7 @@ function blockOf(node: Node): Element | null {
   return element;
 }
 
-/** The text nodes of `textWalker()`, and each `<br>` between them. */
+/** The text nodes of `textWalker()`, and each `<br>` and `<hr>` between them. */
 function lineWalker(from: Node): TreeWalker {
   const walker = document.createTreeWalker(
     state.pageEl!,
@@ -358,7 +358,7 @@ function lineWalker(from: Node): TreeWalker {
     {
       acceptNode({ nodeName }: Node) {
         if (NOT_TEXT.includes(nodeName)) return NodeFilter.FILTER_REJECT;
-        const isWanted = nodeName === "#text" || nodeName === "BR";
+        const isWanted = nodeName === "#text" || nodeName === "BR" || nodeName === "HR";
         return isWanted ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       },
     },
@@ -379,7 +379,7 @@ function besideText(
   let isNewLine = false;
   while (walker[way]()) {
     const other = walker.currentNode;
-    if (other.nodeName === "BR") isNewLine = true;
+    if (other.nodeType !== Node.TEXT_NODE) isNewLine = true;
     else if (other.textContent) {
       const [first, second] = way === "nextNode" ? [node, other] : [other, node];
       const hasOwn = /\n\s*$/.test(first.textContent!) || /^\s*\n/.test(second.textContent!);
@@ -399,7 +399,8 @@ export function getTextFromPosition(node: Node, offset: number, maxChars: number
   let left = maxChars - text.length;
   for (let next = besideText(node, "nextNode"); left > 0 && next; ) {
     const part = next.node.textContent!.slice(0, left);
-    text += next.lineBreak + part;
+    // Only space can stand between two blocks, and one break is enough there.
+    text += (/\n\s*$/.test(text) ? "" : next.lineBreak) + part;
     left -= part.length;
     next = besideText(next.node, "nextNode");
   }
@@ -412,24 +413,27 @@ export function getTextBeforePosition(node: Node, offset: number, maxChars: numb
   let left = maxChars - text.length;
   for (let previous = besideText(node, "previousNode"); left > 0 && previous; ) {
     const part = previous.node.textContent!.slice(-left);
-    text = part + previous.lineBreak + text;
+    text = part + (/^\s*\n/.test(text) ? "" : previous.lineBreak) + text;
     left -= part.length;
     previous = besideText(previous.node, "previousNode");
   }
   return withoutHalves(text);
 }
 
-/** What a drag selected, between two offsets, and the characters around it. */
+/**
+ * What a drag selected, between two offsets, and the characters around it. One that ends over the
+ * buttons or the page number has an offset past the end of the page.
+ */
 export function getSelectedText(
   absStart: number,
   absEnd: number,
 ): { text: string; prefix: string; suffix: string } {
   const first = absoluteToChar(absStart);
   const last = absoluteToChar(absEnd - 1);
-  if (!first || !last) return { text: "", prefix: "", suffix: "" };
+  if (!first) return { text: "", prefix: "", suffix: "" };
   return {
     text: getTextFromPosition(first.node, first.offset, absEnd - absStart),
     prefix: getTextBeforePosition(first.node, first.offset, SELECTION_CONTEXT),
-    suffix: getTextFromPosition(last.node, last.offset + 1, SELECTION_CONTEXT),
+    suffix: last ? getTextFromPosition(last.node, last.offset + 1, SELECTION_CONTEXT) : "",
   };
 }

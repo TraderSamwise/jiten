@@ -2388,9 +2388,9 @@ After a heading, a line of verse or a list, which end without a mark, a word cou
 
 Now there is a line break where the page starts a new line (`getTextFromPosition()` and its neighbours in
 `reader-webview/src/text.ts`): between two blocks, a part of a paragraph on a line of its own among them, and at a
-`<br>`. The books that Aozora marks up have line breaks in their text already and get no second one. A line break is
-not one of the 15 and 20 characters. It is in no offset either: an answer cannot hold one, so what is marked lies on
-the side that was tapped.
+`<br>` or a rule. The books that Aozora marks up have line breaks in their text already and get no second one. A line break is
+not one of the 15 and 20 characters. `tapOffset` counts it, as a place in that text, and the page does not have it.
+That does no harm: an answer cannot hold one, so what is marked is found from the tapped character, on its side.
 
 **A line break and not a cut.** A text that began with the paragraph would send each first character down the path
 for the start of a loaded text, `smartLookup()`, which knows no counts.
