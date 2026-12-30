@@ -1,4 +1,4 @@
-import { classifyReaderReadingPattern } from "@tradersamwise/jiten-reader-core";
+import { classifyReaderReadingPattern, wordInNewForms } from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
   AUTO_DUAL_MIN_MATCH_LENGTH,
@@ -729,7 +729,7 @@ function wordExactButRarelySpelled(result: LookupResult): boolean {
   for (const entry of result.entries) {
     if (!entry.common) continue;
     for (const kanji of entry.kanji) {
-      if (kanji.text === result.matchedText) return !kanji.common;
+      if (isSpelling(kanji.text, result.matchedText)) return !kanji.common;
     }
   }
   return false;
@@ -738,10 +738,14 @@ function wordExactButRarelySpelled(result: LookupResult): boolean {
 function topWordExactSurfaceMatch(result: LookupResult): boolean {
   return result.entries.some(
     (entry) =>
-      entry.kanji.some((k) => k.text === result.matchedText) ||
+      entry.kanji.some((k) => isSpelling(k.text, result.matchedText)) ||
       entry.kana.some((k) => k.text === result.matchedText),
   );
 }
+
+/** 沢山 is how the dictionary spells 澤山. */
+const isSpelling = (listed: string, onPage: string) =>
+  listed === onPage || listed === wordInNewForms(onPage);
 
 /**
  * The surface is how a name is WRITTEN, not merely how one is read. ためだった

@@ -142,8 +142,25 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
     expect(top.nameMatches?.[0]?.kana ?? top.entries[0].kana[0].text).toBe(reading);
   });
 
-  it("answers a drag over a word", async () => {
-    const [top] = await autoSelectionLookup("讀者", wrap(dict!), wrap(ext!), { prefix: "多くの" });
-    expect([top.matchedText, top.entries[0].kanji[0].text]).toEqual(["讀者", "読者"]);
+  it.each([
+    ["多くの", "讀者", "どくしゃ"],
+    // A word and not the name for this spelling, and a count.
+    ["", "澤山", "たくさん"],
+    ["", "王國", "おうこく"],
+    ["本を", "十二册", "じゅうにさつ"],
+  ])("answers a drag over %s%s with %s", async (prefix, text, reading) => {
+    const [top] = await autoSelectionLookup(text, wrap(dict!), wrap(ext!), { prefix });
+    expect(top).toMatchObject({ matchedText: text, lookupKind: "word" });
+    expect(top.countReading ?? top.entries[0].kana[0].text).toBe(reading);
+  });
+
+  it.each([
+    ["三册", "さんさつ"],
+    ["二十五歲", "にじゅうごさい"],
+  ])("reads the count %s at each character of it", async (count, reading) => {
+    for (let at = 0; at < count.length; at++) {
+      const [top] = await smartLookupWithOffset(`は${count}だ`, at + 1, wrap(dict!), wrap(ext!));
+      expect(top).toMatchObject({ matchedText: count, matchStart: 1, countReading: reading });
+    }
   });
 });
