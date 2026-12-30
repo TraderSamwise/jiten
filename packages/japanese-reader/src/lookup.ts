@@ -24,7 +24,13 @@ import {
   particleVariants,
   posTagsToTypeMask,
 } from "./deinflect";
-import { cutsKanjiWord, kanaToParticle, kanjiWordsAtEdges } from "./kanji-word";
+import {
+  cutsKanjiWord,
+  isClearlyVerbForm,
+  kanaToParticle,
+  kanjiWordsAtEdges,
+  verbFormsAtEdges,
+} from "./kanji-word";
 import {
   getKanjiAsync,
   lookupExactJapanese,
@@ -1053,6 +1059,10 @@ async function inOrderOfUse(
 const SURU_WORDS = new Set(["する", "できる", "される", "させる"]);
 /** What でも is besides a particle: a conjunction, and とも a phrase. ほど is a noun as well. */
 const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
+
+function isExpression({ senses }: ReaderDictEntry): boolean {
+  return !!senses[0]?.partOfSpeech?.includes("exp");
+}
 
 /** First of all a particle, a form of だ or an expression, as に就いて. */
 function isFunctionWord({ senses }: ReaderDictEntry): boolean {
@@ -2335,9 +2345,21 @@ async function tapOnce(
     // 事實 in その事實 is listed as 事実.
     const spellings = (word: string) => [word, wordInNewForms(word) ?? word];
     const found = await lookupCuttable([...new Set(words.flatMap(spellings))]);
-    return cutsKanjiWord(text, start, end, (word) =>
-      spellings(word).some((spelling) => found.get(spelling)?.some((entry) => entry.common)),
-    );
+    const isWord = (word: string) =>
+      spellings(word).some((spelling) => found.get(spelling)?.some((entry) => entry.common));
+    if (!cutsKanjiWord(text, start, end, isWord, () => false)) return false;
+
+    const verbForms = new Set<string>();
+    for (const form of verbFormsAtEdges(text, start, end)) {
+      for (const candidate of deinflect(form)) {
+        if (!isClearlyVerbForm(candidate.word, candidate.reasons)) continue;
+        const verbs = (await lookupOnce(candidate.word)).filter(
+          (entry) => entry.common && entryInflects(entry) && !isExpression(entry),
+        );
+        if (verbs.some((entry) => entryAdmitsTapInflection(candidate, entry))) verbForms.add(form);
+      }
+    }
+    return cutsKanjiWord(text, start, end, isWord, (form) => verbForms.has(form));
   };
   const tapSurfaces = new Set<string>();
   for (let len = Math.min(text.length, 15); len >= 1; len--) {

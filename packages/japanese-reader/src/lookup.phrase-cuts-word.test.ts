@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
-import { cutsKanjiWord, kanaToParticle, kanjiWordsAtEdges } from "./kanji-word";
+import { cutsKanjiWord, isClearlyVerbForm, kanaToParticle, kanjiWordsAtEdges } from "./kanji-word";
 import { selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 
@@ -83,8 +83,22 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
     expect(await taps("長期の欠席[について]弁明を求めた。")).toEqual(["について: に就いて"]);
   });
 
-  it("a drag has 電話 and する, and not 話をする", async () => {
-    expect(await drag("電話をする。")).toEqual(["電話: 電話", "を: を", "する: 為る"]);
+  it.each([
+    ["もう[お昼]食べたの？", "お昼: お昼"],
+    ["もうお昼[食べた]の？", "食べた: 食べる"],
+    ["[お腹]痛い。", "お腹: お腹"],
+    ["頭[痛い]。", "痛い: 痛い"],
+    ["夜[行った]。", "行った: 行く"],
+    ["一ヶ月[経った]。", "経った: 経つ"],
+    ["明日の夜[行われます]。", "行われます: 行う"],
+    ["ラテン音楽が[流行ってきている]。", "流行って: 流行る"],
+    ["手[足りない]。", "足りない: 足りる"],
+  ])("%s leaves the verb its kanji", async (sentence, expected) => {
+    expect(await taps(sentence)).toContain(expected);
+  });
+
+  it("a drag has その and 事故", async () => {
+    expect(await drag("その事故。")).toEqual(["その: 其の", "事故: 事故"]);
   });
 });
 
@@ -103,10 +117,13 @@ describe("cutsKanjiWord", () => {
     const start = marked.indexOf("[");
     const text = marked.replace(/[[\]]/g, "");
     const asked = new Set(kanjiWordsAtEdges(text, start, marked.indexOf("]") - 1));
-    return cutsKanjiWord(text, start, marked.indexOf("]") - 1, (word) => {
+    const isWord = (word: string) => {
       expect(asked).toContain(word);
       return words.includes(word);
-    });
+    };
+    return cutsKanjiWord(text, start, marked.indexOf("]") - 1, isWord, (form) =>
+      words.includes(form),
+    );
   };
 
   it("asks which word the kanji belong to", () => {
@@ -116,6 +133,18 @@ describe("cutsKanjiWord", () => {
     expect(cuts("日本[人気がある]", "日本", "日本人", "人気", "気")).toBe(false);
     expect(cuts("[その事]故", "事", "事故")).toBe(true);
     expect(cuts("[その時]計画", "時", "時計", "計画")).toBe(false);
+  });
+
+  it("leaves a verb its kanji", () => {
+    expect(cuts("[お昼]食べた", "昼食")).toBe(true);
+    expect(cuts("[お昼]食べた", "昼食", "食べた")).toBe(false);
+    expect(cuts("頭[痛い]", "頭痛", "痛い")).toBe(false);
+    expect(cuts("必[死に]", "必死", "死に")).toBe(true);
+    expect(cuts("流[行ってくる]", "流行", "行って", "流行って")).toBe(true);
+    expect(isClearlyVerbForm("食べる", ["past"])).toBe(true);
+    expect(isClearlyVerbForm("験す", ["past"])).toBe(false);
+    expect(isClearlyVerbForm("折る", ["masu-stem"])).toBe(false);
+    expect(isClearlyVerbForm("止む", ["imperative"])).toBe(false);
   });
 
   it("leaves words without kana and counts alone", () => {

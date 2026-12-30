@@ -17,6 +17,13 @@ const WORDS: [string, string, string, number | null][] = [
   ["行動", "こうどう", "n", 3],
   ["画", "が", "n", null],
   ["故", "ゆえ", "n", null],
+  ["お昼", "おひる", "n", 5],
+  ["昼食", "ちゅうしょく", "n,vs", 3],
+  ["食べる", "たべる", "v1", 5],
+  ["お腹", "おなか", "n", 5],
+  ["腹痛", "ふくつう", "n", 1],
+  ["痛い", "いたい", "adj-i", 5],
+  ["痛く", "いたく", "adv", null],
 ];
 
 const db = new Database(":memory:");
@@ -60,7 +67,7 @@ async function page(html: string) {
   );
 }
 
-describe("the furigana of a word behind その and な", () => {
+describe("the furigana of a word behind その, な and お", () => {
   it.each([
     ["その事故", "その事故(じこ)"],
     ["その手紙", "その手紙(てがみ)"],
@@ -72,8 +79,12 @@ describe("the furigana of a word behind その and な", () => {
 
   it.each([
     ["その事は", "その事(そのこと)は"],
+    ["お昼食べた", "お昼(おひる)食(た)べた"],
+    ["お昼食は", "お昼食(ちゅうしょく)は"],
+    ["お腹痛い", "お腹(おなか)痛(いた)い"],
+    ["お腹痛くなる", "お腹(おなか)痛(いた)くなる"],
     ["その時計画を", "その時(そのとき)計画(けいかく)を"],
-  ])("%s keeps the phrase", async (text, expected) => {
+  ])("%s is read as it is meant", async (text, expected) => {
     expect(await page(text)).toBe(expected);
   });
 });
