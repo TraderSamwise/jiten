@@ -246,9 +246,11 @@ describe("answers from before their clock was stored", () => {
   });
 
   it("are left out if their time is none", async () => {
-    await studyDaily("Europe/Berlin", "2026-09-20", 3, "12:00");
-    raw.exec(`INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at)
-      VALUES ('damaged', 1, 'flashcard', 1, '')`);
+    await studyDaily("Europe/Berlin", "2026-09-20", 2, "12:00");
+    forgetClocks();
+    raw.exec(`INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at, day_shift)
+      VALUES ('damaged', 1, 'flashcard', 1, '', -60)`);
+    await studyDaily("Europe/Berlin", "2026-09-22", 1, "12:00");
     expect(await streak()).toBe(3);
   });
 });
