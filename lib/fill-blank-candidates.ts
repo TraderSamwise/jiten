@@ -1,4 +1,4 @@
-import { HAS_KANJI } from "./japanese-surface";
+import { isKanjiOfWord } from "./japanese-surface";
 import { shouldHide } from "./tags";
 import { toHira } from "./typing-utils";
 import type { DictEntry } from "@/db/types";
@@ -72,7 +72,7 @@ function primaryPartOfSpeech(entry: DictEntry): string | null {
 }
 
 function kanjiOf(word: string): Set<string> {
-  return new Set([...word].filter((ch) => HAS_KANJI.test(ch)));
+  return new Set([...word].filter(isKanjiOfWord));
 }
 
 /**

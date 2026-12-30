@@ -1,6 +1,6 @@
 /** Kana and kanji. Also what is only written between them, such as 々 and 〆. */
 export const JAPANESE =
-  /[\u3005-\u3007\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]/;
+  /(?:[\u3005-\u3007\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]|[\ud840-\ud8bf][\udc00-\udfff])/;
 const LATIN = /[A-Za-z\u00c0-\u024f]/;
 
 /**
