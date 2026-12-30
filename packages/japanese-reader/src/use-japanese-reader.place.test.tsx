@@ -461,6 +461,79 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect(reader.saves.some((save) => save.readComplete)).toBe(false);
   });
 
+  describe("whose page was ended by the phone and starts again", () => {
+    type Reader = Awaited<ReturnType<typeof open>>;
+    const MOMENTS: [string, (reader: Reader) => unknown][] = [
+      ["before its first frame", () => {}],
+      ["once it is laid out", (reader) => reader.frame()],
+      ["once it has said it is ready", (reader) => reader.hookHears()],
+    ];
+    const restarted = async (options?: Parameters<typeof open>[1]) => {
+      const reader = await open({ rawContent, charOffset: 700 }, options);
+      for (let i = 0; i < 2; i++) reader.next();
+      await reader.animate(1000);
+      await reader.settle();
+      await reader.terminate();
+      await reader.boot();
+      return reader;
+    };
+    const LEFT_AT = 700 + 2 * PAGE;
+
+    test.each(MOMENTS)("makes the turns made %s from the reader's place", async (_when, until) => {
+      for (const [turns, pages] of [
+        [["next"], 1],
+        [["back"], -1],
+        [["next", "next"], 2],
+        [["next", "back"], 0],
+      ] as const) {
+        const reader = await restarted();
+        await until(reader);
+        for (const turn of turns) reader[turn]();
+        await reader.settle();
+        expect(placeOf(firstLine())).toBe(LEFT_AT + pages * PAGE);
+        reader.next();
+        await reader.settle();
+        expect(placeOf(firstLine())).toBe(LEFT_AT + (pages + 1) * PAGE);
+        expect((await reader.close()).charOffset).toBe(LEFT_AT + (pages + 1) * PAGE);
+      }
+    });
+
+    test("makes a turn that was still moving from the reader's place", async () => {
+      const reader = await restarted({ pageAnimations: true });
+      reader.frame();
+      reader.next();
+      await reader.animate(50);
+      await reader.settle();
+      await reader.animate(1000);
+      await reader.settle();
+      expect(placeOf(firstLine())).toBe(LEFT_AT + PAGE);
+      expect((await reader.close()).charOffset).toBe(LEFT_AT + PAGE);
+    });
+
+    test("goes where the slider was moved to, not a page on from there", async () => {
+      const reader = await restarted();
+      reader.next();
+      await reader.hookHears();
+      await reader.jump(50);
+      await reader.settle();
+      expect(placeOf(firstLine())).toBe(TEXT.length / 2);
+    });
+
+    test("stands on the page before a turn it was ended in, and turns whole pages", async () => {
+      const reader = await open({ rawContent, charOffset: 700 }, { pageAnimations: true });
+      reader.next();
+      await reader.animate(100);
+      await reader.terminate();
+      await reader.boot();
+      await reader.settle();
+      expect(placeOf(firstLine())).toBe(700);
+      reader.next();
+      await reader.animate(1000);
+      await reader.settle();
+      expect(placeOf(firstLine())).toBe(700 + PAGE);
+    });
+  });
+
   test("is saved within a second of each page turn, however fast they follow", async () => {
     const reader = await open({ rawContent, charOffset: 700 });
     for (let turned = 1; turned <= 4; turned++) {
