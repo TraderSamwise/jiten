@@ -16,6 +16,7 @@ import {
 } from "./deinflect";
 import {
   beginsInsideNumber,
+  concernsCount,
   countAt,
   counterBehindNumber,
   countOf,
@@ -23,7 +24,8 @@ import {
   endsInsideNumber,
   type CountOnPage,
   numberBeforeCounter,
-  readCount,
+  readingOfCount,
+  readingsToTen,
   wordsOutOfCounter,
 } from "./counts";
 import {
@@ -858,6 +860,10 @@ function spellingsOfCount(surface: string): string[] {
   return CLOCK.test(surface) ? [...inDigits, inKanji] : [surface, inKanji, ...inDigits];
 }
 
+type ReadingsToTen = Map<string, Promise<string[] | null>>;
+/** By both databases, as either can be replaced: ten lookups for 分 are too many for every slice. */
+const readingsByCounter = new WeakMap<ReaderSqlDb, WeakMap<ReaderSqlDb, ReadingsToTen>>();
+
 /** The reading of each count, where there is one. */
 async function readCounts(
   counts: Map<string, CountOnPage>,
@@ -866,13 +872,22 @@ async function readCounts(
 ): Promise<Map<string, string>> {
   const readings = new Map<string, string>();
   if (!extDb) return readings;
-  const known = new Map<string, Promise<ReaderDictEntry[]>>();
-  const lookupOnce = (word: string) => {
-    if (!known.has(word)) known.set(word, lookupExactJapanese(dictDb, word));
-    return known.get(word)!;
-  };
-  for (const [surface, count] of counts) {
-    const reading = await readCount(count, extDb, lookupOnce);
+  const byExtended = readingsByCounter.get(dictDb) ?? new WeakMap<ReaderSqlDb, ReadingsToTen>();
+  readingsByCounter.set(dictDb, byExtended);
+  const known: ReadingsToTen = byExtended.get(extDb) ?? new Map();
+  byExtended.set(extDb, known);
+
+  for (const count of counts.values()) {
+    const { counter } = count;
+    if (known.has(counter)) continue;
+    const asked = readingsToTen(count, extDb, (word) => lookupExactJapanese(dictDb, word));
+    known.set(counter, asked);
+    // One that failed is asked again for the next page.
+    asked.catch(() => known.delete(counter));
+  }
+  for (const [surface, { number, counter }] of counts) {
+    const toTen = await known.get(counter);
+    const reading = toTen && readingOfCount(number, counter, toTen);
     if (reading) readings.set(surface, reading);
   }
   return readings;
@@ -1049,7 +1064,9 @@ export async function resolveFuriganaBatch(
     // 四十三 is not. Compose what no dictionary holds, but leave the ones that
     // are entries to their entry.
     // Digits are always composed: 12 is no 一二, いちに, and 一九四五 no じゅうきゅう and 四五.
-    const number = numberInKanji(surface);
+    const number = /^[0-9０-９,，〇一二三四五六七八九十百千万億]+$/.test(surface)
+      ? numberInKanji(surface)
+      : null;
     if (number && (!bestWordMatch || number !== surface) && [...surface].length > 1) {
       const numeralReading = kanjiNumeralReading(number);
       if (numeralReading) {
@@ -1214,9 +1231,12 @@ export function extractSurfacesFromHtml(html: string, kanjiSet: FuriganaKanjiSet
 
     // For digits, only extract if followed by kanji (counter pattern: １人, ３日, 1,500円)
     if (isDigit(chars[i])) {
+      // ９０年 in １９９０年 is never shown.
+      if (i > 0 && isDigit(chars[i - 1])) continue;
       let j = i;
       while (j < chars.length && (isDigit(chars[j]) || /[,，]/.test(chars[j]))) j++;
-      if (j >= chars.length || !isKanji(chars[j])) continue;
+      const isMonths = /^[ヶヵカケか]$/.test(chars[j]) && chars[j + 1] === "月";
+      if (j >= chars.length || (!isKanji(chars[j]) && !isMonths)) continue;
     }
 
     // Generate surfaces starting from this position.
@@ -1623,7 +1643,8 @@ export function applyFuriganaToHtml(
     if (tryMatch) {
       let matched = false;
       const remaining = getVisibleCharsFrom(html, i, LONGEST_SURFACE + LONGEST_BEHIND_COUNT);
-      const before = visibleTextBefore(html, i);
+      const at = i;
+      let textBefore: string | null = null;
       const tail = counted?.end === i ? tailOfCount(counted.count, remaining, furiganaMap) : null;
       let longestRejectedSurfaceChars: string[] | null = null;
 
@@ -1645,7 +1666,10 @@ export function applyFuriganaToHtml(
 
         const entry = furiganaMap.get(surface)!;
         const behind = remaining.slice(surfaceChars.length).join("");
-        if (!standsBetween(before, surface, behind, entry, furiganaMap)) continue;
+        // Looked up only where it matters, as most of a page is no count.
+        const isConcerned = concernsCount(surface);
+        const before = isConcerned ? (textBefore ??= visibleTextBefore(html, at)) : "";
+        if (isConcerned && !standsBetween(before, surface, behind, entry, furiganaMap)) continue;
 
         if (isPrefixOfRejectedLongerSurface(surfaceChars, longestRejectedSurfaceChars)) {
           continue;
@@ -1735,12 +1759,16 @@ const LONGEST_SURFACE = 10;
 /** Behind a count a word that begins in the counter has at most so many more, 番組表. */
 const LONGEST_BEHIND_COUNT = 3;
 
+/** With what it is a range of, 一万二千、三千円, a number has at most so many characters. */
+const LONGEST_NUMBER = 30;
+
 /** What the paragraph shows before `at`, as far back as a number can reach. */
 function visibleTextBefore(html: string, at: number): string {
   const near = html.slice(Math.max(0, at - 200), at);
   return near
     .slice(Math.max(0, near.search(/<(p|div)[ >](?!.*<(p|div)[ >])/s)))
-    .replace(/<rt.*?<\/rt>|<rp.*?<\/rp>|<[^>]*>|^[^<]*>/g, "");
+    .replace(/<rt.*?<\/rt>|<rp.*?<\/rp>|<[^>]*>|^[^<]*>/g, "")
+    .slice(-LONGEST_NUMBER);
 }
 
 /** What goes on from the counter behind a count, 生 of 年生 in 6年生 and 間 of 年間: せい and かん. */
@@ -1795,8 +1823,8 @@ function standsBetween(
   const count = countAt(text, start);
   const own = countOf(surface);
   // 3時 in 3時間 and in 二三時間, and 二世 in 二世紀末, where 世紀末 is a word.
-  const goesOn = (countAt(surface + behind, 0)?.end ?? 0) > surface.length;
-  if (goesOn && ![...surface].every(isOfNumber)) return false;
+  const isNumber = [...surface].every(isOfNumber);
+  if (!isNumber && (countAt(surface + behind, 0)?.end ?? 0) > surface.length) return false;
   if (!own) return true;
   // The end of a number is read as it is alone, 六匹 in 五六匹, but it is ににん in 十一、二人 and 一二人.
   const isEnd = beginsInsideNumber(before, surface);

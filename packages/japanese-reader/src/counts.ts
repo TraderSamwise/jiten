@@ -5,7 +5,7 @@
  * so nothing is read by rule but where the two meet. See docs/reader-lookup-decisions.md.
  */
 import type { ReaderSqlDb } from "./backend";
-import { isOfNumber, kanjiNumeralReading, numberInKanji } from "./numerals";
+import { isOfNumber, kanjiNumeralReading, NUMERAL, numberInKanji } from "./numerals";
 import type { ReaderDictEntry } from "./types";
 
 /** The counters whose every count from 11 to 999 was checked. A wrong reading is worse than none. */
@@ -51,10 +51,10 @@ const ONE_TO_TEN = "一二三四五六七八九十";
 const ANY_COUNTER = `(${Object.keys(COUNTERS)
   .sort((a, b) => b.length - a.length)
   .join("|")})`;
-const COUNT = new RegExp(
-  `([0-9０-９〇一二三四五六七八九十百千万億兆][0-9０-９,，〇一二三四五六七八九十百千万億兆]*)${ANY_COUNTER}`,
-  "g",
-);
+const ANY_NUMBER =
+  "([0-9０-９〇一二三四五六七八九十百千万億兆][0-9０-９,，〇一二三四五六七八九十百千万億兆]*)";
+const COUNT = new RegExp(ANY_NUMBER + ANY_COUNTER, "g");
+const ONLY_COUNT = new RegExp(`^${ANY_NUMBER}${ANY_COUNTER}$`);
 const COUNTER_NEXT = new RegExp(`^${ANY_COUNTER}`);
 
 export interface CountOnPage {
@@ -127,6 +127,11 @@ export function wordsOutOfCounter(counter: string, behind: string): string[] {
   return [...after].map((_, to) => counter + after.slice(0, to + 1));
 }
 
+/** Whether how `surface` stands between others can matter: it has a number in it, or a counter in front. */
+export function concernsCount(surface: string): boolean {
+  return NUMERAL.test(surface) || surface.startsWith("何") || COUNTER_NEXT.test(surface);
+}
+
 /** How a counter is read by itself behind a number that is not read with it, 人 in 何百人. */
 export function counterBehindNumber(before: string, surface: string): string | null {
   return isOfNumber(before.slice(-1)) ? (COUNTERS[surface] ?? null) : null;
@@ -147,13 +152,14 @@ export function endsInsideNumber(span: string, after: string): boolean {
 
 /** 中3, the third year of middle school, in 50人中3人: a word that ends inside a count. */
 export function endsInsideCount(text: string, start: number, end: number): boolean {
+  if (!NUMERAL.test(text.slice(start + 1, end))) return false;
   const count = countAt(text, end - 1);
   return !!count && count.start > start && count.end > end;
 }
 
 /** The count that is all of `surface`. */
 export function countOf(surface: string): CountOnPage | null {
-  const count = countAt(surface, 0);
+  const count = ONLY_COUNT.test(surface) ? countAt(surface, 0) : null;
   return count?.end === surface.length ? count : null;
 }
 
@@ -195,7 +201,7 @@ export function countAt(text: string, at: number): CountOnPage | null {
 }
 
 /** How the counter is read with each of 1 to 10, or null where that is not known. */
-async function readingsToTen(
+export async function readingsToTen(
   { counter, counterReading }: Pick<CountOnPage, "counter" | "counterReading">,
   extDb: ReaderSqlDb,
   lookupOnce: (word: string) => Promise<ReaderDictEntry[]>,
