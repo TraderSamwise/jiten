@@ -1,3 +1,4 @@
+import { characterAt, isKanji } from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
   AUTO_NAME_ONLY_CONFIDENCE,
@@ -95,11 +96,6 @@ export function serializeKanjiSet(set: FuriganaKanjiSet): string {
 }
 
 // ─── Character classification (RN-side, mirrors lib/reader/src/japanese.ts) ───
-
-function isKanji(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf);
-}
 
 function isDigit(ch: string): boolean {
   const code = ch.charCodeAt(0);
@@ -1359,7 +1355,7 @@ export function applyFuriganaToHtml(
   let blockedVisibleChars = 0;
 
   while (i < html.length) {
-    const ch = html[i];
+    const ch = characterAt(html, i);
 
     // ── Tag detection ──
     if (ch === "<") {
@@ -1401,7 +1397,7 @@ export function applyFuriganaToHtml(
         i = close + 1;
       } else {
         out += ch;
-        i++;
+        i += ch.length;
       }
       continue;
     }
@@ -1409,7 +1405,7 @@ export function applyFuriganaToHtml(
     // ── Inside <rt> or source <ruby> — pass through ──
     if (rtDepth > 0 || rubyDepth > 0) {
       out += ch;
-      i++;
+      i += ch.length;
       continue;
     }
 
@@ -1447,7 +1443,7 @@ export function applyFuriganaToHtml(
 
     if (blockedVisibleChars > 0) {
       out += ch;
-      i++;
+      i += ch.length;
       blockedVisibleChars--;
       continue;
     }
@@ -1514,14 +1510,14 @@ export function applyFuriganaToHtml(
           blockedVisibleChars = longestRejectedSurfaceChars.length - 1;
         }
         out += ch;
-        i++;
+        i += ch.length;
       }
       continue;
     }
 
     // Default: emit character as-is
     out += ch;
-    i++;
+    i += ch.length;
   }
 
   return out;
@@ -1537,7 +1533,7 @@ function getVisibleCharsFrom(html: string, start: number, limit = 10): string[] 
   const chars: string[] = [];
   let i = start;
   while (i < html.length && chars.length < limit) {
-    const ch = html[i];
+    const ch = characterAt(html, i);
     if (ch === "<") {
       // Stop at closing block tags (</p>, </div>) to avoid crossing paragraph boundaries
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) break;
@@ -1554,7 +1550,7 @@ function getVisibleCharsFrom(html: string, start: number, limit = 10): string[] 
       }
     }
     chars.push(ch);
-    i++;
+    i += ch.length;
   }
   return chars;
 }
@@ -1576,7 +1572,7 @@ function spanCrossesMarkup(html: string, start: number, count: number): boolean 
   let i = start;
   let consumed = 0;
   while (i < html.length && consumed < count) {
-    const ch = html[i];
+    const ch = characterAt(html, i);
     if (ch === "<") {
       // A block boundary ends the span rather than crossing it.
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) return false;
@@ -1591,7 +1587,7 @@ function spanCrossesMarkup(html: string, start: number, count: number): boolean 
       }
     }
     consumed++;
-    i++;
+    i += ch.length;
   }
   return false;
 }
@@ -1600,7 +1596,7 @@ function advanceHtmlPastChars(html: string, start: number, count: number): numbe
   let i = start;
   let consumed = 0;
   while (i < html.length && consumed < count) {
-    const ch = html[i];
+    const ch = characterAt(html, i);
     if (ch === "<") {
       // Stop at closing block tags to avoid crossing paragraph boundaries
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) break;
@@ -1617,7 +1613,7 @@ function advanceHtmlPastChars(html: string, start: number, count: number): numbe
       }
     }
     consumed++;
-    i++;
+    i += ch.length;
   }
   return i;
 }

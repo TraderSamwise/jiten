@@ -1,4 +1,5 @@
-import { isDigit, isKanji } from "./japanese";
+import { isKanji } from "../../japanese-reader-core/src/japanese-text";
+import { isDigit } from "./japanese";
 import { isOnVisiblePage, nodeOffsetToAbsolute, resolveCharacterAt, textWalker } from "./text";
 import { state } from "./state";
 

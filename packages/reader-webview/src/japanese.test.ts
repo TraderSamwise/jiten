@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { isJapanese, isKana, isKanji, guessWordLength, guessWordStart } from "./japanese";
+import { isJapanese, isKana, guessWordLength, guessWordStart } from "./japanese";
 
 describe("isJapanese", () => {
   test("returns true for kanji", () => {
@@ -53,17 +53,6 @@ describe("isKana", () => {
 
   test("returns false for kanji", () => {
     expect(isKana("漢")).toBe(false);
-  });
-});
-
-describe("isKanji", () => {
-  test("returns true for kanji", () => {
-    expect(isKanji("漢")).toBe(true);
-  });
-
-  test("returns false for kana", () => {
-    expect(isKanji("あ")).toBe(false);
-    expect(isKanji("ア")).toBe(false);
   });
 });
 
