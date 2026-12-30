@@ -30,6 +30,7 @@ import {
   lookupExactName,
   inHiragana,
 } from "./lookup-db";
+import { tapInOldForms } from "./lookup-old-forms";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   bareKunReadings,
@@ -2116,9 +2117,12 @@ export async function smartLookupWithOffset(
   precomputedOkuriganaStarts?: ReadonlySet<number>,
   caches: TapCaches = makeTapCaches(dictDb),
 ): Promise<LookupResult[]> {
-  const found = await tapOnce(text, tapOffset, dictDb, extDb, precomputedOkuriganaStarts, caches);
-  const particle = await particleBeforeWord(text, tapOffset, found[0], dictDb, extDb, caches);
-  return particle ? [particle] : found;
+  return tapInOldForms(text, tapOffset, async (written, at) => {
+    const starts = written === text ? precomputedOkuriganaStarts : undefined;
+    const found = await tapOnce(written, at, dictDb, extDb, starts, caches);
+    const particle = await particleBeforeWord(written, at, found[0], dictDb, extDb, caches);
+    return particle ? [particle] : found;
+  });
 }
 
 /**
@@ -2462,6 +2466,15 @@ export async function autoLookupWithOffset(
   tapOffset: number,
   dictDb: ReaderSqlDb,
   extDb?: ReaderSqlDb | null,
+): Promise<LookupResult[]> {
+  return tapInOldForms(text, tapOffset, (written, at) => autoTapOnce(written, at, dictDb, extDb));
+}
+
+async function autoTapOnce(
+  text: string,
+  tapOffset: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
 ): Promise<LookupResult[]> {
   // Both walks have to refuse the same starts, or the name walk answers a span
   // the word walk just refused: 注文したから came back as the surname たから.
