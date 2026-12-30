@@ -63,8 +63,9 @@ describe("furigana over a kanji of two code units", () => {
     );
   });
 
-  it("leaves a reading that was chosen for a part of the run where it was", () => {
-    expect(render("<p>山﨑と山</p>", {}, new Map([["山", "やま"]]))).toBe("[山:やま]﨑と[山:やま]");
+  it("stands beside one that was chosen before for a part of the run", () => {
+    const [words, pins] = [{ 﨑: entry("さき", 1) }, new Map([["山", "やま"]])];
+    expect(render("<p>山﨑と山</p>", words, pins)).toBe("[山:やま][﨑:さき]と[山:やま]");
   });
 });
 

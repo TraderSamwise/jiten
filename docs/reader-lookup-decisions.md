@@ -3765,8 +3765,15 @@ sentence changes, where 𠮟りつける gets しか.
 
 - **𢌞 has no reading, where the author gives none.** It is an old form of 廻, and
   the dictionary has neither it nor a word with it.
-- **A reading chosen for 山 before stays over the 山 of 山﨑.** A long press there now
-  asks for 山﨑, and one on the reading itself still asks for 山.
+- **A reading chosen before for a part of such a run.** One for 山 stays over the 山 of
+  山﨑, with さき beside it now. One for 野家 in 𠮷野家 gives way to よしのや, as it
+  always has in 吉野家: the longer word starts first.
+- **A long press takes the whole run**, 山﨑 or 𠮷田. Where 山 was told to have no reading,
+  only a 山 elsewhere, or clearing all of them, takes that back; a reading chosen for
+  山﨑 wins over it.
+- **A run that the dictionary does not have offers nothing**, as for any other kanji.
+  With furigana off, a press on the 田 of 𠮷田 offered the readings of 田 before. The
+  147 books have 43 such places, 26 of them 𢌞轉.
 
 Known, and left:
 
