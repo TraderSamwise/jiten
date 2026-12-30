@@ -2435,7 +2435,8 @@ change, and each answers now as it does behind a 。, a line break or an ideogra
 were wrong and still are, and 29 are worse:
 
 - **A kanji alone before another kanji**, 14 of them: 木下 has もく, 野口 や, 神尾 しん and 旅七日 りょ, where the old path had the
-  word read kun. The same rule (`maybeSortSingleKanjiTapEntries`) is what makes 関羽, 孫権 and 平次 right. 其 is し, 5 of them.
+  word read kun. The same rule (`maybeSortSingleKanjiTapEntries`) is what makes 関羽, 孫権 and 平次 right. It
+  gives 今 こん in 今出発して and 其 し in 其時 too, 5 of the 29.
 - The rest are さては, されば, こよなき and other words that lose their end, as elsewhere.
 
 やしろの前 is や and しろ now, where it was 社. No sentence and no paragraph measured begins so.
