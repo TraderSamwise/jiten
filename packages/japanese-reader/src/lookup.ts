@@ -1806,7 +1806,7 @@ async function lookupWordsOfSelection(
   }
 
   // Try deinflecting the full selected text
-  const isForm = !runsAcrossWords(prefix + trimmed, prefix.length, prefix.length + trimmed.length);
+  const isForm = !runsAcrossWords(surroundings, prefix.length, prefix.length + trimmed.length);
   const fullCandidates = isForm ? await inOrderOfUse(deinflect(trimmed), lookupOnce) : [];
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
@@ -2161,7 +2161,7 @@ async function findBoundaryWord(
       const substr = combined.slice(start, start + len);
       if (await cutsNumber(combined.slice(0, start), substr, lookupOnce)) continue;
       if (stopsInsideDigits(substr, combined.slice(start + len) + behind)) continue;
-      if (runsAcrossWords(combined, start, start + len)) continue;
+      if (runsAcrossWords(combined + behind, start, start + len)) continue;
       const split = await wordAndSuru(substr, lookupOnce);
       if (split) {
         const selectionCharsConsumed = start + len - boundary;
