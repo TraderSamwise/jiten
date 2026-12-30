@@ -1762,14 +1762,34 @@ The API is deployed to Vercel as a single catch-all function (`api/[...route].ts
 The app uses a configurable "day reset hour" (default 3am, range 0–6) to define logical day boundaries. This affects:
 
 - **SRS due cutoff** — both Simple SRS and FSRS show all cards due before the next reset hour as "due today". A card due at 11pm tonight shows as due even if you study at 9am. This matches expected's behavior of showing all cards due within the current day, so time-of-day doesn't affect which cards appear.
-- **Stats and streaks** — daily activity, streaks, and heatmap data bin by logical day.
+- **Stats and streaks** — the streak, the calendar, the week, the review of a day and the Today card go by the logical day of each answer, which it [keeps](#the-day-of-an-answer).
 - **Review marks** — marks are deduplicated per word, list and logical day: a word flagged in two lists has a flag in each, and taking one off leaves the other. The study screen remembers since when each word is flagged, so that taking a flag off also removes the mark of an evening before.
 
-All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
+What is due, new, flagged or recent goes by the device's clock of now, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 
 A page that shows what is due or done today can stay open overnight. `useRecount()` (`hooks/useRecount.ts`) gives it another number when the app comes back to the front and when a study day begins: count again for each one, and leave the old numbers on the screen meanwhile.
 
 Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Reset Time".
+
+### The day of an answer
+
+A study day is the date on the learner's clock, which begins at the reset hour instead of midnight. An answer belongs to the one it was given on, for good: another time zone or another reset hour later does not move it.
+
+- **What is stored:** `day_shift` in `practice_events` and `confusion_events`, the minutes that the zone was ahead of Greenwich, less the reset hour (`getDayShift()`). Tokyo with a day from 3 has 540 - 180 = 360. The time plus these minutes gives the date. `sqlAnswerDay()` is the one place that reads it, for the calendar, the week, the review of a day with its mix-ups and the Today card, and the streak groups by it
+- **The streak** (`lib/streak.ts`) goes on from one answer to the next if no study day lies between them by the clock of either. A flight east leaves out a date, and by the clock of before none is missed. It counts the different dates that the clocks showed, so it has as many days as the calendar has, however often the learner moves
+- **Days after today are left out.** A clock that was ahead can have dated an answer there. It counts once its date has come, though nobody may study then
+- **Answers from before 30 December 2026 have no clock**, nor do those from the file of an older build or given in one. Everywhere but in the streak they go by the device's clock of now, as all did before. For the streak all of them are taken by that clock, or by one that a later answer has, whichever makes it longest
+
+What this leaves:
+
+- **A trip before the first answer after the update** shortens the streak as before, until the learner is home
+- **For 90 days after the update** the calendar can move answers from before it while the learner is away, as it goes back that far
+- **After a flight west** the answers of today can have tomorrow's date. The streak counts them at once, the calendar and the Today card show them on that date
+- **Old answers can get more days than at home** by a clock that the learner had only later. Who studied in the morning and in the evening of every other day may have done so on every day of another zone
+- **When clocks go forward**, a day missed right after it does not end the streak if the next answer comes within the first hour of a study day, as the clock of before still has it on the day missed
+- **Session summaries have no clock**, as they sync and a column there would be one in the cloud too. In the review of a day a session goes by the clock of its answers
+
+Neither table syncs. The server gets the empty columns with the next set-up, and a hard sync leaves the answers alone. A backup holds the clocks. An older build that restores it, or opens this database, works as it did and leaves its own answers without one. Restoring the file of an older build does not take the clock from answers that are still here.
 
 ### Key functions
 
@@ -1782,6 +1802,8 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | `getWeekday(day)`                     | `lib/day-boundary.ts`  | Name of a day's weekday                               |
 | `countDays(from, to, resetHour)`      | `lib/day-boundary.ts`  | Logical days from one time to another                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
+| `sqlAnswerDay(column, resetHour)`     | `lib/day-boundary.ts`  | The same for answers, each by its own clock           |
+| `getDayShift(date, resetHour)`        | `lib/day-boundary.ts`  | The clock to store with an answer                     |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
 
 ### Sequential lists (`lib/study-place.ts`)

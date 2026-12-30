@@ -938,6 +938,7 @@ describe("a row that cannot simply be written", () => {
       { entryId: 0, kanjiLiteral: "氷" },
       { entryId: 0, kanjiLiteral: "水" },
       "visual_kanji",
+      3,
     );
   const PAIRS = "SELECT id, confusion_count AS n FROM confusion_pairs";
 
@@ -1110,6 +1111,7 @@ describe("a row that cannot simply be written", () => {
           { entryId: i, kanjiLiteral: "氷" },
           { entryId: i, kanjiLiteral: "水" },
           "visual_kanji",
+          3,
         );
     };
     await confuseMany(a);

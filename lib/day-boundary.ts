@@ -2,18 +2,32 @@
  * Day boundary utilities for configurable study-day reset hour.
  * If the current local time is before resetHour, the logical day is the previous calendar day.
  *
- * A day is a `YYYY-MM-DD` label. Do not make one with toISOString(), which gives
- * the day it is in Greenwich.
+ * A day is a `YYYY-MM-DD` label. Do not make one with toISOString() alone, which
+ * gives the day it is in Greenwich.
  */
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+
+/**
+ * The clock that study days go by at a time, as one number: the minutes that the time zone is
+ * ahead of Greenwich, less the reset hour. A day begins when Greenwich plus these is at midnight.
+ */
+export function getDayShift(date: Date, resetHour: number): number {
+  return -date.getTimezoneOffset() - resetHour * 60;
+}
+
+/** The logical day of a time (in ms) by such a clock, counted from 1970. */
+export const dayNumber = (time: number, shift: number) =>
+  Math.floor((time + shift * MINUTE_MS) / DAY_MS);
+
+/** The same as `YYYY-MM-DD`. */
+export const dayByShift = (time: number, shift: number) =>
+  new Date(dayNumber(time, shift) * DAY_MS).toISOString().slice(0, 10);
 
 /** Returns `YYYY-MM-DD` for the logical day, by the device's clock. */
 export function getDayLabel(date: Date, resetHour: number): string {
-  const day = [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-  return date.getHours() < resetHour ? shiftDay(day, -1) : day;
+  return dayByShift(date.getTime(), getDayShift(date, resetHour));
 }
 
 /** The day so many days after a day, or before it. */
@@ -26,7 +40,7 @@ export function shiftDay(day: string, delta: number): string {
 /** How many logical days begin after one time and up to another, whatever the clocks do between. */
 export function countDays(from: Date, to: Date, resetHour: number): number {
   const [first, last] = [from, to].map((date) => Date.parse(getDayLabel(date, resetHour)));
-  return (last - first) / 86_400_000;
+  return (last - first) / DAY_MS;
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -42,6 +56,14 @@ export function getDayStartISO(day: string, resetHour: number): string {
 /** Returns a SQL fragment that bins a timestamp column into logical days. */
 export function sqlDayExpr(column: string, resetHour: number): string {
   return `DATE(${column}, 'localtime', '-${resetHour} hours')`;
+}
+
+/**
+ * The same for the time of an answer, which keeps the day it had on the learner's clock then.
+ * An answer from before `day_shift` was stored goes by the device's clock of now.
+ */
+export function sqlAnswerDay(column: "reviewed_at" | "confused_at", resetHour: number): string {
+  return `COALESCE(DATE(${column}, day_shift || ' minutes'), ${sqlDayExpr(column, resetHour)})`;
 }
 
 /** Shortcut for `getDayLabel(new Date(), resetHour)`. */
