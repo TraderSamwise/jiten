@@ -64,6 +64,8 @@ describe.skipIf(!hasBothDbs)("a particle in front of a word", () => {
     ["[と]ても親切です。", "とても: 迚も"],
     ["駅[か]ら歩く。", "から: から"],
     ["[も]しもし、田中です。", "もしもし: もしもし"],
+    ["[と]ても良い天気だった。", "とても: 迚も"],
+    ["はい、[と]ても良かったです。", "とても: 迚も"],
   ])("%s keeps the word", async (sentence, expected) => {
     expect(await tap(sentence)).toBe(expected);
   });
@@ -71,6 +73,7 @@ describe.skipIf(!hasBothDbs)("a particle in front of a word", () => {
   it("a drag over わからない after か has 分かる", async () => {
     expect(await drag("どうすればいいのかわからない。")).toContain("わからない: 分かる");
     expect(await drag("オレンジはとても酸っぱくて")).toContain("とても: 迚も");
+    expect((await drag("とても良い天気だ。"))[0]).toBe("とても: 迚も");
   });
 
   it("a row of particles ends, on a tap and in a drag", async () => {
@@ -90,11 +93,11 @@ describe("a row of particles where each begins a word two longer than the one be
     vi.restoreAllMocks();
   });
 
-  const ROW = "はがかもとのにへやではがかもとのにへやで";
+  const ROW = "字はがかもとのにへやではがかもとのにへやで";
 
   /** Rounds of questions to a dictionary with the first `count` of はが, がかもと, かもとのにへ and so on. */
   async function tapWith(count: number) {
-    const words = Array.from({ length: count }, (_, at) => ROW.slice(at, at + 2 * at + 2));
+    const words = Array.from({ length: count }, (_, at) => ROW.slice(at + 1, at + 1 + 2 * at + 2));
     const entriesOf = (word: string): ReaderDictEntry[] =>
       words.includes(word) || word.length === 1
         ? [
@@ -113,11 +116,12 @@ describe("a row of particles where each begins a word two longer than the one be
       rounds++;
       return entriesOf(word);
     });
+    vi.spyOn(lookupDb, "getKanjiAsync").mockResolvedValue(null);
     vi.spyOn(lookupDb, "lookupExactJapaneseMany").mockImplementation(async (_db, asked) => {
       rounds++;
       return new Map(asked.map((word) => [word, entriesOf(word)]));
     });
-    const [{ matchedText }] = await smartLookupWithOffset(ROW, 0, {} as ReaderSqlDb, null);
+    const [{ matchedText }] = await smartLookupWithOffset(ROW, 1, {} as ReaderSqlDb, null);
     return { matchedText, rounds };
   }
 
