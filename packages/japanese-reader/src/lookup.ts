@@ -258,8 +258,16 @@ function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): bo
 }
 
 const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
-/** 何 stands for a digit: 何人 is cut out of 十何人 as 二人 is out of 十二人. */
-const isOfNumber = (char: string) => char === "何" || NUMERAL.test(char);
+/** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
+const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
+/**
+ * Where a number goes on over the bar between two characters. 何 does beside a power of ten only,
+ * as 何か in 万一|何か is a word. １．|一般的 is a heading, and 十|数える is to count to ten.
+ */
+const NUMBER_GOES_ON = new RegExp(
+  `${NUMERAL.source}\\|${NUMERAL.source}|[0-9０-９][.．]\\|[0-9０-９]|` +
+    `[何数幾]\\|[十百千万億]|[十百千万億]\\|([何幾]|数(?!え))`,
+);
 
 /**
  * Whether the page writes a count that the dictionary spells with digits, as it does the
@@ -446,11 +454,7 @@ async function usualWordOfLoneKanjiFirst(params: {
  * 十人 in 何十人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
  */
 function beginsInsideNumber(before: string, span: string): boolean {
-  const goesOn =
-    NUMERAL.test(before.slice(-1)) ||
-    /[0-9０-９][.．]$/.test(before) ||
-    (/[何数]$/.test(before) && /^[十百千万億]/.test(span));
-  return goesOn && isOfNumber(span[0]) && ![...span].every(isOfNumber);
+  return NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) && ![...span].every(isOfNumber);
 }
 
 /** Whether the count is the front of a longer one, as 二時 is of 二時間. */

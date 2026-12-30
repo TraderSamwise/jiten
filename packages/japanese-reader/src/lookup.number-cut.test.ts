@@ -50,6 +50,9 @@ describe.skipIf(!hasBothDbs)("a count inside a larger number", () => {
     ["3.|5倍|の速さ", ["5", "倍"]],
     ["もう|何十人|も", ["何十", "何十", "人"]],
     ["|数十人|いる", ["数十", "数十", "人"]],
+    ["|幾千年|も", ["幾千", "幾千", "年"]],
+    ["彼は|十何人|かの", ["十", "何", "人"]],
+    ["|十数人|が", ["十数", "十数", "人"]],
     ["今は|７時１５分|です", ["７時", "７時", "１５", "１５", "分"]],
     ["先月|二千円|貸した", ["二", "千", "円"]],
     ["|七三郎|との対抗", ["七三", "七三", "郎"]],
@@ -74,14 +77,20 @@ describe.skipIf(!hasBothDbs)("a count inside a larger number", () => {
   });
 });
 
-describe.skipIf(!hasBothDbs)("a word that begins at a numeral", () => {
+describe.skipIf(!hasBothDbs)("a word that no number runs into", () => {
   it.each([
     ["生徒が|二人|いる", ["二人", "二人"]],
     ["|二十歳|の春", ["二十歳", "二十歳", "二十歳"]],
     ["|百万円|を", ["百万", "百万", "円"]],
     ["|七五三|の日", ["七五三", "七五三", "七五三"]],
     ["午後|三時|に", ["三時", "三時"]],
-  ])("is whole where the number begins with it in %s", async (marked, answers) => {
+    ["１．|一般的|な", ["一般的", "一般的", "一般的"]],
+    ["終わった.|5倍|の", ["5倍", "5倍"]],
+    ["万一|何か|あれば", ["何か", "何か"]],
+    ["参加人数|二人|で", ["二人", "二人"]],
+    ["目を閉じて百|数えて|", ["数えて", "数えて", "数えて"]],
+    ["|何一つ|ない", ["何一つ", "何一つ", "何一つ"]],
+  ])("is whole in %s", async (marked, answers) => {
     expect(await taps(marked)).toEqual(answers);
   });
 });
