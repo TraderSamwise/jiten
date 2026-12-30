@@ -3005,6 +3005,8 @@ it was １５, ２００ and １９. Neither is the number. A number alone needs
 only ０ is left. A selection of ２０２６ before 年 is ２, ０ and ２６, it was ２０ and ２６. １８９３ without a counter has 893 やくざ on three digits;
 none is in the texts.
 
+A selection of exactly ５０ in ５００ still answers ５０ first and ５００ under it: a drag says where the word ends.
+
 **Not taken: no digit of such a number answers.** １５００円, ３６５日 and １９４５ then have nothing at all, and a drag over ２０００ is empty.
 
 ### 2時 is two o'clock before it is a four-hour watch

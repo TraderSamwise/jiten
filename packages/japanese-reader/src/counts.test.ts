@@ -265,14 +265,25 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     expect(found[0]).toBe(word);
   });
 
-  it("finds no word that stops inside the number, where only that is selected", async () => {
-    const found: string[] = [];
-    await selectionLookup("１５００", wrap(dict!), ({ matchedText }) => found.push(matchedText), {
-      suffix: "年に",
-      extendedDb: wrap(ext!),
-    });
-    expect(found).toEqual(["１", "５００"]);
-  });
+  it.each([
+    ["", "１５００", "年に", ["１", "５００"]],
+    ["定価", "１", "５００円", ["１"]],
+    ["は１", "２", "３４", ["２"]],
+    ["は２", "０", "２６年", ["０"]],
+    // What is selected is the question.
+    ["定価", "５０", "０円", ["５０", "５００"]],
+  ])(
+    "finds no word that stops inside a number for %s|%s|%s",
+    async (prefix, text, suffix, words) => {
+      const found: string[] = [];
+      await selectionLookup(text, wrap(dict!), ({ matchedText }) => found.push(matchedText), {
+        prefix,
+        suffix,
+        extendedDb: wrap(ext!),
+      });
+      expect(found).toEqual(words);
+    },
+  );
 
   it("is no name of a word that begins in it, 年生", async () => {
     expect((await tap("小学6|年生が", autoLookupWithOffset))[0]).toBe("6年");

@@ -1735,6 +1735,7 @@ async function lookupWordsOfSelection(
       for (let start = minStart; start <= maxStart; start++) {
         const substr = expanded.slice(start, start + len);
         if (await cutsNumber(expanded.slice(0, start), substr, lookupOnce)) continue;
+        if (stopsInsideDigits(substr, expanded.slice(start + len))) continue;
         const split = await wordAndSuru(substr, lookupOnce);
         if (split) {
           if (exactSelection.length > 0) return;
@@ -1911,6 +1912,7 @@ async function lookupWordsOfSelection(
         dictDb,
         prefix,
         trimmed.slice(0, 15),
+        trimmed.slice(15) + suffix,
         lookupOnce,
         seenEntryIds,
         counterHints,
@@ -2123,6 +2125,7 @@ async function findBoundaryWord(
   dictDb: ReaderSqlDb,
   prefix: string,
   selectionStart: string,
+  behind: string,
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
@@ -2152,6 +2155,7 @@ async function findBoundaryWord(
 
       const substr = combined.slice(start, start + len);
       if (await cutsNumber(combined.slice(0, start), substr, lookupOnce)) continue;
+      if (stopsInsideDigits(substr, combined.slice(start + len) + behind)) continue;
       const split = await wordAndSuru(substr, lookupOnce);
       if (split) {
         const selectionCharsConsumed = start + len - boundary;
