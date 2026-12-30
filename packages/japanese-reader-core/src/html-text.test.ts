@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { aozoraXhtmlToText, parseAozoraToHtml, showAozoraMarkup } from "./aozora-parser";
+import {
+  aozoraXhtmlToText,
+  noteFormatting,
+  parseAozoraToHtml,
+  showAozoraMarkup,
+} from "./aozora-parser";
 import { describedCharacter } from "./gaiji";
 import {
   decodeHtmlEntities,
@@ -130,6 +135,85 @@ describe("aozoraXhtmlToText", () => {
       "鮪と※［＃「魚＋覃」、第3水準1-94-50］。",
     );
   });
+});
+
+describe("noteFormatting", () => {
+  const noted = (xhtml: string) => aozoraXhtmlToText(noteFormatting(xhtml));
+  const gaiji = '<img src="a.png" alt="※(「目＋爭」、第3水準1-88-85)" class="gaiji" />';
+
+  it.each([
+    ["dots", '<em class="white_circle">犬</em>と', "犬［＃「犬」に傍点］と"],
+    ["dots before 2010", '<strong class="SESAME_DOT">犬</strong>', "犬［＃「犬」に傍点］"],
+    ["a side line", '<em class="underline_wave">犬</em>', "犬［＃「犬」に傍線］"],
+    ["one on the left", '<em class="overline_solid">犬</em>', "犬［＃「犬」の左に傍線］"],
+    [
+      "dots on more than a line, and on the space in it",
+      '<em class="sesame_dot">犬　<br />\n　猫 </em>',
+      "犬［＃「犬」に傍点］　\n\n　猫［＃「猫」に傍点］ ",
+    ],
+    [
+      "dots on a gaiji",
+      `<em class="sesame_dot">${gaiji}る</em>`,
+      "※［＃「目＋爭」、第3水準1-88-85］る［＃「※［＃「目＋爭」、第3水準1-88-85］る」に傍点］",
+    ],
+    [
+      "each line of a block, after the space it begins with",
+      '<div class="jisage_2" style="margin-left: 2em">\n　一<br />\n<br />\n二</div>\n三',
+      "\n　［＃2字下げ］一\n\n\n\n［＃2字下げ］二\n三",
+    ],
+    [
+      "a block in a block",
+      '<div class="jisage_2"><div class="chitsuki_3">一</div>\n二</div>',
+      "［＃2字下げ］［＃地から3字上げ］一\n［＃2字下げ］二",
+    ],
+    [
+      "a line of a block that begins with a gaiji",
+      `<div class="jisage_2"><h4>${gaiji}る</h4></div>`,
+      "［＃2字下げ］※［＃「目＋爭」、第3水準1-88-85］る",
+    ],
+    [
+      "one that begins with dots on a gaiji",
+      `<div class="chitsuki_1"><em class="sesame_dot">${gaiji}</em>る</div>`,
+      "［＃地から1字上げ］※［＃「目＋爭」、第3水準1-88-85］" +
+        "［＃「※［＃「目＋爭」、第3水準1-88-85］」に傍点］る",
+    ],
+    [
+      "a block with others in it that are not noted",
+      `<div class="jisage_2">${"<div>".repeat(6)}一${"</div>".repeat(6)}\n二</div>\n三`,
+      "［＃2字下げ］一\n［＃2字下げ］二\n三",
+    ],
+    ["the end of a line", '一。<div class="chitsuki_0">終</div>', "一。［＃地付き］終"],
+    ["a tag on two lines", '<div class="jisage_2"\nstyle="x">一</div>', "［＃2字下げ］一"],
+  ])("notes %s", (_name, xhtml, text) => {
+    expect(noted(xhtml)).toBe(text);
+  });
+
+  it.each([
+    "<em>犬</em><strong>猫</strong>",
+    '<div class="x">犬</div></div><h3>猫</h3>',
+    '<div class="jisage_2">\n　<br />\n</div>',
+    '<div class="jisage_2"><img class="illustration" src="a.png" /></div>',
+    '<em class="sesame_dot"> </em>',
+    // A note that quotes this would end at the bracket in it.
+    '<em class="sesame_dot">］犬［</em>',
+  ])("adds nothing to %j", (xhtml) => {
+    expect(noted(xhtml)).toBe(aozoraXhtmlToText(xhtml));
+  });
+
+  it.each([
+    '<em class="',
+    "<div ",
+    '<em class="sesame_dot">犬',
+    '<div class="jisage_1">犬',
+    "<em\n",
+    "犬\n",
+  ])(
+    "reads %j many times over in a moment",
+    (part) => {
+      expect(noteFormatting(part.repeat(3_000)).length).toBeGreaterThan(0);
+    },
+    5_000,
+  );
 });
 
 describe("describedCharacter", () => {

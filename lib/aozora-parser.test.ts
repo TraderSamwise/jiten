@@ -136,8 +136,27 @@ describe("Emphasis dots (bouten)", () => {
     expect(parseAozoraToHtml(text)).toBe(`<p>${shown}</p>`);
   });
 
-  test("a note with its word elsewhere adds nothing", () => {
-    expect(parseAozoraToHtml("［＃「重要」に傍点］な事だ")).toBe("<p>な事だ</p>");
+  test.each(["に傍点", "に白丸傍点", "の左にばつ傍点", "に傍線", "の左に波線"])(
+    "a note with its word elsewhere adds nothing: %s",
+    (kind) => {
+      expect(parseAozoraToHtml(`［＃「重要」${kind}］な事だ`)).toBe("<p>な事だ</p>");
+      expect(parseAozoraToHtml(`重要な［＃「重要」${kind}］事だ`)).toBe("<p>重要な事だ</p>");
+    },
+  );
+
+  test.each(
+    ["", "白ゴマ", "丸", "白丸", "黒三角", "白三角", "二重丸", "蛇の目", "ばつ"].flatMap((kind) => [
+      `に${kind}傍点`,
+      `の左に${kind}傍点`,
+    ]),
+  )("every kind is shown as the one dot: %s", (kind) => {
+    expect(parseAozoraToHtml(`犬［＃「犬」${kind}］と`)).toBe(`<p>${dots("犬")}と</p>`);
+  });
+
+  test.each(["傍線", "二重傍線", "鎖線", "破線", "波線"])("a side line is one: %s", (kind) => {
+    const line = (name: string) => `<p><em class="${name}">犬</em>と</p>`;
+    expect(parseAozoraToHtml(`犬［＃「犬」に${kind}］と`)).toBe(line("underline_solid"));
+    expect(parseAozoraToHtml(`犬［＃「犬」の左に${kind}］と`)).toBe(line("overline_solid"));
   });
 
   test("a note with a reading in it leaves no half of a ruby tag", () => {
@@ -168,6 +187,43 @@ describe("Indent annotations", () => {
       '<p>前<span style="margin-inline-start: min(3em, 50%)">後</p>',
     );
   });
+
+  test("an indent is not closed by the end of one before it", () => {
+    expect(parseAozoraToHtml("［＃字下げ終わり］［＃３字下げ］犬")).toBe(
+      '<p></span><span style="display: block; margin-inline-start: min(3em, 50%)">犬</p>',
+    );
+  });
+
+  test("an indent takes the space with it that the line begins with", () => {
+    expect(parseAozoraToHtml("　［＃３字下げ］犬", { strip: false })).toBe(
+      '<p><span style="display: block; margin-inline-start: min(3em, 50%)">　犬</p>',
+    );
+  });
+
+  test.each([
+    ["［＃地付き］終", "0"],
+    ["［＃地から２字上げ］終", "2"],
+    ["犬。［＃地から２字上げ］終", "2"],
+    [`［＃地から${"９".repeat(40)}字上げ］終`, "9".repeat(40)],
+  ])("text at the end of a line, with room for at most half of it: %s", (text, room) => {
+    const [before, after] = text.split(/［.*］/);
+    expect(parseAozoraToHtml(text)).toBe(
+      `<p>${before}<span style="display: block; text-align: end; ` +
+        `margin-inline-end: min(${room}em, 50%)">${after}</p>`,
+    );
+  });
+
+  test("text at the end of a line has the space with it that it begins with", () => {
+    expect(parseAozoraToHtml("　［＃地付き］終", { strip: false })).toBe(
+      '<p><span style="display: block; text-align: end; ' +
+        'margin-inline-end: min(0em, 50%)">　終</p>',
+    );
+  });
+
+  test("many notes on one line are read in a moment", () => {
+    const notes = "［＃３字下げ］［＃地付き］".repeat(5_000);
+    expect(parseAozoraToHtml(notes)).toContain("<span");
+  }, 5_000);
 
   test("indent end marker", () => {
     const html = parseAozoraToHtml("テキスト［＃字下げ終わり］");

@@ -6,6 +6,7 @@ import {
   getReaderProgressFlushMode,
   isBookFinished,
   bookTextToHtml,
+  hasReadings,
   parseStoredBook,
   placeNow,
   shipsOwnRuby,
@@ -1518,7 +1519,7 @@ export function useJapaneseReader({
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
           const model = parseStoredBook(nextBook.source, rawContent);
           const format = model.format as TextFormat;
-          const hasSource = format !== "plain";
+          const hasSource = hasReadings(model.rawText, format);
           hasSourceFuriganaRef.current = hasSource;
           setHasSourceFurigana(hasSource);
 
