@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { posTagsToTypeMask } from "./deinflect";
 import { resolveFuriganaBatch } from "./furigana";
 import {
   autoLookupWithOffset,
@@ -16,6 +17,7 @@ import {
   kanaFit,
   nounReadingUsage,
   sortByScoreAndUse,
+  takesEnding,
   usageOf,
   usageOfForm,
   withoutImpossibleForms,
@@ -61,6 +63,13 @@ describe("the words that can have the form on the page", () => {
     const friendly = word("仲良く", false, { steps: 2 });
     const both = left(friendly, word("仲良い", true, { steps: 3 }));
     expect(both).toEqual(["仲良く", "仲良い"]);
+  });
+
+  it("knows the potential without ら of an ichidan verb", () => {
+    const akeru = { word: "開ける", entryMask: posTagsToTypeMask(["v5r"]), reasons: ["potential"] };
+    expect(takesEnding(posTagsToTypeMask(["v1"]), akeru)).toBe(true);
+    expect(takesEnding(posTagsToTypeMask(["n"]), akeru)).toBe(false);
+    expect(takesEnding(posTagsToTypeMask(["v1"]), { ...akeru, reasons: ["te-form"] })).toBe(false);
   });
 
   it("keeps what it has where no word takes the ending, or only a guess", () => {

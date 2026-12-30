@@ -1,3 +1,5 @@
+import { ANY_TYPE_MASK, posTagsToTypeMask } from "./deinflect";
+
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
 /** The same with the classes of old verbs, 得る うる. No rule undoes those. */
@@ -241,6 +243,20 @@ export function isClearlyFormOf(
   { entry, word }: { entry: UsedWord; word: string },
 ): boolean {
   return isClearlyLikelier(usageOfForm(other.entry, other.word), usageOfForm(entry, word));
+}
+
+const ICHIDAN = posTagsToTypeMask(["v1"]);
+
+/**
+ * Whether an entry of the class `typeMask` has the form that was undone to `word`. The rules have the
+ * potential without ら for godan verbs only, and 開けれない and 過ぎれない are of ichidan ones.
+ */
+export function takesEnding(
+  typeMask: number,
+  { word, entryMask, reasons }: { word: string; entryMask: number; reasons: readonly string[] },
+): boolean {
+  if (entryMask === ANY_TYPE_MASK || (typeMask & entryMask) !== 0) return true;
+  return (typeMask & ICHIDAN) !== 0 && reasons.at(-1) === "potential" && word.endsWith("る");
 }
 
 /** One word that a surface can be a form of. */

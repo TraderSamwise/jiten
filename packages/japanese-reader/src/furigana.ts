@@ -21,6 +21,7 @@ import {
   commonerFirst,
   compareUsage,
   nounReadingUsage,
+  takesEnding,
   usageOf,
   usageOfForm,
   withoutImpossibleForms,
@@ -192,7 +193,7 @@ export interface DictMatch {
 
 interface WordMatch extends DictMatch {
   /** The same among the entries that take an ending, 向う is むこう and 向って むかって. Null if none does. */
-  withEnding: (entryMask: number, reasons: readonly string[]) => DictMatch | null;
+  withEnding: (candidate: SearchWord) => DictMatch | null;
 }
 
 interface CounterMatch {
@@ -482,10 +483,11 @@ async function batchLookup(
     const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
     const best = bestMatchOf(word, ids);
     if (!best) continue;
-    const withEnding = (entryMask: number, reasons: readonly string[]) => {
+    const withEnding = (candidate: SearchWord) => {
       // Any noun can stand before する, so the usual one is meant there too. A noun has no class.
-      const isNoun = (id: number) => reasons.includes(SURU_NOUN_REASON) && typeMaskOf(id) === 0;
-      const taking = ids.filter((id) => (typeMaskOf(id) & entryMask) !== 0 || isNoun(id));
+      const isNoun = (id: number) =>
+        candidate.reasons.includes(SURU_NOUN_REASON) && typeMaskOf(id) === 0;
+      const taking = ids.filter((id) => takesEnding(typeMaskOf(id), candidate) || isNoun(id));
       return taking.length === ids.length ? best : bestMatchOf(word, taking);
     };
     result.set(word, { ...best, withEnding });
@@ -844,25 +846,21 @@ export async function resolveFuriganaBatch(
 
   for (const surface of surfaces) {
     const candidates = surfaceToDeinflected.get(surface)!.flatMap((candidate) => {
-      const { word, entryMask, reasons } = candidate;
-      const listed = lookupMap.get(word);
+      const listed = lookupMap.get(candidate.word);
       if (!listed) return [];
       // As it is written, or a form of 来る that no rule has but that can be read, 来れてない.
-      if (entryMask === ANY_TYPE_MASK || readingInSurface(surface, listed) !== null) {
-        return [{ ...candidate, found: listed, takesEnding: true }];
+      if (candidate.entryMask === ANY_TYPE_MASK || readingInSurface(surface, listed) !== null) {
+        return [{ ...candidate, found: listed, isForm: true }];
       }
-      const found = listed.withEnding(entryMask, reasons) ?? listed;
-      return [{ ...candidate, found, takesEnding: (found.typeMask & entryMask) !== 0 }];
+      const found = listed.withEnding(candidate) ?? listed;
+      return [{ ...candidate, found, isForm: takesEnding(found.typeMask, candidate) }];
     });
-    const possible = withoutImpossibleForms(
-      candidates,
-      ({ found, takesEnding, reasons, guessed }) => ({
-        takesEnding,
-        inflects: found.typeMask !== 0,
-        steps: reasons.length,
-        guessed,
-      }),
-    );
+    const possible = withoutImpossibleForms(candidates, ({ found, isForm, reasons, guessed }) => ({
+      takesEnding: isForm,
+      inflects: found.typeMask !== 0,
+      steps: reasons.length,
+      guessed,
+    }));
     const deinflected = commonerFirst(possible, ({ found, entryMask }) =>
       (found.typeMask & entryMask) !== 0 ? found.formUsage : null,
     );
