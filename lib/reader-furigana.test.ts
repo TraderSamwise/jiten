@@ -1235,6 +1235,66 @@ describe.skipIf(!hasBothDbs)("counter readings against the real dictionary", () 
   });
 });
 
+describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
+  const dict = hasBothDbs ? new Database(DB_PATH, { readonly: true }) : null;
+  const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+  afterAll(() => {
+    dict?.close();
+    ext?.close();
+  });
+
+  /** As the reader asks for it with counters off. */
+  const read = async (html: string) => {
+    const surfaces = extractSurfacesFromHtml(html, allKanji);
+    const found = await resolveFuriganaBatch(
+      surfaces,
+      wrapBetterSqlite(dict!),
+      wrapBetterSqlite(ext!),
+      { includeNames: false, includeCounters: false },
+    );
+    const map = new Map(Object.entries(found));
+    const shown = applyFuriganaToHtml(html, map, allKanji, {
+      ...alwaysShowInjectedFurigana,
+      showNames: false,
+      showCounters: false,
+      ruleLevels: {
+        ...alwaysShowInjectedFurigana.ruleLevels,
+        matchWordLevel: { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true },
+      },
+    });
+    return shown.replace(/<ruby>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1 $2]");
+  };
+
+  it.each([
+    ["１８歳で", "[１８歳 じゅうはっさい]で"],
+    ["三冊と", "[三冊 さんさつ]と"],
+    ["１２人の", "[１２人 じゅうににん]の"],
+    ["一九四五年に", "[一九四五年 せんきゅうひゃくよんじゅうごねん]に"],
+    // Words of the dictionary, in digits too.
+    ["２０歳の", "[２０歳 はたち]の"],
+    ["二時と２時", "[二時 にじ]と[２時 にじ]"],
+    ["１時に", "[１時 いちじ]に"],
+    ["十分だ", "[十分 じゅうぶん]だ"],
+    // What goes on behind a count, and what does not.
+    ["６年生の", "[６年 ろくねん][生 せい]の"],
+    ["１５分間", "[１５分 じゅうごふん][間 かん]"],
+    ["四年後に", "[四年 よねん][後 ご]に"],
+    ["１９９５年生まれ", "[１９９５年 せんきゅうひゃくきゅうじゅうごねん][生 う]まれ"],
+    ["六人出て", "[六人 ろくにん][出 で]て"],
+    ["２０年間", "[２０ にじゅう][年間 ねんかん]"],
+    ["２００５年頃", "[２００５年 にせんごねん][頃 ころ]"],
+    // A number that is not read with its counter.
+    ["何百人も", "[何百 なんびゃく][人 にん]も"],
+    ["１２分野", "[１２ じゅうに][分野 ぶんや]"],
+    ["１００人中１５人", "[１００人 ひゃくにん][中 なか][１５人 じゅうごにん]"],
+    ["第２１回", "[第 だい][２１回 にじゅういっかい]"],
+    ["十四、五歳", "[十四 じゅうし]、[五歳 ごさい]"],
+    ["十一、二人", "[十一 じゅういち]、[二 に][人 にん]"],
+  ])("%s", async (text, shown) => {
+    expect(await read(`<p>${text}</p>`)).toBe(`<p>${shown}</p>`);
+  });
+});
+
 /**
  * An imported EPUB brings its own <ruby>. Injected furigana used to match
  * straight across one — 拍手<ruby>喝采<rt>かっさい</rt></ruby> matched the

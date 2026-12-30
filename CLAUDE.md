@@ -69,6 +69,12 @@ are measured exhaustively rather than argued:
 - **Counters** — `counter_readings` is finite; resolve all 2728 distinct
   `combined_kanji` forms, which bounds any counter change exactly.
 
+Drive the function with the options the screen passes, not with its defaults, and with the text as the
+page has it. `resolveFuriganaBatch` was measured with `includeCounters` at its default, which the reader
+never uses with counters off: 991 readings seemed to be lost that no page shows, and a release was held
+for them (JTN-180). The reader also turns digits into full width before it builds a page. A test through
+`useJapaneseReader` finds such a mistake at once.
+
 The gate is a tripwire, not the judge: it counts taps that agree with each
 other, and two taps agree perfectly well on a wrong answer, so a junk span that
 swallows its neighbours can _raise_ the number. Read the diff; a rule picked by
