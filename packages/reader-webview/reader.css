@@ -102,13 +102,13 @@ ruby rt {
    the middle, as the box of some fonts is wider than their characters. */
 .bouten {
   font-style: normal;
+  font-weight: inherit;
   padding: 0 0.3em;
   background: radial-gradient(circle, currentColor 0.055em, transparent 0.08em) calc(50% + 0.65em)
     top / 0.3em 1em repeat-y;
 }
 
-/* The browser's, which leave out the words with a reading. The word is lowered and moved back,
-   so that its dots count as inside the line. */
+/* The browser's. The word is lowered and moved back, so that its dots count as inside the line. */
 .furigana-active .bouten {
   padding: 0;
   background: none;
@@ -118,6 +118,26 @@ ruby rt {
   vertical-align: -0.25em;
   position: relative;
   right: -0.25em;
+}
+
+/* As WebKit has it. Chrome puts dots outside the reading, where a line has no room for them. */
+.furigana-active .bouten ruby {
+  -webkit-text-emphasis: none;
+  text-emphasis: none;
+}
+
+/* The lines beside words in an Aozora download, all shown as a plain one. They are named for text
+   that runs across: what is under it there is on the right here. Japanese text swaps the usual
+   sides, so the side is given. In Chrome a thicker line moves a reading out and widens the line. */
+[class^="underline_" i],
+[class^="overline_" i] {
+  font-style: normal;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-position: right;
+}
+[class^="overline_" i] {
+  text-underline-position: left;
 }
 
 ::highlight(word-highlight) {
