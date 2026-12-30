@@ -34,7 +34,7 @@ const DIGIT_TO_KANJI: Record<string, string> = {
 
 export const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
 /** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
-export const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
+export const isOfNumber = (char: string) => /[何数數幾]/.test(char) || NUMERAL.test(char);
 
 /** A page writes ３日 as often as 三日, and the dictionaries only carry one. */
 export function normalizeDigitsToKanji(text: string): string {

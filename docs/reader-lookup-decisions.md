@@ -100,8 +100,7 @@ never reads that table, said いっしゅ.
 
 A counter now loses only when it contradicts a **common** entry for the **exact**
 same spelling — no deinflection, same kanji form. A counter that agrees, or one
-for a spelling the dictionary lacks, keeps its entry and its `isCounter` flag,
-so the `showCounters` display gating is untouched.
+for a spelling the dictionary lacks, keeps its entry and its `isCounter` flag.
 
 Measured: 16 of 2728 counter forms change, all to the reading the dictionary
 already held. 3 of 54,897 corpus surfaces change. Commit `ddd43b1`.
@@ -2923,8 +2922,10 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
   count, also on 歳 of ２０歳未満 and 年 of 高校2年生, where 歳未満 and 年生 were;
 - a common word begins in the counter and runs on in kanji: 番組 in 3番組, 年度 in 2020年度, 年代 in 1990年代. But
   目, 中 and 頃 are of the whole count: 十二人目 is not 人目 ひとめ, 10人中 not 人中 ひとなか, and 2005年頃 not 年頃
-  としごろ. Counters and suffixes are no such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間;
-- the number is not all there or not one: 何百人, 3.5倍 and 1・25倍, 二三人, 40分の1;
+  としごろ. Counters and suffixes are no such words, so 1995年 is counted in 1995年生まれ and 15分 in 15分間. The word
+  begins at the start of the counter: 月間, monthly, is none in 六ヶ月間;
+- the number is not all there or not one: 何百人, 何一人, 数10人, 3.5倍 and 1・25倍, 二三人, 40分の1. But 数 is of 日数 in 日数四週間,
+  which is counted;
 - it is the rest of a range, 五歳 in 十四、五歳, which is fifteen. The number before the comma is above ten and the one
   behind goes on from its last digit: 二、三人 and 10、11人 are counts. 三人 in 十二、三人 and 七日 in 十六、七日 are no answers
   there either, though they are words. 五 is, and 歳, and 人 as にん and not ひと. 日 there is ひ and 時 とき, wrong as
@@ -2942,7 +2943,7 @@ books, 883 counts are written so. 684 change on a tap, each to the whole count. 
 1990年代 and 2020年度 do. 三〇五号室 is 三〇五号 and 室, and 号室 is not found on 号 there.
 
 **In a drag** two counts of one counter are both shown, 18歳と19歳, though they are one entry. A suffix that begins in
-the count follows it, 6年 and 年生, 15分 and 分間, or the rest is a word of its own, 生 なま and 間 あいだ. Not where a
+the count follows it, 6年 and 年生, 15分 and 分間, or the rest is a word of its own, 生 なま. Not where a
 longer word begins behind the count, 1995年 and 生まれ. Of 5,225 drags over a count and what follows 1,117 change, and in drags over
 1,737 sentences with two counts or more no count is lost that was there.
 
@@ -3057,6 +3058,114 @@ table has 行 only as a party of people.
 the dictionary writes digits in full width, so ２度 answers にど and 2度 ふたたび. Treating
 the two as one spelling mends 2度, 27日 and 29 as well, but makes 1日 ついたち, as １日
 already is.
+
+### Furigana has one reading over a whole count, whatever the counter setting
+
+The page showed 18歳 as １ いち, ８ はち and 歳 とし, 三冊 as 三 and 冊, and 二時 as ふたとき (JTN-180). The setting for
+counters did not mend it: it added readings for the counts up to ten that the table has, and they stood in longer ones
+as well. Now the furigana reads a count with the functions that a tap has, in `counts.ts`: １８歳 じゅうはっさい.
+
+**The two settings ask only when it is shown.** With counters off a count follows the level rules, like any other word.
+With counters on it is always there. The reader hands over the extended database in both cases, since the table is in it.
+
+- **The level of a count is that of its counter's entry**, the entry a tap gives: 歳 N3 for １８歳. A count that the dictionary
+  has as a word keeps its own level, if it has one: 二十歳 N5, but 十本 has that of 本.
+- **A word of the dictionary is read as the word**: 二十歳 はたち, 十分 じゅうぶん, 三本, 2年生. Of two readings it is the first,
+  七人 しちにん, but はっぽん goes before はちほん and じゅっかい before じっかい. With counters on a word in kanji is always
+  shown only if its reading is that of a count, and はたち is none. In digits, 20歳, it is always shown. In kanji 四分 stays しぶん, a quarter.
+- **The clock and the month** are read as the count in digits, ２時 にじ and 5月 ごがつ, and 二時 is にじ in kanji too. １時に is not
+  一時に いちどきに.
+- **A name wins only if the name setting is on** and people were seen with it at least three times, as for a tap: 八代 やしろ. 五十人
+  いとひと is a name nobody was seen with.
+- **What goes on behind a count** has the reading it has there: 生 せい in 6年生 and 間 かん in 三年間, taken from 年生 and 年間.
+  A longer word wins, 生まれ in 1995年生まれ. A common word that begins in the counter wins over the count, as for a tap: 年度 in 2020年度, and 年間 in 七年間, where 七年 is no word as 三年 is.
+  Not if another common word begins inside it and runs further: 45人生徒 is no 人生, nor 7年長生き 年長.
+  It has to be more than a particle: 度に, たびに, does not cut 年度 in 2020年度に. In the same way 後日 is none in 5年後日本, nor 間取 in
+  16年間取り引き.
+- **後 is ご and 間 かん right behind a length of time**, 二日後, 六ヶ月間, 半年後 and 一時間半後, also before a particle: 五分後で, 五分後から. 後ろ, 後半, 間隔
+  and 間違える are longer words. Behind 番, 人 and 代 nothing is said, 一番後ろ. A tap and a drag have the same rule, `suffixBehindTime`,
+  where they said のち, あいだ, and 月間 for 六ヶ月間. In 二日後に the に is a word of its own
+  then, also in a drag, where どんな behind it was にど and んな. Not には and にも, nor にわたって behind 間.
+- **A word that ends in a whole number keeps it before a word that begins with a counter**: 第二本部, 日本一人気, 唯一人間. Otherwise
+  the number is of the count or word behind, 第 and 二回, 唯 and 一人, 第 and 十五 in 第十五年度, 今 and 一人前. In 同一種類, 統一年度, 均一 and 単一 the 一 is always of the word.
+- **A word that the level rules hide shows nothing**, also not the reading that its first kanji has behind a count: 生 せい in
+  1995年生まれ. The figures below are with all levels on, so such a case does not show in them.
+- **Behind 第 it is always the count**: 十八番 is おはこ, 第十八番 is not.
+- **A count is not cut out of a longer one**, by the rules a tap has: 3時 in 3時間 and 二世 in 二世紀末. No word ends inside one:
+  第2 in 第21回. So the renderer looks at what stands before and behind.
+- **A number in digits is composed**, 12 じゅうに and not 一二 いちに.
+
+**A number that is not read with its counter keeps a reading, and the counter gets its own**: 何百 なんびゃく and 人 にん, not ひと. The
+number is read as in a count, 四 よん in 四分の一, where the word 四 is し. Taking the pieces away was measured and
+rejected: they are frequent, 何百人 and 数百年, and nearly always right.
+
+**Where the number itself falls into pieces, its end keeps the count**: 五 and 六匹 ろっぴき in 五六匹, 十 and 何人 in 十何人. The last digit is
+read with the counter as it is alone. Only 一人 and 二人 are not, にん in 一二人 and 十一、二人. A tap has no answer there, as a part is no
+count, but a page shows both parts. The first version refused these as well and showed 匹 ひき and 何 なに with counters on, where
+`master` was right. The figures below do not see it, since they leave out numbers that cannot be read whole.
+
+This also holds for 円, 秒, 世紀, 時間 and 週間, which have no row until the next dictionary release. 三円 is 三 and 円, and
+the row makes it one reading without a change here.
+
+Every count of 27 counters, in the three texts and a quarter of Tatoeba, and in the 147 books. Asked with the
+reader's own options and digits in full width. A reading is wrong if any part of it is:
+
+| wrong readings                  | before | today's table | corrected table |
+| ------------------------------- | ------ | ------------- | --------------- |
+| texts and Tatoeba, counters off | 905    | 20            | 3               |
+| texts and Tatoeba, counters on  | 751    | 20            | 3               |
+| books, counters off             | 1,535  | 16            | 2               |
+| books, counters on              | 1,219  | 16            | 2               |
+
+"Before" is with today's table. With names on the figures are the same but for the names below. In
+another 48 places ２ヶ月 had no reading over its number at all, as a digit before ヶ was not looked at. Now one has none, 〇〇〇年.
+
+Every other reading of a third of the books, an eighth of Tatoeba and the texts was compared as well: 1,965 sentences
+change with counters off, 1,443 with them on. With them on 38 readings over a count go. They are fractions, a piece of 一〇五行 or 221年間, and 七年 where 年間 is
+the word.
+
+Of 1,952 places with 後 or 間 behind a count, 326 taps and 433 drags change, all to ご and かん or in the words behind them:
+日本 is whole in ３日間日本に, where 間日 was まび. Of 43,084 taps on 18,000 counts the others that change are on 〜ヶ月間, 個月, 數 and
+日数四週間.
+
+**Accepted, by name:**
+
+- Fractions lose よんぷん in ４分の３ and しぶん in 四分の一. They are よん and ぶん now, in 15 places. The measurement had those minutes
+  as right, and they were not.
+- 八世紀 with counters on is はち and せいき until the dictionary release, in five places. It was right by accident, from the count 八世
+  はっせい and 紀.
+- 四時間 and 九時間 are よん and きゅう until then, where よ and く are right. They were よじ and くじ before, with 間 あいだ behind them.
+  四円 is よん and えん, and was し.
+- With counters on, the counters that are not among the 27 lose their sound behind a longer number: 48巻 was 4 and はっかん, and is
+  48 よんじゅうはち and 巻 まき.
+- A reading that the user pinned to 歳 or 人 alone is not used inside a count, as in any longer word. One pinned to 18歳 is.
+- 一枚一枚数が gives 枚数 its 数 すう, where it is かず. A name that begins in the counter is lost, 内村 in 九年内村.
+- 八代 as a count is はちだい with names off, and with them on 八代 is やしろ also where it is the eighth.
+- 十四 in 十四、五歳 is still じゅうし, the word.
+- A count longer than ten characters stays in pieces, as every surface does.
+- A count that crosses markup stays in pieces, １<b>８歳</b>.
+- 三年後期間 is 後 and 期間, 1990年後半ばかり 後 and 半ば, as before, and 第一人物 is 第 and 一人物. None is in the texts. A drag over exactly
+  後に behind 二日 gives ご and に, and のちに last.
+- A reader with names and counters off and rules for words on sees the page repainted once when the extended dictionary
+  comes, as one with names on did before. Without it the page opens at once and has its counts in pieces.
+
+**What it costs.** Three pages of text, as the reader builds them at once, median and worst of 20, both versions in turn in
+one process, in ms:
+
+| page                         | `master`      | now           |
+| ---------------------------- | ------------- | ------------- |
+| Bocchan                      | 125.6 / 145.4 | 127.9 / 144.0 |
+| with ruby of its own         | 124.1 / 129.2 | 122.1 / 131.1 |
+| nothing but dates and prices | 115.8 / 132.6 | 103.2 / 118.3 |
+
+The first version took half as long again on the last. Three things keep it down: the text before a surface is looked up only
+for a surface with a number in it or a counter in front; the table is asked once for each counter as long as the
+dictionaries are the same; and a run of digits is extracted from its first digit only, not ９０年 from １９９０年.
+
+**An error in the extended database** leaves the counts in pieces, with a warning in the log, and the table is asked again
+for the next words. With counters on a broken table still keeps the page from being built, as before. In the first version the book did not open.
+
+**Not changed:** 四五日 is し and いつか, where it is しごにち. 五分 in kanji is ごぶ, also in 五分間 with today's table.
 
 ### Furigana reads every spelling of a count
 

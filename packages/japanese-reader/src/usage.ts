@@ -102,6 +102,11 @@ export function isOnlyCounter({ senses }: UsedWord): boolean {
   return senses[0]?.partOfSpeech?.every((tag) => tag === "ctr") ?? false;
 }
 
+/** A counter or a suffix and nothing else, 年生 or 分間. */
+export function isTail({ senses }: UsedWord): boolean {
+  return senses.every(({ partOfSpeech }) => partOfSpeech?.every((tag) => /^(ctr|suf)$/.test(tag)));
+}
+
 function isCommonSpelling({ kanji }: UsedWord, word: string): boolean {
   return kanji.some(({ text, common }) => common && text === word);
 }

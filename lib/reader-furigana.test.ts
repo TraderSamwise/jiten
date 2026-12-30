@@ -1111,7 +1111,9 @@ describe("counter readings vs dictionary words", () => {
 
     const ext = new Database(":memory:");
     ext.exec(`
-      CREATE TABLE counter_readings (combined_kanji TEXT, reading TEXT);
+      CREATE TABLE counter_readings (
+        counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
+      );
       CREATE TABLE names (kanji TEXT, kana TEXT, name_type TEXT, translation TEXT);
     `);
     for (const [form, reading] of counterRows) {
@@ -1230,6 +1232,174 @@ describe.skipIf(!hasBothDbs)("counter readings against the real dictionary", () 
     );
     expect(result[surface]?.reading).toBe(reading);
     expect(result[surface]?.isCounter).toBe(true);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
+  const dict = hasBothDbs ? new Database(DB_PATH, { readonly: true }) : null;
+  const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+  afterAll(() => {
+    dict?.close();
+    ext?.close();
+  });
+
+  it("has the level of its counter, also where the counter is not asked for with it", async () => {
+    const dbs = [wrapBetterSqlite(dict!), wrapBetterSqlite(ext!)] as const;
+    const alone = await resolveFuriganaBatch(["１８歳"], ...dbs, { includeCounters: false });
+    const counter = await resolveFuriganaBatch(["歳"], ...dbs, { includeCounters: false });
+    expect(counter["歳"].wordJlpt).toBeTypeOf("number");
+    expect(alone["１８歳"].wordJlpt).toBe(counter["歳"].wordJlpt);
+  });
+
+  it.each([
+    ["１９９５年生まれ", "年生", "[１９９５年 せんきゅうひゃくきゅうじゅうごねん]生まれ"],
+    ["三年後半", "後", "[三年 さんねん]後半"],
+  ])("gives nothing of a word that the levels hide, %s", async (text, tail, shown) => {
+    const html = `<p>${text}</p>`;
+    const found = await resolveFuriganaBatch(
+      extractSurfacesFromHtml(html, allKanji),
+      wrapBetterSqlite(dict!),
+      wrapBetterSqlite(ext!),
+      { includeNames: false, includeCounters: true },
+    );
+    const { ruleLevels } = alwaysShowInjectedFurigana;
+    const none = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
+    const map = new Map(Object.entries(found));
+    // Only the level of what the reading would come from is on, and not that of the word.
+    const level = map.get(tail)?.wordJlpt;
+    const ofTail = level ? `n${level}` : "nonJouyou";
+    const settings = {
+      ...alwaysShowInjectedFurigana,
+      showNames: false,
+      showCounters: true,
+      ruleLevels: Object.fromEntries(
+        Object.keys(ruleLevels).map((rule) => [
+          rule,
+          rule === "matchWordLevel" ? { ...none, [ofTail]: true } : none,
+        ]),
+      ) as typeof ruleLevels,
+    };
+    const page = applyFuriganaToHtml(html, map, allKanji, settings);
+    expect(page.replace(/<ruby>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1 $2]")).toBe(`<p>${shown}</p>`);
+  });
+
+  it("looks behind and in front no further than the paragraph, and past the ruby of a book", async () => {
+    expect(await read("<p>二日</p><p>後に</p>")).toBe("<p>[二日 ふつか]</p><p>[後 のち]に</p>");
+    expect(await read("<p>十四回</p><p>数え</p>")).toContain("[十四回 じゅうよんかい]");
+    const inRuby = await read("<p><ruby>二日<rt>ふつか</rt></ruby>後に</p>");
+    expect(inRuby).toContain("[後 ご]に");
+  });
+
+  /** As the reader asks for it with counters off. */
+  const read = async (html: string) => {
+    const surfaces = extractSurfacesFromHtml(html, allKanji);
+    const found = await resolveFuriganaBatch(
+      surfaces,
+      wrapBetterSqlite(dict!),
+      wrapBetterSqlite(ext!),
+      { includeNames: false, includeCounters: false },
+    );
+    const map = new Map(Object.entries(found));
+    const shown = applyFuriganaToHtml(html, map, allKanji, {
+      ...alwaysShowInjectedFurigana,
+      showNames: false,
+      showCounters: false,
+      ruleLevels: {
+        ...alwaysShowInjectedFurigana.ruleLevels,
+        matchWordLevel: { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true },
+      },
+    });
+    return shown.replace(/<ruby>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1 $2]");
+  };
+
+  it.each([
+    ["１８歳で", "[１８歳 じゅうはっさい]で"],
+    ["三冊と", "[三冊 さんさつ]と"],
+    ["１２人の", "[１２人 じゅうににん]の"],
+    ["一九四五年に", "[一九四五年 せんきゅうひゃくよんじゅうごねん]に"],
+    // Words of the dictionary, in digits too.
+    ["２０歳の", "[２０歳 はたち]の"],
+    ["二時と２時", "[二時 にじ]と[２時 にじ]"],
+    ["１時に", "[１時 いちじ]に"],
+    ["十分だ", "[十分 じゅうぶん]だ"],
+    // What goes on behind a count, and what does not.
+    ["６年生の", "[６年 ろくねん][生 せい]の"],
+    ["１５分間", "[１５分 じゅうごふん][間 かん]"],
+    ["四年後に", "[四年 よねん][後 ご]に"],
+    ["１９９５年生まれ", "[１９９５年 せんきゅうひゃくきゅうじゅうごねん][生 う]まれ"],
+    ["六人出て", "[六人 ろくにん][出 で]て"],
+    ["２０年間", "[２０ にじゅう][年間 ねんかん]"],
+    ["２００５年頃", "[２００５年 にせんごねん][頃 ころ]"],
+    // A number that is not read with its counter.
+    ["何百人も", "[何百 なんびゃく][人 にん]も"],
+    ["四分の一", "[四 よん][分の一 ぶんのいち]"],
+    ["４分の３", "[４ よん][分 ぶん]の３"],
+    // The end of such a number is read with the counter as it is alone, but not ふたり.
+    ["五六匹", "[五 ご][六匹 ろっぴき]"],
+    ["十何人", "[十 じゅう][何人 なんにん]"],
+    ["十何台", "[十 じゅう][何 なん][台 だい]"],
+    ["十一二人", "[十一 じゅういち][二 に][人 にん]"],
+    ["三四分の一", "[三 さん][四 よん][分の一 ぶんのいち]"],
+    ["２ヶ月と３か月", "[２ヶ月 にかげつ]と[３か月 さんかげつ]"],
+    ["紙数五枚", "[紙数 しすう][五枚 ごまい]"],
+    // 後 and 間 behind a length of time, and where they are not of it.
+    ["六ヶ月間", "[六ヶ月 ろっかげつ][間 かん]"],
+    ["六個月で", "[六個月 ろっかげつ]で"],
+    ["十日間の", "[十日 とおか][間 かん]の"],
+    ["二日後に", "[二日 ふつか][後 ご]に"],
+    ["二週間後で", "[二週間 にしゅうかん][後 ご]で"],
+    ["五分後から", "[五分 ごぶ][後 ご]から"],
+    ["一年半後に", "[一年半 いちねんはん][後 ご]に"],
+    ["第四分団", "[第四 だいよん][分団 ぶんだん]"],
+    ["十數人", "[十數 じゅうすう][人 にん]"],
+    ["一番後ろ", "[一番 いちばん][後 うし]ろ"],
+    ["十代後半", "[十代 じゅうだい][後半 こうはん]"],
+    ["三日間隔", "[三日 みっか][間隔 かんかく]"],
+    ["二人の間", "[二人 ふたり]の[間 あいだ]"],
+    // The word behind a count, whatever else is on the page.
+    ["特に一番長い", "[特 とく]に[一番 いちばん][長 なが]い"],
+    ["特に一番人気の", "[特 とく]に[一番 いちばん][人気 にんき]の"],
+    ["４５人生徒", "[４５人 よんじゅうごにん][生徒 せいと]"],
+    ["５年長い", "[５年 ごねん][長 なが]い"],
+    ["２０２０年度", "[２０２０ にせんにじゅう][年度 ねんど]"],
+    // A word that ends in 一, and one that a count is besides.
+    ["２０２０年度に", "[２０２０ にせんにじゅう][年度 ねんど]に"],
+    ["三個所で", "[三 さん][個所 かしょ]で"],
+    ["第二本部長", "[第二 だいに][本部長 ほんぶちょう]"],
+    ["第二本部", "[第二 だいに][本部 ほんぶ]"],
+    // Not 第二, whether 年度 is one word or, as behind any count that is a word, 二十年 is.
+    ["第二十年度", "[第 だい][二十年 にじゅうねん][度 ど]"],
+    ["第十五年度", "[第 だい][十五 じゅうご][年度 ねんど]"],
+    ["今一人前の", "[今 いま][一人前 いちにんまえ]の"],
+    ["日本一人気の", "[日本一 にほんいち][人気 にんき]の"],
+    ["単一種類", "[単一 たんいつ][種類 しゅるい]"],
+    ["５年後日本が", "[５ ご][年後 ねんご][日本 にほん]が"],
+    ["１６年間取り引き", "[１６ じゅうろく][年間 ねんかん][取り引 とりひ]き"],
+    ["二年間借りて", "[二 に][年間 ねんかん][借 か]りて"],
+    [
+      "１９９５年後期日程",
+      "[１９９５年 せんきゅうひゃくきゅうじゅうごねん][後期 こうき][日程 にってい]",
+    ],
+    ["３日間東京に", "[３日 みっか][間 かん][東京 とうきょう]に"],
+    ["２年後輩出身の", "[２年 にねん][後輩 こうはい][出身 しゅっしん]の"],
+    ["半分後で", "[半分 はんぶん][後 あと]で"],
+    ["同一種類", "[同一 どういつ][種類 しゅるい]"],
+    ["唯一人間", "[唯一 ゆいいつ][人間 にんげん]"],
+    ["唯一人の", "[唯 ただ][一人 ひとり]の"],
+    ["十八番と第十八番", "[十八番 おはこ]と[第 だい][十八番 じゅうはちばん]"],
+    ["八本と８本", "[八本 はっぽん]と[８本 はっぽん]"],
+    ["七人", "[七人 しちにん]"],
+    ["三三五五", "[三三五五 さんさんごご]"],
+    ["數百人", "[數百 すうひゃく][人 にん]"],
+    ["第十九階", "[第 だい][十九階 じゅうきゅうかい]"],
+    ["二世紀末に", "[二 に][世紀末 せいきまつ]に"],
+    ["１２分野", "[１２ じゅうに][分野 ぶんや]"],
+    ["１００人中１５人", "[１００人 ひゃくにん][中 なか][１５人 じゅうごにん]"],
+    ["第２１回", "[第 だい][２１回 にじゅういっかい]"],
+    ["十四、五歳", "[十四 じゅうし]、[五歳 ごさい]"],
+    ["十一、二人", "[十一 じゅういち]、[二 に][人 にん]"],
+  ])("%s", async (text, shown) => {
+    expect(await read(`<p>${text}</p>`)).toBe(`<p>${shown}</p>`);
   });
 });
 

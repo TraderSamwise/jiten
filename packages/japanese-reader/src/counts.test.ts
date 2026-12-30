@@ -110,6 +110,8 @@ describe("the count under a tap", () => {
     ["一九|四五年に", ["千九百四十五", "年"]],
     ["二〇|一〇年に", ["二千十", "年"]],
     ["三|〇歳の", ["三十", "歳"]],
+    ["日数|四週間の", ["四", "週間"]],
+    ["定數五|百年を", ["五百", "年"]],
   ])("%s", (marked, count) => expect(found(marked)).toEqual(count));
 
   it.each([
@@ -117,6 +119,9 @@ describe("the count under a tap", () => {
     "1・|25倍の",
     "1、|500円の",
     "何|百人もの",
+    "數|百人もの",
+    "数|10人の",
+    "何|一人として",
     "2.5|万人の",
     "1兆|5000億円の",
     "1兆2,|500億円の",
@@ -191,6 +196,19 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["|十八番だ", "十八番", "おはこ"],
     ["3|番組の", "番組", "ばんぐみ"],
     ["20|年間も", "年間", "ねんかん"],
+    // 後 and 間 behind a length of time, and longer words.
+    ["六ヶ月|間も", "間", "かん"],
+    ["十日|間の", "間", "かん"],
+    ["二日|後に", "後", "ご"],
+    ["二日後|に来た", "に", "に"],
+    ["五分|後から", "後", "ご"],
+    ["三年|間の", "年間", "ねんかん"],
+    ["半年|後に", "後", "ご"],
+    ["一時間半|後の", "後", "ご"],
+    ["一番|後ろの", "後ろ", "うしろ"],
+    ["二日の|後に", "後に", "のちに"],
+    ["五分|間隔で", "間隔", "かんかく"],
+    ["二日|間も", "二日間", "ふつかかん"],
     ["４０|分の１だ", "分の１", "ぶんのいち"],
   ])("%s is a word as before", async (marked, span, kana) => {
     const [matched, , reading, count] = await tap(marked);
@@ -212,6 +230,35 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     expect(offered).toEqual(["name", undefined, "はちだい"]);
   });
 
+  it("gives 後 and 間 behind a length of time in auto mode too", async () => {
+    expect((await tap("二日|後に来た", autoLookupWithOffset)).slice(0, 3)).toEqual([
+      "後",
+      "後",
+      "ご",
+    ]);
+    expect((await tap("六ヶ月|間も", autoLookupWithOffset)).slice(0, 3)).toEqual([
+      "間",
+      "間",
+      "かん",
+    ]);
+  });
+
+  it.each([
+    ["この数年", "間に", "数年間"],
+    ["あの三日", "間の", "間"],
+    ["六ヶ月", "間に", "間"],
+    ["十年", "後の", "年後"],
+    ["二日", "後に", "後"],
+    ["そのすぐ", "後に", "後に"],
+  ])("begins right where the selection does, %s|%s", async (prefix, text, word) => {
+    const found: string[] = [];
+    await selectionLookup(text, wrap(dict!), ({ matchedText }) => found.push(matchedText), {
+      prefix,
+      extendedDb: wrap(ext!),
+    });
+    expect(found[0]).toBe(word);
+  });
+
   it("is no name of a word that begins in it, 年生", async () => {
     expect((await tap("小学6|年生が", autoLookupWithOffset))[0]).toBe("6年");
   });
@@ -230,6 +277,22 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
   });
 
   it.each([
+    ["六ヶ月間も", "間", "かん"],
+    ["三年間の", "間", "かん"],
+    ["二日後に", "後", "ご"],
+    ["二週間後で", "後", "ご"],
+    ["３年後輩", "後輩", "こうはい"],
+    ["二人の間", "間", "あいだ"],
+  ])("gives 後 and 間 in the drag %s", async (text, word, kana) => {
+    const found: LookupResult[] = [];
+    await selectionLookup(text, wrap(dict!), (result) => found.push(result), {
+      extendedDb: wrap(ext!),
+    });
+    const alone = found.find(({ matchedText }) => matchedText === word);
+    expect(alone?.entries[0].kana[0].text).toBe(kana);
+  });
+
+  it.each([
     ["18歳で三冊", ["18歳 じゅうはっさい", "で", "三冊 さんさつ"]],
     ["18歳と19歳", ["18歳 じゅうはっさい", "と", "19歳 じゅうきゅうさい"]],
     ["18歳は18歳だ", ["18歳 じゅうはっさい", "は", "だ"]],
@@ -238,6 +301,9 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["15分間", ["15分 じゅうごふん", "分間"]],
     ["5分間", ["5分", "分間"]],
     ["3分だけ", ["3分", "だけ"]],
+    ["一時間後にどんな", ["一時間", "後", "に", "どんな"]],
+    ["10分後には", ["10分", "後", "には"]],
+    ["七日間にわたって", ["七日", "間", "にわたって"]],
     ["12人中", ["12人 じゅうににん", "中"]],
     ["100人中15人", ["100人 ひゃくにん", "中", "15人 じゅうごにん"]],
     ["50人中3人", ["50人 ごじゅうにん", "中", "3人"]],

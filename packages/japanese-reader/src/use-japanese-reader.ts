@@ -286,10 +286,9 @@ function getReadingSources(
   ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>,
 ): Pick<ReaderTransformSettingsSnapshot, "dictDb" | "extendedDb"> {
   if (shipsOwnRuby(source, rawContent)) return { dictDb: null, extendedDb: null };
-  return {
-    dictDb: hasInjectedFuriganaActive(showNames, showCounters, ruleLevels) ? dictDb : null,
-    extendedDb: showNames || showCounters ? extendedDb : null,
-  };
+  // The readings of counts are in the extended one, whatever the settings for names and counters.
+  const isActive = hasInjectedFuriganaActive(showNames, showCounters, ruleLevels);
+  return { dictDb: isActive ? dictDb : null, extendedDb: isActive ? extendedDb : null };
 }
 
 async function buildInjectedFuriganaKanjiSet(

@@ -74,7 +74,7 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
 
   it.each([
     ["1月[7日]付けの手紙", "7日: ７日"],
-    ["2[ヶ月]間", "ヶ月: ヶ月"],
+    ["2[ヶ月]間", "2ヶ月: ヶ月"],
   ])("%s keeps the count", async (sentence, expected) => {
     expect(await taps(sentence)).toContain(expected);
   });
