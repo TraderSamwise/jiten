@@ -182,6 +182,25 @@ describe("a trip", () => {
     },
   );
 
+  it("goes on after one more answer on a date gone back to", async () => {
+    await studyDaily("Pacific/Auckland", "2026-04-06", 100, "08:00"); // up to 14 July
+    setClock("Pacific/Honolulu", "2026-07-13T22:00:00");
+    await answer();
+    setClock("Pacific/Honolulu", "2026-07-15T19:00:00");
+    expect(await streak()).toBe(100);
+    await answer();
+    expect(await streak()).toBe(101);
+  });
+
+  it("goes on so with a later reset hour too", async () => {
+    await studyDaily("Europe/Berlin", "2026-04-06", 100, "00:30", 0);
+    setClock("Europe/Berlin", "2026-07-14T01:00:00"); // the 13th with a day from 3
+    await answer(3);
+    setClock("Europe/Berlin", "2026-07-15T12:00:00");
+    await answer(3);
+    expect(await streak()).toBe(101);
+  });
+
   it("counts a date once that a flight west repeats", async () => {
     setClock("Asia/Tokyo", "2026-07-14T09:00:00");
     await answer();
@@ -398,7 +417,10 @@ describe("random histories", () => {
         now,
         (from, to) =>
           [from.shift, to.shift].every((shift) => missedBy(shift, from.time, to.time)) &&
-          dayNumber(from.time, from.shift) + 1 < dayNumber(to.time, to.shift),
+          answers.every(
+            ({ time, shift }) =>
+              time > from.time || dayNumber(time, shift) + 1 < dayNumber(to.time, to.shift),
+          ),
       );
       expect(await streak(resetHour), `history ${n}`).toBe(daysBy(run, ({ shift }) => shift));
       const dates = new Set(answers.map(({ time, shift }) => dayNumber(time, shift)));

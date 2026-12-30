@@ -12,29 +12,46 @@ export interface StreakInfo {
   longest: number;
 }
 
-/** Whether no date lies between two times as the learner saw them, or by one clock for both. */
-const isNextOrSame = (earlier: ClockedTime, later: ClockedTime) =>
-  [
-    [earlier.shift, later.shift],
-    [earlier.shift, earlier.shift],
-    [later.shift, later.shift],
-  ].some(([from, to]) => dayNumber(later.time, to) - dayNumber(earlier.time, from) <= 1);
+/** Answers with no day missed between them. */
+interface Run {
+  last: ClockedTime;
+  newest: number;
+  /** The different dates that the learner's clocks showed, which are the days of the calendar. */
+  dates: Set<number>;
+}
 
-/** The different days that the learner's clocks showed, which are the days of the calendar. */
-const countStudied = (run: ClockedTime[]) =>
-  new Set(run.map(({ time, shift }) => dayNumber(time, shift))).size;
+/** The date that the learner's clock showed. */
+const dateOf = ({ time, shift }: ClockedTime) => dayNumber(time, shift);
+
+/**
+ * Whether a time goes on with a run: its date follows the newest there, which after a flight west
+ * need not be that of the last answer, or by the clock of either no day lies between the two.
+ */
+function goesOn({ last, newest }: Run, next: ClockedTime): boolean {
+  return (
+    dateOf(next) - newest <= 1 ||
+    [last.shift, next.shift].some(
+      (shift) => dayNumber(next.time, shift) - dayNumber(last.time, shift) <= 1,
+    )
+  );
+}
 
 export function measureStreak(answers: ClockedTime[], now: ClockedTime): StreakInfo {
-  const sorted = [...answers].sort((a, b) => a.time - b.time);
-  const runs: ClockedTime[][] = [];
-  for (const [i, answer] of sorted.entries())
-    if (i > 0 && isNextOrSame(sorted[i - 1], answer)) runs.at(-1)!.push(answer);
-    else runs.push([answer]);
-
-  const last = sorted.at(-1);
+  const runs: Run[] = [];
+  for (const answer of [...answers].sort((a, b) => a.time - b.time)) {
+    let run = runs.at(-1);
+    if (!run || !goesOn(run, answer)) {
+      run = { last: answer, newest: -Infinity, dates: new Set() };
+      runs.push(run);
+    }
+    run.last = answer;
+    run.newest = Math.max(run.newest, dateOf(answer));
+    run.dates.add(dateOf(answer));
+  }
+  const latest = runs.at(-1);
   return {
-    current: last && isNextOrSame(last, now) ? countStudied(runs.at(-1)!) : 0,
-    longest: Math.max(0, ...runs.map(countStudied)),
+    current: latest && goesOn(latest, now) ? latest.dates.size : 0,
+    longest: Math.max(0, ...runs.map(({ dates }) => dates.size)),
   };
 }
 
