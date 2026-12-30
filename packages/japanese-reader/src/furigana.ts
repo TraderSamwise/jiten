@@ -1794,18 +1794,19 @@ function standsBetween(
   if (/^.[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
   const count = countAt(text, start);
   const own = countOf(surface);
-  if (!own) {
-    // 3時 in 3時間, and 二世 in 二世紀末, where 世紀末 is a word.
-    if (count?.start === start && count.end > end && ![...surface].every(isOfNumber)) return false;
-    return !entry.isCounter || !(beginsInsideNumber(before, surface) || (count?.end ?? 0) > end);
-  }
-  // It is ににん in 十一、二人, and not ふたり.
-  if (count?.isRestOfRange) return own.counter !== "人" || own.number !== "二";
-  if (entry.isCountedWord || !entry.isCounter) {
-    const isFraction = own.counter === "分" && !count && /^[のノ]/.test(behind);
-    return !isFraction && !beginsInsideNumber(before, surface);
-  }
-  if (count?.start !== start || count.end !== end) return false;
+  // 3時 in 3時間 and in 二三時間, and 二世 in 二世紀末, where 世紀末 is a word.
+  const goesOn = (countAt(surface + behind, 0)?.end ?? 0) > surface.length;
+  if (goesOn && ![...surface].every(isOfNumber)) return false;
+  if (!own) return true;
+  // The end of a number is read as it is alone, 六匹 in 五六匹, but it is ににん in 十一、二人 and 一二人.
+  const isEnd = beginsInsideNumber(before, surface);
+  const isOnlyAlone = own.counter === "人" && /^[一二]$/.test(own.number);
+  if ((isEnd || count?.isRestOfRange) && isOnlyAlone) return false;
+  if (count?.isRestOfRange) return true;
+  if (own.counter === "分" && !count && /^[のノ]/.test(behind)) return false;
+  if (!entry.isCounter) return !isEnd;
+  if (entry.isCountedWord) return true;
+  if (!isEnd && (count?.start !== start || count.end !== end)) return false;
   return !wordsOutOfCounter(own.counter, behind).some((word) => furiganaMap.get(word)?.endsCount);
 }
 
