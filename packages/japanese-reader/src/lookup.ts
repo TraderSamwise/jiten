@@ -719,16 +719,14 @@ function isKanaChar(ch?: string): boolean {
  * fused to the front of a loanword. Katakana into hiragana is left open,
  * because that is how ググる, サボる and ノックする are built, and the long
  * vowel mark and the iteration marks are not treated as katakana here: they
- * attach to kana of either script (ねー, そうねー).
+ * attach to kana of either script (ねー, そうねー). Nor is a vowel, a small kana
+ * or ン that stands alone, as books write へエ, まア, ちょッと and あかン坊.
+ * `next` is the two characters behind the span: は|イ is the front of はイエス and はイ・ビョンホン, not of はイ・・・.
  */
-function startsInHiraganaAndReachesKatakana(substr: string): boolean {
-  const first = substr.codePointAt(0);
-  if (first === undefined || first < 0x3041 || first > 0x309f) return false;
-  for (const ch of substr) {
-    const code = ch.codePointAt(0)!;
-    if (code >= 0x30a1 && code <= 0x30fa) return true;
-  }
-  return false;
+function startsInHiraganaAndReachesKatakana(substr: string, next = ""): boolean {
+  if (!/^[ぁ-ゟ]/.test(substr)) return false;
+  const run = /[ァ-ヺ]([ァ-ヺー]|・(?!・))/.exec(substr + next);
+  return (!!run && run.index < substr.length) || /[カ-ヂツ-モヤユヨ-ヲヴ-ヺ]/.test(substr);
 }
 
 function isKanjiChar(ch?: string): boolean {
@@ -1115,6 +1113,53 @@ function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
       tags.every((sense) => isParticleSense(sense) || sense.every((tag) => FUNCTION_TAGS.has(tag)))
     );
   });
+}
+
+/** Behind these stands neither a particle nor the end of a word. */
+const SENTENCE_START = /(^|[\s。．！？!?「『（(〔［【〈《“"])$/;
+const isParticleOfOneKana = (word: string) => word.length === 1 && PARTICLE_OF_ONE_KANA.test(word);
+
+interface FoundAt {
+  result: LookupResult;
+  start: number;
+}
+
+/**
+ * Whether the shorter of two answers is only the front of the longer, where a sentence begins: へ of へえ and
+ * 芝 of しばし, which score more as they are common. それ of それは is not, as it leaves a particle, nor is もう
+ * of もうこわくない, whose next word reaches further than もうこ 猛虎.
+ */
+async function cutsWordAtStart(
+  text: string,
+  { result: longer, start }: FoundAt,
+  { result: shorter, start: shorterStart }: FoundAt,
+  { lookupOnce, prefetch }: ReturnType<typeof makeEntryCache>,
+): Promise<boolean> {
+  const [word, front] = [longer.matchedText, shorter.matchedText];
+  if (shorterStart !== start || !word.startsWith(front)) return false;
+  // As one word ひどい風 is a bad cold, ひどい風邪.
+  if (hasKanji(word) || longer.deinflectReasons.length > 0) return false;
+  if (!SENTENCE_START.test(text.slice(0, start))) return false;
+  // That of a quotation stands there too: 今日は！　とすぼめた is not 賭す.
+  if (front === "と") return false;
+  const left = word.slice(front.length);
+  if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) return false;
+  // The next word may be of one kana, この子 and その木, or begin with it.
+  if (/^[こそあど]の$/.test(front) && left.length === 1) return false;
+
+  const rest = text.slice(start + front.length);
+  const reachesFurther: string[] = [];
+  for (let len = left.length + 1; len <= Math.min(rest.length, 8); len++) {
+    reachesFurther.push(rest.slice(0, len));
+  }
+  await prefetch(reachesFurther);
+  for (const candidate of reachesFurther.flatMap(deinflect)) {
+    const entries = await lookupOnce(candidate.word);
+    if (entries.some((entry) => entry.common && entryAdmitsTapInflection(candidate, entry))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** もう and また, which are usually in kana. なお and みな are 直す and 見なす in なおしている and みなしている. */
@@ -2453,7 +2498,8 @@ async function tapOnce(
       // than the best and a condemned span would still shield the rest.
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
-      if (startsInHiraganaAndReachesKatakana(substr)) continue;
+      if (startsInHiraganaAndReachesKatakana(substr, text.slice(start + len, start + len + 2)))
+        continue;
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
@@ -2673,6 +2719,7 @@ async function tapOnce(
       continue;
     }
 
+    if (await cutsWordAtStart(text, bestOverall, bestForLength, caches.entries)) continue;
     if (bestForLength.score > bestOverall.score) {
       bestOverall = bestForLength;
     }

@@ -2480,6 +2480,73 @@ character to every other in 500 sentences, asked more than 1.9 taps for a charac
   その事故 and the like, mended since, see "A phrase does not begin or end inside a word of kanji".
 - **The best answer that ends with the particle**, not the particle itself. It gave 谷 for に in 持ちだったに and とは in ことは.
 
+### A word that opens a sentence is not cut short
+
+2026-12-31, JTN-245. へえ answered へ, やあ や, しばし 芝 and もうすぐ 申す, at every start of a sentence. A common word scores 120
+more, and one more kana only 70. So a rare word loses to each common one that is a kana shorter: へえ 265 to へ 315, もうすぐ 405
+to もうす 455. それは and それ have the same shape, 335 to 385, and there the shorter one is right.
+
+Where a sentence begins no particle can stand, nor the end of a word. So there (`SENTENCE_START`: nothing before it, a space or
+line break, 。, ！, ？ or an opening bracket), of two answers in kana that begin alike, the shorter does not win (`cutsWordAtStart`):
+
+- **if it is a particle of one kana**, but と, which a quotation has in front of it: 今日は！　とすぼめた is not 賭す, or
+- **if what it leaves over is no such particle**: ぐ of もうすぐ. それは leaves は, so it stays それ.
+- **Unless the next word reaches further**, a common one, inflected or not: もう|これ and もう|こわくない are not 猛虎.
+- **Nor does one more kana win over この, その, あの and どの**: この|子 is not 海鼠子, この|ご婦人 not この期 and その|うなり声 not 嗉嚢.
+
+Words with a kanji and inflected forms are not touched, so counts and その事故 are as before. As one word ひどい風 is ひどい風邪, and
+できましたら no form of 出来る.
+
+**へエ and ちょッと** were refused for another reason. No span could run from hiragana into katakana, or はイ of はイエス and にキ of にキリスト would
+be words. But that is the front of a loanword, with more katakana or a single ・ behind it. A vowel, a small ァィゥェォッャュョ or ン that stands alone is mostly
+there for stress, and may be in a word now, anywhere in a sentence. In the books へエ is most of them, then まア, さア, ちょッと and じゃア.
+
+Against `master` with JTN-192 in it:
+
+| taps, right entry first                             | before |  after | won | lost |
+| --------------------------------------------------- | -----: | -----: | --: | ---: |
+| Tatoeba, the first word of 20,452 sentences in kana | 19,043 | 19,123 |  85 |    5 |
+| the same in auto mode                               | 18,872 | 18,952 |  85 |    5 |
+| Tatoeba, every tap in 2,000 sentences, 33,730       | 28,505 | 28,504 |   1 |    2 |
+| 10,223 other first words                            |  9,547 |  9,577 |  35 |    5 |
+| 15,081 first words, their sentences all in kana     | 13,434 | 13,470 |  45 |    9 |
+| 2,547 sentences in kana dragged whole, 19,894 words | 16,916 | 16,918 |   2 |    0 |
+
+It is a matter of books more than of modern sentences. Of the 39,550 different first words of the paragraphs in the 147 books, 928
+change. Read from each part, 100 at random, of which one no longer changes since:
+
+| changed in the books              | better | wrong before and after | worse |
+| --------------------------------- | -----: | ---------------------: | ----: |
+| the first word, by the first rule |     61 |                     38 |     1 |
+| around a katakana alone           |     87 |                      9 |     4 |
+
+In Bocchan 29 of 37,411 taps change, in auto mode too: 26 are better, そんなら, そりゃ and イナゴ, and 3 were wrong before as well. A tap
+takes 2% longer, and up to 6% on a first word.
+
+**Accepted, by name:**
+
+- いいよ, いいぞ, これぞ, そうだね, ほらね, ねね, そんなん and おまえら are one word, where the index has いい, これ, そうだ, ほら, ね, そんな and おまえ.
+- わがこゝに is 我が子, いいこだね いい子 and おてを in kana お手. アーッ is one word, where it was アー.
+- オカミがこう云うと keeps 丘, as ミがこう is read as 磨こう, and かのいたく喜びて keeps か.
+- **だつて** in old books is 駄津, a fish, where it was だ. つ for っ is not read as such by any tap.
+- More words of old kana go from one wrong answer to another: さう 候, ゆふ 油布, やう 夜雨. So do foreign names: リーロフ, ダニエル.
+- A katakana that is a label or a name of itself: 答えはイです has はい, 答えはウです 這う and 空欄にイを 二位. So has レトリバーはイく 俳句.
+- Around a katakana alone: ンだ in 云ふンだ is 札 with the ふ, 家にアいねえ has 似合い, ただイといった 多大 and 謂わッして わっ.
+
+**Not mended:** あんなに, さては, よもや and ちと leave a particle over. A kanji alone, 木下, and forms such as しかり are other questions. ようやくやんだ
+has くやんだ, which begins in the word before and not at a start.
+
+**Rejected:**
+
+- **An adverb, a conjunction or a cry wins also if it leaves a particle.** On 5,782 first words 13 won and 18 lost, mostly
+  ここに 個々に and それを. With expressions among them, それは and これは, 14 won and 83 lost.
+- **Only words that belong in kana may win.** 72 won and 13 lost for 83 and 6: オウム and いかだ are lost.
+- **Only a next word that belongs in kana stops it.** 85 won and 23 lost: うわさ, お金.
+- **Only a next word in its dictionary form stops it.** もうこわくない had 猛虎, よくきこえない 翌期 and なんていったの 南庭.
+- **Inflected forms may win.** しぐれて and ひるみ were won in the books, but できましたら became てく.
+- **この and その as any other word.** It won nothing, and in sentences all in kana it lost 70: そのき, このこ, そのひ.
+- **ツ among the katakana for stress.** Old books write it for っ: なツて had 夏 and だツた 川獺.
+
 ### A verb on a stem lends its class
 
 A tap in それはひどすぎたと思う answered 火, 途 and 過ぎる (JTN-226). It inflects a word only if its tags name a class that inflects, and
@@ -4396,7 +4463,8 @@ answer and nothing newly gains one.
   read as にキ (二期) and にキリ (煮切り) — a particle fused to the front of a
   loanword. Katakana into hiragana stays open, because that is how ググる,
   サボる and ノックする are built, and the long vowel and iteration marks are not
-  counted as katakana because they attach to kana of either script (ねー).
+  counted as katakana because they attach to kana of either script (ねー). Nor, since
+  JTN-245, is a vowel, a small kana or ン that stands alone: へエ, ちょッと.
 
 - **A deinflected answer now also offers the word the page spells.** 駆られる is
   entry 1636460 in its own right as well as the passive of 駆る (1244840), and
