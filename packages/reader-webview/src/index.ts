@@ -109,8 +109,7 @@ declare const window: Window & {
     const offset = caret.offset;
 
     // Check we actually tapped on a Japanese character
-    const charAtTap = node.textContent!.charAt(offset);
-    if (!charAtTap || !isJapanese(charAtTap)) return;
+    if (!isJapanese(node.textContent!, offset)) return;
 
     // Ignore taps that resolve to off-screen columns (highlight would bleed through edge)
     const tapRange = document.createRange();

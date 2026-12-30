@@ -222,10 +222,10 @@ export function entriesMeantBy<T extends ReadWord>(
   if (spelledSo.length === 0) return [...entries];
   // With no noun and no number in front it is no suffix and no counter: 的 is まと, 歳 とし.
   const alone = entries.filter((entry) => !isSuffix(entry) && !isOnlyCounter(entry));
-  const usual =
-    kunReadings && wordOfLoneKanji(alone.length > 0 ? alone : entries, word, kunReadings);
+  const possible = alone.length > 0 ? alone : entries;
+  const usual = kunReadings && wordOfLoneKanji(possible, word, kunReadings);
   if (usual) {
-    return entries.filter(
+    return possible.filter(
       (entry) =>
         entry === usual ||
         (ownsKanji(usual, word) && ownsKanji(entry, word) && entry.jlptLevel === usual.jlptLevel),

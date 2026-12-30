@@ -51,6 +51,20 @@ function paintedByTheDevice(
 
 const CASES: { name: string; text: string; placements: BookmarkRunPlacements[] }[] = [
   {
+    name: "kanji of two code units, or kept for compatibility, in a run",
+    text: "彼を𠮟る。😀山﨑は𠮷野家へ。",
+    placements: [
+      { run: "彼を𠮟る", spans: [[2, 3]] },
+      {
+        run: "山﨑は𠮷野家へ",
+        spans: [
+          [0, 2],
+          [3, 4],
+        ],
+      },
+    ],
+  },
+  {
     name: "a span inside a run that starts further back",
     text: "助手席に座る。",
     placements: [{ run: "助手席に座る", spans: [[0, 3]] }],

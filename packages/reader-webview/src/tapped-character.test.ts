@@ -91,6 +91,20 @@ describe("the character under a point", () => {
     expect(characterAt(at(0, 0.75))).toBe("は");
   });
 
+  it("may end the node before the one that the gap is in", () => {
+    const at = show('<p>それ<span class="bookmarked-word">杏子</span>は</p>');
+    const range = document.createRange();
+    range.setStart(document.querySelector("p")!.lastChild!, 0);
+    document.caretRangeFromPoint = () => range;
+    expect(characterAt(at(3, 0.75))).toBe("子");
+  });
+
+  it("is that of the word whose reading hangs over the one before it", () => {
+    const at = show("<p>で<ruby>志<rt>こころざし</rt></ruby>は</p>");
+    document.elementFromPoint = () => document.querySelector("rt");
+    expect(characterAt(at(0, 0.75))).toBe("志");
+  });
+
   /** Chromium's box for the base of a ruby takes in the room its reading needs. */
   it("is the nearer of two whose boxes overlap, on either side of a long reading", () => {
     const at = show("<p>日<ruby>私<rt>わたし</rt></ruby>は</p>");
