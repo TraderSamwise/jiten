@@ -8,6 +8,7 @@ import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ReducedMotionConfig, ReduceMotion } from "react-native-reanimated";
 import { AuthProvider, useAuth } from "@/lib/auth";
+import { useAccountFlags } from "@/hooks/useAccountFlags";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
@@ -93,6 +94,7 @@ function LeaveAuthScreen() {
 
 function AppShell({ children }: { children: React.ReactNode }) {
   const { isSignedIn, isLoaded, userId, signOut, getToken } = useAuth();
+  const areFlagsKnown = useAccountFlags();
   const onAuthScreen = useOnAuthScreen();
   const [authTimedOut, setAuthTimedOut] = useState(false);
 
@@ -120,7 +122,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [isLoaded, onAuthScreen]);
 
-  if (!isLoaded && !authTimedOut) return null;
+  if ((!isLoaded && !authTimedOut) || !areFlagsKnown) return null;
 
   const effectiveUserId = userId ?? "local";
 
