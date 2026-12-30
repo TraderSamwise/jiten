@@ -1472,6 +1472,63 @@ async function spanCutsAWord(
   return false;
 }
 
+/** The longest word of kanji only that `cutsKanjiWord` looks for. */
+const MAX_KANJI_WORD = 5;
+
+/**
+ * Whether a phrase begins or ends inside a word of kanji: 筆を置く in 鉛筆を置く, その事 in その事故. `spanCutsAWord`
+ * would also refuse 人気がある in 日本人気がある for 日本人, so that word must reach the end of the kanji or
+ * another word, and no word that begins earlier may end at the phrase, as 今日 does in 今日気がつく.
+ */
+async function cutsKanjiWord(
+  text: string,
+  start: number,
+  end: number,
+  lookupMany: (words: string[]) => Promise<Map<string, ReaderDictEntry[]>>,
+): Promise<boolean> {
+  for (const at of [start, end]) {
+    let head = at;
+    while (head > 0 && isKanjiChar(text[head - 1])) head--;
+    let tail = at;
+    while (tail < text.length && isKanjiChar(text[tail])) tail++;
+    if (head === at || tail === at) continue;
+    // 国民 in 日本国民 is no phrase, and 7日 in 7日付け and 一ヶ月 in 一ヶ月間 are counts.
+    const isPhrase = at === start ? end > tail : start < head && !isOfNumber(text[start]);
+    if (!isPhrase) continue;
+
+    const words = new Set<string>();
+    for (let from = head; from < tail; from++) {
+      for (let to = from + 1; to <= Math.min(tail, from + MAX_KANJI_WORD); to++) {
+        words.add(text.slice(from, to));
+      }
+    }
+    const found = await lookupMany([...words]);
+    const isWord = (from: number, to: number) =>
+      !!found.get(text.slice(from, to))?.some((entry) => entry.common);
+    const isOneOrNothing = (from: number, to: number) =>
+      from === to || (to - from > 1 && isWord(from, to));
+
+    for (let from = head; from < at; from++) {
+      for (let to = at + 1; to <= tail; to++) {
+        if (!isWord(from, to)) continue;
+        const [others, rest] =
+          at === start
+            ? [range(head, from).some((earlier) => isWord(earlier, at)), isOneOrNothing(to, tail)]
+            : [
+                range(to + 1, tail + 1).some((later) => isWord(at, later)),
+                isOneOrNothing(head, from),
+              ];
+        if (rest && !others) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function range(from: number, to: number): number[] {
+  return Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
+}
+
 export function chooseAutoLookupResults(
   wordResults: LookupResult[],
   nameResults: LookupResult[],
@@ -2198,6 +2255,8 @@ async function tapOnce(
   // 一歩 is not paid for its front. A word that is no count, 一刻 in いっこください,
   // proves nothing against 一個.
   const longerCountStarts = new Set<number>();
+  // The が of 天気がよい, known from 気がよい. No longer word begins there, as がよい 通い.
+  const particlesOfCutPhrases = new Set<number>();
 
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     // Valid start positions: substring must contain the tap position
@@ -2221,6 +2280,7 @@ async function tapOnce(
       // than the best and a condemned span would still shield the rest.
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
+      if (len > 1 && particlesOfCutPhrases.has(start)) continue;
       if (startsInHiraganaAndReachesKatakana(substr)) continue;
       if (beginsInsideNumber(text.slice(0, start), substr)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
@@ -2249,6 +2309,7 @@ async function tapOnce(
       // span as written found nothing — にしては is an entry in its own right
       // and must not be answered with にしても, which merely happens to be the
       // commoner of the two.
+      let isCut: boolean | null = null;
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
@@ -2284,6 +2345,15 @@ async function tapOnce(
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
         if (entries.length > 0) {
+          isCut ??= await cutsKanjiWord(text, start, start + len, lookupCuttable);
+          if (isCut) {
+            let particle = start;
+            while (isKanjiChar(text[particle])) particle++;
+            if (particle > start && PARTICLE_OF_ONE_KANA.test(text[particle])) {
+              particlesOfCutPhrases.add(particle);
+            }
+            break;
+          }
           const surface = candidate.inDigits ? candidate.word : substr;
           let sortedEntries = sortEntriesForMatchedSurface(
             entries,
