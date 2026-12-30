@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getUserDrizzle } from "@/db/drizzle";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
-import { dayNumber, getDayShift, getLogicalToday, shiftDay } from "./day-boundary";
+import { dayNumber, getDayShift, shiftDay } from "./day-boundary";
 import { logPracticeEvent, recordConfusion } from "./practice-logger";
 import {
   buildDayConfusionClusters,
@@ -155,6 +155,33 @@ describe("a trip", () => {
     expect(await getCurrentStreak(db, undefined, 3)).toEqual({ current: 1, longest: 1 });
   });
 
+  it.each([
+    ["Asia/Tokyo", "America/Los_Angeles"],
+    ["Europe/Berlin", "America/Los_Angeles"],
+    ["America/Los_Angeles", "Asia/Tokyo"],
+    ["Asia/Tokyo", "Europe/Berlin"],
+    ["America/New_York", "Pacific/Auckland"],
+  ])(
+    "goes on from %s to %s for who studies on every date, at whatever hours",
+    async (home, away) => {
+      const hours = ["03", "06", "09", "12", "15", "18", "21", "23"];
+      for (const before of hours)
+        for (const after of hours) {
+          raw.exec("DELETE FROM practice_events");
+          for (const date of ["2026-07-18", "2026-07-19", "2026-07-20"]) {
+            setClock(home, `${date}T${before}:30:00`);
+            await answer();
+          }
+          const last = Date.now();
+          setClock(away, `2026-07-21T${after}:10:00`);
+          if (Date.now() < last) continue; // no flight is that fast
+          expect(await streak(), `from ${before} to ${after}, before the answer`).toBe(3);
+          await answer();
+          expect(await streak(), `from ${before} to ${after}`).toBe(4);
+        }
+    },
+  );
+
   it("counts a date once that a flight west repeats", async () => {
     setClock("Asia/Tokyo", "2026-07-14T09:00:00");
     await answer();
@@ -211,6 +238,21 @@ describe("the statistics of a day in another zone", () => {
   });
 });
 
+it("the review of a day opens with a session whose start is damaged", async () => {
+  setClock("Europe/Berlin", "2026-07-14T12:00:00");
+  await logPracticeEvent(drizzle, {
+    entryId: 1,
+    practiceMode: "flashcard",
+    resetHour: 3,
+    correct: true,
+    sessionId: "damaged",
+  });
+  raw.exec(`INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms,
+    total_items, correct_count) VALUES ('damaged', 'damaged', 'flashcard', '', 1000, 1, 1)`);
+  const [session] = await getDaySessionsWithEvents(db, "2026-07-14", undefined, 3);
+  expect(session).toMatchObject({ startedAt: new Date().toISOString(), totalItems: 1 });
+});
+
 describe("answers from before their clock was stored", () => {
   it("keep the streak on a trip once there is one answer from home", async () => {
     await studyDaily("Europe/Berlin", "2026-09-20", 99, "12:00");
@@ -221,6 +263,17 @@ describe("answers from before their clock was stored", () => {
     wait(14 * HOUR);
     setZone("America/Los_Angeles");
     expect(await streak()).toBe(100);
+  });
+
+  it("do so in a list of their own too", async () => {
+    await studyDaily("Europe/Berlin", "2026-09-20", 100, "12:00");
+    forgetClocks();
+    raw.exec("UPDATE practice_events SET list_id = 'a'");
+    wait(HOUR);
+    await answer(); // in no list
+    wait(13 * HOUR);
+    setZone("America/Los_Angeles");
+    expect((await getCurrentStreak(db, "a", 3)).current).toBe(100);
   });
 
   it("go by the device's clock without one, and have the streak back at home", async () => {
@@ -340,8 +393,12 @@ describe("random histories", () => {
     for (let n = 0; n < 100; n++) {
       const { answers, resetHour } = await live(skips);
       const now = { time: Date.now(), shift: getDayShift(new Date(), resetHour) };
-      const run = since(answers, now, (from, to) =>
-        [from.shift, to.shift].every((shift) => missedBy(shift, from.time, to.time)),
+      const run = since(
+        answers,
+        now,
+        (from, to) =>
+          [from.shift, to.shift].every((shift) => missedBy(shift, from.time, to.time)) &&
+          dayNumber(from.time, from.shift) + 1 < dayNumber(to.time, to.shift),
       );
       expect(await streak(resetHour), `history ${n}`).toBe(daysBy(run, ({ shift }) => shift));
       const dates = new Set(answers.map(({ time, shift }) => dayNumber(time, shift)));
@@ -360,7 +417,9 @@ describe("random histories", () => {
         .run(new Date(updatedAt).toISOString());
       const now = { time: Date.now(), shift: getDayShift(new Date(), resetHour) };
       const run = since(answers, now, (from, to) =>
-        clocks.every((shift) => missedBy(shift, from.time, to.time)),
+        clocks.every((one) =>
+          clocks.every((other) => dayNumber(from.time, one) + 1 < dayNumber(to.time, other)),
+        ),
       );
       const clocked = run.filter(({ time }) => time >= updatedAt);
       const isOfClockedDay = ({ time }: Given) =>

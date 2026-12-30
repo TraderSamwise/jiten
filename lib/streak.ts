@@ -12,11 +12,13 @@ export interface StreakInfo {
   longest: number;
 }
 
-/** Whether no study day lies between two times, by the clock of one of them. */
+/** Whether no date lies between two times as the learner saw them, or by one clock for both. */
 const isNextOrSame = (earlier: ClockedTime, later: ClockedTime) =>
-  [earlier.shift, later.shift].some(
-    (shift) => dayNumber(later.time, shift) - dayNumber(earlier.time, shift) <= 1,
-  );
+  [
+    [earlier.shift, later.shift],
+    [earlier.shift, earlier.shift],
+    [later.shift, later.shift],
+  ].some(([from, to]) => dayNumber(later.time, to) - dayNumber(earlier.time, from) <= 1);
 
 /** The different days that the learner's clocks showed, which are the days of the calendar. */
 const countStudied = (run: ClockedTime[]) =>
@@ -41,18 +43,16 @@ type StoredTime = { time: number; shift: number | null };
 
 /**
  * The same with old answers among them. Nobody noted their clock, so each that the learner is
- * known to have had is tried for all of them, the device's (`clockHere`) and those stored since,
+ * known to have had is tried for all of them, the device's (`clockHere`) and those `stored` since,
  * and the longest streak holds. One on a day that has answers with a clock is of that day.
  */
 export function measureStreakWithOld(
   answers: StoredTime[],
   now: ClockedTime,
   clockHere: (time: number) => number,
+  stored: number[],
 ): StreakInfo {
   const clocked = answers.filter((answer): answer is ClockedTime => answer.shift != null);
-  if (clocked.length === answers.length) return measureStreak(clocked, now);
-
-  const stored = [...new Set(clocked.map(({ shift }) => shift))];
   const dayOf = (time: number, shift: number) => `${dayNumber(time, shift)} by ${shift}`;
   const days = new Set(clocked.map(({ time, shift }) => dayOf(time, shift)));
   const streaks = [clockHere, ...stored.map((shift) => () => shift)].map((guess) =>

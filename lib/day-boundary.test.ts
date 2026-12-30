@@ -1,5 +1,12 @@
 import { describe, test, expect, vi } from "vitest";
-import { getDayLabel, getDayStartISO, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
+import {
+  countDays,
+  getDayLabel,
+  getDayStartISO,
+  getLogicalToday,
+  shiftDay,
+  sqlDayExpr,
+} from "./day-boundary";
 
 describe("getDayLabel", () => {
   test.each([
@@ -14,6 +21,11 @@ describe("getDayLabel", () => {
     expect(getDayLabel(date, resetHour)).toBe(expected);
     expect(date.getTime()).toBe(time);
   });
+});
+
+test("a damaged date is no day, and no error either", () => {
+  expect(getDayLabel(new Date(""), 3)).toContain("NaN");
+  expect(countDays(new Date(""), new Date(), 3)).toBeNaN();
 });
 
 test("shiftDay moves over the end of a month", () => {

@@ -2,7 +2,7 @@ import { answersOf, cardsIn, isWordIn, singleList } from "./list-scope";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import {
-  dayByShift,
+  dayNumber,
   getDayShift,
   getDayStartISO,
   getLogicalToday,
@@ -364,6 +364,12 @@ export async function getCurrentStreak(
     [tomorrow, ...answers.args],
   );
 
+  // Of every list: a clock that the learner had is one for all their answers.
+  const clocks = days.some(({ shift }) => shift == null)
+    ? await userDb.getAllAsync<{ shift: number }>(
+        "SELECT DISTINCT day_shift as shift FROM practice_events WHERE day_shift IS NOT NULL",
+      )
+    : [];
   const clockHere = (time: number) => getDayShift(new Date(time), resetHour);
   const now = Date.now();
   return measureStreakWithOld(
@@ -372,6 +378,7 @@ export async function getCurrentStreak(
     ),
     { time: now, shift: clockHere(now) },
     clockHere,
+    clocks.map(({ shift }) => shift),
   );
 }
 
@@ -433,12 +440,6 @@ export interface DaySessionDetail {
   totalItems: number;
   correctCount: number;
   entries: DayEntryResult[];
-}
-
-/** The day a session began, by the clock of an answer in it, as its summary has none. */
-function getSessionDay(startedAt: string, dayShift: number | null, resetHour: number): string {
-  const start = new Date(startedAt);
-  return dayByShift(start.getTime(), dayShift ?? getDayShift(start, resetHour));
 }
 
 export async function getDaySessionsWithEvents(
@@ -522,8 +523,11 @@ export async function getDaySessionsWithEvents(
     }
 
     const totalCorrect = sessEvents.filter((e) => e.correct).length;
-    const isBegunHere =
-      sessInfo && getSessionDay(sessInfo.startedAt, sessEvents[0].dayShift, resetHour) === day;
+    // Its summary has no clock, so it goes by that of its answers.
+    const [first] = sessEvents;
+    const dayOf = (at: string) =>
+      dayNumber(Date.parse(at), first.dayShift ?? getDayShift(new Date(at), resetHour));
+    const isBegunHere = sessInfo && dayOf(sessInfo.startedAt) === dayOf(first.reviewedAt);
     /** How much of the session's time falls on this day, by its answers. */
     const share = sessEvents.length / (answersIn.get(sessKey) ?? sessEvents.length);
 

@@ -2,8 +2,8 @@
  * Day boundary utilities for configurable study-day reset hour.
  * If the current local time is before resetHour, the logical day is the previous calendar day.
  *
- * A day is a `YYYY-MM-DD` label. Do not make one with toISOString() alone, which
- * gives the day it is in Greenwich.
+ * A day is a `YYYY-MM-DD` label. Do not make one with toISOString(), which gives
+ * the day it is in Greenwich.
  */
 
 const MINUTE_MS = 60_000;
@@ -21,13 +21,14 @@ export function getDayShift(date: Date, resetHour: number): number {
 export const dayNumber = (time: number, shift: number) =>
   Math.floor((time + shift * MINUTE_MS) / DAY_MS);
 
-/** The same as `YYYY-MM-DD`. */
-export const dayByShift = (time: number, shift: number) =>
-  new Date(dayNumber(time, shift) * DAY_MS).toISOString().slice(0, 10);
-
 /** Returns `YYYY-MM-DD` for the logical day, by the device's clock. */
 export function getDayLabel(date: Date, resetHour: number): string {
-  return dayByShift(date.getTime(), getDayShift(date, resetHour));
+  const day = [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+  return date.getHours() < resetHour ? shiftDay(day, -1) : day;
 }
 
 /** The day so many days after a day, or before it. */
