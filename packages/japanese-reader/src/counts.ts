@@ -71,15 +71,16 @@ export interface CountOnPage {
 
 /** A number, the one before it and the comma between them: 五 is fifteen in 十四、五歳. */
 const RANGE =
-  /([0-9０-９〇一二三四五六七八九十百千万億]+)[、,，・]([0-9０-９〇一二三四五六七八九十百千万億]+)$/;
-const POWERS = ["", "十", "百", "千", "万"];
+  /([0-9０-９〇一二三四五六七八九十百千万億兆]+)[、,，・]([0-9０-９〇一二三四五六七八九十百千万億]+)$/;
+const POWERS = ["", "十", "百", "千", "万", "億"];
 
 /** Whether `number` only goes on from the end of the one before: 十四、五, 百四、五十. Not 二、三 or 10、11. */
 export function isRestOfRange(before: string, number: string): boolean {
   const [, first, second] = RANGE.exec(before + number) ?? [];
   if (!first || second !== number) return false;
+  if (/兆./.test(first)) return true;
   const [, power, last] =
-    /([十百千万])([一二三四五六七八])$/.exec(numberInKanji(first) ?? "") ?? [];
+    /([十百千万億])([一二三四五六七八])$/.exec(numberInKanji(first) ?? "") ?? [];
   // In 十四、五万 the 万 is of both.
   const [, next, nextPower] =
     /^([二三四五六七八九])([十百千]?)[万億]?$/.exec(numberInKanji(second) ?? "") ?? [];
@@ -104,11 +105,14 @@ export function countAt(text: string, at: number): CountOnPage | null {
     // 何百人, 3.5倍 and 1・25倍.
     if (/([何数幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．・]?)$/.test(before)) return null;
     // 1、500円 and 一、五〇〇円.
-    const isGroup = /^[0-9０-９〇一二三四五六七八九]{3}$/.test(digits);
+    const isGroup = /^[0-9０-９〇一二三四五六七八九]{3}(?![0-9０-９〇一二三四五六七八九])/.test(
+      digits,
+    );
     if (isGroup && /[0-9０-９〇一二三四五六七八九][,，、]$/.test(before)) return null;
-    // 40分の1 is a fraction.
-    if (counter === "分" && /^[のノ][0-9０-９〇一二三四五六七八九十百千万億]/.test(text.slice(end)))
-      return null;
+    // 40分の1 and 五万分一 are fractions, but 十分一人で is not.
+    const isFraction =
+      /^([のノ][0-9０-９〇一二三四五六七八九十百千万億]|[一1１](?![\u4e00-\u9fff]))/;
+    if (counter === "分" && isFraction.test(text.slice(end))) return null;
     // Minutes have no 第, so 分 is of 分団 in 第2分団.
     if (counter === "分" && before.endsWith("第")) return null;
     return {
