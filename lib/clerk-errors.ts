@@ -15,6 +15,9 @@ export const NO_CONNECTION =
   "The sign-in service could not be reached. Check your connection and try again.";
 export const WRONG_CODE =
   "That code is not right. Check that it is the one from the latest email, or have a new one sent.";
+/** After a code that was right, for a step that the pages do not have. */
+export const NOT_ENOUGH =
+  "Your code was right, but the sign-in service asks for something that Jiten cannot do yet. Please write to us: the address is on the support page.";
 const TOO_MANY_TRIES = "There were too many tries. Please wait a few minutes and try again.";
 
 const SENTENCES: Record<string, string> = {

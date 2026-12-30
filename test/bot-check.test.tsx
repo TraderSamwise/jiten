@@ -53,5 +53,5 @@ it("shows in the form, and lets a person who does it sign up", async () => {
   act(() => check!.options["before-interactive-callback"]());
   expect(place.style.minHeight).toBe("68px");
   await act(async () => check!.options.callback("token"));
-  await screen.findByText(/We sent a verification code to/);
+  await screen.findByLabelText("Verification code");
 });

@@ -4,9 +4,16 @@ import { useSignUp } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
 import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
 import { PageLinks } from "@/components/PageLinks";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
-import { answered, clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
+import {
+  answered,
+  clerkErrorMessage,
+  NOT_ENOUGH,
+  NOT_LOADED,
+  SignInError,
+} from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
 import { useSafeGoBack } from "@/lib/navigation";
 
@@ -43,7 +50,7 @@ function SignUpScreen() {
     setLoading(true);
     try {
       const result = await answered(signUp, (r) => r.attemptEmailAddressVerification({ code }));
-      if (result.status !== "complete") throw new Error(`Clerk wants more: ${result.status}`);
+      if (result.status !== "complete") throw new SignInError(NOT_ENOUGH, { cause: result.status });
       await setActive({ session: result.createdSessionId });
     } catch (err) {
       setError(clerkErrorMessage(err, "Verification failed"));
@@ -118,9 +125,9 @@ function SignUpScreen() {
           </>
         ) : (
           <>
-            <Text className="text-muted-foreground text-center mb-4">
-              We sent a verification code to {email}
-            </Text>
+            <AnnouncedText className="text-muted-foreground text-center mb-4">
+              {`We sent a verification code to ${email}`}
+            </AnnouncedText>
 
             <CodeField value={code} onChangeText={setCode} onSubmitEditing={handleVerify} />
 
