@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** For which list an answer given in Marked for Review counts. Both screens are the real ones. */
+/** Flags in two lists, and for which one an answer to them counts. The screens are the real ones. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import {
@@ -8,13 +8,16 @@ import {
   leaveStudy,
   openBench,
   openScreen,
+  flip,
   openStudy,
   press,
+  pressFlag,
   settle,
   shown,
   spellLikeWord1,
   studyList,
   useStudyClock,
+  wait,
   type StudyBench,
 } from "./study-screen";
 import MarkedForReview from "@/app/(tabs)/lists/marked-for-review";
@@ -27,6 +30,7 @@ import {
   getTodaySummary,
 } from "@/lib/practice-stats";
 import { rankSmartCandidates } from "@/lib/smart-review";
+import { useListsStore } from "@/stores/lists";
 
 const RESET_HOUR = 3;
 const DAY = "2026-03-10";
@@ -116,6 +120,72 @@ describe.each(["srs", "simple_srs"] as const)("Marked for Review of a list (%s)"
     ]);
     expect(await getLeechCards(bench.db, LIST, 1)).toMatchObject([{ entryId: 2 }]);
     expect(await getLeechCards(bench.db, OTHER, 1)).toEqual([]);
+  });
+
+  describe("a word flagged in both lists on one day", () => {
+    /** Taps the flag of the word that a list asks first, which is word 1. */
+    async function tapFlagIn(listId: string) {
+      studyList(listId);
+      await openStudy();
+      expect(shown()).toBe(1);
+      await flip();
+      await pressFlag();
+      cleanup();
+      await wait(60_000);
+    }
+    const flags = async ({ db }: StudyBench) =>
+      (
+        await db.getAllAsync<{ list_id: string }>(
+          "SELECT list_id FROM review_marks WHERE entry_id = 1 ORDER BY marked_at",
+        )
+      ).map((mark) => mark.list_id);
+    async function flagInBoth() {
+      const bench = await openLists();
+      await tapFlagIn(LIST);
+      await tapFlagIn(OTHER);
+      return bench;
+    }
+
+    it("has a flag in each, and one taken off leaves the other", async () => {
+      const bench = await flagInBoth();
+      expect(await flags(bench)).toEqual([LIST, OTHER]);
+      await tapFlagIn(OTHER);
+      expect(await flags(bench)).toEqual([LIST]);
+      await tapFlagIn(OTHER);
+      await tapFlagIn(LIST);
+      expect(await flags(bench)).toEqual([OTHER]);
+    });
+
+    it("is asked once by All Lists, as the list flagged last asks and counts it", async () => {
+      const bench = await flagInBoth();
+      await bench.db.runAsync("UPDATE lists SET front_faces = ? WHERE id = ?", [
+        '["english"]',
+        OTHER,
+      ]);
+      await useListsStore.getState().load(bench.db);
+      const marked = await chooseFlagged(bench);
+      expect(
+        await bench.db.getAllAsync("SELECT entry_id FROM list_entries WHERE list_id = ?", [marked]),
+      ).toEqual([{ entry_id: 1 }]);
+      expect(
+        await bench.db.getFirstAsync("SELECT front_faces FROM lists WHERE id = ?", [marked]),
+      ).toEqual({ front_faces: '["english"]' });
+      await openStudy();
+      await press(/^Pass/);
+      await leaveStudy();
+      expect(await today(bench, OTHER)).toMatchObject({ reviews: 1, sessions: 1 });
+      expect(await today(bench, LIST)).toMatchObject({ reviews: 0 });
+      expect(await today(bench, null)).toMatchObject({ reviews: 1, sessions: 1 });
+    });
+
+    it("weighs once in the Smart Review of each", async () => {
+      const { db } = await flagInBoth();
+      for (const listId of [LIST, OTHER]) {
+        const ranked = await rankSmartCandidates(db, listId, 7, RESET_HOUR);
+        expect(ranked.map(({ entryId }) => entryId)).toEqual([1]);
+        expect(ranked[0].score).toBeCloseTo(1, 2);
+      }
+    });
   });
 
   it("leaves the schedule alone, and has the next Smart Review ask a missed word first", async () => {

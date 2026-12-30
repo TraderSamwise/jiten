@@ -137,12 +137,6 @@ function MarkedForReviewScreen() {
       const now = new Date().toISOString();
       const tempId = `_marked_${Date.now()}`;
 
-      // Study the flags the way their deck is studied. Flags from several
-      // decks (the All Lists scope) have no one deck to follow.
-      const sourceListIds = new Set(marks.map((m) => m.listId));
-      const sourceList =
-        sourceListIds.size === 1 ? lists.find((l) => l.id === marks[0].listId) : undefined;
-
       // Deduplicate marks by entryId+kanjiLiteral. The newest comes first, and stays.
       const seen = new Set<string>();
       const uniqueMarks: MarkEntry[] = [];
@@ -153,6 +147,12 @@ function MarkedForReviewScreen() {
           uniqueMarks.push(mark);
         }
       }
+
+      // Study the flags the way their deck is studied. Flags from several
+      // decks (the All Lists scope) have no one deck to follow.
+      const sourceListIds = new Set(uniqueMarks.map((m) => m.listId));
+      const sourceList =
+        sourceListIds.size === 1 ? lists.find((l) => l.id === uniqueMarks[0].listId) : undefined;
       const flags = describeFlags(uniqueMarks);
       await insertEphemeralList(userDb, tempId, `Marked — ${label}`, sourceList, now, flags);
 

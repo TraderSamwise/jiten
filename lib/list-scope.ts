@@ -49,9 +49,9 @@ export function smartListIdFor(sourceListId: string): string {
 }
 
 /**
- * Where the answers that count for a list are stored, or those of all lists: a Smart Review
- * stores them under a list of its own, and so does Marked for Review (`listFlaggedIn()`), but
- * they are answers to the words of this one.
+ * Where the answers that count for a list are stored, or those of all lists. A Smart Review
+ * stores them under a list of its own, and Marked for Review under that same one
+ * (`listFlaggedIn()`), but they are answers to the words of this one.
  */
 export const answersOf = (listId?: string | null): ListScope =>
   listId ? listSet([listId, smartListIdFor(listId)]) : EVERY_LIST;
