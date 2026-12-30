@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi } from "vitest";
 import { getDayLabel, getDayStartISO, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
 
 describe("getDayLabel", () => {
@@ -30,5 +30,9 @@ test("sqlDayExpr goes by the device's clock too", () => {
 });
 
 test("getLogicalToday is the label of the current time", () => {
-  expect(getLogicalToday(3)).toBe(getDayLabel(new Date(), 3));
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 2, 7, 2, 59) });
+  expect(getLogicalToday(3)).toBe("2026-03-06");
+  vi.setSystemTime(new Date(2026, 2, 7, 3));
+  expect(getLogicalToday(3)).toBe("2026-03-07");
+  vi.useRealTimers();
 });
