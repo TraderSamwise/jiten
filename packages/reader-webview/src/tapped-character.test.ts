@@ -9,7 +9,7 @@ import {
 } from "../../../test/vertical-layout";
 import { pressedRunAt } from "./furigana-pin";
 import { state } from "./state";
-import { getAbsText, resolveCaretAt, resolveCharacterAt } from "./text";
+import { getSelectedText, resolveCaretAt, resolveCharacterAt } from "./text";
 import { setupTouchHandlers } from "./touch";
 
 /** Lay out a page, and find a point on a character of it by its place in the text. */
@@ -222,5 +222,7 @@ it("cuts no kanji in half in the text around a drag", () => {
   show(`<p>${text}</p>`);
   const cuts = Array.from(text.slice(10), (_, at) => [at, at + 10]);
   expect(cuts.some(([from, to]) => !text.slice(from, to).isWellFormed())).toBe(true);
-  for (const [from, to] of cuts) expect(getAbsText(from, to).isWellFormed(), `${from}`).toBe(true);
+  for (const [from, to] of cuts)
+    for (const part of Object.values(getSelectedText(from, to)))
+      expect(part.isWellFormed(), `${from}`).toBe(true);
 });

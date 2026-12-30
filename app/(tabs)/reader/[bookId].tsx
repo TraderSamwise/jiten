@@ -195,7 +195,8 @@ function HighlightToolbar({
     key: d.label,
     label: d.label,
     onPress: () => {
-      const encoded = encodeURIComponent(tooltip.text);
+      // One search field, which a drag over two paragraphs would give two lines.
+      const encoded = encodeURIComponent(tooltip.text.replace(/\s*\n\s*/g, ""));
       Linking.openURL(d.url(encoded)).catch(() => {
         Linking.openURL(d.store);
       });

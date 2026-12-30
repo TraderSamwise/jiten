@@ -127,8 +127,8 @@ declare const window: Window & {
 
     const text = before + after;
     const tapOffset = before.length; // index of tapped char within combined window
-    // The whole run as well: the window above clips runs at both ends and
-    // fuses paragraphs, so a bookmark placement cannot be looked up in it.
+    // The whole run as well: the window above clips runs at both ends, so a
+    // bookmark placement cannot be looked up in it.
     const run = tappedRun(node, offset);
 
     // Instant heuristic highlight
