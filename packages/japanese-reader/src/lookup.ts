@@ -1,4 +1,4 @@
-import { classifyReaderReadingPattern } from "@tradersamwise/jiten-reader-core";
+import { classifyReaderReadingPattern, wordInNewForms } from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
   AUTO_DUAL_MIN_MATCH_LENGTH,
@@ -2323,9 +2323,12 @@ async function tapOnce(
   const cutsWordHere = async (start: number, end: number) => {
     const words = kanjiWordsAtEdges(text, start, end);
     if (words.length === 0) return false;
-    const found = await lookupCuttable(words);
-    const isWord = (word: string) => !!found.get(word)?.some((entry) => entry.common);
-    return cutsKanjiWord(text, start, end, isWord);
+    // 事實 in その事實 is listed as 事実.
+    const spellings = (word: string) => [word, wordInNewForms(word) ?? word];
+    const found = await lookupCuttable([...new Set(words.flatMap(spellings))]);
+    return cutsKanjiWord(text, start, end, (word) =>
+      spellings(word).some((spelling) => found.get(spelling)?.some((entry) => entry.common)),
+    );
   };
   const tapSurfaces = new Set<string>();
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
