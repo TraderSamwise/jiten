@@ -112,6 +112,7 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["|二十歳の", "二十歳", "はたち"],
     ["２０|歳未満の", "２０歳", "はたち"],
     ["２|分進む", "２分", "にふん"],
+    ["高校2|年生だ", "2年生", "にねんせい"],
     ["|三本の", "三本", "さんぼん"],
     ["|十八番だ", "十八番", "おはこ"],
     ["3|番組の", "番組", "ばんぐみ"],
@@ -137,15 +138,28 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     expect(offered).toEqual(["name", undefined, "はちだい"]);
   });
 
-  it("is one word of a drag", async () => {
-    const words: LookupResult[] = [];
-    await selectionLookup("18歳で三冊", wrap(dict!), (word) => words.push(word), {
-      extendedDb: wrap(ext!),
-    });
-    expect(words.map(({ matchedText, countReading }) => [matchedText, countReading])).toEqual([
-      ["18歳", "じゅうはっさい"],
-      ["で", undefined],
-      ["三冊", "さんさつ"],
-    ]);
+  it("is no name of a word that begins in it, 年生", async () => {
+    expect((await tap("小学6|年生が", autoLookupWithOffset))[0]).toBe("6年");
+  });
+
+  it.each([
+    ["18歳で三冊", ["18歳 じゅうはっさい", "で", "三冊 さんさつ"]],
+    ["18歳と19歳", ["18歳 じゅうはっさい", "と", "19歳 じゅうきゅうさい"]],
+    ["6年生の妹", ["6年 ろくねん", "年生", "の", "妹"]],
+    ["15分間", ["15分 じゅうごふん", "分間"]],
+    ["5分間", ["5分", "分間"]],
+    ["12人中", ["12人 じゅうににん", "中"]],
+    ["1995年生まれ", ["1995年 せんきゅうひゃくきゅうじゅうごねん", "生まれ"]],
+    ["１０本の柱", ["１０本 じゅっぽん", "の", "柱"]],
+  ])("is one word of the drag %s", async (text, words) => {
+    const found: string[] = [];
+    await selectionLookup(
+      text,
+      wrap(dict!),
+      ({ matchedText, countReading }) =>
+        found.push(countReading ? `${matchedText} ${countReading}` : matchedText),
+      { extendedDb: wrap(ext!) },
+    );
+    expect(found).toEqual(words);
   });
 });

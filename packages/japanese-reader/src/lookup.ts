@@ -236,6 +236,13 @@ function isCounterSurfaceMatch(entry: ReaderDictEntry, hint: CounterHint): boole
   return entry.kanji.some((kanji) => hint.countedForms.has(kanji.text));
 }
 
+/** A counter or a suffix and nothing else, 年生 or 分間. */
+function isTail(entry: ReaderDictEntry): boolean {
+  return entry.senses.every(({ partOfSpeech }) =>
+    partOfSpeech?.every((tag) => /^(ctr|suf)$/.test(tag)),
+  );
+}
+
 function isCounterEntry(entry: ReaderDictEntry): boolean {
   return entry.senses.some((sense) => sense.partOfSpeech?.includes("ctr"));
 }
@@ -1349,9 +1356,10 @@ function chooseAutoLookupVariants(
   const bestName = taggedNames[0];
   // No word of the dictionary, so a name has to show here what it shows against a shorter word:
   // 八代 is mostly やしろ, but nobody was seen with 五十人, いとひと.
-  if (wordResult.countReading && bestName.matchedText.length === wordResult.matchedText.length) {
+  if (wordResult.countReading && bestName.matchedText.length <= wordResult.matchedText.length) {
     const { matchedText, nameMatches } = bestName;
-    return nameMayOverrideShorterWord(matchedText, nameMatches?.[0]?.freq)
+    return matchedText === wordResult.matchedText &&
+      nameMayOverrideShorterWord(matchedText, nameMatches?.[0]?.freq)
       ? [bestName, taggedWord]
       : [taggedWord];
   }
@@ -1751,6 +1759,26 @@ async function lookupWordsOfSelection(
     return answer;
   };
 
+  /** 年生 behind 6年, where 生 alone is なま. But 生まれ behind 1995年 is the longer word. */
+  const tailOfCount = async (start: number, end: number): Promise<LookupResult | null> => {
+    const selectionEnd = prefix.length + trimmed.length;
+    const tail = end < selectionEnd ? await tapAt(end) : null;
+    const from = tail?.matchStart ?? end;
+    const to = from + (tail?.matchedText.length ?? 0);
+    if (!tail || from <= start || from >= end || to > selectionEnd) return null;
+    if (!isTail(tail.entries[0])) return null;
+    const next = await findFirstWord(
+      dictDb,
+      surroundings.slice(0, end),
+      surroundings.slice(end, end + LONGEST_TAP),
+      lookupOnce,
+      new Set(),
+      counterHints,
+    );
+    return next && next.matchLength > to - end ? null : tail;
+  };
+
+  const seenCounts = new Set<string>();
   while (pos < trimmed.length) {
     // Skip punctuation and whitespace
     if (/[\s、。「」『』（）\u3000]/.test(trimmed[pos])) {
@@ -1784,14 +1812,23 @@ async function lookupWordsOfSelection(
     if (tapped && isTapped) {
       // A kanji standing alone keeps the order that a drag gives its words.
       const isLoneKanji = length === 1 && isKanjiChar(tapped.matchedText);
-      const isNew = !seenEntryIds.has(tapped.entries[0].id);
+      const isNew = tapped.countReading
+        ? !seenCounts.has(tapped.matchedText)
+        : !seenEntryIds.has(tapped.entries[0].id);
       const answers = isLoneKanji ? (await longestMatch(1))?.results : isNew ? [tapped] : [];
+      const isCount = countAt(surroundings, at)?.end === at + length;
+      const tail = isCount ? await tailOfCount(at, at + length) : null;
+      if (tail && !seenEntryIds.has(tail.entries[0].id)) answers?.push(tail);
       for (const answer of answers ?? []) {
-        const entries = answer.entries.filter(({ id }) => !seenEntryIds.has(id));
+        // 18歳 and 19歳 are both the entry 歳.
+        const entries = answer.countReading
+          ? answer.entries
+          : answer.entries.filter(({ id }) => !seenEntryIds.has(id));
+        if (answer.countReading) seenCounts.add(answer.matchedText);
         for (const { id } of entries) seenEntryIds.add(id);
         onResult(asWordLookupResult({ ...answer, entries, matchStart: undefined }));
       }
-      pos += length;
+      pos += tail ? tail.matchStart! + tail.matchedText.length - at : length;
       continue;
     }
 
@@ -2187,9 +2224,36 @@ async function countUnderTap(params: {
   const { start, end, counter, counterReading } = count;
   if (answer && answer.start < start) return null;
   if (answer?.start === start && answer.length >= end - start) return null;
-  // 番組 in 3番組 and 年間 in 20年間. But 目 behind a count is never 人目, the public eye.
+  const answerWith = (
+    entries: ReaderDictEntry[],
+    word: string,
+    to = end,
+    countReading?: string,
+  ): LookupResult =>
+    asWordLookupResult({
+      matchedText: text.slice(start, to),
+      entries: sortEntriesForMatchedSurface(entries, word, text.slice(to)),
+      deinflectReasons: [],
+      matchStart: start,
+      countReading,
+    });
+  const wordTo = async (to: number): Promise<LookupResult | null> => {
+    const written = text.slice(start, to);
+    for (const word of [inDictionaryDigits(written, text.slice(0, start)), written]) {
+      const entries = word ? await lookupOnce(word) : [];
+      if (word && entries.length > 0) return answerWith(entries, word, to);
+    }
+    return null;
+  };
   const after = /^[\u4e00-\u9fff]{0,3}/.exec(text.slice(end))![0];
-  if (after && after[0] !== "目") {
+  // 2年生 on 年 too, where 年生 is found.
+  for (let more = after.length; more > 0; more--) {
+    const longer = await wordTo(end + more);
+    if (longer) return longer;
+  }
+  // 番組 in 3番組 and 年間 in 20年間. But 目 and 中 are of the whole count: 十二人目 is not
+  // 人目, the public eye, and 10人中 not 人中, in public.
+  if (after && !/^[目中]/.test(after)) {
     const words: string[] = [];
     for (let from = 0; from < counter.length; from++) {
       for (let to = 1; to <= after.length; to++) {
@@ -2199,25 +2263,14 @@ async function countUnderTap(params: {
     const found = await lookupCuttable(words);
     if ([...found.values()].some((entries) => entries.some(({ common }) => common))) return null;
   }
-  const matchedText = text.slice(start, end);
-  const answerWith = (entries: ReaderDictEntry[], word: string, countReading?: string) =>
-    asWordLookupResult({
-      matchedText,
-      entries: sortEntriesForMatchedSurface(entries, word, text.slice(end)),
-      deinflectReasons: [],
-      matchStart: start,
-      countReading,
-    });
-  // 歳未満 hides it from a tap on 歳 in 20歳未満.
-  for (const word of [inDictionaryDigits(matchedText, text.slice(0, start)), matchedText]) {
-    const words = word ? await lookupOnce(word) : [];
-    if (word && words.length > 0) return answerWith(words, word);
-  }
+  // 歳未満 hides 20歳 from a tap on 歳 in 20歳未満.
+  const word = await wordTo(end);
+  if (word) return word;
   const entries = (await lookupOnce(counter)).filter(({ kana }) =>
     kana.some(({ text }) => text === counterReading),
   );
   const countReading = entries.length > 0 && (await readCount(count, extDb, lookupOnce));
-  return countReading ? answerWith(entries, counter, countReading) : null;
+  return countReading ? answerWith(entries, counter, end, countReading) : null;
 }
 
 /** What `smartLookupWithOffset` finds before it asks the next character. */
@@ -2237,8 +2290,6 @@ async function tapOnce(
   // 10人 cuts 人気 in 10人気. A counter or suffix is not cut: 30分|間, 11時|半.
   const lookupCuttable = async (words: string[]) => {
     const found = await lookupExactJapaneseMany(dictDb, words);
-    const isTail = (entry: ReaderDictEntry) =>
-      entry.senses.every(({ partOfSpeech: tags }) => tags?.every((tag) => /^(ctr|suf)$/.test(tag)));
     return new Map([...found].map(([word, entries]) => [word, entries.filter((e) => !isTail(e))]));
   };
   const tapSurfaces = new Set<string>();
