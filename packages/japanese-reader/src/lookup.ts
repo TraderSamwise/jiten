@@ -2396,8 +2396,17 @@ async function isVerbBehindKanji(
 ): Promise<boolean> {
   if (!tapCandidateStartsMidKanjiRun(text, start)) return false;
   const after = text.slice(start + surface.length);
-  if (/さ$/.test(surface) ? /^[んま]/.test(after) : /く$/.test(surface) && after[0] === "ん")
+  if (/さ$/.test(surface) ? /^[んまえ]/.test(after) : /く$/.test(surface) && after[0] === "ん")
     return false;
+  // 試食会って何 has a noun with 会 behind it. In 金払って and 二日立って the kanji is no such suffix.
+  if (/^.って$/u.test(surface)) {
+    const isSuffix = (tag: string) => tag === "suf" || tag === "n-suf";
+    const nouns = await lookupOnce(surface[0]);
+    const tags = nouns.flatMap(({ common, senses }) =>
+      common ? senses.flatMap(({ partOfSpeech }) => partOfSpeech ?? []) : [],
+    );
+    if (tags.some(isSuffix)) return false;
+  }
   const verbs: string[] = [];
   for (const candidate of candidates) {
     const { word, reasons } = candidate;
@@ -2419,7 +2428,7 @@ async function isVerbBehindKanji(
 
   let end = start;
   while (end < text.length && isKanjiChar(text[end])) end++;
-  for (let from = start - 1; from >= Math.max(0, start - 3) && isKanjiChar(text[from]); from--) {
+  for (let from = start - 1; from >= Math.max(0, start - 6) && isKanjiChar(text[from]); from--) {
     const isWholeRun = from === 0 || !isKanjiChar(text[from - 1]);
     const nouns = await lookupOnce(text.slice(from, end));
     if (nouns.some(({ common }) => common || isWholeRun)) return false;

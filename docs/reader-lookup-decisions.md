@@ -2775,18 +2775,21 @@ lifted from every reading of the piece, so その他多く is the noun 多く as
 - **A common word ends with its kanji**, 不安 in 不安そう.
 - **A word, common or not, is all the kanji there**, 九死 in 九死のうち and 感傷 in 感傷もうけて.
 - **A longer word of the dictionary begins with it**, 毎朝出ていく, 決勝惜しくも and 二回来たる. It pays the charge, as it shows no form, and 出てい would win.
-- **The form ends in さ before ん or ま, or in く before ん**: 相良さん is no 良さ, 左近さま no 近さ and 健太くん no 太く.
+- **The form ends in さ before ん, ま or え, or in く before ん**: 相良さん is no 良さ, 左近さま no 近さ, 健太くん no 太く and 健太さえ no 太さ.
+- **It ends in って and its kanji is a noun suffix as well**, 会, 語, 曲, 作 and 量: 試食会って何 and 人気曲って quote a noun. Of 21 verbs that win with って in the texts
+  only 割る has such a kanji, in 押割って.
 
 | Compared with `master`           | taps won | lost |
 | -------------------------------- | -------: | ---: |
 | 15,237 indexed Tatoeba sentences |       85 |    0 |
 | The 4,000 sentences              |       24 |    0 |
 
-Nothing else changes in the 15,237. In Bocchan and 9,790 lines of the books 103 taps change, and all were read: 101 are better, 二日立って, 四杯食おう and
+Nothing else changes in the 15,237. In Bocchan and 9,790 lines of the books 101 taps change, and all were read: 99 are better, 二日立って, 四杯食おう and
 何笑ってんの, and 慾得ずく is no better. Reading a first run found 相良さん, 九死のうち and 図抜けた, and a review 来たる, 出ていく and 健太くん.
 
 **Accepted:** 目見れば, 相識った and 背高く are as before, as 目見, 相識 and 背高 are words. A verb that the dictionary does not have, 打沈んだ and 投込んだ, is cut before
-its last kanji, as it was. って behind a name or a noun can be of a verb now, 太って in 健太って誰 and 会って in 説明会って何, as it looks like 金払って.
+its last kanji, as it was. って behind a name can be of a verb now, 太って in 健太って誰 and 勝って in 忠勝って, as it looks
+like 金払って, and so is 代って in 駐車場代って. Of 153 nouns before って that is the only one.
 
 **Rejected:** no charge without the first two cases. 28 taps were won and 9 lost in the 4,000 sentences, 年老いた, 堅苦しく, 不安そう and その他多く.
 
