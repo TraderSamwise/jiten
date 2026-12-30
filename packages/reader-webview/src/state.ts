@@ -46,7 +46,7 @@ export const state = {
   // The place last reported, which is where the page is unless a turn is animating.
   reportedPlace: 0,
 
-  // Pages turned on, less those turned back, since the document started.
+  // Pages turned on, less those turned back, since the document started or they were repeated.
   turnsSinceStart: 0,
 
   // Page animation setting

@@ -211,6 +211,13 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
     resize: () => window.dispatchEvent(new Event("resize")),
     terminate: () => act(() => hook.result.current.readerViewProps!.onContentProcessTerminated!()),
     jump: (percent: number) => act(() => hook.result.current.jumpToPercent(percent)),
+    /** What the page said reaches the hook, and before it has answered the slider is moved. */
+    hearsWhileJumping: (percent: number) =>
+      act(async () => {
+        const { readerViewProps, jumpToPercent } = hook.result.current;
+        for (const raw of toHook.splice(0)) readerViewProps!.onMessage(raw);
+        await jumpToPercent(percent);
+      }),
     close: async () => {
       hook.unmount();
       for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -515,6 +522,14 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
       reader.next();
       await reader.hookHears();
       await reader.jump(50);
+      await reader.settle();
+      expect(placeOf(firstLine())).toBe(TEXT.length / 2);
+    });
+
+    test("nor if it was moved while the reader's place was still being rendered", async () => {
+      const reader = await restarted();
+      reader.next();
+      await reader.hearsWhileJumping(50);
       await reader.settle();
       expect(placeOf(firstLine())).toBe(TEXT.length / 2);
     });

@@ -560,6 +560,7 @@ export function repeatTurns(): void {
     if (turns > 0) nextPage();
     else prevPage();
   }
+  state.turnsSinceStart = 0;
 }
 
 // During drag-select near left edge: scroll forward to reveal next column.
