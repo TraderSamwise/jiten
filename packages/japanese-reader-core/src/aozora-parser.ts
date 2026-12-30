@@ -91,7 +91,7 @@ function noteEmphasis(xhtml: string): string {
 }
 
 function blockNote(attributes: string): string {
-  const [, name, size] = /\bclass="(jisage|chitsuki)_(\d+)"/i.exec(attributes) ?? [];
+  const [, name, size] = /\bclass="(jisage|chitsuki)_(\d{1,3})"/i.exec(attributes) ?? [];
   if (!name) return "";
   if (/jisage/i.test(name)) return `［＃${size}字下げ］`;
   return Number(size) === 0 ? "［＃地付き］" : `［＃地から${size}字上げ］`;
@@ -105,7 +105,7 @@ const LEAD = /^(?:\s|&nbsp;|<(?!img\b)[^<>]*>)*/i;
 
 /** The blocks that a line can be in, as it is read from the start of a text to its end. */
 interface Blocks {
-  /** What comes before the first character of a line. */
+  /** What a line can begin with before its notes: the notes can be before or after its blanks. */
   lead: RegExp;
   /** Whether nothing is shown of a line. It has no notes then, or it would count as one. */
   isBlank: (line: string) => boolean;
@@ -142,15 +142,18 @@ function noteBlocks(xhtml: string): string {
   return noteLines(xhtml.split(LINES), { lead: LEAD, isBlank, follow, notes }).join("");
 }
 
-const BLOCK_NOTE = /［＃ここ(から|で)([^［］]*)］/g;
-const INDENT_OF_BLOCK =
-  /^(?:[\d０-９]+字下げ(?:、折り返して[\d０-９]+字下げ)?|改行天付き、折り返して[\d０-９]+字下げ)/;
-const END_OF_LINE_BLOCK = /^(?:地付き|地から[\d０-９]+字上げ)/;
+const BLOCK_NOTE = /［＃ここ(から|で)([^［］\n]*)］/g;
+/** In a book it is two at most. Each line of a block has it, so it is not to be as long as it likes. */
+const SIZE = "[\\d０-９]{1,3}字";
+const INDENT_OF_BLOCK = new RegExp(
+  `^(?:${SIZE}下げ(?:、折り返して${SIZE}下げ)?|改行天付き、折り返して${SIZE}下げ)`,
+);
+const END_OF_LINE_BLOCK = new RegExp(`^(?:地付き|地から${SIZE}上げ)`);
 
 /** What kind of block a note is on, and the note that a line in one that begins there has. */
 function blockOf([, edge, what]: RegExpMatchArray): { kind: string; note: string } {
   if (edge === "で") {
-    const kind = /^字下げ/.test(what) ? "indent" : /^(?:地|字上げ)/.test(what) ? "end" : "";
+    const kind = /字下げ/.test(what) ? "indent" : /地付き|字上げ/.test(what) ? "end" : "";
     return { kind, note: "" };
   }
   const indent = INDENT_OF_BLOCK.exec(what);
@@ -181,7 +184,7 @@ export function noteBlockLines(text: string): string {
   };
   const isBlank = (line: string) =>
     (open.size > 0 || line.includes("［＃ここ")) && textOf(readLine(line, "aozora")).trim() === "";
-  const lead = /^(?:\s|［＃ここ(?:から|で)[^［］]*］)*/;
+  const lead = /^(?:\s*［＃ここ(?:から|で)[^［］\n]*］)*/;
   return noteLines(text.split("\n"), {
     lead,
     isBlank,

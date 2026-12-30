@@ -228,7 +228,7 @@ describe("noteBlockLines", () => {
     [
       "each line of a block, and none after it",
       ["あ", "［＃ここから２字下げ］", "い", "　う", "［＃ここで字下げ終わり］", "え"],
-      ["あ", "［＃２字下げ］い", "　［＃２字下げ］う", "え"],
+      ["あ", "［＃２字下げ］い", "［＃２字下げ］　う", "え"],
     ],
     [
       "lines with the next block of a kind in place of the one before",
@@ -266,6 +266,22 @@ describe("noteBlockLines", () => {
         "［＃ここから６字下げ、折り返して７字下げ、２１字詰め］",
       ].concat(["い", "［＃ここで字下げ終わり］"]),
       ["［＃改行天付き、折り返して１字下げ］あ", "［＃６字下げ、折り返して７字下げ］い"],
+    ],
+    [
+      "none for a note that is broken in two, and the ones after it as they are",
+      [
+        "［＃ここから３字下げ、",
+        "折り返して５字下げ］",
+        "あ",
+        "［＃ここから２字下げ］",
+        "い",
+      ].concat(["［＃ここで字下げ", "終わり］", "う", "［＃ここで２字下げ終わり］", "え"]),
+      ["あ", "［＃２字下げ］い", "［＃２字下げ］う", "え"],
+    ],
+    [
+      "nothing for a number that no book has",
+      [`［＃ここから${"1".repeat(4)}字下げ］`, "あ", "［＃ここで字下げ終わり］"],
+      ["あ"],
     ],
     [
       "a block on the line of its text",

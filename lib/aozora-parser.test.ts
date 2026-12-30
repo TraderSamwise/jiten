@@ -8,6 +8,7 @@
 import { describe, test, expect } from "vitest";
 import {
   hasAozoraMarkup,
+  noteBlockLines,
   parseAozoraToHtml,
   plainTextToHtml,
   shownLength,
@@ -190,6 +191,11 @@ describe("Indent annotations", () => {
     expect(parseAozoraToHtml(text)).toBe(
       `<p><span style="display: block; margin-inline-start: ${style}">犬</p>`,
     );
+  });
+
+  test("dots on the space a line begins with stay in an indented block", () => {
+    const text = "［＃ここから２字下げ］\n　犬［＃「　犬」に傍点］\n［＃ここで字下げ終わり］";
+    expect(parseAozoraToHtml(noteBlockLines(text))).toContain('<em class="bouten">　犬</em>');
   });
 
   test("a note inside a line does not break it", () => {
