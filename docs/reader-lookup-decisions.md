@@ -2431,13 +2431,63 @@ What was lost had the same answer behind a 。 before. If every paragraph in the
 change, and each answers now as it does behind a 。, a line break or an ideographic space. Of 100 at random 46 are better, 25
 were wrong and still are, and 29 are worse:
 
-- **A kanji alone before another kanji**, 14 of them: 木下 has もく, 野口 や, 神尾 しん and 旅七日 りょ, where the old path had the
-  word read kun. The same rule (`maybeSortSingleKanjiTapEntries`) is what makes 関羽, 孫権 and 平次 right. It
-  gives 今 こん in 今出発して and 其 し in 其時 too, 5 of the 29.
+- **A kanji alone before another kanji**, 14 of them, 木下 as もく and 野口 as や, and 其 as し, 5. Mended since, see "A kanji alone
+  before another kanji".
 - The rest are さては, されば, こよなき and other words that lose their end, as elsewhere.
 
 やしろの前 is や and しろ now, where it was 社. No sentence and no paragraph measured begins so. 疾き僕, 甘き雫 and 近きも遠きも have
 no word any more, and in auto mode a name: 6 of the 39,558. The old path had 疾く, 上手く and 近く.
+
+### A kanji alone before another kanji
+
+2026-12-31, JTN-247. A tap on 今 in 今出発していいですか answered こん, on 君 in 君次第だ くん and on 時 in 病気の時見舞いに来た じ. Before a kanji
+the tap preferred the word read on, as if the two were a compound. But a compound in the dictionary is found whole, so a kanji
+that is left alone is mostly a word. The furigana asked `wordOfLoneKanji` there and was right. The tap and the drag now ask, in
+this order (`usualWordOfLoneKanjiFirst`):
+
+- **An affix, by the dictionary's tags** (`affixBeforeKanji`): behind a number a counter, behind a number or a noun a suffix, 中 in
+  会議中話す, and else a prefix, 数 in 数羽飛ぶ. Only where that spelling of it is common, so こん is none and 今出発 has いま.
+- **The word that a name begins with** (`wordInName`): 関 かん in 関羽, 平 へい in 平次, but 木 き in 木下. The name only picks among the words of the
+  kanji and is not shown. It needs no frequency, and must not cut the next word, inflected or not: 星一 is none in 星一つ, nor
+  間持 in 少しの間持っていて (`spanCutsAWord`, `beginsInflected`).
+- **The usual word**, as before kana: `wordOfLoneKanji`.
+
+In the 147 books one in 12 of the 238,375 places with two kanji was tapped, 19,865, and 753 answers changed. Of 100 changes read at
+random before the names were asked, 51 were better, 34 worse and 15 wrong before and after. With them it is:
+
+| the same 100 places    | better | worse | wrong before and after | as before |
+| ---------------------- | -----: | ----: | ---------------------: | --------: |
+| affixes and usual word |     51 |    34 |                     15 |         0 |
+| names as well          |     50 |    19 |                     16 |        15 |
+
+Of 100 answers that only the names change, 79 are better, 8 worse and 13 neither. One of the 8 is mended since, 土 in 土深く.
+
+| Tatoeba, right entry first                     | before |  after | won | lost |
+| ---------------------------------------------- | -----: | -----: | --: | ---: |
+| a word of one kanji before a kanji, 4,244 taps |  1,511 |  2,266 | 776 |   21 |
+| every tap in 2,000 sentences, 33,730           | 28,566 | 28,580 |  14 |    0 |
+| 2,547 sentences dragged whole, 19,894 words    | 16,957 | 16,959 |   3 |    1 |
+
+The rule was shaped on the first row, so the books say more. In Bocchan 49 of 37,411 taps change: 35 are better, 2 were wrong
+before as well, and 12 are worse: 端渓, 華山, 養源寺 and 高柏寺.
+
+A tap takes no longer: names are looked up only where a kanji is left alone before another.
+
+**Accepted, by name.** The 19 that stay worse are:
+
+- **Old or Sino-Japanese compounds that the dictionary does not have**, 9: 徴號, 金波玉液, 金帛, 事歴, 角風呂, 陰凉軒, 菊水帖, 下将 and 夷将.
+- **Names that it does not have, or has read otherwise**, 4: 関平, 孫乾, 高幹 and 裴元紹.
+- **Affixes that are not tagged so, or not as common**, 6: 小歴史, 非社的, シケリア島, 予州の牧, 醍醐寺蔵 and けれ共.
+
+In modern sentences 14 of the 21 lost are 今学期, as こん is not marked as common, and 2 are 高: 高関税. 長安, 私本 and 調里坊 have the reading of
+another name: なが, もと and さと.
+
+**Rejected:**
+
+- **To leave out the old rule and ask only the usual word**: 771 won and 94 lost, 大科学者 as おお and 会議中 as なか.
+- **Names before affixes**: 55 modern taps lost, 大科学者 as おお and 就寝中 as なか.
+- **Only names that people were seen with**: 関羽, 孫策 and 栄之丞 have no frequency.
+- **Names without asking what they cut**: 24 modern taps lost, 星一つ, 床一面 and 今野球.
 
 ### A particle does not begin a word that the next character knows better
 

@@ -377,7 +377,6 @@ function scoreSingleKanjiEntryForTap(
   entry: ReaderDictEntry,
   literal: string,
   kanjiRecord: NonNullable<KanjiReadingRecord>,
-  context: "before_kana" | "before_kanji",
 ): number {
   const score = 0;
   if (!entry.kanji.some((kanji) => kanji.text === literal)) return score;
@@ -392,13 +391,8 @@ function scoreSingleKanjiEntryForTap(
       kanjiByLiteral,
     });
     let patternScore = 0;
-    if (context === "before_kana") {
-      if (pattern === "mostly_kunyomi") patternScore += 180;
-      else if (pattern === "mostly_onyomi") patternScore -= 120;
-    } else {
-      if (pattern === "mostly_onyomi") patternScore += 180;
-      else if (pattern === "mostly_kunyomi") patternScore -= 120;
-    }
+    if (pattern === "mostly_kunyomi") patternScore += 180;
+    else if (pattern === "mostly_onyomi") patternScore -= 120;
     if (pattern === "mixed_on_kun") patternScore += 20;
     else if (pattern === "irregular") patternScore -= 40;
     if (kana.text.length >= 3) patternScore += 20;
@@ -420,13 +414,7 @@ async function maybeSortSingleKanjiTapEntries(params: {
   if (entries.length <= 1) return entries;
   const chars = [...matchedText];
   if (chars.length !== 1 || !isKanjiChar(chars[0])) return entries;
-  const nextChar = text[start + matchedText.length];
-  const context = isKanaChar(nextChar)
-    ? "before_kana"
-    : isKanjiChar(nextChar)
-      ? "before_kanji"
-      : null;
-  if (!context) return entries;
+  if (!isKanaChar(text[start + matchedText.length])) return entries;
 
   const literal = chars[0];
   if (!kanjiCache.has(literal)) {
@@ -435,17 +423,13 @@ async function maybeSortSingleKanjiTapEntries(params: {
   const kanjiRecord = kanjiCache.get(literal);
   if (!kanjiRecord) return entries;
 
-  // The reading pattern is a TIEBREAK, not a verdict. Returning it on its own
-  // dropped commonness, exact surface, headword spelling and the counter
-  // penalty, so 腰 before 揉 was sorted by nothing but whether a reading looked
-  // Sino-Japanese and answered with 腰/よう — the counter for swords, which is
-  // not even a common entry. 腰が痛い and 彼の腰は were right the whole time,
-  // because neither is a single kanji followed by another.
+  // The reading pattern is a TIEBREAK, not a verdict: commonness, exact surface,
+  // headword spelling and the counter penalty count as well.
   const after = text.slice(start + matchedText.length);
   const sortContext: EntrySortContext = { matchedText, after };
   const score = (entry: ReaderDictEntry) =>
     scoreEntryForMatchedSurface(entry, sortContext) +
-    scoreSingleKanjiEntryForTap(entry, literal, kanjiRecord, context);
+    scoreSingleKanjiEntryForTap(entry, literal, kanjiRecord);
 
   return [...entries].sort((a, b) => score(b) - score(a));
 }
@@ -459,24 +443,117 @@ function standsAfter(entry: ReaderDictEntry, before: string): boolean {
   return !isOnlyCounter(entry) || NUMERAL.test(before.slice(-1));
 }
 
-/** The word that the furigana reads over a kanji with no other kanji behind it, before the rest. */
+/**
+ * The affix that a kanji is before another kanji and in no word with it, by the dictionary's tags: a counter
+ * or a suffix behind a number or a noun, 中 in 会議中話す, and else a prefix, 数 in 数羽飛ぶ. Of two it is
+ * the one read on, だい and not おお, unless the usual word is a suffix as well, まえ in 二年前死んだ.
+ */
+function affixBeforeKanji(
+  entries: ReaderDictEntry[],
+  kanji: string,
+  before: string,
+  kunReadings: ReadonlySet<string>,
+): ReaderDictEntry | null {
+  const has = (tag: RegExp) => (entry: ReaderDictEntry) =>
+    entry.senses.some(({ partOfSpeech }) => partOfSpeech?.some((own) => tag.test(own)));
+  const pick = (some: ReaderDictEntry[]) =>
+    some.find(({ kana }) => !kunReadings.has(kana[0]?.text ?? "")) ?? some[0] ?? null;
+  const common = entries.filter((entry) => isCommonWordFor(entry, kanji));
+  const isCounted = isOfNumber(before.slice(-1));
+  if (!isCounted && !ENDS_A_NOUN.test(before)) {
+    return pick(
+      common.filter(({ senses }) => /^(n-)?pref$/.test(senses[0]?.partOfSpeech?.[0] ?? "")),
+    );
+  }
+  const counter = isCounted && pick(common.filter(has(/^ctr$/)));
+  if (counter) return counter;
+  const suffixes = common.filter(has(/^(n-)?suf$/));
+  const usual = wordOfLoneKanji(entries, kanji, kunReadings);
+  if (usual && suffixes.includes(usual) && !suffixes.some(isSuffix)) return usual;
+  if (suffixes.length > 0 || !isCounted) return pick(suffixes);
+  return common[0] ?? entries.find(has(/^ctr$/)) ?? null;
+}
+
+/** Whether a common verb or adjective begins with the first kanji of `text`, in a form of two to five characters. */
+async function beginsInflected(
+  text: string,
+  lookupMany: (words: string[]) => Promise<Map<string, ReaderDictEntry[]>>,
+): Promise<boolean> {
+  const forms = [2, 3, 4, 5]
+    .filter((length) => length <= text.length)
+    .flatMap((length) => deinflect(text.slice(0, length)))
+    .filter(({ reasons }) => reasons.length > 0 && !reasons.includes(SURU_NOUN_REASON));
+  const found = await lookupMany([...new Set(forms.map(({ word }) => word))]);
+  return forms.some((form) =>
+    found.get(form.word)?.some((entry) => entry.common && entryAdmitsTapInflection(form, entry)),
+  );
+}
+
+/** The word that a name begins with where one stands, 平 へい in 平次 and 木 き in 木下. 星一 is none in 星一つ. */
+async function wordInName(
+  entries: ReaderDictEntry[],
+  kanji: string,
+  after: string,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb,
+): Promise<ReaderDictEntry | null> {
+  const [run = ""] = /^[\u4e00-\u9fff\u3400-\u4dbf々]{1,3}/.exec(after) ?? [];
+  const spans = [...run].map((_, i) => kanji + run.slice(0, i + 1));
+  const names = await extDb.getAllAsync<{ kanji: string; kana: string }>(
+    `SELECT kanji, kana FROM names WHERE kanji IN (${spans.map(() => "?").join(",")})
+     ORDER BY name_freq IS NULL, name_freq DESC, length(kanji) DESC, id`,
+    spans,
+  );
+  const lookupMany = (words: string[]) => lookupExactJapaneseMany(dictDb, words);
+  const cuts = new Map<string, boolean>();
+  for (const name of names) {
+    const [word] = entries
+      .filter(
+        ({ kana: [first] }) =>
+          first && first.text !== name.kana && name.kana.startsWith(first.text),
+      )
+      .sort((a, b) => b.kana[0].text.length - a.kana[0].text.length);
+    if (!word) continue;
+    if (!cuts.has(name.kanji)) {
+      const behind = after.slice(name.kanji.length - 2);
+      const isCut =
+        (await spanCutsAWord(kanji + after, 0, name.kanji.length, lookupMany)) ||
+        (await beginsInflected(behind, lookupMany));
+      cuts.set(name.kanji, isCut);
+    }
+    if (!cuts.get(name.kanji)) return word;
+  }
+  return null;
+}
+
+/**
+ * The word that a kanji alone most likely is, before the rest: the usual one, which the furigana reads over it
+ * too, unless another kanji follows and it is an affix there or begins a name.
+ */
 async function usualWordOfLoneKanjiFirst(params: {
   dictDb: ReaderSqlDb;
+  extDb: ReaderSqlDb | null | undefined;
   before: string;
   matchedText: string;
   after: string;
   entries: ReaderDictEntry[];
   kanjiCache?: Map<string, KanjiReadingRecord>;
 }): Promise<ReaderDictEntry[]> {
-  const { dictDb, before, matchedText, after, entries, kanjiCache } = params;
+  const { dictDb, extDb, before, matchedText, after, entries, kanjiCache } = params;
   if (entries.length <= 1 || [...matchedText].length !== 1 || !isKanjiChar(matchedText)) {
     return entries;
   }
-  if (isKanjiChar(after[0])) return entries;
   const record = kanjiCache?.get(matchedText) ?? (await getKanjiAsync(dictDb, matchedText));
   if (!record) return entries;
   kanjiCache?.set(matchedText, record);
-  const usual = wordOfLoneKanji(entries, matchedText, bareKunReadings(record.readingsKun));
+  const kunReadings = bareKunReadings(record.readingsKun);
+  if (isKanjiChar(after[0]) && !NUMERAL.test(matchedText)) {
+    const rather =
+      affixBeforeKanji(entries, matchedText, before, kunReadings) ??
+      (extDb ? await wordInName(entries, matchedText, after, dictDb, extDb) : null);
+    if (rather) return [rather, ...entries.filter((entry) => entry !== rather)];
+  }
+  const usual = wordOfLoneKanji(entries, matchedText, kunReadings);
   if (!usual?.common || !standsAfter(usual, before)) return entries;
   const [top] = entries;
   // ども for 共 in バカ共は.
@@ -1866,6 +1943,7 @@ async function lookupWordsOfSelection(
     if (!isTail(tail.entries[0]) || !hasKanji(surroundings.slice(end, to))) return null;
     const next = await findFirstWord(
       dictDb,
+      options?.extendedDb,
       surroundings.slice(0, end),
       surroundings.slice(end, end + LONGEST_TAP),
       lookupOnce,
@@ -1892,6 +1970,7 @@ async function lookupWordsOfSelection(
     const longestMatch = (longest?: number) =>
       findFirstWord(
         dictDb,
+        options?.extendedDb,
         surroundings.slice(0, at),
         textToSearch,
         lookupOnce,
@@ -1906,6 +1985,7 @@ async function lookupWordsOfSelection(
       if (pos > 0 || prefix.length === 0) return false;
       const boundaryResult = await findBoundaryWord(
         dictDb,
+        options?.extendedDb,
         prefix,
         trimmed.slice(0, 15),
         lookupOnce,
@@ -2029,6 +2109,7 @@ export async function wordByTapsAt(
  */
 async function findFirstWord(
   dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
   before: string,
   text: string,
   lookupOnce: LookupWord,
@@ -2075,6 +2156,7 @@ async function findFirstWord(
       if (newEntries.length > 0) {
         const sortedEntries = await usualWordOfLoneKanjiFirst({
           dictDb,
+          extDb,
           before,
           matchedText: substr,
           after: text.slice(substr.length),
@@ -2117,6 +2199,7 @@ async function findFirstWord(
  */
 async function findBoundaryWord(
   dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
   prefix: string,
   selectionStart: string,
   lookupOnce: LookupWord,
@@ -2131,6 +2214,7 @@ async function findBoundaryWord(
   // Also run the normal findFirstWord on just the selection to compare
   const normalResult = await findFirstWord(
     dictDb,
+    extDb,
     prefix,
     selectionStart,
     lookupOnce,
@@ -2557,6 +2641,7 @@ async function tapOnce(
           });
           sortedEntries = await usualWordOfLoneKanjiFirst({
             dictDb,
+            extDb,
             before: text.slice(0, start),
             matchedText: substr,
             after: text.slice(start + len),

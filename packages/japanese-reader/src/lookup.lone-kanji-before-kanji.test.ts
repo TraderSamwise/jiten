@@ -1,0 +1,109 @@
+/** JTN-247: which word a kanji alone is where another kanji follows it, 今 in 今出発する. */
+import Database from "better-sqlite3";
+import { describe, expect, it } from "vitest";
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import type { ReaderSqlDb } from "./backend";
+import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
+import type { LookupResult } from "./types";
+
+const open = (path: string): ReaderSqlDb => {
+  const db = new Database(path, { readonly: true });
+  return {
+    getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
+      db.prepare(sql).all(...params) as T[],
+    getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
+      (db.prepare(sql).get(...params) as T) ?? null,
+  };
+};
+
+describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
+  const dict = hasBothDbs ? open(DICT_DB_PATH) : null!;
+  const ext = hasBothDbs ? open(EXT_DB_PATH) : null!;
+  const show = (result?: LookupResult) =>
+    result && `${result.matchedText} ${result.entries[0]?.kana[0]?.text}`;
+  /** What a tap on the character behind the | answers. */
+  const tap = async (marked: string, lookup = smartLookupWithOffset, names = ext) => {
+    const at = marked.indexOf("|");
+    return show((await lookup(marked.replace("|", ""), at, dict, names))[0]);
+  };
+
+  it.each([
+    ["|今出発していいですか。", "今 いま"],
+    ["病気の|時見舞いに来た。", "時 とき"],
+    ["少しの|間立ち止まった。", "間 あいだ"],
+    ["それは|君次第だ。", "君 きみ"],
+    ["明日の|朝八時に来て。", "朝 あさ"],
+    ["|私個人としては", "私 わたし"],
+    ["|其時、汽笛が鳴った。", "其 それ"],
+  ])("is the usual word: %s", async (text, expected) => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+      expect(await tap(text, lookup)).toBe(expected);
+  });
+
+  it.each([
+    ["会議|中話さないで。", "中 ちゅう"],
+    ["財政|上困難になった。", "上 じょう"],
+    ["一時間|後現れた。", "後 ご"],
+    ["期間|内乗り放題です。", "内 ない"],
+    ["二年|前死んだ。", "前 まえ"],
+    ["絵を何|枚買いましたか。", "枚 まい"],
+    ["３０万|円稼ぐ。", "円 えん"],
+    ["二三|度勧めた。", "度 ど"],
+  ])("is a suffix or a counter behind a noun or a number: %s", async (text, expected) => {
+    expect(await tap(text)).toBe(expected);
+  });
+
+  it.each([
+    ["鳥が|数羽飛んだ。", "数 すう"],
+    ["|両地域は似ている。", "両 りょう"],
+    ["まれな|大科学者である。", "大 だい"],
+  ])("is a prefix where nothing stands before it: %s", async (text, expected) => {
+    expect(await tap(text)).toBe(expected);
+  });
+
+  it.each([
+    ["|関羽は笑った。", "関 かん"],
+    ["|孫策は笑った。", "孫 そん"],
+    ["次郎|左衛門は笑った。", "左 さ"],
+    ["|木下君が来た。", "木 き"],
+    ["|野口は笑った。", "野 の"],
+  ])("is read as in the name that begins with it: %s", async (text, expected) => {
+    expect(await tap(text)).toBe(expected);
+  });
+
+  it.each([
+    ["|星一つ見えない。", "星 ほし"],
+    ["|今野球をしている。", "今 いま"],
+    ["明日の|朝大阪へ行く。", "朝 あさ"],
+    ["|床一面に水が流れた。", "床 ゆか"],
+    ["牧場の|土深く埋めた。", "土 つち"],
+    ["絵を少しの|間持っていてくれ。", "間 あいだ"],
+  ])("but in no name that cuts the next word: %s", async (text, expected) => {
+    expect(await tap(text)).toBe(expected);
+  });
+
+  it("does without the names", async () => {
+    expect(await tap("|関羽は笑った。", smartLookupWithOffset, null!)).toBe("関 せき");
+    expect(await tap("|今出発する。", smartLookupWithOffset, null!)).toBe("今 いま");
+  });
+
+  it("is not asked in a word of several kanji", async () => {
+    for (const word of ["今回", "今年", "今世紀", "大企業", "数人", "両手"])
+      expect((await tap(`|${word}は`))?.split(" ")[0]).toBe(word);
+  });
+
+  it("is the same in a drag", async () => {
+    const drag = async (text: string, prefix = "") => {
+      const found: LookupResult[] = [];
+      await selectionLookup(text, dict, (result) => found.push(result), {
+        prefix,
+        suffix: "",
+        extendedDb: ext,
+      });
+      return found.map(show);
+    };
+    expect(await drag("今出発する")).toEqual(["今 いま", "出発する しゅっぱつ"]);
+    expect(await drag("中話す", "会議")).toContain("中 ちゅう");
+    expect((await drag("関羽は笑った"))[0]).toBe("関 かん");
+  });
+});
