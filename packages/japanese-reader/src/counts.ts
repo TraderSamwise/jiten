@@ -49,7 +49,7 @@ const UNCHANGING = new Set(["番", "号"]);
 
 const ONE_TO_TEN = "一二三四五六七八九十";
 const COUNT = new RegExp(
-  `([0-9０-９〇一二三四五六七八九十百千万億][0-9０-９,，〇一二三四五六七八九十百千万億]*)(${Object.keys(
+  `([0-9０-９〇一二三四五六七八九十百千万億兆][0-9０-９,，〇一二三四五六七八九十百千万億兆]*)(${Object.keys(
     COUNTERS,
   )
     .sort((a, b) => b.length - a.length)
@@ -71,7 +71,7 @@ export interface CountOnPage {
 
 /** A number, the one before it and the comma between them: 五 is fifteen in 十四、五歳. */
 const RANGE =
-  /([0-9０-９]+|[〇一二三四五六七八九十百千万]+)[、,，・]([0-9０-９]+|[〇一二三四五六七八九十百千万]+)$/;
+  /([0-9０-９〇一二三四五六七八九十百千万億]+)[、,，・]([0-9０-９〇一二三四五六七八九十百千万億]+)$/;
 const POWERS = ["", "十", "百", "千", "万"];
 
 /** Whether `number` only goes on from the end of the one before: 十四、五, 百四、五十. Not 二、三 or 10、11. */
@@ -80,8 +80,9 @@ export function isRestOfRange(before: string, number: string): boolean {
   if (!first || second !== number) return false;
   const [, power, last] =
     /([十百千万])([一二三四五六七八])$/.exec(numberInKanji(first) ?? "") ?? [];
+  // In 十四、五万 the 万 is of both.
   const [, next, nextPower] =
-    /^([二三四五六七八九])([十百千]?)$/.exec(numberInKanji(second) ?? "") ?? [];
+    /^([二三四五六七八九])([十百千]?)[万億]?$/.exec(numberInKanji(second) ?? "") ?? [];
   return (
     ONE_TO_TEN.indexOf(next) === ONE_TO_TEN.indexOf(last) + 1 &&
     POWERS.indexOf(nextPower) < POWERS.indexOf(power)
@@ -102,7 +103,9 @@ export function countAt(text: string, at: number): CountOnPage | null {
     const before = text.slice(0, start);
     // 何百人, 3.5倍 and 1・25倍.
     if (/([何数幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．・]?)$/.test(before)) return null;
-    if (/[0-9０-９][,，、]$/.test(before) && digits.length === 3) return null;
+    // 1、500円 and 一、五〇〇円.
+    const isGroup = /^[0-9０-９〇一二三四五六七八九]{3}$/.test(digits);
+    if (isGroup && /[0-9０-９〇一二三四五六七八九][,，、]$/.test(before)) return null;
     // 40分の1 is a fraction.
     if (counter === "分" && /^[のノ][0-9０-９〇一二三四五六七八九十百千万億]/.test(text.slice(end)))
       return null;
