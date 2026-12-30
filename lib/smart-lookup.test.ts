@@ -416,10 +416,8 @@ describeWithDb("Lookup edge cases", () => {
     expect(hits.length).toBeGreaterThan(0);
   });
 
-  test("a long text answers no more than 15 characters", async () => {
-    const longText = "私は毎朝六時に起きて朝ご飯を食べてから学校に行きます。";
-    const hits = await tap(longText);
-    // Should not crash and should find something
+  test("an entry of more than 15 characters is not looked for", async () => {
+    const hits = await tap("エンタープライズＸアーキテクチャ");
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].matchedText.length).toBeLessThanOrEqual(15);
   });

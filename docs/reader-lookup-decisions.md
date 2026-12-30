@@ -353,9 +353,7 @@ are answered this way today in full-width digits:
 
 Not mended, as before: 10人目, 10人前, 12月末, 10万人, 12日付 and 20世紀末 on the digits, because
 人目, 人前, 月末, 万人, 日付 and 世紀末 are common words. 10年 and 10回 are not in the dictionary
-in full-width digits, nor are 18歳, 15分 and 12人 at all. A drag over 20歳 still answers 20 and 歳. The very
-first character of a loaded text is looked up another way, so a tap on the 2 of 20歳 there still
-answers 20.
+in full-width digits, nor are 18歳, 15分 and 12人 at all. A drag over 20歳 still answers 20 and 歳.
 
 **Rejected: reading the number as kanji numerals, 20歳 as 二十歳.** It answers all 314 spellings
 whole. It also turns 18番 into おはこ, 20年 into はたとせ and 12分 into じゅうにぶん, "more than
@@ -2439,7 +2437,8 @@ were wrong and still are, and 29 are worse:
   gives 今 こん in 今出発して and 其 し in 其時 too, 5 of the 29.
 - The rest are さては, されば, こよなき and other words that lose their end, as elsewhere.
 
-やしろの前 is や and しろ now, where it was 社. No sentence and no paragraph measured begins so.
+やしろの前 is や and しろ now, where it was 社. No sentence and no paragraph measured begins so. 疾き僕, 甘き雫 and 近きも遠きも have
+no word any more, and in auto mode a name: 6 of the 39,558. The old path had 疾く, 上手く and 近く.
 
 ### A particle does not begin a word that the next character knows better
 
@@ -2514,7 +2513,7 @@ line break, 。, ！, ？ or an opening bracket), of two answers in kana that be
 - **Unless the next word reaches further**, a common one, inflected or not: もう|これ and もう|こわくない are not 猛虎. Words that are
   several in kana count too, また|なのか is not またな. What runs into katakana does not: あジ of やあジョン is no 味. That
   won 3 first words of 20,452 and lost none.
-- **Nor does a longer word win over この, その, あの and どの**: この|子 is not 海鼠子, この|ご婦人 not この期 and その|うなり声 not 嗉嚢.
+- **Nor does one more kana win over この, その, あの and どの**: この|子 is not 海鼠子, この|ご婦人 not この期 and その|うなり声 not 嗉嚢.
 
 Words with a kanji and inflected forms are not touched, so counts and その事故 are as before. As one word ひどい風 is ひどい風邪, and
 できましたら no form of 出来る.
@@ -2549,6 +2548,8 @@ takes 2% longer, and up to 6% on a first word.
 
 - いいよ, いいぞ, これぞ, そうだね, ほらね, ねね, そんなん and おまえら are one word, where the index has いい, これ, そうだ, ほら, ね, そんな and おまえ.
 - わがこゝに is 我が子, いいこだね いい子 and おてを in kana お手. アーッ is one word, where it was アー.
+- でかと, にかと and のかと at a start have で, に and の, as かと of the closed list reaches further. They had 刑事, 二価 and のか. No text
+  measured begins so.
 - オカミがこう云うと keeps 丘, as ミがこう is read as 磨こう, and かのいたく喜びて keeps か.
 - **だつて** in old books is 駄津, a fish, where it was だ. つ for っ is not read as such by any tap.
 - More words of old kana go from one wrong answer to another: さう 候, ゆふ 油布, やう 夜雨. So do foreign names: リーロフ, ダニエル.
@@ -2561,7 +2562,8 @@ has くやんだ, which begins in the word before and not at a start.
 **Rejected:**
 
 - **An adverb, a conjunction or a cry wins also if it leaves a particle.** On 13,614 first words 18 won, あんなに and まずは, and
-  10 lost, かわいそうに and いっしょに. With expressions among them, それは and これは, 22 won and 457 lost. Before JTN-192 it was 13 and 18.
+  10 lost, かわいそうに and いっしょに. With expressions among them, それは and これは, 22 won and 457 lost. Before JTN-192 it was 13 and 18
+  on 5,782.
 - **Only words that belong in kana may win.** 72 won and 13 lost for 83 and 6: オウム and いかだ are lost.
 - **Only a next word that belongs in kana stops it.** 85 won and 23 lost: うわさ, お金.
 - **Only a next word in its dictionary form stops it.** もうこわくない had 猛虎, よくきこえない 翌期 and なんていったの 南庭.
