@@ -2,7 +2,9 @@ import {
   type ReaderKanjiCharacter,
   classifyReaderReadingPattern,
   decodeHtmlEntities,
-  isJapaneseTextChar,
+  isInsidePair,
+  isJapaneseTextAt,
+  isKanjiAt,
 } from "@tradersamwise/jiten-reader-core";
 
 import { toHiragana } from "wanakana";
@@ -131,7 +133,7 @@ function extractVisibleRuns(html: string): VisibleRun[] {
         continue;
       }
     }
-    if (!isJapaneseTextChar(ch)) {
+    if (!isJapaneseTextAt(html, i)) {
       endRun();
       i++;
       continue;
@@ -203,11 +205,9 @@ function readPosTags(raw: string | null): string[] {
   }
 }
 
+/** Or half of one, as the runs are read by code unit and hold no other pairs. */
 function isKanjiChar(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (
-    code === 0x3005 || (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf)
-  );
+  return ch[0] === "々" || /^[\ud840-\udfff]/.test(ch) || isKanjiAt(ch, 0);
 }
 
 /** A one-character stretch that is no word at all still has to be crossed. */
@@ -344,8 +344,11 @@ function isGrammaticalisedKana(surface: string): boolean {
 export function segmentRun(run: string[], isWord: (surface: string) => boolean): number[] {
   const n = run.length;
   // Joined once: slicing the array and joining per candidate is most of the
-  // cost of the pass, and a run holds no surrogate pairs to misalign.
+  // cost of the pass.
   const text = run.join("");
+  /** How many characters are before each code unit: 𠮟 is one, though two units long. */
+  const count = new Array<number>(n + 1).fill(0);
+  for (let i = 0; i < n; i++) count[i + 1] = count[i] + (isInsidePair(text, i + 1) ? 0 : 1);
   const best = new Array<number>(n + 1).fill(Number.NEGATIVE_INFINITY);
   const take = new Array<number>(n + 1).fill(1);
   best[n] = 0;
@@ -380,9 +383,10 @@ export function segmentRun(run: string[], isWord: (surface: string) => boolean):
     for (let length = Math.min(MAX_SURFACE_LENGTH, n - i); length >= 1; length--) {
       if (i + length > mayNotReachPast) continue;
       const piece = text.slice(i, i + length);
+      const size = count[i + length] - count[i];
       let score: number;
-      if (isWord(piece)) score = length * length;
-      else if (length === 1) score = UNKNOWN_CHAR_SCORE;
+      if (isWord(piece)) score = size * size;
+      else if (size === 1 && !isInsidePair(text, i + length)) score = UNKNOWN_CHAR_SCORE;
       else continue;
       const total = score + best[i + length];
       if (total > best[i]) {
@@ -424,7 +428,7 @@ interface RunOccurrence {
   standing: Standing;
 }
 
-const KANJI_OR_NUMBER = /[々㐀-䶿一-鿿0-9０-９]/;
+const KANJI_OR_NUMBER = /[々㐀-䶿一-鿿豈-\ufaff\ud840-\udfff0-9０-９]/;
 /** Kana in front too: 中 is ちゅう in ダイエット中. */
 const KATAKANA = /[ァ-ヺー-ヿ]/;
 
@@ -507,7 +511,8 @@ function confirmRuns(
       // 人の子 before 供 is cut out of 子供, and holds no 子.
       const goesOn = isKanjiChar(token.slice(-1)) && isKanjiChar(chars[at + length] ?? "");
       let inside = at;
-      for (const { text, reading } of goesOn ? [] : partsOfPhrase(token, chars[at - 1] ?? "")) {
+      const before = /.$/su.exec(runText.slice(0, at))?.[0] ?? "";
+      for (const { text, reading } of goesOn ? [] : partsOfPhrase(token, before)) {
         confirm(inside, text.length, reading);
         inside += text.length;
       }
@@ -517,7 +522,8 @@ function confirmRuns(
       // 弱虫, 数 in 数学, 病 in 病気 — which is the noise this is here to stop.
       if (length > 2 && [...token].every(isKanjiChar)) {
         for (let head = 2; head < length; head++) {
-          if (isWord(token.slice(0, head))) confirm(at, head);
+          const start = token.slice(0, head);
+          if ([...start].length > 1 && isWord(start)) confirm(at, head);
         }
       }
 
@@ -809,7 +815,7 @@ export async function analyseHtmlForBookmarks(
 
   const literals = new Set<string>();
   for (const [word, rows] of wordRows) {
-    if (word.length === 1 && isKanjiChar(word)) literals.add(word);
+    if ([...word].length === 1 && isKanjiChar(word)) literals.add(word);
     for (const { entryId, via } of rows) {
       if (via !== "kana" || !entryIdsWithKanji.has(entryId)) continue;
       for (const form of entryKanjiForms.get(entryId) ?? []) {
@@ -908,7 +914,7 @@ export async function analyseHtmlForBookmarks(
   const partsOfPhrase = (token: string, before: string): PhrasePart[] => {
     const parts: string[] = [];
     let at = 0;
-    for (const length of segmentRun([...token], (part) => part !== token && isWord(part))) {
+    for (const length of segmentRun(token.split(""), (part) => part !== token && isWord(part))) {
       parts.push(token.slice(at, at + length));
       at += length;
     }
@@ -1107,12 +1113,12 @@ function textRuns(text: string): { run: string; start: number }[] {
   const runs: { run: string; start: number }[] = [];
   let at = 0;
   while (at < text.length) {
-    if (!isJapaneseTextChar(text[at])) {
+    if (!isJapaneseTextAt(text, at)) {
       at++;
       continue;
     }
     let end = at;
-    while (end < text.length && isJapaneseTextChar(text[end])) end++;
+    while (end < text.length && isJapaneseTextAt(text, end)) end++;
     runs.push({ run: text.slice(at, end), start: at });
     at = end;
   }
@@ -1329,7 +1335,7 @@ export function applyBookmarkHighlightsToHtml(
       i = next;
       continue;
     }
-    if (noteDepth > 0 || !isJapaneseTextChar(ch)) {
+    if (noteDepth > 0 || !isJapaneseTextAt(html, i)) {
       out += ch;
       i++;
       continue;

@@ -219,6 +219,17 @@ test("a gaiji of two units is never cut in half", () => {
   expect(sliceContent(model, 2, 2, 0)).toMatchObject({ text: `${gaiji}い`, charOffset: 1 });
 });
 
+test.each(["plain", "aozora", "html"] as const)(
+  "a kanji of two units is never cut in half, and still counts as two: %s",
+  (format) => {
+    const model = parseBookContent("あ𠮟るい", format);
+    expect(model.totalChars).toBe(5);
+    expect(sliceContent(model, 0, 2, 0)).toEqual({ text: "あ𠮟", charOffset: 0, endChar: 3 });
+    expect(sliceContent(model, 2, 2, 0)).toEqual({ text: "𠮟る", charOffset: 1, endChar: 4 });
+    expect(sliceContent(model, 3, 1, 0)).toEqual({ text: "る", charOffset: 3, endChar: 4 });
+  },
+);
+
 test("a word keeps its emphasis note when the cut is between them", () => {
   const model = parseBookContent(
     "は※［＃「x」］《が》［＃「※」に傍点］とつうや［＃「つうや」に傍点］は",

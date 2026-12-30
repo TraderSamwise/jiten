@@ -351,5 +351,22 @@ describe("a book given to the page whole, with its own ruby", () => {
         expect(sent.text[sent.tapOffset]).toBe(line[at]);
       }
     });
+
+    it("sends no half of a kanji that is two code units, from the middle of one or at its edges", async () => {
+      const line = `あ${"𠮟る".repeat(12)}。`;
+      await boot(0, `<p>${line}</p>`);
+      const node = [...layOut().lines.keys()].find((n) => n.textContent === line)!;
+      const page = (at: number) => pointOn(node, at, 0.25);
+      const points = [0, 1, 3, 4, 16, 18, 19, 21, 22].map((at) => ({ at, point: page(at) }));
+      for (const { at, point } of points) {
+        post.mockClear();
+        const sent = tapAt(point);
+        expect(sent.text.isWellFormed(), `${at}: ${sent.text}`).toBe(true);
+        expect(sent.text.slice(sent.tapOffset)).toBe(
+          line.slice(at, at + 20 - (line.slice(at, at + 20).isWellFormed() ? 0 : 1)),
+        );
+        expect(sent).toMatchObject({ run: line.slice(0, -1), runOffset: at });
+      }
+    });
   });
 });

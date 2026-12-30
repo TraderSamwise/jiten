@@ -1,4 +1,4 @@
-import { isJapaneseTextChar } from "../../japanese-reader-core/src/japanese-text";
+import { isJapaneseTextAt } from "../../japanese-reader-core/src/japanese-text";
 import { state } from "./state";
 import { textWalker } from "./text";
 import { withPreservedHighlight } from "./highlight";
@@ -73,12 +73,12 @@ function findMatches(text: string, byRun: Map<string, [number, number][]>): Book
 
   let i = 0;
   while (i < text.length) {
-    if (!isJapaneseTextChar(text[i])) {
+    if (!isJapaneseTextAt(text, i)) {
       i++;
       continue;
     }
     let end = i;
-    while (end < text.length && isJapaneseTextChar(text[end])) end++;
+    while (end < text.length && isJapaneseTextAt(text, end)) end++;
     for (const span of byRun.get(text.slice(i, end)) ?? []) {
       const start = i + span[0];
       if (span[1] <= 0 || start + span[1] > end) continue;
@@ -112,12 +112,12 @@ export function tappedRun(node: Node, offset: number): { run: string; offset: nu
     if (current === node) at = text.length + offset;
     text += current.textContent ?? "";
   }
-  if (at < 0 || at >= text.length || !isJapaneseTextChar(text[at])) return null;
+  if (at < 0 || at >= text.length || !isJapaneseTextAt(text, at)) return null;
 
   let start = at;
-  while (start > 0 && isJapaneseTextChar(text[start - 1])) start--;
+  while (start > 0 && isJapaneseTextAt(text, start - 1)) start--;
   let end = at;
-  while (end < text.length && isJapaneseTextChar(text[end])) end++;
+  while (end < text.length && isJapaneseTextAt(text, end)) end++;
   return { run: text.slice(start, end), offset: at - start };
 }
 

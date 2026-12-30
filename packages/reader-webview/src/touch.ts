@@ -93,8 +93,7 @@ export function setupTouchHandlers(): void {
       // Get caret at touch point for potential drag selection
       const caret = resolveCaretAt(touchStartX, touchStartY);
       if (caret && caret.node.nodeType === Node.TEXT_NODE) {
-        const ch = caret.node.textContent!.charAt(caret.offset);
-        if (isJapanese(ch)) {
+        if (isJapanese(caret.node.textContent!, caret.offset)) {
           dragStartAbs = nodeOffsetToAbsolute(caret.node, caret.offset);
         }
       }

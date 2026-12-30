@@ -7,6 +7,12 @@ describe("isJapanese", () => {
     expect(isJapanese("字")).toBe(true);
   });
 
+  test("returns true for kanji outside the first plane or kept for compatibility", () => {
+    expect(isJapanese("𠮟る")).toBe(true);
+    expect(isJapanese("山﨑", 1)).toBe(true);
+    expect(isJapanese("😀")).toBe(false);
+  });
+
   test("returns true for hiragana", () => {
     expect(isJapanese("あ")).toBe(true);
     expect(isJapanese("ん")).toBe(true);
@@ -103,6 +109,15 @@ describe("guessWordLength", () => {
 
   test("digit-only runs together", () => {
     expect(guessWordLength("３００")).toBe(3);
+  });
+});
+
+describe("a guess", () => {
+  test("holds both halves of a kanji such as 𠮟", () => {
+    expect(guessWordLength("𠮟る。")).toBe(3);
+    expect(guessWordStart("を𠮟る", 3)).toBe(1);
+    expect(guessWordStart("を𠮟る", 1)).toBe(1);
+    expect(guessWordStart("😀る", 2)).toBe(2);
   });
 });
 
