@@ -76,6 +76,7 @@ import {
   isSeveralWordsHere,
   isSeveralWordsInKana,
   isSeveralWordsSomewhere,
+  reachesIntoQuotedPronoun,
   mayBeSeveralWords,
   withoutWordAndParticle,
   wordsInFront,
@@ -1737,6 +1738,7 @@ async function lookupWordsOfSelection(
         const substr = expanded.slice(start, start + len);
         if (await cutsNumber(expanded.slice(0, start), substr, lookupOnce)) continue;
         if (stopsInsideDigits(substr, expanded.slice(start + len))) continue;
+        if (reachesIntoQuotedPronoun(expanded, start, start + len)) continue;
         const split = await wordAndSuru(substr, lookupOnce);
         if (split) {
           if (exactSelection.length > 0) return;
@@ -1804,7 +1806,12 @@ async function lookupWordsOfSelection(
   }
 
   // Try deinflecting the full selected text
-  const fullCandidates = await inOrderOfUse(deinflect(trimmed), lookupOnce);
+  const isForm = !reachesIntoQuotedPronoun(
+    prefix + trimmed,
+    prefix.length,
+    prefix.length + trimmed.length,
+  );
+  const fullCandidates = isForm ? await inOrderOfUse(deinflect(trimmed), lookupOnce) : [];
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
     const entries = entriesADragMayAnswer(
@@ -2049,6 +2056,8 @@ async function findFirstWord(
   for (const substr of substrings) {
     if (await cutsNumber(before, substr, lookupOnce)) continue;
     if (stopsInsideDigits(substr, text.slice(substr.length))) continue;
+    if (reachesIntoQuotedPronoun(before + text, before.length, before.length + substr.length))
+      continue;
     if (endsInsideCount(before + text, before.length, before.length + substr.length)) continue;
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
@@ -2157,6 +2166,7 @@ async function findBoundaryWord(
       const substr = combined.slice(start, start + len);
       if (await cutsNumber(combined.slice(0, start), substr, lookupOnce)) continue;
       if (stopsInsideDigits(substr, combined.slice(start + len) + behind)) continue;
+      if (reachesIntoQuotedPronoun(combined, start, start + len)) continue;
       const split = await wordAndSuru(substr, lookupOnce);
       if (split) {
         const selectionCharsConsumed = start + len - boundary;
@@ -2529,6 +2539,7 @@ async function tapOnce(
         continue;
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
       if (stopsInsideDigits(substr, text.slice(start + len))) continue;
+      if (reachesIntoQuotedPronoun(text, start, start + len)) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];
