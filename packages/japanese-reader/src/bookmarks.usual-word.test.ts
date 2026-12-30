@@ -51,7 +51,18 @@ const WORDS: [string, string, string, number | null, string?][] = [
   ["", "それを", "conj", null],
   ["", "もっと", "adv", 5],
   ["", "も", "prt", 5],
-  ["", "もっとも", "adv,conj", 3],
+  ["", "もっとも", "exp,adv,conj", 3],
+  ["今日*", "きょう", "n", 5],
+  ["今日は*", "こんにちは", "int", 5],
+  ["手*", "て", "n", 5],
+  ["取る*", "とる", "v5r", 5],
+  ["手に取る*", "てにとる", "v5r", null],
+  ["菓子*", "かし", "n", 4],
+  ["茶や菓子*", "ちゃやかし", "exp", null],
+  ["", "か", "prt", 5],
+  ["", "かも", "exp", null],
+  ["", "ね", "prt", 5],
+  ["雨がね*", "あめがね", "exp", null],
   ["茶*", "ちゃ", "n", 5],
   ["間*", "ま", "n", 4],
   ["茶の間*", "ちゃのま", "n", null],
@@ -187,8 +198,15 @@ describe("a saved word is marked inside a phrase of the dictionary", () => {
     ["それは", "それ", "それ"],
     ["それを", "それ", "それ"],
     ["女の子が", "こ", "子"],
+    ["茶や菓子", "ちゃ", "茶"],
+    ["手に取る", "て", "手"],
+    ["今日は", "きょう", "今日"],
   ])("%s with %s saved", async (text, word, painted) => {
     expect(await marked(text, word)).toEqual([painted]);
+  });
+
+  it("is the word that the page shows, whatever the phrase is read as", async () => {
+    expect(await marked("<ruby>間<rt>あいだ</rt></ruby>に合う", "あいだ")).toEqual(["間"]);
   });
 
   it("is not painted under the phrase where that is saved too", async () => {
@@ -204,6 +222,8 @@ describe("a saved word is marked inside a phrase of the dictionary", () => {
     ["an adverb that begins with a pronoun", "いつもの", "いつ"],
     ["a noun in kana that looks like one", "いもの", "いも"],
     ["a compound that ends like a verb", "日の入り", "いる"],
+    ["one that begins with a single kana", "かも", "か"],
+    ["one that ends with a second particle", "雨がね", "あめ"],
   ])("but not in %s", async (_, text, word) => {
     expect(await marked(text, word)).toEqual([]);
   });

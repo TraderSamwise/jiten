@@ -3174,7 +3174,12 @@ difference in time could be measured.
 
 **Accepted, by name:** も in 最も, and より in よりも for a saved よる, which is marked so outside a phrase too. 本当に and 自由に have the mark of
 本当 and 自由, since they are written with kanji, though the index takes them for one word. すぐに in kana has none of すぐ. 前 has none in
-朝食前に, since 食前 is a word, and 話 none in 電話をする, where 電話 has none either: the split is 電 and 話をする.
+朝食前に, since 食前 is a word, and 話 none in 電話をする, where 電話 has none either: the split is 電 and 話をする. 子 has none in 女の子達, though it has in 女の子たち: 子達 is a word of the
+dictionary as 子供 is, so nothing tells the two apart.
+
+**A word in kana is marked for another that sounds alike**, as it is outside a phrase: ついた in 嘘をついた for a saved 着く, ひいた in
+風邪をひいた for 弾く and とった in 年をとった for 撮る. The phrase says how its words are read, and not which they are. It is about 2% of the new marks in
+Tatoeba and 0.8% in the books. So are でない in でないと for 出る and おき in 2日おきに for 沖.
 
 ### Saving a word shows it before it is written
 
