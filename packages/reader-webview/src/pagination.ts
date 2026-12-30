@@ -43,6 +43,7 @@ function layOutIfDue(): void {
 /** Before a change to what is shown or how: keep the place, or the one being turned to. */
 export function holdPlace(): number {
   const turned = cancelPageAnimation();
+  resetPageShift();
   if (state.canonicalCharOffset < 0) {
     state.canonicalCharOffset = turned ? measurePlace() : state.reportedPlace;
   }

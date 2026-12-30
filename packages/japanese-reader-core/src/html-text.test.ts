@@ -202,6 +202,8 @@ describe("showAozoraMarkup", () => {
       '一<br />\n<div style="border: solid 1px"><br />\n<br /></div>\n',
     ],
     ["nor are those after a rule", "一<br />\n<hr /><br />\n", "一<br />\n<hr /><br />\n"],
+    ["also one in a block", "一<div><hr /></div><br />\n", "一<div><hr /></div><br />\n"],
+    ["but those after what a rule comes before are", "一<hr />二<br />\n", "一<hr />二\n"],
   ])("%s", (_name, html, shown) => {
     expect(showAozoraMarkup(html)).toBe(shown);
   });

@@ -5,6 +5,8 @@ import {
   alignToTargetChar,
   animateResetShift,
   contractPageForHighlight,
+  holdPlace,
+  layOutOnNextFrame,
   nextPage,
   paginate,
   prependBackSlice,
@@ -299,6 +301,21 @@ describe("the end of what is loaded", () => {
       showShifted();
       prevPage();
       expect(offset()).toBe(0);
+    });
+
+    it("is laid out anew from the page, and turned from there, if a selection shifted it", () => {
+      const frames: (() => void)[] = [];
+      vi.stubGlobal("requestAnimationFrame", (frame: () => void) => frames.push(frame));
+      showShifted();
+      holdPlace();
+      expect(firstShown()).toBe(1);
+      layout.charsPerLine = 4;
+      layOutOnNextFrame();
+      for (const frame of frames) frame();
+      const first = firstShown();
+      nextPage();
+      expect(firstShown()).toBe(first + PER_PAGE);
+      expect(offset() % PAGE_WIDTH).toBe(0);
     });
 
     it("moves with the padding before the start", () => {

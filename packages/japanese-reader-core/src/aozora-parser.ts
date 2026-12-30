@@ -93,7 +93,8 @@ function endWithText(html: string): string {
   const end = html.replace(LINE_BREAKS, (tag) => " ".repeat(tag.length)).trimEnd().length;
   const text = html.slice(0, end);
   // A rule is thinner than what is counted as a page, so it needs a line after it to be on one.
-  if (/<hr\b[^>]*>$/i.test(text)) return html;
+  const [afterRule, ...before] = text.split(/<hr\b[^>]*>/i).reverse();
+  if (before.length > 0 && !afterRule.replace(/<[^>]*>/g, "").trim()) return html;
   return text + html.slice(end).replace(LINE_BREAKS, "");
 }
 
