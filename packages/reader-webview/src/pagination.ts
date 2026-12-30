@@ -557,6 +557,8 @@ export function expandPageForHighlight(): boolean {
   const lineW = getLineW();
   const cW = state.columnWidth;
   const maxScroll = (state.totalPages - 1) * cW;
+  // The page is on its way, so where it is now is no place to go back to.
+  if (animTimer !== null) return false;
   if (Date.now() - state.lastShiftTime < 200) return false;
   if (state.shiftOffset >= cW) return false;
   if (state.shiftOffset === 0) {
@@ -575,6 +577,8 @@ export function expandPageForHighlight(): boolean {
 export function contractPageForHighlight(): boolean {
   const lineW = getLineW();
   const cW = state.columnWidth;
+  // The page is on its way, so where it is now is no place to go back to.
+  if (animTimer !== null) return false;
   if (Date.now() - state.lastShiftTime < 200) return false;
   if (state.shiftOffset <= -cW) return false;
   if (state.shiftOffset === 0) {
