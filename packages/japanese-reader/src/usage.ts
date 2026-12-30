@@ -96,6 +96,10 @@ export function isSuffix({ senses }: UsedWord): boolean {
   return SUFFIX.test(senses[0]?.partOfSpeech?.[0] ?? "");
 }
 
+export function isOnlyCounter({ senses }: UsedWord): boolean {
+  return senses[0]?.partOfSpeech?.every((tag) => tag === "ctr") ?? false;
+}
+
 function isCommonSpelling({ kanji }: UsedWord, word: string): boolean {
   return kanji.some(({ text, common }) => common && text === word);
 }
@@ -189,6 +193,54 @@ export function wordOfLoneKanji<T extends ReadWord>(
   ];
   const [first] = [...entries].sort((a, b) => compareUsage(usage(b), usage(a)) || a.id - b.id);
   return first ?? null;
+}
+
+/** Whether `a` is likelier than `b` by more than the number of senses, the weakest evidence and the last. */
+function isClearlyLikelier(a: Usage | null, b: Usage | null): boolean {
+  return a !== null && b !== null && compareUsage(a.slice(0, -1), b.slice(0, -1)) > 0;
+}
+
+/**
+ * The entries that a page can mean by `word`, which has kanji: the usual one, and all that nothing
+ * clearly tells from it. `kunReadings` are given where the word is one kanji and stands alone.
+ *
+ * 彼 is かれ and never あれ, 私 is not あたし, and 入る not いる. 方 stays かた and ほう, 開く ひらく and あく, and
+ * 市場 しじょう and いちば.
+ */
+export function entriesMeantBy<T extends ReadWord>(
+  entries: readonly T[],
+  word: string,
+  kunReadings: ReadonlySet<string> | null,
+): T[] {
+  // 居る is a rare spelling of いる, and still means it. 何時 いつ is a noun and only rare.
+  const spelledSo = entries.filter(
+    (entry) =>
+      isCommonWordFor(entry, word) || (isVerbOrAdjective(entry) && isUsualSpelling(entry, word)),
+  );
+  if (spelledSo.length === 0) return [...entries];
+  // With no noun and no number in front it is no suffix and no counter: 的 is まと, 歳 とし.
+  const alone = entries.filter((entry) => !isSuffix(entry) && !isOnlyCounter(entry));
+  const usual =
+    kunReadings && wordOfLoneKanji(alone.length > 0 ? alone : entries, word, kunReadings);
+  if (usual) {
+    return entries.filter(
+      (entry) =>
+        entry === usual ||
+        (ownsKanji(usual, word) && ownsKanji(entry, word) && entry.jlptLevel === usual.jlptLevel),
+    );
+  }
+  return spelledSo.filter(
+    (entry) =>
+      !spelledSo.some((other) => isClearlyLikelier(usageOf(other, word), usageOf(entry, word))),
+  );
+}
+
+/** Of one inflected form, whether it is clearly `other` and not `entry`: 行った is 行く, not 行う. */
+export function isClearlyFormOf(
+  other: { entry: UsedWord; word: string },
+  { entry, word }: { entry: UsedWord; word: string },
+): boolean {
+  return isClearlyLikelier(usageOfForm(other.entry, other.word), usageOfForm(entry, word));
 }
 
 /**

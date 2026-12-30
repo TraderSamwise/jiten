@@ -120,7 +120,10 @@ describe.skipIf(!hasBothDbs)("a word the page writes in kana is never painted", 
       wrap(dict!),
       "<p>障子やふすまでさえも、閉めていると</p>",
     );
-    expect(analysis.confirmed.has("ふすま")).toBe(true);
+    const confirmed = [...analysis.occurrences.values()]
+      .flat()
+      .map(({ standing }) => standing.surface);
+    expect(confirmed).toContain("ふすま");
   });
 });
 

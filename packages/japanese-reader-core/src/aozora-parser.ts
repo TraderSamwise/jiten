@@ -93,6 +93,10 @@ function turnBlocks(html: string): string {
   );
 }
 
+/** Every kind of emphasis dot, all shown as the one. Before 2010 they were `strong`, in capitals. */
+const DOTS =
+  /(<(?:em|strong) class=")(?:(?:white_)?sesame_dot|(?:black|white)_(?:circle|up-pointing_triangle)|bullseye|fisheye|saltire)(?:_after)?"/gi;
+
 /**
  * The markup of an Aozora book as the page shows it: with its blocks along the lines, a character
  * for each gaiji, and without the editors' notes and the other pictures, which a download lacks.
@@ -106,7 +110,7 @@ export function showAozoraMarkup(html: string): string {
     })
     .replace(NOTE_TAGS, "")
     .replace(/<img\b[^>]*>/gi, "");
-  return endWithText(turnBlocks(shown));
+  return endWithText(turnBlocks(shown).replace(DOTS, '$1bouten"'));
 }
 
 /**

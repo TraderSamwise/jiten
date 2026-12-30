@@ -17,8 +17,7 @@ import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./bac
 import { truncateHtmlAtVisibleChars } from "./html-slice";
 import {
   type BookmarkAnalysis,
-  type BookmarkRunPlacements,
-  type BookmarkSurfaceProvenance,
+  type BookmarkPlacements,
   analyseHtmlForBookmarks,
   bookmarksInsideSpan,
   matchAnalysedBookmarks,
@@ -502,12 +501,10 @@ export function useJapaneseReader({
   const fontSizeRef = useRef(fontSize);
   const bookmarkMembershipRef = useRef<ReaderBookmarkMembership | null>(bookmarks ?? null);
   /**
-   * Why each painted surface in the current slice is painted. The matcher
-   * works this out anyway and the reader used to keep only the keys; holding
-   * the rest is what lets a tap name the bookmarked word inside its span.
+   * What is painted in the current slice, and for which words. That is what
+   * lets a tap name the bookmarked word inside its span.
    */
-  const bookmarkProvenanceRef = useRef<Map<string, BookmarkSurfaceProvenance[]>>(new Map());
-  const bookmarkPlacementsRef = useRef<BookmarkRunPlacements[]>([]);
+  const bookmarkPlacementsRef = useRef<BookmarkPlacements[]>([]);
   /**
    * The matcher's reading of the page it last read, so that saving a word
    * repaints instead of re-reading. Only the HTML can invalidate it: the
@@ -610,9 +607,8 @@ export function useJapaneseReader({
       run: string | null,
       runOffset: number | null,
     ) => {
-      const provenance = bookmarkProvenanceRef.current;
       const top = results[0];
-      if (!dictDb || provenance.size === 0 || !top) return;
+      if (!dictDb || bookmarkPlacementsRef.current.length === 0 || !top) return;
       // Without the run there is nowhere to look the placement up, and a tap
       // that landed on no Japanese character has no bookmark under it anyway.
       if (run === null || runOffset === null) return;
@@ -627,7 +623,6 @@ export function useJapaneseReader({
         run,
         start,
         start + top.matchedText.length,
-        provenance,
         bookmarkPlacementsRef.current,
       );
       if (contained.length === 0) return;
@@ -817,7 +812,6 @@ export function useJapaneseReader({
       const token = ++bookmarkHighlightRequestRef.current;
       // Dropped first: between a slice swapping and the matcher returning, a
       // tap would otherwise be answered from the slice that just left.
-      bookmarkProvenanceRef.current = new Map();
       bookmarkPlacementsRef.current = [];
       const enabled = readerBookmarkHighlightsRef.current;
       const membership = bookmarkMembershipRef.current;
@@ -838,11 +832,11 @@ export function useJapaneseReader({
       if (bookmarkHighlightRequestRef.current !== token) return;
       bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
 
-      const { provenance, placements } = matchAnalysedBookmarks(analysis, membership);
-      bookmarkProvenanceRef.current = provenance;
+      const { placements } = matchAnalysedBookmarks(analysis, membership);
+      const runs = placements.map(({ run, spans }) => ({ run, spans }));
       bookmarkPlacementsRef.current = placements;
       readerViewRef.current?.postMessage(
-        JSON.stringify({ type: "setBookmarkHighlights", version, runs: placements }),
+        JSON.stringify({ type: "setBookmarkHighlights", version, runs }),
       );
     },
     [dictDb],
@@ -1175,11 +1169,14 @@ export function useJapaneseReader({
   /**
    * Have the open document show this slice, at this position in the book. A
    * repaint does not move the page: it stays where a turn it has yet to report
-   * went, unless what it shows is not where the reader is.
+   * went. If what it shows is not where the reader is, as after a restart, it goes
+   * there and makes the turns it was not listened to for once more.
    */
   const postReload = useCallback(
     (slice: PageSlice, charOffset: number, { repaint = false } = {}) => {
-      const keepPlace = repaint && documentReadyRef.current && sliceRef.current !== null;
+      const isFollowed = sliceRef.current !== null;
+      const keepPlace = repaint && documentReadyRef.current && isFollowed;
+      const repeatTurns = repaint && documentReadyRef.current && !isFollowed;
       sliceRef.current = slice;
       const size = fontSizeRef.current;
       readerViewRef.current?.postMessage(
@@ -1192,6 +1189,7 @@ export function useJapaneseReader({
           loadedEndChar: slice.endChar,
           targetLocalChar: charOffset - slice.startChar,
           keepPlace,
+          repeatTurns,
           lineHeight: slice.hasFurigana ? `${size * 2}px` : `${Math.round(size * 1.5)}px`,
           hasFurigana: slice.hasFurigana,
         }),
@@ -2018,8 +2016,10 @@ export function useJapaneseReader({
               return;
             }
             // With no model there is nothing to render again: send it again.
-            if (sliceRef.current) {
-              postReload(sliceRef.current, scrollPosRef.current);
+            const slice = sliceRef.current;
+            if (slice) {
+              sliceRef.current = null;
+              postReload(slice, scrollPosRef.current, { repaint: true });
               return;
             }
             settleForBootSlice();

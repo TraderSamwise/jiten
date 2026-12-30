@@ -36,6 +36,7 @@ import {
   commonerFirst,
   entryInflects,
   isCommonWordFor,
+  isOnlyCounter,
   isSuffix,
   kanaFit,
   ownsKanji,
@@ -404,8 +405,7 @@ const ENDS_A_NOUN = /[\u30a0-\u30ff\u3005\u4e00-\u9fff\u3400-\u4dbf]$/;
 /** A suffix needs a noun in front of it, and a counter a number: 歳 is さい in 5歳, but とし in いい歳. */
 function standsAfter(entry: ReaderDictEntry, before: string): boolean {
   if (isSuffix(entry)) return ENDS_A_NOUN.test(before);
-  const isOnlyCounter = entry.senses[0]?.partOfSpeech?.every((tag) => tag === "ctr");
-  return !isOnlyCounter || NUMERAL.test(before.slice(-1));
+  return !isOnlyCounter(entry) || NUMERAL.test(before.slice(-1));
 }
 
 /** The word that the furigana reads over a kanji with no other kanji behind it, before the rest. */

@@ -1754,9 +1754,9 @@ Two things make it honest rather than approximate:
 
 - **It costs the tap nothing.** The entry lookup runs after the results are
   shown and appends to them, guarded by the tap's placement id, so an
-  overlapping tap cannot cross-contaminate. The provenance it reads is the
-  map the matcher already built for the current slice and the reader used to
-  throw away; it is cleared when highlighting is off.
+  overlapping tap cannot cross-contaminate. It reads the words that the
+  matcher placed at each span of the current slice, and they are cleared when
+  highlighting is off.
 
 `results[0]` is never touched, so `yarn check:tap-consistency` cannot move,
 and it did not: 98.0% / 128 pairs.
@@ -2998,6 +2998,95 @@ because the page's segmentation reads 年の差 as the word. The 年 inside
 is how that run segments. The rule — the characters have to be a word HERE —
 is the one that was already decided; positions are what finally enforce it.
 
+### A saved word is marked where its spelling means it
+
+2026-12-29, JTN-227. A saved あれ marked every 彼, あたし every 私, もと 本 and 行う 行った: 15% of the marks for the
+words of N5 to N3 stood on another word. The tap, the drag and the furigana already asked which word a
+spelling usually is. The marks did not, which this document noted with 彼の. That was only how it was, and
+nothing had been measured. Now they ask the same functions, `wordOfLoneKanji`, `usageOf`,
+`usageOfForm` and `withoutWordAndParticle`, through `entriesMeantBy` in `usage.ts`:
+
+1. **A reading that the page shows over the word decides**, from the furigana, a pin or the book. A saved うち is
+   marked at 家 with うち over it, and not with いえ. It has to be over all kanji of the word. A reading that no entry
+   lists is compared in the kana of old books, いんだう over 引導 and こゝろ over 心, and いい is よい (`old-kana.ts`). Dots over a
+   word, 言葉《・・》, are no reading. A page is marked by the text of a run, so where one text stands twice, with two
+   readings, a word has to fit both, and a reading that is there only the first time counts for all.
+2. **Without one, a word goes where the usual one is clearly likelier**:
+   - it is no common spelling of it, and it is one of another word: 彼 あれ, 悪い 憎い, 何時 いつ;
+   - the kanji stands alone and is usually another word: 本 もと, 中 ちゅう. No suffix and no counter stands alone,
+     so 的 is まと and 歳 とし there, as on a tap. Alone is with no kanji or number beside it and
+     no katakana in front, so ちゅう stays in 休暇中 and ダイエット中, and ねん in 3年;
+   - another verb with this spelling or form is more common or easier: 入る いる, 行った 行う.
+3. **Where nothing clearly tells them apart both stay**: two words that own a kanji on one level, かた and ほう, いえ and うち;
+   two verbs that differ only in the number of senses, ひらく and あく; two nouns of one compound, しじょう and いちば.
+
+彼の is no word in the split of the text either, so a saved 彼 is marked in it. And 々 is part of a word, 人々: it ended one
+before, so 人々, 時々 and 我々 were never marked, and 人, 時 and 我 in them were. The matcher and the page have one
+check for this now, `isJapaneseTextChar` in the core package.
+
+What the evidence is worth was measured first: in 40,000 sentences of Tatoeba, how often a word of N5 to N1 is meant
+after all where it stands against it.
+
+| evidence against the saved word                       | right | wrong |      |
+| ----------------------------------------------------- | ----: | ----: | ---: |
+| a word and a particle                                 |     1 | 1,343 | 0.1% |
+| lone kanji: no common spelling                        |    37 | 8,539 | 0.4% |
+| lone kanji: a common spelling, but not the usual word |    49 | 7,582 | 0.6% |
+| another verb of this form, by spelling                |     1 |   358 | 0.3% |
+| another verb of this form, by level                   |    11 |   433 | 2.5% |
+| another verb of this spelling, by level               |    29 |   492 | 5.6% |
+| compound or verb: no common spelling                  |    62 |   815 | 7.1% |
+| **kept:** noun of a compound, by level                |    16 |   117 |  12% |
+| **kept:** lone kanji, both own it on one level        |   177 | 1,005 |  15% |
+| **kept:** another verb, only by the number of senses  |    84 |   285 |  23% |
+| **kept:** lone kanji beside a kanji or a number       |   270 |   267 |  50% |
+
+Wrong marks and missed places by the index of Tatoeba, 40,000 sentences, and 6,000 of them with furigana:
+
+| saved                        | marks           | wrong        | missed        | with furigana: wrong | missed        |
+| ---------------------------- | --------------- | ------------ | ------------- | -------------------- | ------------- |
+| N5                           | 76,804 → 68,265 | 14.9% → 3.9% | 27.4% → 27.1% | 15.1% → 3.9%         | 28.0% → 28.0% |
+| N4                           | 48,801 → 42,701 | 18.5% → 4.0% | 15.8% → 12.9% | 18.6% → 3.8%         | 15.7% → 13.4% |
+| N3                           | 37,733 → 36,208 | 11.0% → 6.5% | 11.6% → 10.4% | 10.9% → 5.5%         | 11.6% → 11.1% |
+| 200 words of 1,000 sentences | 17,063 → 16,476 | 7.9% → 3.6%  | 20.4% → 19.5% | 4.7% → 2.5%          | 18.9% → 19.2% |
+
+Without furigana 2,050 places of N5 to N3 are newly marked and 115 lost, with it 290 and 115: there the page
+itself shows the other word, はなし over 話している and とし over 年. Of 100 changed marks read by eye, half of them in Bocchan and
+none of them 彼 or 私, 90 are better, 8 worse and 2 neither.
+
+A slice takes about 10% longer, 265 ms for 3,000 characters in Node where it took 240, with 132 queries for 129.
+Saving or removing a word still asks nothing.
+
+**What a rarer word keeps**, saved alone, in 6,000 sentences:
+
+| saved         | marks before | after | with furigana |
+| ------------- | -----------: | ----: | ------------: |
+| 家 うち       |           65 |    65 |             1 |
+| 方 ほう       |           21 |    23 |             0 |
+| 開く あく     |           25 |    22 |            13 |
+| 止める やめる |           10 |    10 |             8 |
+| 市場 いちば   |            2 |     2 |             0 |
+| 中 ちゅう     |           58 |    21 |             7 |
+| 内 うち       |          126 |     3 |             3 |
+| 元 もと       |           84 |     7 |             7 |
+| 行う          |           55 |     9 |             9 |
+| あれ          |        1,064 |     6 |             6 |
+
+**Accepted, by name:**
+
+- **抱く いだく**, 22 places: Tatoeba reads it so for a hope or a grudge, and the furigana has だく.
+- **体 からだ written 身体**, 12, and 画 え. The furigana has しんたい and かく.
+- **行う in 行った**, 9 of 230, and **決める in Soseki's 極める**, which is きわめる.
+- **空 から**, 6, **球 たま**, 6, **側 がわ** behind kana, 5, **辛い つらい**, 3.
+- **この behind 誰が**, 8: 誰が is no word any more, and the split takes がこ.
+- **A reading in the book that the dictionary does not list for the word**: 誰 たれ, 妹 いもと, 淋しい さむしい and 可愛い かあいい, and
+  a kanji whose ruby stops before old okurigana, 昔《むか》し and 私《わたく》し, 54 times in 吾輩は猫である. Nearly all other
+  readings that refuse every word are glosses, 宅《うち》 and 室《へや》, where the saved word is not what the page says.
+
+**Not in this change.** Words that only sound alike in kana, きた 北 and あった 合う, are 2% of the marks. The same evidence is weaker
+there: it would take 取る from とって, 優しい from やさしく and 誰 from だれ. A drag's walk in place of `segmentRun` was measured
+too: it marks more pieces cut out of a word, 315 for 124 in N5.
+
 ### Saving a word shows it before it is written
 
 Bookmarking in the reader got slow when highlighting learned to read the
@@ -3832,7 +3921,7 @@ Of the spellings that are a word and a particle 31 lose an entry, 29 of them all
 
 The furigana, the tap and the drag all ask this. A drag over exactly such a spelling answers the
 words first and then, last, what it could be as one: 因, に, 因に ちなみに. It is the one way left to
-those entries. The list of saved words to paint does not ask, so a saved あの still marks 彼の.
+those entries. The marks of saved words ask it too, since JTN-227.
 
 An outside answer decided it. Tatoeba's sentences come with a list of their words made by hand,
 and of 154,028 such lists:

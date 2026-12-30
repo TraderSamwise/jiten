@@ -267,7 +267,7 @@ pass to hook, by design.
 Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split into text, words with readings and notes is decided in one place, `readLine()` (`book-notation.ts`), which the text model counts by too. There are three formats: `aozora` for Aozora's texts and imported files, `marked` for Syosetu chapters and articles, where only a word after `｜` has a reading and all else is text, and `plain`.
 
 - Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`. Without `｜` the reading belongs to the run of kanji before it (`々` and a described `※［＃…］` included)
-- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`
+- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`. Every kind of dot in a download gets that class too, and every kind of side line (傍線) is a plain underline, on its own side
 - Strips header/footer boilerplate, heading annotations, indent markers
 - Halfwidth punctuation → fullwidth (for vertical text consistency)
 - `hasAozoraMarkup()` detects format; `plainTextToHtml()` wraps plain text in `<p>` tags
@@ -1759,7 +1759,7 @@ The app uses a configurable "day reset hour" (default 3am, range 0–6) to defin
 
 - **SRS due cutoff** — both Simple SRS and FSRS show all cards due before the next reset hour as "due today". A card due at 11pm tonight shows as due even if you study at 9am. This matches expected's behavior of showing all cards due within the current day, so time-of-day doesn't affect which cards appear.
 - **Stats and streaks** — daily activity, streaks, and heatmap data bin by logical day.
-- **Review marks** — marks are deduplicated per logical day. The study screen remembers since when each word is flagged, so that taking a flag off also removes the mark of an evening before.
+- **Review marks** — marks are deduplicated per word, list and logical day: a word flagged in two lists has a flag in each, and taking one off leaves the other. The study screen remembers since when each word is flagged, so that taking a flag off also removes the mark of an evening before.
 
 All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 
@@ -1805,6 +1805,7 @@ Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gi
 - **An FSRS answer is stored twice,** as a review (`review_logs`) and as an event. `answersWith()` counts it once: all events, and those reviews that no event of the same word follows within 30 seconds. The app stores the event right after the review, and no learning step is shorter than a minute. Reviews without an event are the answers from before March 2026, those to kanji from before 29 December 2026, those that came with an imported list, and the "Again" that adding a mixed-up word to the reviews writes, which nothing tells from an answer
 - **Smart Review** ranks the flagged words by their flags and by the wrong answers that `answersWith()` finds, so those of every mode count, simple SRS too. It gives the flagged words along, since choosing them from all answers afterwards takes over ten times as long
 - **Answers in a Smart Review** count for the list it was made from. It is studied as a list of its own (`_smart_<list>`) and its answers and sessions are stored under that, so whatever asks for the answers of a list goes through `answersOf()` (`lib/list-scope.ts`), which names both. `lib/doubled-words.ts` does not, as it asks how far the list itself was studied. The schedule of the list stays as it is, and no word of it is begun
+- **Answers in Marked for Review** use the same: each is stored under the `_smart_<list>` of the list the word was flagged in, so it counts for that list, also if the word was removed from it since, and weighs in the ranking of its Smart Review. Of several flags of a word in the session the newest decides. Which list that is stands in the description of the temporary list (`_marked_<time>`, `listFlaggedIn()` in `lib/smart-review.ts`). The session's summary goes there too if all its words were flagged in one list. Otherwise it stays under the temporary list, and shows only for all lists together. Answers from before 30 December 2026 stay under the temporary list
 - **The leeches load last** on the statistics screen, as they need every review of the list: the index `idx_review_logs_card_answer` holds all that the query reads of them. While a sync has the screen load again, the numbers stay until the new ones are there
 - **Leeches** are words that are in the list now. The history of a removed word stays, but does not make it a leech
 - **New cards:** opening an FSRS session gives every word a card, so a card in state 0 counts as new, like a word without one

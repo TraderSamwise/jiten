@@ -531,6 +531,7 @@ export function cancelPageAnimation(): boolean {
 }
 
 export function nextPage(): void {
+  state.turnsSinceStart++;
   layOutIfDue();
   cancelPageAnimation();
   resetPageShift();
@@ -542,6 +543,7 @@ export function nextPage(): void {
 }
 
 export function prevPage(): void {
+  state.turnsSinceStart--;
   layOutIfDue();
   cancelPageAnimation();
   resetPageShift();
@@ -549,6 +551,16 @@ export function prevPage(): void {
   const cW = state.columnWidth;
   const target = Math.max(-state.pageEl!.scrollLeft - cW, 0);
   scrollToOffset(target);
+}
+
+/** Turn as many pages as were turned since the document started, from the place it has now. */
+export function repeatTurns(): void {
+  const turns = state.turnsSinceStart;
+  for (let i = 0; i < Math.abs(turns); i++) {
+    if (turns > 0) nextPage();
+    else prevPage();
+  }
+  state.turnsSinceStart = 0;
 }
 
 // During drag-select near left edge: scroll forward to reveal next column.
