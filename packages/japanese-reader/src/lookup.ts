@@ -13,7 +13,7 @@ import {
   type AutoNameWordCandidate,
 } from "./auto-name";
 import type { ReaderSqlDb } from "./backend";
-import { countAt, readCount, startsWithCounter } from "./counts";
+import { countAt, isRestOfRange, readCount, startsWithCounter } from "./counts";
 import {
   ANY_TYPE_MASK,
   CONTRACTION_REASONS,
@@ -465,10 +465,15 @@ async function usualWordOfLoneKanjiFirst(params: {
 
 /**
  * Whether the span begins inside a number and runs on past it: 二人 in 十二人, 5倍 in 3.5倍,
- * 十人 in 何十人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
+ * 十人 in 何十人, 三人 in 十二、三人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
  */
 function beginsInsideNumber(before: string, span: string): boolean {
-  return NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) && ![...span].every(isOfNumber);
+  if ([...span].every(isOfNumber)) return false;
+  const [number] = /^([0-9０-９]+|[一二三四五六七八九十百千]+)/.exec(span) ?? [];
+  return (
+    NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) ||
+    (!!number && isRestOfRange(before, number))
+  );
 }
 
 /** 第2 in 第21回 and 中1 in 中15人: a word that ends inside a number in digits. */
@@ -1816,21 +1821,25 @@ async function lookupWordsOfSelection(
       length <= remaining.length || length <= ((await longestMatch())?.matchLength ?? 0);
     if (tapped && isTapped) {
       // A kanji standing alone keeps the order that a drag gives its words.
-      const isLoneKanji = length === 1 && isKanjiChar(tapped.matchedText);
+      const count = countAt(surroundings, at);
+      const isLoneKanji = length === 1 && isKanjiChar(tapped.matchedText) && !count?.isRestOfRange;
       const isNew = tapped.countReading
         ? !seenCounts.has(tapped.matchedText)
         : !seenEntryIds.has(tapped.entries[0].id);
       const answers = isLoneKanji ? (await longestMatch(1))?.results : isNew ? [tapped] : [];
-      const isCount = countAt(surroundings, at)?.end === at + length;
-      const tail = isCount ? await tailOfCount(at, at + length) : null;
+      const tail =
+        count?.start === at && count.end === at + length
+          ? await tailOfCount(at, at + length)
+          : null;
       if (tail && !seenEntryIds.has(tail.entries[0].id)) answers?.push(tail);
       for (const answer of answers ?? []) {
         // 18歳 and 19歳 are both the entry 歳.
         const entries = answer.countReading
           ? answer.entries
           : answer.entries.filter(({ id }) => !seenEntryIds.has(id));
+        // Nor does ７時間 hide 時間 behind it.
         if (answer.countReading) seenCounts.add(answer.matchedText);
-        for (const { id } of entries) seenEntryIds.add(id);
+        else for (const { id } of entries) seenEntryIds.add(id);
         onResult(asWordLookupResult({ ...answer, entries, matchStart: undefined }));
       }
       pos += tail ? tail.matchStart! + tail.matchedText.length - at : length;
@@ -2230,7 +2239,7 @@ async function countUnderTap(params: {
   const { text, tapOffset, answer, extDb, lookupOnce, lookupCuttable } = params;
   const count = extDb && countAt(text, tapOffset);
   if (!count) return null;
-  const { start, end, counter, counterReading } = count;
+  const { start, end, counter, counterReading, isRestOfRange: isRest } = count;
   if (answer && answer.start < start) return null;
   if (answer?.start === start && answer.length >= end - start) return null;
   const answerWith = (
@@ -2256,7 +2265,7 @@ async function countUnderTap(params: {
   };
   const after = /^[\u4e00-\u9fff]{0,3}/.exec(text.slice(end))![0];
   // 2年生 on 年 too, where 年生 is found.
-  for (let more = after.length; more > 0; more--) {
+  for (let more = isRest ? 0 : after.length; more > 0; more--) {
     const longer = await wordTo(end + more);
     if (longer) return longer;
   }
@@ -2273,11 +2282,17 @@ async function countUnderTap(params: {
     if ([...found.values()].some((entries) => entries.some(({ common }) => common))) return null;
   }
   // 歳未満 hides 20歳 from a tap on 歳 in 20歳未満.
-  const word = await wordTo(end);
+  const word = isRest ? null : await wordTo(end);
   if (word) return word;
   const entries = (await lookupOnce(counter)).filter(({ kana }) =>
     kana.some(({ text }) => text === counterReading),
   );
+  if (isRest) {
+    // 人 in 十二、三人 is にん still, and not ひと.
+    const matchStart = end - counter.length;
+    if (tapOffset < matchStart || entries.length === 0) return null;
+    return { ...answerWith(entries, counter), matchedText: counter, matchStart };
+  }
   const countReading = entries.length > 0 && (await readCount(count, extDb, lookupOnce));
   return countReading ? answerWith(entries, counter, end, countReading) : null;
 }

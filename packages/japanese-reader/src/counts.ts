@@ -63,6 +63,26 @@ export interface CountOnPage {
   counter: string;
   /** How the counter is read on its own. */
   counterReading: string;
+  /** 五歳 in 十四、五歳 is no count by itself. */
+  isRestOfRange: boolean;
+}
+
+/** A number, the one before it and the comma between them: 五 is fifteen in 十四、五歳. */
+const RANGE =
+  /([0-9０-９]+|[一二三四五六七八九十百千]+)[、,，・]([0-9０-９]+|[一二三四五六七八九十百千]+)$/;
+const POWERS = ["", "十", "百", "千"];
+
+/** Whether `number` only goes on from the end of the one before: 十四、五, 百四、五十. Not 二、三 or 10、11. */
+export function isRestOfRange(before: string, number: string): boolean {
+  const [, first, second] = RANGE.exec(before + number) ?? [];
+  if (!first || second !== number) return false;
+  const [, power, last] = /([十百千])([一二三四五六七八])$/.exec(digitsInKanji(first) ?? "") ?? [];
+  const [, next, nextPower] =
+    /^([二三四五六七八九])([十百千]?)$/.exec(digitsInKanji(second) ?? "") ?? [];
+  return (
+    ONE_TO_TEN.indexOf(next) === ONE_TO_TEN.indexOf(last) + 1 &&
+    POWERS.indexOf(nextPower) < POWERS.indexOf(power)
+  );
 }
 
 /** The count that the character at `at` is part of, unless its number is not all there or not one. */
@@ -82,7 +102,16 @@ export function countAt(text: string, at: number): CountOnPage | null {
     // 40分の1 is a fraction.
     if (counter === "分" && /^[のノ][0-9０-９〇一二三四五六七八九十百千万億]/.test(text.slice(end)))
       return null;
-    return { start, end, number, counter, counterReading: COUNTERS[counter] };
+    // Minutes have no 第, so 分 is of 分団 in 第2分団.
+    if (counter === "分" && before.endsWith("第")) return null;
+    return {
+      start,
+      end,
+      number,
+      counter,
+      counterReading: COUNTERS[counter],
+      isRestOfRange: isRestOfRange(before, digits),
+    };
   }
   return null;
 }
