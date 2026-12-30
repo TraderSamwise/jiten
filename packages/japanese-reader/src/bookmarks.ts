@@ -5,6 +5,7 @@ import {
   isInsidePair,
   isJapaneseTextAt,
   isKanjiAt,
+  wordInNewForms,
 } from "@tradersamwise/jiten-reader-core";
 
 import { toHiragana } from "wanakana";
@@ -708,8 +709,10 @@ export async function analyseHtmlForBookmarks(
     if (found) found.push({ entryId, via });
     else wordRows.set(text, [{ entryId, via }]);
   };
-  for (let i = 0; i < words.length; i += BATCH_SIZE) {
-    const batch = words.slice(i, i + BATCH_SIZE);
+  const inNewForms = new Map(words.map((word) => [word, wordInNewForms(word)]));
+  const spellings = [...new Set([...words, ...[...inNewForms.values()].flatMap((w) => w ?? [])])];
+  for (let i = 0; i < spellings.length; i += BATCH_SIZE) {
+    const batch = spellings.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const [kanjiRows, kanaRows] = await Promise.all([
       dictDb.getAllAsync<BookmarkSurfaceRow>(
@@ -724,6 +727,12 @@ export async function analyseHtmlForBookmarks(
     for (const row of kanjiRows) noteRow(row.text, row.entry_id, "kanji");
     for (const row of kanaRows) noteRow(row.text, row.entry_id, "kana");
   }
+  /** 讀者 is in the dictionary as 読者, and what the dictionary says of that spelling holds for it. */
+  const listedAs = new Map<string, string>();
+  for (const [word, inUse] of inNewForms) {
+    if (inUse && wordRows.has(inUse) && !wordRows.has(word)) listedAs.set(word, inUse);
+  }
+  for (const [word, inUse] of listedAs) wordRows.set(word, wordRows.get(inUse)!);
 
   // The part of speech of every entry any candidate reached. Any sense
   // licensing the inflection is enough: 勉強 is n,vs, and asking every sense
@@ -844,7 +853,8 @@ export async function analyseHtmlForBookmarks(
   wordRows = new Map(
     [...allRows].map(([word, rows]) => {
       if (wordsInFront(word).length === 0) return [word, rows];
-      const kept = new Set(withoutWordAndParticle(word, entriesOf(word), entriesOf));
+      const listed = listedAs.get(word) ?? word;
+      const kept = new Set(withoutWordAndParticle(listed, entriesOf(word), entriesOf));
       return [word, rows.filter(({ entryId }) => kept.has(entries.get(entryId)!))];
     }),
   );
@@ -869,7 +879,7 @@ export async function analyseHtmlForBookmarks(
     const loneKanji = alone && [...surface].length === 1 ? kanjiByLiteral.get(surface) : undefined;
     const kunReadings = loneKanji ? bareKunReadings(loneKanji.readingsKun) : null;
     const meant = candidates.map(({ word, entries: all }) =>
-      entriesMeantBy(all, word, kunReadings),
+      entriesMeantBy(all, listedAs.get(word) ?? word, kunReadings),
     );
     const readingsBy = ({ word, entries: all }: (typeof candidates)[number]) =>
       all.flatMap(({ kana }) => kana.map(({ text }) => readingOfForm(surface, word, text)));
@@ -895,7 +905,10 @@ export async function analyseHtmlForBookmarks(
                   reasons.length > 0 &&
                   other.reasons.join() === reasons.join() &&
                   meant[j].some((rival) =>
-                    isClearlyFormOf({ entry: rival, word: other.word }, { entry, word }),
+                    isClearlyFormOf(
+                      { entry: rival, word: listedAs.get(other.word) ?? other.word },
+                      { entry, word: listedAs.get(word) ?? word },
+                    ),
                   ),
               );
         if (isRefused) refused.add(`${entry.id}\u0000${word}`);
