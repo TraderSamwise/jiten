@@ -2515,7 +2515,8 @@ async function tapOnce(
         if (entries.length > 0) {
           isCut ??= await cutsWordHere(start, start + len);
           if (isCut) {
-            for (const at of kanaToParticle(substr)) particleStarts.add(start + at);
+            const spellings = entries.flatMap((entry) => entry.kanji.map(({ text }) => text));
+            for (const at of kanaToParticle(substr, spellings)) particleStarts.add(start + at);
             break;
           }
           const surface = candidate.inDigits ? candidate.word : substr;
