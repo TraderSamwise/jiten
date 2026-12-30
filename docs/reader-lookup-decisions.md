@@ -2501,14 +2501,16 @@ Words with a kanji and inflected forms are not touched, so counts and その事�
 be words. But that is the front of a loanword, with more katakana or a single ・ behind it. A vowel, a small ァィゥェォッャュョ or ン that stands alone is mostly
 there for stress, and may be in a word now, anywhere in a sentence. In the books へエ is most of them, then まア, さア, ちょッと and じゃア.
 
+Against `master` with JTN-192 in it:
+
 | taps, right entry first                             | before |  after | won | lost |
 | --------------------------------------------------- | -----: | -----: | --: | ---: |
-| Tatoeba, the first word of 20,452 sentences in kana | 19,014 | 19,094 |  85 |    5 |
-| the same in auto mode                               | 18,843 | 18,923 |  85 |    5 |
-| Tatoeba, every tap in 2,000 sentences, 33,730       | 28,388 | 28,387 |   1 |    2 |
-| 10,223 other first words                            |  9,532 |  9,562 |  35 |    5 |
-| 15,081 first words, their sentences all in kana     | 13,411 | 13,447 |  45 |    9 |
-| 2,547 sentences in kana dragged whole, 19,894 words | 16,794 | 16,796 |   2 |    0 |
+| Tatoeba, the first word of 20,452 sentences in kana | 19,043 | 19,123 |  85 |    5 |
+| the same in auto mode                               | 18,872 | 18,952 |  85 |    5 |
+| Tatoeba, every tap in 2,000 sentences, 33,730       | 28,505 | 28,504 |   1 |    2 |
+| 10,223 other first words                            |  9,547 |  9,577 |  35 |    5 |
+| 15,081 first words, their sentences all in kana     | 13,434 | 13,470 |  45 |    9 |
+| 2,547 sentences in kana dragged whole, 19,894 words | 16,916 | 16,918 |   2 |    0 |
 
 It is a matter of books more than of modern sentences. Of the 39,550 different first words of the paragraphs in the 147 books, 928
 change. Read from each part, 100 at random, of which one no longer changes since:
