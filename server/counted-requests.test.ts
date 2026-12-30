@@ -210,12 +210,20 @@ it("still counts refused requests within the minute", async () => {
   expect(answers.filter((answer) => answer.status === 429)).toHaveLength(5);
 });
 
-it("keeps the charge if the AI answered with nothing usable, or not in time", async () => {
+it("keeps the charge for an answer that is not usable, not in time or an error of another kind", async () => {
   upstream.mockImplementationOnce(async () => Response.json({ output_text: "{}" }));
   expect((await ASK.ai("ann")).status).toBe(502);
   upstream.mockRejectedValueOnce(new DOMException("too long", "TimeoutError"));
   expect((await ASK.ai("ann")).status).toBe(504);
-  expect(spentToday()).toEqual([2, 2]);
+  for (const status of [400, 500]) {
+    refuse({ type: "invalid_request_error", code: "invalid_prompt" }, status);
+    const answer = await ASK.ai("ann");
+    expect([answer.status, await answer.json()]).toEqual([
+      502,
+      { error: "The AI could not answer. Try again in a moment." },
+    ]);
+  }
+  expect(spentToday()).toEqual([4, 4]);
 });
 
 it("says the same if the charge cannot be given back", async () => {

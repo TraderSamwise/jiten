@@ -5,7 +5,7 @@ const AI_FAILED = "The AI could not answer. Try again in a moment.";
 
 /**
  * The codes of a 429 that lasts until someone changes the account, unlike `rate_limit_exceeded`.
- * https://developers.openai.com/api/docs/guides/error-codes
+ * https://developers.openai.com/api/docs/guides/error-codes and, for the last, /guides/rate-limits
  */
 const LASTING_REFUSALS = new Set([
   "insufficient_quota",
@@ -17,7 +17,7 @@ const LASTING_REFUSALS = new Set([
   "billing_not_active",
 ]);
 
-/** OpenAI turned the request away, so it wrote nothing and the user is not charged for it. */
+/** OpenAI did not take the request, whatever was in it, so the user is not charged for it. */
 export class OpenAiRefusedError extends ApiError {
   readonly name = "OpenAiRefusedError";
 
@@ -75,7 +75,7 @@ function extractOutputText(response: OpenAIResponseBody): string | null {
   return null;
 }
 
-function refusal(logPrefix: string, status: number, body: string): OpenAiRefusedError {
+function errorOf(logPrefix: string, status: number, body: string): ApiError {
   let error: { code?: unknown; type?: unknown } | undefined;
   try {
     error = JSON.parse(body)?.error;
@@ -89,9 +89,11 @@ function refusal(logPrefix: string, status: number, body: string): OpenAiRefused
     ? "OpenAI refused: out of credit or at a spending limit"
     : "OpenAI error";
   console.error(`[${logPrefix}] ${reason}`, status, body.slice(0, 500));
-  return isLasting
-    ? new OpenAiRefusedError(503, AI_UNAVAILABLE, "ai_unavailable")
-    : new OpenAiRefusedError(502, AI_FAILED);
+  if (isLasting) return new OpenAiRefusedError(503, AI_UNAVAILABLE, "ai_unavailable");
+  // Any other status can be the fault of what was asked, which must not be free to repeat.
+  return status === 429 || status === 503
+    ? new OpenAiRefusedError(502, AI_FAILED)
+    : new ApiError(502, AI_FAILED);
 }
 
 /** `fetch` and reading its answer fail the same two ways: out of time, or out of reach. */
@@ -156,7 +158,7 @@ export async function createStructuredJson({
   });
 
   if (!response.ok) {
-    throw refusal(logPrefix, response.status, await response.text().catch(() => ""));
+    throw errorOf(logPrefix, response.status, await response.text().catch(() => ""));
   }
 
   const data = (await response.json().catch((err) => {
