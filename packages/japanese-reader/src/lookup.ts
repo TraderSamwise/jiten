@@ -693,11 +693,12 @@ function isKanaChar(ch?: string): boolean {
  * vowel mark and the iteration marks are not treated as katakana here: they
  * attach to kana of either script (ねー, そうねー). Nor is a vowel, a small kana
  * or ン that stands alone, as books write へエ, まア, ちょッと and あかン坊.
- * `next` is the character behind the span: は|イ is the front of はイエス.
+ * `next` is the two characters behind the span: は|イ is the front of はイエス and はイ・ビョンホン, not of はイ・・・.
  */
 function startsInHiraganaAndReachesKatakana(substr: string, next = ""): boolean {
   if (!/^[ぁ-ゟ]/.test(substr)) return false;
-  return /[ァ-ヺ][ァ-ヺー・]/.test(substr + next) || /[カ-ヂツ-モヤユヨ-ヲヴ-ヺ]/.test(substr);
+  const run = /[ァ-ヺ]([ァ-ヺー]|・(?!・))/.exec(substr + next);
+  return (!!run && run.index < substr.length) || /[カ-ヂツ-モヤユヨ-ヲヴ-ヺ]/.test(substr);
 }
 
 function isKanjiChar(ch?: string): boolean {
@@ -1111,6 +1112,8 @@ async function cutsWordAtStart(
   // As one word ひどい風 is a bad cold, ひどい風邪.
   if (hasKanji(word) || longer.deinflectReasons.length > 0) return false;
   if (!SENTENCE_START.test(text.slice(0, start))) return false;
+  // That of a quotation stands there too: 今日は！　とすぼめた is not 賭す.
+  if (front === "と") return false;
   const left = word.slice(front.length);
   if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) return false;
   // The next word may be of one kana, この子 and その木, or begin with it.
@@ -2452,7 +2455,8 @@ async function tapOnce(
       // than the best and a condemned span would still shield the rest.
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
-      if (startsInHiraganaAndReachesKatakana(substr, text[start + len])) continue;
+      if (startsInHiraganaAndReachesKatakana(substr, text.slice(start + len, start + len + 2)))
+        continue;
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);

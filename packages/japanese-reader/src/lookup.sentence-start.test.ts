@@ -32,6 +32,7 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["やあ、君か。", "やあ やあ"],
     ["しばしは若きこころもて見る。", "しばし 暫し"],
     ["もうすぐ夕食です。", "もうすぐ もう直ぐ"],
+    ["もうすぐエスカレーターです。", "もうすぐ もう直ぐ"],
     ["かの者三度我に語りて言う。", "かの 彼の"],
     ["こら、何をする。", "こら こら"],
     ["あまたたび夢に見た人か。", "あまた 数多"],
@@ -75,6 +76,7 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["そのけちん坊は箱を開けた。", "その 其の"],
     ["このこはだれ。", "この 此の"],
     ["そのきにのぼる。", "その 其の"],
+    ["あのこはだれ。", "あの 彼の"],
     ["このご婦人にタクシーを。", "この 此の"],
     ["もうこわくない。", "もう もう"],
     ["もうたべられない。", "もう もう"],
@@ -87,11 +89,13 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
 
   it("is only so at the start, as a particle can stand inside a sentence", async () => {
     expect(await tap("へえと言った。", "町")).toBe("へ へ");
-    expect(await tap("と言って、彼は去った。", "来る」")).toMatch(/^と/);
+    expect(await tap("へえと言った。", "町、")).toBe("へ へ");
+    expect(await tap("とすぼめた口で言う。", "今日は！　")).toBe("と と");
   });
 
   it.each([
     ["へエ、そうですか。", "へエ へぇ"],
+    ["へエ・・・", "へエ へぇ"],
     ["まア、お上がりなさい。", "まア まあ"],
     ["ちょッと考えてみれば。", "ちょッと 一寸"],
     ["あかン坊が泣く。", "あかン坊 赤ん坊"],
@@ -117,7 +121,8 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["なツて、", "なツ"],
     ["だツた。", "だツ"],
     ["はヤく", "はヤ"],
-  ])("nor is ツ or ヤ there for stress: %s", async (text, joined) => {
+    ["まユ", "まユ"],
+  ])("nor is ツ, ヤ or ユ there for stress: %s", async (text, joined) => {
     expect(await tap(text)).not.toContain(joined);
   });
 });
