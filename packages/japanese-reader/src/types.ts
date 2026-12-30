@@ -73,6 +73,8 @@ export interface ReaderLookupResult {
   entries: ReaderDictEntry[];
   deinflectReasons: string[];
   matchStart?: number;
+  /** How `matchedText` is read where it is a count and `entries` are its counter: 18歳 じゅうはっさい. */
+  countReading?: string;
   nameMatches?: ReaderNameEntry[];
   lookupKind?: ReaderLookupKind;
   alternateResults?: ReaderLookupResult[];
