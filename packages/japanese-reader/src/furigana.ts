@@ -917,7 +917,11 @@ export async function resolveFuriganaBatch(
     surfaceToDeinflected.set(surface, words);
     for (const w of words) allSearchWords.add(w.word);
     const count = countOf(surface);
-    if (count) counts.set(surface, count);
+    if (count) {
+      counts.set(surface, count);
+      // For the level of the count: on a later page the counter itself is not asked for again.
+      allSearchWords.add(count.counter);
+    }
     if (count || CLOCK.test(surface)) {
       for (const word of spellingsOfCount(surface)) allSearchWords.add(word);
     }
@@ -1011,7 +1015,7 @@ export async function resolveFuriganaBatch(
           isCounter: true,
           isCountedWord: !!word || undefined,
           isCommonWord,
-          wordJlpt: (word ?? lookupMap.get(count?.counter ?? ""))?.jlptLevel ?? undefined,
+          wordJlpt: word?.jlptLevel ?? lookupMap.get(count?.counter ?? "")?.jlptLevel ?? undefined,
           fullKanjiForm: word || !count ? surface : count.counter,
           fullKanaForm: word || !count ? reading : count.counterReading,
         });

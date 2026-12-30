@@ -1243,6 +1243,14 @@ describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
     ext?.close();
   });
 
+  it("has the level of its counter, also where the counter is not asked for with it", async () => {
+    const dbs = [wrapBetterSqlite(dict!), wrapBetterSqlite(ext!)] as const;
+    const alone = await resolveFuriganaBatch(["１８歳"], ...dbs, { includeCounters: false });
+    const counter = await resolveFuriganaBatch(["歳"], ...dbs, { includeCounters: false });
+    expect(counter["歳"].wordJlpt).toBeTypeOf("number");
+    expect(alone["１８歳"].wordJlpt).toBe(counter["歳"].wordJlpt);
+  });
+
   /** As the reader asks for it with counters off. */
   const read = async (html: string) => {
     const surfaces = extractSurfacesFromHtml(html, allKanji);
