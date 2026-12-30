@@ -222,6 +222,12 @@ describe("showAozoraMarkup", () => {
       "margin-left: 1.5em; text-indent: -1.5em;",
       "margin-inline-start: min(1.5em, 50%); text-indent: max(-1.5em, -50%);",
     ],
+    [
+      "a first line with a larger indent",
+      "burasage",
+      "margin-left: 5em; text-indent: 10em;",
+      "margin-inline-start: min(5em, 50%); text-indent: min(10em, 25%);",
+    ],
     ["short lines", "jizume_17", "width: 17em", "max-inline-size: 17em"],
   ])("%s is along the line", (_name, name, style, shown) => {
     expect(showAozoraMarkup(`<div class="${name}" style="${style}">一</div>`)).toBe(

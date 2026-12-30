@@ -163,6 +163,12 @@ describe("Indent annotations", () => {
     );
   });
 
+  test("a note inside a line does not break it", () => {
+    expect(parseAozoraToHtml("前［＃３字下げ］後")).toBe(
+      '<p>前<span style="margin-inline-start: min(3em, 50%)">後</p>',
+    );
+  });
+
   test("indent end marker", () => {
     const html = parseAozoraToHtml("テキスト［＃字下げ終わり］");
     expect(html).toContain("</span>");

@@ -86,6 +86,8 @@ function turnBlocks(html: string): string {
       .replace(/\bmargin-left: *([\d.]+)em/i, (_, n) => `margin-inline-start: ${indentOf(n)}`)
       .replace(/\bmargin-right: *([\d.]+)em/i, (_, n) => `margin-inline-end: ${indentOf(n)}`)
       .replace(/\btext-indent: *-([\d.]+)em/i, "text-indent: max(-$1em, -50%)")
+      // This comes on top of the indent of the block, and the two must leave room.
+      .replace(/\btext-indent: *([\d.]+)em/i, "text-indent: min($1em, 25%)")
       .replace(/\btext-align: *right/i, "text-align: end")
       .replace(/\bwidth:/i, "max-inline-size:"),
   );
@@ -130,8 +132,11 @@ function withNote(html: string, note: string, text: string): string {
     return `${html.slice(0, -plain.length)}<em class="bouten">${plain}</em>`;
   }
   const indent = /^［＃([\d０-９]+)字下げ］$/.exec(note)?.[1].normalize("NFKC");
-  if (indent)
-    return `${html}<span style="display: block; margin-inline-start: ${indentOf(indent)}">`;
+  if (indent) {
+    // All lines of the paragraph, but a note inside a line is not to break it.
+    const lines = html === "" ? "display: block; " : "";
+    return `${html}<span style="${lines}margin-inline-start: ${indentOf(indent)}">`;
+  }
   return note === "［＃字下げ終わり］" ? `${html}</span>` : html;
 }
 

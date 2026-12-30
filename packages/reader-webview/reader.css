@@ -79,6 +79,17 @@ ruby rt {
   line-height: 0;
 }
 
+/* Chrome puts other sizes on a baseline that makes a line without readings grow. */
+#page:not(.furigana-active) small,
+#page:not(.furigana-active) span[style*="font-size"] {
+  line-height: 0;
+}
+
+/* The width of its two borders. */
+#page hr {
+  margin-left: -2px;
+}
+
 /* !important, as the book's own style has the border. */
 #page div.keigakomi {
   border: 0 !important;

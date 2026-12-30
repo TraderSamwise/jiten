@@ -295,7 +295,7 @@ Handles format-aware text measurement and slicing for streaming pagination:
 
 - Injects CSS (theme colors, font size, line height)
 - **Line height must ALWAYS be a whole number of pixels, set explicitly in px units.** Fractional or relative line heights (e.g. `1.5`) cause sub-pixel drift in `columnWidth`/`lineW` calculations, breaking page alignment. Non-furigana: `Math.round(fontSize * 1.5)px`. Furigana: `fontSize * 2px`. This invariant must hold in `reader-html.ts`, `[bookId].tsx` (both `reloadContent` and `setFontSize` messages), and the fallbacks in `pagination.ts`.
-- **Nothing may make a line or a block wider than whole lines.** A page is a whole number of lines wide, so all text after it would be off the grid, and cut in half at page edges. In `reader.css` that is why raised and lowered text has no line height, a frame is an `outline`, and emphasis dots are drawn where a line has no room for the browser's
+- **Nothing should make a line or a block wider than whole lines.** A page is a whole number of lines wide, so all text after it would be off the grid, and cut in half at page edges. In `reader.css` that is why raised, lowered and resized text has no line height, a frame is an `outline`, a rule has a negative margin, and emphasis dots are drawn where a line has no room for the browser's. Raised, lowered or very large words that have a reading still do it, as there is no room for them
 - Embeds content in `<div id="page">`
 - Injects `window.__READER_CONFIG__` with the character to open at, slice id and bounds, total chars, theme
 - Appends the reader JS bundle

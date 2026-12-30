@@ -140,6 +140,12 @@ describe("generateReaderHtml", () => {
   // A wider line puts all text after it off the page grid. Only a browser can measure that.
   test.each([
     ["raised and lowered text", "#page sup", "line-height: 0;"],
+    [
+      "text of another size",
+      '#page:not(.furigana-active) span[style*="font-size"]',
+      "line-height: 0;",
+    ],
+    ["a rule", "#page hr", "margin-left: -2px;"],
     ["a frame", "#page div.keigakomi", "border: 0 !important;"],
     ["emphasis dots", ".bouten", "background: radial-gradient("],
     ["emphasis dots beside readings", ".furigana-active .bouten", "line-height: 1;"],
