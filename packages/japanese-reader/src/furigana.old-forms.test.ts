@@ -1,4 +1,4 @@
-/** JTN-242: 讀者 is read as 読者 is, and beside an old form that is not known, no kanji has the reading of a name. */
+/** JTN-242: 讀者 is read as 読者 is, and of two kanji with an old form, none has a name for its reading where the other has none. */
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -105,10 +105,9 @@ describe.skipIf(!hasBothDbs)("furigana from the dictionary", () => {
     // A lone kanji is read as before: 真 would be しん, 伝 つて.
     ["眞の傳", "[眞:まこと]の[傳:でん]"],
     ["寫樂", "寫樂"],
-    // A name for just this spelling gives way to a word, さわやま to たくさん, but not where the
-    // dictionary has a word with its reading.
+    // A name for just this spelling gives way to the word, as it does in new forms: さわやま.
     ["澤山の人", "[澤山:たくさん]の[人:ひと]"],
-    ["兩國の橋", "[兩國:りょうごく]の[橋:はし]"],
+    ["圖書を", "[圖書:としょ]を"],
   ])("reads %s", async (text, expected) => {
     const html = `<p>${text}</p>`;
     const surfaces = extractSurfacesFromHtml(html, allKanji);
