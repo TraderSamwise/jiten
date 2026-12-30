@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 vi.mock("@clerk/backend", () => ({ verifyToken: async (sub: string) => ({ sub }) }));
+vi.mock("./lib/kanji-lore", () => ({
+  glyphOriginFor: async () => null,
+  crowdStoryFor: async () => null,
+}));
 
 const h = vi.hoisted(() => ({ db: null as any, trouble: null as null | "refuses" | "hangs" }));
 vi.mock("@libsql/client/web", () => ({
@@ -29,15 +33,15 @@ vi.mock("@libsql/client/web", () => ({
 import { allowUncountedAi, resetQuotaState } from "@/api/_shared/rate-limit";
 import { app } from "./app";
 
-const upstream = vi.fn(async (url: string) =>
+const answers = async (url: string) =>
   url.includes("openai.com")
     ? Response.json({
         output_text: JSON.stringify({
           examples: [{ japanese: "猫だ", reading: "", english: "", note: "" }],
         }),
       })
-    : Response.json({ jwt: "jwt" }),
-);
+    : Response.json({ jwt: "jwt" });
+const upstream = vi.fn(answers);
 
 /** Ten seconds into a window of any length. */
 const START = Date.UTC(2026, 0, 1, 12, 0, 10);
@@ -56,7 +60,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   h.db.close();
-  upstream.mockClear();
+  upstream.mockReset().mockImplementation(answers);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -109,6 +113,127 @@ it("spends nothing of a day on requests that came too fast", async () => {
   await many(60, () => ASK.ai("ann"));
   expect(h.db.prepare("SELECT count FROM ai_user_usage").pluck().all()).toEqual([40]);
   expect(h.db.prepare("SELECT count FROM ai_global_usage").pluck().all()).toEqual([40]);
+});
+
+const AI_ROUTES: [string, object][] = [
+  ["/api/reader/explain-sentence", { selectedText: "猫だ" }],
+  ["/api/words/example-sentences", { word: "猫" }],
+  ["/api/kanji/mnemonic", { kanji: "猫", keyword: "cat", primitives: [] }],
+  ["/api/words/context-sentences", { words: [{ word: "猫" }] }],
+  [
+    "/api/words/fill-blank",
+    { words: [{ word: "猫", candidates: ["犬", "鳥", "魚"].map((word) => ({ word })) }] },
+  ],
+];
+const spentToday = () =>
+  ["ai_user_usage", "ai_global_usage"].map((table) =>
+    h.db.prepare(`SELECT sum(count) FROM ${table}`).pluck().get(),
+  );
+const refuse = (error: object, status = 429) =>
+  upstream.mockImplementationOnce(async () => Response.json({ error }, { status }));
+
+describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
+  it.each([
+    { type: "insufficient_quota", code: "insufficient_quota" },
+    { type: "insufficient_quota", code: null },
+    { code: "credit_balance_exhausted" },
+    { code: "organization_spend_limit_exceeded" },
+    { code: "project_spend_limit_exceeded" },
+    { code: "api_key_spend_limit_exceeded" },
+    { code: "organization_usage_limit_exceeded" },
+    { code: "billing_not_active" },
+  ])("for good, as $type $code, does not ask to try again", async (error) => {
+    refuse({ ...error, message: "You exceeded your current quota, check your billing details." });
+    const answer = await post(path, "ann", body);
+    expect(answer.status).toBe(503);
+    expect(await answer.json()).toEqual({
+      error: "The AI is not available at the moment. Everything else works as usual.",
+      code: "ai_unavailable",
+    });
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("out of credit or at a spending limit"),
+      429,
+      expect.stringContaining("check your billing details"),
+    );
+    expect(spentToday()).toEqual([0, 0]);
+    expect(answer.headers.get("x-ratelimit-remaining")).toBe("200");
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [429, { type: "requests", code: "rate_limit_exceeded" }],
+    [429, { type: "rate_limit_error", code: "slow_down" }],
+    [503, { type: "service_unavailable_error", code: "server_is_overloaded" }],
+  ])("for a moment, with %i %o, asks to try again", async (status, error) => {
+    refuse(error, status);
+    const answer = await post(path, "ann", body);
+    expect(answer.status).toBe(502);
+    expect(await answer.json()).toEqual({ error: expect.stringMatching(/Try again in a moment/) });
+    expect(spentToday()).toEqual([0, 0]);
+  });
+});
+
+it("asks to try again if a refusal is not in OpenAI's own form", async () => {
+  for (const body of ["<html>429</html>", "null", ""]) {
+    upstream.mockImplementationOnce(async () => new Response(body, { status: 429 }));
+    const answer = await ASK.ai("ann");
+    expect(await answer.json()).toEqual({ error: expect.stringMatching(/Try again/) });
+  }
+  expect(spentToday()).toEqual([0, 0]);
+});
+
+it("gives back only what the refused request cost, on the day it was charged to", async () => {
+  await ASK.ai("ann");
+  await ASK.ai("bob");
+  upstream.mockImplementationOnce(async () => {
+    wait(86_400);
+    await ASK.ai("ann");
+    return Response.json({ error: { code: "credit_balance_exhausted" } }, { status: 429 });
+  });
+  await ASK.ai("ann");
+  const usage = "SELECT user_id, day, count FROM ai_user_usage ORDER BY day, user_id";
+  expect(h.db.prepare(usage).raw().all()).toEqual([
+    ["ann", "2026-01-01", 1],
+    ["bob", "2026-01-01", 1],
+    ["ann", "2026-01-02", 1],
+  ]);
+  const all = "SELECT count FROM ai_global_usage ORDER BY day";
+  expect(h.db.prepare(all).pluck().all()).toEqual([2, 1]);
+});
+
+it("still counts refused requests within the minute", async () => {
+  upstream.mockImplementation(async () =>
+    Response.json({ error: { code: "credit_balance_exhausted" } }, { status: 429 }),
+  );
+  const answers = await Promise.all(Array.from({ length: 45 }, () => ASK.ai("ann")));
+  expect(answers.filter((answer) => answer.status === 503)).toHaveLength(40);
+  expect(answers.filter((answer) => answer.status === 429)).toHaveLength(5);
+});
+
+it("keeps the charge for an answer that is not usable, not in time or an error of another kind", async () => {
+  upstream.mockImplementationOnce(async () => Response.json({ output_text: "{}" }));
+  expect((await ASK.ai("ann")).status).toBe(502);
+  upstream.mockRejectedValueOnce(new DOMException("too long", "TimeoutError"));
+  expect((await ASK.ai("ann")).status).toBe(504);
+  for (const status of [400, 500]) {
+    refuse({ type: "invalid_request_error", code: "invalid_prompt" }, status);
+    const answer = await ASK.ai("ann");
+    expect([answer.status, await answer.json()]).toEqual([
+      502,
+      { error: "The AI could not answer. Try again in a moment." },
+    ]);
+  }
+  expect(spentToday()).toEqual([4, 4]);
+});
+
+it("says the same if the charge cannot be given back", async () => {
+  upstream.mockImplementationOnce(async () => {
+    h.trouble = "refuses";
+    return Response.json({ error: { code: "credit_balance_exhausted" } }, { status: 429 });
+  });
+  const answer = await ASK.ai("ann");
+  expect([answer.status, answer.headers.get("x-ratelimit-remaining")]).toEqual([503, "199"]);
+  expect(await answer.json()).toMatchObject({ code: "ai_unavailable" });
 });
 
 it("gives a user a tenth of the day's AI, and everybody together no more than the whole", async () => {

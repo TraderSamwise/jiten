@@ -1550,6 +1550,9 @@ A user's day is enough for 100 explained sentences, or 400 to 500 words in the g
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
+One that OpenAI does not take (429 or 503) is given back to both daily counters
+(`giveBackDailyQuota()`), but not to the short window. Any other error status keeps the charge, as
+the request itself can be the cause.
 The service-wide counter exists because per-user limits bound nothing in aggregate: N
 accounts cost N x their limit.
 
@@ -1669,6 +1672,10 @@ sessions. Consequences worth knowing before changing it:
 - Failure classes are distinguished so quota is never spent twice on a settled answer.
   `AiQuotaError` and `AiUnusableResponseError` (a 200 whose sentences were all unplayable),
   in `lib/ai-errors.ts`, are never retried; a transient failure is retried once.
+- OpenAI answers 429 both for a short overload and for an account that is out of credit or at a
+  spending limit. `api/_shared/openai.ts` tells them apart by the error's code. The first asks the
+  user to try again; the second is a 503 with the code `ai_unavailable`, an `AiUnavailableError`
+  in the app, which is not retried and ends a game's prefetch.
 - Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
   after 70s, the sign-in and the reading of the answer included but not the question whether AI may
   be used, and what it throws is a sentence for the user. Clerk has no token for someone who is
