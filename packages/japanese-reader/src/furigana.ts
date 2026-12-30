@@ -1834,7 +1834,9 @@ function standsBetween(
   if (own.counter === "分" && !count && /^[のノ]/.test(behind)) return false;
   if (!entry.isCounter) return !isEnd;
   if (entry.isCountedWord) return true;
-  if (!isEnd && (count?.start !== start || count.end !== end)) return false;
+  // With no count here, as in 日数四週間, only 分 can be something else: 四分 in 四分一.
+  const isOther = count ? count.start !== start || count.end !== end : own.counter === "分";
+  if (!isEnd && isOther) return false;
   return !wordsOutOfCounter(own.counter, behind).some((word) => furiganaMap.get(word)?.endsCount);
 }
 
