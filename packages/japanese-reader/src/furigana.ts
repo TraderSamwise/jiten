@@ -1919,10 +1919,11 @@ function standsBetween(
     const hasAllOfNumber = inside.end - inside.counter.length === end;
     const isWord = [1, 2, 3].some((more) => {
       const word = furiganaMap.get(text.slice(inside.start, inside.end + more));
-      return inside.end + more <= text.length && word && !word.isName;
+      return inside.end + more <= text.length && word?.isCommonWord;
     });
     if (!hasAllOfNumber || isWord) return false;
-    return isWordOutOfCounter(inside.counter, text.slice(inside.end), furiganaMap);
+    const words = wordsOutOfCounter(inside.counter, text.slice(inside.end));
+    return words.some((word) => furiganaMap.get(word)?.endsCount);
   }
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;

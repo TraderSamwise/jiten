@@ -3120,6 +3120,8 @@ Of 1,952 places with 後 or 間 behind a count, 326 taps and 433 drags change, a
 - 十四 in 十四、五歳 is still じゅうし, the word.
 - A count longer than ten characters stays in pieces, as every surface does.
 - A count that crosses markup stays in pieces, １<b>８歳</b>.
+- 三年後期間 is 後 and 期間, 1990年後半ばかり 後 and 半ば, as before, and 第一人物 is 第 and 一人物. None is in the texts. A drag over exactly
+  後に behind 二日 gives ご and に, and のちに last.
 - A reader with names and counters off and rules for words on sees the page repainted once when the extended dictionary
   comes, as one with names on did before. Without it the page opens at once and has its counts in pieces.
 
