@@ -3855,6 +3855,46 @@ Known, and left:
   gives the right word on each character. `book-notation.ts` has its own on purpose,
   with 々, 〆 and ヶ, for how far back a 《reading》 goes.
 
+### A word in old forms is read and marked as the same word in the forms of today
+
+讀者 was read もの over 者, and a saved 読者 was not marked in it (JTN-242): the
+dictionary lists some old spellings, 學校, and not most. A word that it does not
+have as the page spells it is now asked for in new forms, and what the dictionary
+says of 読者 then holds for 讀者, with every rule for choosing between words. The
+table is `old-forms.ts` in the core package, which the search for books uses too.
+
+In 100 Aozora books, read as if their authors gave no reading, 7,275 words more are
+read whole, and nothing changes in a paragraph without an old form. Where an author
+does give one, 134 that were wrong, missing or in part are right now, and 16 are
+inside a longer word, 開闢 in 開闢以來. One that was right differs in voicing, 靜心
+しずごころ where the author has しづこゝろ. It takes a few per cent more time. The search for books gives the same key for each of 463,488 names and characters.
+
+- **Only a word of two kanji or more.** With the table over the whole text, 69 of the
+  authors' readings that were right became wrong, 53 of them 眞 まこと, read as 真
+  しん. 傳 went from でん to つて, and 與 from あたえ to むた.
+- **The reading of a name over one kanji is left out beside a kanji that has none**,
+  where either is an old form: うた over 樂 in 寫樂. For every lone reading there, as first planned, it
+  would have taken 363, of which nearly half are right: ひゃく in 百兩, しょ in 諸靈.
+- **A name for just the spelling of the page gives way to the word**, as in new forms.
+  That is so in 413 places of those books. Read one by one, the word is better in about
+  343 (眞理 was まり, 王國 おうくに, 出來 いずき, 澤山 さわやま), and neither is right in about 23.
+- **What gets worse**, and is accepted: 兩國, a place in 44 of its 45 places, is りょうこく
+  and not りょうごく, 大佛次郎 is not おさらぎ, and 豊國祭 not とよくに. Nothing the app asks
+  today tells 両国 from 図書, whose name ずしょ is wrong: both are common words with
+  another usual reading, and 兩國 was never seen as a name. A count can win over a name
+  too: 九條家 is きゅうじょう and not くじょう.
+- Where a longer word is found, a part of it that was marked before is not: 子 in 樣子.
+- **Counts have a table of their own**, which is asked for new forms too. Without that
+  八卷 was read はちまき, the word, and 八巻 はっかん.
+
+Known, and left:
+
+- All kanji of a word are taken in new forms at once, so one that the dictionary has in
+  part in old ones is not found: 龍谷大學, listed as 龍谷大学. Of 101,615 spellings made
+  from the dictionary with the table, 116 are not found, most for this reason.
+- A saved 持って来る is not marked in 持って來た: the rules for the forms of 来る have
+  only 来. Its reading is right.
+
 ## Rejected
 
 ### Rejected: a name-frequency floor in the furigana resolver

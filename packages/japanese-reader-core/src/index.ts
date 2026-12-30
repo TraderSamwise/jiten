@@ -3,6 +3,7 @@ export * from "./book-notation";
 export * from "./former-places";
 export * from "./html-text";
 export * from "./japanese-text";
+export * from "./old-forms";
 export * from "./reader-html";
 export * from "./reader-model";
 export * from "./reader-progress";
