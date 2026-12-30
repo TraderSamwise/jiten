@@ -113,15 +113,15 @@ export function cutsKanjiWord(
 
 /**
  * Where the kana of a phrase stand from its first kanji to its particle: が of 気がいい, ち and が of 持ちがいい.
- * None in 月はじめ, also spelled 月初め, as that は belongs to a word. が and で are rarely the first kana
- * of one, so が is marked in 年がい 年甲斐, for 少年がいる.
+ * None in 月はじめ, also spelled 月初め, as that は belongs to a word. の, が, と and で seldom do and are kept:
+ * 年がい is 年甲斐 too, but 少年がいる far more frequent.
  */
 export function kanaToParticle(phrase: string, spellings: readonly string[]): number[] {
   let at = 0;
   while (at < phrase.length && isInKanjiWord(phrase, at)) at++;
   const [kana = ""] = /^[ぁ-ん]??[のがをにはへともで]/.exec(phrase.slice(at)) ?? [];
   const isOfWord =
-    !/^[がで]/.test(kana) &&
+    !/^[のがとで]/.test(kana) &&
     spellings.some(
       (spelling) => spelling.startsWith(phrase.slice(0, at)) && isInKanjiWord(spelling, at),
     );

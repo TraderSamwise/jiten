@@ -89,8 +89,12 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
     expect(await taps(sentence)).toEqual([expected]);
   });
 
-  it("が is a particle in 少年がいる, though 年がい is also spelled 年甲斐", async () => {
-    expect(await taps("少年[がい]ます。")).toEqual(["が: が", "います: 居る"]);
+  it.each([
+    ["少年[がい]ます。", ["が: が", "います: 居る"]],
+    ["空気[のう]ごき", ["の: 乃", "うごき: 動き"]],
+    ["ここの連中[とじ]ゃ、違う。", ["と: と", "じゃ: じゃあ"]],
+  ])("%s is a particle, though 年甲斐, 気嚢 and 中綴じ begin so", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual(expected);
   });
 
   it("an expression may begin at the particle", async () => {

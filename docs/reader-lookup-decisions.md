@@ -2568,8 +2568,8 @@ A phrase has more than kanji in it, so 国民 in 日本国民 is never asked abo
 - **A refused phrase tells where the particle is.** 気がよい in 天気がよい is 気, が and よい, so only a particle or an expression may
   begin at the が, not 通い, nor 違い at the ち of 気持ちがいい. について and として are expressions. This mends 担う in 元気になった too.
 - **Not where the kana belong to a word**: 月はじめ is refused in 三月はじめ as well, and is spelled 月初め too, so はじめ may begin there.
-  Without this a tap on はじめ gave a name, and a drag は, じ and め. As it is with はやく in 翌朝はやく, もと in 勝手もと, ごはん in 毎朝ごはん and ちがい in
-  立場ちがい. が and で stay particles, as 年がい is 年甲斐 too, and が in 少年がいます was 害.
+  Without this, for one release, a tap on はじめ gave a name, and a drag は, じ and め. As it is with はやく in 翌朝はやく, もと in 勝手もと,
+  ごはん in 毎朝ごはん and ども in 若者ども. の, が, と and で stay particles, see below.
 
 |                                                     | won    | lost |
 | --------------------------------------------------- | ------ | ---- |
@@ -2590,6 +2590,13 @@ Of the 8,127 that it does not judge 200 were drawn at random and read. 179 are r
 too, mostly with the right piece of text now and another word of the same sound: つきません in 電気がつきません is 吐く, なく in 仕事がなく 泣く. In 6 the
 old answer was nearer: 命がけ in 生命がけ is け 家 now, 先き in 爪先き き 気, さがし in 貸家さがし し, 手を支える つかえる in 両手を支えて 支える ささえる, and ある人 and
 ある日 in ある人物 and ある日曜日 have 有る, not 或る.
+はやく in 翌朝はやく was passed as right there and was 焼く. It is mended with はじめ.
+
+The mend for はじめ was measured on its own, and **partly on a sample**. Every place where a phrase with such a second spelling
+stands whole behind another kanji, in all 152,364 sentences and all of the 156,642 lines, and where it may be inflected too, in 53 of 100
+parts of the sentences and 21 of 160 of the lines, a part being every 100th or 160th. 80 taps change, in 31 lines of the books, and none in
+Tatoeba. All were read, and the drag over each: ども in 24, はじめ and はじめて in 23, はやく, にくい, はずれ, さがし. None is worse. まとい in 手足まとい is 待つ,
+where it had no answer or と and 胃, and がた in 夜明けがた is 型 and was 多.
 
 **Speed**, in Node: a tap makes 74.9 queries for 74.4 and takes 3.0 ms at the median for 2.9. The dictionary is only asked where a
 phrase begins or ends between two kanji.
@@ -2614,6 +2621,8 @@ phrase begins or ends between two kanji.
   the first form of this lost 5: 日記をつける behind 毎, 人気がある behind 日本, 生活を送る behind 大学.
 - **Nothing longer than the particle at the particle.** について, として and にとって were lost, 80 taps.
 - **All kana up to the particle**, however many. ずっと was lost in 1年間ずっと, 72 taps.
+- **The same for の, が, と and で**, where the phrase has a second spelling. 年がい is 年甲斐, and 少年がいます had 害. 気のう 気嚢 gave 能 in
+  空気のうごき, and 中とじ 中綴じ took the と of 連中とじゃ. の and と lost 10 taps in the texts read here and won none.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
