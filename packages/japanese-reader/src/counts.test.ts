@@ -48,6 +48,7 @@ describe("the rest of a range", () => {
     ["百四、", "五十"],
     ["25、", "6"],
     ["１２，", "３"],
+    ["11・", "2"],
   ])("%s%s", (before, number) => expect(isRestOfRange(before, number)).toBe(true));
 
   it.each([
@@ -145,6 +146,7 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["十四、|五歳の", "五", "ご"],
     ["十二、三|人の", "人", "にん"],
     ["十二、|三人の", "三", "さん"],
+    ["十二、|三年生の", "三", "さん"],
     ["二、|三人の", "三人", "さんにん"],
     ["|十八番だ", "十八番", "おはこ"],
     ["3|番組の", "番組", "ばんぐみ"],
@@ -175,11 +177,23 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
   });
 
   it.each([
+    ["百四、五十人", "人", "にん"],
+    ["二十三、四年前", "年", "ねん"],
+    ["３種類の種類", "種類", "しゅるい"],
+  ])("leaves the counter in the drag %s", async (text, word, kana) => {
+    const found: LookupResult[] = [];
+    await selectionLookup(text, wrap(dict!), (result) => found.push(result), {
+      extendedDb: wrap(ext!),
+    });
+    const alone = found.find(({ matchedText }) => matchedText === word);
+    expect(alone?.entries[0].kana[0].text).toBe(kana);
+  });
+
+  it.each([
     ["18歳で三冊", ["18歳 じゅうはっさい", "で", "三冊 さんさつ"]],
     ["18歳と19歳", ["18歳 じゅうはっさい", "と", "19歳 じゅうきゅうさい"]],
     ["18歳は18歳だ", ["18歳 じゅうはっさい", "は", "だ"]],
     ["十二、三人", ["十二", "三", "人"]],
-    ["45分の分", ["45分 よんじゅうごふん", "の", "分"]],
     ["6年生の妹", ["6年 ろくねん", "年生", "の", "妹"]],
     ["15分間", ["15分 じゅうごふん", "分間"]],
     ["5分間", ["5分", "分間"]],
