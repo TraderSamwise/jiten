@@ -3011,6 +3011,32 @@ more on ordinary text; on a count 5.32 ms, was 5.27. 円, 秒, 世紀, 時間 an
 - 五十 in 五十年 and 二 in 二歳 are no answers of their own any more. Tatoeba's index has them so four times.
 - 十字路 and 千代田 are still cut behind a number, as 字 and 代 count.
 
+**Rejected: a tap on the number answers the count also where a word begins in the counter**, 五 in 五年後 as 五年, not 五. It mends
+that tap, but 3 in 3番組 is 3番 then and 2020 in 2020年度 2020年. A drag, which goes by the taps, gives 2020年 and 度 たび, 三個 and 所で, and
+5年, 後日 and 本 for 5年後日本. On 6,007 counts 33 taps and 34 drags changed.
+
+### No word stops inside a number in digits, ５０ in ５００
+
+A tap on the 5 of 定価５００円 answered ５０ ごじゅう (JTN-252). ５００ is in the dictionary, but only ５０ is marked as common, so ５０ won wherever a tap reached it behind another word. 円 is no counter in today's table, so no count helped. The same for ６００ to ９００.
+
+Two digits or more that a further digit follows are no word now, for taps and drags (`stopsInsideDigits`). What ends with the number
+is a real part, and stays: １５００ is no entry, and a tap on its last three digits answers ５００, where it was １５, ５０ and ５００. A single
+digit stays as well, as a number of which no part is a word would have no answer else.
+
+A １ alone answered ワン, which is spelled １ in the dictionary, while いち is 一 first. It is いち now.
+
+On the 4,042 numbers of three digits or more and lone １ in the texts, the books and Tatoeba 918 taps change with today's table: 330
+from ワン to いち, 88 from ５０ to ５００.
+
+**Accepted, by name:** the front of a number that is no entry answers digit by digit, １ in １５００, ２ and ０ in ２０００, １ and ９ in １９４５, where
+it was １５, ２００ and １９. Neither is the number. A number alone needs an answer of its own, as 一九四五 does. A drag shows each entry once, so of 105 behind 155
+only ０ is left. A selection of ２０２６ before 年 is ２, ０ and ２６, it was ２０ and ２６. １８９３ without a counter has 893 やくざ on three digits;
+none is in the texts.
+
+A selection of exactly ５０ in ５００ still answers ５０ first and ５００ under it: a drag says where the word ends.
+
+**Not taken: no digit of such a number answers.** １５００円, ３６５日 and １９４５ then have nothing at all, and a drag over ２０００ is empty.
+
 ### 2時 is two o'clock before it is a four-hour watch
 
 Where two words are written like one count, the headword spelling decided: 二時 is the
@@ -3115,7 +3141,8 @@ With counters on it is always there. The reader hands over the extended database
   where they said のち, あいだ, and 月間 for 六ヶ月間. In 二日後に the に is a word of its own
   then, also in a drag, where どんな behind it was にど and んな. Not には and にも, nor にわたって behind 間.
 - **A word that ends in a whole number keeps it before a word that begins with a counter**: 第二本部, 日本一人気, 唯一人間. Otherwise
-  the number is of the count or word behind, 第 and 二回, 唯 and 一人, 第 and 十五 in 第十五年度, 今 and 一人前. In 同一種類, 統一年度, 均一 and 単一 the 一 is always of the word.
+  the number is of the count or word behind, 第 and 二回, 唯 and 一人, 第 and 十五 in 第十五年度, 今 and 一人前.
+  In 同一種類, 統一年度, 均一 and 単一 the 一 is always of the word.
 - **A word that the level rules hide shows nothing**, also not the reading that its first kanji has behind a count: 生 せい in
   1995年生まれ. The figures below are with all levels on, so such a case does not show in them.
 - **Behind 第 it is always the count**: 十八番 is おはこ, 第十八番 is not.
@@ -3171,6 +3198,10 @@ Of 1,952 places with 後 or 間 behind a count, 326 taps and 433 drags change, a
 - 八代 as a count is はちだい with names off, and with them on 八代 is やしろ also where it is the eighth.
 - 十四 in 十四、五歳 is still じゅうし, the word.
 - A count longer than ten characters stays in pieces, as every surface does.
+- 唯一人生き残った is 唯一 and 人生, and with names on さん二人出立 さん二 and 人出, as before (JTN-252). **Rejected: asking whether the word behind
+  is itself cut**, as 生き残る cuts 人生. It mends the first, but 人並 in 唯一人並み is cut by 並み, 年会 in 唯一年会費 by 会費, as the check asks
+  only for common words in kanji and so misses 人並み and 年会費. Of 4,874 ends of sentences put behind 唯一, 日本一 and the like 20 changed, 18
+  for the worse.
 - A count that crosses markup stays in pieces, １<b>８歳</b>.
 - 三年後期間 is 後 and 期間, 1990年後半ばかり 後 and 半ば, as before, and 第一人物 is 第 and 一人物. None is in the texts. A drag over exactly
   後に behind 二日 gives ご and に, and のちに last.
@@ -3182,9 +3213,9 @@ one process, in ms:
 
 | page                         | `master`      | now           |
 | ---------------------------- | ------------- | ------------- |
-| Bocchan                      | 125.6 / 145.4 | 127.9 / 144.0 |
-| with ruby of its own         | 124.1 / 129.2 | 122.1 / 131.1 |
-| nothing but dates and prices | 115.8 / 132.6 | 103.2 / 118.3 |
+| Bocchan                      | 124.6 / 141.9 | 126.0 / 143.2 |
+| with ruby of its own         | 115.1 / 125.5 | 112.7 / 122.6 |
+| nothing but dates and prices | 108.5 / 112.0 | 97.7 / 102.9  |
 
 The first version took half as long again on the last. Three things keep it down: the text before a surface is looked up only
 for a surface with a number in it or a counter in front; the table is asked once for each counter as long as the
