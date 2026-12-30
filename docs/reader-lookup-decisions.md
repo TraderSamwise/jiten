@@ -2847,7 +2847,7 @@ nothing had been measured. Now they ask the same functions, `wordOfLoneKanji`, `
 
 1. **A reading that the page shows over the word decides**, from the furigana, a pin or the book. A saved うち is
    marked at 家 with うち over it, and not with いえ. It has to be over all kanji of the word. A reading that no entry
-   has today is compared in the kana of old books, いんだう over 引導 and こゝろ over 心 (`old-kana.ts`). Dots over a
+   lists is compared in the kana of old books, いんだう over 引導 and こゝろ over 心, and いい is よい (`old-kana.ts`). Dots over a
    word, 言葉《・・》, are no reading. A page is marked by the text of a run, so where one text stands twice, with two
    readings, a word has to fit both, and a reading that is there only the first time counts for all.
 2. **Without one, a word goes where the usual one is clearly likelier**:

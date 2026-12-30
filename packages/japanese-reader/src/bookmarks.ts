@@ -69,6 +69,8 @@ function extractVisibleRuns(html: string): VisibleRun[] {
   /** Where in the run the characters begin that the next `<rt>` is over, and what it has said so far. */
   let baseStart: number | null = null;
   let reading: string | null = null;
+  /** The reading before, in the same `<ruby>`. */
+  let last: Ruby | null = null;
   let i = 0;
 
   const endRun = () => {
@@ -83,7 +85,10 @@ function extractVisibleRuns(html: string): VisibleRun[] {
     const ch = html[i];
     if (ch === "<") {
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) endRun();
-      if (html.startsWith("<ruby", i)) baseStart = run.length;
+      if (html.startsWith("<ruby", i)) {
+        baseStart = run.length;
+        last = null;
+      }
       if (html.startsWith("</ruby>", i)) baseStart = null;
       if (opensRubyNote(html, i)) {
         if (html.startsWith("<rt", i)) reading = "";
@@ -95,9 +100,9 @@ function extractVisibleRuns(html: string): VisibleRun[] {
       if (closesRubyNote(html, i)) {
         if (reading !== null && baseStart !== null) {
           const said = decodeHtmlEntities(reading).replace(/\s/g, "");
-          const last = ruby.at(-1);
           if (HAS_KANA.test(said) && run.length > baseStart) {
-            ruby.push({ start: baseStart, length: run.length - baseStart, reading: said });
+            last = { start: baseStart, length: run.length - baseStart, reading: said };
+            ruby.push(last);
           } else if (HAS_KANA.test(said) && last && last.start + last.length === baseStart) {
             // <rb>東</rb><rb>京</rb><rt>とう</rt><rt>きょう</rt>
             last.reading += said;

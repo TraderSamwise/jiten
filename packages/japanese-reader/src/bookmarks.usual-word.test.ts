@@ -38,6 +38,7 @@ const WORDS: [string, string, string, number | null, string?][] = [
   ["人々*", "ひとびと", "n", 5],
   ["家*", "いえ", "n", 5],
   ["家*", "うち", "n", 5],
+  ["良い* 好い", "よい", "adj-i", 5],
   ["向こう* 向う*", "むこう", "n", 4],
   ["向かう* 向う*", "むかう", "v5u", 4],
 ];
@@ -193,6 +194,10 @@ describe("a mark does not contradict the reading beside it", () => {
   it("takes old kana only for a reading that is none of today's", async () => {
     expect(await marked(`${ruby("向", "むこ")}うに`, "むこう")).toEqual(["向う"]);
     expect(await marked(`${ruby("向", "むこ")}うに`, "むかう")).toEqual([]);
+  });
+
+  it("takes いい for よい, which is all that the dictionary lists", async () => {
+    expect(await marked(`${ruby("好", "い")}いから`, "よい")).toEqual(["好い"]);
   });
 
   it("decides by the spelling where dots are over the word", async () => {
