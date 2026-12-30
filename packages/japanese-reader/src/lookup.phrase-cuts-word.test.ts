@@ -79,6 +79,30 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
     expect(await taps(sentence)).toContain(expected);
   });
 
+  it.each([
+    ["三月[はじめ]の", "はじめ: 始め"],
+    ["翌朝[はやく]起きた。", "はやく: 早く"],
+    ["若者[ども]ばかり", "ども: 共"],
+    ["毎朝[ごはん]を食べる。", "ごはん: ご飯"],
+    ["立場[ちがい]", "ちがい: 違い"],
+  ])("%s begins with the kana of a word, not with a particle", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual([expected]);
+  });
+
+  it.each([
+    ["少年[がい]ます。", ["が: が", "います: 居る"]],
+    ["空気[のう]ごき", ["の: 乃", "うごき: 動き"]],
+    ["ここの連中[とじ]ゃ、違う。", ["と: と", "じゃ: じゃあ"]],
+    ["両親[もとて]も喜んだ。", ["も: も", "とても: 迚も"]],
+    ["大雨[もよう]やくやんだ。", ["も: も", "ようやく: 漸く"]],
+    ["意見[はりっぱ]だ。", ["は: は", "りっぱ: 立派"]],
+  ])(
+    "%s is a particle, though 年甲斐, 気嚢, 中綴じ, 親元, 雨模様 and 見張り begin so",
+    async (sentence, expected) => {
+      expect(await taps(sentence)).toEqual(expected);
+    },
+  );
+
   it("an expression may begin at the particle", async () => {
     expect(await taps("長期の欠席[について]弁明を求めた。")).toEqual(["について: に就いて"]);
   });
@@ -103,13 +127,19 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
 });
 
 it("kanaToParticle has the kana that begin no word in a cut phrase", () => {
-  expect(kanaToParticle("気がいい")).toEqual([1]);
-  expect(kanaToParticle("持ちがいい")).toEqual([1, 2]);
-  expect(kanaToParticle("本の")).toEqual([1]);
-  expect(kanaToParticle("着る")).toEqual([]);
-  expect(kanaToParticle("間ずっと")).toEqual([]);
-  expect(kanaToParticle("一杯やる")).toEqual([]);
-  expect(kanaToParticle("その手")).toEqual([]);
+  expect(kanaToParticle("気がいい", ["気がいい", "気が良い"])).toEqual([1]);
+  expect(kanaToParticle("持ちがいい", ["持ちが良い"])).toEqual([1, 2]);
+  expect(kanaToParticle("本の", ["本の"])).toEqual([1]);
+  expect(kanaToParticle("着る", ["着る"])).toEqual([]);
+  expect(kanaToParticle("間ずっと", ["間ずっと"])).toEqual([]);
+  expect(kanaToParticle("一杯やる", ["一杯やる"])).toEqual([]);
+  expect(kanaToParticle("その手", ["その手"])).toEqual([]);
+  expect(kanaToParticle("月はじめ", ["月初め", "月はじめ"])).toEqual([]);
+  expect(kanaToParticle("年がい", ["年甲斐", "年がい"])).toEqual([1]);
+  expect(kanaToParticle("親もと", ["親元", "親もと"])).toEqual([1]);
+  expect(kanaToParticle("見はり", ["見張り", "見はり"])).toEqual([1]);
+  expect(kanaToParticle("角に", ["角煮"])).toEqual([1]);
+  expect(kanaToParticle("出はじめ", ["出始め"])).toEqual([]);
 });
 
 describe("cutsKanjiWord", () => {
