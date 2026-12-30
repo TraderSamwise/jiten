@@ -20,7 +20,7 @@ export function isKana(ch: string): boolean {
   return (code >= 0x3040 && code <= 0x309f) || (code >= 0x30a0 && code <= 0x30ff);
 }
 
-/** For the run of a long press, whose reading is not yet shown on kanji such as 﨑 and 𠮟. */
+/** What a long press takes, the same as furigana.ts: a reading chosen for 𠮟 would not be shown. */
 export function isKanji(ch: string): boolean {
   if (!ch) return false;
   const code = ch.charCodeAt(0);
