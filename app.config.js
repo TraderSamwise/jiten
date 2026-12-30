@@ -26,6 +26,20 @@ const SENTRY_PLUGIN =
       ]
     : null;
 
+/**
+ * What leaves the device with an account and is kept: at Clerk, in the cloud database, at OpenAI
+ * and in error reports. App Store Connect asks the same, so its answers have to change with this.
+ */
+const COLLECTED_DATA = [
+  "EmailAddress",
+  "Name", // Google gives it to Clerk
+  "UserID",
+  "OtherUserContent", // lists, notes, saved books and articles, and what the AI is asked
+  "ProductInteraction", // study progress, practice sessions, places in books
+  "CrashData",
+  "OtherDiagnosticData",
+];
+
 module.exports = {
   expo: {
     name: "jiten",
@@ -44,8 +58,6 @@ module.exports = {
         AppGroup: "group.tokyo.jiten.mobile",
         AppGroupIdentifier: "group.tokyo.jiten.mobile",
         ITSAppUsesNonExemptEncryption: false,
-        NSPhotoLibraryUsageDescription:
-          "Allow $(PRODUCT_NAME) to access your photo library for saving and sharing content.",
         LSApplicationQueriesSchemes: [
           "midori",
           "shirabelookup",
@@ -55,6 +67,16 @@ module.exports = {
           "claude",
           "chatgpt",
         ],
+      },
+      privacyManifests: {
+        NSPrivacyTracking: false,
+        NSPrivacyTrackingDomains: [],
+        NSPrivacyCollectedDataTypes: COLLECTED_DATA.map((type) => ({
+          NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+        })),
       },
     },
     android: {
@@ -83,6 +105,7 @@ module.exports = {
       ...(SENTRY_PLUGIN ? [SENTRY_PLUGIN] : []),
       "expo-router",
       "expo-updates",
+      "expo-apple-authentication",
       "./plugins/with-pod-deployment-target",
       [
         "expo-splash-screen",
@@ -111,6 +134,7 @@ module.exports = {
         {
           preprocessingFile: "./lib/share-extension/preprocessing.js",
           excludedPackages: [
+            "expo-apple-authentication",
             "expo-dev-client",
             "expo-splash-screen",
             "expo-updates",

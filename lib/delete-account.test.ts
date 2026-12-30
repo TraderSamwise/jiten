@@ -27,6 +27,7 @@ const net = vi.hoisted(() => ({
   online: true,
   exists: true,
   canDeleteSelf: true,
+  hasPassword: true,
   /** What Clerk's tokens say of the minutes since each factor was verified. */
   ages: undefined as unknown,
   sent: [] as string[],
@@ -48,7 +49,13 @@ function client() {
     object: "session",
     id: "s1",
     status: "active",
-    user: { ...dates, object: "user", id: "ann", delete_self_enabled: net.canDeleteSelf },
+    user: {
+      ...dates,
+      object: "user",
+      id: "ann",
+      delete_self_enabled: net.canDeleteSelf,
+      password_enabled: net.hasPassword,
+    },
     last_active_at: now,
     expire_at: now + 1e9,
     abandon_at: now + 1e9,
@@ -111,6 +118,7 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     Object.assign(net, { fate: "answered", down: false, online: true, exists: true, sent: [] });
     Object.assign(net, {
       canDeleteSelf: true,
+      hasPassword: true,
       ages: undefined,
       hasSession: true,
       refusal: { code: "x", long_message: "Not allowed" },
@@ -138,6 +146,17 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     await accountDeletion(clerk).run();
     expect(net.exists).toBe(false);
     expect(clerk.user).toBeFalsy();
+  });
+
+  it("needs no password of an account that has none, only a sign-in just before", async () => {
+    Object.assign(net, { hasPassword: false, ages: [6, -1] });
+    await load();
+    expect(clerk.user.passwordEnabled).toBe(false);
+    await expect(accountDeletion(clerk).check()).rejects.toThrow(/sign out, sign in again/);
+    net.ages = [0, -1];
+    await accountDeletion(clerk).check();
+    await accountDeletion(clerk).run();
+    expect(net.exists).toBe(false);
   });
 
   it("is over too if Clerk's answer does not say who is still signed in", async () => {

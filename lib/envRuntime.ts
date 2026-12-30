@@ -8,6 +8,12 @@ export const rawEnv = {
   get EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY(): string | undefined {
     return process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
   },
+  get EXPO_PUBLIC_APPLE_SIGN_IN(): string | undefined {
+    return process.env.EXPO_PUBLIC_APPLE_SIGN_IN;
+  },
+  get EXPO_PUBLIC_GOOGLE_SIGN_IN(): string | undefined {
+    return process.env.EXPO_PUBLIC_GOOGLE_SIGN_IN;
+  },
   get EXPO_PUBLIC_API_BASE_URL(): string | undefined {
     return process.env.EXPO_PUBLIC_API_BASE_URL;
   },

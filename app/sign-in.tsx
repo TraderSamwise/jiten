@@ -3,7 +3,8 @@ import { View, type TextInput, KeyboardAvoidingView, Platform } from "react-nati
 import { useSignIn } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
 import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
-import { ResetPassword, type SignIn } from "@/components/auth/ResetPassword";
+import { ProviderButtons } from "@/components/auth/ProviderButtons";
+import { ResetPassword } from "@/components/auth/ResetPassword";
 import { PageLinks } from "@/components/PageLinks";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { useAuthRequest } from "@/hooks/useAuthRequest";
 import { answered, clerkErrorMessage, NOT_LOADED, SignInError } from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
 import { useSafeGoBack } from "@/lib/navigation";
+import type { SignIn } from "@/lib/provider-sign-in";
 
 function SignInScreen() {
   const { signIn, setActive, isLoaded } = useSignIn();
@@ -98,6 +100,8 @@ function SignInScreen() {
           />
         ) : step === "password" ? (
           <>
+            <ProviderButtons />
+
             <EmailField
               value={email}
               onChangeText={setEmail}

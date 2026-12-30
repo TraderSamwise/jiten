@@ -5,8 +5,7 @@ import { AnnouncedText } from "@/components/ui/announced-text";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
 import { answered, clerkErrorCode, NOT_LOADED, SignInError, WRONG_CODE } from "@/lib/clerk-errors";
-
-export type SignIn = NonNullable<ReturnType<typeof useSignIn>["signIn"]>;
+import { offeredProviders, type SignIn } from "@/lib/provider-sign-in";
 
 /** What Clerk says of an address without an account, or of an account without a password. */
 const NOTHING_TO_RESET = [
@@ -120,6 +119,8 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
       <>
         <AnnouncedText className="text-muted-foreground text-center mb-4">
           {`If there is an account with a password for ${email.trim()}, we sent a code to that address.`}
+          {offeredProviders().length > 0 &&
+            " An account made with Apple or Google has none: go back and sign in with that."}
         </AnnouncedText>
         <CodeField value={code} onChangeText={setCode} onSubmitEditing={verifyCode} />
         <FormError error={error} />

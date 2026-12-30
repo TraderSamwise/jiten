@@ -3,6 +3,7 @@ import { View, type TextInput, KeyboardAvoidingView, Platform } from "react-nati
 import { useSignUp } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
 import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
+import { ProviderButtons } from "@/components/auth/ProviderButtons";
 import { PageLinks } from "@/components/PageLinks";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -82,6 +83,8 @@ function SignUpScreen() {
 
         {!pendingVerification ? (
           <>
+            <ProviderButtons />
+
             <EmailField
               value={email}
               onChangeText={setEmail}

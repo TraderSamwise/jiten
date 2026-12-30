@@ -966,6 +966,27 @@ Uses Clerk (`@clerk/clerk-expo`) for email + password auth with optional email v
 
 Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
+#### Apple and Google
+
+Both pages have a button for each provider in `offeredProviders()` (`lib/provider-sign-in.ts`), above the form. A first sign-in makes the account, so it has the same `user.created` webhook, the same wait for the new database and the same question about local data as a sign-up: all of them go by the user id.
+
+| Variable                     | `1` shows the button for |
+| ---------------------------- | ------------------------ |
+| `EXPO_PUBLIC_APPLE_SIGN_IN`  | Apple                    |
+| `EXPO_PUBLIC_GOOGLE_SIGN_IN` | Google                   |
+
+They are read when the JavaScript is bundled: from `.env.production` for the app, and from the Vercel project for the website. No client ID is in the app, as Clerk holds them.
+
+- **On an iPhone**, Apple's sheet gives a token, which Clerk takes. Google has the browser sheet of the system, which comes back to `jiten://sso-callback`: Clerk has no native Google sign-in before `@clerk/expo` 3. Clerk refuses that address unless it is on its list for mobile redirects.
+- **On the website** the page is left for the provider's, and `app/sso-callback.tsx` goes on from there.
+- **On Android** there is no button.
+- **A build without Apple's sheet** gets this code over the air too. It has no `ExpoAppleAuthentication`, so it has no button, and nothing loads that package. Google's is not shown on an iPhone without Apple's: App Store Guideline 4.8 wants an equivalent beside it.
+- **Not Clerk's own hooks** (`useSignInWithApple()`, `useSSO()`): they give the same answer when the user cancels and when there is no connection, and ask Apple for a name that nobody needs.
+- **The same address as an existing account:** Clerk signs in to that account if both have confirmed the address. With an address that Apple hides it is another account.
+- **An account without a password** is deleted like any other. The rule about the last sign-in goes by the session's age, whatever it was opened with.
+
+#### A forgotten password
+
 "Forgot password?" on the sign-in page (`components/auth/ResetPassword.tsx`) has Clerk send a code by email, checks it, sets a new password and signs in; if Clerk wants a second code after that, the page goes on as after a password. An address without an account, or whose account has no password, looks the same as any other: the page says that a code was sent if there is such an account, and takes every code for a wrong one. Clerk's answer to the browser does tell, unless its protection against user enumeration is set to Strict.
 
 On a phone, or in a browser that is offline, a request of Clerk's sign-in or sign-up that does not get through ends without an error and changes nothing. So both pages look whether there was an answer (`answered()` in `lib/clerk-errors.ts`), which also has the sentences for Clerk's error codes. `test/clerk-server.ts` runs the real clerk-js over a server that is made up, to test such things.

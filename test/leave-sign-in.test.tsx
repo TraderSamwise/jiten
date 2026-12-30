@@ -77,6 +77,7 @@ vi.mock("expo-router", async () => {
 });
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => <p>{children}</p> }));
+vi.mock("@/components/auth/ProviderButtons", () => ({ ProviderButtons: () => null }));
 vi.mock("@/components/ui/button", () => ({ Button: nothing }));
 vi.mock("@/components/DictDownloadGate", () => ({
   DictDownloadGate: ({ children }: any) =>

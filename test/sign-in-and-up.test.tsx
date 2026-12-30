@@ -18,6 +18,7 @@ vi.mock("react-native", () => {
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
+vi.mock("@/components/auth/ProviderButtons", () => ({ ProviderButtons: () => null }));
 vi.mock("@/components/ui/button", () => ({
   Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
 }));

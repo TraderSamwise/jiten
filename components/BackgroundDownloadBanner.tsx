@@ -28,7 +28,7 @@ export function BackgroundDownloadBanner() {
   const insets = useSafeAreaInsets();
   const segments = useSegments();
 
-  const onAuthScreen = segments[0] === "sign-in" || segments[0] === "sign-up";
+  const onAuthScreen = ["sign-in", "sign-up", "sso-callback"].includes(segments[0]);
 
   const isWaiting = useIsWaitingForLastAccount();
   const isSyncing = syncStatus === "syncing";

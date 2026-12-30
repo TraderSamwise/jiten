@@ -95,6 +95,7 @@ export const STUBS: Record<string, string> = {
   "@/components/SyncButton": `export const SyncButton = () => null;`,
   "@/components/ErrorBoundary": `export const ErrorBoundary = ({ error }) => String(error);`,
   "@clerk/clerk-expo": `export const useSignUp = () => ({ isLoaded: true });`,
+  "@/components/auth/ProviderButtons": `export const ProviderButtons = () => null;`,
   "@/components/ui/button": `
     export const Button = ({ label, onPress }) => <button onClick={onPress}>{label}</button>;`,
   "@/components/ui/input": `
