@@ -222,9 +222,14 @@ export function mayCutWord(before: string, span: string): boolean {
   return [1, 2].some((left) => span.length > left && LEFT_BEHIND_WORD.test(span.slice(-left)));
 }
 
-/** Whether a span that leaves `front` of a word before it and `left` behind that word cuts it: あな|た|は. */
-export function cutsWordBefore(front: string, left: string): boolean {
-  return !NO_FRONT_OF_WORD.test(front) && LEFT_BEHIND_WORD.test(left);
+/**
+ * The particle behind the word that a span cuts, は of あな|た|は, if it leaves `front` of that word before it and
+ * `left` behind it. A よ may be the front of より, and the one of ように is no particle.
+ */
+export function particleBehindCutWord(front: string, left: string, after: string): string | null {
+  if (NO_FRONT_OF_WORD.test(front) || !LEFT_BEHIND_WORD.test(left)) return null;
+  if (left === "よ" && after.startsWith("う")) return null;
+  return left === "よ" && after.startsWith("り") ? "より" : left;
 }
 
 /** Whether `span` begins with the た or て of a form, たこ in しまったこと. たって is a word there. */

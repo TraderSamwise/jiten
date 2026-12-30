@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
-import { beginsWithEnding, cutsWordBefore, mayCutWord } from "./word-and-particle";
+import { beginsWithEnding, mayCutWord, particleBehindCutWord } from "./word-and-particle";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
@@ -56,13 +56,16 @@ describe("which spans can take the end of the word before", () => {
   ])("%s|%s", (before, span, may) => expect(mayCutWord(before, span)).toBe(may));
 
   it.each([
-    ["あな", "は", true],
-    ["こ", "は", true],
-    ["は", "の", false],
-    ["た", "と", false],
-    ["ようや", "んだ", false],
-  ])("the front %s and what is left, %s", (front, left, cuts) =>
-    expect(cutsWordBefore(front, left)).toBe(cuts),
+    ["あな", "は", "何を", "は"],
+    ["こ", "は", "", "は"],
+    ["は", "の", "", null],
+    ["た", "と", "", null],
+    ["ようや", "んだ", "", null],
+    ["お母", "よ", "。", "よ"],
+    ["お母", "よ", "り早く", "より"],
+    ["しがみ", "よ", "うに", null],
+  ])("the front %s and what is left, %s before %s", (front, left, after, particle) =>
+    expect(particleBehindCutWord(front, left, after)).toBe(particle),
   );
 
   it.each([
@@ -86,6 +89,7 @@ describe.skipIf(!hasBothDbs)("a tap behind the end of a word", () => {
     ["新[た]に書いたものだ。", "新た: 新た"],
     ["知っていた[か]ら言わなかった。", "から: から"],
     ["お母さん[が]来た。", "が: が"],
+    ["私はお母さん[よ]り早く起きた。", "より: より"],
     // The ending of a form behind っ.
     ["忘れてしまった[こ]とを話す。", "こと: 事"],
     ["暗くなって[き]た。", "きた: 来る"],
@@ -124,11 +128,14 @@ describe.skipIf(!hasBothDbs)("a tap behind the end of a word", () => {
     expect(most).toBe(3);
   });
 
-  it("leaves the word whole in a drag", async () => {
+  it.each([
+    ["あなたはしまったことを", ["あなた", "は", "しまった", "こと", "を"]],
+    ["しがみつくように", ["しがみつく", "ように"]],
+  ])("leaves the words whole in a drag over %s", async (text, words) => {
     const found: string[] = [];
-    await selectionLookup("あなたはしまったことを", wrap(dict!), (r) => found.push(r.matchedText), {
+    await selectionLookup(text, wrap(dict!), (r) => found.push(r.matchedText), {
       extendedDb: wrap(ext!),
     });
-    expect(found).toEqual(["あなた", "は", "しまった", "こと", "を"]);
+    expect(found).toEqual(words);
   });
 });

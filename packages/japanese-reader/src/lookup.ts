@@ -73,7 +73,6 @@ import {
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
-  cutsWordBefore,
   isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
@@ -81,6 +80,7 @@ import {
   runsAcrossWords,
   mayBeSeveralWords,
   mayCutWord,
+  particleBehindCutWord,
   withoutWordAndParticle,
   wordsInFront,
 } from "./word-and-particle";
@@ -2320,18 +2320,19 @@ async function wordThatIsCut(
   if (wordStart >= start) return null;
   const wordEnd = wordStart + word.matchedText.length;
   if (wordEnd <= start || wordEnd >= end) return null;
-  if (!cutsWordBefore(text.slice(wordStart, start), text.slice(wordEnd, end))) return null;
+  const front = text.slice(wordStart, start);
+  const particle = particleBehindCutWord(front, text.slice(wordEnd, end), text.slice(end));
+  if (!particle) return null;
 
   const [own] = await tapOnce(text, wordStart, dictDb, extDb, undefined, caches);
   if (own?.matchStart !== wordStart || own.matchedText !== word.matchedText) return null;
   if (tapOffset < wordEnd) return word;
 
-  const particle = text.slice(wordEnd, end);
   const entries = (await caches.entries.lookupOnce(particle)).filter(isFunctionWord);
   if (entries.length === 0) return null;
   return asWordLookupResult({
     matchedText: particle,
-    entries: sortEntriesForMatchedSurface(entries, particle, text.slice(end)),
+    entries: sortEntriesForMatchedSurface(entries, particle, text.slice(wordEnd + particle.length)),
     deinflectReasons: [],
     matchStart: wordEnd,
   });
