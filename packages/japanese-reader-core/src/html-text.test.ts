@@ -9,6 +9,7 @@ import {
 } from "./aozora-parser";
 import { describedCharacter } from "./gaiji";
 import {
+  characterBehind,
   decodeHtmlEntities,
   escapeHtmlText,
   htmlToText,
@@ -464,4 +465,28 @@ describe("showAozoraMarkup", () => {
     const blank = "<br />\n".repeat(100_000);
     expect(showAozoraMarkup(`${blank}一${blank}`)).toBe(`${blank}一${"\n".repeat(100_000)}`);
   }, 5_000);
+});
+
+describe("characterBehind", () => {
+  it.each([
+    ["今日は雨", "雨"],
+    ["今日は", ""],
+    ["今日は</b></i>雨", "雨"],
+    ["今日は<ruby>雨<rt>あめ</rt></ruby>", "雨"],
+    ["<ruby>今日は<rp>（</rp><rt>こんにちは</rt><rp>）</rp></ruby>雨", "雨"],
+    ["今日は<img src='a.png'>雨", "雨"],
+    ["今日は<!-- a note -->雨", "雨"],
+    ["今日は&#x3002;", "。"],
+    ["今日は&amp;", "&"],
+    ["今日は & 雨", " "],
+    ["今日は𠮷", "𠮷"],
+    ["今日は<br />雨", "\n"],
+    ["今日は</p><p>雨", "\n"],
+    ["<div>今日は</div>雨", "\n"],
+    ["今日は<h4>雨</h4>", "\n"],
+    ["今日は</b></li><li>雨", "\n"],
+    ["今日は\n雨", "\n"],
+  ])("in %s", (html, expected) => {
+    expect(characterBehind(html, html.indexOf("は") + 1)).toBe(expected);
+  });
 });

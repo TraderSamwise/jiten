@@ -85,6 +85,13 @@ const WORDS: [string, string, string, number | null, string?][] = [
   ["入る*", "いる", "v5r", 3],
   ["日の入り*", "ひのいり", "n", null],
   ["向こう* 向う*", "むこう", "n", 4],
+  ["事*", "こと", "n", 5, "uk"],
+  ["", "に", "prt", 5],
+  ["", "は", "prt", 5],
+  ["殊に*", "ことに", "adv", 1],
+  ["此処", "ここ", "pn", 5, "uk"],
+  ["個々に", "ここに", "adv", null],
+  ["餓虎", "がこ", "n", null],
   ["向かう* 向う*", "むかう", "v5u", 4],
 ];
 const KUN: Record<string, string[]> = {
@@ -206,6 +213,23 @@ describe("a saved word is marked inside a phrase of the dictionary", () => {
     ["今日は", "きょう", "今日"],
   ])("%s with %s saved", async (text, word, painted) => {
     expect(await marked(text, word)).toEqual([painted]);
+  });
+
+  it.each([
+    ["殊に美しい。生活のことに触れる。", "ことに", ["殊に"]],
+    ["個々に話す。ここに来る。", "ここに", ["個々に"]],
+    ["ここに来る。", "ここ", ["ここ"]],
+    ["本がここにある。", "ここ", ["ここ"]],
+    ["今日は雨だ。", "こんにちは", []],
+    ["「今日は。」", "こんにちは", ["今日は"]],
+    ["（今日は）", "こんにちは", ["今日は"]],
+    ["今日は<br>と彼を", "こんにちは", ["今日は"]],
+    ["今日は、雨だ。", "こんにちは", []],
+    ["「今日は。」と今日は、雨だ。", "こんにちは", ["今日は"]],
+    // The page is painted by the text of a run, which is the same in both.
+    ["「今日は。」「今日は、雨だ。」", "こんにちは", []],
+  ])("%s with %s saved, which in kana is several words", async (text, word, painted) => {
+    expect(await marked(text, word)).toEqual(painted);
   });
 
   it("is the word that the page shows, whatever the phrase is read as", async () => {
