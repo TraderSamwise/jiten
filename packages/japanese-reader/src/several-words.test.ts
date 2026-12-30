@@ -242,6 +242,14 @@ describe("several words in kana that the dictionary has as one", () => {
       expect(found.filter((word) => word.startsWith(`${part} `))).toEqual([]);
     });
 
+    it.each(["[また]それに乗った。", "[もう]そこで待った。", "[また]ときに笑う。"])(
+      "%s begins with the short word, as それに and the like go on from it",
+      async (sentence) => {
+        const word = sentence.slice(1, 3);
+        expect(await taps(sentence)).toEqual([`${word} ${word}`]);
+      },
+    );
+
     it("a name is not cut out of それに", async () => {
       const found = await autoLookupWithOffset(
         "こどものはなこが来た。",

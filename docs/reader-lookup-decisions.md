@@ -4707,7 +4707,9 @@ mode. They were read by their groups, and about 25 are no better, as the particl
 A list three times as long found nothing more on 142 others. Tatoeba's index is no judge of this, it has それに疲れているんです as それ and に.
 
 - **時に and ときに** go with ことに: behind は, が, も, で, しかし and そして they are the adverb, 犯罪は時に, 24 of 25 in Tatoeba with 時には. その時に is その時 and に.
-- The marks of saved words are as they were.
+- In the 4,000 sentences 79 taps are won and none is lost, 81 and none in auto mode, and 52 words and none in a drag. The marks of saved words are as they
+  were. In Bocchan and every 20th line of the books 413 taps change. They were read by their groups, and some 7 are no better, as the free と falls into an older cut, いとこ
+  in ひどいところで.
 
 **ほう in kana is 方.** It answered 報, first of four common nouns with the same score. The index has 239 ほう, all are 方, and 216 are answered so now. The others are cut, いほう 違法. This is one word, and no
 rule for nouns that sound alike. As a clause of its own it is the cry, 「ほう、そうか」 (`isCry`), 45 times in the books and never 方. ゆきの ほう が and
