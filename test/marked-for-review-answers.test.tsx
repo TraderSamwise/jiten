@@ -30,6 +30,7 @@ import {
   getTodaySummary,
 } from "@/lib/practice-stats";
 import { rankSmartCandidates } from "@/lib/smart-review";
+import { useListsStore } from "@/stores/lists";
 
 const RESET_HOUR = 3;
 const DAY = "2026-03-10";
@@ -155,12 +156,20 @@ describe.each(["srs", "simple_srs"] as const)("Marked for Review of a list (%s)"
       expect(await flags(bench)).toEqual([OTHER]);
     });
 
-    it("is asked once by All Lists, and counts for the list flagged last", async () => {
+    it("is asked once by All Lists, as the list flagged last asks and counts it", async () => {
       const bench = await flagInBoth();
+      await bench.db.runAsync("UPDATE lists SET front_faces = ? WHERE id = ?", [
+        '["english"]',
+        OTHER,
+      ]);
+      await useListsStore.getState().load(bench.db);
       const marked = await chooseFlagged(bench);
       expect(
         await bench.db.getAllAsync("SELECT entry_id FROM list_entries WHERE list_id = ?", [marked]),
       ).toEqual([{ entry_id: 1 }]);
+      expect(
+        await bench.db.getFirstAsync("SELECT front_faces FROM lists WHERE id = ?", [marked]),
+      ).toEqual({ front_faces: '["english"]' });
       await openStudy();
       await press(/^Pass/);
       await leaveStudy();
