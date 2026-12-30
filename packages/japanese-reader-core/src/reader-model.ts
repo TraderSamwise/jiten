@@ -5,7 +5,14 @@ import {
   showAozoraMarkup,
   stripAozoraBoilerplate,
 } from "./aozora-parser";
-import { hasReadings, readLine, shownLength, type Piece, type TextFormat } from "./book-notation";
+import {
+  hasReadings,
+  readLine,
+  shownLength,
+  textOf,
+  type Piece,
+  type TextFormat,
+} from "./book-notation";
 import { keepBookMarkup } from "./html-text";
 
 export type BookFormat = TextFormat | "html";
@@ -138,9 +145,20 @@ function isStripped(source: string, rawContent: string, format: TextFormat): boo
   return hasAozoraMarkup(aozoraXhtmlToText(rawContent, { gaijiNotes: false }));
 }
 
+/** What the page shows of a text, a line for each that is not blank. */
+function textShown({ rawText, format, lines }: TextModel): string {
+  return lines
+    .map(({ index }) => {
+      const end = rawText.indexOf("\n", index);
+      const line = rawText.slice(index, end < 0 ? rawText.length : end);
+      return textOf(readLine(line, format as TextFormat));
+    })
+    .join("\n");
+}
+
 /**
  * A download that is shown as text, with notes on its layout. They are no part of what is
- * counted, so where they would change that, as before a 《, the text goes without.
+ * shown, so where they would change that, as before a 《 or after a ※, the text goes without.
  */
 function withLayout(model: TextModel, rawContent: string): TextModel {
   const noted = noteFormatting(rawContent);
@@ -148,7 +166,7 @@ function withLayout(model: TextModel, rawContent: string): TextModel {
   const text = aozoraXhtmlToText(noted);
   const isCut = isStripped("aozora", rawContent, model.format as TextFormat);
   const shown = parseBookContent(isCut ? stripAozoraBoilerplate(text) : text, "aozora");
-  return shown.totalChars === model.totalChars ? shown : model;
+  return textShown(shown) === textShown(model) ? shown : model;
 }
 
 /** The text of a book as it is stored, in the form its places are counted in. */

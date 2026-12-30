@@ -183,7 +183,14 @@ describe("noteFormatting", () => {
     expect(noted(xhtml)).toBe(aozoraXhtmlToText(xhtml));
   });
 
-  it.each(['<em class="sesame_dot">犬', '<div class="jisage_1">犬', "<em\n", "犬\n"])(
+  it.each([
+    '<em class="',
+    "<div ",
+    '<em class="sesame_dot">犬',
+    '<div class="jisage_1">犬',
+    "<em\n",
+    "犬\n",
+  ])(
     "reads %j many times over in a moment",
     (part) => {
       expect(noteFormatting(part.repeat(3_000)).length).toBeGreaterThan(0);

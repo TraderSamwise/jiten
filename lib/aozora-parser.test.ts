@@ -188,6 +188,12 @@ describe("Indent annotations", () => {
     );
   });
 
+  test("an indent is not closed by the end of one before it", () => {
+    expect(parseAozoraToHtml("［＃字下げ終わり］［＃３字下げ］犬")).toBe(
+      '<p></span><span style="display: block; margin-inline-start: min(3em, 50%)">犬</p>',
+    );
+  });
+
   test("an indent takes the space with it that the line begins with", () => {
     expect(parseAozoraToHtml("　［＃３字下げ］犬", { strip: false })).toBe(
       '<p><span style="display: block; margin-inline-start: min(3em, 50%)">　犬</p>',

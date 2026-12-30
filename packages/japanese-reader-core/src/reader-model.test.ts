@@ -243,9 +243,24 @@ describe("an Aozora download without ruby", () => {
     );
   });
 
-  test("goes without where a note would change what is a reading", () => {
-    const xhtml = '<em class="sesame_dot">犬</em>《いぬ》と猫';
-    expect(html(parseStoredBook("aozora", xhtml))).toBe("<p><ruby>犬<rt>いぬ</rt></ruby>と猫</p>");
+  const gaiji = '<img src="a.png" alt="※(「目＋爭」、第3水準1-88-85)" class="gaiji" />';
+  test.each([
+    [
+      "what is a reading",
+      '<em class="sesame_dot">犬</em>《いぬ》と猫',
+      "<ruby>犬<rt>いぬ</rt></ruby>と猫",
+    ],
+    ["a character, though not the length", `<em class="sesame_dot">${gaiji}※</em>です`, "睜※です"],
+  ])("goes without where a note would change %s", (_name, xhtml, shown) => {
+    expect(html(parseStoredBook("aozora", xhtml))).toBe(`<p>${shown}</p>`);
+  });
+
+  test("with blocks that do not close grows with its length alone", () => {
+    const { rawText } = parseStoredBook(
+      "aozora",
+      '<div class="jisage_1">'.repeat(2_000) + "犬<br />\n".repeat(2_000),
+    );
+    expect(rawText.length).toBeLessThan(2_000 * 40);
   });
 
   test("has its old places where they would be without its layout", () => {

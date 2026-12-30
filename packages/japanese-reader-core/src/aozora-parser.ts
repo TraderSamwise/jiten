@@ -68,7 +68,8 @@ function emphasisNote(className: string): string {
   return /^overline_/i.test(className) ? "の左に傍線" : "";
 }
 
-const EMPHASIS = /<(em|strong) class="([^"]*)"[^>]*>((?:(?!<\/?(?:em|strong)\b)[\s\S])*)<\/\1>/gi;
+const EMPHASIS =
+  /<(em|strong) class="([^"<>]*)"[^<>]*>((?:(?!<\/?(?:em|strong)\b)[\s\S])*)<\/\1>/gi;
 
 /** What is on each line, and what is between them. */
 const LINES = /(<br\b[^>]*>|\n)/i;
@@ -96,20 +97,23 @@ function blockNote(attributes: string): string {
   return Number(size) === 0 ? "［＃地付き］" : `［＃地から${size}字上げ］`;
 }
 
+/** How many blocks in each other a line has the notes of. In books it is three, and they may not close. */
+const DEEPEST = 4;
+
 /** Each line of a block has the notes, so that the text can be cut between any two of them. */
 function noteBlocks(xhtml: string): string {
   const open: string[] = [];
   const follow = (html: string) =>
-    html.replace(/<(\/?)div\b([^>]*)>/gi, (_tag, closes: string, attributes: string) => {
+    html.replace(/<(\/?)div\b([^<>]*)>/gi, (_tag, closes: string, attributes: string) => {
       if (closes) open.pop();
       else open.push(blockNote(attributes));
       return closes ? "" : open[open.length - 1];
     });
   const noteLine = (line: string) => {
-    const lead = /^(?:\s|&nbsp;|<[^>]*>)*/.exec(line)![0];
+    const lead = /^(?:\s|&nbsp;|<[^<>]*>)*/.exec(line)![0];
     follow(lead);
     return lead.length < line.length
-      ? lead + open.join("") + follow(line.slice(lead.length))
+      ? lead + open.slice(-DEEPEST).join("") + follow(line.slice(lead.length))
       : line;
   };
   return xhtml
@@ -208,9 +212,12 @@ function withNote(html: string, note: string, text: string, isFirst: boolean): s
   }
   const indent = /^［＃([\d０-９]+)字下げ］$/.exec(note)?.[1].normalize("NFKC");
   if (indent && !isFirst) return `${html}<span style="margin-inline-start: ${indentOf(indent)}">`;
-  // All lines of the paragraph, with the space it begins with.
-  if (indent)
-    return `<span style="display: block; margin-inline-start: ${indentOf(indent)}">${html}`;
+  if (indent) {
+    // All lines of the paragraph, with the space it begins with.
+    const before = html.trimEnd();
+    const span = `<span style="display: block; margin-inline-start: ${indentOf(indent)}">`;
+    return before + span + html.slice(before.length);
+  }
   const [atEnd, raised = "0"] = /^［＃地(?:付き|から([\d０-９]+)字上げ)］$/.exec(note) ?? [];
   if (atEnd) {
     // After other text it is on a line of its own, as in the markup that Aozora makes of it.
