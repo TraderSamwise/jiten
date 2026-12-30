@@ -198,6 +198,8 @@ export const practiceEvents = sqliteTable("practice_events", {
   reviewedAt: text("reviewed_at").notNull(),
   sessionId: text("session_id"),
   assisted: integer("assisted"),
+  /** What its study day goes by, see getDayShift(). Null for answers from before it was stored. */
+  dayShift: integer("day_shift"),
 });
 
 export const practiceSessions = sqliteTable("practice_sessions", {
@@ -235,6 +237,7 @@ export const confusionEvents = sqliteTable("confusion_events", {
   listId: text("list_id"),
   practiceMode: text("practice_mode"),
   confusedAt: text("confused_at").notNull(),
+  dayShift: integer("day_shift"),
 });
 
 export const gameScores = sqliteTable("game_scores", {

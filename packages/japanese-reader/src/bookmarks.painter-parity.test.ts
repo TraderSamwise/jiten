@@ -3,13 +3,18 @@
  *
  * `paintedBookmarkSpans` exists so that a tap can ask where the reader
  * actually painted, and it is a second copy of the webview's `findMatches`:
- * the webview is standalone by design — no dependencies, bundled into the
- * page — so the two cannot share code. This pins them to the same answer.
+ * the webview is bundled into the page and has no dependencies. They share only
+ * the check of what ends a run. This pins them to the same answer.
  */
 
 import { describe, expect, it } from "vitest";
 
-import { type BookmarkRunPlacements, bookmarksInsideSpan, paintedBookmarkSpans } from "./bookmarks";
+import {
+  type BookmarkPlacements,
+  type BookmarkRunPlacements,
+  bookmarksInsideSpan,
+  paintedBookmarkSpans,
+} from "./bookmarks";
 
 import { state } from "@tradersamwise/jiten-reader-webview/src/state";
 import {
@@ -45,6 +50,20 @@ function paintedByTheDevice(
 }
 
 const CASES: { name: string; text: string; placements: BookmarkRunPlacements[] }[] = [
+  {
+    name: "kanji of two code units, or kept for compatibility, in a run",
+    text: "彼を𠮟る。😀山﨑は𠮷野家へ。",
+    placements: [
+      { run: "彼を𠮟る", spans: [[2, 3]] },
+      {
+        run: "山﨑は𠮷野家へ",
+        spans: [
+          [0, 2],
+          [3, 4],
+        ],
+      },
+    ],
+  },
   {
     name: "a span inside a run that starts further back",
     text: "助手席に座る。",
@@ -104,34 +123,31 @@ describe("paintedBookmarkSpans agrees with the webview painter", () => {
 });
 
 describe("bookmarksInsideSpan", () => {
-  const provenance = new Map([
-    ["励み", [{ entryId: 1557390, word: "励む", reasons: ["masu-stem"], via: "kanji" as const }]],
-    ["流し", [{ entryId: 1552100, word: "流し", reasons: [], via: "kanji" as const }]],
-  ]);
-
-  const placements: BookmarkRunPlacements[] = [{ run: "毎朝励み", spans: [[2, 2]] }];
+  const placements: BookmarkPlacements[] = [
+    {
+      run: "毎朝励み",
+      spans: [[2, 2]],
+      words: [[{ entryId: 1557390, word: "励む", reasons: ["masu-stem"], via: "kanji" }]],
+    },
+  ];
 
   it("names the bookmarked word inside a tapped span", () => {
     // The page says 励み, the tap answers the noun 励み, the bookmark is 励む.
-    expect(bookmarksInsideSpan("毎朝励み、", 2, 4, provenance, placements)).toEqual([
+    expect(bookmarksInsideSpan("毎朝励み、", 2, 4, placements)).toEqual([
       { surface: "励み", word: "励む", reasons: ["masu-stem"], entryIds: [1557390] },
     ]);
   });
 
   it("ignores a bookmark that falls outside the span", () => {
-    expect(bookmarksInsideSpan("毎朝励み、", 0, 2, provenance, placements)).toEqual([]);
+    expect(bookmarksInsideSpan("毎朝励み、", 0, 2, placements)).toEqual([]);
   });
 
   it("ignores a bookmark the span only partly covers", () => {
-    expect(bookmarksInsideSpan("毎朝励み、", 0, 3, provenance, placements)).toEqual([]);
-  });
-
-  it("has nothing to say when nothing is bookmarked", () => {
-    expect(bookmarksInsideSpan("毎朝励み、", 0, 5, new Map(), placements)).toEqual([]);
+    expect(bookmarksInsideSpan("毎朝励み、", 0, 3, placements)).toEqual([]);
   });
 
   /** The surface is bookmarked, but not painted at this place on the page. */
   it("has nothing to say where nothing was placed", () => {
-    expect(bookmarksInsideSpan("毎朝励み、", 2, 4, provenance, [])).toEqual([]);
+    expect(bookmarksInsideSpan("毎朝励み、", 2, 4, [])).toEqual([]);
   });
 });

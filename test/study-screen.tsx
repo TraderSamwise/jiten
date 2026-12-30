@@ -142,7 +142,7 @@ vi.mock("@/components/CustomHeaderScreen", () => ({
   CustomHeaderScreen: ({ children }: { children: React.ReactNode }) => children,
   HeaderPlaceholder: () => null,
   NavigatingOverlay: () => null,
-  useWebBackdrop: () => ({}),
+  useWebBackdrop: () => ({ insets: {} }),
 }));
 vi.mock("@/components/BuiltInLists", () => ({
   withBuiltInLists: (Page: React.ComponentType) => Page,
@@ -153,7 +153,10 @@ vi.mock("@/components/PrimitiveChips", () => ({ PrimitiveChips: () => null }));
 vi.mock("@/components/MnemonicClozeInput", () => ({ MnemonicClozeInput: () => null }));
 vi.mock("@/components/DueCardsSection", () => ({ DueCardsSection: () => null }));
 vi.mock("@/lib/icons", () => {
-  const names = ["X", "Settings", "Info", "Check", "ChevronLeft", "ChevronRight", "Mic", "Flag"];
+  const names = [
+    ...["X", "Settings", "Info", "Check", "Mic", "Flag"],
+    ...["ChevronLeft", "ChevronRight", "ChevronDown"],
+  ];
   return Object.fromEntries(names.map((name) => [name, () => <i>{name}</i>]));
 });
 vi.mock("@/lib/voice-recognition", () => ({
@@ -391,8 +394,8 @@ export async function holdDictionary(held: boolean) {
   await settle();
 }
 
-/** The next screen to open is that of another list. */
-export function studyList(id: string) {
+/** The next screen to open is that of another list, or of all of them. */
+export function studyList(id: string | undefined) {
   h.listId = id;
 }
 

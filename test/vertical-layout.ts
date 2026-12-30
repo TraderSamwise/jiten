@@ -7,6 +7,7 @@ import { vi } from "vitest";
 export const LINE_WIDTH = 20;
 export const PAGE_WIDTH = LINE_WIDTH * 5;
 const PAGE_HEIGHT = 70;
+const CHAR_HEIGHT = 10;
 const OVERHANG = 3;
 
 /** Set `charsPerLine` to fix what the font size would otherwise decide. */
@@ -31,6 +32,8 @@ const isShown = (node: Node) => !/^(RT|RP|SCRIPT)$/.test(node.parentElement!.tag
 interface Layout {
   /** Which line each shown character is on, or -1 for one that does not show. */
   lines: Map<Node, number[]>;
+  /** How far down its line each character is. */
+  columns: Map<Node, number[]>;
   charsPerLine: number | null;
   lineWidth: number;
   pageWidth: number;
@@ -53,6 +56,7 @@ export function layOut(): Layout {
   const walker = document.createTreeWalker(page(), NodeFilter.SHOW_ALL);
   while (walker.nextNode()) nodes.push(walker.currentNode);
   const lines = new Map<Node, number[]>();
+  const columns = new Map<Node, number[]>();
   let line = 0;
   let column = 0;
   const breakLine = () => {
@@ -62,12 +66,14 @@ export function layOut(): Layout {
   for (const node of nodes) {
     if (node.nodeName === "BR" || (node.nodeName === "P" && column > 0)) breakLine();
     if (node.nodeType !== Node.TEXT_NODE) continue;
+    const down: number[] = [];
+    columns.set(node, down);
     lines.set(
       node,
-      [...node.textContent!].map((char) => {
+      [...node.textContent!].map((char, i) => {
         if (!isShown(node) || /\s/.test(char.replace("　", "字"))) return -1;
         if (column === charsPerLine) breakLine();
-        column++;
+        down[i] = column++;
         return line;
       }),
     );
@@ -77,6 +83,7 @@ export function layOut(): Layout {
   const beginPad = styleOf("begin-spacer", "width");
   return (laidOut = {
     lines,
+    columns,
     charsPerLine: layout.charsPerLine,
     lineWidth,
     pageWidth,
@@ -113,7 +120,35 @@ export function rangeRect(this: Range): DOMRect {
     return before < 0 ? new DOMRect() : rectOfLines(before, before, 0);
   }
   const shown = lines.slice(this.startOffset, this.endOffset).filter((line) => line >= 0);
-  return shown.length === 0 ? new DOMRect() : rectOfLines(shown[0], shown.at(-1)!, 10);
+  if (shown.length === 0) return new DOMRect();
+  const rect = rectOfLines(shown[0], shown.at(-1)!, CHAR_HEIGHT);
+  if (shown.length === 1) {
+    const at = lines.findIndex((line, i) => i >= this.startOffset && line >= 0);
+    rect.y = layOut().columns.get(this.startContainer)![at] * CHAR_HEIGHT;
+  }
+  return rect;
+}
+
+/** The middle of a character's line, and a part of the way down the character. */
+export function pointOn(node: Node, offset: number, part: number): { x: number; y: number } {
+  const line = layOut().lines.get(node)![offset];
+  const { left, width } = rectOfLines(line, line, CHAR_HEIGHT);
+  return { x: left + width / 2, y: (layOut().columns.get(node)![offset] + part) * CHAR_HEIGHT };
+}
+
+/** The gap between two characters that is nearest to a point, as a browser gives it. */
+export function caretFromPoint(x: number, y: number): Range | null {
+  for (const [node, lines] of layOut().lines) {
+    for (const [i, line] of lines.entries()) {
+      const { left, right } = rectOfLines(line, line, CHAR_HEIGHT);
+      const down = y / CHAR_HEIGHT - layOut().columns.get(node)![i];
+      if (line < 0 || x < left || x >= right || down < 0 || down >= 1) continue;
+      const range = document.createRange();
+      range.setStart(node, down < 0.5 ? i : i + 1);
+      return range;
+    }
+  }
+  return null;
 }
 
 /** The text of the lines whose right edge is within `[from, to]` of the page. */
@@ -122,7 +157,7 @@ function textBetween(from: number, to: number): string {
   for (const [node, lines] of layOut().lines) {
     lines.forEach((line, i) => {
       if (line < 0) return;
-      const { right } = rectOfLines(line, line, 10);
+      const { right } = rectOfLines(line, line, CHAR_HEIGHT);
       if (right >= from && right <= to) text += node.textContent![i];
     });
   }

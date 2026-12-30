@@ -7,6 +7,7 @@
  */
 
 import type * as SQLite from "expo-sqlite";
+import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { toHiragana, toKatakana } from "wanakana";
 import { allParts, hasPart, partsFromRows } from "./kradfile-parts";
 import type { KanjiCharacter, StrokePath, SimilarKanji, KanjiPrimitive, Primitive } from "./types";
@@ -59,17 +60,6 @@ export function getKanji(db: QueryDB, literal: string): KanjiCharacter | null {
   return row ? rowToKanjiCharacter(row) : null;
 }
 
-/** Check if a character is a CJK Unified Ideograph (kanji). */
-function isCJK(ch: string): boolean {
-  const cp = ch.codePointAt(0) ?? 0;
-  return (
-    (cp >= 0x4e00 && cp <= 0x9fff) ||
-    (cp >= 0x3400 && cp <= 0x4dbf) ||
-    (cp >= 0x20000 && cp <= 0x2a6df) ||
-    (cp >= 0xf900 && cp <= 0xfaff)
-  );
-}
-
 /** Get the most visually similar kanji. */
 export function getSimilarKanji(db: QueryDB, literal: string, limit: number = 20): SimilarKanji[] {
   const rows = db
@@ -78,7 +68,7 @@ export function getSimilarKanji(db: QueryDB, literal: string, limit: number = 20
     )
     .all(literal, limit) as { similar: string; score: number; rank: number }[];
   return rows
-    .filter((r) => isCJK(r.similar))
+    .filter((r) => isKanji(r.similar))
     .map((r) => ({
       literal: r.similar,
       score: r.score,
@@ -153,7 +143,7 @@ export async function getSimilarKanjiAsync(
     [literal, limit],
   );
   return rows
-    .filter((r) => isCJK(r.similar))
+    .filter((r) => isKanji(r.similar))
     .map((r) => ({
       literal: r.similar,
       score: r.score,

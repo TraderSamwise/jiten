@@ -223,6 +223,12 @@ describe("a word page", () => {
     expect(text()).toContain("猫");
   });
 
+  it("has each kanji of the word on its own, as the link that it is, 𠮟 and 﨑 too", async () => {
+    addWord(1, ["山﨑𠮟る"]);
+    await open(<WordDetail entryId={1} />);
+    for (const kanji of ["山", "﨑", "𠮟"]) expect(screen.getByText(kanji).textContent).toBe(kanji);
+  });
+
   it("says that the full dictionary will have an entry that the small one lacks", async () => {
     addWord(2, ["犬"]);
     dict.exec("UPDATE entries SET common = 1");

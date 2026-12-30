@@ -74,6 +74,7 @@ A report can cross on the bridge with a message that changes what it describes, 
 - `reloadContent` gives the page a new `sliceId`, and `ready`, `scroll`, `pageRendered` and `backPrefetchDone` send back the one the page holds. RN ignores a report about a slice it has replaced.
 - Positions on the bridge are global, because a prepend moves local ones within the same slice.
 - `reloadContent` for a repaint sets `keepPlace`. The page then stays where it is if the new slice holds that place, because RN has yet to hear of a turn that is animating or on its way. Anything else goes to `targetLocalChar`.
+- `reloadContent` sets `repeatTurns` when RN has not listened to the page so far: a page that iOS ended starts again at the place the book was opened at, and RN then sends it where the reader is. Pages turned until that arrives are turned again from there. A jump does not ask for it.
 - `scroll` says where its loaded content ends (`loadedEndChar`), because a forward prefetch moves the end after the page last looked.
 - `isLastPage` means nothing after what is shown. It is measured, because a page opened at a place is off the page grid and the page number can round up to the last one early.
 - A book that ships its own ruby is sent whole, with no `loadedEndChar`. The page counts it and reports the length, because only `placeWalker()` counts it the way positions are counted (`<rp>` text, line endings as parsed).
@@ -95,10 +96,13 @@ All char-offset functions use `state.pageEl` as the walker root (not `contentEl`
 | `nodeOffsetToAbsolute(node, offset)`       | DOM position → char index              |
 | `getTextFromPosition(node, offset, max)`   | Extract text forward from position     |
 | `getTextBeforePosition(node, offset, max)` | Extract text backward from position    |
-| `getAbsText(start, end)`                   | Extract text between absolute offsets  |
+| `getSelectedText(start, end)`              | A drag's text and what is around it    |
 | `placeToNodeOffset(n)`                     | Resolve a place → DOM node + offset    |
 | `placeToChar(n)`                           | The character at a place               |
 | `countPlaces()`                            | How long the loaded text is, in places |
+
+Those that extract text put a line break where the page starts a new line, which is no
+character of the page and not counted in `max`.
 
 ## Character Measurement
 

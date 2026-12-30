@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
+import { useAtomValue } from "jotai";
 
 import { AssembleDrill } from "@/components/rtk/AssembleDrill";
 import { ChoiceDrill } from "@/components/rtk/ChoiceDrill";
@@ -53,6 +54,7 @@ import {
   startSession,
   type SessionState,
 } from "@/lib/rtk-session";
+import { dayResetHourAtom } from "@/stores/settings";
 
 const pieceCache = new WeakMap<object, AssemblePiece[]>();
 
@@ -384,6 +386,7 @@ export default function LearnNodeScreen() {
   const [notStored, setNotStored] = useState<string | null>(null);
   const [pieces, setPieces] = useState<AssemblePiece[] | null>(null);
   const [strokes, setStrokes] = useState<Map<string, StrokePath[]>>(new Map());
+  const dayResetHour = useAtomValue(dayResetHourAtom);
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   // Remembered between answering and moving on: the queue advances only once the
   // learner has seen the result.
@@ -570,6 +573,7 @@ export default function LearnNodeScreen() {
         entryId: 0,
         kanjiLiteral: frame.literal,
         practiceMode: CHOICE_MODE[step],
+        resetHour: dayResetHour,
         correct: result.correct,
         responseMs: result.responseMs,
         sessionId: sessionTag.current || null,
@@ -583,13 +587,14 @@ export default function LearnNodeScreen() {
           { entryId: 0, kanjiLiteral: a },
           { entryId: 0, kanjiLiteral: b },
           "visual_kanji",
+          dayResetHour,
           undefined,
           CHOICE_MODE[step],
         ).catch(() => {});
       }
       markDirty();
     },
-    [drizzleDb, ref, markDirty],
+    [drizzleDb, ref, markDirty, dayResetHour],
   );
 
   const onAssembled = useCallback(
@@ -600,13 +605,14 @@ export default function LearnNodeScreen() {
         entryId: 0,
         kanjiLiteral: frame.literal,
         practiceMode: ASSEMBLE_MODE,
+        resetHour: dayResetHour,
         correct: result.correct,
         responseMs: result.responseMs,
         sessionId: sessionTag.current || null,
       }).catch(() => {});
       markDirty();
     },
-    [drizzleDb, markDirty],
+    [drizzleDb, markDirty, dayResetHour],
   );
 
   const onGraded = useCallback(
@@ -618,6 +624,7 @@ export default function LearnNodeScreen() {
         entryId: 0,
         kanjiLiteral: frame.literal,
         practiceMode: WRITE_MODE,
+        resetHour: dayResetHour,
         correct,
         responseMs: result.responseMs,
         // The learner's own verdict, which is the only grade this drill has.
@@ -626,7 +633,7 @@ export default function LearnNodeScreen() {
       }).catch(() => {});
       markDirty();
     },
-    [drizzleDb, markDirty],
+    [drizzleDb, markDirty, dayResetHour],
   );
 
   const onClozed = useCallback(
@@ -637,6 +644,7 @@ export default function LearnNodeScreen() {
         entryId: 0,
         kanjiLiteral: frame.literal,
         practiceMode: CLOZE_MODE,
+        resetHour: dayResetHour,
         correct: result.correct,
         responseMs: result.responseMs,
         typedAnswer: result.typed,
@@ -644,7 +652,7 @@ export default function LearnNodeScreen() {
       }).catch(() => {});
       markDirty();
     },
-    [drizzleDb, markDirty],
+    [drizzleDb, markDirty, dayResetHour],
   );
 
   const onUnaskable = useCallback(() => {

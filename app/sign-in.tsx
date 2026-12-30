@@ -1,12 +1,21 @@
 import React, { useRef, useState } from "react";
-import { View, TextInput, KeyboardAvoidingView, Platform } from "react-native";
+import { View, type TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { useSignIn } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
+import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
+import { ResetPassword, type SignIn } from "@/components/auth/ResetPassword";
 import { PageLinks } from "@/components/PageLinks";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
-import { clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
+import { useAuthRequest } from "@/hooks/useAuthRequest";
+import {
+  answered,
+  clerkErrorMessage,
+  NOT_ENOUGH,
+  NOT_LOADED,
+  SignInError,
+} from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
 import { useSafeGoBack } from "@/lib/navigation";
 
@@ -14,74 +23,71 @@ function SignInScreen() {
   const { signIn, setActive, isLoaded } = useSignIn();
   const router = useRouter();
   const goBack = useSafeGoBack("/dictionary");
+  const { error, loading, run, clearError } = useAuthRequest();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [needsVerification, setNeedsVerification] = useState(false);
+  const [step, setStep] = useState<"password" | "verification" | "reset">("password");
   const [code, setCode] = useState("");
   const passwordRef = useRef<TextInput>(null);
 
-  async function handleSignIn() {
-    if (!isLoaded) return setError(NOT_LOADED);
-    setError("");
-    setLoading(true);
-    try {
-      const result = await signIn.create({
-        identifier: email,
-        password,
-      });
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
-      } else if (
-        result.status === "needs_second_factor" ||
-        (result.status as string) === "needs_client_trust"
-      ) {
-        // Client trust (new device) or MFA — send email verification code
-        await signIn.prepareSecondFactor({
-          strategy: "email_code",
-        });
-        setNeedsVerification(true);
-      }
-    } catch (err) {
-      setError(clerkErrorMessage(err, "Sign in failed"));
-    } finally {
-      setLoading(false);
+  function goTo(next: typeof step) {
+    setCode("");
+    clearError();
+    setStep(next);
+  }
+
+  /** Goes on from Clerk's answer to a password that was right, or that was just set. */
+  async function proceed(result: SignIn) {
+    if (!isLoaded) throw new SignInError(NOT_LOADED);
+    if (result.status === "complete") {
+      await setActive({ session: result.createdSessionId });
+    } else if (
+      result.status === "needs_second_factor" ||
+      (result.status as string) === "needs_client_trust"
+    ) {
+      // Client trust (new device) or MFA — send email verification code
+      await answered(result, (r) => r.prepareSecondFactor({ strategy: "email_code" }));
+      goTo("verification");
+    } else {
+      throw new Error(`Clerk wants something else: ${result.status}`);
     }
   }
 
-  async function handleVerify() {
-    if (!isLoaded) return;
-    setError("");
-    setLoading(true);
-    try {
-      const result = await signIn.attemptSecondFactor({
-        strategy: "email_code",
-        code,
-      });
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
+  const handleSignIn = () =>
+    run(async () => {
+      if (!isLoaded) throw new SignInError(NOT_LOADED);
+      await proceed(await answered(signIn, (r) => r.create({ identifier: email, password })));
+    }, "Sign in failed");
+
+  function handleReset(result: SignIn) {
+    setPassword(""); // The old one, or a wrong one.
+    goTo("password");
+    run(async () => {
+      try {
+        await proceed(result);
+      } catch (err) {
+        const cause = clerkErrorMessage(err, "Please sign in with it.");
+        throw new SignInError(`Your new password is set, but you are not signed in yet. ${cause}`);
       }
-    } catch (err) {
-      setError(clerkErrorMessage(err, "Verification failed"));
-    } finally {
-      setLoading(false);
-    }
+    }, "");
   }
 
-  async function handleResendCode() {
-    if (!isLoaded) return;
-    setError("");
-    setLoading(true);
-    try {
-      await signIn.prepareSecondFactor({ strategy: "email_code" });
+  const handleVerify = () =>
+    run(async () => {
+      if (!isLoaded) throw new SignInError(NOT_LOADED);
+      const result = await answered(signIn, (r) =>
+        r.attemptSecondFactor({ strategy: "email_code", code }),
+      );
+      if (result.status !== "complete") throw new SignInError(NOT_ENOUGH, { cause: result.status });
+      await setActive({ session: result.createdSessionId });
+    }, "Verification failed");
+
+  const handleResendCode = () =>
+    run(async () => {
+      if (!isLoaded) throw new SignInError(NOT_LOADED);
+      await answered(signIn, (r) => r.prepareSecondFactor({ strategy: "email_code" }));
       setCode("");
-    } catch (err) {
-      setError(clerkErrorMessage(err, "Failed to resend code"));
-    } finally {
-      setLoading(false);
-    }
-  }
+    }, "Failed to resend code");
 
   return (
     <KeyboardAvoidingView
@@ -91,40 +97,32 @@ function SignInScreen() {
       <View className="flex-1 justify-center px-8">
         <Text className="text-3xl font-bold text-foreground text-center mb-8">Jiten</Text>
 
-        {!needsVerification ? (
+        {step === "reset" ? (
+          <ResetPassword
+            email={email}
+            onChangeEmail={setEmail}
+            onReset={handleReset}
+            onBack={() => goTo("password")}
+          />
+        ) : step === "password" ? (
           <>
-            <TextInput
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3"
-              placeholder="Email"
-              accessibilityLabel="Email"
-              placeholderTextColor="#9ca3af"
+            <EmailField
               value={email}
               onChangeText={setEmail}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              textContentType="emailAddress"
               returnKeyType="next"
               onSubmitEditing={() => passwordRef.current?.focus()}
               blurOnSubmit={false}
             />
 
-            <TextInput
+            <PasswordField
               ref={passwordRef}
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3"
-              placeholder="Password"
-              accessibilityLabel="Password"
-              placeholderTextColor="#9ca3af"
               value={password}
               onChangeText={setPassword}
-              secureTextEntry
               textContentType="password"
-              returnKeyType="go"
               onSubmitEditing={handleSignIn}
             />
 
-            {error ? (
-              <AnnouncedText className="text-destructive text-sm mb-3">{error}</AnnouncedText>
-            ) : null}
+            <FormError error={error} />
 
             <Button
               label={loading ? "Signing in..." : "Sign In"}
@@ -135,31 +133,26 @@ function SignInScreen() {
             <Button
               className="mt-3"
               variant="ghost"
+              label="Forgot password?"
+              onPress={() => goTo("reset")}
+              disabled={loading}
+            />
+
+            <Button
+              variant="ghost"
               label="Don't have an account? Sign Up"
               onPress={() => router.push("/sign-up")}
             />
           </>
         ) : (
           <>
-            <Text className="text-muted-foreground text-center mb-4">
-              We sent a verification code to {email}
-            </Text>
+            <AnnouncedText className="text-muted-foreground text-center mb-4">
+              {`We sent a verification code to ${email}`}
+            </AnnouncedText>
 
-            <TextInput
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3 text-center text-lg tracking-widest"
-              placeholder="Verification code"
-              accessibilityLabel="Verification code"
-              placeholderTextColor="#9ca3af"
-              value={code}
-              onChangeText={setCode}
-              keyboardType="number-pad"
-              returnKeyType="go"
-              onSubmitEditing={handleVerify}
-            />
+            <CodeField value={code} onChangeText={setCode} onSubmitEditing={handleVerify} />
 
-            {error ? (
-              <AnnouncedText className="text-destructive text-sm mb-3">{error}</AnnouncedText>
-            ) : null}
+            <FormError error={error} />
 
             <Button
               label={loading ? "Verifying..." : "Verify"}
@@ -179,11 +172,7 @@ function SignInScreen() {
               className="mt-1"
               variant="ghost"
               label="Back"
-              onPress={() => {
-                setNeedsVerification(false);
-                setCode("");
-                setError("");
-              }}
+              onPress={() => goTo("password")}
             />
           </>
         )}

@@ -82,7 +82,7 @@ describe.skipIf(!hasBothDbs)("what a guess is allowed to land on", () => {
   // Only on a guess: the same filter over every suru-noun strip moves 869
   // corpus taps and takes 直にしていれば from 直に to the broth 煮汁.
   it("leaves the suru-noun strip alone where nothing guessed", async () => {
-    expect((await word("正直にしていれば誰が乗じ", 2))?.matchedText).toBe("直にしていれば");
+    expect((await word("直にしていれば誰が乗じ", 1))?.matchedText).toBe("直にしていれば");
     expect((await word("勧誘されるのを断った", 0))?.entries[0]?.kanji[0]?.text).toBe("勧誘");
     expect((await word("出たりはいったりして、よう", 5))?.entries[0]?.kanji[0]?.text).toBe("入る");
   });

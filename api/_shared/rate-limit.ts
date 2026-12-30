@@ -323,6 +323,30 @@ export async function consumeGlobalDailyQuota(units: number): Promise<GlobalQuot
   return { limit, used, resetAt };
 }
 
+/** Take a request that the AI turned away off the day it was charged to, for the user and for all. */
+export async function giveBackDailyQuota(
+  userId: string,
+  { cost, resetAt }: DailyQuotaResult,
+): Promise<void> {
+  if (!isQuotaDbConfigured()) return;
+  // Not today's: the day can have ended while the AI was asked.
+  const day = getUtcDay(new Date((resetAt - 1) * 1000));
+  const db = getClient();
+  await withLimit(
+    Promise.all([
+      db.execute({
+        sql: `UPDATE ${USER_TABLE} SET count = count - :cost WHERE user_id = :user_id AND day = :day`,
+        args: { user_id: userId, day, cost },
+      }),
+      db.execute({
+        sql: `UPDATE ${GLOBAL_TABLE} SET count = count - :cost WHERE day = :day`,
+        args: { day, cost },
+      }),
+    ]),
+    TIMEOUT_MS,
+  );
+}
+
 // The four X-RateLimit-* headers as strings, for the Hono middleware (c.header()).
 export function rateLimitHeaders(quota: DailyQuotaResult): Record<string, string> {
   return {

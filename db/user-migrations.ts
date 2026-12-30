@@ -335,6 +335,9 @@ export const USER_DB_MIGRATIONS = [
   // look at the reviews themselves. The older index on `card_id` alone stays, as
   // `migrateNative` adds what is missing at every launch.
   `CREATE INDEX IF NOT EXISTS idx_review_logs_card_answer ON review_logs(card_id, reviewed_at, rating)`,
+  // The clock that an answer's study day goes by. See "The day of an answer" in docs/ARCHITECTURE.md.
+  `ALTER TABLE practice_events ADD COLUMN day_shift INTEGER`,
+  `ALTER TABLE confusion_events ADD COLUMN day_shift INTEGER`,
 ];
 
 /**

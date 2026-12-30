@@ -1,12 +1,19 @@
 import React, { useRef, useState } from "react";
-import { View, TextInput, KeyboardAvoidingView, Platform } from "react-native";
+import { View, type TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { useSignUp } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
+import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
 import { PageLinks } from "@/components/PageLinks";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
-import { clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
+import {
+  answered,
+  clerkErrorMessage,
+  NOT_ENOUGH,
+  NOT_LOADED,
+  SignInError,
+} from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
 import { useSafeGoBack } from "@/lib/navigation";
 
@@ -27,8 +34,8 @@ function SignUpScreen() {
     setError("");
     setLoading(true);
     try {
-      await signUp.create({ emailAddress: email, password });
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      await answered(signUp, (r) => r.create({ emailAddress: email, password }));
+      await answered(signUp, (r) => r.prepareEmailAddressVerification({ strategy: "email_code" }));
       setPendingVerification(true);
     } catch (err) {
       setError(clerkErrorMessage(err, "Sign up failed"));
@@ -42,10 +49,9 @@ function SignUpScreen() {
     setError("");
     setLoading(true);
     try {
-      const result = await signUp.attemptEmailAddressVerification({ code });
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
-      }
+      const result = await answered(signUp, (r) => r.attemptEmailAddressVerification({ code }));
+      if (result.status !== "complete") throw new SignInError(NOT_ENOUGH, { cause: result.status });
+      await setActive({ session: result.createdSessionId });
     } catch (err) {
       setError(clerkErrorMessage(err, "Verification failed"));
     } finally {
@@ -58,7 +64,7 @@ function SignUpScreen() {
     setError("");
     setLoading(true);
     try {
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      await answered(signUp, (r) => r.prepareEmailAddressVerification({ strategy: "email_code" }));
       setCode("");
     } catch (err) {
       setError(clerkErrorMessage(err, "Failed to resend code"));
@@ -83,38 +89,26 @@ function SignUpScreen() {
 
         {!pendingVerification ? (
           <>
-            <TextInput
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3"
-              placeholder="Email"
-              accessibilityLabel="Email"
-              placeholderTextColor="#9ca3af"
+            <EmailField
               value={email}
               onChangeText={setEmail}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              textContentType="emailAddress"
               returnKeyType="next"
               onSubmitEditing={() => passwordRef.current?.focus()}
               blurOnSubmit={false}
             />
 
-            <TextInput
+            <PasswordField
               ref={passwordRef}
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3"
-              placeholder="Password"
-              accessibilityLabel="Password"
-              placeholderTextColor="#9ca3af"
               value={password}
               onChangeText={setPassword}
-              secureTextEntry
               textContentType="newPassword"
-              returnKeyType="go"
               onSubmitEditing={handleSignUp}
             />
 
-            {error ? (
-              <AnnouncedText className="text-destructive text-sm mb-3">{error}</AnnouncedText>
-            ) : null}
+            {/* Clerk's bot check goes in here on the website, if someone has to do something for it. */}
+            <View id="clerk-captcha" />
+
+            <FormError error={error} />
 
             <Button
               label={loading ? "Creating account..." : "Sign Up"}
@@ -131,25 +125,13 @@ function SignUpScreen() {
           </>
         ) : (
           <>
-            <Text className="text-muted-foreground text-center mb-4">
-              We sent a verification code to {email}
-            </Text>
+            <AnnouncedText className="text-muted-foreground text-center mb-4">
+              {`We sent a verification code to ${email}`}
+            </AnnouncedText>
 
-            <TextInput
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3 text-center text-lg tracking-widest"
-              placeholder="Verification code"
-              accessibilityLabel="Verification code"
-              placeholderTextColor="#9ca3af"
-              value={code}
-              onChangeText={setCode}
-              keyboardType="number-pad"
-              returnKeyType="go"
-              onSubmitEditing={handleVerify}
-            />
+            <CodeField value={code} onChangeText={setCode} onSubmitEditing={handleVerify} />
 
-            {error ? (
-              <AnnouncedText className="text-destructive text-sm mb-3">{error}</AnnouncedText>
-            ) : null}
+            <FormError error={error} />
 
             <Button
               label={loading ? "Verifying..." : "Verify Email"}
