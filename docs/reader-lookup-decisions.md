@@ -1000,7 +1000,7 @@ shows both words, so it has five exceptions:
 - **Two words that both own the kanji on one level keep their order**: 綿 is めん in 綿100%, 額 がく in その額、 and 札 さつ before a
   stop. Before kana they are わた, ひたい and ふだ, as before.
 
-Before another kanji a tap is as it was.
+Before another kanji a tap was left as it was, until JTN-247: see "A kanji alone before another kanji".
 
 #### Measured
 
@@ -2475,7 +2475,8 @@ A tap takes no longer: names are looked up only where a kanji is left alone befo
 
 **Accepted, by name.** The 19 that stay worse are:
 
-- **Old or Sino-Japanese compounds that the dictionary does not have**, 9: 徴號, 金波玉液, 金帛, 事歴, 角風呂, 陰凉軒, 菊水帖, 下将 and 夷将.
+- **Old or Sino-Japanese compounds that the dictionary does not have**, 9: 徴號, 金波玉液, 金帛, 事歴, 角風呂, 陰凉軒, 菊水帖, 下将 and 夷将. So is
+  心字, which a test had as しん.
 - **Names that it does not have, or has read otherwise**, 4: 関平, 孫乾, 高幹 and 裴元紹.
 - **Affixes that are not tagged so, or not as common**, 6: 小歴史, 非社的, シケリア島, 予州の牧, 醍醐寺蔵 and けれ共.
 

@@ -159,7 +159,7 @@ describe("a kanji with no other kanji beside it", () => {
     expect((await tap("その", "肆", "に"))?.[0]).toBe("ほしいまま");
   });
 
-  it("goes by the sound of a compound before another kanji", async () => {
-    expect((await tap("その", "心", "字"))?.[0]).toBe("しん");
+  it("is the same word before another kanji, if the dictionary has no compound of the two", async () => {
+    expect((await tap("その", "心", "決めた"))?.[0]).toBe("こころ");
   });
 });
