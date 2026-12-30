@@ -33,6 +33,9 @@ export function offeredProviders(): Provider[] {
   return providers;
 }
 
+/** Whether accounts can be without a password, also where this device offers no button. */
+export const canLackPassword = () => env.APPLE_SIGN_IN || env.GOOGLE_SIGN_IN;
+
 /** Null if the user closed Apple's sheet. */
 async function askApple(signIn: SignIn): Promise<SignIn | null> {
   // Not at the top, as an older build has nothing behind it.
@@ -102,6 +105,10 @@ export function askProvider(signIn: SignIn, provider: Provider): Promise<SignIn 
  */
 export async function sessionFromProvider(signIn: SignIn, signUp: SignUp): Promise<string | null> {
   if (signIn.status === "complete") return signIn.createdSessionId;
+  if (signIn.status === "needs_second_factor")
+    throw new SignInError(
+      "Your account asks for a second step, which Jiten cannot do after this sign-in. If your account has a password, please sign in with your email address and that.",
+    );
   const { status, error } = signIn.firstFactorVerification;
   if (status === "transferable") {
     const account = await answered(signUp, (r) => r.create({ transfer: true }));

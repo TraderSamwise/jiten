@@ -9,7 +9,10 @@ import { build, type Metafile } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 const ROOT = path.resolve(__dirname, "..");
-const LATE = ["expo-apple-authentication", "expo-crypto"];
+const APPLE = "expo-apple-authentication";
+
+/** The only other code that knows of Apple's package. */
+const CLERK = "@clerk/clerk-expo";
 
 const pages = fs
   .readdirSync(path.join(ROOT, "app"), { recursive: true, encoding: "utf8" })
@@ -26,7 +29,7 @@ function loadedAtOnce({ inputs }: Metafile, entries: string[]) {
 }
 
 describe("a build without Apple's sheet", () => {
-  it("does not load the packages that it has nothing for", async () => {
+  it("does not load the package that it has nothing for", async () => {
     const { metafile } = await build({
       absWorkingDir: ROOT,
       entryPoints: pages,
@@ -35,20 +38,36 @@ describe("a build without Apple's sheet", () => {
       metafile: true,
       bundle: true,
       format: "esm",
-      packages: "external",
+      plugins: [
+        {
+          name: "packages",
+          setup(builder) {
+            builder.onResolve({ filter: /^[^./]/ }, (args) => {
+              const isOurs = args.kind === "entry-point" || /^@\//.test(args.path);
+              return isOurs || args.path === CLERK ? undefined : { external: true };
+            });
+          },
+        },
+      ],
       alias: { "@": ROOT },
-      resolveExtensions: [".ios.tsx", ".ios.ts", ".native.tsx", ".native.ts", ".tsx", ".ts", ".js"],
+      resolveExtensions: ["ios", "native", ""].flatMap((platform) =>
+        ["tsx", "ts", "js"].map((type) => `.${platform && platform + "."}${type}`),
+      ),
       loader: { ".png": "empty", ".ttf": "empty", ".html": "text", ".css": "empty" },
       logLevel: "silent",
     });
     const loaded = loadedAtOnce(metafile, pages);
     expect(loaded).toContain("lib/provider-sign-in.ts");
     expect(loaded).toContain("components/auth/ProviderButtons.tsx");
-    for (const name of LATE) expect(loaded).not.toContain(name);
+    expect([...loaded].filter((file) => file.includes(`${CLERK}/dist/hooks/`))).not.toEqual([]);
+    expect(loaded).not.toContain(APPLE);
     expect(loaded).not.toContain("components/auth/NativeAppleButton.tsx");
-    // They are in the app, so it is not that they were not found.
-    const all = Object.values(metafile.inputs).flatMap((file) => file.imports.map((i) => i.path));
-    for (const name of LATE) expect(all).toContain(name);
+    // Both ask for it later, so it is not that it was not found.
+    const asking = Object.entries(metafile.inputs).filter(([, file]) =>
+      file.imports.some((i) => i.path === APPLE),
+    );
+    expect(asking.some(([file]) => file.includes(CLERK))).toBe(true);
+    expect(asking.map(([file]) => file)).toContain("lib/provider-sign-in.ts");
   });
 
   it("offers no button though both are switched on", async () => {
@@ -68,7 +87,7 @@ describe("a build without Apple's sheet", () => {
       write: false,
       bundle: true,
       format: "cjs",
-      external: [...LATE, "expo-web-browser"],
+      external: [APPLE, "expo-crypto", "expo-web-browser"],
       alias: {
         "@": ROOT,
         // The package's own way to a native module, without the rest of it.

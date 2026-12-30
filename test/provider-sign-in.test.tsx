@@ -382,6 +382,12 @@ describe("the website", () => {
     expect(h.replace).not.toHaveBeenCalled();
   });
 
+  it("says that a second step is not possible here", async () => {
+    await comeBack({ status: "needs_second_factor" });
+    await sees(/asks for a second step/);
+    await sees("Back to Sign In");
+  });
+
   it("signs in to the account that is there", async () => {
     await comeBack(COMPLETE);
     await opens("old account");
@@ -406,14 +412,21 @@ describe("the website", () => {
   });
 });
 
-it("tells everyone who asks for a new password that an account may have none", async () => {
-  script.signIn = () => ({
-    status: "needs_first_factor",
-    supported_first_factors: [{ strategy: "oauth_apple" }],
-  });
-  render(<SignInScreen />);
-  await press("Forgot password?");
-  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ann@example.test" } });
-  await press("Send code");
-  await sees(/we sent a code.*An account made with Apple or Google has none/);
-});
+it.each([
+  [true, /we sent a code.*An account made with Apple or Google has none: go back/],
+  [false, /we sent a code.*An account made with Apple or Google has none, and can only be opened/],
+])(
+  "tells who asks for a new password that an account may have none (%s)",
+  async (hasSheet, hint) => {
+    h.hasSheet = hasSheet;
+    script.signIn = () => ({
+      status: "needs_first_factor",
+      supported_first_factors: [{ strategy: "oauth_apple" }],
+    });
+    render(<SignInScreen />);
+    await press("Forgot password?");
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ann@example.test" } });
+    await press("Send code");
+    await sees(hint);
+  },
+);

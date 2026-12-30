@@ -32,6 +32,8 @@ function SsoCallbackScreen() {
       ) : (
         <Text className="text-muted-foreground text-center">Signing in...</Text>
       )}
+      {/* A first sign-in makes an account, and Clerk's bot check then shows itself in here. */}
+      <View id="clerk-captcha" />
     </View>
   );
 }

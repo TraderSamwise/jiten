@@ -993,7 +993,7 @@ They are read when the JavaScript is bundled: from `.env.production` for the app
 
 On a phone, or in a browser that is offline, a request of Clerk's sign-in or sign-up that does not get through ends without an error and changes nothing. So both pages look whether there was an answer (`answered()` in `lib/clerk-errors.ts`), which also has the sentences for Clerk's error codes. `test/clerk-server.ts` runs the real clerk-js over a server that is made up, to test such things.
 
-On the website Clerk checks that whoever signs up is no bot. The sign-up page has an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
+On the website Clerk checks that whoever signs up is no bot. The sign-up page and `/sso-callback`, where a first sign-in with Apple or Google makes the account, have an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
