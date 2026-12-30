@@ -58,7 +58,7 @@ import {
   type Usage,
 } from "./usage";
 import {
-  beginsInsideSeveralWords,
+  beginsInsideSoreNi,
   isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
@@ -2790,7 +2790,7 @@ async function autoTapOnce(
     ({ matchedText, matchStart }) =>
       !isSeveralWordsSomewhere(matchedText) &&
       !isSeveralWordsInKana(matchedText) &&
-      !beginsInsideSeveralWords(text, matchStart ?? 0),
+      !beginsInsideSoreNi(text, matchStart ?? 0),
   );
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.

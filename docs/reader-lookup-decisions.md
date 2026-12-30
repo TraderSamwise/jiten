@@ -4671,7 +4671,8 @@ mode. They were read by their groups, and about 25 are no better, as the particl
   そこ and で, and so it is behind a comma, by 29 of 50 places read there.
 - **それに** is "besides" at the start of a sentence, unless a particle or a verb with に follows, それについて and それに気づく (`TAKES_SORE_NI`). The list was
   made from the 463 such places in the books here, so it was tried on others: 272 places of more Aozora works, by other authors, that
-  no version of it was made from. Behind a comma it is それ and に, by 41 of 50 read, but not behind し、, where 20 of 21 are "besides": 安いし、それにおいしい.
+  no version of it was made from. Behind a comma it is それ and に, by 41 of 50 read, but not behind し of a
+  finished clause, where 20 of 21 are "besides": 安いし、それにおいしい.
 
 | それに at the start of a sentence, no comma behind | right of 272 unseen |
 | -------------------------------------------------- | ------------------: |

@@ -227,6 +227,8 @@ describe("several words in kana that the dictionary has as one", () => {
       ["すぐ[それに]さわる。", ["それ それ", "に に"]],
       ["馬を見つけ、[それに]乗って逃げた。", ["それ それ", "に に"]],
       ["[それに]つづいて彼も来た。", ["それ それ", "に に"]],
+      ["[それに]関する費用だ。", ["それ それ", "に に"]],
+      ["家を壊し、[それに]火をつけた。", ["それ それ", "に に"]],
       ["家を建て、[そこで]暮らした。", ["そこ そこ", "で で"]],
       ["彼は[そこで]待った。", ["そこ そこ", "で で"]],
       ["[そこで]の仕事だ。", ["そこ そこ"]],
@@ -241,6 +243,13 @@ describe("several words in kana that the dictionary has as one", () => {
     });
 
     it("a name is not cut out of それに", async () => {
+      const found = await autoLookupWithOffset(
+        "こどものはなこが来た。",
+        5,
+        wrap(dict!),
+        wrap(ext!),
+      );
+      expect(found[0].matchedText).toBe("はなこ");
       expect(await taps("女は[それに]いちいち酌をした。", autoLookupWithOffset)).toEqual([
         "それ それ",
         "に に",

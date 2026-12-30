@@ -45,19 +45,19 @@ const TAKES_NI = beginsWithAny([
   "当た(?!り[がはのを前年])|当[っる]|当り(?![がはのを前年])|あた(?:[るれろっ]|ら(?!し)|り(?!まえ|[がはのを]))",
   "臨[まみむめん]|のぞ(?:[むめん]|み(?!が)|ま(?![しれ]))|挑(?:[まみむめん]|戦(?![的者]))",
   "対[しすせ]|従[わいうえおっ]|際し|処[しす]|触れ(?!合)|ふれ[たてるま]|つけて",
-  "取り?組(?!み方)|とりく[まみむめん]|取り?かか|とりかか|立ち?向か|たちむか|備え(?!が)|そなえ(?!が)",
+  "取り?組(?!み方)|とりく[まみむめん]|取り?かか|とりかか|立ち?向か|たちむか|備え(?![がの])|そなえ(?!が)",
   "かか(?:[るっれろ]|わ|り(?!が)|ら[なず])|関わ(?!りが)|及[ばびぶべん]|およ[ばびぶべん]",
 ]);
 
 /** The particles は and も, and not はじめて, はっきり, もう or もし. */
-const HA_OR_MO = "は(?!じめ|っき|や[くい、]|た[とし])|も(?![うしちっとは])";
+const HA_OR_MO = "は(?!じめ|っき|や[くい、]|た(?:と|し(?!か)))|も(?![うしちっとは])";
 const GOES_ON_FROM_THERE = beginsWithAny([HA_OR_MO, "の"]);
 
 /** What それ and に go on with at the start of a sentence too, それについて and それに気づく. それに昨夜は is "besides". */
 const TAKES_SORE_NI = beginsWithAny([
   HA_OR_MO,
   "もとづ|すら(?!す)|さえ|つ(?:いて|け[てま]|れ|づ)|続い|次い|就い?て|よ(?:っ[てた]|[りる])|し[てたよ]|しま[しす]",
-  "いたし|致し|対[しす]|たい[しす]|反し|加[えう]|比べ|くらべ|引き?[かく比]|ひき[かく]|気[づ付]|気が[つ付]",
+  "いたし|致し|対[しす]|たい[しす]|関[しす]|反し|加[えう]|比べ|くらべ|引き?[かく比]|ひき[かく]|気[づ付]|気が[つ付]",
   "違い|ちがい|相違|応じ|答え|従[いうっ]|乗っ|決め",
 ]);
 
@@ -70,12 +70,11 @@ export function isSeveralWordsSomewhere(word: string): boolean {
   return SEVERAL_INSIDE_CLAUSE.has(word) || ADVERBS_IN_NI.has(word);
 }
 
-/** Whether a word that begins at `at` is cut out of these, れにい out of それにいちいち. */
-export function beginsInsideSeveralWords(text: string, at: number): boolean {
-  return [...SEVERAL_WORDS_IN_KANA, ...SEVERAL_INSIDE_CLAUSE, ...ADVERBS_IN_NI].some((word) => {
-    const found = text.indexOf(word, Math.max(0, at - word.length + 1));
-    return found >= 0 && found < at;
-  });
+/** Whether a name that begins at `at` is cut out of それに or ことに, れにい out of それにいちいち. */
+export function beginsInsideSoreNi(text: string, at: number): boolean {
+  return ["それに", "ことに"].some((word) =>
+    [1, 2].some((n) => text.startsWith(word, at - n) && at >= n),
+  );
 }
 
 /**
@@ -92,7 +91,11 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   }
   if (after.startsWith("、")) return false;
   if (word === "そこで") return /[、，]$/.test(before) || GOES_ON_FROM_THERE.test(after);
-  return word === "それに" && (/[^し][、，]$/.test(before) || TAKES_SORE_NI.test(after));
+  return (
+    word === "それに" &&
+    ((/[、，]$/.test(before) && !/[いるただうくすつぬむぶぐ]し[、，]$/.test(before)) ||
+      TAKES_SORE_NI.test(after))
+  );
 }
 
 function wordBeforeParticle(text: string): string | null {
