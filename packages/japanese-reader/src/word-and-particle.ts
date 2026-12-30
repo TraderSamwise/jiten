@@ -222,14 +222,19 @@ export function mayCutWord(before: string, span: string): boolean {
   return [1, 2].some((left) => span.length > left && LEFT_BEHIND_WORD.test(span.slice(-left)));
 }
 
+/** Words whose first letter a span may leave behind the word it cuts: から in しない|か|ら, cut by ないか. */
+const BEGINS_WITH_WHAT_IS_LEFT =
+  /^(?:から|など|なら|より|だけど?|たち(?![ゃゅょ])|ない(?![いえきくつろ])|です(?![ぁ-ん])|です(?=[かがねよ]))/;
+
 /**
- * The particle behind the word that a span cuts, は of あな|た|は, if it leaves `front` of that word before it and
- * `left` behind it. A よ may be the front of より, and the one of ように is no particle.
+ * The word behind the one that a span cuts, は of あな|た|は, if the span leaves `front` of that word before it and
+ * the particle `left` behind it. The よ of しがみつくように is none.
  */
-export function particleBehindCutWord(front: string, left: string, after: string): string | null {
+export function wordBehindCutWord(front: string, left: string, after: string): string | null {
   if (NO_FRONT_OF_WORD.test(front) || !LEFT_BEHIND_WORD.test(left)) return null;
-  if (left === "よ" && after.startsWith("う")) return null;
-  return left === "よ" && after.startsWith("り") ? "より" : left;
+  const rest = left + after;
+  if (rest.startsWith("よう")) return null;
+  return BEGINS_WITH_WHAT_IS_LEFT.exec(rest)?.[0] ?? left;
 }
 
 /** Whether `span` begins with the た or て of a form, たこ in しまったこと. たって is a word there. */

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
-import { beginsWithEnding, mayCutWord, particleBehindCutWord } from "./word-and-particle";
+import { beginsWithEnding, mayCutWord, wordBehindCutWord } from "./word-and-particle";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
@@ -64,8 +64,13 @@ describe("which spans can take the end of the word before", () => {
     ["お母", "よ", "。", "よ"],
     ["お母", "よ", "り早く", "より"],
     ["しがみ", "よ", "うに", null],
-  ])("the front %s and what is left, %s before %s", (front, left, after, particle) =>
-    expect(particleBehindCutWord(front, left, after)).toBe(particle),
+    ["し", "か", "らだ", "から"],
+    ["手ぬ", "な", "どの", "など"],
+    ["静", "な", "いい町", "な"],
+    ["お客", "た", "ちの", "たち"],
+    ["ナ", "で", "すぐ", "で"],
+  ])("the front %s and what is left, %s before %s", (front, left, after, word) =>
+    expect(wordBehindCutWord(front, left, after)).toBe(word),
   );
 
   it.each([
@@ -89,6 +94,9 @@ describe.skipIf(!hasBothDbs)("a tap behind the end of a word", () => {
     ["新[た]に書いたものだ。", "新た: 新た"],
     ["知っていた[か]ら言わなかった。", "から: から"],
     ["お母さん[が]来た。", "が: が"],
+    ["窓が開いていません[か]ら暑い。", "から: から"],
+    ["雨がふらない[か]ら困る。", "から: から"],
+    ["彼のおどし[な]どこわくない。", "など: 等"],
     ["私はお母さん[よ]り早く起きた。", "より: より"],
     // The ending of a form behind っ.
     ["忘れてしまった[こ]とを話す。", "こと: 事"],
@@ -131,6 +139,7 @@ describe.skipIf(!hasBothDbs)("a tap behind the end of a word", () => {
   it.each([
     ["あなたはしまったことを", ["あなた", "は", "しまった", "こと", "を"]],
     ["しがみつくように", ["しがみつく", "ように"]],
+    ["手ぬかりなどの", ["手ぬかり", "など", "の"]],
   ])("leaves the words whole in a drag over %s", async (text, words) => {
     const found: string[] = [];
     await selectionLookup(text, wrap(dict!), (r) => found.push(r.matchedText), {

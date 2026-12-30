@@ -80,8 +80,8 @@ import {
   runsAcrossWords,
   mayBeSeveralWords,
   mayCutWord,
-  particleBehindCutWord,
   withoutWordAndParticle,
+  wordBehindCutWord,
   wordsInFront,
 } from "./word-and-particle";
 
@@ -2321,18 +2321,20 @@ async function wordThatIsCut(
   const wordEnd = wordStart + word.matchedText.length;
   if (wordEnd <= start || wordEnd >= end) return null;
   const front = text.slice(wordStart, start);
-  const particle = particleBehindCutWord(front, text.slice(wordEnd, end), text.slice(end));
-  if (!particle) return null;
+  const behind = wordBehindCutWord(front, text.slice(wordEnd, end), text.slice(end));
+  if (!behind) return null;
 
   const [own] = await tapOnce(text, wordStart, dictDb, extDb, undefined, caches);
   if (own?.matchStart !== wordStart || own.matchedText !== word.matchedText) return null;
   if (tapOffset < wordEnd) return word;
 
-  const entries = (await caches.entries.lookupOnce(particle)).filter(isFunctionWord);
+  const found = await caches.entries.lookupOnce(behind);
+  const particles = found.filter(isFunctionWord);
+  const entries = particles.length > 0 || wordEnd + behind.length === end ? particles : found;
   if (entries.length === 0) return null;
   return asWordLookupResult({
-    matchedText: particle,
-    entries: sortEntriesForMatchedSurface(entries, particle, text.slice(wordEnd + particle.length)),
+    matchedText: behind,
+    entries: sortEntriesForMatchedSurface(entries, behind, text.slice(wordEnd + behind.length)),
     deinflectReasons: [],
     matchStart: wordEnd,
   });
