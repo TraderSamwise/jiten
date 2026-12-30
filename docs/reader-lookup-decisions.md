@@ -4539,6 +4539,74 @@ it does in 母がして.
 **Rejected: only for a pronoun**, 彼の, 誰が, 何の and 私か. It keeps 外に and the adverbs in に, and
 leaves しも over 下 in 下に, which is した or もと in 441 places of the same works.
 
+### 今日は is きょう and は, and ことに is こと and に
+
+The dictionary has 今日は as こんにちは only, and a book had こんにち over 今日 in every 今日は雨だ (JTN-192). A tap answered "hello".
+今日は and 今晩は are the greeting now only where **nothing of the clause follows** (`isSeveralWordsHere`): before 。, ！, ？, 」, ）, ――, … or the
+end of the line, and not before a comma. In front anything may stand. The tap, the drag, the furigana and the marks go by the same. In HTML
+`characterBehind` says what follows, and a paragraph, a heading, a list item and a `<br>` end the line.
+
+| 今日は shown as こんにち     | before | after |
+| ---------------------------- | -----: | ----: |
+| 1,234 places in Tatoeba      |  1,234 |     1 |
+| 253 places in the books here |    253 |    15 |
+
+Of those 15 ten are the greeting. The others are "today" at the end of what is said, どうしたんだろう、今日は」, and stay wrong.
+
+**ことに is 殊に where a clause begins**, 音楽、ことにクラシック, and behind は, が or に, 月夜はことに低い. Elsewhere it is こと and に. Tatoeba has the
+adverb once in 1,442, but the books have it in 125 places at the start of a clause, which a review found, and nearly every line read there is the adverb.
+
+**Twelve kana that are a word and a particle on a page**, and one word in the dictionary, are only those words
+(`SEVERAL_WORDS_IN_KANA`), beside 彼の above and by the same function. So the tap, the drag and the marks have it at once. The furigana has
+nothing over kana. The index of Tatoeba decided each, over all 152,364 sentences, where the kana begin at a word:
+
+| kana                               | the entry                    | places | meant |
+| ---------------------------------- | ---------------------------- | -----: | ----: |
+| それを                             | それを "even so"             |    974 |     0 |
+| ここに, そこに                     | 個々に, 底荷                 |    967 |     0 |
+| ほうが                             | 邦画                         |    427 |     0 |
+| かと                               | 過渡                         |    291 |     1 |
+| ものは, したもの                   | もの派, 下物                 |    379 |     0 |
+| うちに                             | 打ち荷                       |    137 |     0 |
+| なのか, さんと, ここの, ところから | 七日, 三都, 九, "from where" |    220 |     0 |
+
+- **In kanji all of them stay**, 個々に and 邦画 as 殊に, and a longer phrase does as well, ことにする.
+- **A drag over exactly the kana** has the words first and the rare word last, こと, に, ことに 殊に. It is the one way left to it, as for 因に.
+- **A saved 殊に or 個々に** is marked where the page has the kanji. In kana it was not marked before either.
+- **They are no names**: ことに, ここの and なのか are listed as names too, and auto mode took those once the word was gone.
+
+| In the 4,000 sentences                   |      won | lost |
+| ---------------------------------------- | -------: | ---: |
+| Taps, word mode and auto mode, with ほう | 220, 217 |    0 |
+| Words in a drag over the whole sentence  |      193 |    2 |
+
+The 2 are かなり in 今日はかなり, where はか 墓 cuts in, and は in そんなことには, which is には now. With all words of N5 to N1 saved the marks in
+those sentences go from 1,220 to 1,269, and only こんにちは, 七日 and 九 are gone. In Bocchan and every 20th line of the books 754 taps change in word
+mode. They were read by their groups, and about 25 are no better, as the particle that is free now falls into an older cut: この in ここの, 墓 in 今日はか.
+
+**ほう in kana is 方.** It answered 報, first of four common nouns with the same score. The index has 239 ほう, all are 方, and 216 are answered so now. The others are cut, いほう 違法. This is one word, and no
+rule for nouns that sound alike.
+
+**は行 in 私は行かない is no はぎょう.** The rows of the kana table, か行, さ行 and so on, are in the dictionary, and the furigana took the は of any
+は行く for one. In Tatoeba and the books 609 lines had it, 3 have it now, before a mark or a ruby. It is no row where the text goes on as 行く, 行う
+or a word in kanji does (`NO_KANA_ROW`), but か行から, か行なら and か行変格 are. The tap was right.
+
+**Accepted, by name:**
+
+- なのか in kana is never 七日, which a text for beginners may have, 来月のなのかに会う. None of the texts here does, and 83 places have な, の and か.
+- 今日は～ and 今日は♪ are "today".
+- た行って is 行って, also where the row is meant.
+- The の of ここの is この, and a な of なのか is な, not だ. Both had 九 and 七日.
+- 今日 before a full stop inside a sentence that goes on, 今日は……, keeps こんにち.
+- A saved こんにちは is not marked in 「今日は。」 where 「今日は、雨だ」 is on the page too. The page is painted by the text of a run, and both are 今日は.
+- A line that ends only by `display: block` on a span is no end to the furigana and the marks, as it is to a tap.
+
+**Rejected:**
+
+- **のうち** 農地, with the others. の and う had 能 instead, and no tap was won.
+- **からだ** 体. It is meant in 12 of 98 places.
+- **A pause in front of the greeting.** It costs 牛肉のや今日は。, the one greeting in the books without a pause.
+
 ### 来る is read as the form on the page
 
 The reading over a verb was the one of its dictionary form. 来る changes the reading of its kanji as
