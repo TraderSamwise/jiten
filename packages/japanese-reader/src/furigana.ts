@@ -1925,11 +1925,8 @@ function standsBetween(
       return inside.end + more <= text.length && word?.isCommonWord;
     });
     if (!hasAllOfNumber || isWord) return false;
-    const after = text.slice(inside.end);
-    // 部長 cuts no 本部 in 第二本部長, but 生き残る does 人生 in 唯一人生き残った.
-    return surface.startsWith("第")
-      ? wordsOutOfCounter(inside.counter, after).some((word) => furiganaMap.get(word)?.endsCount)
-      : isWordOutOfCounter(inside.counter, after, furiganaMap);
+    const words = wordsOutOfCounter(inside.counter, text.slice(inside.end));
+    return words.some((word) => furiganaMap.get(word)?.endsCount);
   }
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;

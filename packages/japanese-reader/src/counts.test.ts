@@ -265,6 +265,15 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     expect(found[0]).toBe(word);
   });
 
+  it("finds no word that stops inside the number, where only that is selected", async () => {
+    const found: string[] = [];
+    await selectionLookup("１５００", wrap(dict!), ({ matchedText }) => found.push(matchedText), {
+      suffix: "年に",
+      extendedDb: wrap(ext!),
+    });
+    expect(found).toEqual(["１", "５００"]);
+  });
+
   it("is no name of a word that begins in it, 年生", async () => {
     expect((await tap("小学6|年生が", autoLookupWithOffset))[0]).toBe("6年");
   });
