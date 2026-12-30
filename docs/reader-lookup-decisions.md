@@ -2721,7 +2721,7 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
 them, so both stay as they were. 万 changes a counter as 千 does, いちまんぼん, and 億 one that does not change after 六. 億本
 has no reading, nor has 千階, which was せんがい before, nor a number with 兆, nor 五〇〇円 in 一、五〇〇円. 五万分一 is a fraction.
 Of 650 such counts four differ from Open JTalk, which has いちまんぼん but じゅうまんほん. In Tatoeba, the texts and the 147
-books, 883 counts are written so. 686 change on a tap, each to the whole count. 二〇〇〇年代 and 一九四〇年度 stay in pieces, as
+books, 883 counts are written so. 684 change on a tap, each to the whole count. 二〇〇〇年代 and 一九四〇年度 stay in pieces, as
 1990年代 and 2020年度 do. 三〇五号室 is 三〇五号 and 室, and 号室 is not found on 号 there.
 
 **In a drag** two counts of one counter are both shown, 18歳と19歳, though they are one entry. A suffix that begins in
