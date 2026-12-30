@@ -3062,6 +3062,36 @@ Saving or removing a word still asks nothing.
 there: it would take 取る from とって, 優しい from やさしく and 誰 from だれ. A drag's walk in place of `segmentRun` was measured
 too: it marks more pieces cut out of a word, 315 for 124 in N5.
 
+### A saved word is marked inside a phrase
+
+2026-12-29, JTN-227. Half of the places where a saved word stood without its mark were inside a longer entry of the dictionary: それ in
+それは, 雨 in 雨が降る. The user saved the word and it stands there, so it is marked. The split of the text is as it was. A
+phrase is only taken apart once more, without itself, and only in one shape: **a word and a particle, and at most one more word**.
+Where the phrase is saved too, its mark covers those of its words.
+
+It is no phrase, by the tags of the dictionary:
+
+- **an adverb or a conjunction in kana alone**: もっとも is not もっと and も, and すると not する and と. Unless it begins with a
+  pronoun: それを is listed as a conjunction and ここに as an adverb, and 230 of 230 such marks were right by the index of Tatoeba;
+- **two nouns with a particle, unless the entry is tagged as an expression**: 女の子 has 子, and 茶の間 no 茶;
+- one whose last kanji goes on into another, 人の子 in 人の子供, which is no 子.
+
+Every entry taken apart without the shape gave 28% more marks for N5, and most of them were pieces, 下 of 下さい and ま of また.
+
+| 12,000 sentences | marks before |  after |
+| ---------------- | -----------: | -----: |
+| N5               |       20,390 | 22,075 |
+| N4               |       12,996 | 13,431 |
+| N3               |       10,854 | 11,301 |
+
+Of the new marks 1,000 are right by the index and 70 are not. For 1,486 it has only the phrase as one word. Of 100 read by eye 95 are right,
+4 wrong and 1 doubtful. A page of Bocchan gets about 3 more marks for N5 and N4, and 1 for N3. A slice takes no more queries, and no
+difference in time could be measured.
+
+**Accepted, by name:** も in 最も, より in よりも for a saved よる, and あった in 火事があった for a saved あう, which is marked so
+outside a phrase too. 本当に and 自由に have the mark of 本当 and 自由, since they are written with kanji, though the index takes them for one word.
+すぐに in kana has none of すぐ.
+
 ### Saving a word shows it before it is written
 
 Bookmarking in the reader got slow when highlighting learned to read the

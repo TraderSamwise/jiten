@@ -13,7 +13,7 @@ import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
 import { comparableReading } from "./old-kana";
 import type { ReaderBookmarkMembership } from "./types";
-import { bareKunReadings, entriesMeantBy, isClearlyFormOf } from "./usage";
+import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 
 const BATCH_SIZE = 500;
@@ -304,6 +304,8 @@ function findOnyomiOnlyKanaReadings(
   return onyomiOnly;
 }
 
+const PARTICLES_IN_A_PHRASE = new Set("はがをもにでとのへや");
+
 /**
  * A formal noun carrying a case particle is still grammar: ことに in
  * 「ことにする」 is こと + に, not the adverb 殊に.
@@ -439,11 +441,11 @@ function shownReading(
  * Where the page actually says a word, as opposed to where its characters
  * could spell one.
  *
- * A bookmark is painted only at one of these. Three shapes count: the word
+ * A bookmark is painted only at one of these. Four shapes count: the word
  * itself; the noun a suru verb was built from, because that is the bookmark
- * the reader saved (勧誘 in 勧誘される); and the leading half of an all-kanji
+ * the reader saved (勧誘 in 勧誘される); the leading half of an all-kanji
  * compound, because 岩盤浴 contains the word 岩盤 while 欲しかった does not
- * contain 欲し.
+ * contain 欲し; and the words of a phrase, 雨 and 降った in 雨が降った.
  *
  * Keyed by the run's text rather than by a position on the page: `segmentRun`
  * is a pure function of the run, so the same characters always segment the
@@ -453,6 +455,7 @@ function shownReading(
 function confirmRuns(
   runs: VisibleRun[],
   isWord: (surface: string) => boolean,
+  partsOfPhrase: (token: string) => string[],
   refusedAt: (standing: Omit<Standing, "refused">) => ReadonlySet<string>,
 ): Map<string, RunOccurrence[]> {
   const standings = new Map<string, Standing>();
@@ -489,6 +492,14 @@ function confirmRuns(
       for (const { word, reasons } of deinflect(token)) {
         if (!reasons.includes(SURU_NOUN_REASON)) continue;
         if (token.startsWith(word) && word.length < token.length) confirm(at, word.length);
+      }
+
+      // 人の子 before 供 is cut out of 子供, and holds no 子.
+      const goesOn = isKanjiChar(token.slice(-1)) && isKanjiChar(chars[at + length] ?? "");
+      let inside = at;
+      for (const part of goesOn ? [] : partsOfPhrase(token)) {
+        confirm(inside, part.length);
+        inside += part.length;
       }
 
       // From two characters, never one: a single bookmarked kanji would
@@ -877,7 +888,41 @@ export async function analyseHtmlForBookmarks(
     return refused;
   };
 
-  const occurrences = confirmRuns(runs, isWord, refusedAt);
+  const tagsOf = (surface: string) =>
+    readingsOf(surface)
+      .filter(({ reasons }) => reasons.length === 0)
+      .flatMap(({ entries: listed }) => listed.flatMap(({ senses }) => senses))
+      .flatMap(({ partOfSpeech }) => partOfSpeech);
+
+  /**
+   * The words of a dictionary entry that is a phrase: a word and a particle, それ|は, and one more word,
+   * 雨|が|降る. もっとも and すると are words of their own though they look so, and 茶の間 is a compound.
+   */
+  const partsOfPhrase = (token: string): string[] => {
+    const parts: string[] = [];
+    let at = 0;
+    for (const length of segmentRun([...token], (part) => part !== token && isWord(part))) {
+      parts.push(token.slice(at, at + length));
+      at += length;
+    }
+    const [first, particle, last] = parts;
+    const isPart = (part: string) => part.length > 1 || isKanjiChar(part);
+    if (parts.length < 2 || parts.length > 3 || !isPart(first)) return [];
+    if (!PARTICLES_IN_A_PHRASE.has(particle) || (last && !isPart(last))) return [];
+
+    const tags = tagsOf(token);
+    // それを and ここに are listed as a conjunction and an adverb, and still are a pronoun and a particle.
+    const isWordOfItsOwn =
+      ![...token].some(isKanjiChar) && tags.some((tag) => tag === "adv" || tag === "conj");
+    if (isWordOfItsOwn && !tagsOf(first).includes("pn")) return [];
+
+    const inflects = (part: string) =>
+      readingsOf(part).some(({ entries: listed }) => listed.some(entryInflects));
+    if (last && !inflects(last) && !tags.includes("exp")) return [];
+    return parts;
+  };
+
+  const occurrences = confirmRuns(runs, isWord, partsOfPhrase, refusedAt);
 
   return {
     wordRows,
