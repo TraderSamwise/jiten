@@ -185,8 +185,6 @@ export interface DictMatch {
    * a digit it can be the other: 心中 is しんちゅう, but 心中する しんじゅうする and 1行 mostly a line.
    */
   asWritten?: DictMatch;
-  /** Of a word that is there in new forms only: all that its spelling is read as. */
-  readingsInNewForms?: readonly string[];
 }
 
 interface WordMatch extends DictMatch {
@@ -485,12 +483,7 @@ async function batchLookup(
     const word = listedAs(written);
     const onPage = <Match extends DictMatch | null | undefined>(match: Match): Match =>
       match && word !== written && match.kanjiForm === word
-        ? {
-            ...match,
-            kanjiForm: written,
-            asWritten: onPage(match.asWritten),
-            readingsInNewForms: ids.flatMap((id) => entryKana.get(id) ?? []),
-          }
+        ? { ...match, kanjiForm: written, asWritten: onPage(match.asWritten) }
         : match;
     const entries = withoutWordAndParticle(word, entriesOf(word), entriesOf);
     const kunReadings = kunReadingsByLiteral.get(word);
@@ -973,13 +966,9 @@ export async function resolveFuriganaBatch(
             } satisfies AutoNameWordCandidate,
           )
         : null;
-    // 兩國 is a name, りょうごく, and one of the words 両国 is read so too.
-    const isNameOfWord =
-      !!bestNameMatch &&
-      !!bestWordMatch?.match.readingsInNewForms?.includes(bestNameMatch.kanaForm);
     const useName =
       !!bestNameMatch &&
-      (!bestWordMatch || isNameOfWord
+      (!bestWordMatch
         ? true
         : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
           (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
