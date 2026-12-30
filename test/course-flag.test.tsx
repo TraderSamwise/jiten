@@ -253,8 +253,12 @@ it("leaves the course's mix-ups out of those of all lists", async () => {
   await db.runAsync("UPDATE confusion_pairs SET confusion_count = 1 WHERE kanji_literal_a = '土'");
   expect(await pairs()).toEqual(["土1"]);
   await db.runAsync("UPDATE confusion_pairs SET confusion_count = 2 WHERE kanji_literal_a = '土'");
+  // One deleted on another device starts again, though what was counted here stays.
+  for (let i = 0; i < 3; i++) await mixUp("人", "入", "mine", "flashcard");
+  await db.runAsync("UPDATE confusion_pairs SET confusion_count = 1 WHERE kanji_literal_a = '人'");
+  expect(await pairs()).toEqual(expect.arrayContaining(["人1", "土1"]));
   setFlag(true);
-  expect(await pairs()).toEqual(["土2", "大1"]);
+  expect((await pairs()).sort()).toEqual(["人1", "土2", "大1"].sort());
 });
 
 it("keeps the cards of lessons in a backup of a device that has no lesson lists", async () => {

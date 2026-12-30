@@ -211,7 +211,8 @@ export async function getTopConfusionPairs(
     `SELECT entry_id_a as entryIdA, entry_id_b as entryIdB,
             kanji_literal_a as kanjiLiteralA, kanji_literal_b as kanjiLiteralB,
             confusion_type as confusionType,
-            COALESCE(MAX(confusion_count - left_out, counted), confusion_count) as confusionCount,
+            CASE WHEN left_out > 0 THEN MAX(confusion_count - left_out, counted)
+              ELSE confusion_count END as confusionCount,
             last_confused_at as lastConfusedAt
      FROM confusion_pairs LEFT JOIN (
        SELECT entry_id_a as a, entry_id_b as b, kanji_literal_a as kanji_a,
