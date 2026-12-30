@@ -1809,14 +1809,25 @@ async function lookupWordsOfSelection(
     if (readingBehindTime(surroundings.slice(0, at), surroundings[at])) {
       const tap = await tapAt(at);
       const answer = tap?.matchStart === at ? tap : (await longestMatch())?.results[0];
-      const suffixOfTime = await suffixBehindTime(surroundings, at, answer, lookupOnce);
-      if (suffixOfTime) {
-        const entries = suffixOfTime.entries.filter(({ id }) => !seenEntryIds.has(id));
+      const suffix = await suffixBehindTime(surroundings, at, answer, lookupOnce);
+      // に behind it is a word by itself: にど is no word in 後にどんな. But には and にも are.
+      const withNi = /^.に(?![はも])/.exec(surroundings.slice(at))?.[0];
+      const particle =
+        suffix && withNi && remaining.length > 1
+          ? await suffixBehindTime(
+              surroundings,
+              at + 1,
+              { ...suffix, matchedText: withNi, matchStart: at },
+              lookupOnce,
+            )
+          : null;
+      for (const result of [suffix, particle]) {
+        const entries = result?.entries.filter(({ id }) => !seenEntryIds.has(id)) ?? [];
         for (const { id } of entries) seenEntryIds.add(id);
-        if (entries.length > 0) onResult({ ...suffixOfTime, entries, matchStart: undefined });
-        pos++;
-        continue;
+        if (result && entries.length > 0) onResult({ ...result, entries, matchStart: undefined });
+        pos += result ? 1 : 0;
       }
+      if (suffix) continue;
     }
 
     const tapped = await wordByTapsAt(at, prefix.length + trimmed.length, tapAt);
