@@ -2,8 +2,8 @@ import { isKanjiAt } from "@tradersamwise/jiten-reader-core";
 
 import { isOfNumber, NUMERAL } from "./numerals";
 
-/** ヶ月 in ヶ月間 and ヶ月経つ, whatever number is in front. */
-const MONTHS = /^[ヶケヵカか箇]月/;
+/** ヶ月 in ヶ月間 and 数ヶ月 in 数ヶ月経つ. */
+const MONTHS = /[ヶケヵカか箇]月$/;
 const MAX_WORD = 5;
 
 const isInKanjiWord = (text: string, at: number) => text[at] === "々" || isKanjiAt(text, at);
