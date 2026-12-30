@@ -751,6 +751,25 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await waitFor(() => expect(jobs().course).toBe("deferred"));
     });
 
+    it("waits for Wi-Fi if that has gone during the other downloads", async () => {
+      await AsyncStorage.removeItem("audio-db-version");
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      device.whileDownloading = () => held;
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(device.downloads).toEqual([FILES.audio]));
+      device.onWifi = false;
+      await act(async () => useFlagsStore.setState({ account: ["rtk"] }));
+      await waitFor(() => expect(jobs().course).toBe("deferred"));
+      expect(device.downloads).toEqual([FILES.audio]);
+      device.onWifi = true;
+      await comeBack();
+      await act(async () => release());
+      await waitFor(() => expect(shown.current.course).not.toBeNull());
+    });
+
     it("waits for Wi-Fi", async () => {
       device.onWifi = false;
       act(() => useFlagsStore.setState({ account: ["rtk"] }));

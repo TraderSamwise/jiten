@@ -220,6 +220,19 @@ const PARTS = {
   },
 };
 
+/** Or in a browser: large background downloads are not for mobile data. */
+async function isOnWifi(): Promise<boolean> {
+  if (Platform.OS === "web" || !isNativeModuleAvailable("ExpoNetwork")) return true;
+  try {
+    const Network = require("expo-network");
+    const state = await Network.getNetworkStateAsync();
+    return state.type === Network.NetworkStateType.WIFI;
+  } catch {
+    // Module check passed but call failed — assume WiFi
+    return true;
+  }
+}
+
 const PENDING_COURSE: BackgroundDownloadItem = {
   key: "course",
   label: "Course",
@@ -273,7 +286,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     return turn;
   }, []);
   /** Of the run under way, once that has begun to download: the course need not wait for its end. */
-  const takeCourseNow = useRef<(() => void) | null>(null);
+  const takeCourseNow = useRef<(() => Promise<void>) | null>(null);
   /** Counts the requests of the start-up screen, and their answers. */
   const firstOffers = useRef(0);
   /** The installed dictionary was too old for this version of the app. */
@@ -391,21 +404,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return failed;
       }
 
-      // WiFi check — skip large background downloads on cellular
-      let onWifi = true;
-      if (Platform.OS !== "web" && isNativeModuleAvailable("ExpoNetwork")) {
-        try {
-          const Network = require("expo-network");
-          const state = await Network.getNetworkStateAsync();
-          onWifi = state.type === Network.NetworkStateType.WIFI;
-          if (!onWifi) {
-            console.log("[DB] Not on WiFi, skipping background downloads");
-            setBackgroundStatus(planned().map((item) => ({ ...item, state: "deferred" })));
-            return failed;
-          }
-        } catch {
-          // Module check passed but call failed — assume WiFi
-        }
+      if (!(await isOnWifi())) {
+        console.log("[DB] Not on WiFi, skipping background downloads");
+        setBackgroundStatus(planned().map((item) => ({ ...item, state: "deferred" })));
+        return failed;
       }
 
       setBackgroundStatus(planned());
@@ -523,10 +525,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       };
 
       // It is small, so whoever starts to want it, or wants it tried again, gets it at once.
-      takeCourseNow.current = () => {
+      takeCourseNow.current = async () => {
+        // The run may have begun on another network.
+        if (!(await isOnWifi())) return updateBgItem("course", { state: "deferred", progress: 0 });
         couldTakeCourse = true;
         updateBgItem("course", { state: "pending", progress: 0 });
-        void takeCourse();
+        await takeCourse();
       };
       await takeCourse();
 
@@ -638,7 +642,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     // background downloads (including full dict) must retry if interrupted.
     bgInitEverRequested.current = true;
     bgInitRequested.current = true;
-    if (isFeatureOn("rtk") && !openCourseRef.current) takeCourseNow.current?.();
+    if (isFeatureOn("rtk") && !openCourseRef.current) void takeCourseNow.current?.();
     maybeStartBackgroundDownloads();
   }, [maybeStartBackgroundDownloads]);
 
