@@ -1351,11 +1351,11 @@ export function stripRubyTags(html: string): string {
 }
 
 /**
- * What goes on from 行 where は行 is no row of the kana table, はぎょう: 私は行かない, した行動. か行から and か行変格 are one,
- * and so is か行なら.
+ * What goes on from 行 where は行 is no row of the kana table, はぎょう: 私は行かない, した行動. か行から, か行なら,
+ * か行変格 and か行以外 are one.
  */
 const NO_KANA_ROW =
-  /^(?:か(?!ら)|[きくけこいうわえおっん]|な[いうわえおっ]|(?!変格|[上下]?[一二三四五]段|活用|音便|転呼)\p{Script=Han})/u;
+  /^(?:か(?!ら)|[きくけこいうわえおっん]|な[いうわえおっ]|(?!変格|[上下]?[一二三四五]段|活用|音|転呼|[以全同等])\p{Script=Han})/u;
 
 /**
  * Apply furigana map to an HTML string.
@@ -1538,7 +1538,11 @@ export function applyFuriganaToHtml(
         const behind = (length: number) =>
           characterBehind(html, advanceHtmlPastChars(html, i, length));
         const isKanaRow = /^[ぁ-ん]行$/.test(surface);
-        if (isKanaRow && behind(2) !== "\n" && NO_KANA_ROW.test(following.slice(2))) continue;
+        if (isKanaRow && !/^ ?\n/.test(behind(2)) && NO_KANA_ROW.test(following.slice(2))) continue;
+        // この設定は行全体に is a whole line, and so are た行以外 and ら行以降 behind another word.
+        const isLine =
+          /^[はらたやな]行$/.test(surface) && /^(?:[以全同等]|音(?!便))/.test(following.slice(2));
+        if (isLine && /[\p{L}\p{N}]$/u.test(html.slice(Math.max(0, i - 2), i))) continue;
         // 今日はする is found as the greeting with する.
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;
