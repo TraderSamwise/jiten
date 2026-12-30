@@ -12,7 +12,7 @@ import {
 } from "./furigana";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
-import { isNoGreeting, mayBeSeveralWords, withoutWordAndParticle } from "./word-and-particle";
+import { isSeveralWordsHere, mayBeSeveralWords, withoutWordAndParticle } from "./word-and-particle";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
@@ -88,8 +88,8 @@ describe("several words in kana that the dictionary has as one", () => {
       kanji: [{ text: "殊に", common: true }],
       kana: [{ text: "ことに" }],
     };
-    expect(withoutWordAndParticle("ことに", [entry], () => [])).toEqual([]);
     expect(withoutWordAndParticle("殊に", [entry], () => [])).toEqual([entry]);
+    expect(withoutWordAndParticle("ほうが", [entry], () => [])).toEqual([]);
     expect(mayBeSeveralWords("ことに")).toBe(true);
     for (const text of ["ことにする", "からだ", "のうち", "ところが"]) {
       expect(mayBeSeveralWords(text)).toBe(false);
@@ -100,6 +100,7 @@ describe("several words in kana that the dictionary has as one", () => {
     it.each([
       ["日々の生活の[ことに]は触れない。", ["こと こと", "には には"]],
       ["[ここに]犬がいる。", ["ここ ここ", "に に"]],
+      ["辞書の[ほうが]正しい。", ["ほう ほう", "が が"]],
       ["[それを]やる。", ["それ それ", "を を"]],
       ["ワーナー[さんと]話した。", ["さん さん", "と と"]],
       ["酒が入った[ところから]知恵は出ない。", ["ところ ところ", "から から"]],
@@ -119,6 +120,24 @@ describe("several words in kana that the dictionary has as one", () => {
     it("a drag over exactly the kana has the words first and the rare word last", async () => {
       expect(await drag("日々の生活の[ことに]。")).toEqual(["こと こと", "に に", "ことに ことに"]);
       expect(await drag("私には[それを]やる")).toEqual(["それ それ", "を を", "それを それを"]);
+    });
+
+    it.each([
+      ["[ことに]六百円の金だ。"],
+      ["いい声だ。[ことに]大学卒業生だ。"],
+      ["私は音楽、[ことに]クラシックが好きだ。"],
+      ["月夜は[ことに]低い。"],
+      ["眉のあとが[ことに]蒼く見える。"],
+    ])("%s is 殊に, where a clause begins or a particle stands before it", async (sentence) => {
+      // はこ 箱 still takes the は and こ of 月夜はことに.
+      expect(await taps(sentence)).toContain("ことに ことに");
+      expect(await taps(sentence, autoLookupWithOffset)).toContain("ことに ことに");
+      expect((await drag(sentence))[0]).toBe("ことに ことに");
+    });
+
+    it("ほう is 方, and not 報", async () => {
+      const [ho] = await smartLookupWithOffset("辞書のほうが正しい。", 3, wrap(dict!), wrap(ext!));
+      expect(ho.entries[0].kanji[0].text).toBe("方");
     });
 
     it("the word in kanji and the phrase stay", async () => {
@@ -142,9 +161,9 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
     ["）と", false],
     ["】", false],
   ])("before %j", (after, isNone) => {
-    expect(isNoGreeting("今日は", after)).toBe(isNone);
-    expect(isNoGreeting("今晩は", after)).toBe(isNone);
-    expect(isNoGreeting("明日は", after)).toBe(false);
+    expect(isSeveralWordsHere("今日は", "", after)).toBe(isNone);
+    expect(isSeveralWordsHere("今晩は", "", after)).toBe(isNone);
+    expect(isSeveralWordsHere("明日は", "", after)).toBe(false);
   });
 
   describe.skipIf(!hasBothDbs)("in the dictionary", () => {
@@ -193,6 +212,7 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
       ["「[今日は]。」", ["今日は こんにちは"]],
       ["[今日は]\nと彼は言った。", ["今日は こんにちは"]],
       ["（[今日は]）", ["今日は こんにちは"]],
+      ["[今日は\n]と彼は言った。", ["今日は こんにちは"]],
     ])("a drag over %s", async (sentence, expected) => {
       expect(await drag(sentence)).toEqual(expected);
     });
@@ -210,6 +230,11 @@ describe.skipIf(!hasBothDbs)(
       ["は行の音", ["はぎょう", "おと"]],
       ["か行、さ行", ["かぎょう", "さぎょう"]],
       ["五段のら行", ["ごだん", "らぎょう"]],
+      ["か行変格活用", ["かぎょう", "へんかくかつよう"]],
+      ["ら行五段活用", ["らぎょう", "ごだんかつよう"]],
+      ["あ行からわ行まで", ["あぎょう", "わぎょう"]],
+      ["これはか行だ。", ["かぎょう"]],
+      ["こうした行って参る。", ["い", "まい"]],
     ])("%s", async (text, expected) => {
       expect(await furigana(text)).toEqual(expected);
     });

@@ -51,7 +51,7 @@ const BLOCKS =
   "address|article|aside|blockquote|body|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|" +
   "footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|tfoot|thead|tr|ul";
 
-const BREAKS_LINE = new RegExp(`^(?:br|${BLOCKS})$`, "i");
+const BREAKS_LINE = new RegExp(`^(?:br|t[dh]|${BLOCKS})$`, "i");
 
 /**
  * The character that stands at `at` on the page or next behind it, whatever tags and readings are between.

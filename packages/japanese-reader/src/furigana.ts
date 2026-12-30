@@ -32,7 +32,7 @@ import {
 } from "./usage";
 import {
   isGreeting,
-  isNoGreeting,
+  isSeveralWordsHere,
   withoutWordAndParticle,
   wordsInFront,
 } from "./word-and-particle";
@@ -1351,12 +1351,11 @@ export function stripRubyTags(html: string): string {
 }
 
 /**
- * Whether は行 is not the は row of the kana table, はぎょう. That is only named before a particle, a mark or
- * the end: 私は行かない has 行かない, and した行動 has 行動.
+ * What goes on from 行 where は行 is no row of the kana table, はぎょう: 私は行かない, した行動. か行から and か行変格 are one,
+ * and so is か行なら.
  */
-function isNoKanaRow(surface: string, after: () => string): boolean {
-  return /^[ぁ-ん]行$/.test(surface) && !/^(?:[のがをにはへともでや]|\P{L}|$)/u.test(after());
-}
+const NO_KANA_ROW =
+  /^(?:か(?!ら)|[きくけこいうわえおっん]|な[いうわえおっ]|(?!変格|[上下]?[一二三四五]段|活用|音便|転呼)\p{Script=Han})/u;
 
 /**
  * Apply furigana map to an HTML string.
@@ -1538,10 +1537,11 @@ export function applyFuriganaToHtml(
         if (cutsKanjiWord(following, 0, surface.length, isCommonWord, isVerbForm)) continue;
         const behind = (length: number) =>
           characterBehind(html, advanceHtmlPastChars(html, i, length));
-        if (isNoKanaRow(surface, () => behind(surfaceChars.length))) continue;
+        const isKanaRow = /^[ぁ-ん]行$/.test(surface);
+        if (isKanaRow && behind(2) !== "\n" && NO_KANA_ROW.test(following.slice(2))) continue;
         // 今日はする is found as the greeting with する.
         const front = surface.slice(0, 3);
-        if (isGreeting(front) && isNoGreeting(front, behind(3))) continue;
+        if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {

@@ -58,7 +58,7 @@ import {
   type Usage,
 } from "./usage";
 import {
-  isNoGreeting,
+  isSeveralWordsHere,
   isSeveralWordsInKana,
   mayBeSeveralWords,
   withoutWordAndParticle,
@@ -191,14 +191,16 @@ function neverInflects(entry: ReaderDictEntry): boolean {
  * The entries a drag may answer for a candidate. It refuses one thing, an inflection of
  * what never inflects: 球界 is no reading of きゅうかく. The tap's stricter question loses
  * words here whose tags do not say that they inflect, 酷すぎる and って言う.
- * `onPage` is the text from the candidate on, for 今日は.
+ * `before` and `onPage`, the text from the candidate on, are for 今日は and ことに.
  */
 function entriesADragMayAnswer(
   candidate: TapCandidate,
   entries: ReaderDictEntry[],
+  before: string,
   onPage: string,
 ): ReaderDictEntry[] {
-  if (isNoGreeting(candidate.word, onPage.slice(candidate.word.length))) return [];
+  const { word } = candidate;
+  if (isSeveralWordsHere(word, before, onPage.slice(word.length))) return [];
   return entries.filter(
     (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
   );
@@ -334,6 +336,8 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   if (isClockCount(entry, context)) score += 200;
   if (hasKana(context.matchedText) && !hasKanji(context.matchedText)) {
     score += scoreKanaSpelling(entry);
+    // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
+    if (context.matchedText === "ほう" && entry.kanji[0]?.text === "方") score += 10;
   }
 
   if (isCounterEntry(entry)) {
@@ -1631,7 +1635,9 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  const isOneWord = [...trimmed].length >= 2 && !isNoGreeting(trimmed, suffix);
+  // A drag may take the end of the line with it.
+  const behind = text.slice(text.trimEnd().length) + suffix;
+  const isOneWord = [...trimmed].length >= 2 && !isSeveralWordsHere(trimmed, prefix, behind);
   const exactSelection = isOneWord ? await lookupOnce(trimmed) : [];
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
@@ -1701,6 +1707,7 @@ async function lookupWordsOfSelection(
           const entries = entriesADragMayAnswer(
             candidate,
             entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+            expanded.slice(0, start),
             expanded.slice(start),
           );
           if (entries.length > 0) {
@@ -1753,7 +1760,8 @@ async function lookupWordsOfSelection(
     const entries = entriesADragMayAnswer(
       candidate,
       await lookupOnce(candidate.word),
-      trimmed + suffix,
+      prefix,
+      trimmed + behind,
     );
     if (entries.length > 0) {
       const sortedEntries = sortEntriesForMatchedSurface(
@@ -1985,6 +1993,7 @@ async function findFirstWord(
       const allEntries = entriesADragMayAnswer(
         candidate,
         entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+        before,
         text,
       );
       // Raised by the literal itself, not by what is left after the entries
@@ -2091,6 +2100,7 @@ async function findBoundaryWord(
         const allEntries = entriesADragMayAnswer(
           candidate,
           entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word)),
+          combined.slice(0, start),
           combined.slice(start),
         );
         if (!guessed && allEntries.length > 0) literalMatched = true;
@@ -2460,7 +2470,8 @@ async function tapOnce(
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
-        if (isNoGreeting(candidate.word, text.slice(start + candidate.word.length))) continue;
+        const behindWord = text.slice(start + candidate.word.length);
+        if (isSeveralWordsHere(candidate.word, text.slice(0, start), behindWord)) continue;
         let entries = await lookupOnce(candidate.word);
         // Rewriting a kanji as kana claims the entry is that word spelled
         // differently, so the entry has to contain the kanji. Without this the
@@ -2707,7 +2718,7 @@ async function autoTapOnce(
   ]);
   // ことに and なのか are names as well, but no more on a page than 殊に and 七日.
   const nameResults = allNameResults.filter(
-    ({ matchedText }) => !isSeveralWordsInKana(matchedText),
+    ({ matchedText }) => matchedText !== "ことに" && !isSeveralWordsInKana(matchedText),
   );
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.

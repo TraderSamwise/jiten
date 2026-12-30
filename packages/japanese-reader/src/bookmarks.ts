@@ -20,7 +20,8 @@ import type { ReaderBookmarkMembership } from "./types";
 import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
 import {
   isGreeting,
-  isNoGreeting,
+  isSeveralWordsHere,
+  isSeveralWordsInKana,
   mayBeSeveralWords,
   withoutWordAndParticle,
 } from "./word-and-particle";
@@ -487,7 +488,8 @@ function confirmRuns(
     const text = chars.join("");
     const byStart = new Map(ruby.map((one) => [one.start, one]));
     rubiesOf.set(text, [...(rubiesOf.get(text) ?? []), byStart]);
-    placesOf.set(text, [...(placesOf.get(text) ?? []), at]);
+    placesOf.set(text, placesOf.get(text) ?? []);
+    placesOf.get(text)!.push(at);
   }
   for (const [runText, rubies] of rubiesOf) {
     const chars = runText.split("");
@@ -497,7 +499,7 @@ function confirmRuns(
       const [before = "", after = ""] = [chars[start - 1], chars[start + length]];
       // The run ends before the mark that says so, and 今日は、 is the same run as 今日は。 is.
       const isToday = (at: number[]) =>
-        isNoGreeting(surface, characterBehind(html, at[start + length - 1] + 1));
+        isSeveralWordsHere(surface, "", characterBehind(html, at[start + length - 1] + 1));
       if (isGreeting(surface) && placesOf.get(runText)!.some(isToday)) return;
       const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
       const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
@@ -882,7 +884,9 @@ export async function analyseHtmlForBookmarks(
         .map(({ entryId }) => entries.get(entryId)!),
     }));
 
+  // ここに is none, but stays in one piece here, or 本がここに is cut into がこ 餓虎, こ and に.
   const isWord = (surface: string): boolean =>
+    isSeveralWordsInKana(surface) ||
     readingsOf(surface).some((candidate) => candidate.entries.length > 0);
 
   const refusedAt = ({ surface, alone, shown }: Omit<Standing, "refused">): Set<string> => {
@@ -944,6 +948,7 @@ export async function analyseHtmlForBookmarks(
       parts.push(token.slice(at, at + length));
       at += length;
     }
+    if (isSeveralWordsInKana(token)) return parts.map((text) => ({ text, reading: null }));
     const [first, particle, last] = parts;
     const isPart = (part: string) => part.length > 1 || isKanjiChar(part);
     if (parts.length < 2 || parts.length > 3 || !isPart(first)) return [];
