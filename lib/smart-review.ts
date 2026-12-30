@@ -37,9 +37,17 @@ export function isEphemeralListId(id: string | null | undefined): boolean {
 type FlaggedWord = Pick<MarkEntry, "entryId" | "kanjiLiteral">;
 const flagKey = (word: FlaggedWord) => word.kanjiLiteral ?? String(word.entryId);
 
-/** Where each word was flagged: the description of a `_marked_` list, which is never shown. */
+/**
+ * Where the answer to each word is to be stored: the description of a `_marked_` list, which is
+ * never shown. Hard can also flag a word in a temporary list, and only a `_smart_` one tells
+ * where the word is from.
+ */
 export function describeFlags(marks: MarkEntry[]): string {
-  return JSON.stringify(Object.fromEntries(marks.map((mark) => [flagKey(mark), mark.listId])));
+  const storedIn = ({ listId }: MarkEntry) =>
+    listId && !isMarkedListId(listId)
+      ? smartListIdFor(sourceListIdFromSmart(listId) ?? listId)
+      : null;
+  return JSON.stringify(Object.fromEntries(marks.map((mark) => [flagKey(mark), storedIn(mark)])));
 }
 
 /**
@@ -49,9 +57,10 @@ export function describeFlags(marks: MarkEntry[]): string {
  */
 export function listFlaggedIn(list: WordList | undefined, word?: FlaggedWord): string | null {
   if (!list?.description || !isMarkedListId(list.id)) return null;
-  const flaggedIn: Record<string, string | null> = JSON.parse(list.description);
-  const sources = word ? [flaggedIn[flagKey(word)]] : [...new Set(Object.values(flaggedIn))];
-  return sources.length === 1 && sources[0] ? smartListIdFor(sources[0]) : null;
+  const storedIn: Record<string, string | null> = JSON.parse(list.description);
+  if (word) return storedIn[flagKey(word)] ?? null;
+  const all = new Set(Object.values(storedIn));
+  return all.size === 1 ? [...all][0] : null;
 }
 
 /** Lookback window in logical days; `null` means every retained flag. */

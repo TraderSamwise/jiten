@@ -40,8 +40,8 @@ afterEach(async () => {
 
 describe.each(["srs", "simple_srs"] as const)("Marked for Review of a list (%s)", (mode) => {
   /** Two lists that both hold the words 1 to 3. */
-  async function openLists() {
-    const bench = await openBench({ mode, words: 3 });
+  async function openLists(kanji?: string[]) {
+    const bench = await openBench({ mode, words: 3, kanji });
     const now = new Date().toISOString();
     await bench.db.runAsync(
       `INSERT INTO lists (id, name, flashcard_mode, configured, created_at, updated_at)
@@ -170,9 +170,49 @@ describe.each(["srs", "simple_srs"] as const)("Marked for Review of a list (%s)"
     expect(await today(bench, null)).toMatchObject({ reviews: 2, correct: 1, sessions: 1 });
   });
 
-  it("counts only for all lists together if nobody knows where the word was flagged", async () => {
+  it("counts kanji too, each for its own list, also if one is rated again", async () => {
+    const bench = await openLists(["食", "飲"]);
+    for (const [literal, listId, minutesAgo] of [
+      ["食", LIST, 1],
+      ["飲", OTHER, 2],
+    ] as const) {
+      await flag(bench, 0, listId, minutesAgo);
+      await bench.db.runAsync("UPDATE review_marks SET kanji_literal = ? WHERE list_id = ?", [
+        literal,
+        listId,
+      ]);
+    }
+    await chooseFlagged(bench);
+    await openStudy();
+    await press(/^Pass/);
+    await press(/^Pass/);
+    await press("ChevronLeft");
+    await press(/^Fail/);
+    await leaveStudy();
+    const answers = await bench.db.getAllAsync(
+      "SELECT kanji_literal, list_id, correct FROM practice_events",
+    );
+    expect(answers).toEqual([
+      { kanji_literal: "食", list_id: "_smart_list", correct: 1 },
+      { kanji_literal: "飲", list_id: "_smart_other", correct: 0 },
+    ]);
+  });
+
+  it("counts a word flagged in a Smart Review for the list that was made from", async () => {
     const bench = await openLists();
-    await flag(bench, 1, null, 1);
+    await flag(bench, 1, "_smart_list", 1);
+    await flag(bench, 2, LIST, 2);
+    await chooseFlagged(bench);
+    await passAndFail();
+    expect(await today(bench, LIST)).toMatchObject({ reviews: 2, correct: 1, sessions: 1 });
+  });
+
+  it.each([
+    ["nobody knows where the word was flagged", null],
+    ["it was in a temporary list", "_marked_1"],
+  ])("counts only for all lists together if %s", async (_when, flaggedIn) => {
+    const bench = await openLists();
+    await flag(bench, 1, flaggedIn, 1);
     await flag(bench, 2, LIST, 2);
     const marked = await chooseFlagged(bench);
     await passAndFail();
