@@ -2762,6 +2762,33 @@ phrase begins or ends between two kanji.
   gave 能 in 空気のうごき, and 中とじ 中綴じ took the と of 連中とじゃ: の and と lost 10 taps in the texts read here and won none. A review found
   も and は, which these texts hardly have: 両親もとても had 下 from 親もと, 大雨もようやく 模様, and 意見はりっぱだ 梁 from 見はり. も costs お勝手もと, 2 taps.
 
+### A verb with other kanji in front is itself
+
+A tap on the end of 名前聞いた answered 居る, of 一日中働いた too, and of １曲歌おう 追う (JTN-192). A piece that begins between two kanji costs 140
+points, so 聞いた lost to いた, which has no kanji. In the 4,000 sentences 27 of 231 taps on such a verb were wrong, and 184 of 9,036 on one with
+no kanji in front.
+
+`isVerbBehindKanji` lifts the charge where a common verb or adjective begins there and its form shows it, 聞いた and 遅く. It is
+lifted from every reading of the piece, so その他多く is the noun 多く as 多く is alone. It stays in four cases:
+
+- **A longer verb or adjective ends with it**, 年老いた, 堅苦しく and 図抜けた, by any reading of the form. So 差出した, 見上げた and 打続いた are whole.
+- **A common word ends with its kanji**, 不安 in 不安そう.
+- **A word, common or not, is all the kanji there**, 九死 in 九死のうち and 感傷 in 感傷もうけて.
+- **The form ends in さ before ん or ま**: 相良さん is no 良さ, nor 左近さま 近さ.
+
+| Compared with `master`           | taps won | lost |
+| -------------------------------- | -------: | ---: |
+| 15,237 indexed Tatoeba sentences |       85 |    0 |
+| The 4,000 sentences              |       24 |    0 |
+
+Nothing else changes in the 15,237. In Bocchan and 9,790 lines of the books 105 taps change, and all were read: 103 are better, 二日立って, 四杯食おう and
+何笑ってんの, and 慾得ずく is no better. Reading a first run found the last two cases, 11 taps, and 図抜けた.
+
+**Accepted:** 目見れば, 相識った and 背高く are as before, as 目見, 相識 and 背高 are words. A verb that the dictionary does not have, 打沈んだ and 投込んだ, is cut before
+its last kanji, as it was.
+
+**Rejected:** no charge without the first two cases. 28 taps were won and 9 lost in the 4,000 sentences, 年老いた, 堅苦しく, 不安そう and その他多く.
+
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
 The fourth case above, 敷きこんで, is not the guard. The dictionary has no
