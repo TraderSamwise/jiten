@@ -59,8 +59,9 @@ import {
   evaluateTypingInput,
   followedReading,
 } from "@/lib/typing-core";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import {
+  dayResetHourAtom,
   typingFuriganaModeAtom,
   typingShowPitchAtom,
   typingPlayAudioAtom,
@@ -408,6 +409,7 @@ function TypingGameScreen() {
 
   const [navigating, setNavigating] = useState(false);
   const [phase, setPhase] = useState<Phase>(() => initialSnapshot?.phase ?? "select");
+  const dayResetHour = useAtomValue(dayResetHourAtom);
   const [furiganaMode, setFuriganaMode] = useAtom(typingFuriganaModeAtom);
   const [showPitchOpt, setShowPitchOpt] = useAtom(typingShowPitchAtom);
   const [playAudioOpt, setPlayAudioOpt] = useAtom(typingPlayAudioAtom);
@@ -717,6 +719,7 @@ function TypingGameScreen() {
         entryId: currentEntry.id,
         listId,
         practiceMode: "typing_game",
+        resetHour: dayResetHour,
         correct: isCorrect,
         assisted: wasAssisted,
         responseMs,
@@ -739,6 +742,7 @@ function TypingGameScreen() {
                   { entryId: currentEntry.id },
                   { entryId: confused.id },
                   "reading",
+                  dayResetHour,
                   listId,
                   "typing_game",
                 )
@@ -759,6 +763,7 @@ function TypingGameScreen() {
               { entryId: currentEntry.id },
               { entryId: mr.entry.id },
               "meaning",
+              dayResetHour,
               listId,
               "typing_game",
             ).catch(() => null),

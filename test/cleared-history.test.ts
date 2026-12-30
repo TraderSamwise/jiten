@@ -93,7 +93,7 @@ async function practise(device: Device, id: string) {
   pass(2 * MINUTE);
   await on(device, async () => {
     const kind = { sessionId: id, practiceMode: "flashcard" as const };
-    await logPracticeEvent(db, { ...kind, entryId: 1, correct: true });
+    await logPracticeEvent(db, { ...kind, entryId: 1, correct: true, resetHour: 3 });
     await logSessionSummary(db, {
       ...{ ...kind, listId: "l", startedAt, durationMs: 2 * MINUTE },
       ...{ totalItems: 1, correctCount: 1 },
