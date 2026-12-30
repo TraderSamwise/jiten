@@ -3,12 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installLayout, layout, LINE_WIDTH, PAGE_WIDTH } from "../../../test/vertical-layout";
 import {
   alignToTargetChar,
+  animateResetShift,
+  contractPageForHighlight,
+  holdPlace,
+  layOutOnNextFrame,
   nextPage,
   paginate,
   prependBackSlice,
   prevPage,
   replaceOffscreenContent,
   reportScroll,
+  resetPageShift,
 } from "./pagination";
 import { state } from "./state";
 
@@ -249,6 +254,68 @@ describe("the end of what is loaded", () => {
       expect(offset()).toBe(0);
       // Two lines of padding, so that the pages turned start where they did.
       expectEndsAfter(2 + 10);
+    });
+
+    /** The page that starts with line 1, shown from two lines before the text. */
+    function showShifted() {
+      show(lines(12));
+      alignToTargetChar(PER_LINE);
+      reportScroll();
+      const scrollTo = function (this: Element, to: ScrollToOptions) {
+        this.scrollLeft = to.left!;
+      };
+      Element.prototype.scrollTo = scrollTo as never;
+      for (let shifted = 0; shifted < 3; shifted++) {
+        state.lastShiftTime = 0;
+        expect(contractPageForHighlight()).toBe(true);
+      }
+      expect(firstShown()).toBe(-2);
+    }
+
+    it.each([0, 60, 200])(
+      "arrives at the page, not where a selection shifted it, %i ms after that is let go",
+      (ms) => {
+        vi.useFakeTimers();
+        try {
+          showShifted();
+          if (ms > 0) animateResetShift();
+          vi.advanceTimersByTime(ms);
+          prependBackSlice(lines(7), 7 * PER_LINE);
+          expect(firstShown()).toBe(7 + 1);
+          vi.advanceTimersByTime(200);
+          resetPageShift();
+          expect(firstShown()).toBe(7 + 1);
+          expect(state.reportedPlace).toBe(PER_LINE);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it("is turned to from the page, not from where a selection shifted it", () => {
+      showShifted();
+      nextPage();
+      expect(firstShown()).toBe(1 + PER_PAGE);
+      resetPageShift();
+      expect(firstShown()).toBe(1 + PER_PAGE);
+      showShifted();
+      prevPage();
+      expect(offset()).toBe(0);
+    });
+
+    it("is laid out anew from the page, and turned from there, if a selection shifted it", () => {
+      const frames: (() => void)[] = [];
+      vi.stubGlobal("requestAnimationFrame", (frame: () => void) => frames.push(frame));
+      showShifted();
+      holdPlace();
+      expect(firstShown()).toBe(1);
+      layout.charsPerLine = 4;
+      layOutOnNextFrame();
+      for (const frame of frames) frame();
+      const first = firstShown();
+      nextPage();
+      expect(firstShown()).toBe(first + PER_PAGE);
+      expect(offset() % PAGE_WIDTH).toBe(0);
     });
 
     it("moves with the padding before the start", () => {

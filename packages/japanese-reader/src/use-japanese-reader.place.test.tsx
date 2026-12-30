@@ -590,6 +590,36 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
   );
 });
 
+test("a download that ends in blank lines ends on the page with its last text", async () => {
+  // As it was stored: the line breaks after the text are counted.
+  const book = {
+    source: "aozora",
+    rawContent: RUBY_BOOK + "<br />\r\n".repeat(12),
+    totalChars: TEXT.length + 12,
+  } as const;
+  for (let line = 0; line < 5; line++) {
+    const reader = await open({
+      ...book,
+      charOffset: TEXT.length - PAGE * 2 - LINE * line,
+    });
+    const next = document.querySelector<HTMLButtonElement>("#btn-next")!;
+    for (let i = 0; i < 9 && !next.disabled; i++) {
+      expect(shownText()).not.toContain(TEXT.at(-1));
+      next.click();
+      await reader.settle();
+    }
+    expect(shownText()).toContain(TEXT.at(-1));
+    expect(await reader.close()).toMatchObject({
+      readComplete: true,
+      totalChars: TEXT.length + 12,
+    });
+    vi.useRealTimers();
+  }
+  // A place that was saved on the empty page there was.
+  await open({ ...book, charOffset: TEXT.length + 3 });
+  expect(shownText()).toContain(TEXT.at(-1));
+});
+
 describe("a book source that is still to come", () => {
   const openWith = (source: ReaderBookSource | null) =>
     renderHook(
