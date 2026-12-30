@@ -2961,10 +2961,10 @@ Wrong marks and missed places by the index of Tatoeba, 40,000 sentences, and 6,0
 
 | saved                        | marks           | wrong        | missed        | with furigana: wrong | missed        |
 | ---------------------------- | --------------- | ------------ | ------------- | -------------------- | ------------- |
-| N5                           | 76,804 → 68,264 | 14.9% → 3.9% | 27.4% → 27.1% | 15.1% → 3.9%         | 28.0% → 28.0% |
+| N5                           | 76,804 → 68,265 | 14.9% → 3.9% | 27.4% → 27.1% | 15.1% → 3.9%         | 28.0% → 28.0% |
 | N4                           | 48,801 → 42,701 | 18.5% → 4.0% | 15.8% → 12.9% | 18.6% → 3.8%         | 15.7% → 13.4% |
-| N3                           | 37,733 → 36,215 | 11.0% → 6.6% | 11.6% → 10.4% | 10.9% → 5.5%         | 11.6% → 11.1% |
-| 200 words of 1,000 sentences | 17,063 → 16,475 | 7.9% → 3.6%  | 20.4% → 19.5% | 4.7% → 2.5%          | 18.9% → 19.2% |
+| N3                           | 37,733 → 36,208 | 11.0% → 6.5% | 11.6% → 10.4% | 10.9% → 5.5%         | 11.6% → 11.1% |
+| 200 words of 1,000 sentences | 17,063 → 16,476 | 7.9% → 3.6%  | 20.4% → 19.5% | 4.7% → 2.5%          | 18.9% → 19.2% |
 
 Without furigana 2,050 places of N5 to N3 are newly marked and 115 lost, with it 290 and 115: there the page
 itself shows the other word, はなし over 話している and とし over 年. Of 100 changed marks read by eye, half of them in Bocchan and
