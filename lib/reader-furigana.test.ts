@@ -1305,6 +1305,7 @@ describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
     ["紙数五枚", "[紙数 しすう][五枚 ごまい]"],
     // 後 and 間 behind a length of time, and where they are not of it.
     ["六ヶ月間", "[六ヶ月 ろっかげつ][間 かん]"],
+    ["六個月で", "[六個月 ろっかげつ]で"],
     ["十日間の", "[十日 とおか][間 かん]の"],
     ["二日後に", "[二日 ふつか][後 ご]に"],
     ["二週間後で", "[二週間 にしゅうかん][後 ご]で"],

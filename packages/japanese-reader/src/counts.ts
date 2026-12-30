@@ -39,6 +39,7 @@ const COUNTERS: Record<string, string> = {
   ケ月: "かげつ",
   か月: "かげつ",
   箇月: "かげつ",
+  個月: "かげつ",
   台: "だい",
   秒: "びょう",
   種類: "しゅるい",
@@ -187,8 +188,9 @@ export function countAt(text: string, at: number): CountOnPage | null {
     const number = numberInKanji(digits);
     if (at < start || !number) return null;
     const before = text.slice(0, start);
-    // 何百人 and 数10人. But 数 is of 日数 in 日数四週間.
-    if (/[何数數幾]$/.test(before) && !/^[一二三四五六七八九]/.test(digits)) return null;
+    // 何百人, 何一人 and 数10人. But 数 is of 日数 in 日数四週間.
+    if (/[何幾]$/.test(before)) return null;
+    if (/[数數]$/.test(before) && !/^[一二三四五六七八九]/.test(digits)) return null;
     // 3.5倍 and 1・25倍.
     if (/[0-9０-９〇一二三四五六七八九十百千万億][.．・]?$/.test(before)) return null;
     // 1、500円 and 一、五〇〇円.
@@ -234,7 +236,7 @@ export async function readingsToTen(
     });
     return readings.every((reading) => reading !== undefined) ? readings : null;
   }
-  const spelled = counter === "才" ? "歳" : counter.replace(/^[ヵカケか箇]月$/, "ヶ月");
+  const spelled = counter === "才" ? "歳" : counter.replace(/^[ヵカケか箇個]月$/, "ヶ月");
   const rows = await extDb.getAllAsync<{ number_kanji: string; reading: string }>(
     `SELECT number_kanji, reading FROM counter_readings WHERE counter_kanji = ? AND counter_reading = ?`,
     [spelled, counterReading],
