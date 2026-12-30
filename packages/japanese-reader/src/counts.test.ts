@@ -117,6 +117,7 @@ describe("the count under a tap", () => {
     "1・|25倍の",
     "1、|500円の",
     "何|百人もの",
+    "數|百人もの",
     "2.5|万人の",
     "1兆|5000億円の",
     "1兆2,|500億円の",
@@ -191,6 +192,17 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["|十八番だ", "十八番", "おはこ"],
     ["3|番組の", "番組", "ばんぐみ"],
     ["20|年間も", "年間", "ねんかん"],
+    // 後 and 間 behind a length of time, and longer words.
+    ["六ヶ月|間も", "間", "かん"],
+    ["十日|間の", "間", "かん"],
+    ["二日|後に", "後", "ご"],
+    ["二日後|に来た", "に", "に"],
+    ["五分|後から", "後", "ご"],
+    ["三年|間の", "年間", "ねんかん"],
+    ["一番|後ろの", "後ろ", "うしろ"],
+    ["二日の|後に", "後に", "のちに"],
+    ["五分|間隔で", "間隔", "かんかく"],
+    ["二日|間も", "二日間", "ふつかかん"],
     ["４０|分の１だ", "分の１", "ぶんのいち"],
   ])("%s is a word as before", async (marked, span, kana) => {
     const [matched, , reading, count] = await tap(marked);
@@ -221,6 +233,22 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["二十三、四年前", "年", "ねん"],
     ["３種類の種類", "種類", "しゅるい"],
   ])("leaves the counter in the drag %s", async (text, word, kana) => {
+    const found: LookupResult[] = [];
+    await selectionLookup(text, wrap(dict!), (result) => found.push(result), {
+      extendedDb: wrap(ext!),
+    });
+    const alone = found.find(({ matchedText }) => matchedText === word);
+    expect(alone?.entries[0].kana[0].text).toBe(kana);
+  });
+
+  it.each([
+    ["六ヶ月間も", "間", "かん"],
+    ["三年間の", "間", "かん"],
+    ["二日後に", "後", "ご"],
+    ["二週間後で", "後", "ご"],
+    ["３年後輩", "後輩", "こうはい"],
+    ["二人の間", "間", "あいだ"],
+  ])("gives 後 and 間 in the drag %s", async (text, word, kana) => {
     const found: LookupResult[] = [];
     await selectionLookup(text, wrap(dict!), (result) => found.push(result), {
       extendedDb: wrap(ext!),

@@ -61,6 +61,8 @@ const COUNTS: Record<string, string> = {
     "いっさい にさい さんさい よんさい ごさい ろくさい ななさい はっさい きゅうさい じゅっさい",
   "冊 さつ":
     "いっさつ にさつ さんさつ よんさつ ごさつ ろくさつ ななさつ はっさつ きゅうさつ じゅっさつ",
+  "年 ねん":
+    "いちねん にねん さんねん よねん ごねん ろくねん ななねん はちねん きゅうねん じゅうねん",
   "代 だい":
     "いちだい にだい さんだい よんだい ごだい ろくだい ななだい はちだい きゅうだい じゅうだい",
 };
@@ -83,6 +85,14 @@ function databases() {
     ["二十歳", "はたち", "n", 5],
     ["円", "えん", "n", 5],
     ["五", "ご", "num", 5],
+    ["年", "ねん", "ctr", 5],
+    ["後", "あと", "n", 5],
+    ["後ろ", "うしろ", "n", 5],
+    ["代目", "だいめ", "suf", 1],
+    ["目線", "めせん", "n", 1],
+    ["特に", "とくに", "adv", 3],
+    ["同一", "どういつ", "adj-no", 1],
+    ["冊子", "さっし", "n", 1],
   ];
   words.forEach(([kanji, kana, tag, level], id) => {
     dict.prepare("INSERT INTO entries VALUES (?, 1, ?)").run(id, level);
@@ -115,8 +125,11 @@ function databases() {
 afterEach(cleanup);
 
 /** Each ruby of the page that the reader builds. */
-async function rubyOn(text: string, using: JapaneseReaderSettings): Promise<string[]> {
-  const backend = databases();
+async function rubyOn(
+  text: string,
+  using: JapaneseReaderSettings,
+  backend = databases(),
+): Promise<string[]> {
   const book = { id: "b", title: "t", source: "import" as const, rawContent: text };
   const bookSource = {
     loadBook: async () => ({ ...book, charOffset: 0, totalChars: text.length, fontSize: 18 }),
@@ -165,6 +178,35 @@ describe("the furigana of a count in the reader", () => {
     // はたち is no reading of the count, but a word.
     const counted = WHOLE.filter((ruby) => !ruby.startsWith("二十歳"));
     expect(await rubyOn(TEXT, settings(false, true, NONE))).toEqual(counted);
+  });
+
+  it.each([
+    ["十八年後に", ["十八年 じゅうはちねん", "後 ご"]],
+    ["十八年後ろ", ["十八年 じゅうはちねん", "後 うし"]],
+    ["特に九代目線", ["特 とく", "九代 きゅうだい", "目線 めせん"]],
+    ["九代目", ["九代 きゅうだい", "目 め"]],
+    ["同一冊子", ["同一 どういつ", "冊子 さっし"]],
+  ])("does not touch the word behind it, %s", async (text, rubies) => {
+    expect(await rubyOn(text, settings(false, false))).toEqual(rubies);
+  });
+
+  it("a book opens without the readings of its counts if their table cannot be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { dictDb, extendedDb } = databases();
+    const broken: ReaderSqlDb = {
+      ...extendedDb,
+      getAllAsync: async (sql, params) => {
+        if (sql.includes("counter_readings")) throw new Error("database disk image is malformed");
+        return extendedDb.getAllAsync(sql, params);
+      },
+    };
+    const shown = await rubyOn("二十歳の人に五冊。", settings(false, false), {
+      dictDb,
+      extendedDb: broken,
+    });
+    expect(shown).toEqual(["二十歳 はたち", "五 ご", "冊 さつ"]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("stays in pieces where the counter has no row, as 円 until the next dictionary", async () => {

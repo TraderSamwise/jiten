@@ -16,9 +16,12 @@ import type { ReaderSqlDb } from "./backend";
 import {
   beginsInsideNumber,
   countAt,
+  counterBehindNumber,
   endsInsideCount,
   endsInsideNumber,
+  isParticleBehindSuffix,
   readCount,
+  readingBehindTime,
   startsWithCounter,
   wordsOutOfCounter,
 } from "./counts";
@@ -1803,6 +1806,19 @@ async function lookupWordsOfSelection(
         longest,
       );
 
+    if (readingBehindTime(surroundings.slice(0, at), surroundings[at])) {
+      const tap = await tapAt(at);
+      const answer = tap?.matchStart === at ? tap : (await longestMatch())?.results[0];
+      const suffixOfTime = await suffixBehindTime(surroundings, at, answer, lookupOnce);
+      if (suffixOfTime) {
+        const entries = suffixOfTime.entries.filter(({ id }) => !seenEntryIds.has(id));
+        for (const { id } of entries) seenEntryIds.add(id);
+        if (entries.length > 0) onResult({ ...suffixOfTime, entries, matchStart: undefined });
+        pos++;
+        continue;
+      }
+    }
+
     const tapped = await wordByTapsAt(at, prefix.length + trimmed.length, tapAt);
     const length = tapped?.matchedText.length ?? 0;
     // A word that the end of the selection cuts is completed, but no further than without the tap.
@@ -2177,9 +2193,51 @@ export async function smartLookupWithOffset(
   return tapInOldForms(text, tapOffset, async (written, at) => {
     const starts = written === text ? precomputedOkuriganaStarts : undefined;
     const found = await tapOnce(written, at, dictDb, extDb, starts, caches);
+    const suffix = await suffixBehindTime(written, at, found[0], caches.entries.lookupOnce);
+    if (suffix) return [suffix];
     const particle = await particleBeforeWord(written, at, found[0], dictDb, extDb, caches);
     return particle ? [particle] : found;
   });
+}
+
+/**
+ * 後 ご and 間 かん right behind a length of time, where the answer was のち, あいだ or 月間 for 六ヶ月間,
+ * and the particle behind them, に for のちに. A longer word stays, 後半 and 間隔, and so do 二日間 and
+ * 年間, which are read so.
+ */
+async function suffixBehindTime(
+  text: string,
+  at: number,
+  answer: LookupResult | undefined,
+  lookupOnce: LookupWord,
+): Promise<LookupResult | null> {
+  const { matchedText = text[at], matchStart = at, entries: [found] = [] } = answer ?? {};
+  const answerWith = async (word: string, start: number, reading?: string) => {
+    const entries = (await lookupOnce(word)).filter(
+      ({ kana }) => !reading || kana.some(({ text }) => text === reading),
+    );
+    if (entries.length === 0) return null;
+    return asWordLookupResult({
+      matchedText: word,
+      entries: sortEntriesForMatchedSurface(entries, word, text.slice(start + word.length)),
+      deinflectReasons: [],
+      matchStart: start,
+    });
+  };
+  const behind = matchedText.slice(1);
+  if (matchStart < at && isParticleBehindSuffix(behind)) {
+    const isSuffix = readingBehindTime(text.slice(0, matchStart), matchedText[0]);
+    return isSuffix ? answerWith(behind, matchStart + 1) : null;
+  }
+  const reading = readingBehindTime(text.slice(0, at), text[at]);
+  if (!reading) return null;
+  if (matchStart === at && behind && !isParticleBehindSuffix(behind)) return null;
+  if (matchStart < at) {
+    const front = counterBehindNumber(text.slice(0, matchStart), text.slice(matchStart, at));
+    const isReadSo = !!front && !!found?.kana[0]?.text.startsWith(front);
+    if (isReadSo || [...matchedText].some(isOfNumber)) return null;
+  }
+  return answerWith(text[at], at, reading);
 }
 
 /**
@@ -2652,6 +2710,8 @@ async function autoTapOnce(
       lookupExactJapaneseMany(dictDb, words),
     ));
   const chosen = chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
+  if (suffix) return [suffix];
   if (chosen[0]?.lookupKind === "name") return chosen;
   // After the choice, or a name もなか would win over the も that is left of the word 最中.
   const particle = await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches);

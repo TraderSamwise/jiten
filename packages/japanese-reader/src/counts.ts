@@ -78,7 +78,7 @@ const NUMBER_GOES_ON = new RegExp(
     "[0-9０-９〇一二三四五六七八九十百千万億]\\|[0-9０-９十百千万億]",
     "[〇一二三四五六七八九十百千万億]\\|[〇一二三四五六七八九]",
     "[0-9０-９][.．]\\|[0-9０-９]",
-    "[何数幾]\\|[十百千万億]",
+    "[何数數幾]\\|[十百千万億]",
     "[十百千万億]\\|([何幾]|数(?!え))",
   ].join("|"),
 );
@@ -145,6 +145,18 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
   return number && kanjiNumeralReading(number);
 }
 
+/** 後 is ご and 間 is かん right behind a length of time: 二日後, 五分後で, 六ヶ月間. Not in 一番後ろ or 二人の間. */
+export function readingBehindTime(before: string, char: string): string | null {
+  const isTime =
+    /[0-9０-９〇一二三四五六七八九十百千万億何数數幾](世紀|年|[ヶヵカケか箇]?月|週間|日|時間|分|秒)$/;
+  return isTime.test(before) ? ({ 後: "ご", 間: "かん" }[char] ?? null) : null;
+}
+
+/** Whether `kana` behind a suffix begins no longer word: ご and に in 二日後に, not のちに, and not うしろ in 後ろ. */
+export function isParticleBehindSuffix(kana: string): boolean {
+  return /^([のがをにはへともでや]|から)$/.test(kana);
+}
+
 /** 第2 in 第21回 and 中1 in 中15人: a word that ends inside a number in digits. */
 export function endsInsideNumber(span: string, after: string): boolean {
   return /[0-9０-９]$/.test(span) && /^[0-9０-９]/.test(after) && ![...span].every(isOfNumber);
@@ -176,7 +188,7 @@ export function countAt(text: string, at: number): CountOnPage | null {
     if (at < start || !number) return null;
     const before = text.slice(0, start);
     // 何百人, 3.5倍 and 1・25倍.
-    if (/([何数幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．・]?)$/.test(before)) return null;
+    if (/([何数數幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．・]?)$/.test(before)) return null;
     // 1、500円 and 一、五〇〇円.
     const isGroup = /^[0-9０-９〇一二三四五六七八九]{3}(?![0-9０-９〇一二三四五六七八九])/.test(
       digits,
