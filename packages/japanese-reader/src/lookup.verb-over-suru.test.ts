@@ -49,6 +49,9 @@ describe.skipIf(!hasBothDbs)("a noun with する that is a form of a common verb
     ["私は洗濯機を[直している]。", "直している: 直す"],
     ["つまらない人物と[みなしている]。", "みなしている: 見なす"],
     ["大いに[尽くしている]。", "尽くしている: 尽くす"],
+    ["草履の鼻緒を[なおしている]。", "なおしている: 直す"],
+    // Here 話 is the noun, but nothing in front is asked. 何の話してた is 話す as well.
+    ["みんな何の[話してる]の？", "話してる: 話す"],
   ])("%s is the verb, to every tap on it", async (sentence, expected) => {
     expect(await taps(sentence)).toEqual([expected]);
   });
@@ -58,6 +61,8 @@ describe.skipIf(!hasBothDbs)("a noun with する that is a form of a common verb
     ["[勉強している]。", ["勉強している: 勉強"]],
     ["[仲良くしよう]。", ["仲良くしよう: 仲良く"]],
     ["落ちたり[もしている]。", ["も: も", "している: 為る"]],
+    ["[もうしてる]よ。", ["もうしてる: もう"]],
+    ["同じ失敗を[またしている]。", ["またしている: 又"]],
   ])("%s keeps its words", async (sentence, expected) => {
     expect(await taps(sentence)).toEqual(expected);
   });

@@ -975,10 +975,9 @@ async function inOrderOfUse(
     const { word } = candidate;
     const entries = await lookupOnce(word);
     const viaSuru = candidate.reasons.includes(SURU_NOUN_REASON);
-    // 落ちたりもしている is も and している, not 燃やす.
-    if (viaSuru && !entries.some(entryTakesSuru) && !isParticle(word, entries)) {
-      nounsWithSuru.add(candidate);
-    }
+    // 落ちたりもしている is も and している and not 燃やす, and もうしている is もう and not 申す.
+    const isNoNoun = isParticle(word, entries) || (!hasKanji(word) && entries.some(isAdverbInKana));
+    if (viaSuru && !isNoNoun && !entries.some(entryTakesSuru)) nounsWithSuru.add(candidate);
     const verbs = entries.filter(
       (entry) => usageOfForm(entry, word) && entryAdmitsTapInflection(candidate, entry),
     );
@@ -1025,6 +1024,13 @@ function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
       tags.every((sense) => isParticleSense(sense) || sense.every((tag) => FUNCTION_TAGS.has(tag)))
     );
   });
+}
+
+/** もう and また, which nobody writes in kanji. なお and みな are 直す and 見なす in なおしている and みなしている. */
+function isAdverbInKana(entry: ReaderDictEntry): boolean {
+  return (
+    kanaFit(entry) === 2 && entry.senses.some(({ partOfSpeech: tags }) => tags?.includes("adv"))
+  );
 }
 
 interface WordAndSuru {
