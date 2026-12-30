@@ -115,6 +115,21 @@ interface TapCandidate {
 /** でした, でして, でしたら and でしたり: the forms です has, and でございます too. */
 const COPULA_REASONS = new Set(["past", "te-form", "conditional", "tari"]);
 
+const ICHIDAN = posTagsToTypeMask(["v1"]);
+/** Tags that say where a word stands, 酷すぎる `adj-pn`, or a class that no rule undoes, 信ずる `vz`. */
+const NO_KNOWN_CLASS = /^(adj-f|adj-pn|exp|vt|vi|vz|v2a-s)$/;
+
+/**
+ * 酷すぎた, なし得た and 信ずれば, by a verb that only follows a stem. Not そう言う and 間にある,
+ * where the last verb is a word of its own: そう言って is そう and 言って.
+ */
+function inflectsAsItsLastVerb({ word, reasons }: TapCandidate, tags: string[]): boolean {
+  if (!tags.every((tag) => NO_KNOWN_CLASS.test(tag))) return false;
+  // The other forms of 信ずる are those of 信じる.
+  if (/.ずる$/.test(word)) return reasons.every((reason) => reason === "conditional");
+  return /.(すぎる|過ぎる|得る)$/.test(word);
+}
+
 /**
  * Whether the entry can be the part of speech the deinflection needed.
  *
@@ -135,6 +150,7 @@ function entryAdmitsTapInflection(candidate: TapCandidate, entry: ReaderDictEntr
   const tags = entry.senses.flatMap((sense) => sense.partOfSpeech ?? []);
   const entryMask = posTagsToTypeMask(tags);
   if (entryMask === ANY_TYPE_MASK || (required & entryMask) !== 0) return true;
+  if ((required & ICHIDAN) !== 0 && inflectsAsItsLastVerb(candidate, tags)) return true;
   // です has no verb class, yet でした is its past. Only its own forms: the rules read
   // it as a godan verb, and 英語でしましょう would be its polite volitional.
   const copula =
