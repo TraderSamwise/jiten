@@ -2626,10 +2626,12 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does. I
 - The counter left alone is often another word, 人 ひと in 十二人 and 年 とし in 1941年, or runs into
   the next, 代将 in 十五代将軍 and 人目 ひとめ in 十二人目. The count was wrong before it, and the
   reading of the whole count is the mend.
-- A word that ends in a numeral or in 数 runs into the count behind it: 一人 in 唯一一人 and 十人 in
-  人数十人 are lost. Neither is in Tatoeba or the texts.
+- A word that ends in a numeral or in 数 runs into the count behind it: 一人 in 唯一一人 and 百円 in
+  均一百円 are lost. Neither is in Tatoeba or the texts.
 - A longer word that begins with a power of ten is lost behind a numeral, 千円札 in 三千円札,
-  億万長者 in 二億万長者, 千年紀 in 第三千年紀 and 万博 in 2025万博.
+  億万長者 in 二億万長者, 千年紀 in 第三千年紀. So is a word that is no count: 千葉 in J2千葉, 百貨店 in
+  4百貨店, 万博 in 2025万博.
+- 二三人 and 四五日, two or three and four or five, no longer answer 三人 and 五日.
 - A heading is taken for a decimal where a count follows its point without a space, 1.3つの理由.
 - 万人 in 5万人 and 何万人, which Tatoeba's index has as a word, answers 万 and 人. The word is
   read ばんにん and means everybody.
@@ -2639,6 +2641,7 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does. I
 
 - A drag over 二人 alone in 十二人 answers 二人: a drag says where the word ends. A drag for names
   alone is not told what stands before it.
+- 数人 in 20数人 stays, where 十数人 does not give it: behind a digit 数 begins 数学 as well.
 - Behind a comma or a middle dot, which part the thousands and also two numbers: １００円 in
   １，１００円 stays, for the sake of ３日 in ２、３日 and 2・3日.
 
