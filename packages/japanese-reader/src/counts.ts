@@ -48,14 +48,14 @@ const COUNTERS: Record<string, string> = {
 const UNCHANGING = new Set(["番", "号"]);
 
 const ONE_TO_TEN = "一二三四五六七八九十";
+const ANY_COUNTER = `(${Object.keys(COUNTERS)
+  .sort((a, b) => b.length - a.length)
+  .join("|")})`;
 const COUNT = new RegExp(
-  `([0-9０-９〇一二三四五六七八九十百千万億兆][0-9０-９,，〇一二三四五六七八九十百千万億兆]*)(${Object.keys(
-    COUNTERS,
-  )
-    .sort((a, b) => b.length - a.length)
-    .join("|")})`,
+  `([0-9０-９〇一二三四五六七八九十百千万億兆][0-9０-９,，〇一二三四五六七八九十百千万億兆]*)${ANY_COUNTER}`,
   "g",
 );
+const COUNTER_NEXT = new RegExp(`^${ANY_COUNTER}`);
 
 export interface CountOnPage {
   start: number;
@@ -132,6 +132,12 @@ export function wordsOutOfCounter(counter: string, behind: string): string[] {
 /** How a counter is read by itself behind a number that is not read with it, 人 in 何百人. */
 export function counterBehindNumber(before: string, surface: string): string | null {
   return isOfNumber(before.slice(-1)) ? (COUNTERS[surface] ?? null) : null;
+}
+
+/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. */
+export function numberBeforeCounter(surface: string, behind: string): string | null {
+  const number = COUNTER_NEXT.test(behind) ? numberInKanji(surface) : null;
+  return number && kanjiNumeralReading(number);
 }
 
 /** 第2 in 第21回 and 中1 in 中15人: a word that ends inside a number in digits. */

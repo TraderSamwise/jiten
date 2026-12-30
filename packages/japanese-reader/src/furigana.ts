@@ -22,6 +22,7 @@ import {
   endsInsideCount,
   endsInsideNumber,
   type CountOnPage,
+  numberBeforeCounter,
   readCount,
   wordsOutOfCounter,
 } from "./counts";
@@ -829,10 +830,6 @@ interface SearchWord {
   entryMask: number;
 }
 
-/**
- * Resolve a batch of surface substrings to furigana readings.
- * Called by the RN query handler when the WebView requests lookups.
- */
 /** The hour and the month in digits, and the hour in kanji: the dictionary has にじ as ２時, and 二時 is also ふたとき. */
 const CLOCK = /^([0-9０-９]{1,2}[時月]|[一二三四五六七八九]時)$/;
 
@@ -880,6 +877,10 @@ async function readCounts(
   return readings;
 }
 
+/**
+ * Resolve a batch of surface substrings to furigana readings.
+ * Called by the RN query handler when the WebView requests lookups.
+ */
 export async function resolveFuriganaBatch(
   surfaces: string[],
   dictDb: ReaderSqlDb,
@@ -1664,7 +1665,10 @@ export function applyFuriganaToHtml(
         if (isLone && unreadBefore && isOldPair(unreadBefore, baseText)) out += baseText;
         else {
           const start = out.length;
-          const reading = counterBehindNumber(before, surface) ?? entry.reading;
+          const reading =
+            counterBehindNumber(before, surface) ??
+            numberBeforeCounter(surface, behind) ??
+            entry.reading;
           out += `<ruby>${escapeHtmlText(baseText)}<rt>${reading}</rt></ruby>`;
           if (isLone && surfaceChars.length === 1)
             lone = { base: baseText, start, end: out.length };
