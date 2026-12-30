@@ -18,8 +18,6 @@ import {
   countAt,
   endsInsideCount,
   endsInsideNumber,
-  isOfNumber,
-  NUMERAL,
   readCount,
   startsWithCounter,
   wordsOutOfCounter,
@@ -35,6 +33,13 @@ import {
   posTagsToTypeMask,
 } from "./deinflect";
 import {
+  cutsKanjiWord,
+  isClearlyVerbForm,
+  kanaToParticle,
+  kanjiWordsAtEdges,
+  verbFormsAtEdges,
+} from "./kanji-word";
+import {
   getKanjiAsync,
   lookupExactJapanese,
   lookupExactJapaneseMany,
@@ -42,6 +47,7 @@ import {
   inHiragana,
 } from "./lookup-db";
 import { tapInOldForms } from "./lookup-old-forms";
+import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   bareKunReadings,
@@ -1023,6 +1029,15 @@ async function inOrderOfUse(
 const SURU_WORDS = new Set(["する", "できる", "される", "させる"]);
 /** What でも is besides a particle: a conjunction, and とも a phrase. ほど is a noun as well. */
 const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
+
+function isExpression({ senses }: ReaderDictEntry): boolean {
+  return !!senses[0]?.partOfSpeech?.includes("exp");
+}
+
+/** First of all a particle, a form of だ or an expression, as に就いて. */
+function isFunctionWord({ senses }: ReaderDictEntry): boolean {
+  return !!senses[0]?.partOfSpeech?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag));
+}
 
 function isConjunction({ senses }: ReaderDictEntry): boolean {
   return senses.some(({ partOfSpeech: tags }) => tags?.includes("conj"));
@@ -2281,6 +2296,28 @@ async function tapOnce(
     const found = await lookupExactJapaneseMany(dictDb, words);
     return new Map([...found].map(([word, entries]) => [word, entries.filter((e) => !isTail(e))]));
   };
+  const cutsWordHere = async (start: number, end: number) => {
+    const words = kanjiWordsAtEdges(text, start, end);
+    if (words.length === 0) return false;
+    // 事實 in その事實 is listed as 事実.
+    const spellings = (word: string) => [word, wordInNewForms(word) ?? word];
+    const found = await lookupCuttable([...new Set(words.flatMap(spellings))]);
+    const isWord = (word: string) =>
+      spellings(word).some((spelling) => found.get(spelling)?.some((entry) => entry.common));
+    if (!cutsKanjiWord(text, start, end, isWord, () => false)) return false;
+
+    const verbForms = new Set<string>();
+    for (const form of verbFormsAtEdges(text, start, end)) {
+      for (const candidate of deinflect(form)) {
+        if (!isClearlyVerbForm(candidate.word, candidate.reasons)) continue;
+        const verbs = (await lookupOnce(candidate.word)).filter(
+          (entry) => entry.common && entryInflects(entry) && !isExpression(entry),
+        );
+        if (verbs.some((entry) => entryAdmitsTapInflection(candidate, entry))) verbForms.add(form);
+      }
+    }
+    return cutsKanjiWord(text, start, end, isWord, (form) => verbForms.has(form));
+  };
   const tapSurfaces = new Set<string>();
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     const minStart = Math.max(0, tapOffset - len + 1);
@@ -2305,6 +2342,8 @@ async function tapOnce(
   // 一歩 is not paid for its front. A word that is no count, 一刻 in いっこください,
   // proves nothing against 一個.
   const longerCountStarts = new Set<number>();
+  // The が of 天気がよい, known from 気がよい. No noun or verb begins there, as がよい 通い, but について may.
+  const particleStarts = new Set<number>();
 
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     // Valid start positions: substring must contain the tap position
@@ -2357,6 +2396,7 @@ async function tapOnce(
       // span as written found nothing — にしては is an entry in its own right
       // and must not be answered with にしても, which merely happens to be the
       // commoner of the two.
+      let isCut: boolean | null = null;
       for (const candidate of candidates) {
         const guessed = candidateIsGuess(candidate);
         if (guessed && literalMatched) continue;
@@ -2391,7 +2431,13 @@ async function tapOnce(
         // stripping する is a perfectly good answer.
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
+        if (particleStarts.has(start)) entries = entries.filter(isFunctionWord);
         if (entries.length > 0) {
+          isCut ??= await cutsWordHere(start, start + len);
+          if (isCut) {
+            for (const at of kanaToParticle(substr)) particleStarts.add(start + at);
+            break;
+          }
           const surface = candidate.inDigits ? candidate.word : substr;
           let sortedEntries = sortEntriesForMatchedSurface(
             entries,

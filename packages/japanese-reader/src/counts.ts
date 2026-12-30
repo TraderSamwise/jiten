@@ -5,7 +5,7 @@
  * so nothing is read by rule but where the two meet. See docs/reader-lookup-decisions.md.
  */
 import type { ReaderSqlDb } from "./backend";
-import { kanjiNumeralReading, numberInKanji } from "./numerals";
+import { isOfNumber, kanjiNumeralReading, numberInKanji } from "./numerals";
 import type { ReaderDictEntry } from "./types";
 
 /** The counters whose every count from 11 to 999 was checked. A wrong reading is worse than none. */
@@ -69,9 +69,6 @@ export interface CountOnPage {
   isRestOfRange: boolean;
 }
 
-export const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
-/** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
-export const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
 /**
  * Where a number goes on over the bar between two characters. It does not in 3|四半期, １．|一般的,
  * 万一|何か and 十|数える: 何, 数 and 幾 are of a number beside a power of ten only.

@@ -2436,7 +2436,7 @@ character to every other in 500 sentences, asked more than 1.9 taps for a charac
 
 - **The same for every word, not only behind a particle.** 519 words stay cut, but 134 taps are lost for 463 won: 行かなければ
   before ならない, お母さん before と, 満タン before に. Part of what more it wins is その事 in
-  その事故 and the like.
+  その事故 and the like, mended since, see "A phrase does not begin or end inside a word of kanji".
 - **The best answer that ends with the particle**, not the particle itself. It gave 谷 for に in 持ちだったに and とは in ことは.
 
 ### A verb on a stem lends its class
@@ -2545,6 +2545,70 @@ and had 話す already.
 - 合している of troops, がっしている, is 合わす, and was 合い.
 - ましている stays 摩する, since ま is an adverb in kana as well: 速さをましている, and 醒《さ》ましている, cut by the brackets of its reading.
 - 手を翳して and 祝して keep a noun, as 翳す and 祝す are not common.
+
+### A phrase does not begin or end inside a word of kanji
+
+A tap in 鉛筆を置いて answered 筆を置く "to stop writing", in 電話をする 話をする, in 日本の 本の and in その事故 その事 (JTN-191). The
+longest match wins, and a word cut in two costs it 140 points where each character is worth 100. The furigana
+takes the longest match as well and printed そのて and かみ over その手紙, and そのこと and ふる over その事故.
+
+Before the change, in 25,404 indexed Tatoeba sentences: 1,441 taps on a phrase that begins inside a word of two kanji
+or more, 625 on one kanji and a particle, 分の in 自分の, and 521 on one that ends inside a word.
+
+`cutsKanjiWord` in `kanji-word.ts` says whether a phrase is such a piece, and the taps, the drags and the furigana all ask it.
+A phrase has more than kanji in it, so 国民 in 日本国民 is never asked about:
+
+- **A common word lies across the edge and reaches the end of the kanji**, 鉛筆 in 鉛筆を, or another word. So 生活を送る stays in
+  大学生活を送る, though 大学生 is a word, as 活 alone is none.
+- **No earlier word ends at the edge**: 今日|気がつく, 毎日|手を洗う, 先日|本を読む though 日本 is a word, その時|計画 though 時計 is.
+- **No verb or adjective begins at the edge**: お昼|食べた though 昼食 is a word, お腹|痛い, 頭|痛い, 夜|行った and 一ヶ月|経った. Its kana show it.
+  A stem and an imperative show nothing, 通行止め, nor do verbs in す, 実験した, nor kana that a noun has as well, 必死に and 慎重さ. Where the
+  whole is a verb, 流行って, the edge is no edge.
+- **A count is left alone** at its end: 7日 in 7日付け, 第1回 in 第1回目, 数ヶ月 in 数ヶ月間.
+- **A refused phrase tells where the particle is.** 気がよい in 天気がよい is 気, が and よい, so only a particle or an expression may
+  begin at the が, not 通い, nor 違い at the ち of 気持ちがいい. について and として are expressions. This mends 担う in 元気になった too.
+
+|                                                     | won    | lost |
+| --------------------------------------------------- | ------ | ---- |
+| Taps in all 152,364 indexed Tatoeba sentences       | 11,413 | 35   |
+| Taps in the 4,000 sentences, 67,758                 | 271    | 0    |
+| The same dragged whole, and drags over 2 to 4 words | 126    | 2    |
+
+The 2 are 歌手 in ある人気歌手, which is 人気歌手 now, a word of the dictionary. Another 1,343 taps have neither answer in the index, mostly
+as it has the word otherwise: 簡単に, 天気が良ければ and 元気になった. In Bocchan 159 taps change, in 77 places. In every second line of Bocchan,
+the stories and the Aozora sample, 78,324 of 156,642, it is 6,697 taps. The furigana changes in 1,786 of 249,030 Tatoeba sentences, in 12 lines
+of Bocchan and in 1,109 of 155,372 of the stories and the sample.
+
+**What was read:** every lost tap, all of Bocchan, and the taps without a judgement and those in the books by their groups, old answer
+and new. The furigana was read by its readings, and a review still found お昼食べた as 昼食 among them. The taps that the index calls right
+were counted and sampled, not read one by one.
+
+Of the 8,127 that it does not judge 200 were drawn at random and read. 179 are right and 21 wrong. In 15 of those the old answer was wrong
+too, mostly with the right piece of text now and another word of the same sound: つきません in 電気がつきません is 吐く, なく in 仕事がなく 泣く. In 6 the
+old answer was nearer: 命がけ in 生命がけ is け 家 now, 先き in 爪先き き 気, さがし in 貸家さがし し, 手を支える つかえる in 両手を支えて 支える ささえる, and ある人 and
+ある日 in ある人物 and ある日曜日 have 有る, not 或る.
+
+**Speed**, in Node: a tap makes 74.9 queries for 74.4 and takes 3.0 ms at the median for 2.9. The dictionary is only asked where a
+phrase begins or ends between two kanji.
+
+**Accepted, by name:**
+
+- **The word across the edge is not the one that is meant**: 万が一気が変わったら has 一気, 日の出前に 出前, 焼き肉屋 肉屋, 声高らかに 声高, and 30分立ち話 分立.
+  In the furigana 日の出前 as well, 天の河原, and お前 before 提灯, 方 and 頭 as 前提, 前方 and 前頭, one place each. あの人気に入った has 人気, and
+  お昼食べ損ねる 昼食, as the stem 食べ shows nothing.
+- **A phrase whose noun is the end of a compound.** The compound and the verb are answered, not the phrase: 第一歩を踏み出した, 身体を壊す,
+  成功を焦る, 入学試験を受けます, 交通事故にあった, 携帯電話をかける, 結婚式を挙げる, 両手を合わせる.
+- 他人がましい is 他人, が and まし, and was 人がましい. 抵抗しがたい is し and が, and was 抗しがたい. The dictionary has neither whole.
+- は in ディーラーはこの中古 is 箱, once この中 is refused in 中古, and が in ことがよい人間 通い, once よい人 is.
+
+**Not mended:** a cut between words of kanji only, 今人気 as 今人, and a word that begins in the kana end of another, くま in 夜遅くまで.
+
+**Rejected:**
+
+- **`spanCutsAWord` as it is**, which any common word across the edge satisfies. In 12,702 sentences it wins 1,112 taps and loses 153, where
+  the first form of this lost 5: 日記をつける behind 毎, 人気がある behind 日本, 生活を送る behind 大学.
+- **Nothing longer than the particle at the particle.** について, として and にとって were lost, 80 taps.
+- **All kana up to the particle**, however many. ずっと was lost in 1年間ずっと, 72 taps.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 

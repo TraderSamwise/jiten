@@ -31,6 +31,7 @@ import {
   normalizeDigitsToKanji,
   numberInKanji,
 } from "./numerals";
+import { cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
@@ -979,6 +980,8 @@ export async function resolveFuriganaBatch(
       }
     }
 
+    const isCommonWord =
+      bestWordMatch?.match.common && bestWordMatch.deinflectedWord === surface ? true : undefined;
     const count = counts.get(surface);
     // 十分 is じゅうぶん, and 四分 in kanji a quarter as often as four minutes.
     const isOtherWord =
@@ -1006,6 +1009,7 @@ export async function resolveFuriganaBatch(
           kanjiPartLen: [...surface].length,
           isCounter: true,
           isCountedWord: !!word || undefined,
+          isCommonWord,
           wordJlpt: (word ?? lookupMap.get(count?.counter ?? ""))?.jlptLevel ?? undefined,
           fullKanjiForm: word || !count ? surface : count.counter,
           fullKanaForm: word || !count ? reading : count.counterReading,
@@ -1114,6 +1118,13 @@ export async function resolveFuriganaBatch(
         bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
+    if (isCommonWord) entry.isCommonWord = true;
+    // 痛く is read as the adverb, but is a form of 痛い as well.
+    const isVerbForm = possible.some(
+      ({ word, reasons, found, isForm }) =>
+        isForm && found.common && found.typeMask !== 0 && isClearlyVerbForm(word, reasons),
+    );
+    if (isVerbForm) entry.isVerbForm = true;
     resolved.set(surface, entry);
   }
 
@@ -1482,6 +1493,9 @@ export function applyFuriganaToHtml(
   const pinsByLength = [...pins.keys()].sort((a, b) => [...b].length - [...a].length);
   const longestPin = pinsByLength.length > 0 ? Math.max(10, [...pinsByLength[0]].length) : 10;
 
+  const isCommonWord = (word: string) => furiganaMap.get(word)?.isCommonWord === true;
+  const isVerbForm = (form: string) => furiganaMap.get(form)?.isVerbForm === true;
+
   let out = "";
   let i = 0;
   let rubyDepth = 0;
@@ -1602,7 +1616,7 @@ export function applyFuriganaToHtml(
     const tryMatch = isKanji(ch) || isDigit(ch) || (isKana(ch) && kanaBeforeKanji(html, i));
     if (tryMatch) {
       let matched = false;
-      const remaining = getVisibleCharsFrom(html, i, 10 + LONGEST_BEHIND_COUNT);
+      const remaining = getVisibleCharsFrom(html, i, LONGEST_SURFACE + LONGEST_BEHIND_COUNT);
       const before = visibleTextBefore(html, i);
       const tail = counted?.end === i ? tailOfCount(counted.count, remaining, furiganaMap) : null;
       let longestRejectedSurfaceChars: string[] | null = null;
@@ -1634,6 +1648,9 @@ export function applyFuriganaToHtml(
         // Checked before the settings filter: a span we will never annotate
         // must not mark shorter ones blocked on its way past.
         if (spanCrossesMarkup(html, i, surfaceChars.length)) continue;
+        // その事 is no word in その事故.
+        const following = remaining.slice(0, LONGEST_SURFACE).join("");
+        if (cutsKanjiWord(following, 0, surface.length, isCommonWord, isVerbForm)) continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
@@ -1704,7 +1721,9 @@ export function applyFuriganaToHtml(
   return out;
 }
 
-/** 三 characters can show that a word begins in the counter, 番組表. */
+/** As far as `extractSurfacesFromHtml` goes. */
+const LONGEST_SURFACE = 10;
+/** Behind a count a word that begins in the counter has at most so many more, 番組表. */
 const LONGEST_BEHIND_COUNT = 3;
 
 /** What the paragraph shows before `at`, as far back as a number can reach. */
