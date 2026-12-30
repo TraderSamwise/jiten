@@ -34,6 +34,7 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["もうすぐ夕食です。", "もうすぐ もう直ぐ"],
     ["かの者三度我に語りて言う。", "かの 彼の"],
     ["こら、何をする。", "こら こら"],
+    ["あまたたび夢に見た人か。", "あまた 数多"],
     ["オウムは言葉を真似る。", "オウム 鸚鵡"],
   ])("is whole: %s", async (text, expected) => {
     for (const before of ["彼は来た。", "と言った。「", "本当か？", "来た\n", ""])
@@ -59,6 +60,8 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["これはペンです。", "これ 此れ"],
     ["ここに座ってもいいですか。", "ここ 此処"],
     ["その事故は昨日のことだ。", "その 其の"],
+    ["ひどい風が吹いている。", "ひどい 酷い"],
+    ["できましたら、切手を下さい。", "できました 出来る"],
   ])("leaves a particle to stand alone: %s", async (text, expected) => {
     expect(await tap(text)).toBe(expected);
   });
@@ -69,6 +72,15 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["そのうわさは本当ではない。", "その 其の"],
     ["そのうなり声はだんだん大きくなった。", "その 其の"],
     ["またいつかお目にかかりましょう。", "また 又"],
+    ["そのけちん坊は箱を開けた。", "その 其の"],
+    ["このこはだれ。", "この 此の"],
+    ["そのきにのぼる。", "その 其の"],
+    ["このご婦人にタクシーを。", "この 此の"],
+    ["もうこわくない。", "もう もう"],
+    ["もうたべられない。", "もう もう"],
+    ["よくきこえない。", "よく 良く"],
+    ["なんていったの。", "なんて 何て"],
+    ["すぐきて。", "すぐ 直ぐ"],
   ])("does not take the front of the next word: %s", async (text, expected) => {
     expect(await tap(text)).toBe(expected);
   });
@@ -94,8 +106,18 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["アメリカへ", "まア"],
     ["ツイ涙ぐむ", "とツ"],
     ["ムリですから", "はム"],
+    ["イ・ビョンホン", "はイ"],
+    ["イーサンは", "とイ"],
   ])("but does not run into a loanword: %s", async (word, joined) => {
     const [found] = await smartLookupWithOffset(`彼${joined[0]}${word}`, 1, dict, ext);
     expect(found?.matchedText ?? "").not.toMatch(/[ァ-ヺ]/);
+  });
+
+  it.each([
+    ["なツて、", "なツ"],
+    ["だツた。", "だツ"],
+    ["はヤく", "はヤ"],
+  ])("nor is ツ or ヤ there for stress: %s", async (text, joined) => {
+    expect(await tap(text)).not.toContain(joined);
   });
 });

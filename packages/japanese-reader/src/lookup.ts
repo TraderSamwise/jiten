@@ -697,7 +697,7 @@ function isKanaChar(ch?: string): boolean {
  */
 function startsInHiraganaAndReachesKatakana(substr: string, next = ""): boolean {
   if (!/^[ぁ-ゟ]/.test(substr)) return false;
-  return /[ァ-ヺ][ァ-ヺー]/.test(substr + next) || /[カ-ヂツ-モヤユヨ-ヲヴ-ヺ]/.test(substr);
+  return /[ァ-ヺ][ァ-ヺー・]/.test(substr + next) || /[カ-ヂツ-モヤユヨ-ヲヴ-ヺ]/.test(substr);
 }
 
 function isKanjiChar(ch?: string): boolean {
@@ -1097,8 +1097,8 @@ interface FoundAt {
 
 /**
  * Whether the shorter of two answers is only the front of the longer, where a sentence begins: へ of へえ and
- * 芝 of しばし, which score more as they are common. それ of それは is not, as it leaves a particle, nor is その
- * of そのうなり声, whose next word reaches further than そのう 嗉嚢.
+ * 芝 of しばし, which score more as they are common. それ of それは is not, as it leaves a particle, nor is もう
+ * of もうこわくない, whose next word reaches further than もうこ 猛虎.
  */
 async function cutsWordAtStart(
   text: string,
@@ -1108,20 +1108,25 @@ async function cutsWordAtStart(
 ): Promise<boolean> {
   const [word, front] = [longer.matchedText, shorter.matchedText];
   if (shorterStart !== start || !word.startsWith(front)) return false;
+  // As one word ひどい風 is a bad cold, ひどい風邪.
   if (hasKanji(word) || longer.deinflectReasons.length > 0) return false;
   if (!SENTENCE_START.test(text.slice(0, start))) return false;
-  // That of a quotation stands there too.
-  if (front === "と") return false;
-  if (!isParticleOfOneKana(front) && isParticleOfOneKana(word.slice(front.length))) return false;
+  const left = word.slice(front.length);
+  if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) return false;
+  // The next word may be of one kana, この子 and その木, or begin with it.
+  if (/^[こそあど]の$/.test(front) && left.length === 1) return false;
 
   const rest = text.slice(start + front.length);
   const reachesFurther: string[] = [];
-  for (let len = word.length - front.length + 1; len <= Math.min(rest.length, 8); len++) {
+  for (let len = left.length + 1; len <= Math.min(rest.length, 8); len++) {
     reachesFurther.push(rest.slice(0, len));
   }
   await prefetch(reachesFurther);
-  for (const next of reachesFurther) {
-    if ((await lookupOnce(next)).some(({ common }) => common || hasKanji(next))) return false;
+  for (const candidate of reachesFurther.flatMap(deinflect)) {
+    const entries = await lookupOnce(candidate.word);
+    if (entries.some((entry) => entry.common && entryAdmitsTapInflection(candidate, entry))) {
+      return false;
+    }
   }
   return true;
 }
