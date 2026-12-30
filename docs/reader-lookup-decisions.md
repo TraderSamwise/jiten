@@ -2714,7 +2714,8 @@ rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the read
 
 **In a drag** two counts of one counter are both shown, 18歳と19歳, though they are one entry. A suffix that begins in
 the count follows it, 6年 and 年生, 15分 and 分間, or the rest is a word of its own, 生 なま and 間 あいだ. Not where a
-longer word begins behind the count, 1995年 and 生まれ. Of 5,225 drags over a count and what follows 1,140 change.
+longer word begins behind the count, 1995年 and 生まれ. Of 5,225 drags over a count and what follows 1,117 change, and in drags over
+1,737 sentences with two counts or more no count is lost that was there.
 
 **No word ends inside a number in digits**, 第2 in 第21回, nor in a drag inside a count, 中3 in 50人中3人. 100人中15人 is
 100人, 中 and 15人.
@@ -2725,9 +2726,9 @@ has the others. Of its 764 words that begin so 394 are free. 葉 counts leaves, 
 
 | taps, by the worst on each count                               | before | today's table | corrected table |
 | -------------------------------------------------------------- | ------ | ------------- | --------------- |
-| 3,174 counts above ten in Tatoeba, right                       | 1,757  | 2,881         | 2,957           |
+| 3,174 counts above ten in Tatoeba, right                       | 1,757  | 2,883         | 2,959           |
 | 313 in the three texts, right                                  | 169    | 252           | 257             |
-| 5,057 counts up to ten in a quarter of Tatoeba, one whole word | 4,097  |               | 4,997           |
+| 5,057 counts up to ten in a quarter of Tatoeba, one whole word | 4,097  |               | 4,995           |
 | 1,270 in the three texts, one whole word                       | 1,111  |               | 1,253           |
 | a smaller count, in these and in the 8,280 made ones           | 0      | 0             | 0               |
 
