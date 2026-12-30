@@ -3787,6 +3787,31 @@ Known, and left:
   gives the right word on each character. `book-notation.ts` has its own on purpose,
   with 々, 〆 and ヶ, for how far back a 《reading》 goes.
 
+### A word in old forms is read and marked as the same word in the forms of today
+
+讀者 was read もの over 者, and a saved 読者 was not marked in it (JTN-242): the
+dictionary lists some old spellings, 學校, and not most. A word that it does not
+have as the page spells it is now asked for in new forms, and what the dictionary
+says of 読者 then holds for 讀者, with every rule for choosing between words. The
+table is `old-forms.ts` in the core package, which the search for books uses too.
+
+In 100 Aozora books, read as if their authors gave no reading, 7,241 words more are
+read whole, and nothing changes in a paragraph without an old form. Where an author
+does give one, 134 that were wrong, missing or in part are right now, none that was
+right is wrong, and 16 are inside a longer word, 開闢 in 開闢以來. It takes 0.4 % more
+time. The search for books gives the same key for each of 463,488 names and characters.
+
+- **Only a word of two kanji or more.** With the table over the whole text, 69 of the
+  authors' readings that were right became wrong, 53 of them 眞 まこと, read as 真
+  しん. 傳 went from でん to つて, and 與 from あたえ to むた.
+- **The reading of a name over one kanji is left out beside an old form that has
+  none**: うた over 樂 in 寫樂. For every lone reading there, as first planned, it
+  would have taken 363, of which nearly half are right: ひゃく in 百兩, しょ in 諸靈.
+- **What gets worse:** a name can now lose to a word, as it does in new forms. 兩國 is
+  りょうこく where it was りょうごく, 高峯 こうほう where it was たかみね, and 眞二 まふた
+  where it was しんじ.
+- Where a longer word is found, a part of it that was marked before is not: 子 in 樣子.
+
 ## Rejected
 
 ### Rejected: a name-frequency floor in the furigana resolver
