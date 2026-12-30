@@ -77,4 +77,25 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     expect(await tap("へえと言った。", "町")).toBe("へ へ");
     expect(await tap("と言って、彼は去った。", "来る」")).toMatch(/^と/);
   });
+
+  it.each([
+    ["へエ、そうですか。", "へエ へぇ"],
+    ["まア、お上がりなさい。", "まア まあ"],
+    ["ちょッと考えてみれば。", "ちょッと 一寸"],
+    ["あかン坊が泣く。", "あかン坊 赤ん坊"],
+    ["らッしゃるでしょう。", "らッしゃる らっしゃる"],
+  ])("may have one katakana for stress: %s", async (text, expected) => {
+    expect(await tap(text)).toBe(expected);
+  });
+
+  it.each([
+    ["イエスは", "はイ"],
+    ["キリストが", "にキ"],
+    ["アメリカへ", "まア"],
+    ["ツイ涙ぐむ", "とツ"],
+    ["ムリですから", "はム"],
+  ])("but does not run into a loanword: %s", async (word, joined) => {
+    const [found] = await smartLookupWithOffset(`彼${joined[0]}${word}`, 1, dict, ext);
+    expect(found?.matchedText ?? "").not.toMatch(/[ァ-ヺ]/);
+  });
 });

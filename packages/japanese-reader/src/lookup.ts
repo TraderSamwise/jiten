@@ -691,16 +691,13 @@ function isKanaChar(ch?: string): boolean {
  * fused to the front of a loanword. Katakana into hiragana is left open,
  * because that is how ググる, サボる and ノックする are built, and the long
  * vowel mark and the iteration marks are not treated as katakana here: they
- * attach to kana of either script (ねー, そうねー).
+ * attach to kana of either script (ねー, そうねー). Nor is a vowel, a small kana
+ * or ン that stands alone, as books write へエ, まア, ちょッと and あかン坊.
+ * `next` is the character behind the span: は|イ is the front of はイエス.
  */
-function startsInHiraganaAndReachesKatakana(substr: string): boolean {
-  const first = substr.codePointAt(0);
-  if (first === undefined || first < 0x3041 || first > 0x309f) return false;
-  for (const ch of substr) {
-    const code = ch.codePointAt(0)!;
-    if (code >= 0x30a1 && code <= 0x30fa) return true;
-  }
-  return false;
+function startsInHiraganaAndReachesKatakana(substr: string, next = ""): boolean {
+  if (!/^[ぁ-ゟ]/.test(substr)) return false;
+  return /[ァ-ヺ][ァ-ヺー]/.test(substr + next) || /[カ-ヂツ-モヤユヨ-ヲヴ-ヺ]/.test(substr);
 }
 
 function isKanjiChar(ch?: string): boolean {
@@ -2450,7 +2447,7 @@ async function tapOnce(
       // than the best and a condemned span would still shield the rest.
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
-      if (startsInHiraganaAndReachesKatakana(substr)) continue;
+      if (startsInHiraganaAndReachesKatakana(substr, text[start + len])) continue;
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
