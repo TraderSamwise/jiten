@@ -1,5 +1,5 @@
 import { isDigit, isKanji } from "./japanese";
-import { nodeOffsetToAbsolute, resolveCaretAt, textWalker } from "./text";
+import { isOnVisiblePage, nodeOffsetToAbsolute, resolveCharacterAt, textWalker } from "./text";
 import { state } from "./state";
 
 declare const window: Window & {
@@ -186,23 +186,10 @@ function paragraphTextAroundCaret(node: Node, offset: number): { text: string; i
 }
 
 /**
- * Whether a rect sits on the column the reader is showing.
- *
- * Pagination keeps the neighbouring columns laid out and clipped, so a caret
- * can resolve to text that is off-screen. The tap handler refuses those for the
- * same reason: pinning a run nobody can see is pinning the wrong run.
- */
-function isOnVisiblePage(rect: DOMRect): boolean {
-  const pageRect = state.pageEl!.getBoundingClientRect();
-  const centre = (rect.left + rect.right) / 2;
-  return centre >= pageRect.left && centre <= pageRect.right;
-}
-
-/**
  * What the finger is on, without working out the run yet.
  *
  * This runs on every touchstart — every tap and every swipe begins with one —
- * so it does the cheap half: the hit test and one layout read, the same ones
+ * so it does the cheap half: the hit test and a few layout reads, the same ones
  * the tap handler already does. The paragraph walk waits until the press has
  * actually been held.
  */
@@ -215,11 +202,7 @@ export interface PressTarget {
   caretChar: string;
 }
 
-export function pressTargetAt(
-  x: number,
-  y: number,
-  caret?: { node: Node; offset: number } | null,
-): PressTarget | null {
+export function pressTargetAt(x: number, y: number): PressTarget | null {
   const element = document.elementFromPoint(x, y);
   const inRuby = element?.closest("ruby") ?? null;
   if (inRuby) {
@@ -232,8 +215,7 @@ export function pressTargetAt(
     return { ruby: fromRuby, caretNode: null, caretOffset: 0, caretChar: "" };
   }
 
-  // The caller has usually resolved this already for its own gesture.
-  const resolved = caret ?? resolveCaretAt(x, y);
+  const resolved = resolveCharacterAt(x, y);
   if (!resolved || resolved.node.nodeType !== Node.TEXT_NODE) return null;
 
   const text = resolved.node.textContent ?? "";
