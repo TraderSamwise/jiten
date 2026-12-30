@@ -2983,6 +2983,10 @@ more on ordinary text; on a count 5.32 ms, was 5.27. 円, 秒, 世紀, 時間 an
 - 五十 in 五十年 and 二 in 二歳 are no answers of their own any more. Tatoeba's index has them so four times.
 - 十字路 and 千代田 are still cut behind a number, as 字 and 代 count.
 
+**Rejected: a tap on the number answers the count also where a word begins in the counter**, 五 in 五年後 as 五年, not 五. It mends
+that tap, but 3 in 3番組 is 3番 then and 2020 in 2020年度 2020年. A drag, which goes by the taps, gives 2020年 and 度 たび, 三個 and 所で, and
+5年, 後日 and 本 for 5年後日本. On 6,007 counts 33 taps and 34 drags changed.
+
 ### 2時 is two o'clock before it is a four-hour watch
 
 Where two words are written like one count, the headword spelling decided: 二時 is the
@@ -3087,7 +3091,8 @@ With counters on it is always there. The reader hands over the extended database
   where they said のち, あいだ, and 月間 for 六ヶ月間. In 二日後に the に is a word of its own
   then, also in a drag, where どんな behind it was にど and んな. Not には and にも, nor にわたって behind 間.
 - **A word that ends in a whole number keeps it before a word that begins with a counter**: 第二本部, 日本一人気, 唯一人間. Otherwise
-  the number is of the count or word behind, 第 and 二回, 唯 and 一人, 第 and 十五 in 第十五年度, 今 and 一人前. In 同一種類, 統一年度, 均一 and 単一 the 一 is always of the word.
+  the number is of the count or word behind, 第 and 二回, 唯 and 一人, 第 and 十五 in 第十五年度, 今 and 一人前.
+  It is also where the word behind is itself cut, 人生 in 唯一人生き残った. Not behind 第: 本部 is one in 第二本部長. In 同一種類, 統一年度, 均一 and 単一 the 一 is always of the word.
 - **A word that the level rules hide shows nothing**, also not the reading that its first kanji has behind a count: 生 せい in
   1995年生まれ. The figures below are with all levels on, so such a case does not show in them.
 - **Behind 第 it is always the count**: 十八番 is おはこ, 第十八番 is not.
@@ -3154,9 +3159,9 @@ one process, in ms:
 
 | page                         | `master`      | now           |
 | ---------------------------- | ------------- | ------------- |
-| Bocchan                      | 125.6 / 145.4 | 127.9 / 144.0 |
-| with ruby of its own         | 124.1 / 129.2 | 122.1 / 131.1 |
-| nothing but dates and prices | 115.8 / 132.6 | 103.2 / 118.3 |
+| Bocchan                      | 124.6 / 141.9 | 126.0 / 143.2 |
+| with ruby of its own         | 115.1 / 125.5 | 112.7 / 122.6 |
+| nothing but dates and prices | 108.5 / 112.0 | 97.7 / 102.9  |
 
 The first version took half as long again on the last. Three things keep it down: the text before a surface is looked up only
 for a surface with a number in it or a counter in front; the table is asked once for each counter as long as the
