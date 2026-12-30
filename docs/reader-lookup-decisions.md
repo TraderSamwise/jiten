@@ -106,6 +106,38 @@ so the `showCounters` display gating is untouched.
 Measured: 16 of 2728 counter forms change, all to the reading the dictionary
 already held. 3 of 54,897 corpus surfaces change. Commit `ddd43b1`.
 
+### The counter setting hides only counts that are no words
+
+With counters off, which is the default, every form in `counter_readings` was without furigana, also 二階, 二人 and
+七日, and words that only look like a count, 一部 いちぶ, 一体 いったい and 一杯. A corrected table would have hidden 991
+places more that are right today, 七月 and 一時, for its new rows (JTN-180).
+
+A counted form that the dictionary spells and reads so is a word now, `isCountedWord`, and the setting leaves it to the
+rules for words. The dictionary has 二週間 only as ２週間, so all three writings of a single digit are asked. 三冊 is no word
+and stays hidden. With counters on nothing changes, but for a count that begins inside a number, 3年 in 2003年, which
+is never shown (`beginsInsideNumber`, as on a tap).
+
+5,980 counts of the texts and of a quarter of Tatoeba, against what a tap reads, counters off:
+
+|                               | right | nothing | wrong |
+| ----------------------------- | ----- | ------- | ----- |
+| 1 to 10, before               | 1,776 | 1,931   | 267   |
+| before, with the coming table | 785   | 3,076   | 118   |
+| now, today's table            | 3,354 | 356     | 264   |
+| now, with the coming table    | 3,352 | 509     | 118   |
+| above ten, all four           | 430   | 33      | 491   |
+
+In all texts every change with counters off is a reading that comes, 1,269 today and 1,679 with the coming table, and none
+that goes or differs. With counters on nothing that was right goes, and 12 smaller counts are shown where 101 were. Those above ten that are wrong
+are in pieces, じゅうはち and さい, and are a matter of their own.
+
+**Accepted, by name:**
+
+- 三円, ３週間, 三週間, 五円 and １０秒 lose their furigana with counters off once the corrected table is there. They are no
+  words, and it was right by accident, さん over 三 and えん over 円.
+- 3度 is みたび, as with counters on. The rule above for a common word does not see through digits: if it did, ５日 were
+  ごにち and ２度 ふたたび.
+
 ### A counter's reading does not pay a word that only sounds like it
 
 The tap matched `counter_readings` by kana as well as by kanji, and paid 420 to

@@ -13,6 +13,7 @@ import {
   posTagsToTypeMask,
   readingOfKuru,
 } from "./deinflect";
+import { beginsInsideNumber } from "./counts";
 import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "./numerals";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
@@ -1531,7 +1532,9 @@ export function applyFuriganaToHtml(
         // must not mark shorter ones blocked on its way past.
         if (spanCrossesMarkup(html, i, surfaceChars.length)) continue;
 
-        if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
+        // 3年 in 2003年.
+        const isCut = entry.isCounter && beginsInsideNumber(visibleTextBefore(html, i), surface);
+        if (isCut || !shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
             longestRejectedSurfaceChars = surfaceChars;
           }
@@ -1581,6 +1584,12 @@ export function applyFuriganaToHtml(
   }
 
   return out;
+}
+
+/** What the paragraph shows before `at`, as far back as a number can reach. */
+function visibleTextBefore(html: string, at: number): string {
+  const blockStart = Math.max(html.lastIndexOf("<p", at), at - 200);
+  return html.slice(Math.max(0, blockStart), at).replace(/<rt.*?<\/rt>|<[^>]*>|^[^<]*>/g, "");
 }
 
 /**

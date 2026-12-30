@@ -13,7 +13,14 @@ import {
   type AutoNameWordCandidate,
 } from "./auto-name";
 import type { ReaderSqlDb } from "./backend";
-import { countAt, isRestOfRange, readCount, startsWithCounter } from "./counts";
+import {
+  beginsInsideNumber,
+  countAt,
+  isOfNumber,
+  NUMERAL,
+  readCount,
+  startsWithCounter,
+} from "./counts";
 import {
   ANY_TYPE_MASK,
   CONTRACTION_REASONS,
@@ -266,23 +273,6 @@ function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): bo
   return entry.kanji[0]?.text === matchedText || entry.kana[0]?.text === matchedText;
 }
 
-const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
-/** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
-const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
-/**
- * Where a number goes on over the bar between two characters. It does not in 3|四半期, １．|一般的,
- * 万一|何か and 十|数える: 何, 数 and 幾 are of a number beside a power of ten only.
- */
-const NUMBER_GOES_ON = new RegExp(
-  [
-    "[0-9０-９〇一二三四五六七八九十百千万億]\\|[0-9０-９十百千万億]",
-    "[〇一二三四五六七八九十百千万億]\\|[〇一二三四五六七八九]",
-    "[0-9０-９][.．]\\|[0-9０-９]",
-    "[何数幾]\\|[十百千万億]",
-    "[十百千万億]\\|([何幾]|数(?!え))",
-  ].join("|"),
-);
-
 /**
  * Whether the page writes a count that the dictionary spells with digits, as it does the
  * hour and minutes: ２時 for にじ. にぶん and ふたとき won as the headwords of 二分 and 二時.
@@ -461,19 +451,6 @@ async function usualWordOfLoneKanjiFirst(params: {
   const isTie = [top, usual].every((entry) => ownsKanji(entry, matchedText));
   if (isTie && top.jlptLevel === usual.jlptLevel) return entries;
   return [usual, ...entries.filter((entry) => entry !== usual)];
-}
-
-/**
- * Whether the span begins inside a number and runs on past it: 二人 in 十二人, 5倍 in 3.5倍,
- * 十人 in 何十人, 三人 in 十二、三人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
- */
-function beginsInsideNumber(before: string, span: string): boolean {
-  if ([...span].every(isOfNumber)) return false;
-  const [number] = /^([0-9０-９]+|[一二三四五六七八九十百千]+)/.exec(span) ?? [];
-  return (
-    NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) ||
-    (!!number && isRestOfRange(before, number))
-  );
 }
 
 /** 第2 in 第21回 and 中1 in 中15人: a word that ends inside a number in digits. */

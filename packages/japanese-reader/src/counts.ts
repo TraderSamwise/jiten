@@ -67,6 +67,23 @@ export interface CountOnPage {
   isRestOfRange: boolean;
 }
 
+export const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
+/** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
+export const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
+/**
+ * Where a number goes on over the bar between two characters. It does not in 3|四半期, １．|一般的,
+ * 万一|何か and 十|数える: 何, 数 and 幾 are of a number beside a power of ten only.
+ */
+const NUMBER_GOES_ON = new RegExp(
+  [
+    "[0-9０-９〇一二三四五六七八九十百千万億]\\|[0-9０-９十百千万億]",
+    "[〇一二三四五六七八九十百千万億]\\|[〇一二三四五六七八九]",
+    "[0-9０-９][.．]\\|[0-9０-９]",
+    "[何数幾]\\|[十百千万億]",
+    "[十百千万億]\\|([何幾]|数(?!え))",
+  ].join("|"),
+);
+
 /** A number, the one before it and the comma between them: 五 is fifteen in 十四、五歳. */
 const RANGE =
   /([0-9０-９]+|[一二三四五六七八九十百千]+)[、,，・]([0-9０-９]+|[一二三四五六七八九十百千]+)$/;
@@ -82,6 +99,19 @@ export function isRestOfRange(before: string, number: string): boolean {
   return (
     ONE_TO_TEN.indexOf(next) === ONE_TO_TEN.indexOf(last) + 1 &&
     POWERS.indexOf(nextPower) < POWERS.indexOf(power)
+  );
+}
+
+/**
+ * Whether the span begins inside a number and runs on past it: 二人 in 十二人, 5倍 in 3.5倍,
+ * 十人 in 何十人, 三人 in 十二、三人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
+ */
+export function beginsInsideNumber(before: string, span: string): boolean {
+  if ([...span].every(isOfNumber)) return false;
+  const [number] = /^([0-9０-９]+|[一二三四五六七八九十百千]+)/.exec(span) ?? [];
+  return (
+    NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) ||
+    (!!number && isRestOfRange(before, number))
   );
 }
 

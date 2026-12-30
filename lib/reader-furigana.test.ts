@@ -1186,6 +1186,29 @@ describe("counter readings vs dictionary words", () => {
     ext.close();
   });
 
+  it.each([
+    ["200３人が", "200３人が"],
+    ["<p>12</p><p>３人が</p>", "<p>12</p><p>[３人 さんにん]が</p>"],
+    ["二<b>三人</b>が", "二<b>三人</b>が"],
+    ["十二、三人が", "十二、三人が"],
+    ["二、三人が", "二、[三人 さんにん]が"],
+  ])("shows no count that begins inside a number, %s", (html, shown) => {
+    const count = { kanjiPartLen: 2, reading: "さんにん", isCounter: true, isCountedWord: true };
+    const map = new Map<string, FuriganaEntry>([
+      ["三人", { ...count, kanjiPart: "三人" }],
+      ["３人", { ...count, kanjiPart: "３人" }],
+    ]);
+    for (const showCounters of [false, true]) {
+      const settings = { ...alwaysShowInjectedFurigana, showCounters };
+      expect(
+        applyFuriganaToHtml(html, map, allKanji, settings).replace(
+          /<ruby>(.*?)<rt>(.*?)<\/rt><\/ruby>/g,
+          "[$1 $2]",
+        ),
+      ).toBe(shown);
+    }
+  });
+
   it("keeps the counter for a spelling the dictionary does not have", async () => {
     const { dict, ext } = buildDbs([], [["七膳", "ななぜん"]]);
     const result = await resolveFuriganaBatch(
