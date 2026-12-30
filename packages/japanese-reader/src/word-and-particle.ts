@@ -4,6 +4,40 @@ const PARTICLE = "[のがをにはへともやか]";
 const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
 const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 
+/**
+ * One word in the dictionary, and several on a page: ほうが 邦画 is ほう and が. The list is closed, each was
+ * counted, see reader-lookup-decisions.md.
+ */
+const SEVERAL_WORDS_IN_KANA = new Set(
+  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから".split(
+    " ",
+  ),
+);
+
+export function isSeveralWordsInKana(text: string): boolean {
+  return SEVERAL_WORDS_IN_KANA.has(text);
+}
+
+/** Whether `withoutWordAndParticle` may have something to take away from `text`. */
+export function mayBeSeveralWords(text: string): boolean {
+  return text === "ことに" || isSeveralWordsInKana(text) || wordsInFront(text).length > 0;
+}
+
+export function isGreeting(word: string): boolean {
+  return /^今[日晩]は$/.test(word);
+}
+
+const ENDS_CLAUSE = /^(?:[。．！？!?」』）)】〕］》〉”"…―—\r\n]|$)/;
+
+/**
+ * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
+ * of its clause, 「今日は。」, and ことに is 殊に where a clause begins or a particle is before it, 音楽、ことに.
+ */
+export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
+  if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
+  return word === "ことに" && /[^はがに\P{L}]$/u.test(before);
+}
+
 function wordBeforeParticle(text: string): string | null {
   return WORD_AND_PARTICLE.exec(text)?.[1] ?? null;
 }
@@ -47,6 +81,7 @@ export function withoutWordAndParticle<T extends SpelledWord>(
   entries: T[],
   entriesOf: (word: string) => readonly SpelledWord[],
 ): T[] {
+  if (isSeveralWordsInKana(text)) return [];
   if (entries.length === 0 || entries.some((entry) => spelledCommonly(entry, text))) return entries;
   const before = wordBeforeParticle(text);
   if (before === null) return withoutLongerLookalikes(text, entries, entriesOf);
