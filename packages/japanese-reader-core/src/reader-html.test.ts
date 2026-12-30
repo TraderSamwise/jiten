@@ -142,7 +142,7 @@ describe("generateReaderHtml", () => {
     ["raised and lowered text", "#page sup", "line-height: 0;"],
     [
       "text of another size",
-      '#page:not(.furigana-active) span[style*="font-size"]',
+      '#page:not(.furigana-active) span[style*="font-size"]:not(:has(div, p, h1, h2, h3, h4, h5, h6))',
       "line-height: 0;",
     ],
     ["a rule", "#page hr", "margin-left: -2px;"],
@@ -154,6 +154,12 @@ describe("generateReaderHtml", () => {
     const start = html.indexOf(`\n${selector} {`);
     expect(start).toBeGreaterThan(-1);
     expect(html.slice(start, html.indexOf("}", start))).toContain(rule);
+  });
+
+  test("a word longer than an indented line goes on in the next", () => {
+    const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+    const start = html.indexOf("\n#page {");
+    expect(html.slice(start, html.indexOf("}", start))).toContain("overflow-wrap: break-word;");
   });
 
   test("includes page-break styling (hidden)", () => {
