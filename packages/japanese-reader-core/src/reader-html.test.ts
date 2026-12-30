@@ -149,6 +149,8 @@ describe("generateReaderHtml", () => {
     ["a frame", "#page div.keigakomi", "border: 0 !important;"],
     ["emphasis dots", ".bouten", "background: radial-gradient("],
     ["emphasis dots beside readings", ".furigana-active .bouten", "line-height: 1;"],
+    ["a reading in a large heading", "p.o-midashi ruby rt", "font-size: calc(0.5em / 1.17);"],
+    ["dots in a large heading", ".furigana-active p.o-midashi .bouten", "vertical-align: -0.3em;"],
     ["emphasis dots on a reading", ".furigana-active .bouten ruby", "text-emphasis: none;"],
   ])("%s adds nothing to the width of a line", (_name, selector, rule) => {
     const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });

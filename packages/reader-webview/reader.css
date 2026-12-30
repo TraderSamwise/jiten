@@ -88,6 +88,19 @@ ruby rt {
   }
 }
 
+/* In a large heading a reading is no larger than in the text, and closer, or the line grows. */
+h3 ruby rt,
+p.o-midashi ruby rt {
+  font-size: calc(0.5em / 1.17);
+}
+
+@supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
+  h3 ruby rt,
+  p.o-midashi ruby rt {
+    margin-right: -4px;
+  }
+}
+
 /* Nothing may make a line wider than the others, or the lines after it are off the page grid. */
 #page sub,
 #page sup {
@@ -133,6 +146,12 @@ ruby rt {
   vertical-align: -0.25em;
   position: relative;
   right: -0.25em;
+}
+
+.furigana-active h3 .bouten,
+.furigana-active p.o-midashi .bouten {
+  vertical-align: -0.3em;
+  right: -0.3em;
 }
 
 /* As WebKit has it. Chrome puts dots outside the reading, where a line has no room for them. */
