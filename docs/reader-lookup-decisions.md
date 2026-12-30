@@ -2599,18 +2599,19 @@ texts, Bocchan among them. By the worst tap on each:
 
 | the count                      | before | after |
 | ------------------------------ | ------ | ----- |
-| right on every tap             | 1,691  | 1,929 |
+| right on every tap             | 1,691  | 1,927 |
 | a piece: 2 and 4 in 24歳       | 725    | 969   |
-| another word: 人 ひと, 年 とし | 501    | 589   |
+| another word: 人 ひと, 年 とし | 501    | 591   |
 | a smaller count                | 570    | 0     |
 
 | population                                                       | taps   | change     |
 | ---------------------------------------------------------------- | ------ | ---------- |
 | `test/corpus/bocchan.txt`                                        | 39,989 | 26         |
-| 4,000 sentences of Tatoeba, as in its index 56,538 -> 56,539     | 67,474 | 10         |
+| 4,000 sentences of Tatoeba, as in its index 56,538 -> 56,537     | 67,474 | 14         |
 | 11 to 99, 100, 365 and 2000 with 30 counters, a smaller count in | 28,680 | 3,991 -> 0 |
 
-In drags over the same 8,280 counts, 2,017 held a smaller count and none does.
+In drags over the same 8,280 counts, 2,017 held a smaller count and none does. In auto mode 1,383 of
+11,106 taps on such counts from 11 to 199 did, 22 of them as a name, and none does.
 `check:tap-consistency` stays at 98.3% / 100.
 
 **Accepted, by name:**
@@ -2621,7 +2622,7 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does.
   reading of the whole count is the mend.
 - A numeral that ends the word before counts as one of the number: 一人 in 唯一一人 is 一 and 人, and
   四国 in 2010四国大会 is lost. Neither is in Tatoeba or the texts.
-- 万人 in 5万人 and 何十万人, which Tatoeba's index has as a word, answers 万 and 人. The word is
+- 万人 in 5万人 and 何万人, which Tatoeba's index has as a word, answers 万 and 人. The word is
   read ばんにん and means everybody.
 - 万分の1 in 25万分の1 is 万 and 分の1 in a drag.
 - 何者 in 一〇〇何もの, where 一〇〇 is no number but a mark of the edition.
