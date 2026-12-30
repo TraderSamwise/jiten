@@ -1755,9 +1755,9 @@ Two things make it honest rather than approximate:
 
 - **It costs the tap nothing.** The entry lookup runs after the results are
   shown and appends to them, guarded by the tap's placement id, so an
-  overlapping tap cannot cross-contaminate. The provenance it reads is the
-  map the matcher already built for the current slice and the reader used to
-  throw away; it is cleared when highlighting is off.
+  overlapping tap cannot cross-contaminate. It reads the words that the
+  matcher placed at each span of the current slice, and they are cleared when
+  highlighting is off.
 
 `results[0]` is never touched, so `yarn check:tap-consistency` cannot move,
 and it did not: 98.0% / 128 pairs.
@@ -2846,7 +2846,9 @@ nothing had been measured. Now they ask the same functions, `wordOfLoneKanji`, `
 `usageOfForm` and `withoutWordAndParticle`, through `entriesMeantBy` in `usage.ts`:
 
 1. **A reading that the page shows over the word decides**, from the furigana, a pin or the book. A saved うち is
-   marked at 家 with うち over it, and not with いえ. It has to be over all kanji of the word.
+   marked at 家 with うち over it, and not with いえ. It has to be over all kanji of the word. The kana of old
+   books count as today's, いんだう over 引導. A page is marked by the text of a run, so where one text
+   stands twice, with two readings, a word has to fit both, and one that has a reading only the first time keeps it.
 2. **Without one, a word goes where the usual one is clearly likelier**:
    - it is no common spelling of it, and it is one of another word: 彼 あれ, 悪い 憎い, 何時 いつ;
    - the kanji stands alone and is usually another word: 本 もと, 中 ちゅう. Alone is with no kanji or number beside it and

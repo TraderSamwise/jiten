@@ -131,6 +131,7 @@ describe("a saved word is marked where its spelling means it", () => {
     for (const before of ["休暇", "ダイエット", "3"]) {
       expect(await marked(`${before}中を`, "ちゅう")).toEqual(["中"]);
     }
+    expect(await marked("・中を", "ちゅう")).toEqual([]);
   });
 
   it("marks a word with 々 whole, and not the kanji in it", async () => {
@@ -173,10 +174,23 @@ describe("a mark does not contradict the reading beside it", () => {
     expect(offered("本が")).toEqual([idOf("ほん")]);
   });
 
-  it("decides by the spelling where one text has two readings", async () => {
-    const html = `${ruby("本", "もと")}を</p><p>${ruby("本", "ほん")}を`;
-    expect(await marked(html, "ほん")).toEqual(["本"]);
-    expect(await marked(html, "もと")).toEqual([]);
+  it("fits every reading that one text has on the page", async () => {
+    const twice = `${ruby("本", "もと")}を</p><p>${ruby("本", "ほん")}を`;
+    expect(await marked(twice, "ほん")).toEqual([]);
+    expect(await marked(twice, "もと")).toEqual([]);
+    const onlyFirst = `${ruby("本", "もと")}を</p><p>本を`;
+    expect(await marked(onlyFirst, "ほん")).toEqual([]);
+    expect(await marked(onlyFirst, "もと")).toEqual(["本"]);
+  });
+
+  it("reads the kana of old books", async () => {
+    expect(await marked(`${ruby("休暇", "きうか")}を`, "きゅうか")).toEqual(["休暇"]);
+    expect(await marked(`${ruby("休暇", "やすみ")}を`, "きゅうか")).toEqual([]);
+  });
+
+  it("takes several readings in one ruby together", async () => {
+    const html = "<ruby><rb>休</rb><rb>暇</rb><rt>きゅう</rt><rt> &#x304b; </rt></ruby>を";
+    expect(await marked(html, "きゅうか")).toEqual(["休暇"]);
   });
 });
 

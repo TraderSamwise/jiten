@@ -1,14 +1,15 @@
 import {
   type ReaderKanjiCharacter,
   classifyReaderReadingPattern,
+  decodeHtmlEntities,
   isJapaneseTextChar,
 } from "@tradersamwise/jiten-reader-core";
-import { toHiragana } from "wanakana";
 
 import type { ReaderSqlDb } from "./backend";
 import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from "./deinflect";
 import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
+import { comparableReading } from "./old-kana";
 import type { ReaderBookmarkMembership } from "./types";
 import { bareKunReadings, entriesMeantBy, isClearlyFormOf } from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
@@ -87,8 +88,15 @@ function extractVisibleRuns(html: string): VisibleRun[] {
         continue;
       }
       if (closesRubyNote(html, i)) {
-        if (reading !== null && baseStart !== null && run.length > baseStart) {
-          ruby.push({ start: baseStart, length: run.length - baseStart, reading });
+        if (reading !== null && baseStart !== null) {
+          const said = decodeHtmlEntities(reading).replace(/\s/g, "");
+          const last = ruby.at(-1);
+          if (run.length > baseStart) {
+            ruby.push({ start: baseStart, length: run.length - baseStart, reading: said });
+          } else if (last && last.start + last.length === baseStart) {
+            // <rb>東</rb><rb>京</rb><rt>とう</rt><rt>きょう</rt>
+            last.reading += said;
+          }
           baseStart = run.length;
         }
         reading = null;
@@ -382,8 +390,8 @@ interface Standing {
   surface: string;
   /** No noun in front and no kanji or number beside it, so that a lone kanji is a word of its own. */
   alone: boolean;
-  /** The reading that the page shows over all of it. */
-  shown: string | null;
+  /** The readings that the page shows over all of it, more than one where the text stands again. */
+  shown: readonly string[];
   /** `entryId\0word` for each entry that it cannot be here. */
   refused: ReadonlySet<string>;
 }
@@ -397,35 +405,24 @@ interface RunOccurrence {
 
 const KANJI_OR_NUMBER = /[々㐀-䶿一-鿿0-9０-９]/;
 /** Kana in front too: 中 is ちゅう in ダイエット中. */
-const KATAKANA = /[ァ-ヿ]/;
+const KATAKANA = /[ァ-ヺー-ヿ]/;
 
 /** The reading shown over a piece of a run, or null where a kanji in it has none of its own. */
-function shownReading({ chars, ruby }: VisibleRun, start: number, length: number): string | null {
-  if (ruby.length === 0) return null;
+function shownReading(
+  chars: string[],
+  ruby: ReadonlyMap<number, Ruby>,
+  start: number,
+  length: number,
+): string | null {
+  if (ruby.size === 0) return null;
   let reading = "";
   for (let at = start; at < start + length; ) {
-    const note = ruby.find((one) => one.start === at);
+    const note = ruby.get(at);
     if (note ? at + note.length > start + length : KANJI_OR_NUMBER.test(chars[at])) return null;
     reading += note?.reading ?? chars[at];
     at += note?.length ?? 1;
   }
-  return toHiragana(reading);
-}
-
-/** The runs with each text once. A reading that is not the same wherever the text stands is left out. */
-function distinctRuns(runs: VisibleRun[]): Map<string, VisibleRun> {
-  const byText = new Map<string, VisibleRun>();
-  for (const run of runs) {
-    const text = run.chars.join("");
-    const known = byText.get(text);
-    const isShownInBoth = (one: Ruby) =>
-      run.ruby.some(
-        (other) =>
-          other.start === one.start && other.length === one.length && other.reading === one.reading,
-      );
-    byText.set(text, known ? { ...known, ruby: known.ruby.filter(isShownInBoth) } : run);
-  }
-  return byText;
+  return comparableReading(reading);
 }
 
 /**
@@ -450,15 +447,22 @@ function confirmRuns(
 ): Map<string, RunOccurrence[]> {
   const standings = new Map<string, Standing>();
   const occurrences = new Map<string, RunOccurrence[]>();
-  for (const [runText, run] of distinctRuns(runs)) {
-    const { chars } = run;
+  const rubiesOf = new Map<string, Map<number, Ruby>[]>();
+  for (const { chars, ruby } of runs) {
+    const text = chars.join("");
+    const byStart = new Map(ruby.map((one) => [one.start, one]));
+    rubiesOf.set(text, [...(rubiesOf.get(text) ?? []), byStart]);
+  }
+  for (const [runText, rubies] of rubiesOf) {
+    const chars = runText.split("");
     const found: RunOccurrence[] = [];
     const confirm = (start: number, length: number) => {
       const surface = runText.slice(start, start + length);
       const [before = "", after = ""] = [chars[start - 1], chars[start + length]];
       const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
-      const shown = shownReading(run, start, length);
-      const key = [surface, alone, shown].join("\u0000");
+      const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
+      const shown = [...new Set(readings.filter((reading) => reading !== null))].sort();
+      const key = [surface, alone, ...shown].join("\u0000");
       let standing = standings.get(key);
       if (!standing) {
         const known = { surface, alone, shown };
@@ -832,14 +836,13 @@ export async function analyseHtmlForBookmarks(
     );
     candidates.forEach(({ word, reasons, entries: all }, i) => {
       for (const entry of all) {
-        const isRead = (kana: { text: string }) => {
-          const reading = readingOfForm(surface, word, kana.text);
-          return reading === null || reading === shown;
-        };
+        const readings = entry.kana.map(({ text }) => readingOfForm(surface, word, text));
+        const isReadAs = (reading: string) =>
+          readings.some((own) => own === null || comparableReading(own) === reading);
         // The page says which word it is where it shows a reading. Elsewhere the usual one is meant.
         const isRefused =
-          shown !== null
-            ? !entry.kana.some(isRead)
+          shown.length > 0
+            ? !shown.every(isReadAs)
             : !meant[i].includes(entry) ||
               candidates.some(
                 (other, j) =>
@@ -973,8 +976,8 @@ export async function matchBookmarksInHtml(
 }
 
 /**
- * Why each surface is painted. The placements are what says WHERE, so this
- * answers a tap, never a painter.
+ * Why each surface is painted anywhere on the page. A place of its own can be
+ * painted for fewer words, and `placements` say which.
  */
 export async function explainBookmarkedWordSurfacesInHtml(
   dictDb: ReaderSqlDb,
@@ -1031,8 +1034,8 @@ function textRuns(text: string): { run: string; start: number }[] {
  *
  * This mirrors `findMatches` in `packages/reader-webview/src/bookmarks.ts` —
  * same runs, same offsets — because that is what the device does with the
- * placements. `bookmarks.painter-parity.test.ts` pins the two together; the
- * webview is standalone by design and shares no code.
+ * placements. `bookmarks.painter-parity.test.ts` pins the two together. They
+ * share the check of what ends a run, and nothing else.
  */
 export function paintedBookmarkSpans<P extends BookmarkRunPlacements>(
   text: string,

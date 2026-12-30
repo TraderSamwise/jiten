@@ -147,7 +147,7 @@ export function readingOfForm(surface: string, kanjiForm: string, kanaForm: stri
   const { kanjiPart, reading } = stripOkurigana(kanjiForm, kanaForm);
   if (!surface.startsWith(kanjiPart)) return null;
   const stem = readingInSurface(surface, { kanjiForm, kanaForm }) ?? reading;
-  return toHiragana(stem + surface.slice(kanjiPart.length));
+  return stem + surface.slice(kanjiPart.length);
 }
 
 // ─── Batch dictionary lookup ───

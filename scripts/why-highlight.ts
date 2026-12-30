@@ -27,7 +27,10 @@ import {
   type BookmarkRunPlacements,
   type BookmarkSurfaceProvenance,
   matchBookmarksInHtml,
+  paintedBookmarkSpans,
 } from "../packages/japanese-reader/src/bookmarks";
+import { decodeHtmlEntities } from "../packages/japanese-reader-core/src/html-text";
+import { isJapaneseTextChar } from "../packages/japanese-reader-core/src/japanese-text";
 import {
   ANY_TYPE_MASK,
   deinflect,
@@ -156,15 +159,6 @@ interface PageReport {
   coveredChars: number;
 }
 
-function isJapanese(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (
-    (code >= 0x3040 && code <= 0x30ff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0x4e00 && code <= 0x9fff)
-  );
-}
-
 /**
  * Paint with the device's own painter. It needs a DOM, so the webview module
  * is imported only after jsdom has installed the globals it reads at load.
@@ -244,8 +238,11 @@ async function paintPage(html: string, placements: BookmarkRunPlacements[]): Pro
   }
   if (box) boxes.push(box);
 
-  const japaneseChars = [...text].filter(isJapanese).length;
-  const coveredChars = boxes.reduce((sum, b) => sum + [...b.text].filter(isJapanese).length, 0);
+  const japaneseChars = [...text].filter(isJapaneseTextChar).length;
+  const coveredChars = boxes.reduce(
+    (sum, b) => sum + [...b.text].filter(isJapaneseTextChar).length,
+    0,
+  );
   return { text, spans, boxes, japaneseChars, coveredChars };
 }
 
@@ -269,6 +266,17 @@ async function reportPage(
   });
   const report = await paintPage(html, placements);
 
+  // Which words each span is painted for. The report's text is the paragraphs one after another.
+  const wordsAt = new Map<number, BookmarkSurfaceProvenance[]>();
+  let paragraphStart = 0;
+  for (const paragraph of html.split("</p>")) {
+    const text = decodeHtmlEntities(paragraph.replace(/<rt.*?<\/rt>|<[^>]*>/g, ""));
+    for (const { start, placement, index } of paintedBookmarkSpans(text, placements)) {
+      wordsAt.set(paragraphStart + start, placement.words[index]);
+    }
+    paragraphStart += text.length;
+  }
+
   const describeProvenance = (entries: BookmarkSurfaceProvenance[] | undefined): string[] =>
     (entries ?? []).map(
       (entry) =>
@@ -285,7 +293,7 @@ async function reportPage(
     console.log(`  @${box.start} ${box.text}${merged}`);
     for (const part of parts) {
       if (parts.length > 1) console.log(`    ${part.text}`);
-      for (const line of describeProvenance(provenance.get(part.text))) console.log(line);
+      for (const line of describeProvenance(wordsAt.get(part.start))) console.log(line);
     }
   }
 

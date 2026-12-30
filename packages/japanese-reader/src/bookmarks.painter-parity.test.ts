@@ -3,8 +3,8 @@
  *
  * `paintedBookmarkSpans` exists so that a tap can ask where the reader
  * actually painted, and it is a second copy of the webview's `findMatches`:
- * the webview is standalone by design — no dependencies, bundled into the
- * page — so the two cannot share code. This pins them to the same answer.
+ * the webview is bundled into the page and has no dependencies. They share only
+ * the check of what ends a run. This pins them to the same answer.
  */
 
 import { describe, expect, it } from "vitest";
