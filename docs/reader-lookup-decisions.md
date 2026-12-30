@@ -2924,13 +2924,18 @@ With counters on it is always there. The reader hands over the extended database
   いとひと is a name nobody was seen with.
 - **What goes on behind a count** has the reading it has there: 生 せい in 6年生 and 間 かん in 20年間, taken from 年生 and 年間.
   A longer word wins, 生まれ in 1995年生まれ. A common word that begins in the counter wins over the count, as for a tap: 年度 in 2020年度.
-- **A count is not cut out of a longer number**, by the rules a tap has, and no word ends inside one: 第2 in 第21回. So the renderer
-  looks at what stands before and behind.
+- **A count is not cut out of a longer one**, by the rules a tap has: 3時 in 3時間 and 二世 in 二世紀末. No word ends inside one:
+  第2 in 第21回. So the renderer looks at what stands before and behind.
 - **A number in digits is composed**, 12 じゅうに and not 一二 いちに.
 
 **A number that is not read with its counter keeps a reading, and the counter gets its own**: 何百 なんびゃく and 人 にん, not ひと. The
 number is read as in a count, 四 よん in 四分の一, where the word 四 is し. Taking the pieces away was measured and
 rejected: they are frequent, 何百人 and 数百年, and nearly always right.
+
+**Where the number itself falls into pieces, its end keeps the count**: 五 and 六匹 ろっぴき in 五六匹, 十 and 何人 in 十何人. The last digit is
+read with the counter as it is alone. Only 一人 and 二人 are not, にん in 一二人 and 十一、二人. A tap has no answer there, as a part is no
+count, but a page shows both parts. The first version refused these as well and showed 匹 ひき and 何 なに with counters on, where
+`master` was right. The figures below do not see it, since they leave out numbers that cannot be read whole.
 
 This also holds for 円, 秒, 世紀, 時間 and 週間, which have no row until the next dictionary release. 三円 is 三 and 円, and
 the row makes it one reading without a change here.
@@ -2958,6 +2963,9 @@ reader's own options and digits in full width. A reading is wrong if any part of
 - 十四 in 十四、五歳 is still じゅうし, the word.
 - A count longer than ten characters stays in pieces, as every surface does.
 - A count that crosses markup stays in pieces, １<b>８歳</b>.
+
+**Not changed:** 四五日 is し and いつか, where it is しごにち. 五分 in kanji is ごぶ, also in 五分間 with today's table. 後 behind 日, 分,
+週間 and ヶ月 is あと and 間 behind ヶ月 あいだ, where they are ご and かん: no word of the dictionary tells it, as 年後 does for 年.
 
 ### Furigana reads every spelling of a count
 

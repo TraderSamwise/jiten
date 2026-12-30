@@ -167,8 +167,18 @@ function memoryExtendedDb(kyouko: string, maruki: string): Database.Database {
     CREATE TABLE names (
       kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT, name_freq INTEGER
     );
-    CREATE TABLE counter_readings (combined_kanji TEXT, reading TEXT);
+    CREATE TABLE counter_readings (
+      counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
+    );
+    INSERT INTO counter_readings VALUES ('頁', 'ページ', '四', '四頁', 'よんページ');
   `);
+  const count = db.prepare("INSERT INTO counter_readings VALUES ('冊', 'さつ', ?, ?, ?)");
+  "いっさつ にさつ さんさつ よんさつ ごさつ ろくさつ ななさつ はっさつ きゅうさつ じゅっさつ"
+    .split(" ")
+    .forEach((reading, i) => {
+      const number = "一二三四五六七八九十"[i];
+      count.run(number, `${number}冊`, reading);
+    });
   const insert = db.prepare(
     "INSERT INTO names (kanji, kana, name_type, translation, category, name_freq) VALUES (?, ?, ?, ?, 'person', 500)",
   );
@@ -473,6 +483,53 @@ describe.each([
     const reader = await open(shipped, "<p><ruby>杏子<rt>あんず</rt></ruby>は帰った。</p>");
     await reader.swap(other);
     expect(reader.repaints()).toHaveLength(0);
+  });
+
+  describe("with names and counters off and the rules for words on", () => {
+    const WORDS: JapaneseReaderSettings = {
+      ...SETTINGS,
+      readerNameFurigana: false,
+      furiganaRuleLevels: { ...SETTINGS.furiganaRuleLevels, matchWordLevel: ALL_LEVELS },
+    };
+    const COUNTS = pad("三冊を四頁まで読む。", SLICE) + pad("三冊を四頁まで読む。", SLICE);
+
+    test("a book opens without the DB, and is repainted once, where it is, when it comes", async () => {
+      const reader = await open(null, COUNTS, 0, { settings: WORDS });
+      expect(reader.openedWith).toContain("まで");
+      expect(rubyOver(reader.openedWith, "三冊")).toBeNull();
+      await reader.send({ type: "scroll", charOffset: SLICE - 5 });
+
+      await reader.swap(shipped);
+      expect(reader.repaints()).toHaveLength(1);
+      expect(reader.onPage("三冊")).toBe("さんさつ");
+      const { sliceCharOffset, targetLocalChar } = reader.last("reloadContent")!;
+      expect(sliceCharOffset! + targetLocalChar!).toBe(SLICE - 5);
+      expect(await reader.close()).toBe(SLICE - 5);
+    });
+
+    test("the counter setting takes no reading from the other one, on this page or the next", async () => {
+      const reader = await open(shipped, COUNTS, 0, { settings: WORDS });
+      const next = async () => {
+        await reader.pageRendered(SLICE - 1);
+        return rubyOver(reader.last("setNextContent")?.html, "四頁");
+      };
+      expect(reader.onPage("四頁")).toBeNull();
+      expect(await next()).toBeNull();
+      for (const [counters, reading] of [
+        [true, "よんページ"],
+        [false, null],
+        [true, "よんページ"],
+      ] as const) {
+        reader.hook.rerender({
+          extendedDb: shipped,
+          settings: { ...WORDS, readerCounterFurigana: counters },
+        });
+        await settle();
+        expect(reader.onPage("四頁")).toBe(reading);
+        expect(reader.onPage("三冊")).toBe("さんさつ");
+        expect(await next()).toBe(reading);
+      }
+    });
   });
 
   describe("work in flight when the DB changes", () => {
