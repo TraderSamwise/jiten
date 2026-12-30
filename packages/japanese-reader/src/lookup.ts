@@ -1024,6 +1024,13 @@ const SURU_WORDS = new Set(["する", "できる", "される", "させる"]);
 /** What でも is besides a particle: a conjunction, and とも a phrase. ほど is a noun as well. */
 const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
 
+/** A particle, a form of だ or an expression, as に就いて. */
+function isFunctionWord({ senses }: ReaderDictEntry): boolean {
+  return senses.some(({ partOfSpeech: tags }) =>
+    tags?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag)),
+  );
+}
+
 function isConjunction({ senses }: ReaderDictEntry): boolean {
   return senses.some(({ partOfSpeech: tags }) => tags?.includes("conj"));
 }
@@ -2204,7 +2211,7 @@ async function tapOnce(
   // 一歩 is not paid for its front. A word that is no count, 一刻 in いっこください,
   // proves nothing against 一個.
   const longerCountStarts = new Set<number>();
-  // The が of 天気がよい, known from 気がよい. No longer word begins there, as がよい 通い.
+  // The が of 天気がよい, known from 気がよい. No noun or verb begins there, as がよい 通い, but について may.
   const particlesOfCutPhrases = new Set<number>();
 
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
@@ -2229,7 +2236,6 @@ async function tapOnce(
       // than the best and a condemned span would still shield the rest.
       if (okuriganaStarts.has(start)) continue;
       const substr = text.slice(start, start + len);
-      if (len > 1 && particlesOfCutPhrases.has(start)) continue;
       if (startsInHiraganaAndReachesKatakana(substr)) continue;
       if (beginsInsideNumber(text.slice(0, start), substr)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
@@ -2293,6 +2299,7 @@ async function tapOnce(
         // stripping する is a perfectly good answer.
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
+        if (particlesOfCutPhrases.has(start)) entries = entries.filter(isFunctionWord);
         if (entries.length > 0) {
           isCut ??= await cutsWordHere(start, start + len);
           if (isCut) {

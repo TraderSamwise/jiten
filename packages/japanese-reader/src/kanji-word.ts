@@ -18,9 +18,11 @@ function edgesInsideKanji(text: string, start: number, end: number): Edge[] {
     let tail = at;
     while (tail < text.length && KANJI.test(text[tail])) tail++;
     if (head === at || tail === at) return [];
-    // 国民 in 日本国民 is no phrase, and 7日 in 7日付け and 一ヶ月 in 一ヶ月間 are counts.
+    // 国民 in 日本国民 is no phrase, and 7日 in 7日付け and ヶ月 in 2ヶ月間 are counts.
     const isStart = at === start;
-    const isPhrase = isStart ? end > tail : start < head && !isOfNumber(text[start]);
+    const isPhrase = isStart
+      ? end > tail
+      : start < head && ![...text.slice(Math.max(0, start - 1), start + 1)].some(isOfNumber);
     return isPhrase ? [{ at, isStart, head, tail }] : [];
   });
 }
