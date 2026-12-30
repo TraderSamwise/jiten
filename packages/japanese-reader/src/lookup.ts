@@ -2382,9 +2382,17 @@ async function countUnderTap(params: {
   return countReading ? answerWith(entries, counter, end, countReading) : null;
 }
 
-/** 試食会って何？ and 健太って誰 quote a noun or a name. In 夕飯作って待つ and 今行って何する is a verb. */
-const ASKS_WHAT_IT_IS =
-  /^(?:誰|だれ|どんな|どういう|(?:何|なに|どこ|いつ)(?:[？?。！!」]|だ|で|な|$))/;
+const QUESTION_WORD =
+  "(?!どうだった)(?:誰|だれ|何(?:者|歳|人|時|年|曜日)?|なに|なん|どこ|どれ|どう|いつ|いくら|いくつ)(?:から|まで)?";
+const SENTENCE_ENDS = "$|[？?。！!…」』]";
+/**
+ * 試食会って何？ and 健太って誰だよ quote a noun or a name: the question ends there. In 友達作って誰と遊ぶ and
+ * 皆笑って何だか楽しい it goes on, and って belongs to a verb.
+ */
+const ASKS_WHAT_IT_IS = new RegExp(
+  `^(?:${QUESTION_WORD}(?:${SENTENCE_ENDS}|だ(?!か)|で(?:す|しょ|した)|な[のん]|か(?:な|しら)|よ)|誰の|何それ|` +
+    `(?:どんな|どういう)(?:$|[^をにがでとは]{1,4}(?:${SENTENCE_ENDS}|だ|です|なの)))`,
+);
 
 /**
  * Whether a common verb or adjective begins at `start` with other kanji in front: 聞いた in 名前聞いた. Not where

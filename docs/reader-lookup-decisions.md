@@ -2776,7 +2776,8 @@ lifted from every reading of the piece, so その他多く is the noun 多く as
 - **A word, common or not, is all the kanji there**, 九死 in 九死のうち and 感傷 in 感傷もうけて.
 - **A longer word of the dictionary begins with it**, 毎朝出ていく, 決勝惜しくも and 二回来たる. It pays the charge, as it shows no form, and 出てい would win.
 - **The form ends in さ before ん, ま or え, or in く before ん**: 相良さん is no 良さ, 左近さま no 近さ, 健太くん no 太く and 健太さえ no 太さ.
-- **It ends in って and the text asks what that is** (`ASKS_WHAT_IT_IS`): 試食会って何？, 健太って誰. In 夕飯作って待つ and 今行って何する is a verb.
+- **It ends in って and the text asks what that is** (`ASKS_WHAT_IT_IS`): 試食会って何？, 健太って誰だよ, 健太ってどう？. The question has to end there. In
+  今行って何する, 友達作って誰と遊ぶ and 皆笑って何だか楽しい it goes on, and it is a verb.
 
 | Compared with `master`           | taps won | lost |
 | -------------------------------- | -------: | ---: |
@@ -2788,7 +2789,12 @@ Nothing else changes in the 15,237. In Bocchan and 9,790 lines of the books 103 
 
 **Accepted:** 目見れば, 相識った and 背高く are as before, as 目見, 相識 and 背高 are words. A verb that the dictionary does not have, 打沈んだ and 投込んだ, is cut before
 its last kanji, as it was. って behind a name or such a noun can be of a verb where nothing asks,
-会って in 試食会って楽しい and 太って in 健太って、, as it looks like 金払って.
+会って in 試食会って楽しい and 太って in 健太って、, as it looks like 金払って, nor where the question goes on, 陽太って何が好きなの. A verb before a question
+that ends is taken for a quotation, 電話切って何だったんだろう. And 上映会っていつだっけ and 部屋代っていくら are 会ってい and 代ってい, as before: that form wins by its length.
+
+The question words were chosen on 60 short sentences written for it, and judged once on 60 others, half verbs and half quotations each. On those others the
+first, shorter list had 25 of 30 verbs and 12 of 30 quotations right, and this one 27 and 17. None got worse. Of 11,645 places with って behind such kanji in all of
+Tatoeba and the books the two lists differ at 19, and no answer changes there: it is a matter of chat, which leaves the particles out.
 
 **Rejected:** the charge before って where the kanji is a noun suffix as well, 会, 作 and 入. It mends 試食会って楽しい too, but loses 昨日会ってきた, 夕飯作って待つ
 and 風呂入って寝る, which the texts here do not have. And no charge without the first two cases. 28 taps were won and 9 lost in the 4,000 sentences, 年老いた, 堅苦しく, 不安そう and その他多く.
