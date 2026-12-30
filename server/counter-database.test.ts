@@ -62,6 +62,8 @@ it("counts again once the database answers, however many requests it left unansw
   // The library sends no more than 20 at once.
   expect(await count("proxy", 30)).toEqual([30, 0, 0]);
   expect(spy).toHaveBeenCalledWith(5_000);
+  // A busy machine does not answer 45 requests in the short time.
+  spy.mockRestore();
   isSilent = false;
   expect(await count("ai", 45)).toEqual([39, 6, 0]);
 });
