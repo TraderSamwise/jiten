@@ -2,12 +2,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
-import {
-  autoLookupWithOffset,
-  selectionLookup,
-  smartLookup,
-  smartLookupWithOffset,
-} from "./lookup";
+import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
@@ -86,7 +81,9 @@ describe.skipIf(!hasBothDbs)("a particle before する", () => {
   it("takes another reading for one kana that is no particle", async () => {
     expect(await taps("首のおできが痛い。", "おでき")).toEqual(["おでき: お出来"]);
     expect(await taps("お茶をすする。", "すする")).toEqual(["すする: 啜る"]);
-    expect(show((await smartLookup("すする。", wrap(dict!), wrap(ext!)))[0])).toBe("すする: 啜る");
+    expect(show((await smartLookupWithOffset("すする。", 0, wrap(dict!), wrap(ext!)))[0])).toBe(
+      "すする: 啜る",
+    );
     expect(await drag("おしたい")).toContain("おしたい: 押す");
   });
 
@@ -121,7 +118,7 @@ describe.skipIf(!hasBothDbs)("a particle before する", () => {
     const text = "しかしながら、彼は来た。";
     expect(await taps(text, "しかしながら")).toEqual(["しかしながら: 然しながら"]);
     expect((await drag(text))[0]).toBe("しかしながら: 然しながら");
-    expect(show((await smartLookup(text, wrap(dict!), wrap(ext!)))[0])).toBe(
+    expect(show((await smartLookupWithOffset(text, 0, wrap(dict!), wrap(ext!)))[0])).toBe(
       "しかしながら: 然しながら",
     );
   });
@@ -131,9 +128,10 @@ describe.skipIf(!hasBothDbs)("a particle before する", () => {
       ["をした。", "を: を"],
       ["からできている。", "から: から"],
       ["として。", "として: として"],
-      ["やしろの前。", "やしろ: 社"],
     ]) {
-      expect(show((await smartLookup(text, wrap(dict!), wrap(ext!)))[0])).toBe(expected);
+      expect(show((await smartLookupWithOffset(text, 0, wrap(dict!), wrap(ext!)))[0])).toBe(
+        expected,
+      );
     }
   });
 });

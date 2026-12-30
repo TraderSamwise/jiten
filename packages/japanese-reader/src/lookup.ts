@@ -1117,13 +1117,18 @@ async function cutsWordAtStart(
   if (front === "と") return false;
   const left = word.slice(front.length);
   if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) return false;
-  // The next word may be of one kana, この子 and その木, or begin with it.
-  if (/^[こそあど]の$/.test(front) && left.length === 1) return false;
+  // この子 and その木 in kana are not 海鼠子 and その気.
+  if (/^[こそあど]の$/.test(front)) return false;
 
   const rest = text.slice(start + front.length);
   const reachesFurther: string[] = [];
   for (let len = left.length + 1; len <= Math.min(rest.length, 8); len++) {
-    reachesFurther.push(rest.slice(0, len));
+    const next = rest.slice(0, len);
+    // あ of やあジョン and what follows is not 味.
+    if (startsInHiraganaAndReachesKatakana(next, rest.slice(len, len + 2))) break;
+    // また|なのか is not またな.
+    if (isSeveralWordsInKana(next)) return false;
+    reachesFurther.push(next);
   }
   await prefetch(reachesFurther);
   for (const candidate of reachesFurther.flatMap(deinflect)) {
@@ -2207,82 +2212,6 @@ async function findBoundaryWord(
 }
 
 /**
- * Full word lookup pipeline: generate candidates from text, search dictionary,
- * deduplicate, and return results ordered by match length.
- */
-export async function smartLookup(
-  text: string,
-  dictDb: ReaderSqlDb,
-  extDb?: ReaderSqlDb | null,
-): Promise<LookupResult[]> {
-  const { lookupOnce } = makeEntryCache(dictDb);
-  const maxLen = Math.min(text.length, 15);
-  const substrings = generateSubstrings(text, maxLen);
-  const counterHints = await buildCounterHintMap(substrings, extDb);
-  const results: LookupResult[] = [];
-  const seenEntryIds = new Set<number>();
-
-  for (const substr of substrings) {
-    // Nothing stands before the first word, so what is written so is it: 社 and not や for やしろ.
-    const isWritten = (await lookupOnce(substr)).some((entry) => !entryInflects(entry));
-    const split = isWritten ? null : await wordAndSuru(substr, lookupOnce);
-    if (split) return [split.word];
-    const inOrder = await inOrderOfUse(deinflect(substr), lookupOnce);
-    const [written] = sortEntriesForMatchedSurface(
-      await lookupOnce(substr),
-      substr,
-      text.slice(substr.length),
-      counterHints.get(substr),
-    );
-    // Only the first character of a paragraph comes here, so nothing stands before it.
-    const rather =
-      written && !hasKanji(substr)
-        ? await findInflectedRather(written, inOrder, substr, "", lookupOnce)
-        : null;
-    const candidates = rather ? [rather, ...inOrder.filter((other) => other !== rather)] : inOrder;
-    let literalMatched = false;
-
-    for (const candidate of candidates) {
-      const guessed = candidateIsGuess(candidate);
-      if (guessed && literalMatched) continue;
-      const allEntries = entriesAGuessMayLandOn(candidate, await lookupOnce(candidate.word));
-      if (!guessed && allEntries.length > 0) literalMatched = true;
-
-      const newEntries = allEntries.filter((e) => !seenEntryIds.has(e.id));
-
-      if (newEntries.length > 0) {
-        const sortedEntries = await usualWordOfLoneKanjiFirst({
-          dictDb,
-          before: "",
-          matchedText: substr,
-          after: text.slice(substr.length),
-          entries: sortEntriesForMatchedSurface(
-            newEntries,
-            substr,
-            text.slice(substr.length),
-            counterHints.get(substr),
-            candidate.word,
-          ),
-        });
-        for (const e of newEntries) seenEntryIds.add(e.id);
-        results.push(
-          asWordLookupResult({
-            matchedText: substr,
-            entries: sortedEntries,
-            deinflectReasons: candidate.reasons,
-          }),
-        );
-      }
-    }
-
-    // Stop as soon as we find the longest match — no sub-word noise
-    if (results.length > 0) break;
-  }
-
-  return results;
-}
-
-/**
  * Tap lookup with backward context. Tries substrings that contain the
  * tap position, longest first, preferring starts at/near the tap offset.
  *
@@ -2780,18 +2709,6 @@ async function tapOnce(
     if (split) return [{ ...split.suru, matchStart: suruStart }];
   }
   return [asWordLookupResult({ ...result, matchedText: text.slice(start, start + length) })];
-}
-
-export async function autoLookup(
-  text: string,
-  dictDb: ReaderSqlDb,
-  extDb?: ReaderSqlDb | null,
-): Promise<LookupResult[]> {
-  const [wordResults, nameResults] = await Promise.all([
-    smartLookup(text, dictDb, extDb),
-    extDb ? nameLookup(text, extDb) : Promise.resolve([]),
-  ]);
-  return chooseAutoLookupResults(wordResults, nameResults);
 }
 
 export async function autoLookupWithOffset(
