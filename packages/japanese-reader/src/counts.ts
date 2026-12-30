@@ -71,7 +71,7 @@ export interface CountOnPage {
 
 /** A number, the one before it and the comma between them: 五 is fifteen in 十四、五歳. */
 const RANGE =
-  /([0-9０-９〇一二三四五六七八九十百千万億兆]+)[、,，・]([0-9０-９〇一二三四五六七八九十百千万億]+)$/;
+  /([0-9０-９〇一二三四五六七八九十百千万億兆]+)[、,，・]([0-9０-９〇一二三四五六七八九十百千万億][0-9０-９,，〇一二三四五六七八九十百千万億]*)$/;
 const POWERS = ["", "十", "百", "千", "万", "億"];
 
 /** Whether `number` only goes on from the end of the one before: 十四、五, 百四、五十. Not 二、三 or 10、11. */
@@ -109,9 +109,9 @@ export function countAt(text: string, at: number): CountOnPage | null {
       digits,
     );
     if (isGroup && /[0-9０-９〇一二三四五六七八九][,，、]$/.test(before)) return null;
-    // 40分の1 and 五万分一 are fractions, but 十分一人で is not.
+    // 40分の1, 五万分一 and 百万分率 are fractions, but 十五分一〇秒 and 十分一人で are not.
     const isFraction =
-      /^([のノ][0-9０-９〇一二三四五六七八九十百千万億]|[一1１](?![\u4e00-\u9fff]))/;
+      /^([のノ][0-9０-９〇一二三四五六七八九十百千万億]|率|一(?![〇つ\u4e00-\u9fff]))/;
     if (counter === "分" && isFraction.test(text.slice(end))) return null;
     // Minutes have no 第, so 分 is of 分団 in 第2分団.
     if (counter === "分" && before.endsWith("第")) return null;
