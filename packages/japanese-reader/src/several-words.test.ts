@@ -55,8 +55,7 @@ async function drag(sentence: string) {
 }
 
 const EVERY_LEVEL = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
-async function furigana(text: string) {
-  const html = plainTextToHtml(text);
+async function furigana(text: string, html = plainTextToHtml(text)) {
   const kanji = { all: true, chars: new Set<string>() };
   const words = { includeNames: false, includeCounters: false };
   const surfaces = extractSurfacesFromHtml(html, kanji);
@@ -138,6 +137,10 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
     ["、", true],
     ["雨だ", true],
     [" 雨だ", true],
+    ["\nと彼は言った", false],
+    ["\r\nと彼は言った", false],
+    ["）と", false],
+    ["】", false],
   ])("before %j", (after, isNone) => {
     expect(isNoGreeting("今日は", after)).toBe(isNone);
     expect(isNoGreeting("今晩は", after)).toBe(isNone);
@@ -158,11 +161,25 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
     });
 
     it.each([
+      ["<p>今日は</p><p>と言う</p>", "こんにち"],
+      ["<p>今日は<br>と言う</p>", "こんにち"],
+      ["<h4>今日は</h4>と言う", "こんにち"],
+      ["<ul><li>今日は</li><li>と言う</li></ul>", "こんにち"],
+      ["<p>（今日は）と言う</p>", "こんにち"],
+      ["<p>今日は<b>雨</b>だ</p>", "きょう"],
+      ["<p>今日は<ruby>雨<rt>あめ</rt></ruby>だ</p>", "きょう"],
+    ])("the furigana in %s", async (html, expected) => {
+      expect((await furigana("", html))[0]).toBe(expected);
+    });
+
+    it.each([
       ["[今日は]雨だ。", ["今日 きょう", "は は"]],
       ["[今日はしない]。", ["今日 きょう", "は は", "しない する"]],
       ["「[今日は]。」", ["今日は こんにちは"]],
       ["「[今晩は]」", ["今晩は こんばんは"]],
       ["[今晩は]早く寝る。", ["今晩 こんばん", "は は"]],
+      ["[今日は]\nと彼は言った。", ["今日は こんにちは"]],
+      ["（[今日は]）", ["今日は こんにちは"]],
     ])("a tap in %s", async (sentence, expected) => {
       expect(await taps(sentence)).toEqual(expected);
       expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
@@ -174,6 +191,8 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
       ["[今日はする]。", ["今日 きょう", "は は", "する する"]],
       ["[今日]は雨だ。", ["今日 きょう"]],
       ["「[今日は]。」", ["今日は こんにちは"]],
+      ["[今日は]\nと彼は言った。", ["今日は こんにちは"]],
+      ["（[今日は]）", ["今日は こんにちは"]],
     ])("a drag over %s", async (sentence, expected) => {
       expect(await drag(sentence)).toEqual(expected);
     });

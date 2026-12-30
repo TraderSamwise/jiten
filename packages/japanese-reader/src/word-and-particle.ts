@@ -23,12 +23,16 @@ export function mayBeSeveralWords(text: string): boolean {
   return isSeveralWordsInKana(text) || wordsInFront(text).length > 0;
 }
 
+export function isGreeting(word: string): boolean {
+  return /^今[日晩]は$/.test(word);
+}
+
 /**
  * Whether `word` is 今日 or 今晩 and は, and not the greeting it is listed as. A greeting is all of its
- * clause, 「今日は。」, and so nothing goes on `after` it, not even a comma.
+ * clause, 「今日は。」, and so nothing goes on `after` it, not even a comma. A line may end with it.
  */
 export function isNoGreeting(word: string, after: string): boolean {
-  return /^今[日晩]は$/.test(word) && !/^(?:[。．！？!?」』…―—]|$)/.test(after);
+  return isGreeting(word) && !/^(?:[。．！？!?」』）)】〕］》〉”"…―—\r\n]|$)/.test(after);
 }
 
 function wordBeforeParticle(text: string): string | null {

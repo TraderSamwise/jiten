@@ -1,6 +1,7 @@
 import {
   type ReaderKanjiCharacter,
   classifyReaderReadingPattern,
+  characterBehind,
   decodeHtmlEntities,
   isInsidePair,
   isJapaneseTextAt,
@@ -17,7 +18,12 @@ import { getKanjiBatchAsync } from "./furigana-db";
 import { comparableReading } from "./old-kana";
 import type { ReaderBookmarkMembership } from "./types";
 import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
-import { isNoGreeting, mayBeSeveralWords, withoutWordAndParticle } from "./word-and-particle";
+import {
+  isGreeting,
+  isNoGreeting,
+  mayBeSeveralWords,
+  withoutWordAndParticle,
+} from "./word-and-particle";
 
 const BATCH_SIZE = 500;
 const MAX_SURFACE_LENGTH = 10;
@@ -467,6 +473,7 @@ function shownReading(
  * trusting that two different scanners counted to the same number.
  */
 function confirmRuns(
+  html: string,
   runs: VisibleRun[],
   isWord: (surface: string) => boolean,
   partsOfPhrase: (token: string, before: string) => PhrasePart[],
@@ -475,10 +482,12 @@ function confirmRuns(
   const standings = new Map<string, Standing>();
   const occurrences = new Map<string, RunOccurrence[]>();
   const rubiesOf = new Map<string, Map<number, Ruby>[]>();
-  for (const { chars, ruby } of runs) {
+  const placesOf = new Map<string, number[][]>();
+  for (const { chars, at, ruby } of runs) {
     const text = chars.join("");
     const byStart = new Map(ruby.map((one) => [one.start, one]));
     rubiesOf.set(text, [...(rubiesOf.get(text) ?? []), byStart]);
+    placesOf.set(text, [...(placesOf.get(text) ?? []), at]);
   }
   for (const [runText, rubies] of rubiesOf) {
     const chars = runText.split("");
@@ -486,7 +495,10 @@ function confirmRuns(
     const confirm = (start: number, length: number, listedReading: string | null = null) => {
       const surface = runText.slice(start, start + length);
       const [before = "", after = ""] = [chars[start - 1], chars[start + length]];
-      if (isNoGreeting(surface, after)) return;
+      // The run ends before the mark that says so, and 今日は、 is the same run as 今日は。 is.
+      const isToday = (at: number[]) =>
+        isNoGreeting(surface, characterBehind(html, at[start + length - 1] + 1));
+      if (isGreeting(surface) && placesOf.get(runText)!.some(isToday)) return;
       const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
       const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
       const onPage = [...new Set(readings.filter((reading) => reading !== null))].sort();
@@ -969,7 +981,7 @@ export async function analyseHtmlForBookmarks(
     }));
   };
 
-  const occurrences = confirmRuns(runs, isWord, partsOfPhrase, refusedAt);
+  const occurrences = confirmRuns(html, runs, isWord, partsOfPhrase, refusedAt);
 
   return {
     wordRows,

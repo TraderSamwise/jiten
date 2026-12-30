@@ -51,6 +51,32 @@ const BLOCKS =
   "address|article|aside|blockquote|body|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|" +
   "footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|tfoot|thead|tr|ul";
 
+const BREAKS_LINE = new RegExp(`^(?:br|${BLOCKS})$`, "i");
+
+/**
+ * The character that stands at `at` on the page or next behind it, whatever tags and readings are between.
+ * A line break where a line or a block ends there, and nothing at the end.
+ */
+export function characterBehind(html: string, at: number): string {
+  const tag = /<\/?([a-z][a-z0-9]*)\b[^>]*>|<!--[\s\S]*?-->/iy;
+  const entity = /&(?:#x[\da-f]+|#\d+|[a-z]+);/iy;
+  for (let i = at; i < html.length; ) {
+    tag.lastIndex = entity.lastIndex = i;
+    const [whole, name = ""] = tag.exec(html) ?? [];
+    if (whole === undefined) {
+      const written = entity.exec(html)?.[0];
+      return written ? decodeHtmlEntities(written) : String.fromCodePoint(html.codePointAt(i)!);
+    }
+    if (BREAKS_LINE.test(name)) return "\n";
+    i += whole.length;
+    if (/^<r[tp]\b/i.test(whole)) {
+      const end = html.slice(i).search(new RegExp(`</${name}\\s*>`, "i"));
+      if (end >= 0) i += end;
+    }
+  }
+  return "";
+}
+
 /** The text of a web page, on the lines a browser would show it on, with its readings. */
 export function webPageToText(html: string): string {
   const flat = html

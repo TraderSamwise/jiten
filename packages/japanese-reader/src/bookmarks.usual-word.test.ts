@@ -220,6 +220,12 @@ describe("a saved word is marked inside a phrase of the dictionary", () => {
     ["ここに来る。", "ここ", ["ここ"]],
     ["今日は雨だ。", "こんにちは", []],
     ["「今日は。」", "こんにちは", ["今日は"]],
+    ["（今日は）", "こんにちは", ["今日は"]],
+    ["今日は<br>と彼を", "こんにちは", ["今日は"]],
+    ["今日は、雨だ。", "こんにちは", []],
+    ["「今日は。」と今日は、雨だ。", "こんにちは", ["今日は"]],
+    // The page is painted by the text of a run, which is the same in both.
+    ["「今日は。」「今日は、雨だ。」", "こんにちは", []],
   ])("%s with %s saved, which in kana is several words", async (text, word, painted) => {
     expect(await marked(text, word)).toEqual(painted);
   });
