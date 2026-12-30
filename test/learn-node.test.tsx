@@ -411,6 +411,7 @@ describe("answering a question", () => {
       entryId: 0,
       kanjiLiteral: "一",
       practiceMode: "rtk_recognise",
+      resetHour: 3,
       correct: true,
     });
     expect(h.recordConfusion).not.toHaveBeenCalled();
@@ -421,12 +422,12 @@ describe("answering a question", () => {
 
     fireEvent.click(screen.getByText("wrong"));
     expect(h.recordConfusion).toHaveBeenCalledTimes(1);
-    const [, a, b, type] = h.recordConfusion.mock.calls[0] as unknown[];
+    const [, a, b, type, resetHour] = h.recordConfusion.mock.calls[0] as unknown[];
     expect([a, b]).toEqual([
       { entryId: 0, kanjiLiteral: "一" },
       { entryId: 0, kanjiLiteral: "五" },
     ]);
-    expect(type).toBe("visual_kanji");
+    expect([type, resetHour]).toEqual(["visual_kanji", 3]);
   });
 
   it("brings a missed question back later in the node", async () => {
@@ -688,6 +689,7 @@ describe("assembling", () => {
     expect(h.logPracticeEvent.mock.calls[0][1]).toMatchObject({
       kanjiLiteral: "一",
       practiceMode: "rtk_assemble",
+      resetHour: 3,
       correct: true,
     });
     // Tapping the parts out of order is not mistaking one kanji for another.
@@ -727,6 +729,7 @@ describe("writing", () => {
     fireEvent.click(screen.getByText("blank"));
     expect(h.logPracticeEvent.mock.calls[0][1]).toMatchObject({
       practiceMode: "rtk_write",
+      resetHour: 3,
       correct: false,
       typedAnswer: "missed",
     });

@@ -38,8 +38,9 @@ import {
 import { X, Settings } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
 import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import {
+  dayResetHourAtom,
   fillBlankPlayAudioAtom,
   fillBlankShowEnglishAtom,
   fillBlankShowFuriganaAtom,
@@ -68,6 +69,7 @@ function FillBlankScreen() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
+  const dayResetHour = useAtomValue(dayResetHourAtom);
   const [showFurigana, setShowFurigana] = useAtom(fillBlankShowFuriganaAtom);
   const [showEnglish, setShowEnglish] = useAtom(fillBlankShowEnglishAtom);
   const [playAudio, setPlayAudio] = useAtom(fillBlankPlayAudioAtom);
@@ -213,6 +215,7 @@ function FillBlankScreen() {
         entryId: round.entry.id,
         listId,
         practiceMode: "fill_blank_game",
+        resetHour: dayResetHour,
         correct: isCorrect,
         assisted: false,
         responseMs: Date.now() - roundStartTime.current,
