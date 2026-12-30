@@ -213,8 +213,10 @@ const WITH_NOTES = new RegExp(
 );
 
 /** Room for so many characters, but for at most half a line: on a small phone some leave too little. */
-function indentOf(characters: string): string {
-  return `min(${characters}em, 50%)`;
+function indentOf(characters: string, scale = 1): string {
+  // They are characters of the text, also in a heading, which is `scale` times their size.
+  const size = scale === 1 ? characters : (Number(characters) / scale).toFixed(2);
+  return `min(${size}em, 50%)`;
 }
 
 /** Where the first line of a block begins, from where the others do. The two must leave room. */
@@ -280,7 +282,13 @@ const HANGING_NOTE = /^\[#(?:(\d+)字下げ|改行天付き)、折り返して(\
  * The markup for a note, after `html`, the part of the paragraph before it, which ends in `text`
  * and is only space if the note `isFirst`.
  */
-function withNote(html: string, note: string, text: string, isFirst: boolean): string {
+function withNote(
+  html: string,
+  note: string,
+  text: string,
+  isFirst: boolean,
+  scale: number,
+): string {
   // The dots or the line go on the word before the note, which only repeats it.
   const [, quoted = "", left, dots] = EMPHASIS_NOTE.exec(note) ?? [];
   const word = textOf(readLine(quoted, "aozora"));
@@ -294,30 +302,32 @@ function withNote(html: string, note: string, text: string, isFirst: boolean): s
   const open = (style: string) => `${before}<span style="${style}">${html.slice(before.length)}`;
   const indent = /^［＃([\d０-９]+)字下げ］$/.exec(note)?.[1].normalize("NFKC");
   if (indent)
-    return open(`${isFirst ? "display: block; " : ""}margin-inline-start: ${indentOf(indent)}`);
+    return open(
+      `${isFirst ? "display: block; " : ""}margin-inline-start: ${indentOf(indent, scale)}`,
+    );
   const [, first = "0", others] = HANGING_NOTE.exec(note.normalize("NFKC")) ?? [];
   if (others && isFirst) {
-    const hanging = hangingOf(Number(first) - Number(others));
+    const hanging = hangingOf(+((Number(first) - Number(others)) / scale).toFixed(2));
     return open(
-      `display: block; margin-inline-start: ${indentOf(others)}; text-indent: ${hanging}`,
+      `display: block; margin-inline-start: ${indentOf(others, scale)}; text-indent: ${hanging}`,
     );
   }
   const [atEnd, raised = "0"] = /^［＃地(?:付き|から([\d０-９]+)字上げ)］$/.exec(note) ?? [];
   if (atEnd) {
     // After other text it is on a line of its own, as in the markup that Aozora makes of it.
-    const room = indentOf(raised.normalize("NFKC"));
+    const room = indentOf(raised.normalize("NFKC"), scale);
     return open(`display: block; text-align: end; margin-inline-end: ${room}`);
   }
   return note === "［＃字下げ終わり］" ? `${html}</span>` : html;
 }
 
-function piecesToHtml(pieces: Piece[]): string {
+function piecesToHtml(pieces: Piece[], scale = 1): string {
   let html = "";
   /** What `html` ends in, up to where any markup is. */
   let plain = "";
   let isFirst = true;
   for (const { text, word, reading, note } of pieces) {
-    if (note) html = withNote(html, note, plain, isFirst);
+    if (note) html = withNote(html, note, plain, isFirst, scale);
     else if (word) html += `<ruby>${piecesToHtml(word)}<rt>${escapeHtmlText(reading!)}</rt></ruby>`;
     else html += escapeHtmlText(text);
     plain = note || word ? "" : plain + text;
@@ -327,10 +337,15 @@ function piecesToHtml(pieces: Piece[]): string {
 }
 
 const HEADING_NOTE = /^［＃(?:「(.*)」は)?([大中小])見出し］$/;
-const HEADINGS: Record<string, string> = { 大: "o", 中: "naka", 小: "ko" };
+/** The class of each size, as in the markup of a download, and how it compares with the text. */
+const HEADINGS: Record<string, { name: string; scale: number }> = {
+  大: { name: "o-midashi", scale: 1.17 },
+  中: { name: "naka-midashi", scale: 1 },
+  小: { name: "ko-midashi", scale: 0.83 },
+};
 
-/** The class of a paragraph that is all a heading, named as in the markup of a download. */
-function headingClass(pieces: Piece[]): string {
+/** What a paragraph is if all of it is a heading. */
+function headingOf(pieces: Piece[]) {
   const shown = textOf(pieces).trim();
   const last = pieces.findIndex(({ note }) => /見出し終わり］$/.test(note ?? ""));
   let isOpen = false;
@@ -341,9 +356,8 @@ function headingClass(pieces: Piece[]): string {
     const heading = quoted
       ? readLine(quoted, "aozora")
       : pieces.slice(i, last < i ? undefined : last);
-    if (shown && textOf(heading).trim() === shown) return ` class="${HEADINGS[size]}-midashi"`;
+    if (shown && textOf(heading).trim() === shown) return HEADINGS[size];
   }
-  return "";
 }
 
 /** The page's HTML for text of a book, a paragraph for each line that is not blank. */
@@ -351,10 +365,11 @@ export function bookTextToHtml(text: string, format: TextFormat): string {
   const html: string[] = [];
   let paragraph: Piece[] = [];
   const endParagraph = () => {
-    if (paragraph.length > 0)
-      html.push(
-        `<p${headingClass(paragraph)}>${toFullwidthPunctuation(piecesToHtml(paragraph))}</p>`,
-      );
+    if (paragraph.length > 0) {
+      const { name, scale } = headingOf(paragraph) ?? {};
+      const content = toFullwidthPunctuation(piecesToHtml(paragraph, scale));
+      html.push(`<p${name ? ` class="${name}"` : ""}>${content}</p>`);
+    }
     paragraph = [];
   };
 

@@ -223,6 +223,17 @@ describe("Indent annotations", () => {
     });
 
     test.each([
+      ["大", "1.71em"],
+      ["中", "2em"],
+      ["小", "2.41em"],
+    ])("is indented by characters of the text, whatever its own size: %s", (size, indent) => {
+      expect(parts(`［＃２字下げ］犬［＃「犬」は${size}見出し］`)).toContain(`min(${indent}, 50%)`);
+      expect(parts(`［＃地から２字上げ］犬［＃「犬」は${size}見出し］`)).toContain(
+        `margin-inline-end: min(${indent}, 50%)`,
+      );
+    });
+
+    test.each([
       ["a heading that is a part of its line", "註［＃「註」は大見出し］（本文が続く。）"],
       ["one in the line, 窓見出し", "註［＃「註」は窓大見出し］"],
       ["one that goes on, 同行見出し", "［＃同行中見出し］一［＃同行中見出し終わり］本文。"],
