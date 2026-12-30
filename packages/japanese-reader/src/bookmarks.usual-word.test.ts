@@ -39,6 +39,7 @@ const WORDS: [string, string, string, number | null, string?][] = [
   ["歳*", "さい", "ctr", 3],
   ["年* 歳", "とし", "n", 5],
   ["人*", "ひと", "n", 5],
+  ["人*", "にん", "ctr", 5],
   ["人々*", "ひとびと", "n", 5],
   ["家*", "いえ", "n", 5],
   ["家*", "うち", "n", 5],
@@ -158,6 +159,7 @@ describe("a saved word is marked where its spelling means it", () => {
     ["街を", "まち", "がい"],
     ["的を", "まと", "てき"],
     ["歳を", "とし", "さい"],
+    ["人を", "ひと", "にん"],
     ["行った", "いく", "おこなう"],
     ["居る", "いる", "おる"],
   ])("%s is %s, and not %s", async (text, usual, other) => {
@@ -183,6 +185,7 @@ describe("a saved word is marked where its spelling means it", () => {
       expect(await marked(`${before}中を`, "ちゅう")).toEqual(["中"]);
     }
     expect(await marked("・中を", "ちゅう")).toEqual([]);
+    expect(await marked("12人を", "にん")).toEqual(["人"]);
   });
 
   it("marks a word with 々 whole, and not the kanji in it", async () => {
