@@ -43,6 +43,7 @@ import {
   scoreKanaSpelling,
   sortByScoreAndUse,
   usageOfForm,
+  withoutImpossibleForms,
   wordOfLoneKanji,
   type Usage,
 } from "./usage";
@@ -977,23 +978,46 @@ function makeEntryCache(dictDb: ReaderSqlDb) {
 
 type LookupWord = (word: string) => Promise<ReaderDictEntry[]>;
 
-/** `deinflect` finds 行う at 行った before 行く. See `commonerFirst`. */
+/**
+ * `deinflect` finds 行う at 行った before 行く, see `commonerFirst`. 話している is the common verb 話す, and
+ * not 話 with する, which 話 is not listed with. こうしている stays 斯う, as 抗す is rare.
+ */
 async function inOrderOfUse(
   candidates: TapCandidate[],
   lookupOnce: LookupWord,
 ): Promise<TapCandidate[]> {
   const usage = new Map<TapCandidate, Usage>();
+  const commonVerbs = new Set<TapCandidate>();
+  const nounsWithSuru = new Set<TapCandidate>();
   for (const candidate of candidates) {
     if (candidate.reasons.length === 0) continue;
     const { word } = candidate;
-    const verbs = (await lookupOnce(word)).filter(
+    const entries = await lookupOnce(word);
+    const viaSuru = candidate.reasons.includes(SURU_NOUN_REASON);
+    // 落ちたりもしている is も and している and not 燃やす, and もうしている is もう and not 申す.
+    const isNoNoun = isParticle(word, entries) || (!hasKanji(word) && entries.some(isAdverbInKana));
+    if (viaSuru && !isNoNoun && !entries.some(entryTakesSuru)) nounsWithSuru.add(candidate);
+    const verbs = entries.filter(
       (entry) => usageOfForm(entry, word) && entryAdmitsTapInflection(candidate, entry),
     );
     const [likeliest] = sortByScoreAndUse(verbs, word, () => 0);
     const used = likeliest && usageOfForm(likeliest, word);
     if (used) usage.set(candidate, used);
+    if (used && likeliest.common && !viaSuru) commonVerbs.add(candidate);
   }
-  return commonerFirst(candidates, (candidate) => usage.get(candidate) ?? null);
+  const kept = withoutImpossibleForms(
+    candidates.filter((candidate) => commonVerbs.has(candidate) || nounsWithSuru.has(candidate)),
+    (candidate) => ({
+      takesEnding: commonVerbs.has(candidate),
+      inflects: false,
+      steps: candidate.reasons.length,
+      guessed: candidateIsGuess(candidate),
+    }),
+  );
+  return commonerFirst(
+    candidates.filter((candidate) => !nounsWithSuru.has(candidate) || kept.includes(candidate)),
+    (candidate) => usage.get(candidate) ?? null,
+  );
 }
 
 /** する and what stands for it in a form: できる, される and させる are entries of their own. */
@@ -1019,6 +1043,13 @@ function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
       tags.every((sense) => isParticleSense(sense) || sense.every((tag) => FUNCTION_TAGS.has(tag)))
     );
   });
+}
+
+/** もう and また, which are usually in kana. なお and みな are 直す and 見なす in なおしている and みなしている. */
+function isAdverbInKana(entry: ReaderDictEntry): boolean {
+  return (
+    kanaFit(entry) === 2 && entry.senses.some(({ partOfSpeech: tags }) => tags?.includes("adv"))
+  );
 }
 
 interface WordAndSuru {

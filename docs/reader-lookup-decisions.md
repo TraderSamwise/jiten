@@ -947,7 +947,7 @@ the dictionary, 174 of 93 spellings had a reading that no entry of that form has
 4. Where no word takes the ending all stays as it was: 野球して.
 
 The second rule is `withoutImpossibleForms` in `usage.ts`. It knows nothing of the furigana, so that the tap can ask it.
-A tap has 向って, 居ります and 勝てない right, but still answers 話している with the noun 話, 暮している with 暮れ and 祝して with 祝い.
+A tap asks it as well, for one case, see "話している is 話す, and not 話 with する". It still answers 祝して with 祝い.
 
 | text                       | readings printed | impossible before | after | changed |
 | -------------------------- | ---------------: | ----------------: | ----: | ------: |
@@ -2509,6 +2509,42 @@ same. A saved 寝る, 見る or 食べる is now marked in 寝れない, 見れ�
 - **The rule as no guess.** 1,142 taps change, and many for the worse: あきれた as 飽きる, ひきいれて as 率いる, 寝れない as 寝る.
 - **Stems with a kanji only.** That finds nothing wrong either, but loses やめれない, あげれる, とめれる, つけれる and かけれる, 8 places.
 - **A guess marks only what nothing else reads**, in `bookmarks.ts`. It keeps 飽きる out of あきれた, but also a saved 思う out of 思わぬ.
+
+### 話している is 話す, and not 話 with する
+
+Any noun can stand before する, so 話している was 話 with する on a tap and in a drag (JTN-235), 出している 出, みなしている 皆 and 許している 許り.
+Both readings undo as many endings, and nothing asked whether 話 is listed with する. Of 32 endings tried on seven such verbs only
+ている and てる change.
+
+`inOrderOfUse` leaves the noun out now where it is not listed with する and the same characters are as near a form of a
+**common** verb. It asks `withoutImpossibleForms`, as the furigana does.
+
+- **Common**, so that こうしている stays 斯う and is not 抗す.
+- **A particle is no such noun**: 落ちたりもしている is も and している, and not 燃やす. Nor are もう and また, adverbs that are usually
+  in kana: もうしてる would be 申す and またしている 待たす. None of the texts has them, a review found them.
+- **As near**: 仲良くしよう stays 仲良く, and よくできている 良く. 勉強している is untouched, 勉強 is listed with する.
+
+Every place in Tatoeba, Bocchan, the six stories and the Aozora sample was compared where a noun not listed with する and
+する are also a form of a common verb, 65,020 places with 266,977 taps. 1,824 taps change, in 362 sentences, 話している and 話してる in half
+of them, and every sentence was read. In 5 a right answer is lost, see below. In the 4,000 sentences 15 taps and 3 drags are won and none is lost. In Bocchan
+16 taps change, 話している, 暮している and はらしている. The gate is the same, 98.3%, and so is the furigana. The marks do not ask this
+and had 話す already.
+
+**Accepted, by name:**
+
+- **何の話してるの is 話す, and was right with 話**, as を is left out in speech: 何の話してる twice, 何のお話してる, どんな話してる and アニメの話してる, 5 of
+  the 185 places with 話している or 話してる. What stands in front is not asked, and 何の話してた was 話す before.
+- 立直している is 立て直す, and was 立直 リーチ. It is not in the texts.
+
+**Still wrong, as before, with another word:**
+
+- はらしている in 瞼をはらしている is 晴らす, and was 原. 腫らす is meant and comes second.
+- 熟している of an apple and of grapes is 熟す こなす, and was the noun 熟. 熟す じゅくす comes second.
+- うつしている of a shadow is 写す, and was 鬱. 映す comes third. 投げ下している is 下す くだす, and was 下. おろす comes second.
+- としている in あおあおとしている is part of 落とす, and was of 音. 硬《こわ》ばらしている is ばらす, and was 薔薇.
+- 合している of troops, がっしている, is 合わす, and was 合い.
+- ましている stays 摩する, since ま is an adverb in kana as well: 速さをましている, and 醒《さ》ましている, cut by the brackets of its reading.
+- 手を翳して and 祝して keep a noun, as 翳す and 祝す are not common.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
