@@ -929,6 +929,51 @@ spelling of".
 - **The same order for a tap.** Tried on every tap on such a word in the two samples: 24 won and 8 lost, 何時,
   市場, 故郷 and 細々 2 each. No pure gain, and a tap shows both words.
 
+### The furigana of a form is of a word that has it
+
+2026-12-29, JTN-234. 向って had むこ over it. 向う is listed for the noun むこう and for the verb むかう, the furigana kept
+one entry for each spelling, and nothing asked whether it can take って. Fewer kana than today are not the fault:
+終る, 変る, 当る, 起る, 行なう, 表わす, 落す, 暮す and 分る were right in every form tried. In 75,399 forms of the verbs and adjectives of
+the dictionary, 174 of 93 spellings had a reading that no entry of that form has: 居ります いります, 勝てない まさてない, 切なかった
+きなかった, 祝して いわいして, 理解させる わかさせる, 話している はなししている.
+
+1. **Among the entries of one spelling, those that take the ending are asked first.** Before する all nouns are, since
+   any noun can stand there: 相対して stays あいたいして, though only そうたい is listed with する.
+2. **Among the words that a form can be of, one that inflects otherwise is left out if another takes the ending**, 勝る for
+   勝つ. A noun or an adverb yields only to a word that is as few endings away. 話 with する yields to 話す, but
+   仲良くしよう is なかよく and not 仲良い, and 極まってる stays きまってる, as Soseki has it.
+3. **A verb such as 開ける has the potential without ら as well**, 開けれない and 過ぎれない. The rules undo it for godan verbs only, so
+   that it was a form of 開く, ひらけれない, until a review found it (`takesEnding` in `usage.ts`).
+4. Where no word takes the ending all stays as it was: 野球して.
+
+The second rule is `withoutImpossibleForms` in `usage.ts`. It knows nothing of the furigana, so that the tap can ask it.
+A tap has 向って, 居ります and 勝てない right, but still answers 話している with the noun 話, 暮している with 暮れ and 祝して with 祝い.
+
+| text                       | readings printed | impossible before | after | changed |
+| -------------------------- | ---------------: | ----------------: | ----: | ------: |
+| Bocchan                    |            7,471 |                16 |     3 |      13 |
+| Aozora, 400,000 characters |           22,632 |                24 |     1 |      23 |
+| Tatoeba, 20,000 sentences  |           67,440 |                20 |     1 |      19 |
+| the 75,399 forms           |           75,399 |               174 |     3 |     276 |
+
+The five that are left in the texts are right: 極まってる, 胡座する あぐら and 来れてない. The three forms are 獲れない えれない, 獲る える without its ら,
+where とれない is meant, as before. All 55 changes in the texts were read, and 53 are better. Of the forms 175 have
+another reading, a few a worse one that is named below, and the rest another level or pattern. Of the 67,299 surfaces of Bocchan 23 change, and `yarn sweep:render`
+has 11 of 100 chunks changed. No more queries, and no difference in time that could be measured. The marks of saved words follow what is printed: 向って, 居り,
+勝てない and 話している are marked again, and 話 in 話している no longer.
+
+**Accepted, by name:** 翔けて has はばた where it had か, since the dictionary has no class for 翔ける that takes て. 点て was ともて
+and is たて, in 燈明が点て, and neither is right. 作して is なして and no longer さくして. More were found by trying words, three of them
+in none of 1.5 million characters:
+
+- **礼した, 礼して and 礼します have らい** and no longer れい: 礼す らいす is as near as 礼 with する. 礼する still has れい.
+- **没した, 没して and 没します have もっ** where they had ぼつ, and ぼっ is right. 没している is ぼっ now.
+- **仲良ければ has なかい** and no longer なかよ, as 仲良かった had before: なかいい is the first reading of 仲良い.
+- **居りゃ has お** and no longer い, once in the books, 友達が居りゃ. Either can be meant.
+- **入れり has はい** and no longer い, once in the books: 入れる has no form in り.
+
+That a word is rare is no reason to leave it out here: 祝す しゅくす is not common either, and 祝して would be いわいして again.
+
 ### A lone kanji is the word it is the usual spelling of
 
 本 had もと over it and answered もと on a tap, 字 あざ, 詩 うた, 門 と, 案 つくえ (JTN-190). A tap on 僕 answered
@@ -2318,7 +2363,8 @@ same for 500,926 spellings and pieces of text.
   かと 過渡, かとい 勝つ in かということ, いド 緯度 in すばらしいドラマ, and in the books ホホ 頬 in ホホホ. To mend the tap mends them.
 - **Words whose tags do not say that they inflect.** A tap refuses them and a drag does not, see the section before
   this one. A drag over just the word still answers it, but それはひどすぎたと思う has 火, 途 and 過ぎる, where it had 酷すぎる.
-  So have し得た, なし得た, 信ずれば, 早すぎた, 人気のあった, ざあました and って言った. None is in the 4,000 sentences. What the drag had
+  So had し得た, なし得た, 信ずれば and 早すぎた, all mended since, see "A verb on a stem lends its class". 人気のあった, ざあました and
+  って言った are still so. None is in the 4,000 sentences. What the drag had
   from that permission there and has no longer is mostly もい, でい, だとい and った.
 - どしたくない 度する in a drag that begins inside など, な[どしたくない].
 
@@ -2371,7 +2417,7 @@ character to every other in 500 sentences, asked more than 1.9 taps for a charac
 
 **Accepted, by name.** The counts are taps in all 152,571 Tatoeba sentences that have an index, unless it says otherwise:
 
-- のだ before そうだ, ろうか and けど is の. In a drag のだそうだ is の, だそう 出す and だ, and のだけれど has 抱く: 6 of 60,000 sentences.
+- のだ before そうだ, ろうか and けど is の. In a drag のだそうだ is の, だそう 出す and だ, and のだけれど has 抱く: 3 of 60,000 sentences, and のだけど 3.
 - には is に, the most frequent of all, 54 of 119 in 60,000 sentences: before はなれない, はもってこい, いろいろ, どうしても,
   まったく and たいてい. The next word mostly survives, but not 大抵 in 夏にはたいてい.
 - とき is と, 36: before いつも and いくら, behind it がくる, and in ときちょうど 基調, ときよく 清い and ときのこと 茸.
@@ -2392,6 +2438,38 @@ character to every other in 500 sentences, asked more than 1.9 taps for a charac
   before ならない, お母さん before と, 満タン before に. Part of what more it wins is その事 in
   その事故 and the like.
 - **The best answer that ends with the particle**, not the particle itself. It gave 谷 for に in 持ちだったに and とは in ことは.
+
+### A verb on a stem lends its class
+
+A tap in それはひどすぎたと思う answered 火, 途 and 過ぎる (JTN-226). It inflects a word only if its tags name a class that inflects, and
+酷すぎる is tagged `adj-pn`, which says where it stands. 1,880 entries are like this and end as a verb or an adjective can. Letting
+them all inflect matches 580,000 places in Tatoeba and the books, かった as かく 斯く and まして as まする, nearly all of it noise.
+
+What the wanted words share is their end, a verb that only follows a stem. So an entry whose tags are only `adj-f`, `adj-pn`,
+`exp`, `vz` or `v2a-s` inflects as its last verb (`inflectsAsItsLastVerb`), which reaches 93 entries:
+
+- **すぎる and 得る**, as an ichidan verb: 早過ぎる, 酷すぎる, なし得る, 変わり得る and し得る.
+- **ずる**, 88 of them, in the form of 信ずれば only. The others belong to 信じる. With all of them 残雪なおうずたかし had 応ずる.
+
+Every place where such a form can stand was tapped before and after, in all of Tatoeba, Bocchan, the six stories and a
+large Aozora sample, 405,672 sentences: 146 taps change, all were read, and four are no better. Nothing changes in the 4,000
+sentences, on taps or in drags, nor in Bocchan, and the furigana and the marking do not ask this.
+
+**Accepted, by name:**
+
+- 変ずる in 豹変ずれば, where it was 豹変, and し得る in 洩《もら》し得た, 贏《あま》し得たる and 外《はず》し得た, where it was し. The し is of もらす, あます and はずす.
+- **A verb in す written in kana before 得る**: みなし得ない, もてなし得ない and こなし得た have なし得る on a tap on なし, where they had 見なす, もてなす
+  and 熟す, and はたし得なかった and ゆるし得なかった し得る. A tap on とみなし得る did so already. It comes once in the 405,672 sentences, はたし得て,
+  and does not change there, but formal prose writes みなす like this. A guard for the kana in front would lose それはなし得ない.
+- 早過ぎる in 素早すぎた and 酷すぎる in 極悪非道すぎた, as in 素早すぎる before.
+
+**Rejected:**
+
+- **`adj-f` and `adj-pn` as `exp`, without a class.** 15 taps are lost and none won in the 4,000 sentences: そう言って became one word
+  in そう言ってくれ, 間にあります too, and 全然なかった had 然る.
+- **The same for words of four characters or more.** That keeps out 然る, but そう言う and 間にある have four as 酷すぎる has, and
+  14 of the 15 are still lost. The length does not tell them apart, the last verb does: 言う and ある are words of their own there.
+- **A class for `vz` and `v2a-s` in `posTagsToTypeMask`.** The marking of saved words asks that too, and has none for them on purpose.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
@@ -3026,7 +3104,8 @@ Wrong marks and missed places by the index of Tatoeba, 40,000 sentences, and 6,0
 | 200 words of 1,000 sentences | 17,063 → 16,476 | 7.9% → 3.6%  | 20.4% → 19.5% | 4.7% → 2.5%          | 18.9% → 19.2% |
 
 Without furigana 2,050 places of N5 to N3 are newly marked and 115 lost, with it 290 and 115: there the page
-itself shows the other word, はなし over 話している and とし over 年. Of 100 changed marks read by eye, half of them in Bocchan and
+itself shows the other word, はなし over 話している (mended since, see "The furigana of a form
+is of a word that has it") and とし over 年. Of 100 changed marks read by eye, half of them in Bocchan and
 none of them 彼 or 私, 90 are better, 8 worse and 2 neither.
 
 A slice takes about 10% longer, 265 ms for 3,000 characters in Node where it took 240, with 132 queries for 129.

@@ -1,3 +1,5 @@
+import { ANY_TYPE_MASK, posTagsToTypeMask } from "./deinflect";
+
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
 /** The same with the classes of old verbs, 得る うる. No rule undoes those. */
@@ -241,6 +243,51 @@ export function isClearlyFormOf(
   { entry, word }: { entry: UsedWord; word: string },
 ): boolean {
   return isClearlyLikelier(usageOfForm(other.entry, other.word), usageOfForm(entry, word));
+}
+
+const ICHIDAN = posTagsToTypeMask(["v1"]);
+
+/**
+ * Whether an entry of the class `typeMask` has the form that was undone to `word`. The rules have the
+ * potential without ら for godan verbs only, and 開けれない and 過ぎれない are of ichidan ones.
+ */
+export function takesEnding(
+  typeMask: number,
+  { word, entryMask, reasons }: { word: string; entryMask: number; reasons: readonly string[] },
+): boolean {
+  if (entryMask === ANY_TYPE_MASK || (typeMask & entryMask) !== 0) return true;
+  return (typeMask & ICHIDAN) !== 0 && reasons.at(-1) === "potential" && word.endsWith("る");
+}
+
+/** One word that a surface can be a form of. */
+interface FormOfWord {
+  /** Whether its entry takes the ending that is on the page. */
+  takesEnding: boolean;
+  /** Whether it has a class that some rule undoes. Nouns, adverbs and verbs of old classes have none. */
+  inflects: boolean;
+  /** How many endings were undone to reach it. */
+  steps: number;
+  guessed: boolean;
+}
+
+/**
+ * `candidates` without the words that cannot have the form on the page, where another one can: 勝てない
+ * is 勝つ and not 勝る. A noun may have する though the dictionary does not say so, 仲良くしよう, and yields only
+ * to a word that is as near: 話している is 話す, and not 話 with する.
+ */
+export function withoutImpossibleForms<T>(
+  candidates: readonly T[],
+  formOf: (candidate: T) => FormOfWord,
+): T[] {
+  const forms = candidates.map(formOf);
+  return candidates.filter((_, i) => {
+    const { takesEnding, inflects, steps, guessed } = forms[i];
+    if (takesEnding) return true;
+    return !forms.some(
+      (other) =>
+        other.takesEnding && other.guessed === guessed && (inflects || other.steps <= steps),
+    );
+  });
 }
 
 /**
