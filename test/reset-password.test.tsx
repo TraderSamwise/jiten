@@ -295,6 +295,11 @@ it("says so for a sign-up too", async () => {
   click("Verify Email");
   await sees(/could not be reached/);
   clerk.server.isOnline = true;
+  const finish = script.attempt_verification;
+  script.attempt_verification = () => ({ status: "missing_requirements" });
+  click("Verify Email");
+  await sees("Verification failed");
+  script.attempt_verification = finish;
   click("Verify Email");
   await waitFor(() => expect(h.setActive).toHaveBeenCalledWith({ session: "session" }));
 });

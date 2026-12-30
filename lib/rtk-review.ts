@@ -56,7 +56,7 @@ export async function ensureRtkReviewList(userDb: WrappedUserDb): Promise<void> 
 }
 
 export interface RtkReviewCounts {
-  /** Cards the session will ask today because they are due. */
+  /** Cards the session can ask at once because they are due. */
   due: number;
   /** Graduated frames FSRS has never shown. */
   unseen: number;
@@ -81,10 +81,10 @@ export interface RtkReviewCounts {
 }
 
 /**
- * What Review will actually ask, counted the way the engine queues it: a
- * learning card is due against the clock, a review card against the end of the
- * logical day, and a new card is one FSRS has never rated. Counting all three
- * against the end of the day would promise cards the session then withholds.
+ * What Review can ask at once: a learning card is due against the clock, a
+ * review card against the end of the logical day, and a new card is one FSRS
+ * has never rated. A learning card whose step ends later today is waited for in
+ * the session; the pane says when that is (`nextDueAt`).
  *
  * One statement, conditional aggregates: five would bind the 56 ids five times
  * and walk the table five times, on a screen that reloads on every focus.
@@ -106,7 +106,7 @@ export async function rtkReviewCounts(
   }>(
     `SELECT
        SUM(CASE WHEN state IN (1, 3) AND due <= ? THEN 1 ELSE 0 END)
-         + SUM(CASE WHEN state = 2 AND due <= ? THEN 1 ELSE 0 END) AS due,
+         + SUM(CASE WHEN state = 2 AND due < ? THEN 1 ELSE 0 END) AS due,
        -- simple_stage IS NULL for the same reason the queue has it: a lesson
        -- list left in simple_srs keeps its answered cards at state 0.
        SUM(CASE WHEN state = 0 AND simple_stage IS NULL THEN 1 ELSE 0 END) AS unseen,
@@ -116,7 +116,7 @@ export async function rtkReviewCounts(
        -- would name a moment that has gone as the next one coming.
        MIN(CASE
              WHEN state IN (1, 3) AND due > ? THEN due
-             WHEN state = 2 AND due > ? THEN due
+             WHEN state = 2 AND due >= ? THEN due
            END) AS next_due
      FROM srs_cards
      WHERE ${scope.clause} AND deleted_at IS NULL`,
@@ -151,7 +151,7 @@ export function nextCardLine(
   const next = new Date(nextDueAt);
   if (Number.isNaN(next.getTime())) return "Every crowned frame is scheduled.";
   const cutoff = new Date(dueThrough);
-  if (next <= cutoff) return `Next card in ${formatInterval(next, now)}.`;
+  if (next < cutoff) return `Next card in ${formatInterval(next, now)}.`;
   const [today, day] = [cutoff, next].map((end) => new Date(end.getTime() - 1));
   const days = countDays(today, day, resetHour);
   return days <= 1 ? "Next card tomorrow." : `Next card in ${days} days.`;

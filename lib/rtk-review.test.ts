@@ -209,8 +209,8 @@ describe("counting what the review will ask", () => {
   });
 
   it("does not count a learning card due later today", async () => {
-    // state 1 is measured against the clock: the session will not ask it yet,
-    // so promising it on the tab would be a lie.
+    // state 1 is measured against the clock: the session waits for it, and the
+    // tab says when it comes instead of counting it.
     await card({ id: "a", list: lessonListId(1), state: 1, due: iso(2 * HOUR) });
     expect(await rtkReviewCounts(db, RESET_HOUR)).toMatchObject({ due: 0 });
   });

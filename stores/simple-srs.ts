@@ -51,18 +51,20 @@ export function srsEpochDaysToDate(days: number): Date {
   return new Date(MAC_EPOCH_MS + days * 24 * 3600 * 1000);
 }
 
-/** Get the due date for a simple SRS card (as JS Date) */
-export function getSimpleDueDate(card: SrsCardRow): Date | null {
-  if (card.simpleN == null) return null;
-  // n IS the due date directly
-  return srsEpochDaysToDate(card.simpleN);
-}
-
-/** Check if a card is due for review */
-export function isSimpleDue(card: SrsCardRow, now?: Date): boolean {
-  const dueDate = getSimpleDueDate(card);
-  if (!dueDate) return false;
-  return dueDate <= (now ?? new Date());
+/**
+ * When a card comes back: at the end of its interval, but never in the study day of the answer
+ * that set it, which lies one interval before. The session and the counts of due cards both ask
+ * here. See "A card finished today" in docs/simple-srs-decisions.md.
+ */
+export function getSimpleDueDate(
+  { simpleN, simpleInterval }: Pick<SrsCardRow, "simpleN" | "simpleInterval">,
+  resetHour: number,
+): Date | null {
+  if (simpleN == null) return null;
+  const end = srsEpochDaysToDate(simpleN);
+  if (simpleInterval == null) return end;
+  const nextDay = getEndOfLogicalDay(resetHour, srsEpochDaysToDate(simpleN - simpleInterval));
+  return end > nextDay ? end : nextDay;
 }
 
 /**

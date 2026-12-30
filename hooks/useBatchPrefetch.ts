@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
-import { isSettledAiFailure, AiQuotaError } from "@/lib/ai-errors";
+import { assertAiAllowed } from "@/lib/ai-consent";
+import { isSettledAiFailure, AiNotAllowedError, AiQuotaError } from "@/lib/ai-errors";
 
 /** Nothing is cached, so a second failure in a row means stop, not retry harder. */
 const MAX_CONSECUTIVE_FAILURES = 2;
@@ -91,7 +92,7 @@ export function useBatchPrefetch<TItem, TRound>({
   /**
    * One retry, because a transient failure would otherwise drop a whole batch of
    * words from the round. A settled failure is not retried — the quota is already
-   * spent on it.
+   * spent on it. The user is not asked again for it, wherever they are by then.
    */
   const runBatchWithRetry = useCallback(
     async (batch: TItem[]): Promise<number> => {
@@ -99,6 +100,7 @@ export function useBatchPrefetch<TItem, TRound>({
         return await runBatch(batch);
       } catch (err) {
         if (isSettledAiFailure(err)) throw err;
+        assertAiAllowed();
         return await runBatch(batch);
       }
     },
@@ -118,11 +120,14 @@ export function useBatchPrefetch<TItem, TRound>({
       ) {
         const batch = takeBatch();
         try {
+          // Only the first batch may ask the user. These come by themselves, wherever the user is.
+          assertAiAllowed();
           await runBatchWithRetry(batch);
           failuresRef.current = 0;
         } catch (err) {
-          if (err instanceof AiQuotaError) {
-            setQuotaExhausted(true);
+          // Neither gets better with the next batch.
+          if (err instanceof AiQuotaError || err instanceof AiNotAllowedError) {
+            setQuotaExhausted(err instanceof AiQuotaError);
             setError(err.message);
             stop();
             return;

@@ -4,6 +4,7 @@ const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
 const VERB_OR_ADJECTIVE = /^(v[1-5]|vk|vn|vr|vs-|vz|adj-i)/;
 /** What is read so mostly beside another word: どおり, and おろか "not to mention". */
 const DEPENDENT = /^(n-)?(suf|pref)$|^(ctr|exp)$/;
+const SUFFIX = /^(n-)?suf$/;
 
 interface UsedWord {
   common: boolean;
@@ -46,7 +47,7 @@ function isVerbOrAdjective({ senses }: UsedWord): boolean {
 
 /** 居る is marked as a rare spelling of いる only because いる is mostly in kana. */
 function isUsualSpelling(entry: UsedWord, word: string): boolean {
-  if (entry.kanji.some(({ text, common }) => common && text === word)) return true;
+  if (isCommonSpelling(entry, word)) return true;
   return entry.kanji[0]?.text === word && scoreKanaSpelling(entry) === 10;
 }
 
@@ -85,23 +86,35 @@ export function usageOfForm(entry: UsedWord, word: string): Usage | null {
   return [Number(entry.common), fitOf(entry, word), entry.jlptLevel ?? 0, entry.senses.length];
 }
 
+/** Whether an entry is first an affix, a counter or an expression, no word by itself. */
+function isDependent({ senses }: UsedWord): boolean {
+  const tags = senses[0]?.partOfSpeech ?? [];
+  return tags.length > 0 && tags.every((tag) => DEPENDENT.test(tag));
+}
+
+export function isSuffix({ senses }: UsedWord): boolean {
+  return SUFFIX.test(senses[0]?.partOfSpeech?.[0] ?? "");
+}
+
+function isCommonSpelling({ kanji }: UsedWord, word: string): boolean {
+  return kanji.some(({ text, common }) => common && text === word);
+}
+
 /**
  * How likely the furigana over `word`, a common noun in kanji, is the reading of `entry`: へた and
- * not したて for 下手. Only for readings: a tap shows both words, and keeps their order. Null for
- * what inflects. The level counts step by step here: 出来 でき is N3 and しゅったい N2.
+ * not したて for 下手. Only for readings: a tap shows both words, and keeps their order, except for
+ * a lone kanji. Null for what inflects. The level counts step by step here: 出来 でき is N3 and しゅったい N2.
  */
 export function nounReadingUsage(entry: UsedWord, word: string): Usage | null {
   if (!entry.common || !KANJI.test(word) || isVerbOrAdjective(entry)) return null;
-  const tags = entry.senses[0]?.partOfSpeech ?? [];
-  const isDependent = tags.length > 0 && tags.every((tag) => DEPENDENT.test(tag));
-  const isCommonSpelling = entry.kanji.some(({ text, common }) => common && text === word);
+  const isSpelledSo = isCommonSpelling(entry, word);
   // No evidence for a lone kanji: 側 is mostly read そば, though そば is mostly in kana.
   const isCompound = [...word].length > 1;
   return [
-    Number(!isDependent),
-    Number(isCommonSpelling),
+    Number(!isDependent(entry)),
+    Number(isSpelledSo),
     Number(!isCompound || scoreKanaSpelling(entry) !== 10),
-    Number(!isCompound || !isCommonSpelling || entry.kanji.filter((k) => k.common).length === 1),
+    Number(!isCompound || !isSpelledSo || entry.kanji.filter((k) => k.common).length === 1),
     entry.jlptLevel ?? 0,
   ];
 }
@@ -112,6 +125,70 @@ export function compareUsage(a: Usage, b: Usage): number {
     if (difference !== 0) return difference;
   }
   return 0;
+}
+
+/** Whether a common word is usually spelled so: は 歯, but not し 肆, which is 四. */
+export function isCommonWordFor(entry: UsedWord, word: string): boolean {
+  return entry.common && isCommonSpelling(entry, word);
+}
+
+/** Whether a kanji alone is the usual spelling of a word, and its headword: 本 of ほん, not of もと. */
+export function ownsKanji(entry: UsedWord, kanji: string): boolean {
+  return isCommonWordFor(entry, kanji) && !isSuffix(entry) && entry.kanji[0]?.text === kanji;
+}
+
+interface ReadWord extends UsedWord {
+  id: number;
+  kana: readonly { text: string }[];
+}
+
+/**
+ * Which entries of a kanji are preferred where no other kanji is beside it: those read kun, unless
+ * a word read on owns it, 本 ほん. If a kun word does too, the on word has to be the easier, 字 じ but
+ * 心 こころ, and no affix: 毎 is ごと.
+ */
+function preferredForLoneKanji<T extends ReadWord>(
+  entries: readonly T[],
+  kanji: string,
+  readsKun: (entry: T) => boolean,
+): (entry: T) => boolean {
+  const own = entries.filter((entry) => ownsKanji(entry, kanji));
+  const kunLevels = own.filter(readsKun).map(({ jlptLevel }) => jlptLevel ?? 0);
+  const rivals = own.filter(
+    (entry) =>
+      !readsKun(entry) &&
+      (kunLevels.length === 0 ||
+        (!isDependent(entry) && (entry.jlptLevel ?? 0) > Math.max(...kunLevels))),
+  );
+  return rivals.length > 0 ? (entry) => rivals.includes(entry) : readsKun;
+}
+
+/**
+ * KANJIDIC writes okurigana after a dot (おく.れる) and prefixes and suffixes with a hyphen. A
+ * word's kana form has neither.
+ */
+export function bareKunReadings(readingsKun: readonly string[]): Set<string> {
+  return new Set(
+    readingsKun.map((reading) => reading.split(".")[0].replace(/-/g, "")).filter(Boolean),
+  );
+}
+
+/** The word that a kanji with no other kanji beside it most likely is. The furigana and a tap ask it. */
+export function wordOfLoneKanji<T extends ReadWord>(
+  entries: readonly T[],
+  kanji: string,
+  kunReadings: ReadonlySet<string>,
+): T | null {
+  const isPreferred = preferredForLoneKanji(entries, kanji, (entry) =>
+    kunReadings.has(entry.kana[0]?.text ?? ""),
+  );
+  const usage = (entry: T): Usage => [
+    Number(entry.common),
+    Number(isPreferred(entry)),
+    ...(nounReadingUsage(entry, kanji) ?? []),
+  ];
+  const [first] = [...entries].sort((a, b) => compareUsage(usage(b), usage(a)) || a.id - b.id);
+  return first ?? null;
 }
 
 /**

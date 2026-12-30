@@ -3,6 +3,7 @@ import { View, type TextInput, KeyboardAvoidingView, Platform } from "react-nati
 import { useSignUp } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
 import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
+import { PageLinks } from "@/components/PageLinks";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { answered, clerkErrorMessage, NOT_LOADED } from "@/lib/clerk-errors";
@@ -42,9 +43,8 @@ function SignUpScreen() {
     setLoading(true);
     try {
       const result = await answered(signUp, (r) => r.attemptEmailAddressVerification({ code }));
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
-      }
+      if (result.status !== "complete") throw new Error(`Clerk wants more: ${result.status}`);
+      await setActive({ session: result.createdSessionId });
     } catch (err) {
       setError(clerkErrorMessage(err, "Verification failed"));
     } finally {
@@ -98,6 +98,9 @@ function SignUpScreen() {
               onSubmitEditing={handleSignUp}
             />
 
+            {/* Clerk's bot check goes in here on the website, if someone has to do something for it. */}
+            <View id="clerk-captcha" />
+
             <FormError error={error} />
 
             <Button
@@ -147,6 +150,7 @@ function SignUpScreen() {
         )}
 
         <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />
+        <PageLinks className="mt-6 justify-center" />
       </View>
     </KeyboardAvoidingView>
   );

@@ -1,3 +1,4 @@
+import { claimsOf } from "./token-claims";
 import { signOutsSoFar } from "./turso-token";
 import { withLimit } from "./with-limit";
 
@@ -57,13 +58,7 @@ const signInFirst = (cause?: unknown) =>
  * the first and the second factor were verified, -1 for none. In any other form it says nothing.
  */
 function isSignInOld(token: string): boolean {
-  let ages: unknown;
-  try {
-    const [, claims] = token.split(".");
-    ages = JSON.parse(atob(claims.replace(/-/g, "+").replace(/_/g, "/")))?.fva;
-  } catch {
-    return false;
-  }
+  const ages = claimsOf(token)?.fva;
   return (
     Array.isArray(ages) &&
     ages.length === 2 &&

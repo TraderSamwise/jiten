@@ -256,6 +256,38 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect((await reader.close()).charOffset).toBe(665);
   });
 
+  test.each([0, 1, 2, 3, 4])(
+    "opened %i lines off the pages of what is loaded, turns whole pages there and back",
+    async (line) => {
+      const opened = 700 + LINE * line;
+      const reader = await open({ rawContent, charOffset: opened });
+      const shown = [opened];
+      // Past the end of what was loaded, more than once, and then past its start.
+      for (let turned = 1; turned <= 9; turned++) {
+        reader.next();
+        await reader.settle();
+        shown.push(placeOf(firstLine()));
+      }
+      expect(shown).toEqual(shown.map((_, turned) => opened + turned * PAGE));
+      for (let turned = 8; turned >= -14; turned--) {
+        reader.back();
+        await reader.settle();
+        expect(placeOf(firstLine())).toBe(opened + turned * PAGE);
+      }
+    },
+  );
+
+  test("the first page is the first one, however it was reached", async () => {
+    const reader = await open({ rawContent, charOffset: 0 });
+    reader.back();
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(0);
+    reader.next();
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(PAGE);
+    expect((await reader.close()).charOffset).toBe(PAGE);
+  });
+
   test("1: is finished from the page that shows its end, and no sooner", async () => {
     for (let place = TEXT.length - PAGE * 3; place < TEXT.length; place += LINE) {
       const reader = await open({ rawContent, charOffset: place });
@@ -742,6 +774,23 @@ describe("9: earlier pages arriving", () => {
     await reader.settle();
     expect(placeOf(firstLine())).toBe(place + PAGE);
     expect((await reader.close()).charOffset).toBe(place + PAGE);
+  });
+
+  test("on a page partly blank before them is the place from then on", async () => {
+    const reader = await open({ charOffset: 1050 - LINE * 2 });
+    const opened = placeOf(firstLine());
+    // To the start of what is loaded before the hook has heard of any turn.
+    for (let i = 0; i < 12; i++) reader.back();
+    expect(firstLine()).toBe("");
+    const lastShown = shownText().at(-1);
+    await reader.settle();
+    const place = placeOf(firstLine());
+    expect((opened - place) % PAGE).toBe(0);
+    expect(shownText().at(-1)).toBe(lastShown);
+    reader.resize();
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(place);
+    expect((await reader.close()).charOffset).toBe(place);
   });
 
   test("does not move a page that starts off the grid", async () => {

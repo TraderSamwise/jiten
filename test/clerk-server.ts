@@ -15,7 +15,11 @@ interface Request {
 }
 
 /** `answer` gives what a request changes of the sign-in or sign-up, or throws a `Refusal`. */
-export async function startClerk(answer: (request: Request) => Answer) {
+export async function startClerk(
+  answer: (request: Request) => Answer,
+  /** As on the website, with the check for bots that sign up. */
+  { hasBotCheck = false } = {},
+) {
   const server = {
     isOnline: true,
     /** Each request, as `POST /client/sign_ins`, with what was sent. */
@@ -32,8 +36,15 @@ export async function startClerk(answer: (request: Request) => Answer) {
       if (request.path === "/environment")
         return {
           auth_config: {},
-          display_config: {},
-          user_settings: {},
+          display_config: hasBotCheck
+            ? {
+                captcha_provider: "turnstile",
+                captcha_widget_type: "smart",
+                captcha_public_key: "key",
+                captcha_public_key_invisible: "invisible",
+              }
+            : {},
+          user_settings: hasBotCheck ? { sign_up: { captcha_enabled: true } } : {},
           organization_settings: {},
         };
       return { response: { object: "client", id: "client", sessions: [] } };
@@ -66,7 +77,8 @@ export async function startClerk(answer: (request: Request) => Answer) {
     }
   });
 
-  const clerk = new Clerk(`pk_test_${btoa("clerk.example.test$")}`);
-  await clerk.load({ standardBrowser: false });
+  // One for development looks for more of a browser than there is here.
+  const clerk = new Clerk(`pk_${hasBotCheck ? "live" : "test"}_${btoa("clerk.example.test$")}`);
+  await clerk.load({ standardBrowser: hasBotCheck });
   return { server, clerk };
 }

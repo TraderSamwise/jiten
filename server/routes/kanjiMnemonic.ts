@@ -35,7 +35,6 @@ export const kanjiMnemonicRoute = new Hono<{ Variables: AppVariables }>().post(
   rateLimit("kanji_mnemonic"),
   async (c) => {
     const input = c.req.valid("json");
-    const userId = c.get("userId");
 
     // Grounding, fetched in parallel and allowed to come back empty: a story
     // written without them is worse, not wrong.
@@ -46,7 +45,6 @@ export const kanjiMnemonicRoute = new Hono<{ Variables: AppVariables }>().post(
 
     const result = await createStructuredJson({
       logPrefix: "kanji-mnemonic",
-      userId,
       model: MODEL,
       instructions:
         "Write a concrete mnemonic story for a Heisig-style kanji learner. Prefer the shortest, cleverest phrasing that sticks — ideally one punchy sentence, never more than two; concise and vivid beats elaborate. Weave the given primitive keywords together as the imagery and land on the kanji's keyword as the punchline. " +

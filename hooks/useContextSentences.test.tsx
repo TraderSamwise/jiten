@@ -3,6 +3,7 @@
  */
 import { renderHook, waitFor, act, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import "@/test/ai-allowed";
 import type { DictEntry } from "@/db/types";
 
 const apiMocks = vi.hoisted(() => ({ requestContextSentences: vi.fn() }));

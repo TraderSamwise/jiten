@@ -4,6 +4,7 @@ import { useSignIn } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
 import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
 import { ResetPassword, type SignIn } from "@/components/auth/ResetPassword";
+import { PageLinks } from "@/components/PageLinks";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
@@ -69,9 +70,8 @@ function SignInScreen() {
       const result = await answered(signIn, (r) =>
         r.attemptSecondFactor({ strategy: "email_code", code }),
       );
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
-      }
+      if (result.status !== "complete") throw new Error(`Clerk wants more: ${result.status}`);
+      await setActive({ session: result.createdSessionId });
     }, "Verification failed");
 
   const handleResendCode = () =>
@@ -170,6 +170,7 @@ function SignInScreen() {
         )}
 
         <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />
+        <PageLinks className="mt-6 justify-center" />
       </View>
     </KeyboardAvoidingView>
   );

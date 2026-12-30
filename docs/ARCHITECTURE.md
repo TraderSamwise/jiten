@@ -218,7 +218,7 @@ The reader uses **column-based vertical pagination** in a WebView:
 1. Content is placed in a `vertical-rl` (right-to-left) writing-mode container
 2. `paginate()` measures how far the lines go, divides by column width to get total pages, and pads the last page to its full width
 3. Navigation sets `scrollLeft` to show the target page (columns flow right-to-left)
-4. `alignToTargetChar()` snaps the scroll position to show a specific character in the rightmost visible column — used to preserve reading position across font size changes and content reloads
+4. `alignToTargetChar()` shows a specific character in the rightmost visible column — used when a book is opened and to preserve reading position across font size changes and content reloads. It pads the beginning so that this line starts a page, and pages are turned from there: a page is always a multiple of the column width, so no turn is cut short where the loaded text ends. Text that arrives before the page keeps that grid
 5. Streaming prefetch: `replaceOffscreenContent()` swaps in next-slice HTML into the right (offscreen) side; `prependBackSlice()` prepends content for backward navigation
 
 No virtual DOM or framework — vanilla TypeScript compiled to a single JS bundle embedded in the HTML.
@@ -894,6 +894,27 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 `db/damage.test.ts` damages databases in the old way and runs the provider, the recovery screen and sync on them.
 
+## Response Headers of the Website
+
+`vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers do not read that file.
+
+- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use.
+- Everything but `/api/*` and `/proxy/*`: a content policy, as `Content-Security-Policy-Report-Only`. The browser writes what the policy would refuse to its console, and refuses nothing. The proxy sends a policy of its own (`server/routes/proxy.ts`).
+
+What the content policy allows, and for what:
+
+| Source                                                                      | Needed by                                                                                                                                    |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `'unsafe-inline'` for scripts and styles                                    | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline |
+| `'wasm-unsafe-eval'`                                                        | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                               |
+| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                 | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                      |
+| `challenges.cloudflare.com`, for scripts and frames                         | Clerk's captcha on sign-up                                                                                                                   |
+| `blob:` for workers, media and requests                                     | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                              |
+| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it  |
+| `https:` for images                                                         | The picture of an imported article, which can be on any site                                                                                 |
+
+A new outside address has to be added there. No `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` is sent: only the synchronous calls of `expo-sqlite` need them, which the app does not use on the web.
+
 ## Refused writes
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
@@ -914,9 +935,17 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **Rows that an earlier release left as they were** are repaired once, if that is certain: words and confusion pairs without a date, which never reached the cloud, get theirs, and the next sync compares everything so that they are sent. The rest does no harm, or cannot be told from what is normal. A list in which no word has a place, for one, is also what a hard sync brings back if the list is from before places, and ranking its words would move the place the user has reached.
 - **A new step** has to be repeatable, and either add one table, column, index or trigger or only change rows. `partAddedBy()` tells which.
 
+## Privacy policy, support page and credits
+
+`public/privacy.html` and `public/support.html` are plain pages at https://jiten.tokyo/privacy and `/support`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so both open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to them (`components/PageLinks.tsx`).
+
+**The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
+
+`lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
+
 ## Cloud Sync
 
-The app syncs user data (lists, flashcards, books, review history, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
+The app syncs user data (lists, flashcards, books, summaries of practice sessions, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
 
 ### Architecture overview
 
@@ -940,6 +969,8 @@ Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`
 "Forgot password?" on the sign-in page (`components/auth/ResetPassword.tsx`) has Clerk send a code by email, checks it, sets a new password and signs in; if Clerk wants a second code after that, the page goes on as after a password. An address without an account, or whose account has no password, looks the same as any other: the page says that a code was sent if there is such an account, and takes every code for a wrong one. Clerk's answer to the browser does tell, unless its protection against user enumeration is set to Strict.
 
 On a phone, or in a browser that is offline, a request of Clerk's sign-in or sign-up that does not get through ends without an error and changes nothing. So both pages look whether there was an answer (`answered()` in `lib/clerk-errors.ts`), which also has the sentences for Clerk's error codes. `test/clerk-server.ts` runs the real clerk-js over a server that is made up, to test such things.
+
+On the website Clerk checks that whoever signs up is no bot. The sign-up page has an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away. The app has no such check.
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
@@ -968,7 +999,9 @@ The same `hashUserId()` function is duplicated in `db/turso-client.ts` (client-s
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token does not expire and is kept on the device. If the server answers 401, because the token was revoked or is another account's, the client asks for a new one, for up to 10 seconds, and sends the request again. If there is none, the server's refusal is what the sync reports, and the client asks again after a minute at the earliest. If the new one is refused too, it stops asking until the client is made anew. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token lasts 7 days (`server/routes/tursoToken.ts`) and is kept on the device. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+
+The app asks with `?renews=1`. Builds from before 28 December 2026 go on with the first token they get, and theirs lasts 180 days. `test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
 
 **Client-side env vars**:
 
@@ -1241,7 +1274,7 @@ The queue drains in the `finally` block after the current sync completes. If tha
 
 A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. It gets 10 seconds, as Clerk goes on trying for minutes, and holds up nothing that waits in `withoutSync()`. A token that comes later is stored for the next try. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
 
-If the server refuses the token in use and no new one can be had, the sync fails with that refusal, "HTTP status 401", and is tried again at every tick too. A new token is asked for at most once a minute, as described under [Turso client](#turso-client-dbturso-clientts).
+If the server refuses the token in use and no new one can be had, the sync fails with the reason for that, and is tried again at every tick too. A server that gave none is asked at most once a minute, as described under [Turso client](#turso-client-dbturso-clientts).
 
 - No connection, which includes a request that timed out and Clerk giving no session token at the start of a sync: silent, except for a sync the user asked for (Sync Now, a refresh, a hard sync)
 - No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
@@ -1273,7 +1306,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
-- **Deleting the account** (`deleteWholeAccount()` in `components/DeleteDataModal.tsx`, `lib/delete-account.ts`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
+- **Deleting the account** ("Delete Account" in Settings, `deleteWholeAccount()` in `components/DeleteAccountModal.tsx`, `lib/delete-account.ts`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
   1. `check()` asks Clerk's server for a new session token, not its own copy, and whether users may delete themselves. Clerk only deletes an account within 10 minutes of a sign-in, so the token's claim `fva` must not say that the last one was more than 5 minutes ago. Otherwise the user is asked to sign out and in again, which clears nothing on the device. A token that says nothing of it leaves that to the server in step 3. If any of this fails, as without a connection, nothing has been touched.
   2. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, and so does the database itself. If this fails, the account stays, and so does the data on the device.
   3. The device is cleared and the account deleted in one transaction, the account last, with 30 seconds for the request. If that fails, the transaction is undone, so the device still has everything while the cloud has nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has a later sync send it all again, unless the user tries again first.
@@ -1463,6 +1496,7 @@ A row that is marked deleted keeps its content, in the cloud too, as [restoring 
 | `api/provision-db.ts`                     | Vercel webhook: Clerk `user.created` → Turso DB creation                    |
 | `components/BackgroundDownloadBanner.tsx` | Sync/download progress UI                                                   |
 | `components/DeleteDataModal.tsx`          | Selective data deletion with category toggles                               |
+| `components/DeleteAccountModal.tsx`       | Deletes the account with everything in the cloud and on the device          |
 | `components/HardSyncModal.tsx`            | Full wipe + re-pull from cloud                                              |
 | `app/sign-in.tsx`                         | Email + password sign-in with MFA support                                   |
 | `app/sign-up.tsx`                         | Email + password sign-up with email verification                            |
@@ -1484,6 +1518,16 @@ authMiddleware → entitlement(feature) → maxBodyBytes(limit) → jsonBody(sch
 | `/api/words/context-sentences` | `wordsContext.ts`   | 2          | Sentences for **up to 5 words**, for Read in Context                                  |
 | `/api/words/fill-blank`        | `wordsFillBlank.ts` | 2          | Cloze questions for **up to 4 words**, each with a candidate pool for its distractors |
 
+Nothing goes to an AI route before the user allows it. `requestAi()` (`lib/ai-request.ts`) is the
+only way there and first calls `requireAiConsent()` (`lib/ai-consent.ts`), which `AiConsent`
+(`components/AiConsent.tsx`, in the root layout) answers with a dialog. "Allow" is kept in the
+settings on the device per account (`aiAllowedUserIds`), can be taken back in Settings and goes with the account. "Not now"
+is kept nowhere: the request ends in an `AiNotAllowedError`, which is never retried, and the next
+use asks again. Of a game only Start asks. The batches after it come by themselves and stop if AI
+was switched off meanwhile. The dialog names everything that is sent, so it changes with the
+requests. The server sends OpenAI no user id. Under an answer goes a `ReportAiAnswer`, which opens a
+mail to support with the answer in it; the kanji stories have none yet.
+
 Request schemas live in `lib/api-contract.ts` — shared by the routes and, through
 `hc<AppType>`, by the typed RPC client (`lib/api-client.ts`). The zod helpers **truncate**
 rather than reject (`reqTrimmed`, `optTrimmed`, `trimmedArray`), so an over-long field
@@ -1491,24 +1535,27 @@ shortens instead of failing the request.
 
 ### Quotas and entitlements
 
-Two counters guard AI spend, both in `api/_shared/rate-limit.ts`, both stored in a small
-shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`):
+Three counters guard AI spend, all in `api/_shared/rate-limit.ts`, all stored in a small
+shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked in this order:
 
 | Counter      | Table             | Limit                                                | Scope            |
 | ------------ | ----------------- | ---------------------------------------------------- | ---------------- |
-| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 500/day (capped at 10 000) | one Clerk user   |
+| Short window | `request_counts`  | 40 units a minute                                    | one Clerk user   |
+| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 200/day (capped at 10 000) | one Clerk user   |
 | Service-wide | `ai_global_usage` | `AI_GLOBAL_DAILY_QUOTA`, default 2000/day            | everyone, summed |
+
+A user's day is enough for 100 explained sentences, or 400 to 500 words in the games.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
 The service-wide counter exists because per-user limits bound nothing in aggregate: N
 accounts cost N x their limit.
 
-Both counters increment and test their limit in a **single conditional statement**, with
-`RETURNING` handing back the new total in the same round trip:
+All counters use the same **single conditional statement** (`add()`), which increments and
+tests the limit, with `RETURNING` handing back the new total in the same round trip:
 
 ```sql
-INSERT INTO ai_user_usage (user_id, day, count) VALUES (:userId, :day, :cost)
+INSERT INTO ai_user_usage (user_id, day, count) VALUES (:user_id, :day, :cost)
 ON CONFLICT(user_id, day) DO UPDATE SET count = count + :cost
 WHERE count + :cost <= :limit
 RETURNING count
@@ -1524,12 +1571,34 @@ process. Two deliberate behaviours:
 
 - **Fails closed.** If the counter database can't be reached, AI routes return 503 rather
   than running uncapped — every AI feature depends on it being up.
-- **Inert when unconfigured.** With the env vars unset (local dev, self-hosters) both checks
-  are skipped and log a warning once per process, meaning **no** limits are enforced. Setting
-  them is what arms this in production — worth verifying after any env change.
+- **Needs the counter database.** With the env vars unset the AI routes return 503. Only the
+  local dev server answers without counting (`allowUncountedAi()` in `server/dev.ts`), so
+  self-hosters need a libSQL database for the counters too.
 
-The per-user counter is consumed first, so a request the caller's own limit already refuses
-never spends from the shared budget.
+The caller's own limits come first, so a request they already refuse never spends from the
+shared budget.
+
+### Limits on other requests
+
+`countRequest()` counts these in `request_counts` too, in windows that begin at fixed times:
+
+| Route              | Limit in 10 minutes                    | Why this many                                                                                              |
+| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/api/turso-token` | 60 for a user                          | A device asks once a week, and every 30 seconds while a new account's database is still being made         |
+| `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
+
+- **The proxy** is only used by the website. What Vercel answers from its own copy never gets
+  to the function, so it is not counted. No address is stored, only a keyed hash that changes
+  each day. Rows of windows that are over are removed when a server process starts.
+- **Syncs and books do not depend on the counters**, nor wait for them for more than a second
+  or two.
+- **Every refusal is a 429** with `Retry-After`, and the app says when to try again. The day's AI
+  limits are put into words by `lib/api-error.ts`, the one for a minute by the server. `download()`
+  goes by `Retry-After` (`lib/try-again.ts`), as a site can refuse as well. A sync names no exact
+  time (`lib/turso-token.ts`): it is tried again by itself, and a new time would be a new banner.
+- **Why not Vercel's firewall.** Its rate limits cannot be set in `vercel.json`, which only knows
+  [`deny` and `challenge`](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules#configuration-in-verceljson),
+  and are [billed by use](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting#pricing).
 
 `entitlement(feature)` (`api/_shared/entitlements.ts`) is a real seam that currently allows
 everything; billing hooks in there without touching clients.
@@ -1597,11 +1666,11 @@ sessions. Consequences worth knowing before changing it:
   thrown away.
 - Failure classes are distinguished so quota is never spent twice on a settled answer.
   `AiQuotaError` and `AiUnusableResponseError` (a 200 whose sentences were all unplayable),
-  both in `lib/ai-errors.ts`, are never retried; a transient failure is retried once.
+  in `lib/ai-errors.ts`, are never retried; a transient failure is retried once.
 - Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
-  after 70s, the sign-in and the reading of the answer included, and what it throws is a
-  sentence for the user. Clerk has no token for someone who is offline, so a missing token
-  names the connection as well as the sign-in.
+  after 70s, the sign-in and the reading of the answer included but not the question whether AI may
+  be used, and what it throws is a sentence for the user. Clerk has no token for someone who is
+  offline, so a missing token names the connection as well as the sign-in.
 
 ### Prefetch pump (`hooks/useBatchPrefetch.ts`)
 
@@ -1715,12 +1784,18 @@ A list studied in order (`add_order`) has no schedule, only the learner's place 
 - **The counter and the bar count showings.** A failed word comes back at the end of the batch, and that showing adds one to the total at once: 2 / 10 becomes 3 / 11. So the last card is always the last number
 - **What the dates cannot tell.** The place read from another device's row is off by one word for each word before it that was removed on one side of the row's date while the count was made on the other. That happens when: the word was removed on one device, and later another device, which had not synced the removal yet, passed a word or changed the list; the same word was removed on a second device too, after the first had counted without it, since the later removal date wins; an app from before `changeList()` changed the list after a removal; or the clocks of the devices differ by more than the time between the two. The first and the third were so before this note existed. The second asks words again that were passed. With clocks that differ, a removal on the device that is ahead asks passed words again, and one on the device that is behind skips words, as it did before. Restoring a backup can also give a list row a new date with its old count, which skips one word for each word removed. Only the word itself on the synced row would settle all of these, which needs a column
 
+### Going back in a session
+
+Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gives that card and all rated after it the schedule they had before, and then stores the new rating. So it is refused, with a message, if one of them has changed elsewhere since: on another screen, or on another device whose answer a sync brought. The screen notes what each answer made of its card (`answeredToRef`). `findChangedElsewhere()` goes back from how the card is in the database, and each answer has to lead to how the one before it left the card. So a change is also found if the card was answered here once more after it. A list studied in order has no cards. There `undoInPlace()` lets the place stand if it was moved elsewhere.
+
 ### Practice statistics (`lib/practice-stats.ts`)
 
 - **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none, and neither does one whose database refuses the write as the screen is left. The answers themselves are stored one by one, so those are never lost. The games store a summary only when they are finished
 - **A session that crosses the reset hour** is in the review of both days. Each shows the answers given on it and that part of the duration which matches its share of the answers. The daily totals go by answer, and only the number of sessions by the day they began
 - **Every answer is an event** (`practice_events`), of a kanji too since 29 December 2026. Kanji all have the `entry_id` 0, so tell words apart by `entry_id` and `kanji_literal` together (`isWordIn()` in `lib/list-scope.ts`)
 - **An FSRS answer is stored twice,** as a review (`review_logs`) and as an event. `answersWith()` counts it once: all events, and those reviews that no event of the same word follows within 30 seconds. The app stores the event right after the review, and no learning step is shorter than a minute. Reviews without an event are the answers from before March 2026, those to kanji from before 29 December 2026, those that came with an imported list, and the "Again" that adding a mixed-up word to the reviews writes, which nothing tells from an answer
+- **Smart Review** ranks the flagged words by their flags and by the wrong answers that `answersWith()` finds, so those of every mode count, simple SRS too. It gives the flagged words along, since choosing them from all answers afterwards takes over ten times as long
+- **Answers in a Smart Review** count for the list it was made from. It is studied as a list of its own (`_smart_<list>`) and its answers and sessions are stored under that, so whatever asks for the answers of a list goes through `answersOf()` (`lib/list-scope.ts`), which names both. `lib/doubled-words.ts` does not, as it asks how far the list itself was studied. The schedule of the list stays as it is, and no word of it is begun
 - **The leeches load last** on the statistics screen, as they need every review of the list: the index `idx_review_logs_card_answer` holds all that the query reads of them. While a sync has the screen load again, the numbers stay until the new ones are there
 - **Leeches** are words that are in the list now. The history of a removed word stays, but does not make it a leech
 - **New cards:** opening an FSRS session gives every word a card, so a card in state 0 counts as new, like a word without one
@@ -1765,7 +1840,10 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     "Continue Studying" tops the session up to the cap rather than granting another one.
     Smart Review and the flagged-cards list are exempt (`isEphemeralListId`), since both are
     assembled on purpose and are entirely new. Only answers since the reset hour count: a
-    session that runs over it gets the new day's cards, but not again what it finished since
+    session that runs over it gets the new day's cards
+  - A card finished today is not due again today, however short its interval, whether the session
+    goes on or the list is opened again. The session and `DueCardsSection` both take the due date
+    from `getSimpleDueDate()`
   - The due pool is loaded in two parts: graduated cards due today, uncapped — that is the
     real review load — and cards still in learning, capped at `learningCapFor()` (three
     times `new_per_session`), ordered most-recently-answered first and placed at the head
@@ -1804,6 +1882,51 @@ Full FSRS 5.0 implementation via `ts-fsrs`. Uses the same logical day cutoff for
 `ts-fsrs` itself counts the days between reviews by the date in Greenwich. So answer and preview
 a card only through `reviewCard()` and `previewIntervals()` (`stores/srs.ts`), which have it count
 study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-days-2026-12-29).
+
+**New words a day (`db/new-words.ts`):**
+
+- An FSRS list begins at most `lists.new_per_session` new words a study day, 10 by default. It is the
+  same column that simple SRS takes for each session, with its own label in the settings. A list
+  switched between the two modes keeps its number, and what was learned in one is new to the other
+- **Counted are the words of the list that had their first answer in this study day**, on any screen,
+  and on any device whose cards a sync has brought. A word whose first answer is taken back, or
+  whose progress is reset, is new again. One removed from the list since still counts
+- **Reviews do not sync, so a card itself has to tell** that it was begun today elsewhere: its last
+  review was today, no day lay between its last two answers (`elapsed_days` 0) and it was never
+  forgotten (`lapses` 0, which says nothing of a card once studied in simple SRS). A review stored
+  here goes before that: a first one of today says yes, one of an earlier day no
+- **What that gets wrong.** A day has fewer new words than it should for: a word begun on another
+  device on an earlier day, left in its learning step overnight and answered twice today; one once
+  studied in simple SRS that is forgotten and answered again today, if no older review of it is
+  here; and the words of an imported file whose history was made on the same day. It has more for a
+  word begun today on another device if it was begun here before its progress was reset, or if it
+  was failed in simple SRS and that was then reset or left out by an export
+- Due cards come first, then the new words in the order of the list. When these are used up and
+  nothing is due or awaited, the end of the session offers as many again. That adds to today's limit
+  on this device only, noted in `app_flags` (`extra_new_words`)
+- The list page and `DueCardsSection` count the new words a session would ask (`countNewWordsToday()`),
+  the latter under today only. Study stays on while a list has any new word left, or nobody could
+  get to the offer of more
+- **No limit** for the review of the whole kanji course, nor for flagged words and Smart Review. A
+  lesson opened as a list has one, and words begun in the review of the course count in it
+
+**Learning steps in a session (`app/(tabs)/lists/study.tsx`):**
+
+- A card in a learning step comes back on a timer, behind the card in view. When nothing else is
+  left the screen waits for it. That holds for a card just answered and for one that a load of the
+  queue finds in its step: a list opened again, a changed setting, "Continue Studying"
+- **A session waits only for its own study day.** A card whose step ends after the reset hour still
+  comes back while the session goes on, but does not keep it from ending. Once it has ended the
+  card is due when a session is next begun
+- The list page counts the cards the session waits for as due (`countDueCards()`), or its Study
+  button would be off while they are the only ones. The Review pane of the kanji course says when
+  the next one comes instead
+- Steps of a day or more never come this far: `ts-fsrs` makes such a card a review card. So no
+  timer is set for longer than a day
+- **The list on two screens** (one in Lists, one in Learn): a card whose due time has changed when
+  its timer ends was answered on the other one, and waits for the new time or is gone. A screen
+  that comes back into view loads its queue anew if a card it still holds was answered elsewhere,
+  in both SRS modes. It can then no longer go back to the cards rated before
 
 ## Scripts
 

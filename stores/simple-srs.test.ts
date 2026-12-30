@@ -4,7 +4,6 @@ import {
   dateToSrsEpochDays,
   srsEpochDaysToDate,
   getSimpleDueDate,
-  isSimpleDue,
   getEndOfLogicalDay,
   endOfLogicalDayEpochDays,
   endOfLogicalDayISO,
@@ -39,31 +38,41 @@ describe("dateToSrsEpochDays / srsEpochDaysToDate", () => {
 
 // ─── Due date helpers ───
 
-describe("getSimpleDueDate / isSimpleDue", () => {
-  const makeCard = (simpleN: number | null): SrsCardRow => ({ simpleN }) as SrsCardRow;
+describe("getSimpleDueDate", () => {
+  const due = (answered: string, interval: number | null, resetHour = 3) =>
+    getSimpleDueDate(
+      {
+        simpleN: dateToSrsEpochDays(new Date(answered)) + (interval ?? 0),
+        simpleInterval: interval,
+      },
+      resetHour,
+    );
 
   test("returns null for card with no simpleN", () => {
-    expect(getSimpleDueDate(makeCard(null))).toBeNull();
+    expect(getSimpleDueDate({ simpleN: null, simpleInterval: null }, 3)).toBeNull();
   });
 
-  test("returns correct date for simpleN", () => {
-    const days = dateToSrsEpochDays(new Date("2025-03-08T12:00:00Z"));
-    const card = makeCard(days);
-    const due = getSimpleDueDate(card)!;
-    expect(due.toISOString()).toBe("2025-03-08T12:00:00.000Z");
+  test("is the end of the interval if that is not in the study day of the answer", () => {
+    expect(due("2025-03-05T12:00:00", 2)).toEqual(new Date("2025-03-07T12:00:00"));
+    expect(due("2025-03-05T20:00:00", 0.5)).toEqual(new Date("2025-03-06T08:00:00"));
   });
 
-  test("card with n=0 is always due (Mac epoch is in the past)", () => {
-    expect(isSimpleDue(makeCard(0))).toBe(true);
+  test("is the start of the next study day if it is", () => {
+    expect(due("2025-03-05T09:00:00", 0.5)).toEqual(new Date("2025-03-06T03:00:00"));
+    expect(due("2025-03-05T01:00:00", 1 / 24)).toEqual(new Date("2025-03-05T03:00:00"));
+    expect(due("2025-03-05T09:00:00", 0.5, 0)).toEqual(new Date("2025-03-06T00:00:00"));
   });
 
-  test("card with null simpleN is not due", () => {
-    expect(isSimpleDue(makeCard(null))).toBe(false);
+  test("takes an answer in the first moment of a study day for one of that day", () => {
+    for (let day = 1; day <= 28; day++)
+      for (const interval of [1 / 3, 0.6, (1 / 3) * 1.9])
+        expect(due(new Date(2025, 1, day, 3).toISOString(), interval)).toEqual(
+          new Date(2025, 1, day + 1, 3),
+        );
   });
 
-  test("card in the far future is not due", () => {
-    const future = dateToSrsEpochDays(new Date("2099-01-01T00:00:00Z"));
-    expect(isSimpleDue(makeCard(future))).toBe(false);
+  test("goes by the due date alone without an interval", () => {
+    expect(due("2025-03-05T12:00:00", null)).toEqual(new Date("2025-03-05T12:00:00"));
   });
 });
 
