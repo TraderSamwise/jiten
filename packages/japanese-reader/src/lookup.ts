@@ -2382,6 +2382,10 @@ async function countUnderTap(params: {
   return countReading ? answerWith(entries, counter, end, countReading) : null;
 }
 
+/** 試食会って何？ and 健太って誰 quote a noun or a name. In 夕飯作って待つ and 今行って何する is a verb. */
+const ASKS_WHAT_IT_IS =
+  /^(?:誰|だれ|どんな|どういう|(?:何|なに|どこ|いつ)(?:[？?。！!」]|だ|で|な|$))/;
+
 /**
  * Whether a common verb or adjective begins at `start` with other kanji in front: 聞いた in 名前聞いた. Not where
  * a longer one ends with it, 年老いた, or a noun with its kanji, 不安そう and 九死のうち, nor where a longer word
@@ -2398,15 +2402,7 @@ async function isVerbBehindKanji(
   const after = text.slice(start + surface.length);
   if (/さ$/.test(surface) ? /^[んまえ]/.test(after) : /く$/.test(surface) && after[0] === "ん")
     return false;
-  // 試食会って何 has a noun with 会 behind it. In 金払って and 二日立って the kanji is no such suffix.
-  if (/^.って$/u.test(surface)) {
-    const isSuffix = (tag: string) => tag === "suf" || tag === "n-suf";
-    const nouns = await lookupOnce(surface[0]);
-    const tags = nouns.flatMap(({ common, senses }) =>
-      common ? senses.flatMap(({ partOfSpeech }) => partOfSpeech ?? []) : [],
-    );
-    if (tags.some(isSuffix)) return false;
-  }
+  if (surface.endsWith("って") && ASKS_WHAT_IT_IS.test(after)) return false;
   const verbs: string[] = [];
   for (const candidate of candidates) {
     const { word, reasons } = candidate;
