@@ -1,6 +1,7 @@
 import {
   aozoraXhtmlToText,
   hasAozoraMarkup,
+  noteBlockLines,
   noteFormatting,
   showAozoraMarkup,
   stripAozoraBoilerplate,
@@ -179,8 +180,8 @@ export function parseStoredBook(source: string, rawContent: string): TextModel {
   if (source === "syosetu" || source === "article")
     return parseBookContent(rawContent, hasReadings(rawContent, "marked") ? "marked" : "plain");
   const { text, format } = storedText(source, rawContent);
-  const model = parseBookContent(text, format);
-  return source === "aozora" ? withLayout(model, rawContent) : model;
+  if (source === "aozora") return withLayout(parseBookContent(text, format), rawContent);
+  return parseBookContent(format === "aozora" ? noteBlockLines(text) : text, format);
 }
 
 /** The number of the last line of which this is true, as it is of all before it, or -1. */

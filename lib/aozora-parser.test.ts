@@ -8,6 +8,7 @@
 import { describe, test, expect } from "vitest";
 import {
   hasAozoraMarkup,
+  noteBlockLines,
   parseAozoraToHtml,
   plainTextToHtml,
   shownLength,
@@ -180,6 +181,21 @@ describe("Indent annotations", () => {
       '<p><span style="display: block; margin-inline-start: min(3em, 50%)">' +
         "インデントされたテキスト</p>",
     );
+  });
+
+  test.each([
+    ["［＃３字下げ、折り返して５字下げ］犬", "min(5em, 50%); text-indent: max(-2em, -50%)"],
+    ["［＃改行天付き、折り返して１字下げ］犬", "min(1em, 50%); text-indent: max(-1em, -50%)"],
+    ["［＃９字下げ、折り返して２字下げ］犬", "min(2em, 50%); text-indent: min(7em, 25%)"],
+  ])("the first line of a paragraph can have its own indent: %s", (text, style) => {
+    expect(parseAozoraToHtml(text)).toBe(
+      `<p><span style="display: block; margin-inline-start: ${style}">犬</p>`,
+    );
+  });
+
+  test("dots on the space a line begins with stay in an indented block", () => {
+    const text = "［＃ここから２字下げ］\n　犬［＃「　犬」に傍点］\n［＃ここで字下げ終わり］";
+    expect(parseAozoraToHtml(noteBlockLines(text))).toContain('<em class="bouten">　犬</em>');
   });
 
   test("a note inside a line does not break it", () => {

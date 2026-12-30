@@ -183,8 +183,8 @@ export function placeNow(
   const slice = sliceContent(former, shownBefore(former, from), 0, count.longest);
   const start = rawIndexOf(former, slice.charOffset);
   const index = formerPageIndex(former, start, place - formerPlace(former, count, start));
-  // A download has notes on its layout by now, but its places are those of the text without.
-  if (source === "aozora") return shownBefore(former, index);
+  // Such a text has more notes on its layout by now, but its places are those of the text without.
+  if (source === "aozora" || source === "import") return shownBefore(former, index);
   // The text of then was cut from this one at characters that are not blank, so it is in it.
   return shownBefore(model, model.rawText.indexOf(former.rawText) + index);
 }

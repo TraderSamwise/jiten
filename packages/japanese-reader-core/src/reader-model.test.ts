@@ -53,6 +53,31 @@ const TEXTS: [string, TextFormat, string][] = [
   ],
 ];
 
+describe("an imported text with blocks", () => {
+  const text =
+    "　犬と猫。\n［＃ここから２字下げ］\n　｜山猫《やまねこ》が、\n鳥［＃「鳥」に傍点］を\n\n" +
+    "［＃ここから１字下げ、折り返して３字下げ］\n見た。\n［＃ここで字下げ終わり］\n終わり。\n";
+  const plain = text.replace(/［＃ここ[^］]*］/g, "");
+  const model = parseStoredBook("import", text);
+
+  test("has their layout on each line", () => {
+    const html = bookTextToHtml(model.rawText, "aozora");
+    expect(html.match(/margin-inline-start: min\(2em, 50%\)/g)).toHaveLength(2);
+    expect(html.match(/min\(3em, 50%\); text-indent: max\(-2em, -50%\)">見た/g)).toHaveLength(1);
+    expect(html).toContain("<p>終わり。</p>");
+  });
+
+  test("is counted, and has its old places, as without them", () => {
+    const without = parseStoredBook("import", plain);
+    expect(model.totalChars).toBe(without.totalChars);
+    for (const totalChars of [model.totalChars + 5, model.totalChars - 2, model.totalChars])
+      for (let charOffset = 0; charOffset <= totalChars; charOffset++)
+        expect(placeNow(model, "import", text, { charOffset, totalChars }, 4)).toBe(
+          placeNow(without, "import", plain, { charOffset, totalChars }, 4),
+        );
+  });
+});
+
 /** Bits of notation in every order, whole and broken. The same ones each time. */
 test("text of any kind is counted as the page counts it, wherever it is cut", () => {
   const BITS = [..."犬あ《》｜|［＃］※　\n「。」<&;"].concat(
