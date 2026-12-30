@@ -188,3 +188,14 @@ describe.skipIf(!hasBothDbs)("controls: words that do paint on those same pages"
     ).toEqual(["至るまで"]);
   });
 });
+
+describe.skipIf(!hasBothDbs)("a word with a kanji outside the first plane or a variant", () => {
+  it.each([
+    ["子供を𠮟るな。", "𠮟る", ["𠮟る"]],
+    ["先生に𠮟られた。", "𠮟られた", ["𠮟られた"]],
+    ["昼は𠮷野家で食べた。", "𠮷野家", ["𠮷野家"]],
+    ["美しい上﨟が居る。", "上﨟", ["上﨟"]],
+  ])("is painted in %s", async (text, word, painted) => {
+    expect(await paintedAfterSaving(text, word)).toEqual(painted);
+  });
+});

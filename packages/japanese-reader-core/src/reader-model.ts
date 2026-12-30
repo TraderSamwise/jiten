@@ -15,6 +15,7 @@ import {
   type TextFormat,
 } from "./book-notation";
 import { keepBookMarkup } from "./html-text";
+import { isInsidePair } from "./japanese-text";
 
 export type BookFormat = TextFormat | "html";
 
@@ -367,6 +368,8 @@ function cutAt(
   if (place >= totalChars) return { index: rawText.length, place: totalChars };
 
   const index = rawIndexOf(model, place);
+  if (isInsidePair(rawText, index))
+    return cutAt(model, edge === "end" ? place + 1 : place - 1, edge, longest);
   if (format === "html") return { index, place };
 
   const lineStart = rawText.lastIndexOf("\n", index - 1) + 1;

@@ -3176,7 +3176,7 @@ nothing had been measured. Now they ask the same functions, `wordOfLoneKanji`, `
 
 彼の is no word in the split of the text either, so a saved 彼 is marked in it. And 々 is part of a word, 人々: it ended one
 before, so 人々, 時々 and 我々 were never marked, and 人, 時 and 我 in them were. The matcher and the page have one
-check for this now, `isJapaneseTextChar` in the core package.
+check for this now, `isJapaneseTextAt` in the core package.
 
 What the evidence is worth was measured first: in 40,000 sentences of Tatoeba, how often a word of N5 to N1 is meant
 after all where it stands against it.
