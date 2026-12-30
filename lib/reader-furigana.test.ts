@@ -1111,7 +1111,9 @@ describe("counter readings vs dictionary words", () => {
 
     const ext = new Database(":memory:");
     ext.exec(`
-      CREATE TABLE counter_readings (combined_kanji TEXT, reading TEXT);
+      CREATE TABLE counter_readings (
+        counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
+      );
       CREATE TABLE names (kanji TEXT, kana TEXT, name_type TEXT, translation TEXT);
     `);
     for (const [form, reading] of counterRows) {

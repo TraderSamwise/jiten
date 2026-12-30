@@ -13,7 +13,17 @@ import {
   type AutoNameWordCandidate,
 } from "./auto-name";
 import type { ReaderSqlDb } from "./backend";
-import { countAt, isRestOfRange, readCount, startsWithCounter } from "./counts";
+import {
+  beginsInsideNumber,
+  countAt,
+  endsInsideCount,
+  endsInsideNumber,
+  isOfNumber,
+  NUMERAL,
+  readCount,
+  startsWithCounter,
+  wordsOutOfCounter,
+} from "./counts";
 import {
   ANY_TYPE_MASK,
   CONTRACTION_REASONS,
@@ -40,6 +50,7 @@ import {
   isCommonWordFor,
   isOnlyCounter,
   isSuffix,
+  isTail,
   kanaFit,
   ownsKanji,
   scoreKanaSpelling,
@@ -237,13 +248,6 @@ function isCounterSurfaceMatch(entry: ReaderDictEntry, hint: CounterHint): boole
   return entry.kanji.some((kanji) => hint.countedForms.has(kanji.text));
 }
 
-/** A counter or a suffix and nothing else, 年生 or 分間. */
-function isTail(entry: ReaderDictEntry): boolean {
-  return entry.senses.every(({ partOfSpeech }) =>
-    partOfSpeech?.every((tag) => /^(ctr|suf)$/.test(tag)),
-  );
-}
-
 function isCounterEntry(entry: ReaderDictEntry): boolean {
   return entry.senses.some((sense) => sense.partOfSpeech?.includes("ctr"));
 }
@@ -266,23 +270,6 @@ function hasExactEntrySurface(entry: ReaderDictEntry, matchedText: string): bool
 function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): boolean {
   return entry.kanji[0]?.text === matchedText || entry.kana[0]?.text === matchedText;
 }
-
-const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
-/** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
-const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
-/**
- * Where a number goes on over the bar between two characters. It does not in 3|四半期, １．|一般的,
- * 万一|何か and 十|数える: 何, 数 and 幾 are of a number beside a power of ten only.
- */
-const NUMBER_GOES_ON = new RegExp(
-  [
-    "[0-9０-９〇一二三四五六七八九十百千万億]\\|[0-9０-９十百千万億]",
-    "[〇一二三四五六七八九十百千万億]\\|[〇一二三四五六七八九]",
-    "[0-9０-９][.．]\\|[0-9０-９]",
-    "[何数幾]\\|[十百千万億]",
-    "[十百千万億]\\|([何幾]|数(?!え))",
-  ].join("|"),
-);
 
 /**
  * Whether the page writes a count that the dictionary spells with digits, as it does the
@@ -462,24 +449,6 @@ async function usualWordOfLoneKanjiFirst(params: {
   const isTie = [top, usual].every((entry) => ownsKanji(entry, matchedText));
   if (isTie && top.jlptLevel === usual.jlptLevel) return entries;
   return [usual, ...entries.filter((entry) => entry !== usual)];
-}
-
-/**
- * Whether the span begins inside a number and runs on past it: 二人 in 十二人, 5倍 in 3.5倍,
- * 十人 in 何十人, 三人 in 十二、三人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
- */
-function beginsInsideNumber(before: string, span: string): boolean {
-  if ([...span].every(isOfNumber)) return false;
-  const [number] = /^([0-9０-９]+|[一二三四五六七八九十百千]+)/.exec(span) ?? [];
-  return (
-    NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) ||
-    (!!number && isRestOfRange(before, number))
-  );
-}
-
-/** 第2 in 第21回 and 中1 in 中15人: a word that ends inside a number in digits. */
-function endsInsideNumber(span: string, after: string): boolean {
-  return /[0-9０-９]$/.test(span) && /^[0-9０-９]/.test(after) && ![...span].every(isOfNumber);
 }
 
 /** `beginsInsideNumber`, but not for a word that is no count, 百貨店 in 4百貨店. */
@@ -1932,10 +1901,7 @@ async function findFirstWord(
 
   for (const substr of substrings) {
     if (await cutsNumber(before, substr, lookupOnce)) continue;
-    // 中3, the third year of middle school, in 50人中3人.
-    const count = countAt(before + text, before.length + substr.length - 1);
-    const isInCount = count && count.end > before.length + substr.length;
-    if (isInCount && count.start > before.length) continue;
+    if (endsInsideCount(before + text, before.length, before.length + substr.length)) continue;
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
       const isNew = ({ entries }: LookupResult) => entries.some(({ id }) => !seenEntryIds.has(id));
@@ -2278,18 +2244,8 @@ async function countUnderTap(params: {
     const longer = await wordTo(end + more);
     if (longer) return longer;
   }
-  // 番組 in 3番組 and 年間 in 20年間. But 目, 中 and 頃 are of the whole count: 十二人目 is
-  // not 人目, the public eye, 10人中 not 人中, in public, and 2005年頃 not 年頃, of age.
-  if (after && !/^[目中頃]/.test(after)) {
-    const words: string[] = [];
-    for (let from = 0; from < counter.length; from++) {
-      for (let to = 1; to <= after.length; to++) {
-        words.push(counter.slice(from) + after.slice(0, to));
-      }
-    }
-    const found = await lookupCuttable(words);
-    if ([...found.values()].some((entries) => entries.some(({ common }) => common))) return null;
-  }
+  const found = await lookupCuttable(wordsOutOfCounter(counter, text.slice(end)));
+  if ([...found.values()].some((entries) => entries.some(({ common }) => common))) return null;
   // 歳未満 hides 20歳 from a tap on 歳 in 20歳未満.
   const word = isRest ? null : await wordTo(end);
   if (word) return word;

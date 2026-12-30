@@ -69,6 +69,23 @@ export interface CountOnPage {
   isRestOfRange: boolean;
 }
 
+export const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
+/** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
+export const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
+/**
+ * Where a number goes on over the bar between two characters. It does not in 3|四半期, １．|一般的,
+ * 万一|何か and 十|数える: 何, 数 and 幾 are of a number beside a power of ten only.
+ */
+const NUMBER_GOES_ON = new RegExp(
+  [
+    "[0-9０-９〇一二三四五六七八九十百千万億]\\|[0-9０-９十百千万億]",
+    "[〇一二三四五六七八九十百千万億]\\|[〇一二三四五六七八九]",
+    "[0-9０-９][.．]\\|[0-9０-９]",
+    "[何数幾]\\|[十百千万億]",
+    "[十百千万億]\\|([何幾]|数(?!え))",
+  ].join("|"),
+);
+
 /** A number, the one before it and the comma between them: 五 is fifteen in 十四、五歳. */
 const RANGE =
   /([0-9０-９]+|[〇一二三四五六七八九十百千万]+)[、,，・]([0-9０-９]+|[〇一二三四五六七八九十百千万]+)$/;
@@ -86,6 +103,53 @@ export function isRestOfRange(before: string, number: string): boolean {
     ONE_TO_TEN.indexOf(next) === ONE_TO_TEN.indexOf(last) + 1 &&
     POWERS.indexOf(nextPower) < POWERS.indexOf(power)
   );
+}
+
+/**
+ * Whether the span begins inside a number and runs on past it: 二人 in 十二人, 5倍 in 3.5倍,
+ * 十人 in 何十人, 三人 in 十二、三人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
+ */
+export function beginsInsideNumber(before: string, span: string): boolean {
+  if ([...span].every(isOfNumber)) return false;
+  const [number] = /^([0-9０-９]+|[一二三四五六七八九十百千]+)/.exec(span) ?? [];
+  return (
+    NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) ||
+    (!!number && isRestOfRange(before, number))
+  );
+}
+
+/**
+ * What may begin in the counter and run on behind the count, 番組 in 3番組 and 年間 in 20年間. If one is a
+ * common word it is no count. 目, 中 and 頃 are of the whole count: 十二人目 is not 人目, the public
+ * eye, 10人中 not 人中, in public, and 2005年頃 not 年頃, of age.
+ */
+export function wordsOutOfCounter(counter: string, behind: string): string[] {
+  const after = /^(?![目中頃])[\u4e00-\u9fff]{0,3}/.exec(behind)?.[0] ?? "";
+  return [...counter].flatMap((_, from) =>
+    [...after].map((_, to) => counter.slice(from) + after.slice(0, to + 1)),
+  );
+}
+
+/** How a counter is read by itself behind a number that is not read with it, 人 in 何百人. */
+export function counterBehindNumber(before: string, surface: string): string | null {
+  return isOfNumber(before.slice(-1)) ? (COUNTERS[surface] ?? null) : null;
+}
+
+/** 第2 in 第21回 and 中1 in 中15人: a word that ends inside a number in digits. */
+export function endsInsideNumber(span: string, after: string): boolean {
+  return /[0-9０-９]$/.test(span) && /^[0-9０-９]/.test(after) && ![...span].every(isOfNumber);
+}
+
+/** 中3, the third year of middle school, in 50人中3人: a word that ends inside a count. */
+export function endsInsideCount(text: string, start: number, end: number): boolean {
+  const count = countAt(text, end - 1);
+  return !!count && count.start > start && count.end > end;
+}
+
+/** The count that is all of `surface`. */
+export function countOf(surface: string): CountOnPage | null {
+  const count = countAt(surface, 0);
+  return count?.end === surface.length ? count : null;
 }
 
 /** The count that the character at `at` is part of, unless its number is not all there or not one. */
@@ -122,7 +186,7 @@ export function countAt(text: string, at: number): CountOnPage | null {
 
 /** How the counter is read with each of 1 to 10, or null where that is not known. */
 async function readingsToTen(
-  { counter, counterReading }: CountOnPage,
+  { counter, counterReading }: Pick<CountOnPage, "counter" | "counterReading">,
   extDb: ReaderSqlDb,
   lookupOnce: (word: string) => Promise<ReaderDictEntry[]>,
 ): Promise<string[] | null> {
