@@ -23,6 +23,7 @@ import {
   particleVariants,
   posTagsToTypeMask,
 } from "./deinflect";
+import { cutsKanjiWord, kanjiWordsAtEdges } from "./kanji-word";
 import {
   getKanjiAsync,
   lookupExactJapanese,
@@ -30,6 +31,7 @@ import {
   lookupExactName,
   inHiragana,
 } from "./lookup-db";
+import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   bareKunReadings,
@@ -258,9 +260,6 @@ function isHeadwordEntrySurface(entry: ReaderDictEntry, matchedText: string): bo
   return entry.kanji[0]?.text === matchedText || entry.kana[0]?.text === matchedText;
 }
 
-const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
-/** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
-const isOfNumber = (char: string) => /[何数幾]/.test(char) || NUMERAL.test(char);
 /**
  * Where a number goes on over the bar between two characters. It does not in 3|四半期, １．|一般的,
  * 万一|何か and 十|数える: 何, 数 and 幾 are of a number beside a power of ten only.
@@ -1472,63 +1471,6 @@ async function spanCutsAWord(
   return false;
 }
 
-/** The longest word of kanji only that `cutsKanjiWord` looks for. */
-const MAX_KANJI_WORD = 5;
-
-/**
- * Whether a phrase begins or ends inside a word of kanji: 筆を置く in 鉛筆を置く, その事 in その事故. `spanCutsAWord`
- * would also refuse 人気がある in 日本人気がある for 日本人, so that word must reach the end of the kanji or
- * another word, and no word that begins earlier may end at the phrase, as 今日 does in 今日気がつく.
- */
-async function cutsKanjiWord(
-  text: string,
-  start: number,
-  end: number,
-  lookupMany: (words: string[]) => Promise<Map<string, ReaderDictEntry[]>>,
-): Promise<boolean> {
-  for (const at of [start, end]) {
-    let head = at;
-    while (head > 0 && isKanjiChar(text[head - 1])) head--;
-    let tail = at;
-    while (tail < text.length && isKanjiChar(text[tail])) tail++;
-    if (head === at || tail === at) continue;
-    // 国民 in 日本国民 is no phrase, and 7日 in 7日付け and 一ヶ月 in 一ヶ月間 are counts.
-    const isPhrase = at === start ? end > tail : start < head && !isOfNumber(text[start]);
-    if (!isPhrase) continue;
-
-    const words = new Set<string>();
-    for (let from = head; from < tail; from++) {
-      for (let to = from + 1; to <= Math.min(tail, from + MAX_KANJI_WORD); to++) {
-        words.add(text.slice(from, to));
-      }
-    }
-    const found = await lookupMany([...words]);
-    const isWord = (from: number, to: number) =>
-      !!found.get(text.slice(from, to))?.some((entry) => entry.common);
-    const isOneOrNothing = (from: number, to: number) =>
-      from === to || (to - from > 1 && isWord(from, to));
-
-    for (let from = head; from < at; from++) {
-      for (let to = at + 1; to <= tail; to++) {
-        if (!isWord(from, to)) continue;
-        const [others, rest] =
-          at === start
-            ? [range(head, from).some((earlier) => isWord(earlier, at)), isOneOrNothing(to, tail)]
-            : [
-                range(to + 1, tail + 1).some((later) => isWord(at, later)),
-                isOneOrNothing(head, from),
-              ];
-        if (rest && !others) return true;
-      }
-    }
-  }
-  return false;
-}
-
-function range(from: number, to: number): number[] {
-  return Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
-}
-
 export function chooseAutoLookupResults(
   wordResults: LookupResult[],
   nameResults: LookupResult[],
@@ -2231,6 +2173,13 @@ async function tapOnce(
       entry.senses.every(({ partOfSpeech: tags }) => tags?.every((tag) => /^(ctr|suf)$/.test(tag)));
     return new Map([...found].map(([word, entries]) => [word, entries.filter((e) => !isTail(e))]));
   };
+  const cutsWordHere = async (start: number, end: number) => {
+    const words = kanjiWordsAtEdges(text, start, end);
+    if (words.length === 0) return false;
+    const found = await lookupCuttable(words);
+    const isWord = (word: string) => !!found.get(word)?.some((entry) => entry.common);
+    return cutsKanjiWord(text, start, end, isWord);
+  };
   const tapSurfaces = new Set<string>();
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     const minStart = Math.max(0, tapOffset - len + 1);
@@ -2345,7 +2294,7 @@ async function tapOnce(
         entries = entriesAGuessMayLandOn(candidate, entries);
         entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
         if (entries.length > 0) {
-          isCut ??= await cutsKanjiWord(text, start, start + len, lookupCuttable);
+          isCut ??= await cutsWordHere(start, start + len);
           if (isCut) {
             let particle = start;
             while (isKanjiChar(text[particle])) particle++;
