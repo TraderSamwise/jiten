@@ -13,6 +13,7 @@ import {
   resetPageShift,
 } from "./pagination";
 import { state } from "./state";
+import { countPlaces } from "./text";
 
 interface ScrollMessage {
   type: string;
@@ -28,21 +29,15 @@ describe("reportScroll isLastPage", () => {
   let post: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    // jsdom has no layout, so Range lacks getBoundingClientRect. reportScroll
-    // only needs it to not throw — the offset it reports comes from
-    // canonicalCharOffset, and isLastPage is what these tests assert on.
-    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    // jsdom has no layout, so Range lacks getBoundingClientRect. The offset
+    // reported comes from canonicalCharOffset. isLastPage is what these tests
+    // assert on, and goes by where the last of the text is.
+    Range.prototype.getBoundingClientRect = () =>
+      new DOMRect(-600 - state.pageEl!.scrollLeft, 0, 10, 10);
     document.body.innerHTML = `<div id="page">本文</div>`;
     state.pageEl = document.getElementById("page");
     state.contentEl = state.pageEl;
     state.canonicalCharOffset = 42;
-    const spacer = document.createElement("div");
-    spacer.id = "end-spacer";
-    state.pageEl!.appendChild(spacer);
-    vi.spyOn(state.pageEl!, "scrollWidth", "get").mockReturnValue(700);
-    vi.spyOn(spacer, "getBoundingClientRect").mockImplementation(
-      () => new DOMRect(-600 - state.pageEl!.scrollLeft, 0, 0, 10),
-    );
     vi.spyOn(state.pageEl!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 10));
     state.columnWidth = 100;
     state.totalPages = 7;
@@ -283,6 +278,61 @@ describe("the end of what is loaded", () => {
     });
   });
 
+  const blank = (count: number) => "<br />\r\n".repeat(count);
+
+  it.each(COUNTS)("is the last line with text, not the %i blank ones after it", (after) => {
+    for (let count = 1; count <= 11; count++) {
+      show(lines(count) + blank(after));
+      expect(state.totalPages).toBe(Math.ceil(count / PER_PAGE));
+      for (let first = 0; first < count; first++) {
+        alignToTargetChar(first * PER_LINE);
+        let shown = first;
+        for (; shown + PER_PAGE < count; shown += PER_PAGE) {
+          expect(isFinished()).toBe(false);
+          nextPage();
+        }
+        expect(firstShown()).toBe(shown);
+        expect({ first, finished: isFinished(), off: isNextOff() }).toEqual({
+          first,
+          finished: true,
+          off: true,
+        });
+      }
+    }
+  });
+
+  it.each(["<hr />", "<p>\u3000</p><hr />", "<hr /><p>（終）</p>", `${blank(4)}<hr />`])(
+    "is a rule or a caption, if that is last: %s",
+    (last) => {
+      show(lines(PER_PAGE) + last + blank(7));
+      expect(state.totalPages).toBe(2);
+      reportScroll();
+      expect(isFinished()).toBe(false);
+      nextPage();
+      expect(isFinished()).toBe(true);
+      expect(isNextOff()).toBe(true);
+    },
+  );
+
+  it.each([1, 3, 5, 8])("goes on past %i blank lines between two parts of a book", (between) => {
+    show(lines(7) + blank(between));
+    alignToTargetChar(PER_LINE);
+    nextPage();
+    expect(firstShown()).toBe(6);
+    expect(isNextOff()).toBe(true);
+    const place = state.reportedPlace;
+    replaceOffscreenContent(countPlaces(), blank(between) + lines(12));
+    expect(firstShown()).toBe(6);
+    nextPage();
+    expect(firstShown()).toBe(6 + PER_PAGE);
+    expect(offset() % PAGE_WIDTH).toBe(0);
+    const earlier = blank(between) + lines(3) + blank(between);
+    prependBackSlice(earlier, earlier.replace(/<[^>]*>|\r/g, "").length);
+    prevPage();
+    expect(state.reportedPlace).toBe(place);
+    expect(offset() % PAGE_WIDTH).toBe(0);
+  });
+
   it("is found again when what sticks out changes", () => {
     show(lines(7));
     for (const overhang of [0, 11, 3]) {
@@ -296,8 +346,8 @@ describe("the end of what is loaded", () => {
   });
 
   it("is after lines that a book has run out of their own box", () => {
-    layout.overhang = LINE_WIDTH * 6;
-    show(lines(7));
-    expectEndsAfter(7 + 6, 0);
+    layout.linesRunOut = 6;
+    show(lines(7 + 6));
+    expectEndsAfter(7 + 6);
   });
 });

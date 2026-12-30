@@ -42,6 +42,7 @@ The reader uses `writing-mode: vertical-rl` — text flows top-to-bottom within 
 - **Page navigation**: `scrollLeft = -((page - 1) * columnWidth)`. Negative because vertical-rl content overflows leftward.
 - **Begin padding**: `#begin-spacer` puts the line a book is opened at on the page grid. A place can be on any line, and without it the last page that can be scrolled to would lie off the pages being turned, so the turn to it would be short.
 - **End padding**: `#end-spacer` fills the last page, so that it can be scrolled to. The lines end where it starts. `scrollWidth` does not say where that is, because `.furigana-active p` is moved past the last line by a transform, and the padding lies under that.
+- **Last page**: pages are counted to the last thing that shows (`shownWidth()`), a character or a rule. The blank lines a book from Aozora ends in are no page to turn to, and the book is finished where its text is.
 - **Scroll position**: only the script moves it. `overflow-anchor: none` keeps the browser from making up a second time for what is put in front of the page.
 - **No CSS columns**: This is NOT a CSS multi-column layout. It's a single block of vertical-rl content with horizontal overflow, paginated by JS-controlled scroll position.
 

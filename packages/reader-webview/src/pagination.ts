@@ -149,12 +149,34 @@ function linesWidth(): number {
   return right - endSpacer().getBoundingClientRect().right - state.pageEl!.scrollLeft;
 }
 
-/** Text past the last line, where a book gives a block less width than its lines take. */
-let runOutWidth = 0;
+/**
+ * How far there is something to see. Books from Aozora end in blank lines, which are nothing
+ * to turn to, and a book can give a block less width than its lines take.
+ */
+function shownWidth(): number {
+  const page = state.pageEl!;
+  if (!isDisplayed()) return 0;
+  const lefts = [...page.querySelectorAll("img, hr")].map((el) => el.getBoundingClientRect().left);
+  const walker = placeWalker();
+  for (let node = walker.lastChild(); node; node = walker.previousNode()) {
+    const left = leftOfLastChar(node as Text);
+    if (left === null) continue;
+    lefts.push(left);
+    break;
+  }
+  const { right } = page.getBoundingClientRect();
+  return lefts.length > 0 ? right - Math.min(...lefts) - page.scrollLeft : 0;
+}
 
-/** How wide the content is, without the padding after it. A lone page counts as full. */
-function contentWidth(): number {
-  return linesWidth() + runOutWidth;
+function leftOfLastChar(node: Text): number | null {
+  const range = document.createRange();
+  for (let i = node.data.trimEnd().length - 1; i >= 0; i--) {
+    range.setStart(node, i);
+    range.setEnd(node, i + 1);
+    const char = range.getBoundingClientRect();
+    if (char.width >= 1 || char.height >= 1) return char.left;
+  }
+  return null;
 }
 
 /** Count the pages, and pad the END (left side in vertical-rl) so the last is reachable. */
@@ -163,12 +185,8 @@ function fitPagesToContent(): void {
   const spacer = endSpacer();
   spacer.style.width = "0px";
   state.pageEl!.appendChild(spacer); // Content may have been added after it.
-  const lines = linesWidth();
-  const past = state.pageEl!.scrollWidth - lines;
-  // Less than a line is not text to turn to.
-  runOutWidth = past >= getLineW() ? past : 0;
-  state.totalPages = Math.max(1, ceilPages(contentWidth(), state.columnWidth));
-  spacer.style.width = Math.max(0, state.totalPages * state.columnWidth - lines) + "px";
+  state.totalPages = Math.max(1, ceilPages(shownWidth(), state.columnWidth));
+  spacer.style.width = Math.max(0, state.totalPages * state.columnWidth - linesWidth()) + "px";
   // Without the padding the page may have been scrolled back. What sticks out is not scrolled to.
   const kept = Math.max(scrollLeft, -lastOffset());
   // Setting it, even to what it is, stops a smooth scroll.
@@ -445,7 +463,7 @@ function isAtLastOffset(): boolean {
 function isEndShown(): boolean {
   if (!isDisplayed()) return false;
   const shownTo = state.columnWidth - state.pageEl!.scrollLeft;
-  return isAtLastOffset() || shownTo >= contentWidth() - 1;
+  return isAtLastOffset() || shownTo >= shownWidth() - 1;
 }
 
 // Helper: report last visible char to RN for streaming prefetch.
