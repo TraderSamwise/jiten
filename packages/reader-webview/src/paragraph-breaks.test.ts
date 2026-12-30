@@ -46,7 +46,7 @@ describe("the text around a tap", () => {
     ["a new page", '<p>聞けば</p><div class="page-break"></div><p>かの</p>', "聞けば\n[か]の"],
     ["an indented paragraph", "<p>聞けば</p><p>　かの幸</p>", "聞けば\n　[か]の幸"],
     ["a line break", "<p>聞けば<br>かの幸</p>", "聞けば\n[か]の幸"],
-    ["a rule", "<p>聞けば<hr>かの幸", "聞けば\n[か]の幸"],
+    ["a rule", "聞けば<hr>かの幸", "聞けば\n[か]の幸"],
     ["only a space between two blocks", "<p>聞けば</p> <p>かの幸</p>", "聞けば \n[か]の幸"],
     ["items of a list", "<ul><li>聞けば</li><li>かの幸</li></ul>", "聞けば\n[か]の幸"],
     ["two of them", "<p>聞けば<br><br>かの幸</p>", "聞けば\n[か]の幸"],
@@ -79,6 +79,11 @@ describe("the text around a tap", () => {
   ])("has none for %s", (_what, html, expected) => {
     show(html);
     expect(tapOn("か")).toBe(expected);
+  });
+
+  it("has one where only a space stands between two blocks, seen from the first too", () => {
+    show("<p>聞けば</p> <p>かの幸</p>");
+    expect(tapOn("聞")).toBe("[聞]けば\n かの幸");
   });
 
   it.each([
