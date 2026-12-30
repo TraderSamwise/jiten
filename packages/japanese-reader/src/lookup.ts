@@ -1026,7 +1026,7 @@ function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
   });
 }
 
-/** もう and また, which nobody writes in kanji. なお and みな are 直す and 見なす in なおしている and みなしている. */
+/** もう and また, which are usually in kana. なお and みな are 直す and 見なす in なおしている and みなしている. */
 function isAdverbInKana(entry: ReaderDictEntry): boolean {
   return (
     kanaFit(entry) === 2 && entry.senses.some(({ partOfSpeech: tags }) => tags?.includes("adv"))

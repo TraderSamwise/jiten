@@ -2520,8 +2520,8 @@ Both readings undo as many endings, and nothing asked whether 話 is listed with
 **common** verb. It asks `withoutImpossibleForms`, as the furigana does.
 
 - **Common**, so that こうしている stays 斯う and is not 抗す.
-- **A particle is no such noun**: 落ちたりもしている is も and している, and not 燃やす. Nor are もう and また, adverbs that nobody writes in
-  kanji: もうしてる would be 申す and またしている 待たす. None of the texts has them, a review found them.
+- **A particle is no such noun**: 落ちたりもしている is も and している, and not 燃やす. Nor are もう and また, adverbs that are usually
+  in kana: もうしてる would be 申す and またしている 待たす. None of the texts has them, a review found them.
 - **As near**: 仲良くしよう stays 仲良く, and よくできている 良く. 勉強している is untouched, 勉強 is listed with する.
 
 Every place in Tatoeba, Bocchan, the six stories and the Aozora sample was compared where a noun not listed with する and
@@ -2543,7 +2543,7 @@ and had 話す already.
 - うつしている of a shadow is 写す, and was 鬱. 映す comes third. 投げ下している is 下す くだす, and was 下. おろす comes second.
 - としている in あおあおとしている is part of 落とす, and was of 音. 硬《こわ》ばらしている is ばらす, and was 薔薇.
 - 合している of troops, がっしている, is 合わす, and was 合い.
-- ましている, cut by the brackets of a reading as in 醒《さ》ましている, stays 摩する, since ま is an adverb in kana as well.
+- ましている stays 摩する, since ま is an adverb in kana as well: 速さをましている, and 醒《さ》ましている, cut by the brackets of its reading.
 - 手を翳して and 祝して keep a noun, as 翳す and 祝す are not common.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
