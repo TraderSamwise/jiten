@@ -243,6 +243,37 @@ export function isClearlyFormOf(
   return isClearlyLikelier(usageOfForm(other.entry, other.word), usageOfForm(entry, word));
 }
 
+/** One word that a surface can be a form of. */
+interface FormOfWord {
+  /** Whether its entry takes the ending that is on the page. */
+  takesEnding: boolean;
+  /** Whether the dictionary says how it inflects. It does for no noun and no adverb. */
+  inflects: boolean;
+  /** How many endings were undone to reach it. */
+  steps: number;
+  guessed: boolean;
+}
+
+/**
+ * `candidates` without the words that cannot have the form on the page, where another one can: 勝てない
+ * is 勝つ and not 勝る. A noun may have する though the dictionary does not say so, 仲良くしよう, and yields only
+ * to a word that is as near: 話している is 話す, and not 話 with する.
+ */
+export function withoutImpossibleForms<T>(
+  candidates: readonly T[],
+  formOf: (candidate: T) => FormOfWord,
+): T[] {
+  const forms = candidates.map(formOf);
+  return candidates.filter((_, i) => {
+    const { takesEnding, inflects, steps, guessed } = forms[i];
+    if (takesEnding) return true;
+    return !forms.some(
+      (other) =>
+        other.takesEnding && other.guessed === guessed && (inflects || other.steps <= steps),
+    );
+  });
+}
+
 /**
  * `items` with the likelier first within each group, on the places that the group has. One
  * without a group or a usage stays where it is.

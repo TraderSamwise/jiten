@@ -5,7 +5,13 @@ import {
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
 } from "./auto-name";
-import { deinflect, posTagsToTypeMask, readingOfKuru } from "./deinflect";
+import {
+  ANY_TYPE_MASK,
+  SURU_NOUN_REASON,
+  deinflect,
+  posTagsToTypeMask,
+  readingOfKuru,
+} from "./deinflect";
 import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "./numerals";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
@@ -17,6 +23,7 @@ import {
   nounReadingUsage,
   usageOf,
   usageOfForm,
+  withoutImpossibleForms,
   wordOfLoneKanji,
   type Usage,
 } from "./usage";
@@ -183,6 +190,11 @@ export interface DictMatch {
   asWritten?: DictMatch;
 }
 
+interface WordMatch extends DictMatch {
+  /** The same among the entries that take an ending, 向う is むこう and 向って むかって. Null if none does. */
+  withEnding: (entryMask: number, reasons: readonly string[]) => DictMatch | null;
+}
+
 interface CounterMatch {
   kanjiForm: string;
   kanaForm: string;
@@ -260,7 +272,7 @@ async function loadKunReadings(
 async function batchLookup(
   dictDb: ReaderSqlDb,
   searchWords: string[],
-): Promise<Map<string, DictMatch>> {
+): Promise<Map<string, WordMatch>> {
   if (searchWords.length === 0) return new Map();
 
   // Phase A: Find which search words exist in the kanji table
@@ -394,7 +406,7 @@ async function batchLookup(
   }
 
   // Phase C: For each search word, pick best entry
-  const result = new Map<string, DictMatch>();
+  const result = new Map<string, WordMatch>();
 
   const kunReadingsByLiteral = await loadKunReadings(
     dictDb,
@@ -414,11 +426,10 @@ async function batchLookup(
   });
   const entriesOf = (word: string) => (wordToEntryIds.get(word) ?? []).map(spelledAs);
 
-  for (const word of searchWords) {
-    const entries = withoutWordAndParticle(word, entriesOf(word), entriesOf);
-    const kunReadings = kunReadingsByLiteral.get(word);
-    const loneWord = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
-    const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
+  const typeMaskOf = (id: number) =>
+    posTagsToTypeMask((entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech));
+
+  const bestMatchOf = (word: string, ids: number[]): DictMatch | null => {
     let bestMatch: DictMatch | null = null;
     let bestRank = -1;
     let bestNoun: { match: DictMatch; usage: Usage } | null = null;
@@ -452,9 +463,7 @@ async function batchLookup(
         irregularReading: entryIrregular.get(id) ?? false,
         usage,
         formUsage: usageOfForm(spelledAs(id), word),
-        typeMask: posTagsToTypeMask(
-          (entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech),
-        ),
+        typeMask: typeMaskOf(id),
       };
       const isTied = rank === bestRank;
       if (rank > bestRank) bestNoun = nounUsage && { match, usage: nounUsage };
@@ -463,8 +472,23 @@ async function batchLookup(
       if (rank > bestRank || (isTied && isLikelier(usage, bestMatch?.usage))) bestMatch = match;
       bestRank = Math.max(rank, bestRank);
     }
+    return bestMatch && { ...bestMatch, asWritten: bestNoun?.match };
+  };
 
-    if (bestMatch) result.set(word, { ...bestMatch, asWritten: bestNoun?.match });
+  for (const word of searchWords) {
+    const entries = withoutWordAndParticle(word, entriesOf(word), entriesOf);
+    const kunReadings = kunReadingsByLiteral.get(word);
+    const loneWord = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
+    const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
+    const best = bestMatchOf(word, ids);
+    if (!best) continue;
+    const withEnding = (entryMask: number, reasons: readonly string[]) => {
+      // Any noun can stand before する, so the usual one is meant there too.
+      const isNoun = (id: number) => reasons.includes(SURU_NOUN_REASON) && typeMaskOf(id) === 0;
+      const taking = ids.filter((id) => (typeMaskOf(id) & entryMask) !== 0 || isNoun(id));
+      return taking.length === ids.length ? best : bestMatchOf(word, taking);
+    };
+    result.set(word, { ...best, withEnding });
   }
 
   return result;
@@ -819,10 +843,29 @@ export async function resolveFuriganaBatch(
   const resolved = new Map<string, FuriganaEntry>();
 
   for (const surface of surfaces) {
-    const deinflected = commonerFirst(surfaceToDeinflected.get(surface)!, ({ word, entryMask }) => {
-      const match = lookupMap.get(word);
-      return match && (match.typeMask & entryMask) !== 0 ? match.formUsage : null;
+    const candidates = surfaceToDeinflected.get(surface)!.flatMap((candidate) => {
+      const { word, entryMask, reasons } = candidate;
+      const listed = lookupMap.get(word);
+      if (!listed) return [];
+      // As it is written, or a form of 来る that no rule has but that can be read, 来れてない.
+      if (entryMask === ANY_TYPE_MASK || readingInSurface(surface, listed) !== null) {
+        return [{ ...candidate, found: listed, takesEnding: true }];
+      }
+      const found = listed.withEnding(entryMask, reasons) ?? listed;
+      return [{ ...candidate, found, takesEnding: (found.typeMask & entryMask) !== 0 }];
     });
+    const possible = withoutImpossibleForms(
+      candidates,
+      ({ found, takesEnding, reasons, guessed }) => ({
+        takesEnding,
+        inflects: found.typeMask !== 0,
+        steps: reasons.length,
+        guessed,
+      }),
+    );
+    const deinflected = commonerFirst(possible, ({ found, entryMask }) =>
+      (found.typeMask & entryMask) !== 0 ? found.formUsage : null,
+    );
     let bestWordMatch: {
       match: DictMatch;
       score: number;
@@ -834,13 +877,12 @@ export async function resolveFuriganaBatch(
     // entry, and must not be answered with 弛む because 弛む is commoner.
     for (const pass of [false, true]) {
       if (bestWordMatch) break;
-      for (const { word, guessed } of deinflected) {
+      for (const { word, guessed, found } of deinflected) {
         if (guessed !== pass) continue;
-        const found = lookupMap.get(word);
         // 空でき is mostly 空で and きらきら, not the stem of 空できる.
         const isAsWritten = surface === word || surface === `${word}でき`;
-        const match = (isAsWritten && found?.asWritten) || found;
-        if (!match || !match.kanaForm) continue;
+        const match = (isAsWritten && found.asWritten) || found;
+        if (!match.kanaForm) continue;
         const score = scoreFuriganaWordMatch(surface, match, word);
         if (!bestWordMatch || score > bestWordMatch.score) {
           bestWordMatch = { match, score, deinflectedWord: word };
