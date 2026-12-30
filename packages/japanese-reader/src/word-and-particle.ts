@@ -101,9 +101,11 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
 const PRONOUN_IN_KANA =
   /(?:[こそあど]れ|だれ|(?<![そど])ここ|[そど]こ|いつ|[こそあど]っち|みんな|なに|なん|あなた|あんた|おまえ|わたし|あたし|おれ|ぼく|きみ|かれ|(?<!あ)やつ|うち|たち)$/;
 
-/** Forms of ない and ある, and not こないだ, こなした, なかよし and あるいた. */
-const NAI_OR_ARU =
-  "(?:な(?:い(?!だ(?![ろっけ]))|か[っろれ]|[くけ]|さ(?![なせ])|し(?![てたま]))|ね[えぇー]|ある(?!い[たて]|く(?!せ|ら))|あ[りっれ]|[無有])";
+const NAI =
+  "な(?:い(?!だ(?![ろっけ]))|か[っろれ]|[くけ]|さ[そげするいっ]|し(?:[にでのだ]|(?![ぁ-ん])))|ね[えぇー]";
+const ARU = "ある(?!い[たてち]|き|こう|く(?!せ|ら))|あっ(?:[たて]|ちゃ)|あ[りれ]";
+/** Forms of ない and ある, and not こないだ, こなして, なかよく and あるいた. */
+const NAI_OR_ARU = `(?:${NAI}|${ARU}|[無有])`;
 const NOUN_AND_NAI = new RegExp(`^[たい](?:こと|とこ)${NAI_OR_ARU}`);
 const KOTO_AND_NAI = new RegExp(`^[ただてんいるうくぐすつぬぶむなの]こと${NAI_OR_ARU}`);
 

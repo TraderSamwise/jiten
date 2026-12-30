@@ -2819,13 +2819,14 @@ Everyday speech leaves the particle out, 名前聞いたことない. A tap on i
 - **No span ends or begins inside こと or とこ** (`cutsNounBeforeNai`) where た or い is in front and ない or ある right behind. So ことに, ことば and ことになる are not asked.
 - **No longer span begins on the と of こと** behind the other endings of a verb too, る, だ and な, 読んだことあります, and って, 忘れるってことあります.
 
-ない and ある are their own forms only, `NAI_OR_ARU`. A review found あなたとこないだ行った店, すいすいとこなした, けいことなかよくなった and けいことあるいた cut without that, which no text here has.
+What counts as ない and ある is a list of how their forms begin, `NAI_OR_ARU`. A review found あなたとこないだ行った店, すいすいとこなした, けいことなかよくなった and けいことあるいた cut without that, which no text here has.
 
 In all texts 278 places change, and all were read: none is worse, and あの人見たことある is no better. Of 120 sentences that somebody wrote without knowing the rule 25 change,
 and no tap is worse. The third case was added after they were judged, and mends one of them.
 
 **Accepted:** 寒いとこない is とこ and ない, also where it means 来ない, as kana does not tell. So are 連絡しないとこない and あなたとこなければよかった. Nouns and names in たこ and いこ,
-たこ, かいこ and けいこ, are cut before とあった and とある, たことあった場所. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
+かいこ and けいこ, are cut before と and any word that begins like a form of the two: たことあった場所, けいこと ありがとう, ないしょ, ないて, なくした and ねえちゃん. So is
+こないだ before って and け, あなたとこないだって. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
 
 **Still wrong:** いもの and いとこ out of まずいものなし and かゆいとこ. ない can lose to a longer word, 内科 in ないかな and 乃至 in ないし. With names on, こ can be the name ことな.
 
