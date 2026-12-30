@@ -367,7 +367,16 @@ describe("an Aozora download without ruby", () => {
       "　犬と〻猫&鳥。",
     ]);
     expect(page.text).toHaveLength("一　犬と〻猫&鳥。".length + REST.length);
-    expect(page.elements).toEqual(["P"]);
+    expect(page.elements).toEqual(["P", "SPAN", "EM"]);
+  });
+
+  /** Room for readings makes the lines wider. */
+  test.each([
+    ["none, though it has notes", "", false],
+    ["one", "猫《ねこ》", true],
+  ])("has room for readings if there is %s", async (_name, reading, hasRoom) => {
+    await readThrough(xhtml + reading, "aozora", {}, { ...SETTINGS, sourceFuriganaEnabled: true });
+    expect(state.pageEl!.classList.contains("furigana-active")).toBe(hasRoom);
   });
 
   describe("a place saved when the model counted the tags", () => {

@@ -57,6 +57,72 @@ export function aozoraXhtmlToText(xhtml: string, { gaijiNotes = true } = {}): st
   return htmlToText(replaceGaiji(xhtml, (note) => (gaijiNotes ? `※${note}` : "※")));
 }
 
+/** Every kind of emphasis dot, which are all shown as the one. In capitals before 2010. */
+const DOT_NAMES =
+  "(?:(?:white_)?sesame_dot|(?:black|white)_(?:circle|up-pointing_triangle)|bullseye|fisheye|saltire)(?:_after)?";
+
+/** What Aozora's text would say of words with this class, or nothing if we do not show it. */
+function emphasisNote(className: string): string {
+  if (new RegExp(`^${DOT_NAMES}$`, "i").test(className)) return "に傍点";
+  if (/^underline_/i.test(className)) return "に傍線";
+  return /^overline_/i.test(className) ? "の左に傍線" : "";
+}
+
+const EMPHASIS = /<(em|strong) class="([^"]*)"[^>]*>((?:(?!<\/?(?:em|strong)\b)[\s\S])*)<\/\1>/gi;
+
+/** What is on each line, and what is between them. */
+const LINES = /(<br\b[^>]*>|\n)/i;
+
+function noteEmphasis(xhtml: string): string {
+  return xhtml.replace(EMPHASIS, (tags, _tag, className: string, words: string) => {
+    const kind = emphasisNote(className);
+    if (!kind) return tags;
+    const noteLine = (line: string) => {
+      const word = line.trim();
+      const note = `［＃「${word}」${kind}］`;
+      // With brackets of its own in it, a word can end its note too early.
+      const [read, ...others] = readLine(aozoraXhtmlToText(note), "aozora");
+      if (!read?.note || others.length > 0 || aozoraXhtmlToText(word).trim() === "") return line;
+      return line.replace(word, () => word + note);
+    };
+    return words.split(LINES).map(noteLine).join("");
+  });
+}
+
+function blockNote(attributes: string): string {
+  const [, name, size] = /\bclass="(jisage|chitsuki)_(\d+)"/i.exec(attributes) ?? [];
+  if (!name) return "";
+  if (/jisage/i.test(name)) return `［＃${size}字下げ］`;
+  return Number(size) === 0 ? "［＃地付き］" : `［＃地から${size}字上げ］`;
+}
+
+/** Each line of a block has the notes, so that the text can be cut between any two of them. */
+function noteBlocks(xhtml: string): string {
+  const open: string[] = [];
+  const follow = (html: string) =>
+    html.replace(/<(\/?)div\b([^>]*)>/gi, (_tag, closes: string, attributes: string) => {
+      if (closes) open.pop();
+      else open.push(blockNote(attributes));
+      return closes ? "" : open[open.length - 1];
+    });
+  const noteLine = (line: string) => {
+    const lead = /^(?:\s|&nbsp;|<[^>]*>)*/.exec(line)![0];
+    follow(lead);
+    return lead.length < line.length
+      ? lead + open.join("") + follow(line.slice(lead.length))
+      : line;
+  };
+  return xhtml
+    .split(/(<br\b[^>]*>|\n)/i)
+    .map(noteLine)
+    .join("");
+}
+
+/** A download with what we show of its layout also in the notes that Aozora's own text has for it. */
+export function noteFormatting(xhtml: string): string {
+  return noteBlocks(noteEmphasis(xhtml.replace(/<[^<>]*>/g, (tag) => tag.replace(/\n/g, " "))));
+}
+
 const LINE_BREAKS = /<br\b[^>]*>/gi;
 const NO_SPAN = "(?:(?!</?span)[\\s\\S])*";
 /** A note can quote a word that has a note of its own. */
@@ -93,9 +159,7 @@ function turnBlocks(html: string): string {
   );
 }
 
-/** Every kind of emphasis dot, all shown as the one. Before 2010 they were `strong`, in capitals. */
-const DOTS =
-  /(<(?:em|strong) class=")(?:(?:white_)?sesame_dot|(?:black|white)_(?:circle|up-pointing_triangle)|bullseye|fisheye|saltire)(?:_after)?"/gi;
+const DOTS = new RegExp(`(<(?:em|strong) class=")${DOT_NAMES}"`, "gi");
 
 /**
  * The markup of an Aozora book as the page shows it: with its blocks along the lines, a character
@@ -126,20 +190,32 @@ function endWithText(html: string): string {
   return text + html.slice(end).replace(LINE_BREAKS, "");
 }
 
-/** The markup for a note, after `html`, the part of the paragraph before it, which ends in `text`. */
-function withNote(html: string, note: string, text: string): string {
-  // The dots go on the word before the note, which only repeats it.
-  const quoted = /^［＃「(.+)」に傍点］$/.exec(note)?.[1] ?? "";
+const EMPHASIS_NOTE =
+  /^［＃「(.+)」(の左)?に(?:((?:白ゴマ|白?丸|[黒白]三角|二重丸|蛇の目|ばつ)?傍点)|(?:二重)?傍線|鎖線|破線|波線)］$/;
+
+/**
+ * The markup for a note, after `html`, the part of the paragraph before it, which ends in `text`
+ * and is only space if the note `isFirst`.
+ */
+function withNote(html: string, note: string, text: string, isFirst: boolean): string {
+  // The dots or the line go on the word before the note, which only repeats it.
+  const [, quoted = "", left, dots] = EMPHASIS_NOTE.exec(note) ?? [];
   const word = textOf(readLine(quoted, "aozora"));
   if (word && text.endsWith(word)) {
     const plain = escapeHtmlText(word);
-    return `${html.slice(0, -plain.length)}<em class="bouten">${plain}</em>`;
+    const name = dots ? "bouten" : left ? "overline_solid" : "underline_solid";
+    return `${html.slice(0, -plain.length)}<em class="${name}">${plain}</em>`;
   }
   const indent = /^［＃([\d０-９]+)字下げ］$/.exec(note)?.[1].normalize("NFKC");
-  if (indent) {
-    // All lines of the paragraph, but a note inside a line is not to break it.
-    const lines = html === "" ? "display: block; " : "";
-    return `${html}<span style="${lines}margin-inline-start: ${indentOf(indent)}">`;
+  if (indent && !isFirst) return `${html}<span style="margin-inline-start: ${indentOf(indent)}">`;
+  // All lines of the paragraph, with the space it begins with.
+  if (indent)
+    return `<span style="display: block; margin-inline-start: ${indentOf(indent)}">${html}`;
+  const [atEnd, raised = "0"] = /^［＃地(?:付き|から([\d０-９]+)字上げ)］$/.exec(note) ?? [];
+  if (atEnd) {
+    // After other text it is on a line of its own, as in the markup that Aozora makes of it.
+    const room = indentOf(raised.normalize("NFKC"));
+    return `${html}<span style="display: block; text-align: end; margin-inline-end: ${room}">`;
   }
   return note === "［＃字下げ終わり］" ? `${html}</span>` : html;
 }
@@ -148,11 +224,13 @@ function piecesToHtml(pieces: Piece[]): string {
   let html = "";
   /** What `html` ends in, up to where any markup is. */
   let plain = "";
+  let isFirst = true;
   for (const { text, word, reading, note } of pieces) {
-    if (note) html = withNote(html, note, plain);
+    if (note) html = withNote(html, note, plain, isFirst);
     else if (word) html += `<ruby>${piecesToHtml(word)}<rt>${escapeHtmlText(reading!)}</rt></ruby>`;
     else html += escapeHtmlText(text);
     plain = note || word ? "" : plain + text;
+    if (text.trim() !== "") isFirst = false;
   }
   return html;
 }

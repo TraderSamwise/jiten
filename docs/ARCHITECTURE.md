@@ -267,12 +267,13 @@ pass to hook, by design.
 Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split into text, words with readings and notes is decided in one place, `readLine()` (`book-notation.ts`), which the text model counts by too. There are three formats: `aozora` for Aozora's texts and imported files, `marked` for Syosetu chapters and articles, where only a word after `｜` has a reading and all else is text, and `plain`.
 
 - Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`. Without `｜` the reading belongs to the run of kanji before it (`々` and a described `※［＃…］` included)
-- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`. Every kind of dot in a download gets that class too, and every kind of side line (傍線) is a plain underline, on its own side
+- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`. Every kind of dot is shown as this one, in a download too, and every kind of side line (傍線) as a plain underline, on its own side
 - Strips header/footer boilerplate, heading annotations, indent markers
 - Halfwidth punctuation → fullwidth (for vertical text consistency)
 - `hasAozoraMarkup()` detects format; `plainTextToHtml()` wraps plain text in `<p>` tags
 - Both converters escape the book's text, so `&amp;` or `<b>` in it is shown as written
-- `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into Aozora's own text notation before it is parsed
+- `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into Aozora's own text notation before it is parsed, so that the app can add its readings. `noteFormatting()` first adds the notes Aozora's text would have on its dots, side lines, indents and text at the end of a line. Notes are not counted, so its length and places are what they are without them, which `withLayout()` makes sure of
+- `［＃地付き］` and `［＃地から２字上げ］` put what follows at the end of a line of its own, as Aozora's markup does
 - A gaiji, `※［＃「目＋爭」、第3水準1-88-85］`, is shown as the character its note names, by its code in Unicode or JIS X 0213 (`gaiji.ts`, with a table made by `scripts/build-gaiji-table.py`), and as `※` if it names none. Other notes are not shown
 - Only an Aozora download with `<ruby>` is shown as markup, reduced by `keepBookMarkup()`, with its gaiji and notes treated the same by `showAozoraMarkup()`; from any other source tags are text. The blank lines it ends in are taken off, or they would be a page to turn to after the book is read; their line breaks stay in the text, as places count them
 - An indent, noted as `［＃３字下げ］` or a block of a download (`jisage`, `chitsuki`, `burasage`), runs along the line and takes at most half of it. Aozora's markup has it as `margin-left`, for lines that run across. Here that would be blank space beside the block, so `turnBlocks()` turns it
