@@ -1893,7 +1893,7 @@ function standsBetween(
   if (own.counter === "分" && !count && /^[のノ]/.test(behind)) return false;
   if (!entry.isCounter) return !isEnd;
   if (entry.isCountedWord) return true;
-  // With no count here, as in 日数四週間, only 分 can be something else: 四分 in 四分一.
+  // With no count here, as in 1、500円, only 分 can be something else: 四分 in 四分一.
   const isOther = count ? count.start !== start || count.end !== end : own.counter === "分";
   if (!isEnd && isOther) return false;
   return !isWordOutOfCounter(own.counter, behind, furiganaMap);

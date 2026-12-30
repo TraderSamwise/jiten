@@ -1810,8 +1810,8 @@ async function lookupWordsOfSelection(
       const tap = await tapAt(at);
       const answer = tap?.matchStart === at ? tap : (await longestMatch())?.results[0];
       const suffix = await suffixBehindTime(surroundings, at, answer, lookupOnce);
-      // に behind it is a word by itself: にど is no word in 後にどんな. But には and にも are.
-      const withNi = /^.に(?![はも])/.exec(surroundings.slice(at))?.[0];
+      // に behind 後 is a word by itself: にど is no word in 後にどんな. But には and にも are.
+      const withNi = /^後に(?![はも])/.exec(surroundings.slice(at))?.[0];
       const particle =
         suffix && withNi && remaining.length > 1
           ? await suffixBehindTime(

@@ -187,8 +187,10 @@ export function countAt(text: string, at: number): CountOnPage | null {
     const number = numberInKanji(digits);
     if (at < start || !number) return null;
     const before = text.slice(0, start);
-    // 何百人, 3.5倍 and 1・25倍.
-    if (/([何数數幾]|[0-9０-９〇一二三四五六七八九十百千万億][.．・]?)$/.test(before)) return null;
+    // 何百人 and 数10人. But 数 is of 日数 in 日数四週間.
+    if (/[何数數幾]$/.test(before) && !/^[一二三四五六七八九]/.test(digits)) return null;
+    // 3.5倍 and 1・25倍.
+    if (/[0-9０-９〇一二三四五六七八九十百千万億][.．・]?$/.test(before)) return null;
     // 1、500円 and 一、五〇〇円.
     const isGroup = /^[0-9０-９〇一二三四五六七八九]{3}(?![0-9０-９〇一二三四五六七八九])/.test(
       digits,
