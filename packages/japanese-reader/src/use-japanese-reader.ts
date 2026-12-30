@@ -17,8 +17,7 @@ import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./bac
 import { truncateHtmlAtVisibleChars } from "./html-slice";
 import {
   type BookmarkAnalysis,
-  type BookmarkRunPlacements,
-  type BookmarkSurfaceProvenance,
+  type BookmarkPlacements,
   analyseHtmlForBookmarks,
   bookmarksInsideSpan,
   matchAnalysedBookmarks,
@@ -502,12 +501,10 @@ export function useJapaneseReader({
   const fontSizeRef = useRef(fontSize);
   const bookmarkMembershipRef = useRef<ReaderBookmarkMembership | null>(bookmarks ?? null);
   /**
-   * Why each painted surface in the current slice is painted. The matcher
-   * works this out anyway and the reader used to keep only the keys; holding
-   * the rest is what lets a tap name the bookmarked word inside its span.
+   * What is painted in the current slice, and for which words. That is what
+   * lets a tap name the bookmarked word inside its span.
    */
-  const bookmarkProvenanceRef = useRef<Map<string, BookmarkSurfaceProvenance[]>>(new Map());
-  const bookmarkPlacementsRef = useRef<BookmarkRunPlacements[]>([]);
+  const bookmarkPlacementsRef = useRef<BookmarkPlacements[]>([]);
   /**
    * The matcher's reading of the page it last read, so that saving a word
    * repaints instead of re-reading. Only the HTML can invalidate it: the
@@ -610,9 +607,8 @@ export function useJapaneseReader({
       run: string | null,
       runOffset: number | null,
     ) => {
-      const provenance = bookmarkProvenanceRef.current;
       const top = results[0];
-      if (!dictDb || provenance.size === 0 || !top) return;
+      if (!dictDb || bookmarkPlacementsRef.current.length === 0 || !top) return;
       // Without the run there is nowhere to look the placement up, and a tap
       // that landed on no Japanese character has no bookmark under it anyway.
       if (run === null || runOffset === null) return;
@@ -627,7 +623,6 @@ export function useJapaneseReader({
         run,
         start,
         start + top.matchedText.length,
-        provenance,
         bookmarkPlacementsRef.current,
       );
       if (contained.length === 0) return;
@@ -817,7 +812,6 @@ export function useJapaneseReader({
       const token = ++bookmarkHighlightRequestRef.current;
       // Dropped first: between a slice swapping and the matcher returning, a
       // tap would otherwise be answered from the slice that just left.
-      bookmarkProvenanceRef.current = new Map();
       bookmarkPlacementsRef.current = [];
       const enabled = readerBookmarkHighlightsRef.current;
       const membership = bookmarkMembershipRef.current;
@@ -838,11 +832,11 @@ export function useJapaneseReader({
       if (bookmarkHighlightRequestRef.current !== token) return;
       bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
 
-      const { provenance, placements } = matchAnalysedBookmarks(analysis, membership);
-      bookmarkProvenanceRef.current = provenance;
+      const { placements } = matchAnalysedBookmarks(analysis, membership);
+      const runs = placements.map(({ run, spans }) => ({ run, spans }));
       bookmarkPlacementsRef.current = placements;
       readerViewRef.current?.postMessage(
-        JSON.stringify({ type: "setBookmarkHighlights", version, runs: placements }),
+        JSON.stringify({ type: "setBookmarkHighlights", version, runs }),
       );
     },
     [dictDb],

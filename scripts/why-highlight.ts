@@ -27,35 +27,16 @@ import {
   type BookmarkRunPlacements,
   type BookmarkSurfaceProvenance,
   matchBookmarksInHtml,
+  paintedBookmarkSpans,
 } from "../packages/japanese-reader/src/bookmarks";
-import {
-  ANY_TYPE_MASK,
-  deinflect,
-  posTagsToTypeMask,
-} from "../packages/japanese-reader/src/deinflect";
+import { decodeHtmlEntities } from "../packages/japanese-reader-core/src/html-text";
+import { isJapaneseTextChar } from "../packages/japanese-reader-core/src/japanese-text";
 
 const DICT = resolve(__dirname, "..", "assets/dictionary.db");
 
 function arg(name: string): string | undefined {
   const at = process.argv.indexOf(name);
   return at >= 0 ? process.argv[at + 1] : undefined;
-}
-
-interface EntryRow {
-  id: number;
-  common: number;
-  kanji: string | null;
-  kana: string | null;
-  gloss: string | null;
-  pos: string | null;
-}
-
-/** senses.glosses is a JSON array of {lang, text}; show the English. */
-function readGlosses(raw: string | null): string {
-  if (!raw) return "";
-  const texts: string[] = [];
-  for (const match of raw.matchAll(/"text":"((?:[^"\\]|\\.)*)"/g)) texts.push(match[1]);
-  return texts.slice(0, 6).join(", ");
 }
 
 /** part_of_speech is a JSON array of tags. */
@@ -107,40 +88,29 @@ function describeEntry(db: Database.Database, entryId: number): string {
   return `${row.k ?? "(kana only)"} [${row.r}] ${readTags(row.p)}`;
 }
 
-function explainOne(db: Database.Database, bookmarked: Set<number>, surface: string) {
-  const lookup = db.prepare(`
-    SELECT e.id, e.common,
-           (SELECT group_concat(text, '/') FROM kanji WHERE entry_id = e.id) AS kanji,
-           (SELECT group_concat(text, '/') FROM kana  WHERE entry_id = e.id) AS kana,
-           (SELECT group_concat(glosses, '; ') FROM senses WHERE entry_id = e.id) AS gloss,
-           (SELECT group_concat(part_of_speech, '/') FROM senses WHERE entry_id = e.id) AS pos
-      FROM entries e
-     WHERE e.id IN (SELECT entry_id FROM kanji WHERE text = ?)
-        OR e.id IN (SELECT entry_id FROM kana  WHERE text = ?)`);
-
+async function explainOne(db: Database.Database, bookmarked: Set<number>, surface: string) {
+  const { provenance } = await matchBookmarksInHtml(asReaderDb(db), `<p>${surface}</p>`, {
+    version: "instrument",
+    hasEntryId: (entryId: number) => bookmarked.has(entryId),
+  });
   console.log(`=== ${surface} ===`);
-  let found = false;
-  for (const { word, reasons, entryMask } of deinflect(surface)) {
-    for (const row of lookup.all(word, word) as EntryRow[]) {
-      if (!bookmarked.has(row.id)) continue;
-      // The same check the painter makes, or this explains a highlight that
-      // is not there.
-      const tags = [...new Set([...(row.pos ?? "").matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]))];
-      const admitted = entryMask === ANY_TYPE_MASK || (entryMask & posTagsToTypeMask(tags)) !== 0;
-      if (!admitted) continue;
-      found = true;
-      console.log(
-        `  entry ${row.id}  ${row.kanji ?? "(no kanji)"} [${row.kana}]${row.common ? "  common" : ""}`,
-      );
-      console.log(
-        `    matched "${word}"${reasons.length ? ` via ${reasons.join(" < ")}` : " as written"}` +
-          `; entry written in kanji: ${row.kanji ? "yes" : "no"}`,
-      );
-      console.log(`    pos ${readTags(row.pos)} — ${readGlosses(row.gloss)}`);
-    }
+  if (provenance.size === 0) console.log("  nothing bookmarked matches this surface");
+  for (const [painted, entries] of provenance) {
+    if (painted !== surface) console.log(`  ${painted}`);
+    for (const line of describeProvenance(db, entries)) console.log(line);
   }
-  if (!found) console.log("  nothing bookmarked matches this surface");
   console.log();
+}
+
+function describeProvenance(
+  db: Database.Database,
+  entries: BookmarkSurfaceProvenance[] | undefined,
+): string[] {
+  return (entries ?? []).map(
+    (entry) =>
+      `      ${entry.entryId} ${describeEntry(db, entry.entryId)} <- "${entry.word}" ` +
+      `${entry.reasons.length ? entry.reasons.join(" < ") : "as written"} (${entry.via})`,
+  );
 }
 
 interface PaintedSpan {
@@ -154,15 +124,6 @@ interface PageReport {
   boxes: PaintedSpan[];
   japaneseChars: number;
   coveredChars: number;
-}
-
-function isJapanese(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (
-    (code >= 0x3040 && code <= 0x30ff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0x4e00 && code <= 0x9fff)
-  );
 }
 
 /**
@@ -212,7 +173,7 @@ async function paintPage(html: string, placements: BookmarkRunPlacements[]): Pro
   let lastBlock: Element | null = null;
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (ancestor(node, (el) => el.tagName === "RT")) continue;
+    if (ancestor(node, (el) => /^R[TP]$/.test(el.tagName))) continue;
     const chunk = node.textContent ?? "";
     if (chunk.length === 0) continue;
 
@@ -244,8 +205,11 @@ async function paintPage(html: string, placements: BookmarkRunPlacements[]): Pro
   }
   if (box) boxes.push(box);
 
-  const japaneseChars = [...text].filter(isJapanese).length;
-  const coveredChars = boxes.reduce((sum, b) => sum + [...b.text].filter(isJapanese).length, 0);
+  const japaneseChars = [...text].filter(isJapaneseTextChar).length;
+  const coveredChars = boxes.reduce(
+    (sum, b) => sum + [...b.text].filter(isJapaneseTextChar).length,
+    0,
+  );
   return { text, spans, boxes, japaneseChars, coveredChars };
 }
 
@@ -269,12 +233,16 @@ async function reportPage(
   });
   const report = await paintPage(html, placements);
 
-  const describeProvenance = (entries: BookmarkSurfaceProvenance[] | undefined): string[] =>
-    (entries ?? []).map(
-      (entry) =>
-        `      ${entry.entryId} ${describeEntry(db, entry.entryId)} <- "${entry.word}" ` +
-        `${entry.reasons.length ? entry.reasons.join(" < ") : "as written"} (${entry.via})`,
-    );
+  // Which words each span is painted for. The report's text is the paragraphs one after another.
+  const wordsAt = new Map<number, BookmarkSurfaceProvenance[]>();
+  let paragraphStart = 0;
+  for (const paragraph of html.split("</p>")) {
+    const text = decodeHtmlEntities(paragraph.replace(/<r([tp]).*?<\/r\1>|<[^>]*>/g, ""));
+    for (const { start, placement, index } of paintedBookmarkSpans(text, placements)) {
+      wordsAt.set(paragraphStart + start, placement.words[index]);
+    }
+    paragraphStart += text.length;
+  }
 
   console.log(`${report.spans.length} painted spans, ${report.boxes.length} visible boxes\n`);
   for (const box of report.boxes) {
@@ -285,7 +253,7 @@ async function reportPage(
     console.log(`  @${box.start} ${box.text}${merged}`);
     for (const part of parts) {
       if (parts.length > 1) console.log(`    ${part.text}`);
-      for (const line of describeProvenance(provenance.get(part.text))) console.log(line);
+      for (const line of describeProvenance(db, wordsAt.get(part.start))) console.log(line);
     }
   }
 
@@ -357,7 +325,7 @@ async function main() {
   const surfaces = process.argv
     .slice(2)
     .filter((value) => !value.startsWith("--") && !flagValues.has(value));
-  for (const surface of surfaces) explainOne(db, ids, surface);
+  for (const surface of surfaces) await explainOne(db, ids, surface);
 }
 
 void main();
