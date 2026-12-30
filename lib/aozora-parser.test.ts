@@ -156,10 +156,17 @@ describe("Emphasis dots (bouten)", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe("Indent annotations", () => {
-  test("n-character indent", () => {
-    const html = parseAozoraToHtml("［＃3字下げ］インデントされたテキスト");
-    expect(html).toContain('style="margin-inline-start: 3em"');
-    expect(html).toContain("インデントされたテキスト");
+  test.each(["3", "３"])("indent of %s characters, on every line of the paragraph", (n) => {
+    expect(parseAozoraToHtml(`［＃${n}字下げ］インデントされたテキスト`)).toBe(
+      '<p><span style="display: block; margin-inline-start: min(3em, 50%)">' +
+        "インデントされたテキスト</p>",
+    );
+  });
+
+  test("a note inside a line does not break it", () => {
+    expect(parseAozoraToHtml("前［＃３字下げ］後")).toBe(
+      '<p>前<span style="margin-inline-start: min(3em, 50%)">後</p>',
+    );
   });
 
   test("indent end marker", () => {
