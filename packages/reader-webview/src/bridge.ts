@@ -10,6 +10,7 @@ import {
   setLoadedEnd,
   prependBackSlice,
   reportEndArrived,
+  repeatTurns,
   expandPageForHighlight,
   contractPageForHighlight,
 } from "./pagination";
@@ -131,6 +132,7 @@ export function setupMessageListener(): void {
         const stays = msg.keepPlace && held >= state.sliceCharOffset && held < state.loadedEndChar;
         state.canonicalCharOffset = stays ? held : state.sliceCharOffset + msg.targetLocalChar;
         layOutOnNextFrame();
+        if (msg.repeatTurns) repeatTurns();
       } else if (msg.type === "setPageAnimations") {
         state.pageAnimations = !!msg.enabled;
       } else if (msg.type === "setTheme") {

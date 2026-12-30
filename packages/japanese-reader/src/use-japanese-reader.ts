@@ -1169,11 +1169,14 @@ export function useJapaneseReader({
   /**
    * Have the open document show this slice, at this position in the book. A
    * repaint does not move the page: it stays where a turn it has yet to report
-   * went, unless what it shows is not where the reader is.
+   * went. If what it shows is not where the reader is, as after a restart, it goes
+   * there and makes the turns it was not listened to for once more.
    */
   const postReload = useCallback(
     (slice: PageSlice, charOffset: number, { repaint = false } = {}) => {
-      const keepPlace = repaint && documentReadyRef.current && sliceRef.current !== null;
+      const isFollowed = sliceRef.current !== null;
+      const keepPlace = repaint && documentReadyRef.current && isFollowed;
+      const repeatTurns = repaint && documentReadyRef.current && !isFollowed;
       sliceRef.current = slice;
       const size = fontSizeRef.current;
       readerViewRef.current?.postMessage(
@@ -1186,6 +1189,7 @@ export function useJapaneseReader({
           loadedEndChar: slice.endChar,
           targetLocalChar: charOffset - slice.startChar,
           keepPlace,
+          repeatTurns,
           lineHeight: slice.hasFurigana ? `${size * 2}px` : `${Math.round(size * 1.5)}px`,
           hasFurigana: slice.hasFurigana,
         }),
@@ -2012,8 +2016,10 @@ export function useJapaneseReader({
               return;
             }
             // With no model there is nothing to render again: send it again.
-            if (sliceRef.current) {
-              postReload(sliceRef.current, scrollPosRef.current);
+            const slice = sliceRef.current;
+            if (slice) {
+              sliceRef.current = null;
+              postReload(slice, scrollPosRef.current, { repaint: true });
               return;
             }
             settleForBootSlice();
