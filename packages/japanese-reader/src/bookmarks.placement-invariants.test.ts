@@ -45,10 +45,11 @@ async function painted(hasEntryId: (id: number) => boolean) {
 
 describe.skipIf(!hasDictDb)("every accepted surface has somewhere to be painted", () => {
   /**
-   * Not "is painted": a longer accepted surface takes the place, and 岩盤浴
-   * should beat 岩盤 when both are saved, and 体を動かす 動かす. What must never happen is a surface the accept loop admitted and
-   * `confirmRuns` recorded no occurrence for — that one can only be
-   * inside a painted span by accident.
+   * Not "is painted": a longer accepted surface takes the place. 岩盤浴
+   * should beat 岩盤 when both are saved, and 体を動かす should beat 動かす.
+   * What must never happen is a surface the accept loop admitted and
+   * `confirmRuns` recorded no occurrence for — that one can only be inside a
+   * painted span by accident.
    */
   it("paints each accepted surface, or a longer one over it", async () => {
     const { accepted, painted: shown } = await painted(function all() {

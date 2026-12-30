@@ -58,6 +58,20 @@ const WORDS: [string, string, string, number | null, string?][] = [
   ["子*", "こ", "n", 4],
   ["子供*", "こども", "n", 5],
   ["女の子*", "おんなのこ", "exp,n", null],
+  ["電話*", "でんわ", "n,vs", 5],
+  ["話*", "はなし", "n", 5],
+  ["話をする*", "はなしをする", "exp,vs-i", null],
+  ["する", "する", "vs-i", 5],
+  ["間*", "あいだ", "n", 4],
+  ["合う*", "あう", "v5u", 3],
+  ["間に合う*", "まにあう", "exp,v5u", 4],
+  ["", "いつ", "pn", 5],
+  ["", "いつも", "adv", 5],
+  ["芋*", "いも", "n", 2],
+  ["鋳物*", "いもの", "n", null],
+  ["日*", "ひ", "n", 5],
+  ["入る*", "いる", "v5r", 3],
+  ["日の入り*", "ひのいり", "n", null],
   ["向こう* 向う*", "むこう", "n", 4],
   ["向かう* 向う*", "むかう", "v5u", 4],
 ];
@@ -185,6 +199,11 @@ describe("a saved word is marked inside a phrase of the dictionary", () => {
     ["an adverb or conjunction in kana", "もっとも", "もっと"],
     ["a compound", "茶の間に", "ちゃ"],
     ["a phrase that is cut out of a longer word", "女の子供", "こ"],
+    ["one whose first word goes on in front", "友達に電話をする", "はなし"],
+    ["one that is read otherwise", "間に合う", "あいだ"],
+    ["an adverb that begins with a pronoun", "いつもの", "いつ"],
+    ["a noun in kana that looks like one", "いもの", "いも"],
+    ["a compound that ends like a verb", "日の入り", "いる"],
   ])("but not in %s", async (_, text, word) => {
     expect(await marked(text, word)).toEqual([]);
   });

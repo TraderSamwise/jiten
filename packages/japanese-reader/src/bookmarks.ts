@@ -402,10 +402,19 @@ interface Standing {
   surface: string;
   /** No noun in front and no kanji or number beside it, so that a lone kanji is a word of its own. */
   alone: boolean;
-  /** The readings that the page shows over all of it, more than one where the text stands again. */
+  /**
+   * The readings that the page shows over all of it, more than one where the text stands again. In a
+   * phrase that has none, the one that the dictionary gives it.
+   */
   shown: readonly string[];
   /** `entryId\0word` for each entry that it cannot be here. */
   refused: ReadonlySet<string>;
+}
+
+/** A word or the particle of a phrase, with its reading there: 間 is ま in 間に合う. */
+interface PhrasePart {
+  text: string;
+  reading: string | null;
 }
 
 /** Where in its run a confirmable surface sits. Offsets are UTF-16 units. */
@@ -455,7 +464,7 @@ function shownReading(
 function confirmRuns(
   runs: VisibleRun[],
   isWord: (surface: string) => boolean,
-  partsOfPhrase: (token: string) => string[],
+  partsOfPhrase: (token: string, before: string) => PhrasePart[],
   refusedAt: (standing: Omit<Standing, "refused">) => ReadonlySet<string>,
 ): Map<string, RunOccurrence[]> {
   const standings = new Map<string, Standing>();
@@ -469,12 +478,13 @@ function confirmRuns(
   for (const [runText, rubies] of rubiesOf) {
     const chars = runText.split("");
     const found: RunOccurrence[] = [];
-    const confirm = (start: number, length: number) => {
+    const confirm = (start: number, length: number, listedReading: string | null = null) => {
       const surface = runText.slice(start, start + length);
       const [before = "", after = ""] = [chars[start - 1], chars[start + length]];
       const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
       const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
-      const shown = [...new Set(readings.filter((reading) => reading !== null))].sort();
+      const onPage = [...new Set(readings.filter((reading) => reading !== null))].sort();
+      const shown = onPage.length > 0 || listedReading === null ? onPage : [listedReading];
       const key = [surface, alone, ...shown].join("\u0000");
       let standing = standings.get(key);
       if (!standing) {
@@ -497,9 +507,9 @@ function confirmRuns(
       // 人の子 before 供 is cut out of 子供, and holds no 子.
       const goesOn = isKanjiChar(token.slice(-1)) && isKanjiChar(chars[at + length] ?? "");
       let inside = at;
-      for (const part of goesOn ? [] : partsOfPhrase(token)) {
-        confirm(inside, part.length);
-        inside += part.length;
+      for (const { text, reading } of goesOn ? [] : partsOfPhrase(token, chars[at - 1] ?? "")) {
+        confirm(inside, text.length, reading);
+        inside += text.length;
       }
 
       // From two characters, never one: a single bookmarked kanji would
@@ -888,17 +898,14 @@ export async function analyseHtmlForBookmarks(
     return refused;
   };
 
-  const tagsOf = (surface: string) =>
-    readingsOf(surface)
-      .filter(({ reasons }) => reasons.length === 0)
-      .flatMap(({ entries: listed }) => listed.flatMap(({ senses }) => senses))
-      .flatMap(({ partOfSpeech }) => partOfSpeech);
+  const isTagged = (entry: PageEntry, tags: readonly string[]) =>
+    entry.senses.some(({ partOfSpeech }) => partOfSpeech.some((tag) => tags.includes(tag)));
 
   /**
    * The words of a dictionary entry that is a phrase: a word and a particle, それ|は, and one more word,
    * 雨|が|降る. もっとも and すると are words of their own though they look so, and 茶の間 is a compound.
    */
-  const partsOfPhrase = (token: string): string[] => {
+  const partsOfPhrase = (token: string, before: string): PhrasePart[] => {
     const parts: string[] = [];
     let at = 0;
     for (const length of segmentRun([...token], (part) => part !== token && isWord(part))) {
@@ -909,17 +916,37 @@ export async function analyseHtmlForBookmarks(
     const isPart = (part: string) => part.length > 1 || isKanjiChar(part);
     if (parts.length < 2 || parts.length > 3 || !isPart(first)) return [];
     if (!PARTICLES_IN_A_PHRASE.has(particle) || (last && !isPart(last))) return [];
+    // 話をする behind 電 is cut out of 電話.
+    if (isKanjiChar(before) && isKanjiChar(first[0]) && isWord(before + first)) return [];
 
-    const tags = tagsOf(token);
-    // それを and ここに are listed as a conjunction and an adverb, and still are a pronoun and a particle.
-    const isWordOfItsOwn =
-      ![...token].some(isKanjiChar) && tags.some((tag) => tag === "adv" || tag === "conj");
-    if (isWordOfItsOwn && !tagsOf(first).includes("pn")) return [];
+    const listed = readingsOf(token);
+    const phrases = listed.flatMap((candidate) => candidate.entries);
+    const isExpression = phrases.some((entry) => isTagged(entry, ["exp"]));
+    if (![...token].some(isKanjiChar)) {
+      const isWordOfItsOwn = phrases.some((entry) => isTagged(entry, ["adv", "conj"]));
+      // それを and ここに are listed as a conjunction and an adverb. いつも is no いつ.
+      const isPronounWithCase =
+        particle !== "も" &&
+        readingsOf(first).some(({ entries: all }) => all.some((entry) => isTagged(entry, ["pn"])));
+      if (!isPronounWithCase && (isWordOfItsOwn || !isExpression)) return [];
+    }
+    if (last && !isExpression && !phrases.some(entryInflects)) return [];
 
-    const inflects = (part: string) =>
-      readingsOf(part).some(({ entries: listed }) => listed.some(entryInflects));
-    if (last && !inflects(last) && !tags.includes("exp")) return [];
-    return parts;
+    // 今日は is listed as the greeting, こんにちは, and mostly is none.
+    const readings = new Set(
+      phrases.some((entry) => isTagged(entry, ["int"]))
+        ? []
+        : listed.flatMap(({ word, entries: all }) =>
+            all.flatMap(({ kana }) => kana.map(({ text }) => readingOfForm(token, word, text))),
+          ),
+    );
+    const [reading] = readings;
+    const around = readings.size === 1 && reading ? toHiragana(reading).split(particle) : [];
+    const isClear = around.length === 2;
+    return parts.map((text, i) => ({
+      text,
+      reading: isClear && i !== 1 ? around[i / 2] : null,
+    }));
   };
 
   const occurrences = confirmRuns(runs, isWord, partsOfPhrase, refusedAt);
