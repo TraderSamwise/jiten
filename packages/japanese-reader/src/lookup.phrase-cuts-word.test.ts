@@ -50,6 +50,7 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
     ["[時間がない]。", ["時間: 時間", "が: が", "ない: 無い"]],
     ["[日本の]住宅", ["日本: 日本", "の: 乃"]],
     ["[その事故]。", ["その: 其の", "事故: 事故"]],
+    ["[彼女は]泣いた。", ["彼女: 彼女", "は: は"]],
     ["[その手紙]。", ["その: 其の", "手紙: 手紙"]],
     ["[天気がよい]。", ["天気: 天気", "が: が", "よい: 良い"]],
     ["[気持ちがいい]。", ["気持ち: 気持ち", "が: が", "いい: いい"]],
@@ -89,7 +90,9 @@ describe.skipIf(!hasBothDbs)("a phrase that begins or ends inside a word of kanj
 it("kanaToParticle has the kana that begin no word in a cut phrase", () => {
   expect(kanaToParticle("気がいい")).toEqual([1]);
   expect(kanaToParticle("持ちがいい")).toEqual([1, 2]);
+  expect(kanaToParticle("本の")).toEqual([1]);
   expect(kanaToParticle("着る")).toEqual([]);
+  expect(kanaToParticle("一杯やる")).toEqual([]);
   expect(kanaToParticle("その手")).toEqual([]);
 });
 
@@ -117,5 +120,6 @@ describe("cutsKanjiWord", () => {
     expect(cuts("日本[国民]", "日本", "本国", "国民")).toBe(false);
     expect(cuts("[7日]付け", "日", "日付")).toBe(false);
     expect(cuts("2[ヶ月]間", "月", "月間")).toBe(false);
+    expect(cuts("[第1回]目", "回", "回目")).toBe(false);
   });
 });

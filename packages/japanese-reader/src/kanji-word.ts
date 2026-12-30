@@ -1,4 +1,4 @@
-import { isOfNumber } from "./numerals";
+import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const MAX_WORD = 5;
@@ -18,11 +18,11 @@ function edgesInsideKanji(text: string, start: number, end: number): Edge[] {
     let tail = at;
     while (tail < text.length && KANJI.test(text[tail])) tail++;
     if (head === at || tail === at) return [];
-    // 国民 in 日本国民 is no phrase, and 7日 in 7日付け and ヶ月 in 2ヶ月間 are counts.
+    // 国民 in 日本国民 is no phrase, and 7日 in 7日付け, ヶ月 in 2ヶ月間 and 第1回 in 第1回目 are counts.
     const isStart = at === start;
-    const isPhrase = isStart
-      ? end > tail
-      : start < head && ![...text.slice(Math.max(0, start - 1), start + 1)].some(isOfNumber);
+    const isCount =
+      (start > 0 && isOfNumber(text[start - 1])) || NUMERAL.test(text.slice(start, end));
+    const isPhrase = isStart ? end > tail : start < head && !isCount;
     return isPhrase ? [{ at, isStart, head, tail }] : [];
   });
 }
@@ -70,10 +70,7 @@ export function cutsKanjiWord(
   });
 }
 
-const UP_TO_PARTICLE = new RegExp(
-  `^(${KANJI.source}+)([ぁ-ん]{0,2}?[のがをにはへともやかで]).`,
-  "u",
-);
+const UP_TO_PARTICLE = new RegExp(`^(${KANJI.source}+)([ぁ-ん]{0,2}?[のがをにはへともで])`, "u");
 
 /** Where the kana of a phrase stand from its first kanji to its particle: が of 気がいい, ち and が of 持ちがいい. */
 export function kanaToParticle(phrase: string): number[] {
