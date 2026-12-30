@@ -70,7 +70,7 @@ export function cutsKanjiWord(
   });
 }
 
-const UP_TO_PARTICLE = new RegExp(`^(${KANJI.source}+)([ぁ-ん]{0,2}?[のがをにはへともで])`, "u");
+const UP_TO_PARTICLE = new RegExp(`^(${KANJI.source}+)([ぁ-ん]??[のがをにはへともで])`, "u");
 
 /** Where the kana of a phrase stand from its first kanji to its particle: が of 気がいい, ち and が of 持ちがいい. */
 export function kanaToParticle(phrase: string): number[] {

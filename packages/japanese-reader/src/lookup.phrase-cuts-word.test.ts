@@ -92,6 +92,7 @@ it("kanaToParticle has the kana that begin no word in a cut phrase", () => {
   expect(kanaToParticle("持ちがいい")).toEqual([1, 2]);
   expect(kanaToParticle("本の")).toEqual([1]);
   expect(kanaToParticle("着る")).toEqual([]);
+  expect(kanaToParticle("間ずっと")).toEqual([]);
   expect(kanaToParticle("一杯やる")).toEqual([]);
   expect(kanaToParticle("その手")).toEqual([]);
 });
