@@ -13,7 +13,7 @@ import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
 import { comparableReading } from "./old-kana";
 import type { ReaderBookmarkMembership } from "./types";
-import { bareKunReadings, entriesMeantBy, isClearlyFormOf } from "./usage";
+import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
 import { withoutWordAndParticle, wordsInFront } from "./word-and-particle";
 
 const BATCH_SIZE = 500;
@@ -304,6 +304,8 @@ function findOnyomiOnlyKanaReadings(
   return onyomiOnly;
 }
 
+const PARTICLES_IN_A_PHRASE = new Set("はがをもにでとのへや");
+
 /**
  * A formal noun carrying a case particle is still grammar: ことに in
  * 「ことにする」 is こと + に, not the adverb 殊に.
@@ -400,10 +402,19 @@ interface Standing {
   surface: string;
   /** No noun in front and no kanji or number beside it, so that a lone kanji is a word of its own. */
   alone: boolean;
-  /** The readings that the page shows over all of it, more than one where the text stands again. */
+  /**
+   * The readings that the page shows over all of it, more than one where the text stands again. In a
+   * phrase that has none, the one that the dictionary gives it.
+   */
   shown: readonly string[];
   /** `entryId\0word` for each entry that it cannot be here. */
   refused: ReadonlySet<string>;
+}
+
+/** A word or the particle of a phrase, with its reading there: 間 is ま in 間に合う. */
+interface PhrasePart {
+  text: string;
+  reading: string | null;
 }
 
 /** Where in its run a confirmable surface sits. Offsets are UTF-16 units. */
@@ -439,11 +450,11 @@ function shownReading(
  * Where the page actually says a word, as opposed to where its characters
  * could spell one.
  *
- * A bookmark is painted only at one of these. Three shapes count: the word
+ * A bookmark is painted only at one of these. Four shapes count: the word
  * itself; the noun a suru verb was built from, because that is the bookmark
- * the reader saved (勧誘 in 勧誘される); and the leading half of an all-kanji
+ * the reader saved (勧誘 in 勧誘される); the leading half of an all-kanji
  * compound, because 岩盤浴 contains the word 岩盤 while 欲しかった does not
- * contain 欲し.
+ * contain 欲し; and the words of a phrase, 雨 and 降った in 雨が降った.
  *
  * Keyed by the run's text rather than by a position on the page: `segmentRun`
  * is a pure function of the run, so the same characters always segment the
@@ -453,6 +464,7 @@ function shownReading(
 function confirmRuns(
   runs: VisibleRun[],
   isWord: (surface: string) => boolean,
+  partsOfPhrase: (token: string, before: string) => PhrasePart[],
   refusedAt: (standing: Omit<Standing, "refused">) => ReadonlySet<string>,
 ): Map<string, RunOccurrence[]> {
   const standings = new Map<string, Standing>();
@@ -466,12 +478,13 @@ function confirmRuns(
   for (const [runText, rubies] of rubiesOf) {
     const chars = runText.split("");
     const found: RunOccurrence[] = [];
-    const confirm = (start: number, length: number) => {
+    const confirm = (start: number, length: number, listedReading: string | null = null) => {
       const surface = runText.slice(start, start + length);
       const [before = "", after = ""] = [chars[start - 1], chars[start + length]];
       const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
       const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
-      const shown = [...new Set(readings.filter((reading) => reading !== null))].sort();
+      const onPage = [...new Set(readings.filter((reading) => reading !== null))].sort();
+      const shown = onPage.length > 0 || listedReading === null ? onPage : [listedReading];
       const key = [surface, alone, ...shown].join("\u0000");
       let standing = standings.get(key);
       if (!standing) {
@@ -489,6 +502,14 @@ function confirmRuns(
       for (const { word, reasons } of deinflect(token)) {
         if (!reasons.includes(SURU_NOUN_REASON)) continue;
         if (token.startsWith(word) && word.length < token.length) confirm(at, word.length);
+      }
+
+      // 人の子 before 供 is cut out of 子供, and holds no 子.
+      const goesOn = isKanjiChar(token.slice(-1)) && isKanjiChar(chars[at + length] ?? "");
+      let inside = at;
+      for (const { text, reading } of goesOn ? [] : partsOfPhrase(token, chars[at - 1] ?? "")) {
+        confirm(inside, text.length, reading);
+        inside += text.length;
       }
 
       // From two characters, never one: a single bookmarked kanji would
@@ -877,7 +898,58 @@ export async function analyseHtmlForBookmarks(
     return refused;
   };
 
-  const occurrences = confirmRuns(runs, isWord, refusedAt);
+  const isTagged = (entry: PageEntry, tags: readonly string[]) =>
+    entry.senses.some(({ partOfSpeech }) => partOfSpeech.some((tag) => tags.includes(tag)));
+
+  /**
+   * The words of a dictionary entry that is a phrase: a word and a particle, それ|は, and one more word,
+   * 雨|が|降る. もっとも and すると are words of their own though they look so, and 茶の間 is a compound.
+   */
+  const partsOfPhrase = (token: string, before: string): PhrasePart[] => {
+    const parts: string[] = [];
+    let at = 0;
+    for (const length of segmentRun([...token], (part) => part !== token && isWord(part))) {
+      parts.push(token.slice(at, at + length));
+      at += length;
+    }
+    const [first, particle, last] = parts;
+    const isPart = (part: string) => part.length > 1 || isKanjiChar(part);
+    if (parts.length < 2 || parts.length > 3 || !isPart(first)) return [];
+    if (!PARTICLES_IN_A_PHRASE.has(particle) || (last && !isPart(last))) return [];
+    // 話をする behind 電 is cut out of 電話.
+    if (isKanjiChar(before) && isKanjiChar(first[0]) && isWord(before + first)) return [];
+
+    const listed = readingsOf(token);
+    const phrases = listed.flatMap((candidate) => candidate.entries);
+    const isExpression = phrases.some((entry) => isTagged(entry, ["exp"]));
+    if (![...token].some(isKanjiChar)) {
+      const isWordOfItsOwn = phrases.some((entry) => isTagged(entry, ["adv", "conj"]));
+      // それを and ここに are listed as a conjunction and an adverb. いつも is no いつ.
+      const isPronounWithCase =
+        particle !== "も" &&
+        readingsOf(first).some(({ entries: all }) => all.some((entry) => isTagged(entry, ["pn"])));
+      if (!isPronounWithCase && (isWordOfItsOwn || !isExpression)) return [];
+    }
+    if (last && !isExpression && !phrases.some(entryInflects)) return [];
+
+    // 今日は is listed as the greeting, こんにちは, and mostly is none.
+    const readings = new Set(
+      phrases.some((entry) => isTagged(entry, ["int"]))
+        ? []
+        : listed.flatMap(({ word, entries: all }) =>
+            all.flatMap(({ kana }) => kana.map(({ text }) => readingOfForm(token, word, text))),
+          ),
+    );
+    const [reading] = readings;
+    const around = readings.size === 1 && reading ? toHiragana(reading).split(particle) : [];
+    const isClear = around.length === 2;
+    return parts.map((text, i) => ({
+      text,
+      reading: isClear && i !== 1 ? around[i / 2] : null,
+    }));
+  };
+
+  const occurrences = confirmRuns(runs, isWord, partsOfPhrase, refusedAt);
 
   return {
     wordRows,

@@ -3141,6 +3141,41 @@ Saving or removing a word still asks nothing.
 there: it would take 取る from とって, 優しい from やさしく and 誰 from だれ. A drag's walk in place of `segmentRun` was measured
 too: it marks more pieces cut out of a word, 315 for 124 in N5.
 
+### A saved word is marked inside a phrase
+
+2026-12-29, JTN-227. Half of the places where a saved word stood without its mark were inside a longer entry of the dictionary: それ in
+それは, 雨 in 雨が降る. The user saved the word and it stands there, so it is marked. The split of the text is as it was. A
+phrase is only taken apart once more, without itself, and only in one shape: **a word and a particle, and at most one more word**.
+Where the phrase is saved too, its mark covers those of its words.
+
+It is no phrase, by the tags of the dictionary:
+
+- **an entry in kana alone that is not tagged as an expression, or is an adverb or a conjunction**: もっとも is not もっと and も, すると not
+  する and と, and いもの 鋳物 has no 芋. One that begins with a pronoun is taken apart all the same, unless も follows: それを is listed as a
+  conjunction and ここに as an adverb, and 230 of 230 such marks were right by the index of Tatoeba. いつも has no いつ;
+- **two nouns with a particle, unless the entry is an expression**: 女の子 has 子, and 茶の間 no 茶 and 日の入り no 入る.
+
+Nor is one that is cut out of a longer word: 人の子 in 人の子供 has no 子, and 話をする behind 電 no 話, since 電話 is a word.
+
+**The phrase says how its words are read** where the page does not: 間に合う is まにあう, so a saved あいだ has no mark in it, and 気に入る has none
+of はいる. Except for a greeting, since 今日は is listed as こんにちは only and mostly is きょうは.
+
+Every entry taken apart without the shape gave 28% more marks for N5, and most of them were pieces, 下 of 下さい and ま of また.
+
+| 12,000 sentences | marks before |  after |
+| ---------------- | -----------: | -----: |
+| N5               |       20,390 | 22,017 |
+| N4               |       12,996 | 13,391 |
+| N3               |       10,854 | 11,304 |
+
+Of the new marks 956 are right by the index and 53 are not. For 1,452 it has only the phrase as one word. Of 100 read by eye 93 are right,
+5 wrong and 2 doubtful. A page of Bocchan gets about 3 more marks for N5 and N4, and 1 for N3. A slice takes no more queries, and no
+difference in time could be measured.
+
+**Accepted, by name:** も in 最も, and より in よりも for a saved よる, which is marked so outside a phrase too. 本当に and 自由に have the mark of
+本当 and 自由, since they are written with kanji, though the index takes them for one word. すぐに in kana has none of すぐ. 前 has none in
+朝食前に, since 食前 is a word, and 話 none in 電話をする, where 電話 has none either: the split is 電 and 話をする.
+
 ### Saving a word shows it before it is written
 
 Bookmarking in the reader got slow when highlighting learned to read the

@@ -43,6 +43,35 @@ const WORDS: [string, string, string, number | null, string?][] = [
   ["家*", "いえ", "n", 5],
   ["家*", "うち", "n", 5],
   ["良い* 好い", "よい", "adj-i", 5],
+  ["雨*", "あめ", "n", 5],
+  ["降る*", "ふる", "v5r", 5],
+  ["雨が降る*", "あめがふる", "exp,v5r", null],
+  ["", "それ", "pn", 5],
+  ["", "それは", "exp", null],
+  ["", "それを", "conj", null],
+  ["", "もっと", "adv", 5],
+  ["", "も", "prt", 5],
+  ["", "もっとも", "adv,conj", 3],
+  ["茶*", "ちゃ", "n", 5],
+  ["間*", "ま", "n", 4],
+  ["茶の間*", "ちゃのま", "n", null],
+  ["子*", "こ", "n", 4],
+  ["子供*", "こども", "n", 5],
+  ["女の子*", "おんなのこ", "exp,n", null],
+  ["電話*", "でんわ", "n,vs", 5],
+  ["話*", "はなし", "n", 5],
+  ["話をする*", "はなしをする", "exp,vs-i", null],
+  ["する", "する", "vs-i", 5],
+  ["間*", "あいだ", "n", 4],
+  ["合う*", "あう", "v5u", 3],
+  ["間に合う*", "まにあう", "exp,v5u", 4],
+  ["", "いつ", "pn", 5],
+  ["", "いつも", "adv", 5],
+  ["芋*", "いも", "n", 2],
+  ["鋳物*", "いもの", "n", null],
+  ["日*", "ひ", "n", 5],
+  ["入る*", "いる", "v5r", 3],
+  ["日の入り*", "ひのいり", "n", null],
   ["向こう* 向う*", "むこう", "n", 4],
   ["向かう* 向う*", "むかう", "v5u", 4],
 ];
@@ -148,6 +177,35 @@ describe("a saved word is marked where its spelling means it", () => {
   it("marks a word with 々 whole, and not the kanji in it", async () => {
     expect(await marked("人々が", "ひとびと")).toEqual(["人々"]);
     expect(await marked("人々が", "ひと")).toEqual([]);
+  });
+});
+
+describe("a saved word is marked inside a phrase of the dictionary", () => {
+  it.each([
+    ["雨が降った。", "あめ", "雨"],
+    ["雨が降った。", "ふる", "降った"],
+    ["それは", "それ", "それ"],
+    ["それを", "それ", "それ"],
+    ["女の子が", "こ", "子"],
+  ])("%s with %s saved", async (text, word, painted) => {
+    expect(await marked(text, word)).toEqual([painted]);
+  });
+
+  it("is not painted under the phrase where that is saved too", async () => {
+    expect(await marked("雨が降った。", "あめ", "ふる", "あめがふる")).toEqual(["雨が降った"]);
+  });
+
+  it.each([
+    ["an adverb or conjunction in kana", "もっとも", "もっと"],
+    ["a compound", "茶の間に", "ちゃ"],
+    ["a phrase that is cut out of a longer word", "女の子供", "こ"],
+    ["one whose first word goes on in front", "友達に電話をする", "はなし"],
+    ["one that is read otherwise", "間に合う", "あいだ"],
+    ["an adverb that begins with a pronoun", "いつもの", "いつ"],
+    ["a noun in kana that looks like one", "いもの", "いも"],
+    ["a compound that ends like a verb", "日の入り", "いる"],
+  ])("but not in %s", async (_, text, word) => {
+    expect(await marked(text, word)).toEqual([]);
   });
 });
 
