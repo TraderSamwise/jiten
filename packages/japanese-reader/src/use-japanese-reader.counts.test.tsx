@@ -109,6 +109,7 @@ function databases() {
       counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
     );
     INSERT INTO names VALUES ('八代', 'やしろ', 'surname', 'Yashiro', 'person', 35);
+    INSERT INTO names VALUES ('九代', 'くしろ', 'surname', 'Kushiro', 'person', 1);
   `);
   for (const [counter, readings] of Object.entries(COUNTS)) {
     readings.split(" ").forEach((reading, i) => {
@@ -206,6 +207,24 @@ describe("the furigana of a count in the reader", () => {
     });
     expect(shown).toEqual(["二十歳 はたち", "五 ご", "冊 さつ"]);
     expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("asks a table again that could not be read once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { dictDb, extendedDb } = databases();
+    let failures = 1;
+    const flaky: ReaderSqlDb = {
+      ...extendedDb,
+      getAllAsync: async (sql, params) => {
+        if (sql.includes("counter_readings") && failures-- > 0) throw new Error("disk I/O error");
+        return extendedDb.getAllAsync(sql, params);
+      },
+    };
+    const backend = { dictDb, extendedDb: flaky };
+    expect(await rubyOn("五冊。", settings(false, false), backend)).toEqual(["五 ご", "冊 さつ"]);
+    cleanup();
+    expect(await rubyOn("五冊。", settings(false, false), backend)).toEqual(["五冊 ごさつ"]);
     warn.mockRestore();
   });
 

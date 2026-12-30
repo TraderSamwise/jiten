@@ -230,6 +230,28 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     expect(offered).toEqual(["name", undefined, "はちだい"]);
   });
 
+  it("gives 後 and 間 behind a length of time in auto mode too", async () => {
+    expect((await tap("二日|後に来た", autoLookupWithOffset)).slice(0, 3)).toEqual([
+      "後",
+      "後",
+      "ご",
+    ]);
+    expect((await tap("六ヶ月|間も", autoLookupWithOffset)).slice(0, 3)).toEqual([
+      "間",
+      "間",
+      "かん",
+    ]);
+  });
+
+  it("takes the whole word where the selection begins at its 間", async () => {
+    const found: string[] = [];
+    await selectionLookup("間に", wrap(dict!), ({ matchedText }) => found.push(matchedText), {
+      prefix: "この数年",
+      extendedDb: wrap(ext!),
+    });
+    expect(found[0]).toBe("数年間");
+  });
+
   it("is no name of a word that begins in it, 年生", async () => {
     expect((await tap("小学6|年生が", autoLookupWithOffset))[0]).toBe("6年");
   });

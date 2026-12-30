@@ -1829,28 +1829,50 @@ async function lookupWordsOfSelection(
         longest,
       );
 
+    /** At the start, try expanding the first word into the prefix. */
+    const expandsIntoPrefix = async () => {
+      if (pos > 0 || prefix.length === 0) return false;
+      const boundaryResult = await findBoundaryWord(
+        dictDb,
+        prefix,
+        trimmed.slice(0, 15),
+        lookupOnce,
+        seenEntryIds,
+        counterHints,
+      );
+      if (!boundaryResult) return false;
+      for (const result of boundaryResult.results) {
+        for (const e of result.entries) seenEntryIds.add(e.id);
+        onResult(asWordLookupResult(result));
+      }
+      pos += boundaryResult.selectionCharsConsumed;
+      return true;
+    };
+
     if (readingBehindTime(surroundings.slice(0, at), surroundings[at])) {
+      // 数年間 where the selection begins at 間.
+      if (await expandsIntoPrefix()) continue;
       const tap = await tapAt(at);
       const answer = tap?.matchStart === at ? tap : (await longestMatch())?.results[0];
-      const suffix = await suffixBehindTime(surroundings, at, answer, lookupOnce);
+      const ofTime = await suffixBehindTime(surroundings, at, answer, lookupOnce);
       // に behind 後 is a word by itself: にど is no word in 後にどんな. But には and にも are.
       const withNi = /^後に(?![はも])/.exec(surroundings.slice(at))?.[0];
       const particle =
-        suffix && withNi && remaining.length > 1
+        ofTime && withNi && remaining.length > 1
           ? await suffixBehindTime(
               surroundings,
               at + 1,
-              { ...suffix, matchedText: withNi, matchStart: at },
+              { ...ofTime, matchedText: withNi, matchStart: at },
               lookupOnce,
             )
           : null;
-      for (const result of [suffix, particle]) {
+      for (const result of [ofTime, particle]) {
         const entries = result?.entries.filter(({ id }) => !seenEntryIds.has(id)) ?? [];
         for (const { id } of entries) seenEntryIds.add(id);
         if (result && entries.length > 0) onResult({ ...result, entries, matchStart: undefined });
         pos += result ? 1 : 0;
       }
-      if (suffix) continue;
+      if (ofTime) continue;
     }
 
     const tapped = await wordByTapsAt(at, prefix.length + trimmed.length, tapAt);
@@ -1886,25 +1908,7 @@ async function lookupWordsOfSelection(
       continue;
     }
 
-    // At the start, try expanding the first word into the prefix
-    if (pos === 0 && prefix.length > 0) {
-      const boundaryResult = await findBoundaryWord(
-        dictDb,
-        prefix,
-        trimmed.slice(0, 15),
-        lookupOnce,
-        seenEntryIds,
-        counterHints,
-      );
-      if (boundaryResult) {
-        for (const result of boundaryResult.results) {
-          for (const e of result.entries) seenEntryIds.add(e.id);
-          onResult(asWordLookupResult(result));
-        }
-        pos += boundaryResult.selectionCharsConsumed;
-        continue;
-      }
-    }
+    if (await expandsIntoPrefix()) continue;
 
     const wordResult = await longestMatch();
 

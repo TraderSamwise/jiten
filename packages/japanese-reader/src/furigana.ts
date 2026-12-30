@@ -1700,6 +1700,9 @@ export function applyFuriganaToHtml(
         if (!isMatch) continue;
         // 後に, のちに, is ご and に behind 四年. But 生まれ behind 1995年 is longer than 生.
         if (tail && goesBefore(tail, surfaceChars)) break;
+        // 後日 is no word in 5年後日本.
+        if (tail && /[後間]/.test(ch) && isCutByWord(surface, remaining.join(""), furiganaMap))
+          continue;
 
         const entry = furiganaMap.get(surface)!;
         const textBehind = remaining.slice(surfaceChars.length).join("");
@@ -1764,9 +1767,12 @@ export function applyFuriganaToHtml(
       }
 
       const tailChars = remaining.slice(0, tail?.length);
+      // If the settings hide 生まれ, its 生 is no せい behind 1995年.
+      const isOfHiddenWord = (longestRejectedSurfaceChars?.length ?? 0) > tailChars.length;
       if (
         !matched &&
         tail &&
+        !isOfHiddenWord &&
         !spanCrossesMarkup(html, i, tail.length) &&
         shouldShowFuriganaForSurface(tailChars, tail.entry, kanjiSet, settings)
       ) {
@@ -1858,23 +1864,31 @@ function goesBefore({ length }: TailOfCount, chars: string[]): boolean {
 }
 
 /**
- * Whether a common word begins in the counter and runs on, 番組 in 3番組. It is none if another common
- * word begins in it and runs further: 人生 in 45人生徒 and 年長 in 7年長生き.
+ * Whether a common word begins inside `word`, the start of `text`, and runs on past its end: 生徒 in 人生 of
+ * 人生徒, and 長い in 年長 of 年長い. Not over a particle, 度に in 年度 of 年度に.
  */
+function isCutByWord(
+  word: string,
+  text: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): boolean {
+  for (let from = 1; from < word.length; from++)
+    for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
+      const entry = furiganaMap.get(text.slice(from, to));
+      if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
+      if (!isParticleBehindSuffix(text.slice(word.length, to))) return true;
+    }
+  return false;
+}
+
+/** Whether a common word begins in the counter and runs on, 番組 in 3番組, but not 人生 in 45人生徒. */
 function isWordOutOfCounter(
   counter: string,
   behind: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): boolean {
-  const text = counter + behind;
-  const runsFurther = (word: string) => {
-    for (let from = counter.length; from < word.length; from++)
-      for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++)
-        if (furiganaMap.get(text.slice(from, to))?.isCommonWord) return true;
-    return false;
-  };
   return wordsOutOfCounter(counter, behind).some(
-    (word) => furiganaMap.get(word)?.endsCount && !runsFurther(word),
+    (word) => furiganaMap.get(word)?.endsCount && !isCutByWord(word, counter + behind, furiganaMap),
   );
 }
 
@@ -1891,12 +1905,12 @@ function standsBetween(
   }
   const text = before + surface + behind;
   const [start, end] = [before.length, before.length + surface.length];
-  // 一 is of the word in 同一種類 and 唯一人間, but 唯一人 is ただひとり.
-  const keepsItsOne =
-    /^[同統均]一$/.test(surface) ||
-    (surface === "唯一" && isWordOutOfCounter(behind.slice(0, 1), behind.slice(1), furiganaMap));
-  if (keepsItsOne) return true;
-  if (endsInsideNumber(surface, behind) || endsInsideCount(text, start, end)) return false;
+  if (endsInsideNumber(surface, behind)) return false;
+  // 第二 in 第二回, but not in 第二本部 and 日本一 not in 日本一人気. In 同一種類 一 is of the word anyway.
+  if (endsInsideCount(text, start, end) && !/^[同統均単]一$/.test(surface)) {
+    const inside = countAt(text, end - 1)!;
+    return isWordOutOfCounter(inside.counter, text.slice(inside.end), furiganaMap);
+  }
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;
   // 年頃, of age, in 2005年頃.

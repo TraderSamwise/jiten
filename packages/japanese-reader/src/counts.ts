@@ -150,7 +150,9 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
 export function readingBehindTime(before: string, char: string): string | null {
   const isTime =
     /[0-9０-９〇一二三四五六七八九十百千万億何数數幾半](世紀|年|[ヶヵカケか箇個]?月|週間|日|時間|分|秒)半?$/;
-  return isTime.test(before) ? ({ 後: "ご", 間: "かん" }[char] ?? null) : null;
+  // 半分後で is あとで, half of it later.
+  if (!isTime.test(before) || (char === "後" && before.endsWith("半分"))) return null;
+  return { 後: "ご", 間: "かん" }[char] ?? null;
 }
 
 /** Whether `kana` behind a suffix begins no longer word: ご and に in 二日後に, not のちに, and not うしろ in 後ろ. */

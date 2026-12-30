@@ -2989,12 +2989,16 @@ With counters on it is always there. The reader hands over the extended database
 - **What goes on behind a count** has the reading it has there: 生 せい in 6年生 and 間 かん in 三年間, taken from 年生 and 年間.
   A longer word wins, 生まれ in 1995年生まれ. A common word that begins in the counter wins over the count, as for a tap: 年度 in 2020年度, and 年間 in 七年間, where 七年 is no word as 三年 is.
   Not if another common word begins inside it and runs further: 45人生徒 is no 人生, nor 7年長生き 年長.
+  It has to be more than a particle: 度に, たびに, does not cut 年度 in 2020年度に. In the same way 後日 is none in 5年後日本, nor 間取 in
+  16年間取り引き.
 - **後 is ご and 間 かん right behind a length of time**, 二日後, 六ヶ月間, 半年後 and 一時間半後, also before a particle: 五分後で, 五分後から. 後ろ, 後半, 間隔
   and 間違える are longer words. Behind 番, 人 and 代 nothing is said, 一番後ろ. A tap and a drag have the same rule, `suffixBehindTime`,
   where they said のち, あいだ, and 月間 for 六ヶ月間. In 二日後に the に is a word of its own
   then, also in a drag, where どんな behind it was にど and んな. Not には and にも, nor にわたって behind 間.
-- **一 is of the word in 同一種類**, 統一年度 and 均一, though 一種類 is a count. 唯一 is a word only before one, 唯一人間; 唯一人 is ただ and
-  ひとり.
+- **A word that ends in a number keeps it before a word that begins with a counter**: 第二本部, 日本一人気, 唯一人間. Otherwise the
+  number is of the count, 第 and 二回, 唯 and 一人. In 同一種類, 統一年度, 均一 and 単一 the 一 is always of the word.
+- **A word that the level rules hide shows nothing**, also not the reading that its first kanji has behind a count: 生 せい in
+  1995年生まれ. The figures below are with all levels on, so such a case does not show in them.
 - **Behind 第 it is always the count**: 十八番 is おはこ, 第十八番 is not.
 - **A count is not cut out of a longer one**, by the rules a tap has: 3時 in 3時間 and 二世 in 二世紀末. No word ends inside one:
   第2 in 第21回. So the renderer looks at what stands before and behind.
@@ -3065,7 +3069,8 @@ The first version took half as long again on the last. Three things keep it down
 for a surface with a number in it or a counter in front; the table is asked once for each counter as long as the
 dictionaries are the same; and a run of digits is extracted from its first digit only, not ９０年 from １９９０年.
 
-**An error in the extended database** leaves the counts in pieces, with a warning in the log. The table is asked again for the
+**An error in the extended database** leaves the counts in pieces, with a warning in the log. With counters on a broken table
+still keeps the page from being built, as before. The table is asked again for the
 next words. In the first version the book did not open.
 
 **Not changed:** 四五日 is し and いつか, where it is しごにち. 五分 in kanji is ごぶ, also in 五分間 with today's table.

@@ -1251,6 +1251,45 @@ describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
     expect(alone["１８歳"].wordJlpt).toBe(counter["歳"].wordJlpt);
   });
 
+  it.each([
+    ["１９９５年生まれ", "年生", "[１９９５年 せんきゅうひゃくきゅうじゅうごねん]生まれ"],
+    ["三年後半", "後", "[三年 さんねん]後半"],
+  ])("gives nothing of a word that the levels hide, %s", async (text, tail, shown) => {
+    const html = `<p>${text}</p>`;
+    const found = await resolveFuriganaBatch(
+      extractSurfacesFromHtml(html, allKanji),
+      wrapBetterSqlite(dict!),
+      wrapBetterSqlite(ext!),
+      { includeNames: false, includeCounters: true },
+    );
+    const { ruleLevels } = alwaysShowInjectedFurigana;
+    const none = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
+    const map = new Map(Object.entries(found));
+    // Only the level of what the reading would come from is on, and not that of the word.
+    const level = map.get(tail)?.wordJlpt;
+    const ofTail = level ? `n${level}` : "nonJouyou";
+    const settings = {
+      ...alwaysShowInjectedFurigana,
+      showNames: false,
+      showCounters: true,
+      ruleLevels: Object.fromEntries(
+        Object.keys(ruleLevels).map((rule) => [
+          rule,
+          rule === "matchWordLevel" ? { ...none, [ofTail]: true } : none,
+        ]),
+      ) as typeof ruleLevels,
+    };
+    const page = applyFuriganaToHtml(html, map, allKanji, settings);
+    expect(page.replace(/<ruby>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1 $2]")).toBe(`<p>${shown}</p>`);
+  });
+
+  it("looks behind and in front no further than the paragraph, and past the ruby of a book", async () => {
+    expect(await read("<p>二日</p><p>後に</p>")).toBe("<p>[二日 ふつか]</p><p>[後 のち]に</p>");
+    expect(await read("<p>十四回</p><p>数え</p>")).toContain("[十四回 じゅうよんかい]");
+    const inRuby = await read("<p><ruby>二日<rt>ふつか</rt></ruby>後に</p>");
+    expect(inRuby).toContain("[後 ご]に");
+  });
+
   /** As the reader asks for it with counters off. */
   const read = async (html: string) => {
     const surfaces = extractSurfacesFromHtml(html, allKanji);
@@ -1324,6 +1363,15 @@ describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
     ["５年長い", "[５年 ごねん][長 なが]い"],
     ["２０２０年度", "[２０２０ にせんにじゅう][年度 ねんど]"],
     // A word that ends in 一, and one that a count is besides.
+    ["２０２０年度に", "[２０２０ にせんにじゅう][年度 ねんど]に"],
+    ["三個所で", "[三 さん][個所 かしょ]で"],
+    ["第二本部", "[第二 だいに][本部 ほんぶ]"],
+    ["日本一人気の", "[日本一 にほんいち][人気 にんき]の"],
+    ["単一種類", "[単一 たんいつ][種類 しゅるい]"],
+    ["５年後日本が", "[５年 ごねん][後 ご][日本 にほん]が"],
+    ["１６年間取り引き", "[１６年 じゅうろくねん][間 かん][取り引 とりひ]き"],
+    ["二年間借りて", "[二年 にねん][間 かん][借 か]りて"],
+    ["半分後で", "[半分 はんぶん][後 あと]で"],
     ["同一種類", "[同一 どういつ][種類 しゅるい]"],
     ["唯一人間", "[唯一 ゆいいつ][人間 にんげん]"],
     ["唯一人の", "[唯 ただ][一人 ひとり]の"],
