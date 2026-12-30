@@ -2549,10 +2549,11 @@ Not being paid was not enough. 二人 is a word of the dictionary, so it won in 
 420, as ５分 did in １５分 and 千円 in 二千円 (JTN-180). It is worse than a piece: it tells the
 reader another number than the page does.
 
-A span is no answer now where it begins inside a number and runs on past it: the character
-before it is a numeral, it begins with one or with 何, and it holds something else as well. 二 and
-十二 are inside the number and stay. A drag has the same check wherever it looks for words of its
-own, as its walk does not always ask a tap.
+A span is no answer now where it begins inside a number and runs on past it. It begins inside
+where the character before it is a numeral, a decimal point behind a digit, 5倍 in 3.5倍, or 何 or
+数 in front of 十, 百, 千 or 万, 十人 in 何十人. 二 and 十二 in 十二人 are inside the number and stay.
+A drag has the same check wherever it looks for words of its own, as its walk does not always ask
+a tap. So has the walk over names, or 百三本 is the name 三本 in auto mode once it is not the word.
 
 3,487 counts above ten stand before the 30 most frequent counters in Tatoeba and in three
 texts, Bocchan among them. By the worst tap on each:
@@ -2576,9 +2577,11 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does.
 **Accepted, by name:**
 
 - 時 in １１時半 answers 時半 じはん, where it answered １１時, twice in Tatoeba.
-- The counter left alone is often another word: 人 ひと in 十二人, 年 とし in 1941年, 度 たび in
-  二三度. The count was wrong before it, so this is no worse, and the reading of the whole count
-  is the mend.
+- The counter left alone is often another word, 人 ひと in 十二人 and 年 とし in 1941年, or runs into
+  the next, 代将 in 十五代将軍 and 人目 ひとめ in 十二人目. The count was wrong before it, and the
+  reading of the whole count is the mend.
+- A numeral that ends the word before counts as one of the number: 一人 in 唯一一人 is 一 and 人, and
+  四国 in 2010四国大会 is lost. Neither is in Tatoeba or the texts.
 - 万人 in 5万人 and 何十万人, which Tatoeba's index has as a word, answers 万 and 人. The word is
   read ばんにん and means everybody.
 - 万分の1 in 25万分の1 is 万 and 分の1 in a drag.
@@ -2587,8 +2590,8 @@ In drags over the same 8,280 counts, 2,017 held a smaller count and none does.
 **Not changed:**
 
 - A drag over 二人 alone in 十二人 answers 二人: a drag says where the word ends.
-- 百人 in 何百人 and 十人 in 数十人. The character before is no
-  numeral, and 数 can end the word before, 人数.
+- Behind a comma or a middle dot, which part the thousands and also two numbers: １００円 in
+  １，１００円 stays, for the sake of ３日 in ２、３日 and 2・3日.
 
 ### 2時 is two o'clock before it is a four-hour watch
 

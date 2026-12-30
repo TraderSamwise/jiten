@@ -442,11 +442,14 @@ async function usualWordOfLoneKanjiFirst(params: {
 }
 
 /**
- * Whether the span begins inside a number and runs on past it, as 二人 does in 十二人 and
- * 5倍 in 3.5倍. That is a smaller count than the page has. 二 and 十二 stay inside the number.
+ * Whether the span begins inside a number and runs on past it: 二人 in 十二人, 5倍 in 3.5倍,
+ * 十人 in 何十人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
  */
 function beginsInsideNumber(before: string, span: string): boolean {
-  const goesOn = NUMERAL.test(before.slice(-1)) || /[0-9０-９][.．]$/.test(before);
+  const goesOn =
+    NUMERAL.test(before.slice(-1)) ||
+    /[0-9０-９][.．]$/.test(before) ||
+    (/[何数]$/.test(before) && /^[十百千万億]/.test(span));
   return goesOn && isOfNumber(span[0]) && ![...span].every(isOfNumber);
 }
 
