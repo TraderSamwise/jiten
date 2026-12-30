@@ -4655,6 +4655,23 @@ The 2 are かなり in 今日はかなり, where はか 墓 cuts in, and は in 
 those sentences go from 1,220 to 1,269, and only こんにちは, こんばんは, 七日 and 九 are gone. In Bocchan and every 20th line of the books 754 taps change in word
 mode. They were read by their groups, and about 25 are no better, as the particle that is free now falls into an older cut: この in ここの, 墓 in 今日はか.
 
+**Seven more are one word only where a clause begins**, that is with no letter in front (`isSeveralWordsHere`). By the index of Tatoeba:
+
+| word                       | where a clause begins                      | inside one          |
+| -------------------------- | ------------------------------------------ | ------------------- |
+| ところが, ところで, すると | the one word in 64 of 65                   | in 7 of 787         |
+| それに                     | in 7 of 9 before a comma, in 8 of 147 else | in 1 of 98          |
+| そこで                     | in 18 of 95                                | in none of 90       |
+| 時に, ときに               | see below                                  | in 24 of some 1,030 |
+
+- **A pause begins a clause too.** `SENTENCE_START` leaves out 、 and ――, but behind them ところが, ところで and すると are the one word in all 9 places of
+  Tatoeba, and the books have 124 more.
+- **それに** is それ and に, それについて and それに決めよう, unless a comma follows, それに、お金もない.
+- **そこで** at the start of a sentence stays "and so", which it mostly is in the books, though in Tatoeba it mostly is a place. Before は, も and の, and behind
+  a comma, it is そこ and で.
+- **時に and ときに** go with ことに: behind は, が, も and で they are the adverb, 犯罪は時に, 24 of 25 in Tatoeba with 時には. その時に is その時 and に.
+- The marks of saved words are as they were.
+
 **ほう in kana is 方.** It answered 報, first of four common nouns with the same score. The index has 239 ほう, all are 方, and 216 are answered so now. The others are cut, いほう 違法. This is one word, and no
 rule for nouns that sound alike. As a clause of its own it is the cry, 「ほう、そうか」 (`isCry`), 45 times in the books and never 方. ゆきの ほう が and
 方（ほう） are none.
@@ -4666,6 +4683,7 @@ is a whole line, as another word stands before the は. The tap was right.
 
 **Accepted, by name:**
 
+- 言ったところで "even if" is ところ and で, 11 of 100 behind た. それに without a comma is no "besides", as in それに今度は, by samples some 180 of 940 in the books.
 - なのか in kana is never 七日, which a text for beginners may have, 来月のなのかに会う. None of the texts here does, and 83 places have な, の and か.
 - 今日は～ and 今日は♪ are "today".
 - た行って is 行って, also where the row is meant.

@@ -61,6 +61,7 @@ import {
   isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
+  isSeveralWordsSomewhere,
   mayBeSeveralWords,
   withoutWordAndParticle,
   wordsInFront,
@@ -2785,7 +2786,8 @@ async function autoTapOnce(
   ]);
   // ことに and なのか are names as well, but no more on a page than 殊に and 七日.
   const nameResults = allNameResults.filter(
-    ({ matchedText }) => matchedText !== "ことに" && !isSeveralWordsInKana(matchedText),
+    ({ matchedText }) =>
+      !isSeveralWordsSomewhere(matchedText) && !isSeveralWordsInKana(matchedText),
   );
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.

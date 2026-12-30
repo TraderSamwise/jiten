@@ -20,7 +20,9 @@ export function isSeveralWordsInKana(text: string): boolean {
 
 /** Whether `withoutWordAndParticle` may have something to take away from `text`. */
 export function mayBeSeveralWords(text: string): boolean {
-  return text === "ことに" || isSeveralWordsInKana(text) || wordsInFront(text).length > 0;
+  return (
+    isSeveralWordsSomewhere(text) || isSeveralWordsInKana(text) || wordsInFront(text).length > 0
+  );
 }
 
 /** Whether ほう is all of its clause, and so the cry 「ほう、そうか」. Not ゆきの ほう が, nor the reading in 方（ほう）. */
@@ -36,18 +38,43 @@ export function isGreeting(word: string): boolean {
 /** Behind a space a straight quote or a dash opens something, 今日は "特別"な日だ. */
 const ENDS_CLAUSE = /^(?:[”"…―—]|[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》〉\r\n]|$))/;
 
-/** Verbs that take に, 全力でことに当たる and 新しいことに挑む. ことに当時は and ことにあたらしい are 殊に. */
-const TAKES_NI =
-  /^(?:当[たっりる]|あた(?:ら[なずれ]|[りるれろっ])|臨[まみむめん]|のぞ[まみむめん]|対[しすせ]|従[わいうえおっ]|挑[まみむめん戦]|際し|処[しす]|触れ|ふれ[たてるま]|つけて)/;
+/** Verbs that take に, 全力でことに当たる and 新しいことに挑む. ことに当時は, ことに当たり前だ and ことにのぞましい are 殊に. */
+const TAKES_NI = new RegExp(
+  [
+    "(?:当た?|あた)(?:[るれろっ]|ら[なずせれ]|り[ま、な])",
+    "臨[まみむめん]|のぞ(?:[むめん]|み[ま、た]|ま[なずせ])|挑(?:[まみむめん]|戦(?![的者]))",
+    "対[しすせ]|従[わいうえおっ]|際し|処[しす]|触れ(?!合)|ふれ[たてるま]|つけて",
+    "取り?組|とりく[まみむめん]|取り?かか|とりかか|立ち?向か|たちむか|備え|そなえ",
+    "かか(?:[るっれろ]|わ|り[ま、]|ら[なず])|関わ|及[ばびぶべん]|およ[ばびぶべん]",
+  ]
+    .map((verbs) => `^(?:${verbs})`)
+    .join("|"),
+);
+
+/** One word where a clause begins, and elsewhere several: 行ったところ|が and 恋をする|と. */
+const SEVERAL_INSIDE_CLAUSE = new Set(["ところが", "ところで", "すると", "それに", "そこで"]);
+/** Adverbs that are one word behind は, が, に, も, で and を too: 月夜はことに低い, 彼は時に笑う. */
+const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに"]);
+
+export function isSeveralWordsSomewhere(word: string): boolean {
+  return SEVERAL_INSIDE_CLAUSE.has(word) || ADVERBS_IN_NI.has(word);
+}
 
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
- * of its clause, 「今日は。」, and ことに is 殊に where a clause begins or a particle is before it, 中でもことに.
+ * of its clause, 「今日は。」. それに is mostly それ and に where a clause begins too, unless a comma follows, and so
+ * is そこで behind a comma or before は, も and の.
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
-  if (word !== "ことに") return false;
-  return TAKES_NI.test(after) || /[^はがにもでを\P{L}]$/u.test(before);
+  if (!isSeveralWordsSomewhere(word)) return false;
+  if (word === "ことに" && TAKES_NI.test(after)) return true;
+  if (/[\p{L}\p{N}]$/u.test(before))
+    return !ADVERBS_IN_NI.has(word) || !/[はがにもでを]$/.test(before);
+  if (after.startsWith("、")) return false;
+  return (
+    word === "それに" || (word === "そこで" && (/[、，]$/.test(before) || /^[はもの]/.test(after)))
+  );
 }
 
 function wordBeforeParticle(text: string): string | null {
