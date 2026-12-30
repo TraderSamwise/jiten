@@ -243,13 +243,18 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ]);
   });
 
-  it("takes the whole word where the selection begins at its 間", async () => {
+  it.each([
+    ["この数年", "間に", "数年間"],
+    ["あの三日", "間の", "間"],
+    ["六ヶ月", "間に", "間"],
+    ["十年", "後の", "年後"],
+  ])("begins right where the selection does, %s|%s", async (prefix, text, word) => {
     const found: string[] = [];
-    await selectionLookup("間に", wrap(dict!), ({ matchedText }) => found.push(matchedText), {
-      prefix: "この数年",
+    await selectionLookup(text, wrap(dict!), ({ matchedText }) => found.push(matchedText), {
+      prefix,
       extendedDb: wrap(ext!),
     });
-    expect(found[0]).toBe("数年間");
+    expect(found[0]).toBe(word);
   });
 
   it("is no name of a word that begins in it, 年生", async () => {

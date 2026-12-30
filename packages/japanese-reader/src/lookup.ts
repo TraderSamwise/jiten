@@ -1850,9 +1850,9 @@ async function lookupWordsOfSelection(
     };
 
     if (readingBehindTime(surroundings.slice(0, at), surroundings[at])) {
-      // 数年間 where the selection begins at 間.
-      if (await expandsIntoPrefix()) continue;
       const tap = await tapAt(at);
+      // 数年間 where the selection begins at 間, but 間 behind 三日: the tap knows 日間 from 年間.
+      if (tap && (tap.matchStart ?? at) < at && (await expandsIntoPrefix())) continue;
       const answer = tap?.matchStart === at ? tap : (await longestMatch())?.results[0];
       const ofTime = await suffixBehindTime(surroundings, at, answer, lookupOnce);
       // に behind 後 is a word by itself: にど is no word in 後にどんな. But には and にも are.

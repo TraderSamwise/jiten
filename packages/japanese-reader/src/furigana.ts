@@ -1909,6 +1909,13 @@ function standsBetween(
   // 第二 in 第二回, but not in 第二本部 and 日本一 not in 日本一人気. In 同一種類 一 is of the word anyway.
   if (endsInsideCount(text, start, end) && !/^[同統均単]一$/.test(surface)) {
     const inside = countAt(text, end - 1)!;
+    // 第二 is no word in 第二十年度, nor 今一 in 今一人前.
+    const hasAllOfNumber = inside.end - inside.counter.length === end;
+    const isWord = [1, 2, 3].some((more) => {
+      const word = furiganaMap.get(text.slice(inside.start, inside.end + more));
+      return inside.end + more <= text.length && word && !word.isName;
+    });
+    if (!hasAllOfNumber || isWord) return false;
     return isWordOutOfCounter(inside.counter, text.slice(inside.end), furiganaMap);
   }
   // １時に is the hour, and not 一時に, いちどきに, all at once.
