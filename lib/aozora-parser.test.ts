@@ -182,6 +182,16 @@ describe("Indent annotations", () => {
     );
   });
 
+  test.each([
+    ["［＃３字下げ、折り返して５字下げ］犬", "min(5em, 50%); text-indent: max(-2em, -50%)"],
+    ["［＃改行天付き、折り返して１字下げ］犬", "min(1em, 50%); text-indent: max(-1em, -50%)"],
+    ["［＃９字下げ、折り返して２字下げ］犬", "min(2em, 50%); text-indent: min(7em, 25%)"],
+  ])("the first line of a paragraph can have its own indent: %s", (text, style) => {
+    expect(parseAozoraToHtml(text)).toBe(
+      `<p><span style="display: block; margin-inline-start: ${style}">犬</p>`,
+    );
+  });
+
   test("a note inside a line does not break it", () => {
     expect(parseAozoraToHtml("前［＃３字下げ］後")).toBe(
       '<p>前<span style="margin-inline-start: min(3em, 50%)">後</p>',

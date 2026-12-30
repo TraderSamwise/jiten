@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   aozoraXhtmlToText,
+  noteBlockLines,
   noteFormatting,
   parseAozoraToHtml,
   showAozoraMarkup,
@@ -214,6 +215,81 @@ describe("noteFormatting", () => {
     },
     5_000,
   );
+});
+
+describe("noteBlockLines", () => {
+  /** What each line has got in front of its text, for a line that begins with あ, い and so on. */
+  const added = (lines: string[]) =>
+    noteBlockLines(lines.join("\n"))
+      .split("\n")
+      .filter((line) => /[ぁ-お]$/.test(line));
+
+  it.each([
+    [
+      "each line of a block, and none after it",
+      ["あ", "［＃ここから２字下げ］", "い", "　う", "［＃ここで字下げ終わり］", "え"],
+      ["あ", "［＃２字下げ］い", "　［＃２字下げ］う", "え"],
+    ],
+    [
+      "lines with the next block of a kind in place of the one before",
+      [
+        "［＃ここから２字下げ］",
+        "あ",
+        "［＃ここから４字下げ］",
+        "い",
+        "［＃ここで字下げ終わり］",
+        "う",
+      ],
+      ["［＃２字下げ］あ", "［＃４字下げ］い", "う"],
+    ],
+    [
+      "blocks of two kinds in each other",
+      [
+        "［＃ここから２字下げ］",
+        "［＃ここから地から３字上げ］",
+        "あ",
+        "［＃ここで字上げ終わり］",
+        "い",
+      ].concat(["［＃ここで字下げ終わり］", "う"]),
+      ["［＃２字下げ］［＃地から３字上げ］あ", "［＃２字下げ］い", "う"],
+    ],
+    [
+      "nothing for a block that never ends, which still ends the one before",
+      ["［＃ここから２字下げ］", "あ", "［＃ここから４字下げ］", "い"],
+      ["［＃２字下げ］あ", "い"],
+    ],
+    [
+      "lines that hang, also with more in the note",
+      [
+        "［＃ここから改行天付き、折り返して１字下げ］",
+        "あ",
+        "［＃ここから６字下げ、折り返して７字下げ、２１字詰め］",
+      ].concat(["い", "［＃ここで字下げ終わり］"]),
+      ["［＃改行天付き、折り返して１字下げ］あ", "［＃６字下げ、折り返して７字下げ］い"],
+    ],
+    [
+      "a block on the line of its text",
+      ["［＃ここから２字下げ］あ", "い［＃ここで字下げ終わり］", "う"],
+      ["［＃ここから２字下げ］［＃２字下げ］あ", "う"],
+    ],
+    [
+      "blocks that it does not know, not at all",
+      ["［＃ここから横組み］", "あ", "［＃ここで横組み終わり］", "［＃ここから太字］", "い"],
+      ["あ", "い"],
+    ],
+  ])("notes %s", (_name, lines, expected) => {
+    expect(added(lines)).toEqual(expected);
+  });
+
+  it("leaves lines without text as they are", () => {
+    const text = "［＃ここから２字下げ］\n\n　\n［＃改ページ］\nあ\n［＃ここで字下げ終わり］";
+    expect(noteBlockLines(text)).toBe(text.replace("あ", "［＃２字下げ］あ"));
+  });
+
+  it("reads many blocks in a moment", () => {
+    const text = "［＃ここから２字下げ］\nあ\n".repeat(50_000);
+    expect(noteBlockLines(text).length).toBeLessThan(text.length * 2);
+  }, 5_000);
 });
 
 describe("describedCharacter", () => {
