@@ -1,0 +1,80 @@
+/** JTN-245: a word in kana that opens a sentence is not cut to the common one it begins with. */
+import Database from "better-sqlite3";
+import { describe, expect, it } from "vitest";
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import type { ReaderSqlDb } from "./backend";
+import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
+import type { LookupResult } from "./types";
+
+const open = (path: string): ReaderSqlDb => {
+  const db = new Database(path, { readonly: true });
+  return {
+    getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
+      db.prepare(sql).all(...params) as T[],
+    getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
+      (db.prepare(sql).get(...params) as T) ?? null,
+  };
+};
+
+describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
+  const dict = hasBothDbs ? open(DICT_DB_PATH) : null!;
+  const ext = hasBothDbs ? open(EXT_DB_PATH) : null!;
+  const show = (result?: LookupResult) => {
+    const entry = result?.entries[0];
+    return result && `${result.matchedText} ${entry?.kanji[0]?.text ?? entry?.kana[0]?.text}`;
+  };
+  /** What a tap on the first character of `text` answers behind `before`. */
+  const tap = async (text: string, before = "彼は来た。", lookup = smartLookupWithOffset) =>
+    show((await lookup(before + text, before.length, dict, ext))[0]);
+
+  it.each([
+    ["へえ、妙なことが有れば有るものだ。", "へえ へぇ"],
+    ["やあ、君か。", "やあ やあ"],
+    ["しばしは若きこころもて見る。", "しばし 暫し"],
+    ["もうすぐ夕食です。", "もうすぐ もう直ぐ"],
+    ["かの者三度我に語りて言う。", "かの 彼の"],
+    ["こら、何をする。", "こら こら"],
+    ["オウムは言葉を真似る。", "オウム 鸚鵡"],
+  ])("is whole: %s", async (text, expected) => {
+    for (const before of ["彼は来た。", "と言った。「", "本当か？", "来た\n", ""])
+      expect(await tap(text, before), before).toBe(expected);
+    expect(await tap(text, "彼は来た。", autoLookupWithOffset)).toBe(expected);
+  });
+
+  it("is so for a tap on any character of it, and in a drag", async () => {
+    const text = "来た。もうすぐ夕食です。";
+    for (const at of [3, 4, 5, 6])
+      expect(show((await smartLookupWithOffset(text, at, dict, ext))[0])).toBe("もうすぐ もう直ぐ");
+    const found: LookupResult[] = [];
+    await selectionLookup("もうすぐ夕食", dict, (result) => found.push(result), {
+      prefix: "来た。",
+      suffix: "です。",
+      extendedDb: ext,
+    });
+    expect(show(found[0])).toBe("もうすぐ もう直ぐ");
+  });
+
+  it.each([
+    ["それは彼の家だ。", "それ 其れ"],
+    ["これはペンです。", "これ 此れ"],
+    ["ここに座ってもいいですか。", "ここ 此処"],
+    ["その事故は昨日のことだ。", "その 其の"],
+  ])("leaves a particle to stand alone: %s", async (text, expected) => {
+    expect(await tap(text)).toBe(expected);
+  });
+
+  it.each([
+    ["このことは子どもだけでなく大人にも言える。", "この 此の"],
+    ["もうこれ以上、黙ってられない。", "もう もう"],
+    ["そのうわさは本当ではない。", "その 其の"],
+    ["そのうなり声はだんだん大きくなった。", "その 其の"],
+    ["またいつかお目にかかりましょう。", "また 又"],
+  ])("does not take the front of the next word: %s", async (text, expected) => {
+    expect(await tap(text)).toBe(expected);
+  });
+
+  it("is only so at the start, as a particle can stand inside a sentence", async () => {
+    expect(await tap("へえと言った。", "町")).toBe("へ へ");
+    expect(await tap("と言って、彼は去った。", "来る」")).toMatch(/^と/);
+  });
+});

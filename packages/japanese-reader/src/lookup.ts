@@ -1089,6 +1089,46 @@ function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
   });
 }
 
+/** Behind these stands neither a particle nor the end of a word. */
+const SENTENCE_START = /(^|[\s。．！？!?「『（(〔［【〈《“"])$/;
+const isParticleOfOneKana = (word: string) => word.length === 1 && PARTICLE_OF_ONE_KANA.test(word);
+
+interface FoundAt {
+  result: LookupResult;
+  start: number;
+}
+
+/**
+ * Whether the shorter of two answers is only the front of the longer, where a sentence begins: へ of へえ and
+ * 芝 of しばし, which score more as they are common. それ of それは is not, as it leaves a particle, nor is その
+ * of そのうなり声, whose next word reaches further than そのう 嗉嚢.
+ */
+async function cutsWordAtStart(
+  text: string,
+  { result: longer, start }: FoundAt,
+  { result: shorter, start: shorterStart }: FoundAt,
+  { lookupOnce, prefetch }: ReturnType<typeof makeEntryCache>,
+): Promise<boolean> {
+  const [word, front] = [longer.matchedText, shorter.matchedText];
+  if (shorterStart !== start || !word.startsWith(front)) return false;
+  if (hasKanji(word) || longer.deinflectReasons.length > 0) return false;
+  if (!SENTENCE_START.test(text.slice(0, start))) return false;
+  // That of a quotation stands there too.
+  if (front === "と") return false;
+  if (!isParticleOfOneKana(front) && isParticleOfOneKana(word.slice(front.length))) return false;
+
+  const rest = text.slice(start + front.length);
+  const reachesFurther: string[] = [];
+  for (let len = word.length - front.length + 1; len <= Math.min(rest.length, 8); len++) {
+    reachesFurther.push(rest.slice(0, len));
+  }
+  await prefetch(reachesFurther);
+  for (const next of reachesFurther) {
+    if ((await lookupOnce(next)).some(({ common }) => common || hasKanji(next))) return false;
+  }
+  return true;
+}
+
 /** もう and また, which are usually in kana. なお and みな are 直す and 見なす in なおしている and みなしている. */
 function isAdverbInKana(entry: ReaderDictEntry): boolean {
   return (
@@ -2623,6 +2663,7 @@ async function tapOnce(
       continue;
     }
 
+    if (await cutsWordAtStart(text, bestOverall, bestForLength, caches.entries)) continue;
     if (bestForLength.score > bestOverall.score) {
       bestOverall = bestForLength;
     }
