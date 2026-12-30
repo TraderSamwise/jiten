@@ -109,7 +109,7 @@ export function setupTouchHandlers(): void {
       if (e.touches.length > 1) return;
       // Resolved BEFORE the class goes on, because the class is what would stop
       // it resolving.
-      pressTarget = pressTargetAt(touchStartX, touchStartY, caret);
+      pressTarget = pressTargetAt(touchStartX, touchStartY);
       if (!pressTarget) return;
       suppressNativeSelection(true);
       const pressX = touchStartX;
