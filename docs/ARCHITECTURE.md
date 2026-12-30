@@ -1373,7 +1373,7 @@ They also need the manifest, which nothing else waits for: an installed dictiona
 The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
-2. **Course** — only with its flag (~5MB), and looked at again after each of the next; see [the course file](#the-course-file)
+2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later; see [the course file](#the-course-file)
 3. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Installed audio is not replaced while an update of the dictionary is on offer, since the two belong together.
 4. **Strokes** — kanji stroke order data (~10MB)
 5. **Extended** — synonyms and names (~110MB)
@@ -2010,7 +2010,7 @@ The dictionary lives in `assets/` as six database files plus a manifest:
 
 It downloads in the background like the strokes and the extended data (`PARTS` in `db/dict-download.ts`, `takePart()` in `db/provider.tsx`), by the same rules for Wi-Fi, versions and what breaks off, and with these of its own:
 
-- **With the flag** it is looked at after the full dictionary and again between the other files, so it does not wait for all of them if the flag comes meanwhile. The installed one stays open until a newer one is there.
+- **With the flag** it comes right after the full dictionary. If the flag comes during the other downloads, or the user wants the course tried again, it is fetched beside them (`takeCourseNow`). The installed one stays open until a newer one is there, and as the same object, since an open lesson starts over with another one.
 - **Without it** the course is null at once, and the file goes, also one that was left behind. A download under way ends first, and is then deleted. The version is written last and removed first, so whatever breaks off counts as missing, on web also where two windows did both.
 - **Until it is there** `CourseNotReady` stands in its place: it is being downloaded, waits for Wi-Fi, or could not be downloaded, with a button to try again.
 

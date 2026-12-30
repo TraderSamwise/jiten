@@ -9,6 +9,8 @@ import Database from "better-sqlite3";
 export const device = {
   root: "",
   onWifi: true,
+  /** Until then nobody can say whether it is. */
+  askedForNetwork: Promise.resolve(),
   /** The bytes that still fit on it. */
   free: Infinity,
   /** What the server has, by the name of the file. */

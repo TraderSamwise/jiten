@@ -44,7 +44,9 @@ fi
 # Check local manifest version matches DICT_BASE_VERSION
 if [ -f "$LOCAL_MANIFEST" ]; then
   LOCAL_MANIFEST_VERSION=$(grep -o '"version": [0-9]*' "$LOCAL_MANIFEST" | head -1 | grep -o '[0-9]*')
-  if [ -n "$LOCAL_MANIFEST_VERSION" ] && [ "$LOCAL_MANIFEST_VERSION" != "$DICT_BASE_VERSION" ]; then
+  if [ -n "$LOCAL_MANIFEST_VERSION" ] && [ "$LOCAL_MANIFEST_VERSION" -gt "$DICT_BASE_VERSION" ]; then
+    echo "ℹ️  Local dictionary is v$LOCAL_MANIFEST_VERSION. Apps from base v$DICT_BASE_VERSION on offer it as an update."
+  elif [ -n "$LOCAL_MANIFEST_VERSION" ] && [ "$LOCAL_MANIFEST_VERSION" != "$DICT_BASE_VERSION" ]; then
     echo ""
     echo "⚠️  Local manifest version (v$LOCAL_MANIFEST_VERSION) != DICT_BASE_VERSION (v$DICT_BASE_VERSION)"
     echo "   Run 'yarn migrate:dict' to sync manifest, or update DICT_BASE_VERSION."
@@ -90,10 +92,7 @@ if [ "$DICT_BASE_VERSION" -gt "$PUBLISHED_VERSION" ]; then
     exit 1
   fi
 elif [ "$DICT_BASE_VERSION" -lt "$PUBLISHED_VERSION" ]; then
-  echo ""
-  echo "⚠️  Published version (v$PUBLISHED_VERSION) is ahead of DICT_BASE_VERSION (v$DICT_BASE_VERSION)"
-  echo "   This shouldn't normally happen. Check dict-version.ts."
-  echo ""
+  echo "ℹ️  Published is v$PUBLISHED_VERSION, which apps from base v$DICT_BASE_VERSION on offer as an update."
 else
   echo "✅ Dict base version matches published (v$DICT_BASE_VERSION)"
 fi

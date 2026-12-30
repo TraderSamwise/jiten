@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { mkdtempSync, rmSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -77,6 +77,16 @@ it("moves the course into its own file, and leaves empty columns and tables", ()
   dict.close();
   strokes.close();
   expect(build).toThrow("no course any more");
+});
+
+it("empties a dictionary as the full build makes it, which has no course", () => {
+  build();
+  const source = readFileSync(path.resolve(__dirname, "kanji/build-kanji-tables.ts"), "utf8");
+  const [table] = source.match(/CREATE TABLE kanji_characters \([^;]*\);/)!;
+  const dict = open("rebuilt.db");
+  dict.exec(table);
+  expect(() => emptyDictionaryOfCourse(dict, at("course.db"))).not.toThrow();
+  dict.close();
 });
 
 it("empties nothing that the course file lacks", () => {

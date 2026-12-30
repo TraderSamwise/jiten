@@ -208,6 +208,8 @@ export async function buildKanjiTables(db: Database.Database): Promise<Map<strin
       radical_classical INTEGER,
       radical_nelson INTEGER,
       heisig_index INTEGER,
+      heisig_keyword TEXT,
+      heisig_lesson INTEGER,
       unicode_codepoint TEXT NOT NULL,
       stroke_paths TEXT
     );

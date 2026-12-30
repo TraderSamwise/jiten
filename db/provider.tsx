@@ -234,6 +234,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [extendedDb, setExtendedDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const hasRtk = useFeature("rtk");
   const [openCourse, setOpenCourse] = useState<Course | null>(null);
+  const openCourseRef = useRef<Course | null>(null);
+  const showCourse = useCallback((next: Course | null) => {
+    openCourseRef.current = next;
+    setOpenCourse(next);
+  }, []);
   // At once, whatever still becomes of the file.
   const course = hasRtk ? openCourse : null;
   const [optionalDataSource, setOptionalDataSource] = useState<
@@ -267,6 +272,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     lastCourseTurn.current = turn.catch(() => {});
     return turn;
   }, []);
+  /** Of the run under way, once that has begun to download: the course need not wait for its end. */
+  const takeCourseNow = useRef<(() => void) | null>(null);
   /** Counts the requests of the start-up screen, and their answers. */
   const firstOffers = useRef(0);
   /** The installed dictionary was too old for this version of the app. */
@@ -338,9 +345,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     const opening = (optionalOpensRef.current[file] ??= OPTIONAL_FILES[file].open());
     try {
       const db = await opening;
-      const frames = file === "course" ? await loadFrames(db) : null;
+      // The same course stays the same object: an open lesson starts over with another one.
+      const isOpenCourse = file === "course" && openCourseRef.current?.db === db;
+      const frames = file === "course" && !isOpenCourse ? await loadFrames(db) : null;
       if (optionalOpensRef.current[file] !== opening) return false;
-      if (frames) setOpenCourse({ frames, db });
+      if (frames) showCourse({ frames, db });
+      else if (file === "course") return true;
       else if (file === "audio") setAudioDb(db);
       else if (file === "strokes") setStrokesDb(db);
       else setExtendedDb(db);
@@ -370,12 +380,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (m?.audioUrl) {
         plannedItems.push({ key: "audio", label: "Audio", state: "pending", progress: 0 });
       }
-      if (isFeatureOn("rtk")) plannedItems.push(PENDING_COURSE);
       for (const file of ["strokes", "extended"] as const) {
         const { label } = OPTIONAL_FILES[file];
         if (m?.[file]) plannedItems.push({ key: file, label, state: "pending", progress: 0 });
       }
-      if (plannedItems.length === 0) {
+      /** With the course if it is wanted by then, as this waits for the network state. */
+      const planned = () => (isFeatureOn("rtk") ? [PENDING_COURSE, ...plannedItems] : plannedItems);
+      if (planned().length === 0) {
         setBackgroundStatus([]);
         return failed;
       }
@@ -389,7 +400,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           onWifi = state.type === Network.NetworkStateType.WIFI;
           if (!onWifi) {
             console.log("[DB] Not on WiFi, skipping background downloads");
-            setBackgroundStatus(plannedItems.map((item) => ({ ...item, state: "deferred" })));
+            setBackgroundStatus(planned().map((item) => ({ ...item, state: "deferred" })));
             return failed;
           }
         } catch {
@@ -397,7 +408,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      setBackgroundStatus(plannedItems);
+      setBackgroundStatus(planned());
 
       const withoutRoom: string[] = [];
       const fetchFile = async (
@@ -499,7 +510,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return true;
       };
 
-      /** Looked at between the others, as it is small and may be wanted only since a moment. */
       const isCourseWanted = OPTIONAL_FILES.course.isWanted!;
       let couldTakeCourse = true;
       const takeCourse = async () => {
@@ -512,6 +522,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         });
       };
 
+      // It is small, so whoever starts to want it, or wants it tried again, gets it at once.
+      takeCourseNow.current = () => {
+        couldTakeCourse = true;
+        updateBgItem("course", { state: "pending", progress: 0 });
+        void takeCourse();
+      };
       await takeCourse();
 
       // Audio download first (smaller, immediately useful)
@@ -534,11 +550,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         failed = true;
       }
 
-      await takeCourse();
       await takePart("strokes", m?.strokes);
-      await takeCourse();
       await takePart("extended", m?.extended);
-      await takeCourse();
+      if (isCourseWanted()) await lastCourseTurn.current;
       // An alert holds the page, and with it the databases that another window may ask for.
       // A page out of view tells of it in the run that the return to it starts.
       if (Platform.OS === "web" && document.visibilityState === "visible") {
@@ -611,6 +625,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       .finally(() => {
         // Reset so next visibility reacquire can re-trigger if needed
         bgInitStarted.current = false;
+        takeCourseNow.current = null;
       })
       .then((isUnfinished) => {
         // A hand-over, a return or an update during this run may have asked for what it lacks.
@@ -623,6 +638,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     // background downloads (including full dict) must retry if interrupted.
     bgInitEverRequested.current = true;
     bgInitRequested.current = true;
+    if (isFeatureOn("rtk") && !openCourseRef.current) takeCourseNow.current?.();
     maybeStartBackgroundDownloads();
   }, [maybeStartBackgroundDownloads]);
 
@@ -861,7 +877,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     delete optionalOpensRef.current.course;
-    setOpenCourse(null);
+    showCourse(null);
     setBackgroundStatus((prev) => prev.filter(({ key }) => key !== "course"));
     inCourseTurn(async () => {
       if (!isFeatureOn("rtk")) await removeCourseDb();
@@ -900,7 +916,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       setAudioDb(null);
       setStrokesDb(null);
       setExtendedDb(null);
-      setOpenCourse(null);
+      showCourse(null);
       cancelOpenRetry();
     });
     const stopTaking = onDatabaseOffered(takeDatabaseHere);

@@ -49,7 +49,10 @@ loader._load = (request, ...rest) => {
   if (request === "expo-network")
     return {
       NetworkStateType: { WIFI: "WIFI" },
-      getNetworkStateAsync: async () => ({ type: device.onWifi ? "WIFI" : "CELLULAR" }),
+      getNetworkStateAsync: async () => {
+        await device.askedForNetwork;
+        return { type: device.onWifi ? "WIFI" : "CELLULAR" };
+      },
     };
   return load(request, ...rest);
 };
@@ -181,6 +184,7 @@ beforeEach(async () => {
     vi.spyOn(console, level).mockImplementation(() => {});
   Object.assign(device, { onWifi: true, downloads: [], undeletable: "", open: [], alerts: [] });
   device.free = Infinity;
+  device.askedForNetwork = Promise.resolve();
   device.whileDownloading = async () => {};
   device.root = fs.mkdtempSync(path.join(tmpdir(), "dictionary-files-"));
   device.reloads = 0;
@@ -372,18 +376,42 @@ function followsTheFlag(device_: {
     await isHere();
   });
 
-  it("comes before those still to come if the flag arrives during a download", async () => {
+  it("comes beside a download under way, also when it is tried again", async () => {
     await AsyncStorage.multiRemove(["audio-db-version", "ext-db-version"]);
     const release = hold(FILES.audio);
+    const whole = device.served[FILES.course];
+    device.served[FILES.course] = whole.subarray(0, whole.length - 1);
     start();
     await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
     act(() => shown.current.triggerBackgroundDownloads());
     await waitFor(() => expect(device.downloads).toEqual([FILES.audio]));
     await setFlag(true);
-    await act(async () => release());
+    await waitFor(() => expect(jobs().course).toBe("error"));
+    device.served[FILES.course] = whole;
+    act(() => shown.current.retryBackgroundDownloads());
     await isHere();
+    expect(jobs()).toMatchObject({ course: "ready", audio: "downloading" });
+    await act(async () => release());
     await waitFor(() => expect(jobs().extended).toBe("ready"));
-    expect(device.downloads).toEqual([FILES.audio, FILES.course, FILES.extended]);
+    expect(device.downloads).toEqual([FILES.audio, FILES.course, FILES.course, FILES.extended]);
+  });
+
+  it("stays the same object, as an open lesson would start over with another", async () => {
+    await AsyncStorage.multiRemove(["audio-db-version", "ext-db-version"]);
+    await setFlag(true);
+    const seen = new Set<unknown>();
+    start();
+    await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await isHere();
+    seen.add(shown.current.course);
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    seen.add(shown.current.course);
+    for (let i = 0; i < 3; i++) {
+      await comeBack();
+      seen.add(shown.current.course);
+    }
+    expect(seen.size).toBe(1);
   });
 
   it("does not hold up the others if it cannot be deleted", async () => {
@@ -708,6 +736,19 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         return release;
       },
       stored: () => fs.existsSync(path.join(device.root, "SQLite", FILES.course)),
+    });
+
+    it("says that it waits for Wi-Fi if the flag comes while that is asked", async () => {
+      device.onWifi = false;
+      let answer = () => {};
+      device.askedForNetwork = new Promise((resolve) => (answer = resolve));
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      act(() => shown.current.triggerBackgroundDownloads());
+      await settle();
+      await act(async () => useFlagsStore.setState({ account: ["rtk"] }));
+      await act(async () => answer());
+      await waitFor(() => expect(jobs().course).toBe("deferred"));
     });
 
     it("waits for Wi-Fi", async () => {
