@@ -8,7 +8,8 @@ type Tap = (text: string, tapOffset: number) => Promise<LookupResult[]>;
  * The answer to a tap, or that to the same text in new forms where a word in old forms is there: the
  * dictionary has 讀者 only as 読者. A word of two kanji or more counts if it reaches further than what
  * the page itself spells, もの at 讀者, or as far as a name, さわやま at 澤山. One with a single
- * kanji, 觸れた, only where that is nothing or a name, since 眞 is まこと and 真 is not.
+ * kanji counts with the kana behind it, 觸れた, and alone only where there is nothing, since 眞 is
+ * まこと and 真 is not.
  */
 export async function tapInOldForms(
   text: string,
@@ -50,9 +51,9 @@ export async function tapInOldForms(
   const isWordForName = before.lookupKind === "name" && after.lookupKind !== "name";
   const isFurther = after.matchedText.length > before.matchedText.length;
   if ([...after.matchedText].filter(isKanji).length < 2) {
-    // 樂しみ rather than the name うた, but 眞 and の, not 真の.
-    const isWithParticle = wordsInFront(inNewForms(after.matchedText)).length > 0;
-    return isWordForName && isFurther && !isWithParticle ? onPage : asWritten;
+    // 樂しみ rather than 樂, and 氣がする rather than 氣, but not a word and a particle, 真の.
+    const isWithParticle = wordsInFront(inNewForms(after.matchedText)).length === 1;
+    return isFurther && !isWithParticle && after.lookupKind !== "name" ? onPage : asWritten;
   }
   if (isFurther) return onPage;
   if (after.matchedText.length < before.matchedText.length || !isWordForName) return asWritten;

@@ -56,24 +56,25 @@ describe("which of the two answers a tap gets", () => {
     expect(await top({ ...name, deinflectReasons: ["in new forms"] })).toBe("name");
   });
 
-  it("takes a single old kanji only where there is nothing", async () => {
+  it("takes a single old kanji alone only where there is nothing", async () => {
     const fresh = { 触れた: answer("触れた", 0) };
     expect((await tapped("觸れた", 0, fresh)).span).toEqual([0, "觸れた"]);
     const known = { 眞の: answer("眞", 0), 真の: answer("真の", 0) };
     expect((await tapped("眞の", 0, known)).span).toEqual([0, "眞"]);
   });
 
-  it("takes a single old kanji with kana behind it rather than a name, but no particle", async () => {
-    const top = async (written: string, spelled: string) =>
+  it("takes a single old kanji with the kana behind it, but with no particle", async () => {
+    const top = async (written: string, spelled: string, lookupKind: "name" | "word") =>
       (
         await tapInOldForms(written, 0, async (text) => [
           text === written
-            ? answer(written[0], 0, { lookupKind: "name" })
+            ? answer(written[0], 0, { lookupKind })
             : answer(spelled, 0, { lookupKind: "word" }),
         ])
       )[0].matchedText;
-    expect(await top("樂しみ", "楽しみ")).toBe("樂しみ");
-    expect(await top("眞の", "真の")).toBe("眞");
+    expect(await top("樂しみ", "楽しみ", "name")).toBe("樂しみ");
+    expect(await top("齊しく", "斉しく", "word")).toBe("齊しく");
+    expect(await top("眞の", "真の", "name")).toBe("眞");
   });
 
   it("leaves a word without an old form to what the page spells", async () => {
@@ -121,6 +122,7 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
     ["見𢌞した。", "𢌞", "見𢌞した", "見回す"],
     ["手を觸れた。", "觸", "觸れた", "触れる"],
     ["學校へ行く。", "校", "學校", "学校"],
+    ["變な氣がした。", "氣", "氣がした", "気がする"],
   ])("in %s at %s", async (text, at, span, head) => {
     const [top] = await smartLookupWithOffset(text, text.indexOf(at), wrap(dict!), wrap(ext!));
     expect([top.matchedText, top.entries[0].kanji[0].text]).toEqual([span, head]);
