@@ -929,6 +929,51 @@ spelling of".
 - **The same order for a tap.** Tried on every tap on such a word in the two samples: 24 won and 8 lost, 何時,
   市場, 故郷 and 細々 2 each. No pure gain, and a tap shows both words.
 
+### The furigana of a form is of a word that has it
+
+2026-12-29, JTN-234. 向って had むこ over it. 向う is listed for the noun むこう and for the verb むかう, the furigana kept
+one entry for each spelling, and nothing asked whether it can take って. Fewer kana than today are not the fault:
+終る, 変る, 当る, 起る, 行なう, 表わす, 落す, 暮す and 分る were right in every form tried. In 75,399 forms of the verbs and adjectives of
+the dictionary, 174 of 93 spellings had a reading that no entry of that form has: 居ります いります, 勝てない まさてない, 切なかった
+きなかった, 祝して いわいして, 理解させる わかさせる, 話している はなししている.
+
+1. **Among the entries of one spelling, those that take the ending are asked first.** Before する all nouns are, since
+   any noun can stand there: 相対して stays あいたいして, though only そうたい is listed with する.
+2. **Among the words that a form can be of, one that inflects otherwise is left out if another takes the ending**, 勝る for
+   勝つ. A noun or an adverb yields only to a word that is as few endings away. 話 with する yields to 話す, but
+   仲良くしよう is なかよく and not 仲良い, and 極まってる stays きまってる, as Soseki has it.
+3. **A verb such as 開ける has the potential without ら as well**, 開けれない and 過ぎれない. The rules undo it for godan verbs only, so
+   that it was a form of 開く, ひらけれない, until a review found it (`takesEnding` in `usage.ts`).
+4. Where no word takes the ending all stays as it was: 野球して.
+
+The second rule is `withoutImpossibleForms` in `usage.ts`. It knows nothing of the furigana, so that the tap can ask it.
+A tap has 向って, 居ります and 勝てない right, but still answers 話している with the noun 話, 暮している with 暮れ and 祝して with 祝い.
+
+| text                       | readings printed | impossible before | after | changed |
+| -------------------------- | ---------------: | ----------------: | ----: | ------: |
+| Bocchan                    |            7,471 |                16 |     3 |      13 |
+| Aozora, 400,000 characters |           22,632 |                24 |     1 |      23 |
+| Tatoeba, 20,000 sentences  |           67,440 |                20 |     1 |      19 |
+| the 75,399 forms           |           75,399 |               174 |     3 |     276 |
+
+The five that are left in the texts are right: 極まってる, 胡座する あぐら and 来れてない. The three forms are 獲れない えれない, 獲る える without its ら,
+where とれない is meant, as before. All 55 changes in the texts were read, and 53 are better. Of the forms 175 have
+another reading, a few a worse one that is named below, and the rest another level or pattern. Of the 67,299 surfaces of Bocchan 23 change, and `yarn sweep:render`
+has 11 of 100 chunks changed. No more queries, and no difference in time that could be measured. The marks of saved words follow what is printed: 向って, 居り,
+勝てない and 話している are marked again, and 話 in 話している no longer.
+
+**Accepted, by name:** 翔けて has はばた where it had か, since the dictionary has no class for 翔ける that takes て. 点て was ともて
+and is たて, in 燈明が点て, and neither is right. 作して is なして and no longer さくして. More were found by trying words, three of them
+in none of 1.5 million characters:
+
+- **礼した, 礼して and 礼します have らい** and no longer れい: 礼す らいす is as near as 礼 with する. 礼する still has れい.
+- **没した, 没して and 没します have もっ** where they had ぼつ, and ぼっ is right. 没している is ぼっ now.
+- **仲良ければ has なかい** and no longer なかよ, as 仲良かった had before: なかいい is the first reading of 仲良い.
+- **居りゃ has お** and no longer い, once in the books, 友達が居りゃ. Either can be meant.
+- **入れり has はい** and no longer い, once in the books: 入れる has no form in り.
+
+That a word is rare is no reason to leave it out here: 祝す しゅくす is not common either, and 祝して would be いわいして again.
+
 ### A lone kanji is the word it is the usual spelling of
 
 本 had もと over it and answered もと on a tap, 字 あざ, 詩 うた, 門 と, 案 つくえ (JTN-190). A tap on 僕 answered
@@ -3026,7 +3071,8 @@ Wrong marks and missed places by the index of Tatoeba, 40,000 sentences, and 6,0
 | 200 words of 1,000 sentences | 17,063 → 16,476 | 7.9% → 3.6%  | 20.4% → 19.5% | 4.7% → 2.5%          | 18.9% → 19.2% |
 
 Without furigana 2,050 places of N5 to N3 are newly marked and 115 lost, with it 290 and 115: there the page
-itself shows the other word, はなし over 話している and とし over 年. Of 100 changed marks read by eye, half of them in Bocchan and
+itself shows the other word, はなし over 話している (mended since, see "The furigana of a form
+is of a word that has it") and とし over 年. Of 100 changed marks read by eye, half of them in Bocchan and
 none of them 彼 or 私, 90 are better, 8 worse and 2 neither.
 
 A slice takes about 10% longer, 265 ms for 3,000 characters in Node where it took 240, with 132 queries for 129.

@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { posTagsToTypeMask } from "./deinflect";
 import { resolveFuriganaBatch } from "./furigana";
 import {
   autoLookupWithOffset,
@@ -16,8 +17,10 @@ import {
   kanaFit,
   nounReadingUsage,
   sortByScoreAndUse,
+  takesEnding,
   usageOf,
   usageOfForm,
+  withoutImpossibleForms,
 } from "./usage";
 
 interface Shape {
@@ -39,6 +42,42 @@ const entry = ({ jlpt, kanji = [], tags = ["v5r"], uk, senses = 1 }: Shape) => (
 });
 const commoner = (a: Shape, b: Shape, word: string) =>
   compareUsage(usageOf(entry(a), word)!, usageOf(entry(b), word)!) > 0;
+
+describe("the words that can have the form on the page", () => {
+  const word = (
+    name: string,
+    takesEnding: boolean,
+    { inflects = false, steps = 1, guessed = false } = {},
+  ) => ({ name, takesEnding, inflects, steps, guessed });
+  const left = (...words: ReturnType<typeof word>[]) =>
+    withoutImpossibleForms(words, (one) => one).map(({ name }) => name);
+
+  it("leaves out one that inflects otherwise, however near it is", () => {
+    const masaru = word("勝る", false, { inflects: true });
+    expect(left(masaru, word("勝つ", true, { steps: 2 }))).toEqual(["勝つ"]);
+  });
+
+  it("leaves out a noun only for a word that is as near", () => {
+    const talk = word("話", false, { steps: 2 });
+    expect(left(talk, word("話す", true, { steps: 2 }))).toEqual(["話す"]);
+    const friendly = word("仲良く", false, { steps: 2 });
+    const both = left(friendly, word("仲良い", true, { steps: 3 }));
+    expect(both).toEqual(["仲良く", "仲良い"]);
+  });
+
+  it("knows the potential without ら of an ichidan verb", () => {
+    const akeru = { word: "開ける", entryMask: posTagsToTypeMask(["v5r"]), reasons: ["potential"] };
+    expect(takesEnding(posTagsToTypeMask(["v1"]), akeru)).toBe(true);
+    expect(takesEnding(posTagsToTypeMask(["n"]), akeru)).toBe(false);
+    expect(takesEnding(posTagsToTypeMask(["v1"]), { ...akeru, reasons: ["te-form"] })).toBe(false);
+  });
+
+  it("keeps what it has where no word takes the ending, or only a guess", () => {
+    const baseball = word("野球", false, { steps: 2 });
+    expect(left(baseball, word("勝る", false, { inflects: true }))).toHaveLength(2);
+    expect(left(baseball, word("野球す", true, { guessed: true }))).toHaveLength(2);
+  });
+});
 
 describe("which of two words a page more likely means", () => {
   it("tells how much a word belongs in kana", () => {
