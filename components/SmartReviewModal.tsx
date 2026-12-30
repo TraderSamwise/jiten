@@ -97,7 +97,8 @@ export function SmartReviewModal({ visible, onClose, sourceList }: SmartReviewMo
     >
       <Text className="text-sm text-muted-foreground mb-4">
         Review every card you flagged on this list in the window, most-flagged and most-failed
-        first. Progress here stays separate from the list.
+        first. Your answers count in the statistics of the list, but its own schedule stays as it
+        is.
       </Text>
 
       <Text className="text-sm font-medium text-muted-foreground mb-2">Lookback window</Text>

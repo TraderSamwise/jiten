@@ -859,6 +859,102 @@ async function inOrderOfUse(
   return commonerFirst(candidates, (candidate) => usage.get(candidate) ?? null);
 }
 
+/** する and what stands for it in a form: できる, される and させる are entries of their own. */
+const SURU_WORDS = new Set(["する", "できる", "される", "させる"]);
+/** What でも is besides a particle: a conjunction, and とも a phrase. ほど is a noun as well. */
+const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
+
+function isConjunction({ senses }: ReaderDictEntry): boolean {
+  return senses.some(({ partOfSpeech: tags }) => tags?.includes("conj"));
+}
+
+/** を and は, and what the dictionary has as a particle only, から and ばかり. Not the す of すする. */
+function isParticle(word: string, entries: ReaderDictEntry[]): boolean {
+  if (word.length === 1) return /[のがをにはへともやかで]/.test(word);
+  return entries.some(({ common, senses }) => {
+    const tags = senses.map(({ partOfSpeech }) => partOfSpeech ?? []);
+    const isParticleSense = (sense: string[]) => sense.includes("prt");
+    return (
+      common &&
+      tags.some(isParticleSense) &&
+      tags.every((sense) => isParticleSense(sense) || sense.every((tag) => FUNCTION_TAGS.has(tag)))
+    );
+  });
+}
+
+interface WordAndSuru {
+  word: LookupResult;
+  suru: LookupResult;
+  isParticle: boolean;
+}
+
+/**
+ * The two words that `span` is, を and した for をした, or null. する may follow any noun, so the
+ * rules take をした for one word, the noun を. No word of one kana takes する, and no particle.
+ */
+async function splitBeforeSuru(span: string, lookupOnce: LookupWord): Promise<WordAndSuru | null> {
+  for (const { word, reasons } of deinflect(span)) {
+    if (!reasons.includes(SURU_NOUN_REASON) || !span.startsWith(word)) continue;
+    const entries = await lookupOnce(word);
+    const particle = isParticle(word, entries);
+    if (entries.length === 0 || !(particle || /^[ぁ-ヿ]$/.test(word))) continue;
+    const rest = span.slice(word.length);
+    const [form] = deinflect(rest)
+      .filter((candidate) => SURU_WORDS.has(candidate.word))
+      .sort((a, b) => a.reasons.length - b.reasons.length);
+    if (!form) continue;
+    const verbs = (await lookupOnce(form.word)).filter(
+      (entry) => entryInflects(entry) && entryAdmitsTapInflection(form, entry),
+    );
+    if (verbs.length === 0) continue;
+    return {
+      word: asWordLookupResult({
+        matchedText: word,
+        entries: sortEntriesForMatchedSurface(entries, word, rest),
+        deinflectReasons: [],
+      }),
+      suru: asWordLookupResult({
+        matchedText: rest,
+        entries: sortEntriesForMatchedSurface(verbs, rest, "", null, form.word),
+        deinflectReasons: form.reasons,
+      }),
+      isParticle: particle,
+    };
+  }
+  return null;
+}
+
+/**
+ * What else `span` is: 枯らす for からした, 啜る for すする. A rare word is no reason against a
+ * particle, がした is not 臥す, but it is one against 酢 and する, and so is しかしながら.
+ */
+async function otherThanSuru(
+  span: string,
+  { isParticle: rareIsNone }: WordAndSuru,
+  lookupOnce: LookupWord,
+): Promise<LookupResult | null> {
+  for (const candidate of await inOrderOfUse(deinflect(span), lookupOnce)) {
+    if (candidate.reasons.includes(SURU_NOUN_REASON)) continue;
+    const entries = (await lookupOnce(candidate.word)).filter((entry) =>
+      entryAdmitsTapInflection(candidate, entry),
+    );
+    const isConjunctionAsWritten = candidate.word === span && entries.some(isConjunction);
+    if (!isConjunctionAsWritten && !entries.some(({ common }) => common || !rareIsNone)) continue;
+    return asWordLookupResult({
+      matchedText: span,
+      entries: sortEntriesForMatchedSurface(entries, span, "", null, candidate.word),
+      deinflectReasons: candidate.reasons,
+    });
+  }
+  return null;
+}
+
+/** `splitBeforeSuru`, unless the span is another word. */
+async function wordAndSuru(span: string, lookupOnce: LookupWord): Promise<WordAndSuru | null> {
+  const split = await splitBeforeSuru(span, lookupOnce);
+  return split && !(await otherThanSuru(span, split, lookupOnce)) ? split : null;
+}
+
 /**
  * 決まり, はめ and とき are nouns more often than the stem or the order that they also are, and
  * たいした is not たい and する. ～ず is of old prose, and みず is 水.
@@ -1350,6 +1446,14 @@ async function lookupWordsOfSelection(
       const maxStart = Math.min(selStart, expanded.length - len);
       for (let start = minStart; start <= maxStart; start++) {
         const substr = expanded.slice(start, start + len);
+        const split = await wordAndSuru(substr, lookupOnce);
+        if (split) {
+          if (exactSelection.length > 0) return;
+          const suruStart = start + split.word.matchedText.length;
+          if (selStart < suruStart) onResult(split.word);
+          if (selEnd > suruStart) onResult(split.suru);
+          return;
+        }
         const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
         let best: LookupResult | null = null;
@@ -1399,6 +1503,13 @@ async function lookupWordsOfSelection(
 
   if (exactSelection.length > 0) return;
 
+  const split = await wordAndSuru(trimmed, lookupOnce);
+  if (split) {
+    onResult(split.word);
+    onResult(split.suru);
+    return;
+  }
+
   // Try deinflecting the full selected text
   const fullCandidates = await inOrderOfUse(deinflect(trimmed), lookupOnce);
   for (const candidate of fullCandidates) {
@@ -1445,8 +1556,10 @@ async function lookupWordsOfSelection(
         counterHints,
       );
       if (boundaryResult) {
-        for (const e of boundaryResult.result.entries) seenEntryIds.add(e.id);
-        onResult(asWordLookupResult(boundaryResult.result));
+        for (const result of boundaryResult.results) {
+          for (const e of result.entries) seenEntryIds.add(e.id);
+          onResult(asWordLookupResult(result));
+        }
         pos += boundaryResult.selectionCharsConsumed;
         continue;
       }
@@ -1463,11 +1576,14 @@ async function lookupWordsOfSelection(
       lookupOnce,
       seenEntryIds,
       counterHints,
+      remaining.length,
     );
 
     if (wordResult) {
-      for (const e of wordResult.result.entries) seenEntryIds.add(e.id);
-      onResult(asWordLookupResult(wordResult.result));
+      for (const result of wordResult.results) {
+        for (const e of result.entries) seenEntryIds.add(e.id);
+        onResult(asWordLookupResult(result));
+      }
       pos += Math.min(wordResult.matchLength, remaining.length);
     } else {
       pos++;
@@ -1475,7 +1591,10 @@ async function lookupWordsOfSelection(
   }
 }
 
-/** Find the longest matching word at the start of text. */
+/**
+ * Find the longest matching word at the start of text, or the two that it is with する. The verb
+ * is no answer where it begins after the `selected` characters, した for 仕事を|した.
+ */
 async function findFirstWord(
   dictDb: ReaderSqlDb,
   before: string,
@@ -1483,15 +1602,23 @@ async function findFirstWord(
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
-): Promise<{ result: LookupResult; matchLength: number } | null> {
+  selected = text.length,
+): Promise<{ results: LookupResult[]; matchLength: number } | null> {
   const maxLen = Math.min(text.length, 15);
   const substrings = generateSubstrings(text, maxLen);
 
   for (const substr of substrings) {
+    const split = await wordAndSuru(substr, lookupOnce);
+    if (split) {
+      const isNew = ({ entries }: LookupResult) => entries.some(({ id }) => !seenEntryIds.has(id));
+      const parts =
+        split.word.matchedText.length < selected ? [split.word, split.suru] : [split.word];
+      return { results: parts.filter(isNew), matchLength: substr.length };
+    }
     const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
     // Try all candidates for this substring length, prefer common entries
-    let best: { result: LookupResult; matchLength: number } | null = null;
+    let best: LookupResult | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
     let literalMatched = false;
 
@@ -1523,17 +1650,14 @@ async function findFirstWord(
           ),
         });
         const hasCommon = newEntries.some((e) => e.common);
-        const match = {
-          result: {
-            matchedText: substr,
-            entries: sortedEntries,
-            deinflectReasons: candidate.reasons,
-          },
-          matchLength: substr.length,
+        const match: LookupResult = {
+          matchedText: substr,
+          entries: sortedEntries,
+          deinflectReasons: candidate.reasons,
         };
         const score =
           (hasCommon ? 100 : 0) +
-          scoreCounterHint(match.result, counterHints.get(substr)) -
+          scoreCounterHint(match, counterHints.get(substr)) -
           candidate.reasons.length * 5;
 
         if (!best || score > bestScore) {
@@ -1543,7 +1667,7 @@ async function findFirstWord(
       }
     }
 
-    if (best) return best;
+    if (best) return { results: [best], matchLength: substr.length };
   }
 
   return null;
@@ -1561,7 +1685,7 @@ async function findBoundaryWord(
   lookupOnce: LookupWord,
   seenEntryIds: Set<number>,
   counterHints: Map<string, CounterHint>,
-): Promise<{ result: LookupResult; selectionCharsConsumed: number } | null> {
+): Promise<{ results: LookupResult[]; selectionCharsConsumed: number } | null> {
   const before = prefix.slice(-10);
   const after = selectionStart.slice(0, 15);
   const combined = before + after;
@@ -1586,6 +1710,16 @@ async function findBoundaryWord(
       if (start + len <= boundary) continue;
 
       const substr = combined.slice(start, start + len);
+      const split = await wordAndSuru(substr, lookupOnce);
+      if (split) {
+        const selectionCharsConsumed = start + len - boundary;
+        // 親しい after を is the longer word and stays, but すると there is する and と.
+        const isShorter = !!normalResult && normalResult.matchLength > selectionCharsConsumed;
+        if (isShorter && normalResult.results[0]?.matchedText !== "すると") continue;
+        const startsInWord = boundary < start + split.word.matchedText.length;
+        const results = startsInWord ? [split.word, split.suru] : [split.suru];
+        return { results, selectionCharsConsumed };
+      }
       const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
 
       let best: LookupResult | null = null;
@@ -1631,10 +1765,7 @@ async function findBoundaryWord(
         const selChars = start + len - boundary;
         // Only use boundary match if it's at least as long overall as the normal match
         if (normalResult && normalResult.matchLength > selChars) continue;
-        return {
-          result: best,
-          selectionCharsConsumed: selChars,
-        };
+        return { results: [best], selectionCharsConsumed: selChars };
       }
     }
   }
@@ -1659,6 +1790,10 @@ export async function smartLookup(
   const seenEntryIds = new Set<number>();
 
   for (const substr of substrings) {
+    // Nothing stands before the first word, so what is written so is it: 社 and not や for やしろ.
+    const isWritten = (await lookupOnce(substr)).some((entry) => !entryInflects(entry));
+    const split = isWritten ? null : await wordAndSuru(substr, lookupOnce);
+    if (split) return [split.word];
     const inOrder = await inOrderOfUse(deinflect(substr), lookupOnce);
     const [written] = sortEntriesForMatchedSurface(
       await lookupOnce(substr),
@@ -2023,6 +2158,15 @@ export async function smartLookupWithOffset(
 
   if (!bestOverall) return [];
   const { result, start, length } = bestOverall;
+  if (result.deinflectReasons.includes(SURU_NOUN_REASON)) {
+    const span = text.slice(start, start + length);
+    const split = await splitBeforeSuru(span, lookupOnce);
+    const other = split && !split.isParticle && (await otherThanSuru(span, split, lookupOnce));
+    if (other) return [{ ...other, matchStart: start }];
+    const suruStart = start + (split?.word.matchedText.length ?? 0);
+    if (split && tapOffset < suruStart) return [{ ...split.word, matchStart: start }];
+    if (split) return [{ ...split.suru, matchStart: suruStart }];
+  }
   return [asWordLookupResult({ ...result, matchedText: text.slice(start, start + length) })];
 }
 

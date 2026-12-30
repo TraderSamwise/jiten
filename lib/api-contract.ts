@@ -27,10 +27,19 @@ export const optTrimmed = (max: number) =>
       return t.length ? t : undefined;
     });
 
+// Far above what the app sends for one word: a longer array is refused, not truncated.
+export const MAX_ARRAY_ITEMS = 500;
+
+// Zod 3 looks at every item, and notes each bad one, even when `.max()` has already failed.
+// So the length is checked first, and the items only if it fits.
+const sizedArray = <T extends z.ZodTypeAny>(
+  item: T,
+  { min = 0, max, tooFew }: { min?: number; max: number; tooFew?: string },
+) => (z.array(z.any()).min(min, tooFew).max(max) as z.ZodType<z.input<T>[]>).pipe(z.array(item));
+
 // Optional string array: trim each, drop empties, cap item count + item length.
 export const trimmedArray = (maxItems: number, maxLen: number) =>
-  z
-    .array(z.string())
+  sizedArray(z.string(), { max: MAX_ARRAY_ITEMS })
     .optional()
     .transform((a) =>
       (a ?? [])
@@ -54,46 +63,40 @@ export const wordsExampleRequestSchema = z.object({
 
 // Batched: one call covers several words so a game round isn't a request per word.
 export const wordsContextRequestSchema = z.object({
-  words: z
-    .array(
-      z.object({
-        word: reqTrimmed(80, "word is required"),
-        reading: optTrimmed(80),
-        glosses: trimmedArray(6, 120),
-        partOfSpeech: trimmedArray(8, 60),
-        jlptLevel: z.number().int().min(1).max(5).optional(),
-      }),
-    )
-    .min(1, "words is required")
-    .max(5),
+  words: sizedArray(
+    z.object({
+      word: reqTrimmed(80, "word is required"),
+      reading: optTrimmed(80),
+      glosses: trimmedArray(6, 120),
+      partOfSpeech: trimmedArray(8, 60),
+      jlptLevel: z.number().int().min(1).max(5).optional(),
+    }),
+    { min: 1, max: 5, tooFew: "words is required" },
+  ),
   sentencesPerWord: z.number().int().min(1).max(3).default(2),
 });
 
 // Batched like the context sentences, but each word also carries the pool its
 // three distractors must be drawn from, so the batch is smaller.
 export const wordsFillBlankRequestSchema = z.object({
-  words: z
-    .array(
-      z.object({
-        word: reqTrimmed(80, "word is required"),
-        reading: optTrimmed(80),
-        glosses: trimmedArray(4, 120),
-        partOfSpeech: trimmedArray(4, 60),
-        jlptLevel: z.number().int().min(1).max(5).optional(),
-        candidates: z
-          .array(
-            z.object({
-              word: reqTrimmed(80, "candidate word is required"),
-              reading: optTrimmed(80),
-              glosses: trimmedArray(2, 120),
-            }),
-          )
-          .min(3, "at least three candidates are required")
-          .max(10),
-      }),
-    )
-    .min(1, "words is required")
-    .max(4),
+  words: sizedArray(
+    z.object({
+      word: reqTrimmed(80, "word is required"),
+      reading: optTrimmed(80),
+      glosses: trimmedArray(4, 120),
+      partOfSpeech: trimmedArray(4, 60),
+      jlptLevel: z.number().int().min(1).max(5).optional(),
+      candidates: sizedArray(
+        z.object({
+          word: reqTrimmed(80, "candidate word is required"),
+          reading: optTrimmed(80),
+          glosses: trimmedArray(2, 120),
+        }),
+        { min: 3, max: 10, tooFew: "at least three candidates are required" },
+      ),
+    }),
+    { min: 1, max: 4, tooFew: "words is required" },
+  ),
 });
 
 export const kanjiMnemonicRequestSchema = z.object({
