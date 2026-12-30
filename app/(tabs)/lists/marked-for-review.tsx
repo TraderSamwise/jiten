@@ -18,7 +18,7 @@ import { withBuiltInLists } from "@/components/BuiltInLists";
 import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScreen";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
-import { insertEphemeralList } from "@/lib/smart-review";
+import { describeFlags, insertEphemeralList } from "@/lib/smart-review";
 import {
   getMarkedInWindows,
   getMarkedByDay,
@@ -142,9 +142,8 @@ function MarkedForReviewScreen() {
       const sourceListIds = new Set(marks.map((m) => m.listId));
       const sourceList =
         sourceListIds.size === 1 ? lists.find((l) => l.id === marks[0].listId) : undefined;
-      await insertEphemeralList(userDb, tempId, `Marked — ${label}`, sourceList, now);
 
-      // Deduplicate marks by entryId+kanjiLiteral
+      // Deduplicate marks by entryId+kanjiLiteral. The newest comes first, and stays.
       const seen = new Set<string>();
       const uniqueMarks: MarkEntry[] = [];
       for (const mark of marks) {
@@ -154,6 +153,8 @@ function MarkedForReviewScreen() {
           uniqueMarks.push(mark);
         }
       }
+      const flags = describeFlags(uniqueMarks);
+      await insertEphemeralList(userDb, tempId, `Marked — ${label}`, sourceList, now, flags);
 
       for (let i = 0; i < uniqueMarks.length; i++) {
         const mark = uniqueMarks[i];

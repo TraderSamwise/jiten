@@ -1,5 +1,6 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
+import type { MarkEntry } from "./review-marks";
 import { getDayStartISO, getLogicalToday, shiftDay } from "./day-boundary";
 import { SMART_PREFIX, smartListIdFor } from "./list-scope";
 import { answersWith } from "./practice-stats";
@@ -31,6 +32,26 @@ export function isMarkedListId(id: string | null | undefined): boolean {
 
 export function isEphemeralListId(id: string | null | undefined): boolean {
   return isSmartListId(id) || isMarkedListId(id);
+}
+
+type FlaggedWord = Pick<MarkEntry, "entryId" | "kanjiLiteral">;
+const flagKey = (word: FlaggedWord) => word.kanjiLiteral ?? String(word.entryId);
+
+/** Where each word was flagged: the description of a `_marked_` list, which is never shown. */
+export function describeFlags(marks: MarkEntry[]): string {
+  return JSON.stringify(Object.fromEntries(marks.map((mark) => [flagKey(mark), mark.listId])));
+}
+
+/**
+ * Where an answer in Marked for Review is stored: with those of the Smart Review of the list
+ * the word was flagged in. A session goes there if all its words are from that one list.
+ * Null for any other list, or if nobody knows.
+ */
+export function listFlaggedIn(list: WordList | undefined, word?: FlaggedWord): string | null {
+  if (!list?.description || !isMarkedListId(list.id)) return null;
+  const flaggedIn: Record<string, string | null> = JSON.parse(list.description);
+  const sources = word ? [flaggedIn[flagKey(word)]] : [...new Set(Object.values(flaggedIn))];
+  return sources.length === 1 && sources[0] ? smartListIdFor(sources[0]) : null;
 }
 
 /** Lookback window in logical days; `null` means every retained flag. */
@@ -83,8 +104,8 @@ export async function countMarkedInWindow(
  *
  * Selection: distinct cards flagged on `sourceListId` within the window.
  * Score: time-decayed sum of flag events (within window) + wrong answers
- *   (all-time, on the source list or in its Smart Review, in every mode). Half-life is
- *   PRIORITY_HALF_LIFE_DAYS.
+ *   (all-time, on the source list, in its Smart Review or in Marked for Review, in every
+ *   mode). Half-life is PRIORITY_HALF_LIFE_DAYS.
  * Sort: score DESC, tie-break by most recent flag DESC.
  *
  * Exported for testability; callers normally use `getOrCreateSmartList`.
@@ -177,6 +198,7 @@ export async function insertEphemeralList(
   name: string,
   sourceList: WordList | undefined,
   now: string,
+  description = "",
 ): Promise<void> {
   await userDb.runAsync(
     `INSERT OR IGNORE INTO lists (
@@ -187,10 +209,11 @@ export async function insertEphemeralList(
        disable_flip_animation, disable_swipe_animation,
        is_default, learning_steps, relearning_steps,
        created_at, updated_at
-     ) VALUES (?, ?, '', 'simple_srs', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)`,
+     ) VALUES (?, ?, ?, 'simple_srs', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)`,
     [
       id,
       name,
+      description,
       JSON.stringify(sourceList?.frontFaces ?? ["kanji"]),
       JSON.stringify(sourceList?.backFaces ?? ["english"]),
       sourceList?.autoPlayAudio ? 1 : 0,
