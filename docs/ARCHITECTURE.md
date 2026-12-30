@@ -1759,7 +1759,7 @@ The app uses a configurable "day reset hour" (default 3am, range 0–6) to defin
 
 - **SRS due cutoff** — both Simple SRS and FSRS show all cards due before the next reset hour as "due today". A card due at 11pm tonight shows as due even if you study at 9am. This matches expected's behavior of showing all cards due within the current day, so time-of-day doesn't affect which cards appear.
 - **Stats and streaks** — daily activity, streaks, and heatmap data bin by logical day.
-- **Review marks** — marks are deduplicated per logical day. The study screen remembers since when each word is flagged, so that taking a flag off also removes the mark of an evening before.
+- **Review marks** — marks are deduplicated per word, list and logical day: a word flagged in two lists has a flag in each, and taking one off leaves the other. The study screen remembers since when each word is flagged, so that taking a flag off also removes the mark of an evening before.
 
 All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 

@@ -67,8 +67,13 @@ const inTurn =
     return result;
   };
 
+/** The flags of a word in one list: each list has its own. */
+const flagsOf = (entryId: number, kanjiLiteral: string | null, listId: string | null) =>
+  sql`${reviewMarks.entryId} = ${entryId} AND ${reviewMarks.kanjiLiteral} IS ${kanjiLiteral}
+    AND ${reviewMarks.listId} IS ${listId}`;
+
 /**
- * Mark an entry for review. Deduplicates per entry per logical day.
+ * Mark an entry for review. Deduplicates per entry and list per logical day.
  * Returns the id of the new mark, or null if there was one.
  */
 async function mark(
@@ -78,7 +83,7 @@ async function mark(
   listId: string | null,
   resetHour: number,
 ): Promise<string | null> {
-  const already = await startsEdit(isMarkedToday(db, entryId, kanjiLiteral, resetHour));
+  const already = await startsEdit(isMarkedToday(db, entryId, kanjiLiteral, listId, resetHour));
   if (already) return null;
 
   const id = `${entryId}-${kanjiLiteral ?? ""}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -108,35 +113,25 @@ export async function removeMark(db: UserDrizzle, id: string): Promise<string | 
 }
 
 /**
- * Remove an entry's marks from the study day of `since` on, which is today if not given.
+ * Remove an entry's marks in a list from the study day of `since` on, which is today if not given.
  * Returns true if a row was deleted.
  */
 async function unmark(
   db: UserDrizzle,
   entryId: number,
   kanjiLiteral: string | null,
+  listId: string | null,
   resetHour: number,
   since: Date = new Date(),
 ): Promise<boolean> {
   const firstDay = getDayLabel(since, resetHour);
   const dayExpr = sqlDayExpr("marked_at", resetHour);
 
-  const kanjiFilter =
-    kanjiLiteral != null
-      ? sql`${reviewMarks.kanjiLiteral} = ${kanjiLiteral}`
-      : sql`${reviewMarks.kanjiLiteral} IS NULL`;
-
   const existing = await startsEdit(
     db
       .select({ id: reviewMarks.id })
       .from(reviewMarks)
-      .where(
-        and(
-          eq(reviewMarks.entryId, entryId),
-          sql`${kanjiFilter}`,
-          sql`${sql.raw(dayExpr)} >= ${firstDay}`,
-        ),
-      ),
+      .where(and(flagsOf(entryId, kanjiLiteral, listId), sql`${sql.raw(dayExpr)} >= ${firstDay}`)),
   );
 
   if (existing.length === 0) return false;
@@ -148,31 +143,21 @@ async function unmark(
 }
 export const unmarkForReview = inTurn(unmark);
 
-/** Check if an entry is already marked for the current logical day. */
+/** Check if an entry is already marked in a list for the current logical day. */
 export async function isMarkedToday(
   db: UserDrizzle,
   entryId: number,
   kanjiLiteral: string | null,
+  listId: string | null,
   resetHour: number,
 ): Promise<boolean> {
   const today = getLogicalToday(resetHour);
   const dayExpr = sqlDayExpr("marked_at", resetHour);
 
-  const kanjiFilter =
-    kanjiLiteral != null
-      ? sql`${reviewMarks.kanjiLiteral} = ${kanjiLiteral}`
-      : sql`${reviewMarks.kanjiLiteral} IS NULL`;
-
   const rows = await db
     .select({ id: reviewMarks.id })
     .from(reviewMarks)
-    .where(
-      and(
-        eq(reviewMarks.entryId, entryId),
-        sql`${kanjiFilter}`,
-        sql`${sql.raw(dayExpr)} = ${today}`,
-      ),
-    )
+    .where(and(flagsOf(entryId, kanjiLiteral, listId), sql`${sql.raw(dayExpr)} = ${today}`))
     .limit(1);
 
   return rows.length > 0;

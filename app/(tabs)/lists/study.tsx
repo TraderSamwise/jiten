@@ -3501,6 +3501,7 @@ function StudyScreen() {
                               const entryId = item.kind === "entry" ? item.entry.id : 0;
                               const kanjiLiteral =
                                 item.kind === "kanji" ? item.kanji.literal : null;
+                              const flaggedIn = item.srsCard?.listId ?? listId ?? null;
                               const key = `${entryId}-${kanjiLiteral ?? ""}`;
                               const since = flagged.get(key);
                               if (since) {
@@ -3514,6 +3515,7 @@ function StudyScreen() {
                                     drizzleDb,
                                     entryId,
                                     kanjiLiteral,
+                                    flaggedIn,
                                     dayResetHour,
                                     new Date(since),
                                   );
@@ -3526,7 +3528,7 @@ function StudyScreen() {
                                     drizzleDb,
                                     entryId,
                                     kanjiLiteral,
-                                    studyCard.item.srsCard?.listId ?? listId ?? null,
+                                    flaggedIn,
                                     dayResetHour,
                                   );
                               }
