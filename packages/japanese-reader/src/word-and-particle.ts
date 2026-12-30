@@ -23,16 +23,22 @@ export function mayBeSeveralWords(text: string): boolean {
   return text === "ことに" || isSeveralWordsInKana(text) || wordsInFront(text).length > 0;
 }
 
-/** Whether ほう is all of its clause, and so the cry 「ほう、そうか」 and not 方. */
+/** Whether ほう is all of its clause, and so the cry 「ほう、そうか」. Not ゆきの ほう が, nor the reading in 方（ほう）. */
 export function isCry(word: string, before: string, after: string): boolean {
-  return word === "ほう" && !/[\p{L}\p{N}]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(after);
+  if (word !== "ほう" || /(?:[\p{L}\p{N}][ \t\u00a0\u3000]*|[（(])$/u.test(before)) return false;
+  return /^(?:[^\p{L}\p{N}\s]|[ \t\u00a0\u3000]*(?:[\r\n]|$))/u.test(after);
 }
 
 export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
 }
 
-const ENDS_CLAUSE = /^[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》〉”"…―—\r\n]|$)/;
+/** Behind a space a straight quote or a dash opens something, 今日は "特別"な日だ. */
+const ENDS_CLAUSE = /^(?:[”"…―—]|[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》〉\r\n]|$))/;
+
+/** Verbs that take に, 全力でことに当たる and 新しいことに挑む. ことに当時は and ことにあたらしい are 殊に. */
+const TAKES_NI =
+  /^(?:当[たっりる]|あた(?:ら[なずれ]|[りるれろっ])|臨[まみむめん]|のぞ[まみむめん]|対[しすせ]|従[わいうえおっ]|挑[まみむめん戦]|際し|処[しす]|触れ|ふれ[たてるま]|つけて)/;
 
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
@@ -40,7 +46,8 @@ const ENDS_CLAUSE = /^[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
-  return word === "ことに" && /[^はがにもでを\P{L}]$/u.test(before);
+  if (word !== "ことに") return false;
+  return TAKES_NI.test(after) || /[^はがにもでを\P{L}]$/u.test(before);
 }
 
 function wordBeforeParticle(text: string): string | null {

@@ -4556,7 +4556,7 @@ Of those 15 ten are the greeting. The others are "today" at the end of what is s
 
 **ことに is 殊に where a clause begins**, 音楽、ことにクラシック, and behind は, が, に, も, で or を, 月夜はことに低い and
 中でもことに美しい. Elsewhere it is こと and に, also behind て, ってことになった. In the books and Tatoeba 10 stand right behind は, が or に, no noun
-among them, and none behind the others. Tatoeba has the
+among them, and none behind the others. A verb that takes に says otherwise, 全力でことに当たる (`TAKES_NI`): none of 54 in those texts has the adverb. Tatoeba has the
 adverb once in 1,442, but the books have it in 125 places at the start of a clause, which a review found, and nearly every line read there is the adverb.
 
 **Twelve kana that are a word and a particle on a page**, and one word in the dictionary, are only those words
@@ -4588,11 +4588,13 @@ those sentences go from 1,220 to 1,269, and only こんにちは, こんばん�
 mode. They were read by their groups, and about 25 are no better, as the particle that is free now falls into an older cut: この in ここの, 墓 in 今日はか.
 
 **ほう in kana is 方.** It answered 報, first of four common nouns with the same score. The index has 239 ほう, all are 方, and 216 are answered so now. The others are cut, いほう 違法. This is one word, and no
-rule for nouns that sound alike. As a clause of its own it is the cry, 「ほう、そうか」 (`isCry`), 45 times in the books and never 方.
+rule for nouns that sound alike. As a clause of its own it is the cry, 「ほう、そうか」 (`isCry`), 45 times in the books and never 方. ゆきの ほう が and
+方（ほう） are none.
 
 **は行 in 私は行かない is no はぎょう.** The rows of the kana table, か行, さ行 and so on, are in the dictionary, and the furigana took the は of any
 は行く for one. In Tatoeba and the books 609 lines had it, 3 have it now, before a mark or a ruby. It is no row where the text goes on as 行く, 行う
-or a word in kanji does (`NO_KANA_ROW`), but か行から, か行なら, か行変格 and か行以外 are. The tap was right.
+or a word in kanji does (`NO_KANA_ROW`), but か行から, か行なら, か行変格 and か行以外 are. 設定は行全体に
+is a whole line, as another word stands before the は. The tap was right.
 
 **Accepted, by name:**
 

@@ -1538,7 +1538,11 @@ export function applyFuriganaToHtml(
         const behind = (length: number) =>
           characterBehind(html, advanceHtmlPastChars(html, i, length));
         const isKanaRow = /^[ぁ-ん]行$/.test(surface);
-        if (isKanaRow && behind(2) !== "\n" && NO_KANA_ROW.test(following.slice(2))) continue;
+        if (isKanaRow && !/^ ?\n/.test(behind(2)) && NO_KANA_ROW.test(following.slice(2))) continue;
+        // この設定は行全体に is a whole line, and so are た行以外 and ら行以降 behind another word.
+        const isLine =
+          /^[はらたやな]行$/.test(surface) && /^(?:[以全同等]|音(?!便))/.test(following.slice(2));
+        if (isLine && /[\p{L}\p{N}]$/u.test(html.slice(Math.max(0, i - 2), i))) continue;
         // 今日はする is found as the greeting with する.
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;

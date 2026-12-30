@@ -1635,9 +1635,10 @@ async function lookupWordsOfSelection(
   const { lookupOnce } = caches.entries;
   const trimmed = text.trim();
   if (!trimmed) return;
-  // The line breaks that a drag takes with it still part it from the text around.
-  const prefix = (options?.prefix ?? "") + text.slice(0, text.length - text.trimStart().length);
-  const suffix = text.slice(text.trimEnd().length) + (options?.suffix ?? "");
+  // A line break that a drag takes with it still parts it from the text around.
+  const [startsLine, endsLine] = [/^\s*[\r\n]/.test(text), /[\r\n]\s*$/.test(text)];
+  const prefix = (options?.prefix ?? "") + (startsLine ? "\n" : "");
+  const suffix = (endsLine ? "\n" : "") + (options?.suffix ?? "");
   const surroundings = prefix + trimmed + suffix;
   const counterHints = await buildCounterHintMap(
     generateSubstrings(surroundings, Math.min(surroundings.length, 20)),

@@ -109,6 +109,25 @@ describe("several words in kana that the dictionary has as one", () => {
       expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
     });
 
+    it.each([
+      ["全力で[ことに]当たる。"],
+      ["誰もが[ことに]当たる。"],
+      ["彼は[ことに]臨む。"],
+      ["全員で[ことに]あたれ。"],
+      ["いつも[ことに]ふれて話す。"],
+    ])("%s has こと and に, though a particle stands before it", async (sentence) => {
+      const found = await taps(sentence);
+      expect(found).toContain("こと こと");
+      expect(found).not.toContain("ことに ことに");
+    });
+
+    it.each(["中でも[ことに]当時は", "今年は[ことに]あたらしい"])(
+      "%s is 殊に",
+      async (sentence) => {
+        expect(await taps(sentence)).toContain("ことに ことに");
+      },
+    );
+
     it.each(["日々の生活の[ことに]ついて", "一通[なのか]な", "[ここの]学生は"])(
       "%s is no name either",
       async (sentence) => {
@@ -157,10 +176,15 @@ describe("several words in kana that the dictionary has as one", () => {
       },
     );
 
-    it("食欲のほう。 is 方, though a clause ends with it", async () => {
-      const [ho] = await smartLookupWithOffset("食欲のほう。", 3, wrap(dict!), wrap(ext!));
-      expect(ho.entries[0].kanji[0].text).toBe("方");
-    });
+    it.each(["食欲の[ほう]。", "ゆきの [ほう] が すき", "わたしの [ほう]。", "方（[ほう]）"])(
+      "%s is 方",
+      async (sentence) => {
+        const at = sentence.indexOf("[");
+        const text = sentence.replace(/[[\]]/g, "");
+        const [ho] = await smartLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
+        expect(ho.entries[0].kanji[0]?.text).toBe("方");
+      },
+    );
 
     it("the word in kanji and the phrase stay", async () => {
       expect(await taps("[殊に]美しい。")).toEqual(["殊に ことに"]);
@@ -213,6 +237,7 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
       ["<p>今日は </p><p>と言う</p>", "こんにち"],
       ["<p>今日は　</p>", "こんにち"],
       ["<p>今日は 雨だ</p>", "きょう"],
+      ['<p>今日は "特別"な日だ</p>', "きょう"],
       ["<p>今日は<b>雨</b>だ</p>", "きょう"],
       ["<p>今日は<ruby>雨<rt>あめ</rt></ruby>だ</p>", "きょう"],
     ])("the furigana in %s", async (html, expected) => {
@@ -242,6 +267,7 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
       ["（[今日は]）", ["今日は こんにちは"]],
       ["[今日は\n]と彼は言った。", ["今日は こんにちは"]],
       ["音楽[\nことに]クラシック", ["ことに ことに"]],
+      ["姿[ 勢]がいい", ["姿勢 しせい"]],
     ])("a drag over %s", async (sentence, expected) => {
       expect(await drag(sentence)).toEqual(expected);
     });
@@ -265,6 +291,10 @@ describe.skipIf(!hasBothDbs)(
       ["これはか行だ。", ["かぎょう"]],
       ["か行以外の音", ["かぎょう", "いがい", "おと"]],
       ["か行全体", ["かぎょう", "ぜんたい"]],
+      ["は行全体", ["はぎょう", "ぜんたい"]],
+      ["設定は行全体に", ["せってい", "ぎょう", "ぜんたい"]],
+      ["まとめた行以外", ["ぎょう", "いがい"]],
+      ["私は行音痴だ", ["わたし", "ぎょう", "おんち"]],
       ["使った行燈", ["つか", "あんどん"]],
       ["こうした行って参る。", ["い", "まい"]],
     ])("%s", async (text, expected) => {
