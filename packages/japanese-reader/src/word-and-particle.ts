@@ -99,9 +99,12 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
 }
 
 const PRONOUN_IN_KANA =
-  /(?:[こそあど]れ|だれ|[こそど]こ|いつ|[こそあど]っち|みんな|なに|なん|あなた|あんた|わたし|あたし|おれ|きみ)$/;
+  /(?:[こそあど]れ|だれ|(?<![そど])ここ|[そど]こ|いつ|[こそあど]っち|みんな|なに|なん|あなた|あんた|おまえ|わたし|あたし|おれ|ぼく|きみ|かれ|(?<!あ)やつ|うち|たち)$/;
 
-/** Whether a span from `start` to `end` runs into the って behind a pronoun: これって is no form of 凝る. */
+/**
+ * Whether a span from `start` to `end` runs into the って behind a pronoun: これって is no form of 凝る. Of all verbs
+ * only 操る, あやつって, has a stem that ends in one.
+ */
 export function reachesIntoQuotedPronoun(text: string, start: number, end: number): boolean {
   const quote = text.indexOf("って", start + 1);
   return quote >= 0 && quote < end && PRONOUN_IN_KANA.test(text.slice(0, quote));

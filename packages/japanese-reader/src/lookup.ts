@@ -2056,6 +2056,8 @@ async function findFirstWord(
   for (const substr of substrings) {
     if (await cutsNumber(before, substr, lookupOnce)) continue;
     if (stopsInsideDigits(substr, text.slice(substr.length))) continue;
+    if (reachesIntoQuotedPronoun(before + text, before.length, before.length + substr.length))
+      continue;
     if (endsInsideCount(before + text, before.length, before.length + substr.length)) continue;
     const split = await wordAndSuru(substr, lookupOnce);
     if (split) {
@@ -2164,6 +2166,7 @@ async function findBoundaryWord(
       const substr = combined.slice(start, start + len);
       if (await cutsNumber(combined.slice(0, start), substr, lookupOnce)) continue;
       if (stopsInsideDigits(substr, combined.slice(start + len) + behind)) continue;
+      if (reachesIntoQuotedPronoun(combined, start, start + len)) continue;
       const split = await wordAndSuru(substr, lookupOnce);
       if (split) {
         const selectionCharsConsumed = start + len - boundary;
@@ -2389,11 +2392,9 @@ async function countUnderTap(params: {
   return countReading ? answerWith(entries, counter, end, countReading) : null;
 }
 
-/**
- * 試食会って何？ and 健太って誰 quote a noun or a name. In 夕飯作って待つ, 今行って何する and 皆笑って何だか楽しい is a verb.
- */
+/** 試食会って何？ and 健太って誰 quote a noun or a name. In 夕飯作って待つ and 今行って何する is a verb. */
 const ASKS_WHAT_IT_IS =
-  /^(?:誰|だれ|どんな|どういう|(?:何|なに|どこ|いつ)(?:[？?。！!」\n]|だ(?!か)|で(?!も)|な(?!ら)|$)|何(?:者|歳(?!に)|かな)|なん(?:[？?]|だ(?!か)|です))/;
+  /^(?:誰|だれ|どんな|どういう|(?:何|なに|どこ|いつ)(?:[？?。！!」]|だ|で|な|$))/;
 
 /**
  * Whether a common verb or adjective begins at `start` with other kanji in front: 聞いた in 名前聞いた. Not where

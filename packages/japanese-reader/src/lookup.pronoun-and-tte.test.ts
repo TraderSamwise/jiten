@@ -40,22 +40,38 @@ async function drag(sentence: string) {
 }
 
 describe.skipIf(!hasBothDbs)("って behind a pronoun in kana", () => {
-  it.each(["これ", "それ", "あれ", "どれ", "ここ", "いつ", "わたし", "あなた", "おれ", "みんな"])(
-    "%s",
-    async (pronoun) => {
-      for (const after of ["何？", "いいね", "、本当？"]) {
-        for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
-          expect(await taps(`${pronoun}[って]${after}`, lookup)).toEqual(["って"]);
-          expect(await taps(`[${pronoun}]って${after}`, lookup)).toEqual([pronoun]);
-        }
+  it.each([
+    "これ",
+    "それ",
+    "あれ",
+    "どれ",
+    "ここ",
+    "いつ",
+    "わたし",
+    "あなた",
+    "おれ",
+    "みんな",
+    "ぼく",
+    "おまえ",
+    "かれ",
+    "やつ",
+    "うち",
+  ])("%s", async (pronoun) => {
+    for (const after of ["何？", "いいね", "、本当？"]) {
+      for (const lookup of [smartLookupWithOffset, autoLookupWithOffset]) {
+        expect(await taps(`${pronoun}[って]${after}`, lookup)).toEqual(["って"]);
+        expect(await taps(`[${pronoun}]って${after}`, lookup)).toEqual([pronoun]);
       }
-    },
-  );
+    }
+  });
 
   it.each([
+    ["私たち[って]運が悪いと思う。", ["って"]],
+    ["艇を[あやつって]いて", ["あやつっていて"]],
     ["これ[って言う]のが選べない。", ["って言う"]],
     ["肩が[こって]つらい。", ["肩がこって"]],
     ["肩[こって]る？", ["こってる"]],
+    ["首どこ[こって]る？", ["こってる"]],
     ["それ[取って]くれる？", ["取って"]],
     ["これ[知って]る？", ["知ってる"]],
   ])("%s", async (sentence, words) => {
@@ -65,6 +81,7 @@ describe.skipIf(!hasBothDbs)("って behind a pronoun in kana", () => {
   it.each([
     ["ねえ、[これって]何？", ["これ", "って"]],
     ["ねえ、[これ]って何？", ["これ"]],
+    ["ねえ、こ[れって]何？", ["これ", "って"]],
     ["ねえ、それ[って]何？", ["って"]],
     ["肩が[こって]つらい。", ["肩がこって"]],
   ])("a drag over %s", async (sentence, words) => {
