@@ -1,3 +1,4 @@
+import { isJapanese } from "./japanese";
 import { state } from "./state";
 
 const READINGS = ["RT"];
@@ -136,6 +137,65 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
     if (ruby) return rubyBaseText(ruby);
   }
   return null;
+}
+
+/**
+ * Whether a rect sits on the column the reader is showing.
+ *
+ * Pagination keeps the neighbouring columns laid out and clipped, so a caret
+ * can resolve to text that is off-screen. The tap handler refuses those for the
+ * same reason: pinning a run nobody can see is pinning the wrong run.
+ */
+export function isOnVisiblePage(rect: DOMRect): boolean {
+  const pageRect = state.pageEl!.getBoundingClientRect();
+  const centre = (rect.left + rect.right) / 2;
+  return centre >= pageRect.left && centre <= pageRect.right;
+}
+
+/** The letter a caret is behind, which may end another node. With its marks, as in か゚. */
+function letterBefore(node: Node, offset: number): Range | null {
+  const walker = textWalker(state.pageEl!);
+  walker.currentNode = node;
+  let end = offset;
+  while (end === 0) {
+    if (!walker.previousNode()) return null;
+    end = walker.currentNode.textContent!.length;
+  }
+  const text = walker.currentNode.textContent!.slice(0, end);
+  const start = text.search(/[\p{L}\p{N}]\p{M}*$/u);
+  if (!isJapanese(text.charAt(start))) return null;
+  const range = document.createRange();
+  range.setStart(walker.currentNode, start);
+  range.setEnd(walker.currentNode, end);
+  return range;
+}
+
+/**
+ * The character under a point, for a tap or a press. A caret is the nearest gap between two,
+ * so over the far half of a character it is the one behind it, which a drag wants. Punctuation
+ * has no word to look up: its far half stays with the word behind it.
+ */
+export function resolveCharacterAt(x: number, y: number): { node: Node; offset: number } | null {
+  const caret = document.caretRangeFromPoint(x, y);
+  const node = caret?.startContainer;
+  if (node?.nodeType === Node.TEXT_NODE && !isInside(node, NOT_TEXT)) {
+    const letter = letterBefore(node, caret!.startOffset);
+    const rect = letter?.getBoundingClientRect();
+    if (letter && rect && isOnVisiblePage(rect) && isBeside(rect, x, y)) {
+      return { node: letter.startContainer, offset: letter.startOffset };
+    }
+  }
+  return resolveCaretAt(x, y);
+}
+
+/** Whether a point is level with a character: on it, or in the space between its line and the next. */
+function isBeside(rect: DOMRect, x: number, y: number): boolean {
+  if (getComputedStyle(state.contentEl!).writingMode === "horizontal-tb") {
+    const middle = (rect.top + rect.bottom) / 2;
+    return x >= rect.left && x < rect.right && Math.abs(y - middle) <= rect.height;
+  }
+  const middle = (rect.left + rect.right) / 2;
+  return y >= rect.top && y < rect.bottom && Math.abs(x - middle) <= rect.width;
 }
 
 function walkerSkipping(root: Node, tags: string[]): TreeWalker {

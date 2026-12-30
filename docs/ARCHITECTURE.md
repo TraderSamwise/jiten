@@ -382,7 +382,7 @@ With only N3 enabled:
 
 On tap in the reader:
 
-1. `resolveCaretAt()` maps tap coordinates to a text node + offset (ruby-aware, skips `<rt>` and `<rp>`)
+1. `resolveCharacterAt()` maps tap coordinates to the character under them, as a text node + offset (ruby-aware, skips `<rt>` and `<rp>`). A long press and a right click use it too. A drag uses `resolveCaretAt()`, the nearest gap between two characters: over the far half of a character that is the one behind it
 2. Reader sends text window (context before/after tap point) to React Native via `postMessage`
 3. `smartLookup()` finds the longest dictionary match from that position, using deinflection for conjugated verbs
 4. `selectionLookup()` handles drag-selected text, expanding boundaries to find longer matches

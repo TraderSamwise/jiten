@@ -5,7 +5,8 @@ import {
   nodeOffsetToAbsolute,
   getTextFromPosition,
   getTextBeforePosition,
-  resolveCaretAt,
+  isOnVisiblePage,
+  resolveCharacterAt,
 } from "./text";
 import { clearHighlight, applyHighlight } from "./highlight";
 import {
@@ -102,7 +103,7 @@ declare const window: Window & {
 
     clearHighlight();
 
-    const caret = resolveCaretAt(e.clientX, e.clientY);
+    const caret = resolveCharacterAt(e.clientX, e.clientY);
     if (!caret) return;
     const node = caret.node;
     const offset = caret.offset;
@@ -115,10 +116,7 @@ declare const window: Window & {
     const tapRange = document.createRange();
     tapRange.setStart(node, offset);
     tapRange.setEnd(node, Math.min(offset + 1, node.textContent!.length));
-    const charRect = tapRange.getBoundingClientRect();
-    const pageRect = state.pageEl!.getBoundingClientRect();
-    const charCx = (charRect.left + charRect.right) / 2;
-    if (charCx < pageRect.left || charCx > pageRect.right) return;
+    if (!isOnVisiblePage(tapRange.getBoundingClientRect())) return;
 
     state.lastTapNode = node;
     state.lastTapOffset = offset;

@@ -1,0 +1,146 @@
+/** @vitest-environment jsdom */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  caretFromPoint,
+  installLayout,
+  layout,
+  layOut,
+  pointOn,
+} from "../../../test/vertical-layout";
+import { pressedRunAt } from "./furigana-pin";
+import { state } from "./state";
+import { resolveCaretAt, resolveCharacterAt } from "./text";
+import { setupTouchHandlers } from "./touch";
+
+/** Lay out a page, and find a point on a character of it by its place in the text. */
+function show(html: string) {
+  document.body.innerHTML = `<div id="content"><div id="page">${html}</div></div>`;
+  state.pageEl = document.getElementById("page");
+  state.contentEl = document.getElementById("content");
+  const shown = [...layOut().lines].flatMap(([node, lines]) =>
+    lines.flatMap((line, offset) => (line < 0 ? [] : [{ node, offset }])),
+  );
+  document.elementFromPoint = (x, y) => {
+    const on = shown.find(({ node, offset }) => {
+      const point = pointOn(node, offset, 0);
+      return Math.abs(point.x - x) < 10 && y >= point.y && y < point.y + 10;
+    });
+    return on?.node.parentElement ?? state.pageEl;
+  };
+  return (index: number, part: number) => {
+    const { node, offset } = shown[index];
+    return pointOn(node, offset, part);
+  };
+}
+
+const characterAt = ({ x, y }: { x: number; y: number }) => {
+  const found = resolveCharacterAt(x, y);
+  return found && found.node.textContent!.slice(found.offset, found.offset + 1);
+};
+
+const RUBY = "<ruby><rb>杏子</rb><rp>（</rp><rt>きょうこ</rt><rp>）</rp></ruby>";
+
+beforeEach(() => {
+  installLayout();
+  layout.charsPerLine = 5;
+  document.caretRangeFromPoint = caretFromPoint;
+  Range.prototype.getClientRects = function () {
+    return [this.getBoundingClientRect()] as unknown as DOMRectList;
+  };
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("the character under a point", () => {
+  it.each([
+    ["plain text", "<p>それで杏子は帰った。</p>"],
+    ["a word with a reading", `<p>それで${RUBY}は帰った。</p>`],
+    ["a word whose reading was taken away", "<p>それで杏子<rp>（</rp><rp>）</rp>は帰った。</p>"],
+    ["a bookmarked word", `<p>それで<span class="bookmarked-word">杏子</span>は帰った。</p>`],
+    ["lines that are paragraphs", "<p>それで杏</p>\n<p>子は帰った。</p>"],
+  ])("is the one the point is on, at any part of it: %s", (_what, html) => {
+    const at = show(html);
+    [..."それで杏子は帰った"].forEach((character, i) => {
+      for (const part of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+        expect(characterAt(at(i, part)), `${character} at ${part}`).toBe(character);
+      }
+    });
+  });
+
+  it.each(["。", "（", "　", "―", "A"])("is the one behind the far half of %s", (sign) => {
+    const at = show(`<p>それ${sign}杏子</p>`);
+    expect(characterAt(at(2, 0.25))).toBe(sign);
+    expect(characterAt(at(2, 0.75))).toBe("杏");
+    expect(characterAt(at(1, 0.75))).toBe("れ");
+  });
+
+  it("starts at the base of a character written with a mark of its own", () => {
+    const at = show("<p>か\u309aは</p>");
+    vi.spyOn(document, "caretRangeFromPoint").mockImplementation(() => {
+      const range = document.createRange();
+      range.setStart(document.querySelector("p")!.firstChild!, 2);
+      return range;
+    });
+    const { x, y } = at(0, 0.75);
+    expect(resolveCharacterAt(x, y)).toMatchObject({ offset: 0 });
+  });
+
+  it("is what the gap gives where the point is level with no character", () => {
+    show("<p>それ</p>");
+    const node = document.querySelector("p")!.firstChild!;
+    vi.spyOn(document, "caretRangeFromPoint").mockImplementation(() => {
+      const range = document.createRange();
+      range.setStart(node, 2);
+      return range;
+    });
+    for (const [x, y] of [
+      [90, 45],
+      [20, 15],
+    ]) {
+      expect(resolveCharacterAt(x, y)).toEqual(resolveCaretAt(x, y));
+    }
+  });
+});
+
+it("leaves the gap behind a word whose reading was taken away before the next character", () => {
+  const { x, y } = show("<p>杏子<rp>（</rp><rp>）</rp>は</p>")(1, 0.75);
+  expect(resolveCaretAt(x, y)).toMatchObject({ node: { data: "は" }, offset: 0 });
+});
+
+describe("a press on the far half of a word's last kanji", () => {
+  it("is on that word, with a right click", () => {
+    const { x, y } = show("<p>それで杏子は帰った。</p>")(4, 0.75);
+    expect(pressedRunAt(x, y)).toMatchObject({ run: "杏子", absStart: 3, absEnd: 5 });
+  });
+
+  it("is on that word when held, while a drag from there starts at the gap behind it", () => {
+    vi.useFakeTimers();
+    const at = show("<p>それで杏子は帰った。</p>");
+    const post = vi.fn();
+    vi.stubGlobal("ReactNativeWebView", { postMessage: post });
+    state.dragMode = "idle";
+    setupTouchHandlers();
+    const touch = (type: string, { x, y }: { x: number; y: number }) => {
+      const points = [{ clientX: x, clientY: y }];
+      const event = Object.assign(new Event(type), { touches: points, changedTouches: points });
+      state.contentEl!.dispatchEvent(event);
+    };
+    const sent = () => post.mock.calls.map(([raw]) => JSON.parse(raw)).at(-1);
+
+    // Found first, since the highlight divides the text nodes.
+    const [start, end] = [at(1, 0.75), at(3, 0.75)];
+    touch("touchstart", at(4, 0.75));
+    vi.advanceTimersByTime(500);
+    expect(sent()).toMatchObject({ type: "furiganaPin", run: "杏子" });
+    touch("touchend", start);
+    vi.advanceTimersByTime(100);
+
+    touch("touchstart", start);
+    touch("touchmove", end);
+    touch("touchend", end);
+    expect(sent()).toMatchObject({ type: "selection", text: "で杏" });
+    vi.unstubAllGlobals();
+  });
+});
