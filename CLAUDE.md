@@ -59,7 +59,7 @@ are measured exhaustively rather than argued:
   tap and 20 from it, before and after, and diff the matched span and the top
   entry (37,411 taps). `yarn sweep:tatoeba` judges the same on modern sentences
   with a known right answer. The committed gate over Bocchan is
-  `yarn check:tap-consistency`, currently 98.2%.
+  `yarn check:tap-consistency`, currently 98.3%.
 - **Furigana** — resolve `resolveFuriganaBatch` over every kanji-initial
   substring of the corpus up to 8 characters (~54,900 surfaces).
 - **Furigana rendering** — a change to `applyFuriganaToHtml` is invisible to
