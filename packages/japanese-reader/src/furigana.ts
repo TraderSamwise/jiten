@@ -12,6 +12,7 @@ import {
   posTagsToTypeMask,
   readingOfKuru,
 } from "./deinflect";
+import { cutsKanjiWord } from "./kanji-word";
 import { isKanjiNumeralRun, kanjiNumeralReading, normalizeDigitsToKanji } from "./numerals";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
@@ -986,6 +987,9 @@ export async function resolveFuriganaBatch(
         bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
+    if (bestWordMatch?.match.common && bestWordMatch.deinflectedWord === surface) {
+      entry.isCommonWord = true;
+    }
     resolved.set(surface, entry);
   }
 
@@ -1352,6 +1356,8 @@ export function applyFuriganaToHtml(
   const pinsByLength = [...pins.keys()].sort((a, b) => [...b].length - [...a].length);
   const longestPin = pinsByLength.length > 0 ? Math.max(10, [...pinsByLength[0]].length) : 10;
 
+  const isCommonWord = (word: string) => furiganaMap.get(word)?.isCommonWord === true;
+
   let out = "";
   let i = 0;
   let rubyDepth = 0;
@@ -1486,6 +1492,8 @@ export function applyFuriganaToHtml(
         // Checked before the settings filter: a span we will never annotate
         // must not mark shorter ones blocked on its way past.
         if (spanCrossesMarkup(html, i, surfaceChars.length)) continue;
+        // その事 is no word in その事故.
+        if (cutsKanjiWord(remaining.join(""), 0, surfaceChars.length, isCommonWord)) continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {

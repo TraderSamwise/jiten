@@ -40,6 +40,8 @@ export interface FuriganaEntry {
   irregularReading?: boolean;
   isName?: boolean;
   isCounter?: boolean;
+  /** A common word as it is written, which a phrase may not cut in two. */
+  isCommonWord?: boolean;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";
