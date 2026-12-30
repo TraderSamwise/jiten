@@ -1,5 +1,6 @@
 import { lessonListId } from "./rtk-graduate";
 import { RTK_LESSON_COUNT } from "./rtk-course";
+import { isFeatureOn } from "@/stores/flags";
 
 /**
  * Which lists a study session draws its cards from.
@@ -16,7 +17,7 @@ export interface ListScope {
    * A literal, never built from a list id — ids are always bound as `args`.
    * Typed as a closed union so no caller can interpolate one in later.
    */
-  readonly clause: "1" | "list_id = ?" | `list_id IN (${string})`;
+  readonly clause: "1" | "list_id = ?" | `list_id IN (${string})` | typeof WITHOUT_COURSE;
   readonly args: readonly string[];
   /** More than one list, so anything that writes back to "the list" is wrong. */
   readonly multi: boolean;
@@ -39,6 +40,34 @@ export function listSet(ids: readonly string[]): ListScope {
   if (ids.length === 1) return singleList(ids[0]);
   const placeholders = ids.map(() => "?").join(", ");
   return { clause: `list_id IN (${placeholders})`, args: [...ids], multi: true };
+}
+
+export const SMART_PREFIX = "_smart_";
+
+/** The list that a Smart Review of this one is studied as. */
+export function smartListIdFor(sourceListId: string): string {
+  return `${SMART_PREFIX}${sourceListId}`;
+}
+
+/** Of the course: its lessons, the list of its reviews, and a Smart Review of any of them. */
+const COURSE_LIST = "default-rtk-";
+export const isCourseList = (listId: string) => listId.includes(COURSE_LIST);
+/** SQL, for a query on something with the id of a list, or null. */
+export const isNotOfCourse = (listId: "l.id" | "list_id") =>
+  `COALESCE(${listId}, '') NOT LIKE '%${COURSE_LIST}%'`;
+/** Its drills are in no list. */
+const WITHOUT_COURSE = `COALESCE(list_id, '') NOT LIKE '%${COURSE_LIST}%' AND NOT (list_id IS NULL
+    AND COALESCE(practice_mode, '') LIKE 'rtk#_%' ESCAPE '#')` as const;
+
+/**
+ * Where the answers that count for a list are stored, or those of all lists. A Smart Review
+ * stores them under a list of its own, and Marked for Review under that same one
+ * (`listFlaggedIn()`), but they are answers to the words of this one. All lists are without
+ * the course while that is off.
+ */
+export function answersOf(listId?: string | null): ListScope {
+  if (listId) return listSet([listId, smartListIdFor(listId)]);
+  return isFeatureOn("rtk") ? EVERY_LIST : { clause: WITHOUT_COURSE, args: [], multi: true };
 }
 
 /** SQL that tells words apart: every kanji has the entry id 0. */

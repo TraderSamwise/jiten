@@ -76,6 +76,12 @@ const NAKYA_STEM = new RegExp(`^(?!(?:${NOT_A_STEM})し$|で$)`, "u");
 const V1_STEM =
   /[えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u;
 
+/** The same before れる for られる. In kana only やめれる and its like: あきれる is not 飽きる. */
+const RA_LESS_STEM = new RegExp(
+  `^(?=.*[\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]|.+[えけげせぜてでねへべぺめれ]$).*${V1_STEM.source}`,
+  "u",
+);
+
 // Passive, causative, and potential forms are themselves ichidan verbs.
 // When they conjugate (past, negative, etc.), the V1 deinflection strips
 // the conjugation and outputs V1. The next step must still recognize the
@@ -285,6 +291,16 @@ const RULES: DeinflectRule[] = [
   { from: "りました", to: "る", typeIn: V5, typeOut: V5, reason: "past polite" },
   { from: "りません", to: "る", typeIn: V5, typeOut: V5, reason: "negative polite" },
   { from: "れる", to: "る", typeIn: V5_OR_V1, typeOut: V5, reason: "potential" },
+  // 食べれる without the ら. A guess, as 呆れる, 寝れる and 引き入れる are words of their own.
+  {
+    from: "れる",
+    to: "る",
+    typeIn: V1,
+    typeOut: V1,
+    reason: "potential",
+    stem: RA_LESS_STEM,
+    guess: true,
+  },
   { from: "られる", to: "る", typeIn: V5_OR_V1, typeOut: V5, reason: "passive" },
   { from: "らせる", to: "る", typeIn: V5_OR_V1, typeOut: V5, reason: "causative" },
   { from: "れ", to: "る", typeIn: V5, typeOut: V5, reason: "imperative" },
@@ -1287,10 +1303,19 @@ export function deinflect(word: string): DeinflectCandidate[] {
       if (rule.minStem != null && stemLen < rule.minStem) continue;
       if (rule.stem && !rule.stem.test(current.word.slice(0, stemLen))) continue;
       if (!(current.typeMask & rule.typeIn)) continue;
+      const last = current.reasons.at(-1);
+      // A bare れ is mostly of another word, 獲れ of 獲る とる and よけれ of よい. This gives up 食べれそう.
+      if (rule.stem === RA_LESS_STEM && last === "masu-stem") continue;
 
       const base = current.word.slice(0, stemLen) + rule.to;
-      const guessed = current.guessed || !!rule.guess;
-      const already = seen.get(base);
+      // 歩けれる is said for 歩ける, but 開けれる is 開ける rather than a second potential of 開く.
+      const isSecondPotential = rule.reason === "potential" && last === "potential";
+      const guessed = current.guessed || !!rule.guess || isSecondPotential;
+      // 食べる of 食べれる is a guess, though the rule for 切れる comes to 食べる too, as a godan verb.
+      const sure = seen.get(base);
+      const isOtherClass = guessed && sure && !sure.guessed && !(sure.entryMask & rule.typeOut);
+      const key = isOtherClass ? `${base}?` : base;
+      const already = seen.get(key);
       if (already) {
         // A second rule reaching the same word is a second reading of the
         // same characters, not a duplicate: 来て is the ichidan te-form rule
@@ -1308,7 +1333,7 @@ export function deinflect(word: string): DeinflectCandidate[] {
         reasons: [...current.reasons, rule.reason],
         guessed,
       };
-      seen.set(base, candidate);
+      seen.set(key, candidate);
       results.push(candidate);
     }
   }

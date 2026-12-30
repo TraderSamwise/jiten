@@ -1,11 +1,13 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  caretFromPoint,
   firstLine,
   installLayout,
   layout,
   layOut,
   LINE_WIDTH,
+  pointOn,
   rangeRect,
 } from "../../../test/vertical-layout";
 import { applyFuriganaPinsToSourceRuby, stripRubyTags } from "../../japanese-reader/src/furigana";
@@ -266,15 +268,20 @@ describe("a book given to the page whole, with its own ruby", () => {
   );
 
   describe("a tap", () => {
-    /** Tap a character of the `nth` text node holding `text`, where a browser puts the caret. */
-    function tap(text: string, offset: number, nth = 0) {
+    /** Tap a part of the way down a character of the `nth` text node holding `text`. */
+    const tap = (text: string, offset: number, nth = 0) => tapAt(pointIn(text, offset, 0.25, nth));
+    function pointIn(text: string, offset: number, part: number, nth = 0) {
       const node = [...layOut().lines.keys()].filter((n) => n.textContent!.includes(text))[nth];
-      const range = document.createRange();
-      range.setStart(node, node.textContent!.indexOf(text) + offset);
-      Object.assign(document, { caretRangeFromPoint: () => range, elementFromPoint: () => null });
+      return pointOn(node, node.textContent!.indexOf(text) + offset, part);
+    }
+    function tapAt({ x, y }: { x: number; y: number }) {
+      Object.assign(document, {
+        caretRangeFromPoint: caretFromPoint,
+        elementFromPoint: () => null,
+      });
       document
         .getElementById("content")!
-        .dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 50 }));
+        .dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: x, clientY: y }));
       return post.mock.calls.map(([raw]) => JSON.parse(raw)).findLast((m) => m.type === "tap");
     }
     const highlighted = () =>
@@ -322,10 +329,48 @@ describe("a book given to the page whole, with its own ruby", () => {
       expect(bounds).toMatchObject({ type: "highlightBounds", placementId: 7, selectionTop: 0 });
     });
 
-    it("on the far half of a word's last character is on the one after it", async () => {
-      await boot(0, stripRubyTags(BOOK));
-      const sent = tap("親譲", 2);
-      expect(sent.text.slice(sent.tapOffset)).toMatch(/^りの無鉄砲で/);
+    it.each([
+      ["with ruby", BOOK],
+      ["with furigana turned off", stripRubyTags(BOOK)],
+    ])("is on the character under it, at any part of it: %s", async (_what, html) => {
+      await boot(0, html);
+      const line = "　親譲りの無鉄砲で";
+      // Found first, since the highlight of a tap divides the text nodes.
+      const points = ["親譲", "りの", "無鉄砲", "で"].flatMap((text) =>
+        [...text].flatMap((_, i) =>
+          [0.05, 0.25, 0.5, 0.75, 0.95].map((part) => ({
+            at: line.indexOf(text) + i,
+            point: pointIn(text, i, part),
+          })),
+        ),
+      );
+      for (const { at, point } of points) {
+        post.mockClear();
+        const sent = tapAt(point);
+        expect(sent.text.slice(0, sent.tapOffset)).toBe(line.slice(0, at));
+        expect(sent.text[sent.tapOffset]).toBe(line[at]);
+      }
+    });
+
+    it("sends no half of a kanji that is two code units, from the middle of one or at its edges", async () => {
+      // Kana between them, so that the 15 before a tap and the 20 from it both end in one.
+      const line = `あ${"𠮟る".repeat(4)}い${"𠮟る".repeat(8)}。`;
+      await boot(0, `<p>${line}</p>`);
+      const node = [...layOut().lines.keys()].find((n) => n.textContent === line)!;
+      const page = (at: number) => pointOn(node, at, 0.25);
+      const places = [0, 1, 3, 4, 13, 14, 16, 17, 19, 20, 22, 23];
+      expect(places.some((at) => at > 15 && !line.slice(at - 15).isWellFormed())).toBe(true);
+      expect(places.some((at) => !line.slice(at, at + 20).isWellFormed())).toBe(true);
+      const points = places.map((at) => ({ at, point: page(at) }));
+      for (const { at, point } of points) {
+        post.mockClear();
+        const sent = tapAt(point);
+        expect(sent.text.isWellFormed(), `${at}: ${sent.text}`).toBe(true);
+        expect(sent.text.slice(sent.tapOffset)).toBe(
+          line.slice(at, at + 20 - (line.slice(at, at + 20).isWellFormed() ? 0 : 1)),
+        );
+        expect(sent).toMatchObject({ run: line.slice(0, -1), runOffset: at });
+      }
     });
   });
 });

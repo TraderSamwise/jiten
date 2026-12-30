@@ -11,6 +11,7 @@ import { clerkInstance } from "@/lib/clerk-instance";
 import { accountDeletion, type AccountDeletion } from "@/lib/delete-account";
 import { env } from "@/lib/env";
 import { forgetTursoToken } from "@/lib/turso-token";
+import { storeFlags } from "@/stores/flags";
 
 export interface AuthState {
   isSignedIn: boolean;
@@ -63,6 +64,7 @@ function useClerkAuthAdapter(): AuthState {
     signOut: async () => {
       // Before, as on the web Clerk loads the page anew. After, as a sync may have asked again.
       if (userId) await forgetTursoToken(userId);
+      await storeFlags([]);
       await signOut();
       if (userId) await forgetTursoToken(userId);
     },
@@ -107,6 +109,18 @@ export function useUser() {
   if (LOCAL_MODE) return { user: null };
   const { user } = useClerkUser();
   return { user: user ?? null };
+}
+
+/**
+ * Whether what Clerk says of who is signed in is from its server. `isLoaded` does not say so:
+ * once it has given up on the server it is loaded too, with nobody or, on the web, with a user
+ * made up from the cookie. The client then has no id, or this one.
+ */
+export function useIsAccountConfirmed(): boolean {
+  if (LOCAL_MODE) return true;
+  const { isLoaded } = useClerkAuth();
+  const { client } = useClerk();
+  return !!isLoaded && !!client?.id && client.id !== "client_init";
 }
 
 /** Undefined when Clerk is absent or user is not signed in. */

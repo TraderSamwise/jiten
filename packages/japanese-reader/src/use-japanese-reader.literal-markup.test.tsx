@@ -367,7 +367,16 @@ describe("an Aozora download without ruby", () => {
       "　犬と〻猫&鳥。",
     ]);
     expect(page.text).toHaveLength("一　犬と〻猫&鳥。".length + REST.length);
-    expect(page.elements).toEqual(["P"]);
+    expect(page.elements).toEqual(["P", "SPAN", "EM"]);
+  });
+
+  /** Room for readings makes the lines wider. */
+  test.each([
+    ["none, though it has notes", "", false],
+    ["one", "猫《ねこ》", true],
+  ])("has room for readings if there is %s", async (_name, reading, hasRoom) => {
+    await readThrough(xhtml + reading, "aozora", {}, { ...SETTINGS, sourceFuriganaEnabled: true });
+    expect(state.pageEl!.classList.contains("furigana-active")).toBe(hasRoom);
   });
 
   describe("a place saved when the model counted the tags", () => {
@@ -493,14 +502,14 @@ describe("a book with ruby tags that is not an Aozora download", () => {
 
   test("an Aozora download shows its ruby, and only markup that lays out text", async () => {
     const page = await readThrough(
-      `${ruby}<button title="x">と</button>猫。<br />`,
+      `<br />${ruby}<button title="x">と</button>猫。`,
       "aozora",
       {},
       { ...SETTINGS, sourceFuriganaEnabled: true },
     );
     for (const shown of [page, await page.lookAfterSettingChange()]) {
       expect(shown.text).toBe("犬（いぬ）と猫。");
-      expect(shown.elements).toEqual(["RUBY", "RP", "RT", "BR"]);
+      expect(shown.elements).toEqual(["BR", "RUBY", "RP", "RT"]);
     }
   });
 

@@ -22,6 +22,12 @@ describe("matchesHeadword", () => {
     expect(matchesHeadword("本", "本")).toBe(true);
   });
 
+  test("knows a form of a word with a kanji such as 𠮟 or 﨑", () => {
+    expect(matchesHeadword("𠮟られた", "𠮟る")).toBe(true);
+    expect(matchesHeadword("食べた", "𠮟る")).toBe(false);
+    expect(surfaceBelongsToHeadword("𠮟られた", "𠮟る")).toBe(true);
+  });
+
   test("rejects a surface belonging to a different word", () => {
     expect(matchesHeadword("本", "食べる")).toBe(false);
     expect(matchesHeadword("飲みました", "食べる")).toBe(false);

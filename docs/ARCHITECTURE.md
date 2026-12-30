@@ -218,7 +218,7 @@ The reader uses **column-based vertical pagination** in a WebView:
 1. Content is placed in a `vertical-rl` (right-to-left) writing-mode container
 2. `paginate()` measures how far the lines go, divides by column width to get total pages, and pads the last page to its full width
 3. Navigation sets `scrollLeft` to show the target page (columns flow right-to-left)
-4. `alignToTargetChar()` snaps the scroll position to show a specific character in the rightmost visible column — used to preserve reading position across font size changes and content reloads
+4. `alignToTargetChar()` shows a specific character in the rightmost visible column — used when a book is opened and to preserve reading position across font size changes and content reloads. It pads the beginning so that this line starts a page, and pages are turned from there: a page is always a multiple of the column width, so no turn is cut short where the loaded text ends. Text that arrives before the page keeps that grid
 5. Streaming prefetch: `replaceOffscreenContent()` swaps in next-slice HTML into the right (offscreen) side; `prependBackSlice()` prepends content for backward navigation
 
 No virtual DOM or framework — vanilla TypeScript compiled to a single JS bundle embedded in the HTML.
@@ -267,14 +267,18 @@ pass to hook, by design.
 Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split into text, words with readings and notes is decided in one place, `readLine()` (`book-notation.ts`), which the text model counts by too. There are three formats: `aozora` for Aozora's texts and imported files, `marked` for Syosetu chapters and articles, where only a word after `｜` has a reading and all else is text, and `plain`.
 
 - Ruby: `｜漢字《かんじ》` → `<ruby>漢字<rt>かんじ</rt></ruby>`. Without `｜` the reading belongs to the run of kanji before it (`々` and a described `※［＃…］` included)
-- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`
+- Bouten (emphasis dots): `text［＃「text」に傍点］` → `<em class="bouten">text</em>`. Every kind of dot is shown as this one, in a download too, and every kind of side line (傍線) as a plain underline, on its own side
 - Strips header/footer boilerplate, heading annotations, indent markers
 - Halfwidth punctuation → fullwidth (for vertical text consistency)
 - `hasAozoraMarkup()` detects format; `plainTextToHtml()` wraps plain text in `<p>` tags
 - Both converters escape the book's text, so `&amp;` or `<b>` in it is shown as written
-- `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into Aozora's own text notation before it is parsed
+- `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into Aozora's own text notation before it is parsed, so that the app can add its readings. `noteFormatting()` first adds the notes Aozora's text would have on its dots, side lines, indents and text at the end of a line. Notes are not counted, so its length and places are what they are without them, which `withLayout()` makes sure of
+- A block in an imported text, `［＃ここから２字下げ］` to `［＃ここで字下げ終わり］`, has its note put on each of its lines by `noteBlockLines()` when the book is opened, as `noteFormatting()` does for a download, so a slice can start anywhere in it. The next block of its kind ends it, and one that never ends is none. Stored text, lengths and places stay as they are
+- A line that is all a heading, `［＃「第一章」は大見出し］` or between a pair of notes, is a `<p>` with the class a download's `<h3>` to `<h5>` has. It stays a `<p>`, as highlights, bookmarks and readings go by that tag
+- `［＃地付き］` and `［＃地から２字上げ］` put what follows at the end of a line of its own, as Aozora's markup does
 - A gaiji, `※［＃「目＋爭」、第3水準1-88-85］`, is shown as the character its note names, by its code in Unicode or JIS X 0213 (`gaiji.ts`, with a table made by `scripts/build-gaiji-table.py`), and as `※` if it names none. Other notes are not shown
-- Only an Aozora download with `<ruby>` is shown as markup, reduced by `keepBookMarkup()`, with its gaiji and notes treated the same by `showAozoraMarkup()`; from any other source tags are text
+- Only an Aozora download with `<ruby>` is shown as markup, reduced by `keepBookMarkup()`, with its gaiji and notes treated the same by `showAozoraMarkup()`; from any other source tags are text. The blank lines it ends in are taken off, or they would be a page to turn to after the book is read; their line breaks stay in the text, as places count them
+- An indent, noted as `［＃３字下げ］` or a block of a download (`jisage`, `chitsuki`, `burasage`), runs along the line and takes at most half of it. Aozora's markup has it as `margin-left`, for lines that run across. Here that would be blank space beside the block, so `turnBlocks()` turns it
 
 #### Text model & slicing (`lib/reader-model.ts`)
 
@@ -294,6 +298,7 @@ Handles format-aware text measurement and slicing for streaming pagination:
 
 - Injects CSS (theme colors, font size, line height)
 - **Line height must ALWAYS be a whole number of pixels, set explicitly in px units.** Fractional or relative line heights (e.g. `1.5`) cause sub-pixel drift in `columnWidth`/`lineW` calculations, breaking page alignment. Non-furigana: `Math.round(fontSize * 1.5)px`. Furigana: `fontSize * 2px`. This invariant must hold in `reader-html.ts`, `[bookId].tsx` (both `reloadContent` and `setFontSize` messages), and the fallbacks in `pagination.ts`.
+- **Nothing should make a line or a block wider than whole lines.** A page is a whole number of lines wide, so all text after it would be off the grid, and cut in half at page edges. In `reader.css` that is why raised, lowered and resized text has no line height, a frame is an `outline`, a rule has a negative margin, and emphasis dots are drawn where a line has no room for the browser's. Raised, lowered or very large words that have a reading still do it, as there is no room for them
 - Embeds content in `<div id="page">`
 - Injects `window.__READER_CONFIG__` with the character to open at, slice id and bounds, total chars, theme
 - Appends the reader JS bundle
@@ -377,12 +382,13 @@ With only N3 enabled:
 
 On tap in the reader:
 
-1. `resolveCaretAt()` maps tap coordinates to a text node + offset (ruby-aware, skips `<rt>` and `<rp>`)
+1. `resolveCharacterAt()` maps tap coordinates to the character under them, as a text node + offset (ruby-aware, skips `<rt>` and `<rp>`). A long press and a right click use it too. A drag uses `resolveCaretAt()`, the nearest gap between two characters: over the far half of a character that is the one behind it
 2. Reader sends text window (context before/after tap point) to React Native via `postMessage`
-3. `smartLookup()` finds the longest dictionary match from that position, using deinflection for conjugated verbs
+3. `smartLookupWithOffset()` finds the best dictionary match around that position, using deinflection for conjugated verbs; `autoLookupWithOffset()` weighs names against it
 4. `selectionLookup()` handles drag-selected text, expanding boundaries to find longer matches
 5. `nameLookup()` searches the extended DB for proper nouns (when name mode is enabled)
-6. Result displayed in `DictionaryPopup`; matched text highlighted in reader via bridge message
+6. `tapInOldForms()` (`lookup-old-forms.ts`) asks again for the text in new forms where it has an old one: 讀者 is in the dictionary as 読者
+7. Result displayed in `DictionaryPopup`; matched text highlighted in reader via bridge message
 
 The scoring that picks _which_ match and _which_ entry — and the furigana
 resolution above it — is tuned against a committed corpus. See
@@ -450,11 +456,13 @@ Everything from Aozora and Syosetu comes in through `download()` (`lib/download.
 #### Aozora Bunko (`lib/aozora-api.ts`)
 
 - Downloads CSV catalog ZIP (~20K public domain books), caches in memory
-- `searchBooks()` — gives every book that has each word of the query in its title (with subtitle) or in the name of an author, translator or editor. The title itself comes first, then the title with a subtitle, then titles that begin with a word. `searchKey()` (`lib/search-key.ts`) makes old and new kanji, wide and narrow letters and names with or without a space, `・` or `＝` alike; its table has the old forms of the jōyō kanji and other forms found in names
+- `searchBooks()` — gives every book that has each word of the query in its title (with subtitle) or in the name of an author, translator or editor. The title itself comes first, then the title with a subtitle, then titles that begin with a word. `searchKey()` (`lib/search-key.ts`) makes old and new kanji, wide and narrow letters and names with or without a space, `・` or `＝` alike; the table (`old-forms.ts` in the core package, which the reader uses too) has the old forms of the jōyō kanji and other forms found in names
 - `fetchBookContent()` — downloads XHTML, strips boilerplate, returns raw text. It throws if the page was cut off or does not hold the book, so that part of one is never stored
 - Pages are read with `decodeText()` (`lib/decode-text.ts`): about a hundred books are on other sites, some in UTF-8
 
 #### Syosetu (`lib/syosetu-api.ts`)
+
+Its pages and the button to them need the [flag](#flags-libflagsts-storesflagsts) `syosetu`. Novels that were saved stay in the library and open without it.
 
 - `searchNovels()` — queries `api.syosetu.com` for web novels by title/author: the 30 best rated, and how many match in all, which the screen says if there are more
 - `fetchTableOfContents()` — paginated chapter list from `ncode.syosetu.com`, all of it or an error. A story in one part has no list: it is given as chapter 0. The dates in the list, in Japanese time, give each chapter `numberedAt` (when a chapter last came in at its number or before it) and `revisedAt`
@@ -708,7 +716,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 ## Built-in lists
 
-The JLPT, school grade and RTK lists are made on the device from its dictionary, by `seedDefaultListsIfNeeded()`. That is 72 lists with 28,000 words: about 0.7 s in the SQLite worker on a Mac. So it is not part of the start, but waits until a page needs them:
+The JLPT, school grade and RTK lists are made on the device from its dictionary, by `seedDefaultListsIfNeeded()`, the RTK ones only with [the course](#without-the-course-rtk) and as soon as it is there. That is 72 lists with 28,000 words: about 0.7 s in the SQLite worker on a Mac. So it is not part of the start, but waits until a page needs them:
 
 - **The Lists page** calls `useBuiltInLists()`. It says that there are no lists only once that hook is ready.
 - **A page of one list** is wrapped in `withBuiltInLists()`. If the id in its address is of a built-in list, the page is not drawn before the lists are complete, since a link can be the first thing opened. If the making fails, a list that has words opens all the same. Wrap a new page that takes a list id as well.
@@ -966,11 +974,41 @@ Uses Clerk (`@clerk/clerk-expo`) for email + password auth with optional email v
 
 Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
+"Forgot password?" on the sign-in page (`components/auth/ResetPassword.tsx`) has Clerk send a code by email, checks it, sets a new password and signs in; if Clerk wants a second code after that, the page goes on as after a password. An address without an account, or whose account has no password, is not told apart by the page: it says that a code was sent if there is such an account, and takes every code for a wrong one.
+
+On a phone, or in a browser that is offline, a request of Clerk's sign-in or sign-up that does not get through ends without an error and changes nothing. So both pages look whether there was an answer (`answered()` in `lib/clerk-errors.ts`), which also has the sentences for Clerk's error codes. `test/clerk-server.ts` runs the real clerk-js over a server that is made up, to test such things.
+
+On the website Clerk checks that whoever signs up is no bot. The sign-up page has an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
+
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
 `signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
 
 **An account belongs to one instance of Clerk**, and so do its session and its cloud. `clerkInstance()` (`lib/clerk-instance.ts`) reads the instance's host from the publishable key. Clerk stores its session on a phone under a fixed name, so `lib/auth.tsx` adds the host to it, and no instance is ever sent another's session. For the data on the device see [Account change detection](#account-change-detection).
+
+### Flags (`lib/flags.ts`, `stores/flags.ts`)
+
+A part of the app can be off until it is turned on for one account or for everybody:
+
+- **For an account** in the public metadata of its Clerk user, in Clerk's dashboard: `{ "flags": { "syosetu": true } }`. The app can read that but not write it. Only `true` counts.
+- **For everybody**, signed in or not, in `EVERYONE` in `lib/flags.ts`, with an OTA update and a deploy of the website.
+
+Ask `useFeature("…")` in a component and `isFeatureOn("…")` elsewhere, and nothing else. `useAccountFlags()` in the root layout keeps them: nothing is drawn before they are known, another account brings its own, a sign-out drops them, and the account is asked again whenever the app comes back into view. Clerk keeps no user on the device, so `account-flags` in AsyncStorage holds the last answer, for a start without a connection. It counts until Clerk's server has said who is signed in, which `useIsAccountConfirmed()` tells: `isLoaded` also becomes true when Clerk has given up on reaching it. So the flags stay after a session was ended elsewhere until the app starts and the server names the device's client, or somebody signs in. A start without a connection does not do that, nor one for which the server has no client.
+
+A page that needs a flag has to be guarded as well as the button to it, since a link can lead there: name it in `guardPages()` (`components/FeatureGuard.tsx`) in the layout of its stack, which opens another page in its place. The page `/_sitemap`, on which expo-router would list them all, is turned off in `app.config.js`.
+
+#### Without the course (`rtk`)
+
+`useDatabase().course` (`db/course.ts`) has all that the course says of a kanji: number, keyword, lesson and primitives. It is null without the flag, and nothing else gives these, so a page that reads them from there shows none. Besides that:
+
+- The Learn tab is gone, as the course is all it holds, and its pages open the dictionary. A primitive's page opens the start of its tab, and a page of a course list the Lists page.
+- The lessons are left out of the lists and not made. What was stored of them stays, and syncs.
+- A meaning stands where a keyword did, also on flashcards. The settings of a list keep the keyword and the cloze unless something else is chosen.
+- The learner's own story stays, to read and to edit. `{self}` in it is their own keyword or the meaning, and a link to a primitive is plain text. The field for the keyword is gone.
+- The figures of all lists leave the course's answers out (`answersOf()` in `lib/list-scope.ts`), but not the streak. A mix-up counts by its events, which do not sync, so those from another device count as they are.
+- Kanji the learner marked for review in a lesson stay marked, and show with the others. Answers to them are stored under the temporary list then (`describeFlags()`), so that they count for all lists.
+- The cards of the lessons sync to a device that has no lesson lists. A restore gives the cards of a file their list (`withListsOfCards()`), as they would be refused without.
+- The server adds no crowd story to a prompt (`server/lib/account-flags.ts`).
 
 ### Each user's database (`server/lib/user-database.ts`)
 
@@ -1549,6 +1587,9 @@ A user's day is enough for 100 explained sentences, or 400 to 500 words in the g
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
+One that OpenAI does not take (429 or 503) is given back to both daily counters
+(`giveBackDailyQuota()`), but not to the short window. Any other error status keeps the charge, as
+the request itself can be the cause.
 The service-wide counter exists because per-user limits bound nothing in aggregate: N
 accounts cost N x their limit.
 
@@ -1668,6 +1709,10 @@ sessions. Consequences worth knowing before changing it:
 - Failure classes are distinguished so quota is never spent twice on a settled answer.
   `AiQuotaError` and `AiUnusableResponseError` (a 200 whose sentences were all unplayable),
   in `lib/ai-errors.ts`, are never retried; a transient failure is retried once.
+- OpenAI answers 429 both for a short overload and for an account that is out of credit or at a
+  spending limit. `api/_shared/openai.ts` tells them apart by the error's code. The first asks the
+  user to try again; the second is a 503 with the code `ai_unavailable`, an `AiUnavailableError`
+  in the app, which is not retried and ends a game's prefetch.
 - Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
   after 70s, the sign-in and the reading of the answer included but not the question whether AI may
   be used, and what it throws is a sentence for the user. Clerk has no token for someone who is
@@ -1752,14 +1797,34 @@ The API is deployed to Vercel as a single catch-all function (`api/[...route].ts
 The app uses a configurable "day reset hour" (default 3am, range 0–6) to define logical day boundaries. This affects:
 
 - **SRS due cutoff** — both Simple SRS and FSRS show all cards due before the next reset hour as "due today". A card due at 11pm tonight shows as due even if you study at 9am. This matches expected's behavior of showing all cards due within the current day, so time-of-day doesn't affect which cards appear.
-- **Stats and streaks** — daily activity, streaks, and heatmap data bin by logical day.
-- **Review marks** — marks are deduplicated per logical day. The study screen remembers since when each word is flagged, so that taking a flag off also removes the mark of an evening before.
+- **Stats and streaks** — the streak, the calendar, the week, the review of a day and the Today card go by the logical day of each answer, which it [keeps](#the-day-of-an-answer).
+- **Review marks** — marks are deduplicated per word, list and logical day: a word flagged in two lists has a flag in each, and taking one off leaves the other. The study screen remembers since when each word is flagged, so that taking a flag off also removes the mark of an evening before.
 
-All of them go by the device's local time, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
+What is due, new, flagged or recent goes by the device's clock of now, in SQL as well (`'localtime'`), so traveling across timezones shifts the boundary. A day is a `YYYY-MM-DD` label: get today's from `getLogicalToday()` and others with `shiftDay()`, never from `toISOString()`, which gives the UTC day.
 
 A page that shows what is due or done today can stay open overnight. `useRecount()` (`hooks/useRecount.ts`) gives it another number when the app comes back to the front and when a study day begins: count again for each one, and leave the old numbers on the screen meanwhile.
 
 Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Reset Time".
+
+### The day of an answer
+
+A study day is the date on the learner's clock, which begins at the reset hour instead of midnight. An answer belongs to the one it was given on, for good: another time zone or another reset hour later does not move it.
+
+- **What is stored:** `day_shift` in `practice_events` and `confusion_events`, the minutes that the zone was ahead of Greenwich, less the reset hour (`getDayShift()`). Tokyo with a day from 3 has 540 - 180 = 360. The time plus these minutes gives the date. `sqlAnswerDay()` is the one place that reads it, for the calendar, the week, the review of a day with its mix-ups and the Today card, and the streak groups by it
+- **The streak** (`lib/streak.ts`) goes on with an answer if its date follows the newest one so far, or if no day lies between it and the answer before by the clock of either. So it does not end where the calendar has no hole, unless a missed date was filled in later, after a flight west. A flight east leaves out a date, and by the clock of before none is missed. After one west the next date can begin over a day later, and in the calendar none is missed. It counts the different dates that the clocks showed, so it has as many days as the calendar has, however often the learner moves. Just after a flight those can be two within a few hours
+- **Days after today are left out.** A clock that was ahead can have dated an answer there. It counts once its date has come, though nobody may study then
+- **Answers from before 30 December 2026 have no clock**, nor do those from the file of an older build or given in one. Everywhere but in the streak they go by the device's clock of now, as all did before. For the streak all of them are taken by that clock, or by one that a later answer has, whichever makes it longest
+
+What this leaves:
+
+- **A trip before the first answer after the update** shortens the streak as before, until the learner is home
+- **For 90 days after the update** the calendar can move answers from before it while the learner is away, as it goes back that far
+- **After a flight west** the answers of today can have tomorrow's date. The streak counts them at once, the calendar and the Today card show them on that date
+- **Old answers can get more days than at home** by a clock that the learner had only later, that of winter included. Who studied in the morning and in the evening of every other day may have done so on every day of another zone. A day missed just before the first answer with a clock can disappear too, on a later trip east
+- **Around the night in which clocks go forward**, a day missed does not end the streak if the answer before it was given in the last hour of a study day, or the one after it in the first. By the clock of the other side that answer is on the day missed
+- **Session summaries have no clock**, as they sync and a column there would be one in the cloud too. In the review of a day a session goes by the clock of its answers
+
+Neither table syncs. The server gets the empty columns with the next set-up, and a hard sync leaves the answers alone. A backup holds the clocks. An older build that restores it, or opens this database, works as it did and leaves its own answers without one. Restoring the file of an older build does not take the clock from answers that are still here, but the file of this build does if the same answers have none in it.
 
 ### Key functions
 
@@ -1772,6 +1837,8 @@ Setting: `stores/settings.ts` → `dayResetHourAtom`. UI: Settings → "Day Rese
 | `getWeekday(day)`                     | `lib/day-boundary.ts`  | Name of a day's weekday                               |
 | `countDays(from, to, resetHour)`      | `lib/day-boundary.ts`  | Logical days from one time to another                 |
 | `sqlDayExpr(column, resetHour)`       | `lib/day-boundary.ts`  | SQL fragment for binning timestamps into logical days |
+| `sqlAnswerDay(column, resetHour)`     | `lib/day-boundary.ts`  | The same for answers, each by its own clock           |
+| `getDayShift(date, resetHour)`        | `lib/day-boundary.ts`  | The clock to store with an answer                     |
 | `getLogicalToday(resetHour)`          | `lib/day-boundary.ts`  | Today's YYYY-MM-DD label                              |
 
 ### Sequential lists (`lib/study-place.ts`)
@@ -1787,6 +1854,10 @@ A list studied in order (`add_order`) has no schedule, only the learner's place 
 - **The counter and the bar count showings.** A failed word comes back at the end of the batch, and that showing adds one to the total at once: 2 / 10 becomes 3 / 11. So the last card is always the last number
 - **What the dates cannot tell.** The place read from another device's row is off by one word for each word before it that was removed on one side of the row's date while the count was made on the other. That happens when: the word was removed on one device, and later another device, which had not synced the removal yet, passed a word or changed the list; the same word was removed on a second device too, after the first had counted without it, since the later removal date wins; an app from before `changeList()` changed the list after a removal; or the clocks of the devices differ by more than the time between the two. The first and the third were so before this note existed. The second asks words again that were passed. With clocks that differ, a removal on the device that is ahead asks passed words again, and one on the device that is behind skips words, as it did before. Restoring a backup can also give a list row a new date with its old count, which skips one word for each word removed. Only the word itself on the synced row would settle all of these, which needs a column
 
+### Going back in a session
+
+Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gives that card and all rated after it the schedule they had before, and then stores the new rating. So it is refused, with a message, if one of them has changed elsewhere since: on another screen, or on another device whose answer a sync brought. The screen notes what each answer made of its card (`answeredToRef`). `findChangedElsewhere()` goes back from how the card is in the database, and each answer has to lead to how the one before it left the card. So a change is also found if the card was answered here once more after it. A list studied in order has no cards. There `undoInPlace()` lets the place stand if it was moved elsewhere.
+
 ### Practice statistics (`lib/practice-stats.ts`)
 
 - **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none, and neither does one whose database refuses the write as the screen is left. The answers themselves are stored one by one, so those are never lost. The games store a summary only when they are finished
@@ -1794,6 +1865,8 @@ A list studied in order (`add_order`) has no schedule, only the learner's place 
 - **Every answer is an event** (`practice_events`), of a kanji too since 29 December 2026. Kanji all have the `entry_id` 0, so tell words apart by `entry_id` and `kanji_literal` together (`isWordIn()` in `lib/list-scope.ts`)
 - **An FSRS answer is stored twice,** as a review (`review_logs`) and as an event. `answersWith()` counts it once: all events, and those reviews that no event of the same word follows within 30 seconds. The app stores the event right after the review, and no learning step is shorter than a minute. Reviews without an event are the answers from before March 2026, those to kanji from before 29 December 2026, those that came with an imported list, and the "Again" that adding a mixed-up word to the reviews writes, which nothing tells from an answer
 - **Smart Review** ranks the flagged words by their flags and by the wrong answers that `answersWith()` finds, so those of every mode count, simple SRS too. It gives the flagged words along, since choosing them from all answers afterwards takes over ten times as long
+- **Answers in a Smart Review** count for the list it was made from. It is studied as a list of its own (`_smart_<list>`) and its answers and sessions are stored under that, so whatever asks for the answers of a list goes through `answersOf()` (`lib/list-scope.ts`), which names both. `lib/doubled-words.ts` does not, as it asks how far the list itself was studied. The schedule of the list stays as it is, and no word of it is begun
+- **Answers in Marked for Review** use the same: each is stored under the `_smart_<list>` of the list the word was flagged in, so it counts for that list, also if the word was removed from it since, and weighs in the ranking of its Smart Review. Of several flags of a word in the session the newest decides. Which list that is stands in the description of the temporary list (`_marked_<time>`, `listFlaggedIn()` in `lib/smart-review.ts`). The session's summary goes there too if all its words were flagged in one list. Otherwise it stays under the temporary list, and shows only for all lists together. Answers from before 30 December 2026 stay under the temporary list
 - **The leeches load last** on the statistics screen, as they need every review of the list: the index `idx_review_logs_card_answer` holds all that the query reads of them. While a sync has the screen load again, the numbers stay until the new ones are there
 - **Leeches** are words that are in the list now. The history of a removed word stays, but does not make it a leech
 - **New cards:** opening an FSRS session gives every word a card, so a card in state 0 counts as new, like a word without one

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { STARTER_BOOK_CONTENT } from "../../../lib/starter-book-content";
 import { bookTextToHtml } from "./aozora-parser";
-import { readLine, textOf, type TextFormat } from "./book-notation";
+import { hasReadings, readLine, textOf, type TextFormat } from "./book-notation";
 import { lengthBeforeBars, placeNow } from "./former-places";
 import {
   parseBookContent,
@@ -41,11 +41,42 @@ const TEXTS: [string, TextFormat, string][] = [
     "犬。［＃改ページ］猫。\n　[#改ページ]\n終［＃改ページ］",
   ],
   [
+    "notes on the layout",
+    "aozora",
+    "　［＃2字下げ］犬と猫［＃「犬と猫」に傍点］。［＃地付き］終\n" +
+      "［＃2字下げ］［＃地から3字上げ］鳥の巣［＃「鳥の巣」の左に傍線］　\n［＃地付き］\n虫",
+  ],
+  [
     "text from a web page",
     "marked",
     "技能《鑑定》で｜山猫《やまねこ》を《見》た。\n　|犬《いぬ》［＃「犬」に傍点］\n｜《力》と｜右《みぎ》　",
   ],
 ];
+
+describe("an imported text with blocks", () => {
+  const text =
+    "　犬と猫。\n［＃ここから２字下げ］\n　｜山猫《やまねこ》が、\n鳥［＃「鳥」に傍点］を\n\n" +
+    "［＃ここから１字下げ、折り返して３字下げ］\n見た。\n［＃ここで字下げ終わり］\n終わり。\n";
+  const plain = text.replace(/［＃ここ[^］]*］/g, "");
+  const model = parseStoredBook("import", text);
+
+  test("has their layout on each line", () => {
+    const html = bookTextToHtml(model.rawText, "aozora");
+    expect(html.match(/margin-inline-start: min\(2em, 50%\)/g)).toHaveLength(2);
+    expect(html.match(/min\(3em, 50%\); text-indent: max\(-2em, -50%\)">見た/g)).toHaveLength(1);
+    expect(html).toContain("<p>終わり。</p>");
+  });
+
+  test("is counted, and has its old places, as without them", () => {
+    const without = parseStoredBook("import", plain);
+    expect(model.totalChars).toBe(without.totalChars);
+    for (const totalChars of [model.totalChars + 5, model.totalChars - 2, model.totalChars])
+      for (let charOffset = 0; charOffset <= totalChars; charOffset++)
+        expect(placeNow(model, "import", text, { charOffset, totalChars }, 4)).toBe(
+          placeNow(without, "import", plain, { charOffset, totalChars }, 4),
+        );
+  });
+});
 
 /** Bits of notation in every order, whole and broken. The same ones each time. */
 test("text of any kind is counted as the page counts it, wherever it is cut", () => {
@@ -188,6 +219,17 @@ test("a gaiji of two units is never cut in half", () => {
   expect(sliceContent(model, 2, 2, 0)).toMatchObject({ text: `${gaiji}い`, charOffset: 1 });
 });
 
+test.each(["plain", "aozora", "html"] as const)(
+  "a kanji of two units is never cut in half, and still counts as two: %s",
+  (format) => {
+    const model = parseBookContent("あ𠮟るい", format);
+    expect(model.totalChars).toBe(5);
+    expect(sliceContent(model, 0, 2, 0)).toEqual({ text: "あ𠮟", charOffset: 0, endChar: 3 });
+    expect(sliceContent(model, 2, 2, 0)).toEqual({ text: "𠮟る", charOffset: 1, endChar: 4 });
+    expect(sliceContent(model, 3, 1, 0)).toEqual({ text: "る", charOffset: 3, endChar: 4 });
+  },
+);
+
 test("a word keeps its emphasis note when the cut is between them", () => {
   const model = parseBookContent(
     "は※［＃「x」］《が》［＃「※」に傍点］とつうや［＃「つうや」に傍点］は",
@@ -196,6 +238,88 @@ test("a word keeps its emphasis note when the cut is between them", () => {
   expect(sliceContent(model, 0, 2, 0).text).toBe("は※［＃「x」］《が》［＃「※」に傍点］");
   expect(sliceContent(model, 3, 3, 0).text).toBe("つうや［＃「つうや」に傍点］");
   expect(sliceContent(model, 6, 1, 0).text).toBe("は");
+});
+
+test("a word with dots that is cut in two is all there, without them", () => {
+  const model = parseBookContent("あ動物園［＃「動物園」に傍点］い", "aozora");
+  const [first, second] = [sliceContent(model, 0, 3, 0), sliceContent(model, 3, 2, 0)];
+  expect(bookTextToHtml(first.text, "aozora")).toBe("<p>あ動物</p>");
+  expect(bookTextToHtml(second.text, "aozora")).toBe("<p>園い</p>");
+});
+
+describe("an Aozora download without ruby", () => {
+  const layout =
+    '　<em class="sesame_dot">犬</em>と猫。<br />\r\n<div class="jisage_2">　鳥。</div>\r\n' +
+    '<div class="chitsuki_1">終</div>\r\n';
+  const withoutLayout = layout.replace(/<\/?(?:em|div)[^>]*>/g, "");
+  const note = '<span class="notes">［＃改ページ］</span><br />\r\n';
+  const header = `題<br />\r\n${"-".repeat(55)}<br />\r\n：ルビ<br />\r\n${"-".repeat(55)}<br />\r\n`;
+  const html = ({ rawText, format }: ReturnType<typeof parseStoredBook>) =>
+    bookTextToHtml(rawText, format as TextFormat);
+  const text = (xhtml: string) => html(parseStoredBook("aozora", xhtml)).replace(/<[^>]*>/g, "");
+
+  test("has its layout", () => {
+    const shown = html(parseStoredBook("aozora", layout));
+    expect(shown).toContain('<em class="bouten">犬</em>');
+    expect(shown).toContain('margin-inline-start: min(2em, 50%)">　鳥。</p>');
+    expect(shown).toContain('margin-inline-end: min(1em, 50%)">終</p>');
+  });
+
+  // What is taken off the start of a text moves every place in it.
+  test.each([
+    ["keeps the space it begins with", "", "　犬"],
+    ["loses that space, as it always has, if it has notes", "", "犬", note],
+    ["loses what Aozora puts before the text as well", header, "犬", note],
+  ])("%s", (_name, before, start, after = "") => {
+    const [now, then] = [layout, withoutLayout].map((part) => before + part + after);
+    expect(text(now).startsWith(start)).toBe(true);
+    expect(text(now)).toBe(text(then));
+    expect(parseStoredBook("aozora", now).totalChars).toBe(
+      parseStoredBook("aozora", then).totalChars,
+    );
+  });
+
+  const gaiji = '<img src="a.png" alt="※(「目＋爭」、第3水準1-88-85)" class="gaiji" />';
+  test.each([
+    [
+      "what is a reading",
+      '<em class="sesame_dot">犬</em>《いぬ》と猫',
+      "<ruby>犬<rt>いぬ</rt></ruby>と猫",
+    ],
+    ["a character, though not the length", `<em class="sesame_dot">${gaiji}※</em>です`, "睜※です"],
+  ])("goes without where a note would change %s", (_name, xhtml, shown) => {
+    expect(html(parseStoredBook("aozora", xhtml))).toBe(`<p>${shown}</p>`);
+  });
+
+  test("with blocks that do not close grows with its length alone", () => {
+    const { rawText } = parseStoredBook(
+      "aozora",
+      '<div class="jisage_1">'.repeat(2_000) + "犬<br />\n".repeat(2_000),
+    );
+    expect(rawText.length).toBeLessThan(2_000 * 40);
+  });
+
+  test("has its old places where they would be without its layout", () => {
+    const [now, then] = [layout, withoutLayout].map((part) => note + part.repeat(5));
+    const model = parseStoredBook("aozora", now);
+    for (const totalChars of [then.length, model.totalChars + 9, model.totalChars - 3])
+      for (let charOffset = 0; charOffset < totalChars; charOffset++)
+        expect(placeNow(model, "aozora", now, { charOffset, totalChars }, 5)).toBe(
+          placeNow(parseStoredBook("aozora", then), "aozora", then, { charOffset, totalChars }, 5),
+        );
+  });
+});
+
+test.each([
+  ["犬《いぬ》", "aozora", true],
+  ["｜犬《いぬ》", "marked", true],
+  ["犬［＃「犬」に傍点］と※［＃「石」、U+25954］", "aozora", false],
+  ["彼は《技》を", "aozora", false],
+  ["犬［＃「犬」に傍点］は《技》を", "aozora", false],
+  ["犬《いぬ》", "marked", false],
+  ["犬《いぬ》", "plain", false],
+] as const)("%s, read as %s: has a reading %s", (text, format, has) => {
+  expect(hasReadings(text, format)).toBe(has);
 });
 
 test("a group is one word however long", () => {

@@ -18,6 +18,7 @@ import {
   parseFaces,
   resolveKeywordFace,
   sortFaces,
+  withoutKeyword,
 } from "./card-faces";
 
 const kanji = {
@@ -25,7 +26,6 @@ const kanji = {
   readingsOn: ["ニチ", "ジツ"],
   readingsKun: ["ひ", "-び"],
   meanings: ["day", "sun", "Japan", "counter for days"],
-  heisigKeyword: "day",
 } as KanjiCharacter;
 
 const word = {
@@ -113,11 +113,17 @@ describe("the keyword face", () => {
     expect(resolveKeywordFace(null, null)).toBe("");
   });
 
-  it("shows Heisig's keyword, not the dictionary's meanings", () => {
+  it("is no text of the kanji itself, unlike the dictionary's meanings", () => {
     // The bug this face exists for: a graduated 日 was asked as
     // "day, sun, Japan, counter for days".
-    expect(getKanjiFaceText(kanji, "keyword")).toBe("day");
+    expect(getKanjiFaceText(kanji, "keyword")).toBe("");
     expect(getKanjiFaceText(kanji, "english")).toBe("day, sun, Japan, counter for days");
+  });
+
+  it("gives its place to the meaning without the course, once", () => {
+    expect(withoutKeyword(["keyword"])).toEqual(["english"]);
+    expect(withoutKeyword(["kanji", "keyword", "english"])).toEqual(["kanji", "english"]);
+    expect(withoutKeyword(["kana"])).toEqual(["kana"]);
   });
 
   it("has nothing to say about a word card", () => {

@@ -51,6 +51,45 @@ const BLOCKS =
   "address|article|aside|blockquote|body|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|" +
   "footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|tfoot|thead|tr|ul";
 
+const BREAKS_LINE = new RegExp(`^(?:br|t[dh]|${BLOCKS})$`, "i");
+
+/**
+ * The character that stands at `at` or next behind it, past tags and readings, and past spaces with one in front.
+ * A line break where a line or a block ends there, and nothing at the end.
+ */
+export function characterBehind(html: string, at: number): string {
+  const tag = /<\/?([a-z][a-z0-9]*)\b[^>]*>|<!--[\s\S]*?-->/iy;
+  const entity = /&(?:#x[\da-f]+|#\d+|[a-z]+);/iy;
+  let space = "";
+  for (let i = at; i < html.length; ) {
+    tag.lastIndex = entity.lastIndex = i;
+    const [whole, name = ""] = tag.exec(html) ?? [];
+    if (whole === undefined) {
+      const written = entity.exec(html)?.[0] ?? String.fromCodePoint(html.codePointAt(i)!);
+      const character = decodeHtmlEntities(written);
+      if (!/^[ \t\u00a0\u3000]$/.test(character)) return space + character;
+      space = " ";
+      i += written.length;
+      continue;
+    }
+    if (BREAKS_LINE.test(name)) return `${space}\n`;
+    i += whole.length;
+    if (/^<r[tp]\b/i.test(whole)) {
+      const end = html.slice(i).search(new RegExp(`</${name}\\s*>`, "i"));
+      if (end >= 0) i += end;
+    }
+  }
+  return space;
+}
+
+/** The end of the text before `at` on its line, 設定 in <b>設定</b>は行全体に. */
+export function textOfLineBefore(html: string, at: number): string {
+  const breaks = new RegExp(`</?(?:br|t[dh]|${BLOCKS})\\b[^>]*>`, "i");
+  const lines = html.slice(Math.max(0, at - 200), at).split(breaks);
+  const line = lines[lines.length - 1].replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1\s*>|<[^>]*>/gi, "");
+  return decodeHtmlEntities(line);
+}
+
 /** The text of a web page, on the lines a browser would show it on, with its readings. */
 export function webPageToText(html: string): string {
   const flat = html

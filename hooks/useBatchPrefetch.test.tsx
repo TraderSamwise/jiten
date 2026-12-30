@@ -5,7 +5,7 @@ import { renderHook, waitFor, act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAiConsent } from "@/lib/ai-consent";
-import { AiNotAllowedError, AiQuotaError } from "@/lib/ai-errors";
+import { AiNotAllowedError, AiQuotaError, AiUnavailableError } from "@/lib/ai-errors";
 import { allowAi } from "@/test/ai-allowed";
 import { useBatchPrefetch } from "./useBatchPrefetch";
 
@@ -157,6 +157,22 @@ describe("useBatchPrefetch", () => {
     await act(async () => result.current.ensureAhead(4));
     expect(fetchBatch).toHaveBeenCalledTimes(2);
     expect(result.current.error).toMatch(/nothing was sent/);
+  });
+
+  it("does not ask an AI that is not available again, for the first batch or a later one", async () => {
+    const refused = vi.fn().mockRejectedValue(new AiUnavailableError("not available"));
+    const first = renderPump(refused);
+    await act(async () => {
+      await expect(first.result.current.start(items)).rejects.toThrow("not available");
+    });
+    expect(refused).toHaveBeenCalledTimes(1);
+
+    const later = vi.fn().mockResolvedValueOnce(["1", "2"]).mockImplementation(refused);
+    const { result } = renderPump(later, 10);
+    await act(async () => void (await result.current.start(items)));
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(later).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ quotaExhausted: false, error: "not available" });
   });
 
   it("stops the queue when the quota is spent", async () => {

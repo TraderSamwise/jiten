@@ -34,7 +34,9 @@ vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
-vi.mock("@/components/EntrySummary", () => ({ EntrySummary: box }));
+vi.mock("@/components/EntrySummary", () => ({
+  EntrySummary: ({ inlineMeta }: { inlineMeta?: React.ReactNode }) => inlineMeta ?? null,
+}));
 vi.mock("@/components/BookmarkPopover", () => ({ BookmarkPopover: box }));
 vi.mock("@/lib/icons", () => ({ Bookmark: box, ChevronLeft: box, ChevronRight: box, X: box }));
 vi.mock("@/stores/bookmarks", () => ({ useBookmarkStore: () => new Set() }));
@@ -63,4 +65,32 @@ it("says nothing of the kind about a selection that is explained whole", () => {
   show(500);
   expect(screen.getByText("Explanation")).toBeTruthy();
   expect(screen.queryByText(/Only its first/)).toBeNull();
+});
+
+const years = {
+  id: 1294940,
+  common: true,
+  jlptLevel: 3,
+  kanji: [{ text: "歳", common: true, tags: [] }],
+  kana: [{ text: "さい", common: true, tags: [] }],
+  senses: [],
+  pitchAccents: [],
+};
+const showWord = (matchedText: string, countReading?: string) =>
+  render(
+    <DictionaryPopup
+      visible
+      onClose={() => {}}
+      results={[{ matchedText, entries: [years], deinflectReasons: [], countReading }] as any}
+    />,
+  );
+
+it("reads a count beside its counter", () => {
+  showWord("18歳", "じゅうはっさい");
+  expect(screen.getByText("18歳 じゅうはっさい")).toBeTruthy();
+});
+
+it("has no chip where the page writes the entry", () => {
+  showWord("歳");
+  expect(screen.queryByText(/^歳 |written/)).toBeNull();
 });

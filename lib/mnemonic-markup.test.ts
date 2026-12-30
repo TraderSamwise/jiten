@@ -77,6 +77,8 @@ describe("parseMnemonicMarkup", () => {
   it("rejects non-CJK single-char and multi-char targets", () => {
     expect(isValidTarget("p51")).toBe(true);
     expect(isValidTarget("亘")).toBe(true);
+    expect(isValidTarget("𠮟")).toBe(true);
+    expect(isValidTarget("𠮟る")).toBe(false);
     expect(isValidTarget("b")).toBe(false);
     expect(isValidTarget("the big one")).toBe(false);
   });

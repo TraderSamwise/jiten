@@ -28,6 +28,7 @@ import {
   getFaceText,
   getKanjiFaceText,
   resolveKeywordFace,
+  withoutKeyword,
   shownFaces,
   sortFaces,
 } from "@/lib/card-faces";
@@ -87,6 +88,7 @@ import { formatInterval as formatDueInterval } from "@/lib/format-interval";
 import { japaneseFontStyle } from "@/lib/japanese-font";
 import { nextSimpleReview, endOfLogicalDayISO, getEndOfLogicalDay } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
+import { useFeature } from "@/stores/flags";
 import { useListsStore, parseListRow } from "@/stores/lists";
 import {
   flashcardFlipAnimationAtom,
@@ -95,7 +97,7 @@ import {
   dayResetHourAtom,
 } from "@/stores/settings";
 import { markForReview, removeMark, unmarkForReview } from "@/lib/review-marks";
-import { isEphemeralListId } from "@/lib/smart-review";
+import { isEphemeralListId, listFlaggedIn } from "@/lib/smart-review";
 import { getDayStartISO, getLogicalToday, sqlDayExpr } from "@/lib/day-boundary";
 import {
   shouldCheckConfusion,
@@ -566,10 +568,15 @@ const StudyCardView = React.memo(
     const screenWidth = useContainerWidth();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
-    // row's own keyword rather than hiding the face until they arrive.
+    // course's keyword rather than hiding the face until they arrive.
+    const { course } = useDatabase();
+    const hasRtk = useFeature("rtk");
     const keywordText =
-      item.kind === "kanji"
-        ? resolveKeywordFace(mnemonicData.primaryKeywords[0], item.kanji.heisigKeyword)
+      item.kind === "kanji" && hasRtk
+        ? resolveKeywordFace(
+            mnemonicData.primaryKeywords[0],
+            course?.frames.get(item.kanji.literal)?.keyword,
+          )
         : "";
     function canRenderFace(face: CardFace): boolean {
       if (face === "keyword") return !!keywordText;
@@ -664,7 +671,7 @@ const StudyCardView = React.memo(
           <View className="items-center gap-2">
             <MnemonicText
               mnemonic={mnemonicData.mnemonic}
-              selfKeyword={mnemonicData.primaryKeywords[0] ?? null}
+              selfKeyword={mnemonicData.self}
               primitives={mnemonicData.primitives}
               className="text-base text-foreground text-center px-4"
               numberOfLines={opts?.numberOfLines}
@@ -1089,6 +1096,9 @@ function captureSnapshot(card: SrsCardRow): SrsSnapshot {
   };
 }
 
+/** To tell whether a card is as it was. */
+const scheduleOf = (card: SrsCardRow) => JSON.stringify(captureSnapshot(card));
+
 function getCheckCount(srsCard: SrsCardRow | undefined, mode: FlashcardMode): number {
   if (!srsCard) return 0;
 
@@ -1174,7 +1184,7 @@ function StudyScreen() {
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
   const { webBgStyle } = useWebBackdrop();
-  const { dictDb, audioDb } = useDatabase();
+  const { dictDb, audioDb, course } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty, noteClock } = useSync();
@@ -1183,6 +1193,8 @@ function StudyScreen() {
   const setLists = useListsStore((s) => s.setLists);
   const [localList, setLocalList] = useState<typeof storeList>(undefined);
   const list = storeList ?? localList;
+  const hasRtk = useFeature("rtk");
+  const isCloze = hasRtk && !!list?.mnemonicCloze;
   const flipAnimationEnabled = useAtomValue(flashcardFlipAnimationAtom);
   const swipeAnimationEnabled = useAtomValue(flashcardSwipeAnimationAtom);
   const buttonAnimationEnabled = useAtomValue(flashcardButtonAnimationAtom);
@@ -1366,7 +1378,7 @@ function StudyScreen() {
   }, [cursor, displayItem, menuVisible, settingsVisible, statsVisible, confusedWordsVisible]);
 
   const summaryModeRef = useRef(askedMode);
-  summaryModeRef.current = () => (list?.mnemonicCloze ? "rtk_cloze" : askedMode());
+  summaryModeRef.current = () => (isCloze ? "rtk_cloze" : askedMode());
 
   /** Once for the answers given so far, whether the session is done or was left. */
   async function storeSummary() {
@@ -1383,7 +1395,7 @@ function StudyScreen() {
     try {
       await logSessionSummary(drizzleDb, {
         sessionId,
-        listId,
+        listId: listFlaggedIn(list) ?? listId,
         practiceMode,
         startedAt,
         durationMs,
@@ -1577,10 +1589,9 @@ function StudyScreen() {
   async function reloadIfAnsweredElsewhere() {
     while (answeringRef.current) await answeringRef.current;
     const waiting = cardsRef.current.filter((card) => card.status !== "rated");
-    const schedule = (card: SrsCardRow) => JSON.stringify(captureSnapshot(card));
     const held = new Map(
       [...waiting.map((card) => card.item), ...duePoolRef.current, ...newPoolRef.current].flatMap(
-        ({ srsCard }) => (srsCard ? [[srsCard.id, schedule(srsCard)]] : []),
+        ({ srsCard }) => (srsCard ? [[srsCard.id, scheduleOf(srsCard)]] : []),
       ),
     );
     if (!userDb || held.size === 0) return;
@@ -1589,7 +1600,7 @@ function StudyScreen() {
         `${srsSelectClause} FROM srs_cards WHERE id IN (SELECT value FROM json_each(?))`,
         [JSON.stringify([...held.keys()])],
       );
-      if (rows.some((row) => held.get(row.id) !== schedule(row))) reloadQueue();
+      if (rows.some((row) => held.get(row.id) !== scheduleOf(row))) reloadQueue();
     } catch (err) {
       console.warn("could not look for answers given elsewhere:", err);
     }
@@ -2094,20 +2105,27 @@ function StudyScreen() {
     if (correct) sessionRef.current.correct++;
     if (!drizzleDb || !listId) return null;
     const id = generateId();
+    const word =
+      item.kind === "entry"
+        ? { entryId: item.entry.id, kanjiLiteral: null }
+        : { entryId: 0, kanjiLiteral: item.kanji.literal };
     logPracticeEvent(drizzleDb, {
       id,
-      ...(item.kind === "entry"
-        ? { entryId: item.entry.id }
-        : { entryId: 0, kanjiLiteral: item.kanji.literal }),
+      ...word,
       // The card's own list, not the screen's: a scoped session spans many.
-      listId: item.srsCard?.listId ?? listId,
+      listId: listFlaggedIn(list, word) ?? item.srsCard?.listId ?? listId,
       practiceMode: askedMode(),
+      resetHour: dayResetHour,
       correct,
       responseMs: revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null,
       sessionId: sessionRef.current.id,
     }).catch(() => {});
     return id;
   }
+
+  /** What each answer here made of its card, by the card and how it was before. */
+  const answeredToRef = useRef(new Map<string, string>());
+  const answerKey = (cardId: string, before: string) => `${cardId} ${before}`;
 
   /** For a tap or a key, whose second one may land when the next card, or this one again, is up. */
   function rate(handler: () => Promise<void>) {
@@ -2146,7 +2164,7 @@ function StudyScreen() {
   }
 
   async function handleFail(fromReRate = false) {
-    if (!fromReRate) flashRating("fail");
+    if (!fromReRate && !isBrowsingHistory) flashRating("fail");
     // Cancel voice auto-advance if pending
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
@@ -2232,7 +2250,7 @@ function StudyScreen() {
   }
 
   async function handlePass(isLongPress: boolean, fromReRate = false) {
-    if (!fromReRate) flashRating(isLongPress ? "easy" : "pass");
+    if (!fromReRate && !isBrowsingHistory) flashRating(isLongPress ? "easy" : "pass");
     // Cancel voice auto-advance if pending
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
@@ -2323,7 +2341,7 @@ function StudyScreen() {
   }
 
   async function handleHard(fromReRate = false) {
-    if (!fromReRate) flashRating("hard");
+    if (!fromReRate && !isBrowsingHistory) flashRating("hard");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
@@ -2378,7 +2396,7 @@ function StudyScreen() {
   }
 
   async function handleEasy(fromReRate = false) {
-    if (!fromReRate) flashRating("easy");
+    if (!fromReRate && !isBrowsingHistory) flashRating("easy");
     if (voiceAutoAdvanceRef.current) {
       clearTimeout(voiceAutoAdvanceRef.current);
       voiceAutoAdvanceRef.current = null;
@@ -2485,6 +2503,22 @@ function StudyScreen() {
         card.id,
       ],
     );
+    answeredToRef.current.set(
+      answerKey(card.id, scheduleOf(card)),
+      scheduleOf({
+        ...card,
+        due: updated.due.toISOString(),
+        stability: updated.stability,
+        difficulty: updated.difficulty,
+        elapsedDays: updated.elapsed_days,
+        scheduledDays: updated.scheduled_days,
+        reps: updated.reps,
+        lapses: updated.lapses,
+        state: updated.state,
+        lastReview: updated.last_review?.toISOString() ?? now,
+        learningSteps: updated.learning_steps,
+      }),
+    );
 
     await userDb.runAsync(
       `INSERT OR IGNORE INTO review_logs (id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at)
@@ -2569,19 +2603,18 @@ function StudyScreen() {
         card.id,
       ],
     );
+    const rated = {
+      ...card,
+      ...updates,
+      reps: card.reps + 1,
+      lapses: card.lapses + (pass ? 0 : 1),
+      updatedAt: now,
+    };
+    answeredToRef.current.set(answerKey(card.id, scheduleOf(card)), scheduleOf(rated));
     // An unseen card's first answer is what spends the session's allowance.
     if (card.simpleStage == null) newAnsweredAtRef.current.set(card.id, Date.now());
 
-    return {
-      graduated,
-      card: {
-        ...card,
-        ...updates,
-        reps: card.reps + 1,
-        lapses: card.lapses + (pass ? 0 : 1),
-        updatedAt: now,
-      },
-    };
+    return { graduated, card: rated };
   }
 
   async function checkForConfusedWords(
@@ -2630,6 +2663,7 @@ function StudyScreen() {
       card.id,
     ]);
 
+    const confusedIn = listFlaggedIn(list, card) ?? card.listId ?? listId;
     const recording: Promise<RecordedConfusion | null>[] = [];
     if (results.length > 0) {
       setConfusedFailedEntry(entry);
@@ -2644,7 +2678,8 @@ function StudyScreen() {
             { entryId: entry.id },
             { entryId: result.entry.id },
             "visual_kanji",
-            card.listId ?? listId,
+            dayResetHour,
+            confusedIn,
             "flashcard",
           ).catch(() => null),
         );
@@ -2665,7 +2700,8 @@ function StudyScreen() {
           { entryId: entry.id },
           { entryId: mr.entry.id },
           "meaning",
-          card.listId ?? listId,
+          dayResetHour,
+          confusedIn,
           "flashcard",
         ).catch(() => null),
       );
@@ -2896,11 +2932,62 @@ function StudyScreen() {
     setCards(next);
   }
 
+  /**
+   * Whether going back here would undo a change made elsewhere: on another screen, or on a device
+   * whose answers a sync brought. From how a card is now, each answer here has to lead back to how
+   * the one before it left the card.
+   */
+  async function findChangedElsewhere(): Promise<"this" | "later" | null> {
+    if (!userDb || !isSrsMode) return null;
+    // In the order they are undone.
+    const answers = cardsRef.current
+      .slice(cursor)
+      .reverse()
+      .flatMap(({ status, item: { srsCard }, snapshot, added = [] }) => [
+        ...(status === "rated" && srsCard && snapshot
+          ? [{ id: srsCard.id, before: JSON.stringify(snapshot) }]
+          : []),
+        ...added
+          .filter((failure) => failure.after >= cursor)
+          .reverse()
+          .map(({ card }) => ({ id: card.id, before: scheduleOf(card) })),
+      ]);
+    const rows = await startsEdit(
+      userDb.getAllAsync<SrsCardRow>(
+        `${srsSelectClause} FROM srs_cards WHERE id IN (SELECT value FROM json_each(?))`,
+        [JSON.stringify(answers.map(({ id }) => id))],
+      ),
+    );
+    const states = new Map(rows.map((row) => [row.id, scheduleOf(row)]));
+    const changed = new Set<string>();
+    for (const { id, before } of answers) {
+      const state = states.get(id);
+      // It is undone already if a write after that was refused, and this is another try.
+      const isOurs = state === before || state === answeredToRef.current.get(answerKey(id, before));
+      if (state !== undefined && !isOurs) changed.add(id);
+      states.set(id, before);
+    }
+    if (changed.size === 0) return null;
+    return changed.has(cardsRef.current[cursor].item.srsCard?.id ?? "") ? "this" : "later";
+  }
+
   // --- reRateCard: replaces reRateFromHistory ---
   async function reRateCard(action: "pass" | "easy" | "fail" | "hard", isLongPress: boolean) {
     const card = cardsRef.current[cursor];
     // Not the card this render showed: a tap that landed before the next render.
     if (card !== cards[cursor] || card?.status !== "rated") return;
+
+    const changedElsewhere = await findChangedElsewhere();
+    if (changedElsewhere) {
+      alert(
+        "Rating not changed",
+        changedElsewhere === "this"
+          ? "This card has changed on another screen or device since."
+          : "A card after this one has changed on another screen or device since, and going back would undo that.",
+      );
+      return;
+    }
+    flashRating(action);
 
     // 1. Undo everything from the cursor to the end, last first. Each step is
     //    kept at once, so another try after a refused write does not repeat it.
@@ -3145,8 +3232,10 @@ function StudyScreen() {
   }
 
   // --- Card content config ---
-  const frontFaces = sortFaces(list?.frontFaces ?? ["kanji"]);
-  const backFaces = sortFaces(list?.backFaces ?? ["english"]);
+  // Until the course is there the meaning asks too, as a card without its front shows the kanji.
+  const shown = (faces: CardFace[]) => sortFaces(course ? faces : withoutKeyword(faces));
+  const frontFaces = shown(list?.frontFaces ?? ["kanji"]);
+  const backFaces = shown(list?.backFaces ?? ["english"]);
 
   const isSimpleSrs = sessionMode === "simple_srs";
   const isFsrsMode = sessionMode === "srs";
@@ -3412,7 +3501,7 @@ function StudyScreen() {
                       isListening={isCursor && isListening}
                       typingMode={isCursor && !!list?.typingMode}
                       voiceMode={isCursor && !!list?.voiceMode}
-                      mnemonicCloze={isCursor && !!list?.mnemonicCloze}
+                      mnemonicCloze={isCursor && isCloze}
                       {...(isEphemeralListId(listId)
                         ? {}
                         : {
@@ -3426,6 +3515,7 @@ function StudyScreen() {
                               const entryId = item.kind === "entry" ? item.entry.id : 0;
                               const kanjiLiteral =
                                 item.kind === "kanji" ? item.kanji.literal : null;
+                              const flaggedIn = item.srsCard?.listId ?? listId ?? null;
                               const key = `${entryId}-${kanjiLiteral ?? ""}`;
                               const since = flagged.get(key);
                               if (since) {
@@ -3439,6 +3529,7 @@ function StudyScreen() {
                                     drizzleDb,
                                     entryId,
                                     kanjiLiteral,
+                                    flaggedIn,
                                     dayResetHour,
                                     new Date(since),
                                   );
@@ -3451,7 +3542,7 @@ function StudyScreen() {
                                     drizzleDb,
                                     entryId,
                                     kanjiLiteral,
-                                    studyCard.item.srsCard?.listId ?? listId ?? null,
+                                    flaggedIn,
                                     dayResetHour,
                                   );
                               }

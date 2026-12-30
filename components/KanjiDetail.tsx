@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, Pencil } from "@/lib/icons";
 import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
+import { useFeature } from "@/stores/flags";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
@@ -71,7 +72,9 @@ const NOT_SAVED = "That did not save. Try again.";
 const NO_DETAILS = "The dictionary has no details on this kanji.";
 
 export function KanjiDetail({ literal }: KanjiDetailProps) {
-  const { dictDb, strokesDb, isReady } = useDatabase();
+  const { dictDb, strokesDb, course, isReady } = useDatabase();
+  const hasRtk = useFeature("rtk");
+  const frame = course?.frames.get(literal);
   const router = useRouter();
   const tabRouter = useTabRouter();
   const setSearchMode = useSearchStore((s) => s.setSearchMode);
@@ -144,7 +147,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   };
 
   const startEditKeyword = () => {
-    const before = keyword ?? kanji?.heisigKeyword ?? "";
+    const before = keyword ?? frame?.keyword ?? "";
     setKeywordBefore(before);
     setKeywordDraft(before);
     setKeywordError(null);
@@ -159,7 +162,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     setKeywordError(null);
     try {
       if (trimmed !== keywordBefore) {
-        await saveKeyword(trimmed !== (kanji?.heisigKeyword ?? "") ? trimmed : "");
+        await saveKeyword(trimmed !== (frame?.keyword ?? "") ? trimmed : "");
       }
       setEditingKeyword(false);
     } catch (err) {
@@ -230,16 +233,21 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       .catch(() => {});
   }, [strokesDb, literal]);
 
-  // Lazy-load RTK primitive decomposition from the strokes DB
+  // The course's primitives, where there is a course
+  const courseDb = course?.db;
   useEffect(() => {
-    if (!strokesDb || !literal) {
+    if (!courseDb || !literal) {
       setPrimitives([]);
       return;
     }
-    getPrimitivesForKanjiAsync(strokesDb, literal)
-      .then(setPrimitives)
+    let isCurrent = true;
+    getPrimitivesForKanjiAsync(courseDb, literal)
+      .then((found) => isCurrent && setPrimitives(found))
       .catch(() => {});
-  }, [strokesDb, literal]);
+    return () => {
+      isCurrent = false;
+    };
+  }, [courseDb, literal]);
 
   // Fetch kanji data for each radical/component to show meanings
   useEffect(() => {
@@ -372,14 +380,20 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           <Text className="text-7xl text-foreground leading-tight" style={japaneseFontStyle(72)}>
             {kanji.literal}
           </Text>
-          {editingKeyword ? (
+          {!hasRtk ? (
+            kanji.meanings[0] && (
+              <Text className="mt-1 text-center text-lg text-muted-foreground">
+                {kanji.meanings[0]}
+              </Text>
+            )
+          ) : editingKeyword ? (
             <TextInput
               ref={keywordInputRef}
               className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-blue-500"
               value={keywordDraft}
               onChangeText={setKeywordDraft}
               editable={!savingKeyword}
-              placeholder={kanji.heisigKeyword ?? "keyword"}
+              placeholder={frame?.keyword ?? "keyword"}
               accessibilityLabel="Keyword"
               placeholderTextColor="#999"
               autoFocus
@@ -390,25 +404,25 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             <Pressable
               onPress={startEditKeyword}
               className="mt-1 flex-row items-center gap-1.5"
-              accessibilityLabel={`Edit keyword: ${keyword ?? kanji.heisigKeyword ?? "none"}`}
+              accessibilityLabel={`Edit keyword: ${keyword ?? frame?.keyword ?? "none"}`}
             >
               <Text
                 className={
                   keyword
                     ? "text-lg font-medium text-blue-500"
-                    : kanji.heisigKeyword
+                    : frame?.keyword
                       ? "text-lg text-muted-foreground"
                       : "text-lg italic text-muted-foreground/50"
                 }
               >
-                {keyword ?? kanji.heisigKeyword ?? "set keyword…"}
+                {keyword ?? frame?.keyword ?? "set keyword…"}
               </Text>
               <Pencil size={13} className="text-muted-foreground/50" />
             </Pressable>
           )}
         </View>
         {/* Not in the box above: this red is too faint on the tint of a bookmark. */}
-        {editingKeyword && keywordError && (
+        {hasRtk && editingKeyword && keywordError && (
           <AnnouncedText className="text-sm text-destructive">{keywordError}</AnnouncedText>
         )}
         <View className="flex-row flex-wrap justify-center gap-2 mt-3">
@@ -420,14 +434,12 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           {kanji.frequencyRank != null && (
             <Badge variant="outline" label={`#${kanji.frequencyRank}`} />
           )}
-          {kanji.heisigIndex != null && (
-            <Badge variant="outline" label={`Heisig ${kanji.heisigIndex}`} />
-          )}
-          {kanji.heisigLesson != null && (
-            <Badge variant="outline" label={`RTK Lesson ${kanji.heisigLesson}`} />
+          {frame && <Badge variant="outline" label={`Heisig ${frame.index}`} />}
+          {frame?.lesson != null && (
+            <Badge variant="outline" label={`RTK Lesson ${frame.lesson}`} />
           )}
         </View>
-        {kanji.heisigIndex != null && (
+        {frame && (
           <View className="flex-row gap-2 mt-3">
             <Button
               variant="outline"
@@ -487,7 +499,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         ) : mnemonic ? (
           <MnemonicText
             mnemonic={mnemonic}
-            selfKeyword={keyword ?? kanji?.heisigKeyword ?? null}
+            selfKeyword={keyword ?? frame?.keyword ?? kanji.meanings[0] ?? null}
             primitives={primitives}
             onNavigate={tabRouter.pushTarget}
           />
@@ -576,7 +588,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       )}
 
       {/* Primitive Elements (RTK decomposition) */}
-      {primitives.length > 0 && (
+      {course && primitives.length > 0 && (
         <Card className="mb-3">
           <CollapsibleSection
             collapsedHeight={90}
@@ -636,11 +648,12 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                 .filter((r) => r !== literal)
                 .map((r) => {
                   const ck = componentKanji.get(r);
-                  const userKw = componentUserKeywords.get(r);
-                  const meaning = userKw ?? ck?.heisigKeyword ?? ck?.meanings[0];
+                  const userKw = hasRtk ? componentUserKeywords.get(r) : undefined;
+                  const courseKw = course?.frames.get(r)?.keyword;
+                  const meaning = userKw ?? courseKw ?? ck?.meanings[0];
                   const meaningColor = userKw
                     ? "text-xs text-blue-500 font-medium"
-                    : ck?.heisigKeyword
+                    : courseKw
                       ? "text-xs text-foreground font-medium"
                       : "text-xs text-muted-foreground";
                   return (
@@ -748,7 +761,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                 >
                   <Text className="text-xl font-bold text-foreground">{k.literal}</Text>
                   <Text className="text-xs text-muted-foreground">
-                    {k.heisigKeyword ?? k.meanings[0] ?? ""}
+                    {course?.frames.get(k.literal)?.keyword ?? k.meanings[0] ?? ""}
                   </Text>
                 </Pressable>
               ))}

@@ -89,8 +89,11 @@ export function readLine(line: string, format: TextFormat): Piece[] {
   return pieces;
 }
 
-/** Whether a word in text from a web page has a reading. */
-export const hasReadings = (text: string) => text.search(NOTATION.marked) >= 0;
+/** Whether any word of a text has a reading. Its notes are none. */
+export function hasReadings(text: string, format: TextFormat): boolean {
+  if (format === "plain" || !text.includes("《")) return false;
+  return text.split("\n").some((line) => readLine(line, format).some(({ word }) => word));
+}
 
 /** What the page shows of these, without the readings. */
 export const textOf = (pieces: Piece[]) => pieces.map(({ text }) => text).join("");

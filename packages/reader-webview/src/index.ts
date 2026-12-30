@@ -5,7 +5,8 @@ import {
   nodeOffsetToAbsolute,
   getTextFromPosition,
   getTextBeforePosition,
-  resolveCaretAt,
+  isOnVisiblePage,
+  resolveCharacterAt,
 } from "./text";
 import { clearHighlight, applyHighlight } from "./highlight";
 import {
@@ -102,23 +103,19 @@ declare const window: Window & {
 
     clearHighlight();
 
-    const caret = resolveCaretAt(e.clientX, e.clientY);
+    const caret = resolveCharacterAt(e.clientX, e.clientY);
     if (!caret) return;
     const node = caret.node;
     const offset = caret.offset;
 
     // Check we actually tapped on a Japanese character
-    const charAtTap = node.textContent!.charAt(offset);
-    if (!charAtTap || !isJapanese(charAtTap)) return;
+    if (!isJapanese(node.textContent!, offset)) return;
 
     // Ignore taps that resolve to off-screen columns (highlight would bleed through edge)
     const tapRange = document.createRange();
     tapRange.setStart(node, offset);
     tapRange.setEnd(node, Math.min(offset + 1, node.textContent!.length));
-    const charRect = tapRange.getBoundingClientRect();
-    const pageRect = state.pageEl!.getBoundingClientRect();
-    const charCx = (charRect.left + charRect.right) / 2;
-    if (charCx < pageRect.left || charCx > pageRect.right) return;
+    if (!isOnVisiblePage(tapRange.getBoundingClientRect())) return;
 
     state.lastTapNode = node;
     state.lastTapOffset = offset;
@@ -130,8 +127,8 @@ declare const window: Window & {
 
     const text = before + after;
     const tapOffset = before.length; // index of tapped char within combined window
-    // The whole run as well: the window above clips runs at both ends and
-    // fuses paragraphs, so a bookmark placement cannot be looked up in it.
+    // The whole run as well: the window above clips runs at both ends, so a
+    // bookmark placement cannot be looked up in it.
     const run = tappedRun(node, offset);
 
     // Instant heuristic highlight

@@ -7,7 +7,8 @@
  */
 
 export const KANA_ONLY = /^[ぁ-ゖァ-ヺーヽヾゝゞ]+$/;
-export const HAS_KANJI = /[一-鿿々]/;
+/** 𠮟, 﨑 and 々 too, but not 〆. */
+export const HAS_KANJI = /\p{Script=Han}/u;
 
 /** For comparing what the model wrote with what it was given: Tシャツ is Ｔシャツ. */
 export const normalizeWord = (text: string) => text.normalize("NFKC").trim();

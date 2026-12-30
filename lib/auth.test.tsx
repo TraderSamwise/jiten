@@ -110,3 +110,12 @@ it("keeps a session of Clerk's to the instance that it is from", async () => {
   setInstance("some-name-12.clerk.accounts.dev");
   expect(await h.sessions.getToken(NAME)).toBe("development");
 });
+
+it("keeps no flags of the account for a start without a connection", async () => {
+  h.storage.set("account-flags", "{}");
+  const { result } = renderHook(() => useAuth());
+  let during = true;
+  h.signOut = async () => void (during = h.storage.has("account-flags"));
+  await result.current.signOut();
+  expect(during).toBe(false);
+});

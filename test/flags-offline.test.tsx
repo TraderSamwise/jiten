@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+
+/** The flags of an account over the real Clerk library. Only its server is made up. */
+import { createRequire } from "module";
+import React from "react";
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ isPhone: true, Clerk: null as any }));
+vi.mock("@/lib/env", () => ({ env: { CLERK_PUBLISHABLE_KEY: `pk_test_${btoa("a.b.dev$")}` } }));
+vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock("@clerk/clerk-expo/token-cache", () => ({ tokenCache: {} }));
+vi.mock("@clerk/clerk-expo", async () => {
+  const clerk = await vi.importActual<any>("@clerk/clerk-react");
+  // As the one for Expo does.
+  const ClerkProvider = ({ publishableKey, children }: any) => (
+    <clerk.ClerkProvider
+      publishableKey={publishableKey}
+      Clerk={new h.Clerk(publishableKey)}
+      standardBrowser={!h.isPhone}
+    >
+      {children}
+    </clerk.ClerkProvider>
+  );
+  return { ...clerk, ClerkProvider };
+});
+
+const KEY = "account-flags";
+const STORED = JSON.stringify({ flags: { syosetu: true } });
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const dates = { created_at: Date.now(), updated_at: Date.now() };
+const seconds = Math.floor(Date.now() / 1000);
+const claims = { sub: "ann", sid: "s1", iat: seconds, nbf: seconds - 5, exp: seconds + 600 };
+const jwt = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ ...claims, iss: "x" })}.c2ln`;
+const session = {
+  ...dates,
+  object: "session",
+  id: "s1",
+  status: "active",
+  last_active_at: Date.now(),
+  expire_at: Date.now() + 1e9,
+  abandon_at: Date.now() + 1e9,
+  last_active_token: { object: "token", jwt },
+  public_user_data: {},
+  user: {
+    ...dates,
+    object: "user",
+    id: "ann",
+    public_metadata: { flags: { syosetu: true } },
+  },
+};
+const client = (sessions: unknown[]) => ({
+  ...dates,
+  object: "client",
+  id: "c",
+  sessions,
+  last_active_session_id: sessions.length ? "s1" : null,
+});
+const settings = {
+  auth_config: {},
+  display_config: { object: "display_config", id: "display" },
+  user_settings: { attributes: {}, social: {}, sign_in: {}, sign_up: {} },
+  organization_settings: {},
+  commerce_settings: { billing: { user: {}, organization: {} } },
+};
+
+const load = createRequire(import.meta.url);
+/** Clerk keeps what it knows in its modules, so each test gets them anew. */
+function loadClerk() {
+  for (const file of Object.keys(load.cache))
+    if (/@clerk\/(clerk-js|shared)\//.test(file)) delete load.cache[file];
+  return load("@clerk/clerk-js/headless").Clerk;
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const unreachable = () => {
+  throw new TypeError("Network request failed");
+};
+const failing = () => json({ errors: [{ code: "internal", message: "x" }] }, 500);
+type Answer = () => Response;
+
+/** With what the server answers when it is asked for the client, and for the app's settings. */
+async function start(ofClient: Answer, ofSettings: Answer = () => json(settings)) {
+  vi.stubGlobal("fetch", async (to: unknown) => {
+    const path = String(to);
+    if (path.includes("/environment")) return ofSettings();
+    const answer = ofClient();
+    return path.includes("/tokens") ? json({ jwt }) : answer;
+  });
+  h.Clerk = loadClerk();
+  const { AuthProvider, useAuth } = await import("@/lib/auth");
+  const { useAccountFlags } = await import("@/hooks/useAccountFlags");
+  const { useFeature } = await import("@/stores/flags");
+  const { default: storage } = await import("@react-native-async-storage/async-storage");
+  await storage.setItem(KEY, STORED);
+  const seen = { isLoaded: false, isOn: false };
+  function Shell() {
+    useAccountFlags();
+    seen.isLoaded = useAuth().isLoaded;
+    seen.isOn = useFeature("syosetu");
+    return null;
+  }
+  render(
+    <AuthProvider>
+      <Shell />
+    </AuthProvider>,
+  );
+  // Clerk tries again for a while. In steps, as it also waits for the browser to hash a key.
+  for (let step = 0; step < 400 && !seen.isLoaded; step++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+  }
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(seen.isLoaded).toBe(true);
+  return { isOn: seen.isOn, stored: await storage.getItem(KEY) };
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+  for (const level of ["warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function openOn(device: "phone" | "browser" | "offline browser") {
+  h.isPhone = device === "phone";
+  const browser = { userAgent: "Mozilla/5.0 Chrome/140", onLine: device === "browser" };
+  const navigator = h.isPhone ? { product: "ReactNative" } : browser;
+  vi.stubGlobal("navigator", navigator);
+  Object.defineProperty(window, "navigator", { value: navigator, configurable: true });
+}
+
+it.each([
+  ["phone", "neither answer comes", unreachable, unreachable],
+  ["phone", "only the settings come", unreachable, undefined],
+  ["offline browser", "neither answer comes", unreachable, unreachable],
+  ["offline browser", "only the settings come", unreachable, undefined],
+  ["browser", "neither answer comes", unreachable, unreachable],
+  ["browser", "the server fails", failing, failing],
+  ["browser", "only the settings come", failing, undefined],
+] as const)("keeps them in a %s if %s", async (device, _, ofClient, ofSettings) => {
+  openOn(device);
+  document.cookie = `__session=${jwt}`;
+  document.cookie = `__client_uat=${seconds}`;
+  expect(await start(ofClient, ofSettings)).toEqual({ isOn: true, stored: STORED });
+});
+
+it.each([
+  ["has them", [session], true],
+  ["is signed out", [], false],
+])("goes by the server if the account %s", async (_, sessions, isOn) => {
+  openOn("phone");
+  const stored = isOn ? STORED : null;
+  expect(await start(() => json({ response: client(sessions) }))).toEqual({ isOn, stored });
+});

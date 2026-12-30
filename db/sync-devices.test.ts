@@ -938,6 +938,7 @@ describe("a row that cannot simply be written", () => {
       { entryId: 0, kanjiLiteral: "氷" },
       { entryId: 0, kanjiLiteral: "水" },
       "visual_kanji",
+      3,
     );
   const PAIRS = "SELECT id, confusion_count AS n FROM confusion_pairs";
 
@@ -1110,6 +1111,7 @@ describe("a row that cannot simply be written", () => {
           { entryId: i, kanjiLiteral: "氷" },
           { entryId: i, kanjiLiteral: "水" },
           "visual_kanji",
+          3,
         );
     };
     await confuseMany(a);
@@ -2001,7 +2003,10 @@ describe("taking everything from the cloud again", () => {
 
   it("keeps the place and settings in default lists, and restores their words", async () => {
     const [a] = devices;
-    const launch = () => seedDefaultListsIfNeeded(a.db, dict);
+    const frames = new Map(
+      ["日", "月"].map((literal, i) => [literal, { index: i + 1, keyword: null, lesson: 1 }]),
+    );
+    const launch = () => seedDefaultListsIfNeeded(a.db, dict, frames);
     const ids = ["default-jlpt-n5-kanji", "default-jlpt-n5-words", "default-rtk-lesson-1"];
     const lists = () =>
       a.db.getAllAsync<Row>(

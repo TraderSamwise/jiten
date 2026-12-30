@@ -6,6 +6,7 @@ import { AI_UNUSABLE } from "../../lib/ai-errors";
 import { kanjiMnemonicRequestSchema } from "../../lib/api-contract";
 import { isKanjiMnemonicStory } from "../../lib/kanji-mnemonic-ai";
 import { firstSentences } from "../../lib/wikitext";
+import { isFeatureOnFor } from "../lib/account-flags";
 import { crowdStoryFor, glyphOriginFor } from "../lib/kanji-lore";
 import { authMiddleware } from "../middleware/auth";
 import { maxBodyBytes } from "../middleware/bodySize";
@@ -40,7 +41,10 @@ export const kanjiMnemonicRoute = new Hono<{ Variables: AppVariables }>().post(
     // written without them is worse, not wrong.
     const [glyphOrigin, crowdStory] = await Promise.all([
       glyphOriginFor(input.kanji),
-      crowdStoryFor(input.kanji),
+      // The stories are the course's.
+      isFeatureOnFor("rtk", c.get("userId")).then((isOn) =>
+        isOn ? crowdStoryFor(input.kanji) : null,
+      ),
     ]);
 
     const result = await createStructuredJson({

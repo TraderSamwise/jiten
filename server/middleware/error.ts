@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import { ApiError } from "../../api/_shared/auth";
+import { OpenAiRefusedError } from "../../api/_shared/openai";
 import {
   GlobalQuotaExceededError,
   QuotaExceededError,
@@ -37,6 +38,9 @@ export function apiErrorResponse(err: unknown, c: Context) {
       { error: err.message, code: "too_many_requests", resetAt: err.resetAt },
       err.status as ContentfulStatusCode,
     );
+  }
+  if (err instanceof OpenAiRefusedError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
   if (err instanceof ApiError) {
     return c.json({ error: err.message }, err.status as ContentfulStatusCode);

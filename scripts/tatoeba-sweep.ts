@@ -114,7 +114,7 @@ async function sweep() {
       const right = meant(word, reading);
       if (right.length === 0) continue;
       for (let at = start; at < from; at++) {
-        // The end of the sentence before, so that no tap is at the start of a loaded text.
+        // The end of the sentence before, as on a page.
         const before = `。${text.slice(0, at)}`.slice(-BEFORE);
         const [top] = await smartLookupWithOffset(
           before + text.slice(at, at + FROM_TAP),

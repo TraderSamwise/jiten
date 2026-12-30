@@ -7,7 +7,7 @@ import { generateId } from "@/db/helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { countInWords, wordOf } from "./doubled-words";
-import { makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
+import { builtInListName, makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
   tables: Record<string, any[]>;
@@ -59,7 +59,7 @@ export const BACKUP_TABLES: {
   {
     name: "practice_events",
     query:
-      "SELECT id, entry_id, kanji_literal, list_id, practice_mode, correct, response_ms, typed_answer, reviewed_at, session_id, assisted FROM practice_events",
+      "SELECT id, entry_id, kanji_literal, list_id, practice_mode, correct, response_ms, typed_answer, reviewed_at, session_id, assisted, day_shift FROM practice_events",
   },
   {
     name: "confusion_pairs",
@@ -69,7 +69,7 @@ export const BACKUP_TABLES: {
   {
     name: "confusion_events",
     query:
-      "SELECT id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b, confusion_type, list_id, practice_mode, confused_at FROM confusion_events",
+      "SELECT id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b, confusion_type, list_id, practice_mode, confused_at, day_shift FROM confusion_events",
   },
   {
     name: "books",
@@ -226,6 +226,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "reviewed_at",
     "session_id",
     "assisted",
+    "day_shift",
   ],
   confusion_pairs: [
     "id",
@@ -250,6 +251,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "list_id",
     "practice_mode",
     "confused_at",
+    "day_shift",
   ],
   books: [
     "id",
@@ -591,6 +593,24 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
   return { ...Object.fromEntries(moved), lists: [...lists.values()] };
 }
 
+/**
+ * A device makes the built-in lists only when they are wanted, the lessons with the course, but
+ * a sync brings the cards in them before. A card needs its list, so the file gets it: as one
+ * that nobody has touched, which is given its words when it is made here.
+ */
+function withListsOfCards(tables: Record<string, any[]>): Record<string, any[]> {
+  const { lists = [], srs_cards } = tables;
+  if (!Array.isArray(lists) || !Array.isArray(srs_cards)) return tables;
+  const there = new Set(lists.map((list) => list?.id));
+  const lacking = new Set<string>(srs_cards.map((card) => card?.list_id).filter(Boolean));
+  const added = [...lacking].flatMap((id) => {
+    const name = there.has(id) ? undefined : builtInListName(id);
+    if (!name) return [];
+    return { id, name, is_default: 1, created_at: UNTOUCHED_DATE, updated_at: UNTOUCHED_DATE };
+  });
+  return added.length > 0 ? { ...tables, lists: [...lists, ...added] } : tables;
+}
+
 /** The places in built-in lists that a file from a doubled device holds, counted in words. */
 function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]> {
   const { lists, list_entries, practice_events } = tables;
@@ -660,7 +680,9 @@ export async function importBackup(
     throw new Error("Invalid backup file format");
   }
 
-  const tables = withOwnSessionIds(withPlacesInWords(withFixedListIds(data.tables)));
+  const tables = withOwnSessionIds(
+    withPlacesInWords(withListsOfCards(withFixedListIds(data.tables))),
+  );
 
   // Count total rows across all tables for progress tracking
   let totalRowCount = 0;

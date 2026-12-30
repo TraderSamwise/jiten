@@ -31,6 +31,7 @@ describe("logPracticeEvent", () => {
     await logPracticeEvent(db, {
       entryId: 1001,
       practiceMode: "flashcard",
+      resetHour: 3,
       correct: true,
     });
 
@@ -47,6 +48,7 @@ describe("logPracticeEvent", () => {
       await logPracticeEvent(db, {
         entryId: 1,
         practiceMode: "flashcard",
+        resetHour: 3,
         correct: true,
         responseMs,
       });
@@ -62,6 +64,7 @@ describe("logPracticeEvent", () => {
       kanjiLiteral: "食",
       listId: "list-1",
       practiceMode: "typing_game",
+      resetHour: 3,
       correct: false,
       assisted: true,
       responseMs: 1500,
@@ -93,8 +96,18 @@ describe("logPracticeEvent", () => {
   });
 
   test("inserts multiple events", async () => {
-    await logPracticeEvent(db, { entryId: 1001, practiceMode: "flashcard", correct: true });
-    await logPracticeEvent(db, { entryId: 1002, practiceMode: "flashcard", correct: false });
+    await logPracticeEvent(db, {
+      entryId: 1001,
+      practiceMode: "flashcard",
+      resetHour: 3,
+      correct: true,
+    });
+    await logPracticeEvent(db, {
+      entryId: 1002,
+      practiceMode: "flashcard",
+      resetHour: 3,
+      correct: false,
+    });
 
     const rows = await rawDb.getAllAsync("SELECT * FROM practice_events");
     expect(rows).toHaveLength(2);
@@ -104,7 +117,7 @@ describe("logPracticeEvent", () => {
 // ─── deleteSessionAnswer ───
 
 test("deleteSessionAnswer takes back only the last answer to a word asked twice", async () => {
-  const answer = { entryId: 1, practiceMode: "typing_game", sessionId: "s" } as const;
+  const answer = { entryId: 1, practiceMode: "typing_game", resetHour: 3, sessionId: "s" } as const;
   await logPracticeEvent(db, { ...answer, correct: true });
   await logPracticeEvent(db, { ...answer, correct: false });
   await logPracticeEvent(db, { ...answer, entryId: 2, correct: true });
@@ -150,7 +163,7 @@ describe("logSessionSummary", () => {
 
 describe("recordConfusion", () => {
   test("creates a new confusion pair on first occurrence", async () => {
-    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
 
     const row = await rawDb.getFirstAsync<{
       entry_id_a: number;
@@ -168,9 +181,9 @@ describe("recordConfusion", () => {
   });
 
   test("increments count on repeated confusion", async () => {
-    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
-    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
-    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
+    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
+    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
 
     const row = await rawDb.getFirstAsync<{ confusion_count: number }>(
       "SELECT confusion_count FROM confusion_pairs",
@@ -181,7 +194,7 @@ describe("recordConfusion", () => {
   test("is undone when it is taken back, once, and can be recorded again", async () => {
     const pair = () =>
       rawDb.getAllAsync("SELECT confusion_count FROM confusion_pairs WHERE deleted_at IS NULL");
-    const record = () => recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+    const record = () => recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
     const [first, second] = [await record(), await record()];
     await takeBackConfusion(db, second);
     await takeBackConfusion(db, second);
@@ -196,7 +209,7 @@ describe("recordConfusion", () => {
   test.each(["update", "delete"])(
     "is undone by a second try when the %s was refused",
     async (which) => {
-      const record = await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+      const record = await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
       const run = rawDb.runAsync;
       rawDb.runAsync = async (sql, params) => {
         if (sql.startsWith(which)) throw new Error("Refused");
@@ -216,7 +229,7 @@ describe("recordConfusion", () => {
       if (sql.includes("confusion_events")) throw new Error("Refused");
       return run(sql, params);
     };
-    const record = await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
+    const record = await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
     rawDb.runAsync = run;
     await takeBackConfusion(db, record);
     const live = "SELECT id FROM confusion_pairs WHERE deleted_at IS NULL";
@@ -225,7 +238,7 @@ describe("recordConfusion", () => {
 
   test("orders entry IDs consistently for dedup", async () => {
     // Pass B before A — should still store as A=1001, B=1002
-    await recordConfusion(db, { entryId: 1002 }, { entryId: 1001 }, "reading");
+    await recordConfusion(db, { entryId: 1002 }, { entryId: 1001 }, "reading", 3);
 
     const row = await rawDb.getFirstAsync<{ entry_id_a: number; entry_id_b: number }>(
       "SELECT entry_id_a, entry_id_b FROM confusion_pairs",
@@ -235,8 +248,8 @@ describe("recordConfusion", () => {
   });
 
   test("treats reversed order as same pair (increments)", async () => {
-    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
-    await recordConfusion(db, { entryId: 1002 }, { entryId: 1001 }, "reading");
+    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
+    await recordConfusion(db, { entryId: 1002 }, { entryId: 1001 }, "reading", 3);
 
     const rows = await rawDb.getAllAsync("SELECT * FROM confusion_pairs");
     expect(rows).toHaveLength(1);
@@ -248,7 +261,7 @@ describe("recordConfusion", () => {
   });
 
   test("also logs a confusion event", async () => {
-    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "visual_kanji");
+    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "visual_kanji", 3);
 
     const events = await rawDb.getAllAsync<{ confusion_type: string }>(
       "SELECT confusion_type FROM confusion_events",
@@ -263,6 +276,7 @@ describe("recordConfusion", () => {
       { entryId: 0, kanjiLiteral: "食" },
       { entryId: 0, kanjiLiteral: "飲" },
       "visual_kanji",
+      3,
     );
 
     const row = await rawDb.getFirstAsync<{ kanji_literal_a: string; kanji_literal_b: string }>(
@@ -275,8 +289,8 @@ describe("recordConfusion", () => {
   });
 
   test("different confusion types create separate pairs", async () => {
-    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading");
-    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "meaning");
+    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "reading", 3);
+    await recordConfusion(db, { entryId: 1001 }, { entryId: 1002 }, "meaning", 3);
 
     const rows = await rawDb.getAllAsync("SELECT * FROM confusion_pairs");
     expect(rows).toHaveLength(2);
@@ -287,7 +301,7 @@ describe("a confusion pair reaches the other device", () => {
   test("stamps updated_at, which is what sync pushes on", async () => {
     const a = { entryId: 0, kanjiLiteral: "日" };
     const b = { entryId: 0, kanjiLiteral: "目" };
-    await recordConfusion(db, a, b, "visual_kanji");
+    await recordConfusion(db, a, b, "visual_kanji", 3);
     const first = await rawDb.getAllAsync<{ updated_at: string | null }>(
       "SELECT updated_at FROM confusion_pairs",
     );
@@ -295,7 +309,7 @@ describe("a confusion pair reaches the other device", () => {
 
     // And again on the increment, or a growing count would stop syncing.
     await rawDb.runAsync("UPDATE confusion_pairs SET updated_at = NULL");
-    await recordConfusion(db, a, b, "visual_kanji");
+    await recordConfusion(db, a, b, "visual_kanji", 3);
     const again = await rawDb.getAllAsync<{ updated_at: string | null; confusion_count: number }>(
       "SELECT updated_at, confusion_count FROM confusion_pairs",
     );

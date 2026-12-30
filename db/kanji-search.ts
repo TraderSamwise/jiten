@@ -7,6 +7,7 @@
  */
 
 import type * as SQLite from "expo-sqlite";
+import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { toHiragana, toKatakana } from "wanakana";
 import { allParts, hasPart, partsFromRows } from "./kradfile-parts";
 import type { KanjiCharacter, StrokePath, SimilarKanji, KanjiPrimitive, Primitive } from "./types";
@@ -42,11 +43,8 @@ function rowToKanjiCharacter(row: Record<string, unknown>): KanjiCharacter {
     nanori: parseJsonArray<string>(row.nanori as string | null),
     radicalClassical: row.radical_classical as number | null,
     radicalNelson: row.radical_nelson as number | null,
-    heisigIndex: row.heisig_index as number | null,
     unicodeCodepoint: row.unicode_codepoint as string,
     strokePaths: parseJsonArray<StrokePath>(row.stroke_paths as string | null),
-    heisigKeyword: (row.heisig_keyword as string | null) ?? null,
-    heisigLesson: (row.heisig_lesson as number | null) ?? null,
     glyphOrigin: (row.glyph_origin as string | null) ?? null,
   };
 }
@@ -59,17 +57,6 @@ export function getKanji(db: QueryDB, literal: string): KanjiCharacter | null {
   return row ? rowToKanjiCharacter(row) : null;
 }
 
-/** Check if a character is a CJK Unified Ideograph (kanji). */
-function isCJK(ch: string): boolean {
-  const cp = ch.codePointAt(0) ?? 0;
-  return (
-    (cp >= 0x4e00 && cp <= 0x9fff) ||
-    (cp >= 0x3400 && cp <= 0x4dbf) ||
-    (cp >= 0x20000 && cp <= 0x2a6df) ||
-    (cp >= 0xf900 && cp <= 0xfaff)
-  );
-}
-
 /** Get the most visually similar kanji. */
 export function getSimilarKanji(db: QueryDB, literal: string, limit: number = 20): SimilarKanji[] {
   const rows = db
@@ -78,7 +65,7 @@ export function getSimilarKanji(db: QueryDB, literal: string, limit: number = 20
     )
     .all(literal, limit) as { similar: string; score: number; rank: number }[];
   return rows
-    .filter((r) => isCJK(r.similar))
+    .filter((r) => isKanji(r.similar))
     .map((r) => ({
       literal: r.similar,
       score: r.score,
@@ -153,7 +140,7 @@ export async function getSimilarKanjiAsync(
     [literal, limit],
   );
   return rows
-    .filter((r) => isCJK(r.similar))
+    .filter((r) => isKanji(r.similar))
     .map((r) => ({
       literal: r.similar,
       score: r.score,
@@ -455,7 +442,7 @@ export async function getKanjiUsingRadicalAsync(
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT kc.*, COUNT(*) OVER () AS total FROM kanji_characters kc
      WHERE ${sql} AND kc.literal != ?
-     ORDER BY kc.heisig_index IS NULL, kc.heisig_index, kc.frequency_rank IS NULL, kc.frequency_rank
+     ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
      LIMIT ?`,
     [...params, radical, limit],
   );
@@ -473,16 +460,4 @@ export async function getKanjiLiteralsByJlptAsync(
       : "SELECT literal FROM kanji_characters WHERE jlpt_level = ?";
   const rows = await db.getAllAsync<{ literal: string }>(sql, level === null ? [] : [level]);
   return rows.map((r) => r.literal);
-}
-
-/** Get kanji by RTK lesson number (async). */
-export async function getKanjiByLessonAsync(
-  db: SQLite.SQLiteDatabase,
-  lesson: number,
-): Promise<KanjiCharacter[]> {
-  const rows = await db.getAllAsync<Record<string, unknown>>(
-    "SELECT * FROM kanji_characters WHERE heisig_lesson = ? ORDER BY heisig_index",
-    [lesson],
-  );
-  return rows.map(rowToKanjiCharacter);
 }

@@ -1,9 +1,11 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList } from "@/db/types";
+import type { MarkEntry } from "./review-marks";
+import { isFeatureOn } from "@/stores/flags";
 import { getDayStartISO, getLogicalToday, shiftDay } from "./day-boundary";
+import { isCourseList, SMART_PREFIX, smartListIdFor } from "./list-scope";
 import { answersWith } from "./practice-stats";
 
-export const SMART_PREFIX = "_smart_";
 export const MARKED_PREFIX = "_marked_";
 
 // 7-day half-life for time-decay of flag/fail events. Flagged-today events
@@ -16,10 +18,6 @@ export const PRIORITY_HALF_LIFE_DAYS = 7;
 // rank slots before overflowing into the present.
 const PRIORITY_BASE_ISO = "2000-01-01T00:00:00.000Z";
 const PRIORITY_BASE_MS = Date.parse(PRIORITY_BASE_ISO);
-
-export function smartListIdFor(sourceListId: string): string {
-  return `${SMART_PREFIX}${sourceListId}`;
-}
 
 export function sourceListIdFromSmart(smartListId: string): string | null {
   return smartListId.startsWith(SMART_PREFIX) ? smartListId.slice(SMART_PREFIX.length) : null;
@@ -35,6 +33,37 @@ export function isMarkedListId(id: string | null | undefined): boolean {
 
 export function isEphemeralListId(id: string | null | undefined): boolean {
   return isSmartListId(id) || isMarkedListId(id);
+}
+
+type FlaggedWord = Pick<MarkEntry, "entryId" | "kanjiLiteral">;
+const flagKey = (word: FlaggedWord) => word.kanjiLiteral ?? String(word.entryId);
+
+/**
+ * Where the answer to each word is to be stored: the description of a `_marked_` list, which is
+ * never shown. Hard can also flag a word in a temporary list, and only a `_smart_` one tells
+ * where the word is from. While the course is off none is stored in its lists, whose answers
+ * count nowhere then.
+ */
+export function describeFlags(marks: MarkEntry[]): string {
+  const hasRtk = isFeatureOn("rtk");
+  const storedIn = ({ listId }: MarkEntry) =>
+    listId && !isMarkedListId(listId) && (hasRtk || !isCourseList(listId))
+      ? smartListIdFor(sourceListIdFromSmart(listId) ?? listId)
+      : null;
+  return JSON.stringify(Object.fromEntries(marks.map((mark) => [flagKey(mark), storedIn(mark)])));
+}
+
+/**
+ * Where an answer in Marked for Review is stored: with those of the Smart Review of the list
+ * the word was flagged in. A session goes there if all its words are from that one list.
+ * Null for any other list, or if nobody knows.
+ */
+export function listFlaggedIn(list: WordList | undefined, word?: FlaggedWord): string | null {
+  if (!list?.description || !isMarkedListId(list.id)) return null;
+  const storedIn: Record<string, string | null> = JSON.parse(list.description);
+  if (word) return storedIn[flagKey(word)] ?? null;
+  const all = new Set(Object.values(storedIn));
+  return all.size === 1 ? [...all][0] : null;
 }
 
 /** Lookback window in logical days; `null` means every retained flag. */
@@ -87,8 +116,8 @@ export async function countMarkedInWindow(
  *
  * Selection: distinct cards flagged on `sourceListId` within the window.
  * Score: time-decayed sum of flag events (within window) + wrong answers
- *   (all-time, on the source list, in every mode). Half-life is
- *   PRIORITY_HALF_LIFE_DAYS.
+ *   (all-time, on the source list, in its Smart Review or in Marked for Review, in every
+ *   mode). Half-life is PRIORITY_HALF_LIFE_DAYS.
  * Sort: score DESC, tie-break by most recent flag DESC.
  *
  * Exported for testability; callers normally use `getOrCreateSmartList`.
@@ -181,6 +210,7 @@ export async function insertEphemeralList(
   name: string,
   sourceList: WordList | undefined,
   now: string,
+  description = "",
 ): Promise<void> {
   await userDb.runAsync(
     `INSERT OR IGNORE INTO lists (
@@ -191,10 +221,11 @@ export async function insertEphemeralList(
        disable_flip_animation, disable_swipe_animation,
        is_default, learning_steps, relearning_steps,
        created_at, updated_at
-     ) VALUES (?, ?, '', 'simple_srs', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)`,
+     ) VALUES (?, ?, ?, 'simple_srs', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)`,
     [
       id,
       name,
+      description,
       JSON.stringify(sourceList?.frontFaces ?? ["kanji"]),
       JSON.stringify(sourceList?.backFaces ?? ["english"]),
       sourceList?.autoPlayAudio ? 1 : 0,

@@ -1,0 +1,309 @@
+/**
+ * The reading of a count that is no word of the dictionary: 18歳 じゅうはっさい, 三冊 さんさつ.
+ *
+ * It is the number up to its last digit and the reading that the counter has with that digit,
+ * so nothing is read by rule but where the two meet. See docs/reader-lookup-decisions.md.
+ */
+import type { ReaderSqlDb } from "./backend";
+import { isOfNumber, kanjiNumeralReading, NUMERAL, numberInKanji } from "./numerals";
+import type { ReaderDictEntry } from "./types";
+
+/** The counters whose every count from 11 to 999 was checked. A wrong reading is worse than none. */
+const COUNTERS: Record<string, string> = {
+  年: "ねん",
+  歳: "さい",
+  才: "さい",
+  円: "えん",
+  人: "にん",
+  分: "ふん",
+  世紀: "せいき",
+  度: "ど",
+  代: "だい",
+  名: "めい",
+  番: "ばん",
+  回: "かい",
+  冊: "さつ",
+  号: "ごう",
+  倍: "ばい",
+  本: "ほん",
+  枚: "まい",
+  個: "こ",
+  点: "てん",
+  匹: "ひき",
+  階: "かい",
+  時間: "じかん",
+  週間: "しゅうかん",
+  ヶ月: "かげつ",
+  ヵ月: "かげつ",
+  カ月: "かげつ",
+  ケ月: "かげつ",
+  か月: "かげつ",
+  箇月: "かげつ",
+  個月: "かげつ",
+  台: "だい",
+  秒: "びょう",
+  種類: "しゅるい",
+};
+
+/** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
+const UNCHANGING = new Set(["番", "号"]);
+
+const ONE_TO_TEN = "一二三四五六七八九十";
+const ANY_COUNTER = `(${Object.keys(COUNTERS)
+  .sort((a, b) => b.length - a.length)
+  .join("|")})`;
+const ANY_NUMBER =
+  "([0-9０-９〇一二三四五六七八九十百千万億兆][0-9０-９,，〇一二三四五六七八九十百千万億兆]*)";
+const COUNT = new RegExp(ANY_NUMBER + ANY_COUNTER, "g");
+const ONLY_COUNT = new RegExp(`^${ANY_NUMBER}${ANY_COUNTER}$`);
+const COUNTER_NEXT = new RegExp(`^${ANY_COUNTER}`);
+
+export interface CountOnPage {
+  start: number;
+  end: number;
+  /** In kanji, however the page writes it. */
+  number: string;
+  counter: string;
+  /** How the counter is read on its own. */
+  counterReading: string;
+  /** 五歳 in 十四、五歳 is no count by itself. */
+  isRestOfRange: boolean;
+}
+
+/**
+ * Where a number goes on over the bar between two characters. It does not in 3|四半期, １．|一般的,
+ * 万一|何か and 十|数える: 何, 数 and 幾 are of a number beside a power of ten only.
+ */
+const NUMBER_GOES_ON = new RegExp(
+  [
+    "[0-9０-９〇一二三四五六七八九十百千万億]\\|[0-9０-９十百千万億]",
+    "[〇一二三四五六七八九十百千万億]\\|[〇一二三四五六七八九]",
+    "[0-9０-９][.．]\\|[0-9０-９]",
+    "[何数數幾]\\|[十百千万億]",
+    "[十百千万億]\\|([何幾]|[数數](?![えへ]))",
+  ].join("|"),
+);
+
+/** A number, the one before it and the comma between them: 五 is fifteen in 十四、五歳. */
+const RANGE =
+  /([0-9０-９〇一二三四五六七八九十百千万億兆]+)[、,，・]([0-9０-９〇一二三四五六七八九十百千万億][0-9０-９,，〇一二三四五六七八九十百千万億]*)$/;
+const POWERS = ["", "十", "百", "千", "万", "億"];
+
+/** Whether `number` only goes on from the end of the one before: 十四、五, 百四、五十. Not 二、三 or 10、11. */
+export function isRestOfRange(before: string, number: string): boolean {
+  const [, first, second] = RANGE.exec(before + number) ?? [];
+  if (!first || second !== number) return false;
+  if (/兆./.test(first)) return true;
+  const [, power, last] =
+    /([十百千万億])([一二三四五六七八])$/.exec(numberInKanji(first) ?? "") ?? [];
+  // In 十四、五万 the 万 is of both.
+  const [, next, nextPower] =
+    /^([二三四五六七八九])([十百千]?)[万億]?$/.exec(numberInKanji(second) ?? "") ?? [];
+  return (
+    ONE_TO_TEN.indexOf(next) === ONE_TO_TEN.indexOf(last) + 1 &&
+    POWERS.indexOf(nextPower) < POWERS.indexOf(power)
+  );
+}
+
+/**
+ * Whether the span begins inside a number and runs on past it: 二人 in 十二人, 5倍 in 3.5倍,
+ * 十人 in 何十人, 三人 in 十二、三人. That is a smaller count than the page has. 二 and 十二 stay inside the number.
+ */
+export function beginsInsideNumber(before: string, span: string): boolean {
+  if ([...span].every(isOfNumber)) return false;
+  const [number] = /^([0-9０-９]+|[一二三四五六七八九十百千]+)/.exec(span) ?? [];
+  return (
+    NUMBER_GOES_ON.test(`${before.slice(-2)}|${span}`) ||
+    (!!number && isRestOfRange(before, number))
+  );
+}
+
+/**
+ * What may begin in the counter and run on behind the count, 番組 in 3番組 and 年間 in 20年間. If one is a
+ * common word it is no count. 目, 中 and 頃 are of the whole count: 十二人目 is not 人目, the public
+ * eye, 10人中 not 人中, in public, and 2005年頃 not 年頃, of age. 月間 is no word in 六ヶ月間.
+ */
+export function wordsOutOfCounter(counter: string, behind: string): string[] {
+  const after = /^(?![目中頃])[\u4e00-\u9fff]{0,3}/.exec(behind)?.[0] ?? "";
+  return [...after].map((_, to) => counter + after.slice(0, to + 1));
+}
+
+/** Whether how `surface` stands between others can matter: it has a number in it, or a counter in front. */
+export function concernsCount(surface: string): boolean {
+  return NUMERAL.test(surface) || surface.startsWith("何") || COUNTER_NEXT.test(surface);
+}
+
+/** How a counter is read by itself behind a number that is not read with it, 人 in 何百人. */
+export function counterBehindNumber(before: string, surface: string): string | null {
+  return isOfNumber(before.slice(-1)) ? (COUNTERS[surface] ?? null) : null;
+}
+
+/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. */
+export function numberBeforeCounter(surface: string, behind: string): string | null {
+  if (!COUNTER_NEXT.test(behind)) return null;
+  if (surface === "何") return "なん";
+  const number = numberInKanji(surface);
+  return number && kanjiNumeralReading(number);
+}
+
+/** 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. */
+export function readingBehindTime(before: string, char: string): string | null {
+  const isTime =
+    /[0-9０-９〇一二三四五六七八九十百千万億何数數幾半](世紀|年|[ヶヵカケか箇個]?月|週間|日|時間|分|秒)半?$/;
+  // 半分後で is あとで, half of it later.
+  if (!isTime.test(before) || (char === "後" && before.endsWith("半分"))) return null;
+  return { 後: "ご", 間: "かん" }[char] ?? null;
+}
+
+/** Whether `kana` behind a suffix begins no longer word: ご and に in 二日後に, not のちに, and not うしろ in 後ろ. */
+export function isParticleBehindSuffix(kana: string): boolean {
+  return /^([のがをにはへともでや]|から)$/.test(kana);
+}
+
+/** 第2 in 第21回 and 中1 in 中15人: a word that ends inside a number in digits. */
+export function endsInsideNumber(span: string, after: string): boolean {
+  return /[0-9０-９]$/.test(span) && /^[0-9０-９]/.test(after) && ![...span].every(isOfNumber);
+}
+
+/** ５０ in ５００ and １５ in １５００. What ends with the number is a part of it, 500 of 1500, and so is one digit. */
+export function stopsInsideDigits(span: string, after: string): boolean {
+  return /^[0-9０-９]{2,}$/.test(span) && /^[0-9０-９]/.test(after);
+}
+
+/** 中3, the third year of middle school, in 50人中3人: a word that ends inside a count. */
+export function endsInsideCount(text: string, start: number, end: number): boolean {
+  if (!NUMERAL.test(text.slice(start + 1, end))) return false;
+  const count = countAt(text, end - 1);
+  return !!count && count.start > start && count.end > end;
+}
+
+/** The count that is all of `surface`. */
+export function countOf(surface: string): CountOnPage | null {
+  const count = ONLY_COUNT.test(surface) ? countAt(surface, 0) : null;
+  return count?.end === surface.length ? count : null;
+}
+
+/** The count that the character at `at` is part of, unless its number is not all there or not one. */
+export function countAt(text: string, at: number): CountOnPage | null {
+  for (const match of text.matchAll(COUNT)) {
+    const [written, run, counter] = match;
+    const end = match.index + written.length;
+    if (at >= end) continue;
+    // 1,500円 is one number, but 2,3人 is two or three.
+    const digits = numberInKanji(run) ? run : run.slice(run.search(/[^,，]*$/));
+    const start = end - counter.length - digits.length;
+    const number = numberInKanji(digits);
+    if (at < start || !number) return null;
+    const before = text.slice(0, start);
+    // 何百人, 何一人 and 数10人. But 数 is of 日数 in 日数四週間.
+    if (/[何幾]$/.test(before)) return null;
+    if (/[数數]$/.test(before) && !/^[一二三四五六七八九]/.test(digits)) return null;
+    // 3.5倍 and 1・25倍.
+    if (/[0-9０-９〇一二三四五六七八九十百千万億][.．・]?$/.test(before)) return null;
+    // 1、500円 and 一、五〇〇円.
+    const isGroup = /^[0-9０-９〇一二三四五六七八九]{3}(?![0-9０-９〇一二三四五六七八九])/.test(
+      digits,
+    );
+    if (isGroup && /[0-9０-９〇一二三四五六七八九][,，、]$/.test(before)) return null;
+    // 40分の1, 五万分一 and 百万分率 are fractions, but 十五分一〇秒 and 十分一人で are not.
+    const isFraction =
+      /^([のノ][0-9０-９〇一二三四五六七八九十百千万億]|率|一(?![〇つ\u4e00-\u9fff]))/;
+    if (counter === "分" && isFraction.test(text.slice(end))) return null;
+    // Minutes have no 第, so 分 is of 分団 in 第2分団.
+    if (counter === "分" && before.endsWith("第")) return null;
+    return {
+      start,
+      end,
+      number,
+      counter,
+      counterReading: COUNTERS[counter],
+      isRestOfRange: isRestOfRange(before, digits),
+    };
+  }
+  return null;
+}
+
+/** How the counter is read with each of 1 to 10, or null where that is not known. */
+export async function readingsToTen(
+  { counter, counterReading }: Pick<CountOnPage, "counter" | "counterReading">,
+  extDb: ReaderSqlDb,
+  lookupOnce: (word: string) => Promise<ReaderDictEntry[]>,
+): Promise<string[] | null> {
+  const numbers = [...ONE_TO_TEN];
+  if (UNCHANGING.has(counter)) {
+    return numbers.map((number) => kanjiNumeralReading(number) + counterReading);
+  }
+  // The table has no 分 either, but the dictionary has １分 to １０分.
+  if (counter === "分") {
+    const words = [..."１２３４５６７８９", "１０"].map((number) => lookupOnce(`${number}分`));
+    const readings = (await Promise.all(words)).map((entries) => {
+      const kana = entries.flatMap((entry) => entry.kana.map(({ text }) => text));
+      // じゅっぷん rather than じっぷん, as the table has it with every counter.
+      return kana.find((text) => /[ふぷ]ん$/.test(text))?.replace(/^じっ/, "じゅっ");
+    });
+    return readings.every((reading) => reading !== undefined) ? readings : null;
+  }
+  const spelled = counter === "才" ? "歳" : counter.replace(/^[ヵカケか箇個]月$/, "ヶ月");
+  const rows = await extDb.getAllAsync<{ number_kanji: string; reading: string }>(
+    `SELECT number_kanji, reading FROM counter_readings WHERE counter_kanji = ? AND counter_reading = ?`,
+    [spelled, counterReading],
+  );
+  const known = new Map(rows.map((row) => [row.number_kanji, row.reading]));
+  return numbers.every((number) => known.has(number)) ? numbers.map((n) => known.get(n)!) : null;
+}
+
+/** 二十四 and さい: にじゅうよん up to the last digit, then what 四歳 is. */
+export function readingOfCount(number: string, counter: string, toTen: string[]): string | null {
+  const last = number.slice(-1);
+  const front = number.slice(0, -1);
+  const digit = ONE_TO_TEN.indexOf(last);
+  if (digit >= 0) {
+    if (!front) return toTen[digit];
+    // ひとり and ふたり, but じゅういちにん and じゅうににん.
+    const reading = counter === "人" && digit < 2 ? ["いちにん", "ににん"][digit] : toTen[digit];
+    return kanjiNumeralReading(front) + reading;
+  }
+  const whole = kanjiNumeralReading(number);
+  if (!whole) return null;
+  // 百 changes as 六 does, ろっぴき and ひゃっぴき, and 千 and 万 as 三, さんびき and せんびき.
+  const asSix = last === "百" || last === "億";
+  const [, joint, rest] =
+    (asSix ? /^ろ([くっ])(.+)$/ : /^さ(ん)(.+)$/).exec(toTen[asSix ? 5 : 2]) ?? [];
+  // 億 before a sound that changes is not sure, and 千階 is not せんがい as 三階 is さんがい.
+  if (!joint || (last === "億" && joint === "っ") || (counter === "階" && joint === "ん"))
+    return null;
+  return whole.slice(0, -1) + joint + rest;
+}
+
+export async function readCount(
+  count: CountOnPage,
+  extDb: ReaderSqlDb,
+  lookupOnce: (word: string) => Promise<ReaderDictEntry[]>,
+): Promise<string | null> {
+  const toTen = await readingsToTen(count, extDb, lookupOnce);
+  return toTen && readingOfCount(count.number, count.counter, toTen);
+}
+
+/** Counters that the dictionary does not tag as one. */
+const UNTAGGED =
+  /^(円|分|世紀|番|号|週|秒|月|時|文?字|里|割|匁|丈|尋|角|辺|進|方|夫|戦|言|パーセント)/;
+
+/**
+ * Whether a count can go on so behind 十, 百, 千, 万 or 億. 円 does in 千円, 貨 does not in 百貨店.
+ * 葉 is for leaves, but 千葉 is the place.
+ */
+export async function startsWithCounter(
+  text: string,
+  lookupOnce: (word: string) => Promise<ReaderDictEntry[]>,
+): Promise<boolean> {
+  if (text.startsWith("葉")) return false;
+  if (UNTAGGED.test(text)) return true;
+  for (let length = 1; length <= Math.min(3, text.length); length++) {
+    const entries = await lookupOnce(text.slice(0, length));
+    if (
+      entries.some(({ senses }) => senses.some(({ partOfSpeech }) => partOfSpeech.includes("ctr")))
+    )
+      return true;
+  }
+  return false;
+}

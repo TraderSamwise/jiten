@@ -1,3 +1,4 @@
+import { isJapaneseTextAt } from "../../japanese-reader-core/src/japanese-text";
 import { state } from "./state";
 import { textWalker } from "./text";
 import { withPreservedHighlight } from "./highlight";
@@ -63,21 +64,6 @@ function collectRuns(root: Node): { text: string; runs: TextRun[] } {
 }
 
 /**
- * The same character class the matcher uses to cut a page into runs. Copied
- * rather than imported: this bundle is standalone and has no dependencies.
- */
-function isJapaneseTextChar(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (
-    (code >= 0x3040 && code <= 0x30ff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0xff10 && code <= 0xff19) ||
-    (code >= 0x0030 && code <= 0x0039)
-  );
-}
-
-/**
  * Offsets are UTF-16 units throughout, which is what a DOM text node counts
  * in — so this scan indexes with `[i]` and never iterates with `for...of`.
  */
@@ -87,12 +73,12 @@ function findMatches(text: string, byRun: Map<string, [number, number][]>): Book
 
   let i = 0;
   while (i < text.length) {
-    if (!isJapaneseTextChar(text[i])) {
+    if (!isJapaneseTextAt(text, i)) {
       i++;
       continue;
     }
     let end = i;
-    while (end < text.length && isJapaneseTextChar(text[end])) end++;
+    while (end < text.length && isJapaneseTextAt(text, end)) end++;
     for (const span of byRun.get(text.slice(i, end)) ?? []) {
       const start = i + span[0];
       if (span[1] <= 0 || start + span[1] > end) continue;
@@ -108,8 +94,8 @@ function findMatches(text: string, byRun: Map<string, [number, number][]>): Book
  * The visible run the tap landed in, and where in it the tap was.
  *
  * The tap's own text window is fifteen characters back and twenty forward, so
- * it clips runs at both ends and fuses paragraphs — it cannot be used to look
- * a placement up. This reports the run itself.
+ * it clips runs at both ends and cannot be used to look a placement up. This
+ * reports the run itself.
  */
 export function tappedRun(node: Node, offset: number): { run: string; offset: number } | null {
   let block: Node = node;
@@ -126,12 +112,12 @@ export function tappedRun(node: Node, offset: number): { run: string; offset: nu
     if (current === node) at = text.length + offset;
     text += current.textContent ?? "";
   }
-  if (at < 0 || at >= text.length || !isJapaneseTextChar(text[at])) return null;
+  if (at < 0 || at >= text.length || !isJapaneseTextAt(text, at)) return null;
 
   let start = at;
-  while (start > 0 && isJapaneseTextChar(text[start - 1])) start--;
+  while (start > 0 && isJapaneseTextAt(text, start - 1)) start--;
   let end = at;
-  while (end < text.length && isJapaneseTextChar(text[end])) end++;
+  while (end < text.length && isJapaneseTextAt(text, end)) end++;
   return { run: text.slice(start, end), offset: at - start };
 }
 

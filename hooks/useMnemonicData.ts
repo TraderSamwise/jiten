@@ -6,19 +6,22 @@ import type { KanjiPrimitive } from "@/db/types";
 
 export interface MnemonicData {
   mnemonic: string | null;
+  /** What `{self}` stands for in the story: the keyword, or the meaning of a kanji without one. */
+  self: string | null;
   primaryKeywords: string[];
   primitives: KanjiPrimitive[];
 }
 
 const EMPTY: MnemonicData = {
   mnemonic: null,
+  self: null,
   primaryKeywords: [],
   primitives: [],
 };
 
 export function useMnemonicData(literal: string | null | undefined): MnemonicData {
   const userDb = useUserDb();
-  const { dictDb, strokesDb } = useDatabase();
+  const { dictDb, course } = useDatabase();
   const [data, setData] = useState<MnemonicData>(EMPTY);
 
   useEffect(() => {
@@ -40,6 +43,7 @@ export function useMnemonicData(literal: string | null | undefined): MnemonicDat
         // keyword face, which would otherwise silently show Heisig's instead.
         setData({
           mnemonic: null,
+          self: null,
           primaryKeywords: noteRow?.keyword ? [noteRow.keyword] : [],
           primitives: [],
         });
@@ -48,16 +52,18 @@ export function useMnemonicData(literal: string | null | undefined): MnemonicDat
 
       const [selfBatch, primitives] = await Promise.all([
         getKanjiBatchAsync(dictDb, [literal]),
-        strokesDb
-          ? getPrimitivesForKanjiAsync(strokesDb, literal)
+        course?.db
+          ? getPrimitivesForKanjiAsync(course.db, literal)
           : Promise.resolve<KanjiPrimitive[]>([]),
       ]);
       if (cancelled) return;
 
-      const kanji = selfBatch[0] ?? null;
-      const primaryKeywords = [noteRow?.keyword, kanji?.heisigKeyword].filter(Boolean) as string[];
+      const primaryKeywords = [noteRow?.keyword, course?.frames.get(literal)?.keyword].filter(
+        (keyword) => !!keyword,
+      ) as string[];
+      const self = primaryKeywords[0] ?? selfBatch[0]?.meanings[0] ?? null;
 
-      setData({ mnemonic, primaryKeywords, primitives });
+      setData({ mnemonic, self, primaryKeywords, primitives });
     })().catch(() => {
       if (!cancelled) setData(EMPTY);
     });
@@ -65,7 +71,7 @@ export function useMnemonicData(literal: string | null | undefined): MnemonicDat
     return () => {
       cancelled = true;
     };
-  }, [userDb, dictDb, strokesDb, literal]);
+  }, [userDb, dictDb, course, literal]);
 
   return data;
 }

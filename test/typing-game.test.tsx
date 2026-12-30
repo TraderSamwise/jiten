@@ -18,6 +18,7 @@ import {
   type StudyBench,
 } from "./study-screen";
 import * as search from "@/db/search";
+import { getDayShift } from "@/lib/day-boundary";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
 
 beforeEach(() => useStudyClock("2026-03-10T10:00:00Z"));
@@ -125,8 +126,10 @@ it("does not take Enter on a finished page for a hint to the next one", async ()
   await settle();
   await wait(1500);
   await type(reading(page()[0]));
-  const rows = await bench.db.getAllAsync("SELECT assisted FROM practice_events ORDER BY rowid");
-  expect(rows.at(-1)).toEqual({ assisted: 0 });
+  const rows = await bench.db.getAllAsync(
+    "SELECT assisted, day_shift FROM practice_events ORDER BY rowid",
+  );
+  expect(rows.at(-1)).toEqual({ assisted: 0, day_shift: getDayShift(new Date(), 3) });
 });
 
 describe("a reading that could still go on", () => {

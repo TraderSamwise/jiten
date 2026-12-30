@@ -40,7 +40,9 @@ The reader uses `writing-mode: vertical-rl` — text flows top-to-bottom within 
 
 - **Column width**: `Math.floor(contentWidth / lineWidth) * lineWidth` where `lineWidth = fontSize * 1.5`. Snapped to whole lines so page boundaries never cut through text.
 - **Page navigation**: `scrollLeft = -((page - 1) * columnWidth)`. Negative because vertical-rl content overflows leftward.
+- **Begin padding**: `#begin-spacer` puts the line a book is opened at on the page grid. A place can be on any line, and without it the last page that can be scrolled to would lie off the pages being turned, so the turn to it would be short.
 - **End padding**: `#end-spacer` fills the last page, so that it can be scrolled to. The lines end where it starts. `scrollWidth` does not say where that is, because `.furigana-active p` is moved past the last line by a transform, and the padding lies under that.
+- **Scroll position**: only the script moves it. `overflow-anchor: none` keeps the browser from making up a second time for what is put in front of the page.
 - **No CSS columns**: This is NOT a CSS multi-column layout. It's a single block of vertical-rl content with horizontal overflow, paginated by JS-controlled scroll position.
 
 ## Content Virtualization
@@ -72,6 +74,7 @@ A report can cross on the bridge with a message that changes what it describes, 
 - `reloadContent` gives the page a new `sliceId`, and `ready`, `scroll`, `pageRendered` and `backPrefetchDone` send back the one the page holds. RN ignores a report about a slice it has replaced.
 - Positions on the bridge are global, because a prepend moves local ones within the same slice.
 - `reloadContent` for a repaint sets `keepPlace`. The page then stays where it is if the new slice holds that place, because RN has yet to hear of a turn that is animating or on its way. Anything else goes to `targetLocalChar`.
+- `reloadContent` sets `repeatTurns` when RN has not listened to the page so far: a page that iOS ended starts again at the place the book was opened at, and RN then sends it where the reader is. Pages turned until that arrives are turned again from there. A jump does not ask for it.
 - `scroll` says where its loaded content ends (`loadedEndChar`), because a forward prefetch moves the end after the page last looked.
 - `isLastPage` means nothing after what is shown. It is measured, because a page opened at a place is off the page grid and the page number can round up to the last one early.
 - A book that ships its own ruby is sent whole, with no `loadedEndChar`. The page counts it and reports the length, because only `placeWalker()` counts it the way positions are counted (`<rp>` text, line endings as parsed).
@@ -93,10 +96,13 @@ All char-offset functions use `state.pageEl` as the walker root (not `contentEl`
 | `nodeOffsetToAbsolute(node, offset)`       | DOM position → char index              |
 | `getTextFromPosition(node, offset, max)`   | Extract text forward from position     |
 | `getTextBeforePosition(node, offset, max)` | Extract text backward from position    |
-| `getAbsText(start, end)`                   | Extract text between absolute offsets  |
+| `getSelectedText(start, end)`              | A drag's text and what is around it    |
 | `placeToNodeOffset(n)`                     | Resolve a place → DOM node + offset    |
 | `placeToChar(n)`                           | The character at a place               |
 | `countPlaces()`                            | How long the loaded text is, in places |
+
+Those that extract text put a line break where the page starts a new line, which is no
+character of the page and not counted in `max`.
 
 ## Character Measurement
 
@@ -114,52 +120,31 @@ Same approach but returns the last visible char. Used to report reading progress
 
 Some characters (Japanese brackets `「」`, whitespace, certain punctuation) have **zero-size bounding rects** when measured at `scrollLeft=0` but render fine at their actual scroll position. `findRenderedChar(absOffset)` scans forward then backward (up to 50 chars) to find the nearest character with a non-zero bounding rect. Used as a proxy during alignment.
 
-## Alignment Algorithm (alignToTargetChar)
+## Alignment (alignToTargetChar)
 
-When the reader opens or font size changes, we need to place a specific character in the rightmost visible column. This is done by an iterative alignment loop.
+When the reader opens, or after a font change, resize or reload, a specific character has to be in the rightmost visible column.
 
-### Phase 1: Spacer adjustment
+1. Measure how far its line is into the content (`intoContent`, a multiple of the line width).
+2. `padBeginToGrid(intoContent)` pads the beginning by the least that makes that line start a page, and the end is padded to match.
+3. Scroll there. The offset is a multiple of `columnWidth`, and stays one with every page turned.
 
-A `<div class="back-spacer">` is prepended to `#page`. Its width shifts all text columns leftward. The algorithm adjusts the spacer width until the target character's distance from the right edge of `#page` (`D`) is a multiple of `columnWidth`:
-
-```
-remainder = D % columnWidth
-if remainder < 5px → aligned (target is at a column boundary)
-else → spacerWidth += ceil(columnWidth - remainder), retry
-```
-
-### Phase 2: Convergence verification
-
-After spacer alignment, navigate to the target page and measure MFVC. The MFVC gives the actual column-top character. If `findRenderedChar(mfvc) === alignTarget`, the alignment converged — the target char's column is the rightmost column.
-
-If not converged, re-align to the rendered proxy of MFVC and repeat (up to 5 rounds).
-
-### Fallback
-
-If Phase 1 can't measure the target (zero rect even after `findRenderedChar`), a ratio-based fallback estimates the page: `page = round((targetChar / totalChars) * totalPages)`.
-
-### Why convergence uses rendered proxies
-
-Consider: MFVC returns char 4780 (`「`), but our align target is 4781 (the first rendered char after `「`). Without proxy comparison, 4780 !== 4781 → round 1 tries to align 4780 → zero rect → fallback → wrong page. With proxies: `findRenderedChar(4780)` = 4781 = alignTarget → converged.
+A character with no box is stood in for by the nearest one that has one (`findRenderedChar`).
 
 ## Canonical Char Offset
 
 `state.canonicalCharOffset` stores the global char position from the DB, preserved until the user navigates to a different page. This prevents position drift:
 
-- Spacer insertion and backward prepend shift column boundaries, which can change MFVC by a few characters even though the visual position hasn't moved.
+- The place asked for need not be the first character of its line, which is what MFVC finds.
 - `reportScroll()` uses `canonicalCharOffset` (if set) instead of re-measuring MFVC.
 - Cleared (`-1`) when the user explicitly navigates (next/prev page, page jump).
 
 ## Backward Prepend Math
 
-When earlier content is prepended to `#page`, the spacer must be recalculated to keep the current page aligned:
+When earlier content is prepended to `#page`, the padding at the beginning is worked out again, so that pages start on the same lines as before:
 
 ```
-totalPrependWidth += newContentWidth
-remainder = totalPrependWidth % columnWidth
-spacerWidth = (remainder > 1) ? round(columnWidth - remainder) : 0
-pagesAdded = newTotalPrepPages - oldPrepPages
-currentPage += pagesAdded
+beginPad' = (beginPad - newContentWidth) mod columnWidth
+scroll' = scroll + newContentWidth + beginPad' - beginPad   (moves by whole pages)
 ```
 
 `sliceCharOffset` decreases by the prepended char count to keep global positions correct.
