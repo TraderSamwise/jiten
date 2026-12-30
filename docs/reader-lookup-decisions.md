@@ -2344,8 +2344,9 @@ word was right by the index in 338 and the earlier in 94. Behind a particle of o
 
 - **If the answer begins with の, が, を, に, は, へ, と, も, や, か or で** and the tap is on it, the next character is asked
   (`particleBeforeWord`). If a word begins there and reaches further, the particle is the answer, alone.
-- **Not where a sentence begins**, or behind a comma or an opening quote, as no particle stands there: とても良い天気だ is とても.
-  This changes no tap in the 4,000 sentences or in Bocchan.
+- **Not where a sentence begins**, or behind a pause or an opening quote, as only the と of a quotation stands there:
+  とても良い天気だ is とても. This changes no tap in the 4,000 sentences or in Bocchan, and in all of Tatoeba it mends 10 and gives up
+  2, とし 都市 for と in 、としばしば指摘される and とき in 、ときっぱり言った. だめだ…とおもった has とお 十 as before.
 - あなたは stays, as た of it is あなた to a tap. はい, はな and から stay where no longer word begins behind the は or か.
 - **It ends.** The next character is asked by `tapOnce`, which does not have this rule, so there is one tap more and
   never a third. A test has a row of particles where each begins a longer word than the one before.
@@ -2370,8 +2371,8 @@ character to every other in 500 sentences, asked more than 1.9 taps for a charac
 
 **Accepted, by name.** The counts are taps in all 152,571 Tatoeba sentences that have an index, unless it says otherwise:
 
-- のだ before そうだ, ろうか and けど is の. In a drag のだそうだ is の, だそう 出す and だ, and のだけれど has 抱く: 5 of 60,000 sentences.
-- には is に, the most frequent of all, 54 of 124 in 60,000 sentences: before はなれない, はもってこい, いろいろ, どうしても,
+- のだ before そうだ, ろうか and けど is の. In a drag のだそうだ is の, だそう 出す and だ, and のだけれど has 抱く: 6 of 60,000 sentences.
+- には is に, the most frequent of all, 54 of 119 in 60,000 sentences: before はなれない, はもってこい, いろいろ, どうしても,
   まったく and たいてい. The next word mostly survives, but not 大抵 in 夏にはたいてい.
 - とき is と, 36: before いつも and いくら, behind it がくる, and in ときちょうど 基調, ときよく 清い and ときのこと 茸.
 - のに is の, 14, のにたくさん and 私のに似ている. でも is で, 11, でもやって 催合う and でもめったに. もう 6, ので 6, から 5 and もし 1 are cut the
@@ -2379,9 +2380,9 @@ character to every other in 500 sentences, asked more than 1.9 taps for a charac
 - やろうとする is や and ろうとする 漏斗 "funnel", 9. やすいように is や and 水曜 "Wednesday", 2, and でたばかり で and 謀る, 2.
 - とても before 良い is と, and ても良い the next, 5: 発音がとても良い. At the start of a sentence it is whole.
 - はいって behind が, 山嵐がはいって来た, is は and いって来た. か月 in 6か月間 is か.
-- **Nouns in kana before a particle**: はこのなか is は and このなか, へやにある へ and 野にある, ときがある と and 気がある. Of 943 easy words
-  before 22 endings 102 taps of 19,699 are lost, in 61 words. Tatoeba has none, as it writes them in kanji, but books for
-  children have them, as へやじゅう with 野獣 "wild beast".
+- **Nouns in kana before a particle, inside a sentence**: 赤いはこのなか has は and このなか, 私のへやにある へ and 野にある, 行くときがある と and
+  気がある. Of 943 easy words before 22 endings, behind その, 215 taps of 18,417 are lost, in 98 words. Tatoeba has none, as it
+  writes them in kanji, but books for children have them, as へやじゅう with 野獣 "wild beast".
 
 **Not mended:** 彼はいつも and 私はとても疲れた, where the next character too says はい and はと. 運動をすると and なの.
 

@@ -2067,7 +2067,7 @@ async function particleBeforeWord(
 ): Promise<LookupResult | null> {
   if (!answer || answer.matchStart !== tapOffset || answer.matchedText.length < 2) return null;
   if (!PARTICLE_OF_ONE_KANA.test(answer.matchedText)) return null;
-  // No particle opens a sentence, so とても before 良い is とても there.
+  // Only the と of a quotation stands behind a pause, so とても before 良い is とても there.
   if (/(^|[\s、。，．！？!?…―「『（(])$/.test(text.slice(0, tapOffset))) return null;
   const next = tapOffset + 1;
   const [word] = await tapOnce(text, next, dictDb, extDb, undefined, caches);
