@@ -4,20 +4,12 @@
  * When a user repeatedly fails a word, checks whether they might be
  * confusing it with a visually similar word in the same list.
  *
- * Pure functions (isKanji, getKanaTemplate, etc.) are tested directly.
+ * Pure functions (getKanaTemplate, etc.) are tested directly.
  * findConfusedWords takes DB query functions as parameters to avoid
  * importing @/db modules (which need path aliases unavailable in vitest).
  */
 
-/** Check if a character is a CJK Unified Ideograph (kanji). */
-export function isKanji(ch: string): boolean {
-  const cp = ch.codePointAt(0) ?? 0;
-  return (
-    (cp >= 0x4e00 && cp <= 0x9fff) ||
-    (cp >= 0x3400 && cp <= 0x4dbf) ||
-    (cp >= 0x20000 && cp <= 0x2a6df)
-  );
-}
+import { isKanji } from "@tradersamwise/jiten-reader-core";
 
 export interface KanaTemplate {
   template: string[];

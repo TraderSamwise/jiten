@@ -387,7 +387,8 @@ On tap in the reader:
 3. `smartLookup()` finds the longest dictionary match from that position, using deinflection for conjugated verbs
 4. `selectionLookup()` handles drag-selected text, expanding boundaries to find longer matches
 5. `nameLookup()` searches the extended DB for proper nouns (when name mode is enabled)
-6. Result displayed in `DictionaryPopup`; matched text highlighted in reader via bridge message
+6. `tapInOldForms()` (`lookup-old-forms.ts`) asks again for the text in new forms where it has an old one: 讀者 is in the dictionary as 読者
+7. Result displayed in `DictionaryPopup`; matched text highlighted in reader via bridge message
 
 The scoring that picks _which_ match and _which_ entry — and the furigana
 resolution above it — is tuned against a committed corpus. See

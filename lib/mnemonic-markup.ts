@@ -1,3 +1,5 @@
+import { isKanji } from "@tradersamwise/jiten-reader-core";
+
 /**
  * Mnemonic markup language — pure parser/serializer.
  *
@@ -22,22 +24,11 @@ const SELF_TOKEN = "{self}";
 // from a `(target)` — see serializeMnemonicMarkup.
 const ESCAPABLE = "[]{}\\(";
 
-/** A single CJK ideograph (code-point aware, so astral Ext-B glyphs count as one). */
-function isSingleCJKGlyph(s: string): boolean {
-  const cps = Array.from(s);
-  if (cps.length !== 1) return false;
-  const cp = cps[0].codePointAt(0) ?? 0;
-  return (
-    (cp >= 0x3400 && cp <= 0x4dbf) ||
-    (cp >= 0x4e00 && cp <= 0x9fff) ||
-    (cp >= 0xf900 && cp <= 0xfaff) ||
-    (cp >= 0x20000 && cp <= 0x2a6df)
-  );
-}
+const isSingleKanji = (s: string) => [...s].length === 1 && isKanji(s);
 
 /** A target is only valid as `p<digits>` or a single CJK glyph — else `(...)` is literal prose. */
 export function isValidTarget(s: string): boolean {
-  return /^p\d+$/.test(s) || isSingleCJKGlyph(s);
+  return /^p\d+$/.test(s) || isSingleKanji(s);
 }
 
 export function parseMnemonicMarkup(src: string): MarkupNode[] {

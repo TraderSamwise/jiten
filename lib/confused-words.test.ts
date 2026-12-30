@@ -1,37 +1,12 @@
 import { describe, test, expect } from "vitest";
-import {
-  isKanji,
-  getKanaTemplate,
-  matchesKanaTemplate,
-  shouldCheckConfusion,
-} from "./confused-words";
-
-describe("isKanji", () => {
-  test("CJK characters return true", () => {
-    expect(isKanji("食")).toBe(true);
-    expect(isKanji("漢")).toBe(true);
-    expect(isKanji("字")).toBe(true);
-    expect(isKanji("活")).toBe(true);
-    expect(isKanji("気")).toBe(true);
-  });
-
-  test("hiragana/katakana return false", () => {
-    expect(isKanji("あ")).toBe(false);
-    expect(isKanji("べ")).toBe(false);
-    expect(isKanji("る")).toBe(false);
-    expect(isKanji("ア")).toBe(false);
-    expect(isKanji("カ")).toBe(false);
-  });
-
-  test("latin/numbers return false", () => {
-    expect(isKanji("a")).toBe(false);
-    expect(isKanji("Z")).toBe(false);
-    expect(isKanji("1")).toBe(false);
-    expect(isKanji("!")).toBe(false);
-  });
-});
+import { getKanaTemplate, matchesKanaTemplate, shouldCheckConfusion } from "./confused-words";
 
 describe("getKanaTemplate", () => {
+  test("takes kanji such as 𠮟 and 﨑 for kanji", () => {
+    expect(getKanaTemplate("𠮟る")?.template).toEqual(["K", "る"]);
+    expect(getKanaTemplate("山﨑")?.template).toEqual(["K", "K"]);
+  });
+
   test("食べる → template with kanji at position 0", () => {
     const result = getKanaTemplate("食べる");
     expect(result).toEqual({

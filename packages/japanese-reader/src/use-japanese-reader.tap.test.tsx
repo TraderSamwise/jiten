@@ -130,6 +130,18 @@ describeWithDb("useJapaneseReader tap lookup", () => {
     expect(result.current.lookupResults[0].matchedText).toBe("読む");
   });
 
+  test("a tap on the first character of a page finds a word in old forms", async () => {
+    const { result } = render();
+    await waitFor(() => expect(result.current.readerViewProps).not.toBeNull());
+
+    await result.current.readerViewProps!.onMessage(
+      JSON.stringify({ type: "tap", text: "讀者が", tapOffset: 0 }),
+    );
+
+    await waitFor(() => expect(result.current.lookupResults.length).toBeGreaterThan(0));
+    expect(result.current.lookupResults[0].matchedText).toBe("讀者");
+  });
+
   /**
    * Tapping takes the longest match and highlighting marks the smallest, so
    * the two name different words on the same characters. The page says 励み;
