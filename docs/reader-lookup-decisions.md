@@ -3171,7 +3171,8 @@ nothing had been measured. Now they ask the same functions, `wordOfLoneKanji`, `
      so 的 is まと and 歳 とし there, as on a tap. Alone is with no kanji or number beside it and
      no katakana in front, so ちゅう stays in 休暇中 and ダイエット中, and ねん in 3年.
      A counter is out even where it is as easy as the noun: a saved にん marked 110 places in 376 sentences with 人 and
-     marks 14 now. Of 3,260 kanji only 人 にん, 位 い and 羽 わ are concerned (JTN-180);
+     marks 14 now. Of 3,260 kanji only 人 にん, 位 い and 羽 わ are concerned (JTN-180). A space parts the number from its
+     counter, so 12 人 loses its にん too;
    - another verb with this spelling or form is more common or easier: 入る いる, 行った 行う.
 3. **Where nothing clearly tells them apart both stay**: two words that own a kanji on one level, かた and ほう, いえ and うち;
    two verbs that differ only in the number of senses, ひらく and あく; two nouns of one compound, しじょう and いちば.
