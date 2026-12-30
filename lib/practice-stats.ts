@@ -1,5 +1,4 @@
-import { cardsIn, isNotOfCourse, isWordIn, singleList } from "./list-scope";
-import { isFeatureOn } from "@/stores/flags";
+import { answersOf, cardsIn, EVERY_LIST, isWordIn, singleList } from "./list-scope";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import { getDayLabel, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
@@ -26,12 +25,13 @@ const EVENT_FOLLOWS_WITHIN = "+30 seconds";
  * than to choose among all answers afterwards.
  */
 export function answersWith(
-  match: Partial<Record<"list_id" | "entry_id" | "kanji_literal", unknown>>,
+  match: { list_id: string } | { entry_id: number; kanji_literal: string | null },
   words?: { sql: string; args: unknown[] },
 ) {
-  const where = Object.keys(match).map((column) => `${column} IS ?`);
+  const ofList = "list_id" in match ? answersOf(match.list_id) : null;
+  const where = ofList ? [ofList.clause] : Object.keys(match).map((column) => `${column} IS ?`);
   // In another list the same answer may have its event, and so may a copy of the review.
-  const sameList = "list_id" in match ? "AND +event.list_id IS card.list_id" : "";
+  const sameList = ofList ? "AND +event.list_id IS card.list_id" : "";
   const among = (table: string) =>
     words ? `AND (${table}.entry_id, COALESCE(${table}.kanji_literal, '')) IN (${words.sql})` : "";
   // The "+" keeps SQLite off the other indexes: by the time there are only a few to look at.
@@ -50,19 +50,8 @@ export function answersWith(
           AND event.reviewed_at BETWEEN review.reviewed_at
             AND strftime('%Y-%m-%dT%H:%M:%fZ', review.reviewed_at, '${EVENT_FOLLOWS_WITHIN}'))
     GROUP BY card.entry_id, card.kanji_literal, review.reviewed_at`;
-  const values = [...Object.values(match), ...(words?.args ?? [])];
+  const values = [...(ofList?.args ?? Object.values(match)), ...(words?.args ?? [])];
   return { sql, args: [...values, ...values] };
-}
-
-/**
- * SQL for what is of this list, or of all lists. The course is left out of all while it is off:
- * its reviews are in the lists of its lessons, and its drills in no list.
- */
-function inScope(listId?: string | null): { clause: string; args: string[] } {
-  if (listId) return { clause: "list_id = ?", args: [listId] };
-  if (isFeatureOn("rtk")) return { clause: "1", args: [] };
-  const isDrill = "list_id IS NULL AND COALESCE(practice_mode, '') LIKE 'rtk#_%' ESCAPE '#'";
-  return { clause: `${isNotOfCourse("list_id")} AND NOT (${isDrill})`, args: [] };
 }
 
 export interface LeechCard {
@@ -126,7 +115,7 @@ export async function getEntryPracticeStats(
             CASE WHEN COUNT(*) > 0 THEN CAST(SUM(correct) AS REAL) / COUNT(*) ELSE 0 END as accuracy,
             MAX(reviewed_at) as lastPracticed
      FROM (${answers.sql})`,
-    answers.args,
+    [...answers.args],
   );
   return row ?? { total: 0, correct: 0, accuracy: 0, lastPracticed: null };
 }
@@ -147,14 +136,14 @@ export async function getDailyActivity(
   resetHour: number = 0,
 ): Promise<DailyActivity[]> {
   const dayExpr = sqlDayExpr("reviewed_at", resetHour);
-  const scope = inScope(listId);
+  const answers = answersOf(listId);
   return userDb.getAllAsync<DailyActivity>(
     `SELECT ${dayExpr} as day, COUNT(*) as reviews, SUM(correct) as correct,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
-     WHERE reviewed_at >= date('now', '-${resetHour} hours', '-' || ? || ' days') AND ${scope.clause}
+     WHERE reviewed_at >= date('now', '-${resetHour} hours', '-' || ? || ' days') AND ${answers.clause}
      GROUP BY day ORDER BY day`,
-    [days, ...scope.args],
+    [days, ...answers.args],
   );
 }
 
@@ -176,13 +165,13 @@ export async function getRecentSessions(
   limit: number = 20,
   _resetHour: number = 0,
 ): Promise<SessionSummary[]> {
-  const scope = inScope(listId);
+  const answers = answersOf(listId);
   return userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
             started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
             correct_count as correctCount
-     FROM practice_sessions WHERE ${scope.clause} ORDER BY started_at DESC LIMIT ?`,
-    [...scope.args, limit],
+     FROM practice_sessions WHERE ${answers.clause} ORDER BY started_at DESC LIMIT ?`,
+    [...answers.args, limit],
   );
 }
 
@@ -227,7 +216,7 @@ export async function getTopConfusionPairs(
      FROM confusion_pairs LEFT JOIN (
        SELECT entry_id_a as a, entry_id_b as b, kanji_literal_a as kanji_a,
               kanji_literal_b as kanji_b, confusion_type as type,
-              SUM(${inScope().clause}) as counted, SUM(NOT (${inScope().clause})) as left_out
+              SUM(${answersOf().clause}) as counted, SUM(NOT (${answersOf().clause})) as left_out
        FROM confusion_events GROUP BY 1, 2, 3, 4, 5
      ) ON a = entry_id_a AND b = entry_id_b AND type = confusion_type
        AND kanji_a IS kanji_literal_a AND kanji_b IS kanji_literal_b
@@ -324,23 +313,23 @@ export async function getTodaySummary(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<TodaySummary> {
-  const scope = inScope(listId);
+  const answers = answersOf(listId);
   const today = getLogicalToday(resetHour);
   const dayExpr = sqlDayExpr("reviewed_at", resetHour);
   const dayExprStarted = sqlDayExpr("started_at", resetHour);
-  const params = [today, ...scope.args];
+  const params = [today, ...answers.args];
 
   const events = await userDb.getFirstAsync<{ reviews: number; correct: number; timeMs: number }>(
     `SELECT COUNT(*) as reviews, COALESCE(SUM(correct), 0) as correct,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
-     WHERE ${dayExpr} = ? AND ${scope.clause}`,
+     WHERE ${dayExpr} = ? AND ${answers.clause}`,
     params,
   );
 
   const sess = await userDb.getFirstAsync<{ sessions: number }>(
     `SELECT COUNT(*) as sessions FROM practice_sessions
-     WHERE ${dayExprStarted} = ? AND ${scope.clause}`,
+     WHERE ${dayExprStarted} = ? AND ${answers.clause}`,
     params,
   );
 
@@ -368,12 +357,12 @@ export async function getCurrentStreak(
   resetHour: number = 0,
 ): Promise<StreakInfo> {
   const dayExpr = sqlDayExpr("reviewed_at", resetHour);
-  const listFilter = listId ? "WHERE list_id = ?" : "";
-  const params = listId ? [listId] : [];
+  // A day with the course was a day of study also while it is off.
+  const answers = listId ? answersOf(listId) : EVERY_LIST;
 
   const days = await userDb.getAllAsync<{ day: string }>(
-    `SELECT DISTINCT ${dayExpr} as day FROM practice_events ${listFilter} ORDER BY day DESC`,
-    params,
+    `SELECT DISTINCT ${dayExpr} as day FROM practice_events WHERE ${answers.clause} ORDER BY day DESC`,
+    [...answers.args],
   );
 
   if (days.length === 0) return { current: 0, longest: 0 };
@@ -426,7 +415,8 @@ export async function getDayReviewEvents(
   resetHour: number = 0,
 ): Promise<DayReviewEvent[]> {
   const dayExpr = sqlDayExpr("reviewed_at", resetHour);
-  const scope = inScope(listId);
+  const answers = answersOf(listId);
+  const params = [day, ...answers.args];
   return userDb.getAllAsync<DayReviewEvent>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             session_id as sessionId, practice_mode as practiceMode,
@@ -434,9 +424,9 @@ export async function getDayReviewEvents(
             ${ANSWER_MS} as responseMs, typed_answer as typedAnswer,
             reviewed_at as reviewedAt
      FROM practice_events
-     WHERE ${dayExpr} = ? AND ${scope.clause}
+     WHERE ${dayExpr} = ? AND ${answers.clause}
      ORDER BY reviewed_at ASC`,
-    [day, ...scope.args],
+    params,
   );
 }
 
@@ -473,11 +463,11 @@ export async function getDaySessionsWithEvents(
   if (events.length === 0) return [];
 
   // Not by day: a session begun before the reset hour has answers on two of them.
-  const listFilter = listId ? "AND list_id = ?" : "";
-  const ofThese = `session_id IN (SELECT value FROM json_each(?)) ${listFilter}`;
+  const answers = answersOf(listId);
+  const ofThese = `session_id IN (SELECT value FROM json_each(?)) AND ${answers.clause}`;
   const args = [
     JSON.stringify([...new Set(events.map((e) => e.sessionId).filter((id) => id != null))]),
-    ...(listId ? [listId] : []),
+    ...answers.args,
   ];
   const sessionRows = await userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
@@ -589,16 +579,17 @@ export async function getConfusionEventsForDay(
   resetHour: number = 0,
 ): Promise<ConfusionEventResult[]> {
   const dayExpr = sqlDayExpr("confused_at", resetHour);
-  const scope = inScope(listId);
+  const answers = answersOf(listId);
+  const params = [day, ...answers.args];
   return userDb.getAllAsync<ConfusionEventResult>(
     `SELECT entry_id_a as entryIdA, kanji_literal_a as kanjiLiteralA,
             entry_id_b as entryIdB, kanji_literal_b as kanjiLiteralB,
             confusion_type as confusionType, list_id as listId,
             practice_mode as practiceMode, confused_at as confusedAt
      FROM confusion_events
-     WHERE ${dayExpr} = ? AND ${scope.clause}
+     WHERE ${dayExpr} = ? AND ${answers.clause}
      ORDER BY confused_at ASC`,
-    [day, ...scope.args],
+    params,
   );
 }
 

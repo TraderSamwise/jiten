@@ -52,7 +52,8 @@ import {
 import { sortRowsByDictKey } from "@/lib/list-sort-keys";
 import { ExportListModal } from "@/components/ExportListModal";
 import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
-import { countDueCards, countNewWords } from "@/db/missing-cards";
+import { countDueCards } from "@/db/missing-cards";
+import { countNewWordsToday } from "@/db/new-words";
 import { useSync } from "@/db/sync-provider";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
@@ -133,7 +134,9 @@ function ListDetailScreen() {
   const [reviewCount, setReviewCount] = useState(0);
   const dayResetHour = useAtomValue(dayResetHourAtom);
   const recount = useRecount(dayResetHour);
-  const [newCount, setNewCount] = useState(0);
+  /** Of an FSRS list: those a session asks today, and all there are. */
+  const [newWords, setNewWords] = useState({ left: 0, unseen: 0 });
+  const newCount = newWords.left;
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
   useSearchInAddress(search);
@@ -306,7 +309,7 @@ function ListDetailScreen() {
       updateStudyCount(() => isCurrent);
     } else {
       setReviewCount(0);
-      setNewCount(0);
+      setNewWords({ left: 0, unseen: 0 });
     }
     return () => {
       isCurrent = false;
@@ -328,13 +331,13 @@ function ListDetailScreen() {
     if (list.flashcardMode === "add_order") {
       const remaining = totalCount - (list.studyPosition ?? 0);
       setReviewCount(Math.max(0, remaining));
-      setNewCount(0);
+      setNewWords({ left: 0, unseen: 0 });
     } else {
       const due = await countDueCards(userDb, id, dayResetHour);
-      const unseen = await countNewWords(userDb, id);
+      const words = await countNewWordsToday(userDb, id, dayResetHour);
       if (!isCurrent()) return;
       setReviewCount(due);
-      setNewCount(unseen);
+      setNewWords(words);
     }
   }
 
@@ -848,7 +851,7 @@ function ListDetailScreen() {
             disabled={
               studyLoading ||
               (list?.flashcardMode === "srs"
-                ? reviewCount === 0 && newCount === 0
+                ? reviewCount === 0 && newWords.unseen === 0 // a session can add more for today
                 : totalCount === 0)
             }
             style={studyLoading ? { opacity: 1 } : undefined}

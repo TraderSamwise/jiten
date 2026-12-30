@@ -150,6 +150,9 @@ it("counts the answers of the course among those of all lists only with it", asy
     // A drill of the course, and a review of one of its lessons.
     [null, "rtk_write", "s3"],
     ["default-rtk-lesson-1", "flashcard", "s4"],
+    // Its Smart Review, and that of a list of the learner's own.
+    ["_smart_default-rtk-lesson-1", "flashcard", "s5"],
+    ["_smart_mine", "flashcard", "s6"],
   ];
   for (const [list, mode, session] of answers) {
     await db.runAsync(
@@ -174,15 +177,24 @@ it("counts the answers of the course among those of all lists only with it", asy
   });
   setFlag(false);
   expect(await counted()).toEqual({
-    today: 2,
-    sessions: 2,
-    activity: [2],
-    recent: ["s1", "s2"],
-    day: ["s1", "s2"],
+    today: 3,
+    sessions: 3,
+    activity: [3],
+    recent: ["s1", "s2", "s6"],
+    day: ["s1", "s2", "s6"],
     streak: 1,
   });
+  // A day on which only the course was studied counts for the streak all the same.
+  await db.runAsync("DELETE FROM practice_events WHERE id IN ('s1', 's2', 's6')");
+  expect(await counted()).toMatchObject({ today: 0, streak: 1 });
+  for (const [list, mode, session] of answers)
+    await db.runAsync(
+      `INSERT OR IGNORE INTO practice_events (id, entry_id, list_id, practice_mode, correct, session_id, reviewed_at)
+       VALUES (?, 0, ?, ?, 1, ?, ?)`,
+      [session, list, mode, session, NOW],
+    );
   setFlag(true);
-  expect(await counted()).toMatchObject({ today: 4, sessions: 4, activity: [4] });
+  expect(await counted()).toMatchObject({ today: 6, sessions: 6, activity: [6] });
 });
 
 it("deletes the progress in the course only when it is named, or with everything", async () => {
@@ -200,7 +212,7 @@ it("deletes the progress in the course only when it is named, or with everything
   setFlag(false);
 
   await progress();
-  let view = render(<DeleteDataModal visible onClose={() => {}} isSignedIn={false} />);
+  let view = render(<DeleteDataModal visible onClose={() => {}} />);
   expect(text()).not.toMatch(/course/i);
   fireEvent.click(screen.getAllByRole("switch")[1]);
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -208,14 +220,14 @@ it("deletes the progress in the course only when it is named, or with everything
   expect(await isKept()).toBe(true);
   view.unmount();
 
-  view = render(<DeleteDataModal visible onClose={() => {}} isSignedIn={false} />);
+  view = render(<DeleteDataModal visible onClose={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   await settle();
   expect(await isKept()).toBe(false);
   view.unmount();
 
   setFlag(true);
-  render(<DeleteDataModal visible onClose={() => {}} isSignedIn={false} />);
+  render(<DeleteDataModal visible onClose={() => {}} />);
   expect(text()).toContain("Course Progress");
 });
 
