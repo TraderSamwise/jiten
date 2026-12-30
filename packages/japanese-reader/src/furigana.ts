@@ -483,7 +483,7 @@ async function batchLookup(
     const best = bestMatchOf(word, ids);
     if (!best) continue;
     const withEnding = (entryMask: number, reasons: readonly string[]) => {
-      // Any noun can stand before する, so the usual one is meant there too.
+      // Any noun can stand before する, so the usual one is meant there too. A noun has no class.
       const isNoun = (id: number) => reasons.includes(SURU_NOUN_REASON) && typeMaskOf(id) === 0;
       const taking = ids.filter((id) => (typeMaskOf(id) & entryMask) !== 0 || isNoun(id));
       return taking.length === ids.length ? best : bestMatchOf(word, taking);

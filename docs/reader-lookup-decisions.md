@@ -955,12 +955,20 @@ A tap has 向って, 居ります and 勝てない right, but still answers 話�
 | the 75,399 forms           |           75,399 |               174 |     0 |     288 |
 
 The five that are left are right: 極まってる, 胡座する あぐら and 来れてない. All 55 changes in the texts were read, and 53 are better. Of the forms 178 have
-another reading and the rest another level or pattern. Of the 67,299 surfaces of Bocchan 23 change, and `yarn sweep:render`
+another reading, a few a worse one that is named below, and the rest another level or pattern. Of the 67,299 surfaces of Bocchan 23 change, and `yarn sweep:render`
 has 11 of 100 chunks changed. No more queries, and no difference in time that could be measured. The marks of saved words follow what is printed: 向って, 居り,
 勝てない and 話している are marked again, and 話 in 話している no longer.
 
 **Accepted, by name:** 翔けて has はばた where it had か, since the dictionary has no class for 翔ける that takes て. 点て was ともて
-and is たて, in 燈明が点て, and neither is right. 作して is なして and no longer さくして.
+and is たて, in 燈明が点て, and neither is right. 作して is なして and no longer さくして. Four more were found by trying words, three of them
+in none of 1.5 million characters:
+
+- **礼した, 礼して and 礼します have らい** and no longer れい: 礼す らいす is as near as 礼 with する. 礼する still has れい.
+- **没した, 没して and 没します have もっ** where they had ぼつ, and ぼっ is right. 没している is ぼっ now.
+- **仲良ければ has なかい** and no longer なかよ, as 仲良かった had before: なかいい is the first reading of 仲良い.
+- **入れり has はい** and no longer い, once in the books: 入れる has no form in り.
+
+That a word is rare is no reason to leave it out here: 祝す しゅくす is not common either, and 祝して would be いわいして again.
 
 ### A lone kanji is the word it is the usual spelling of
 

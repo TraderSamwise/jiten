@@ -247,7 +247,7 @@ export function isClearlyFormOf(
 interface FormOfWord {
   /** Whether its entry takes the ending that is on the page. */
   takesEnding: boolean;
-  /** Whether the dictionary says how it inflects. It does for no noun and no adverb. */
+  /** Whether it has a class that some rule undoes. Nouns, adverbs and verbs of old classes have none. */
   inflects: boolean;
   /** How many endings were undone to reach it. */
   steps: number;
