@@ -607,6 +607,8 @@ wrong word to another. By the frequency of the words in Tatoeba, 362 readings ar
   同期, たよう 多様 to 多用, こじ 孤児 to 誇示, ふきょう 不況 to 布教, しば 芝 to 柴, げんそく 原則 to 減速, じっせん 実践 to 実戦. About 80 more are rarer, such as せいざ 星座 to 正座 and けいご
   敬語 to 警護.
 - Where both take する, the easier may be the wrong one: かいてんしている 回転 to 開店, さいかいした 再会 to 再開, こうぎした 抗議 to 講義, ほかんした 保管 to 補完.
+- In kana 思想 looks like しそう of する: せいようしそう is 静養 and not 西洋. So do 下, 左折 and 支店 behind きのう in a drag over that word alone, where a tap
+  had 機能 before.
 - The right word may go from second to third, where the first one was wrong before: おく 奥, after 置く and now 億, から 殻, after the particle
   and now 空, けん 券, after 兼 and now 剣.
 - 棟, 射精, 部隊 and 殊勝 are listed as easier than 胸, 写生, 舞台 and 首相, and are far rarer. They count as having no level
