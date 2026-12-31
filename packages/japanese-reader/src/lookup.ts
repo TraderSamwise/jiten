@@ -2834,8 +2834,11 @@ const isOftenBehindParticle = ({ word, reasons }: TapCandidate) =>
 /** Forms of する, which are too short and too many to be found as the word behind a particle. */
 const NI_AND_SURU = /^にし[てたなま]/;
 
-/** 気がつく, 気がする, 気が済む and 気が合う, いないときがついた, as 時がつく and so on are not said. Not ときがある and ときがたつ. */
-const KI_GA_PHRASE = /^きが(?:つ[いかくけこ]|す[るむまん]|し[たてなま]|あ[うわい])/;
+/**
+ * Phrases with 気が behind と, いないと|きがついた, where とき could be 時. Not what is said of 時: ときがある, ときがくる,
+ * ときがたつ, ときがすぎる and ときがつづく.
+ */
+const KI_GA_PHRASE = /^きが(?!あ[るっり]|き[たてま]|くる|た[つちっ]|すぎ|つづ|な[いか])/;
 
 interface WordBehindParticle {
   end: number;
