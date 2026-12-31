@@ -994,7 +994,7 @@ jmdict_id,kanji,reading,waller_level,freq_rank,freq_level,audit_level,reason
 1563960,傲慢,ごうまん,,3918,4,1,"Word of written stories, rare in speech"
 1606630,わが国,わがくに,,3924,4,2,Abstract or formal word of news and work
 1226550,詰め込む,つめこむ,,3931,4,2,"Common in speech, but beyond the basics"
-1578075,脅かす,おびやかす,,3956,4,1,Abstract or formal word of news and work
+1578075,脅かす,おびやかす,,3956,4,4,"Stays, though it is harder: below N4 the page would read it おどかす, the rarer"
 1264350,言うまでもない,いうまでもない,,3964,4,2,Grammar or set phrase
 2600500,その辺,そのへん,,3970,4,3,Everyday word
 1262950,幻想,げんそう,,3972,4,2,"Word of written stories, rare in speech"
@@ -1025,3 +1025,5 @@ jmdict_id,kanji,reading,waller_level,freq_rank,freq_level,audit_level,reason
 1514310,歩き回る,あるきまわる,,4140,4,3,Made of basic words and understood from them
 1535580,目的地,もくてきち,,4141,4,3,Abstract or formal word of news and work
 1175170,駅前,えきまえ,,4153,4,4,Everyday word
+1223970,軌跡,きせき,,6994,3,1,Locus or tracks: written word; it came before 奇跡 for きせき
+1306000,使者,ししゃ,,5717,3,1,Messenger: written word; it came before 死者 for ししゃ

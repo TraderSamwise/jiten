@@ -4,7 +4,7 @@ A JLPT-level classification for **all 22,575 common JMdict entries** and 15 more
 
 1. **Manual audit overrides** — human + LLM reviewed corrections, to Waller misclassifications and to basic levels that came from frequency
 2. **Jonathan Waller's JLPT vocab lists** — community-verified, ~7,738 words
-3. **Frequency-based ranking** — fallback for the remaining 14,344 words, N3 at the easiest
+3. **Frequency-based ranking** — fallback for the remaining 14,342 words, N3 at the easiest
 
 ## Why a three-layer approach?
 
@@ -84,9 +84,9 @@ A later round, `jlpt-audit-reading.csv`, takes back three judgements that were m
 Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after Waller and the audit. That gave 1,010 words a basic level that no list gives them, 部隊 and 兵 among them. Measured on the 7,212 words that Waller has, the frequency estimate is two levels or more off for 27%. So all of them were read one by one, as a learner meets them and not by rank, and are in `jlpt-audit-frequency.csv`:
 
 - **First the 484** that the word index of [Tatoeba](https://tatoeba.org/downloads) (CC BY 2.0 FR, used to find them, not copied) has two levels or more harder. エアコン and 迷う stay basic, 部隊, 騎士 and 陛下 do not. With them 殊勝, which came before 首相 for しゅしょう, and two words that go with others.
-- **Then the other 524.** Of these 394 are harder now, 122 stay, and 8 are easier, each with its reason: 日本語 and 日本人 are of the first weeks.
+- **Then the other 524.** Of these 393 are harder now, 123 stay, and 8 are easier, each with its reason: 日本語 and 日本人 are of the first weeks. With them 軌跡 and 使者, which came before 奇跡 and 死者 in kana.
 - **Where in doubt, one level harder** rather than three. Partners are alike: 前方 and 後方, 可能 and 可能性, 三人 and 四人.
-- **A level also orders words of one spelling.** At N2 主 ぬし lost its furigana to しゅ, and at N3 市場 しじょう to いちば. So ぬし is N3 and しじょう stays N4.
+- **A level also orders words of one spelling.** At N2 主 ぬし lost its furigana to しゅ, at N3 市場 しじょう to いちば, and 脅かす おびやかす to おどかす. So ぬし is N3, and the other two stay N4, though 脅かす is harder. They can get their own level once the order no longer goes by it.
 - **A second reader** judged 100 words of each part without seeing a level. Of the first 53 were the same and 47 one apart, of the second 83 and 17. They then read all of them, and most of what they would change was taken in.
 
 The file also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
@@ -103,7 +103,7 @@ Of the 7,212 unique Waller entries (after deduplication), 2,673 agree with frequ
 
 ### 3. Fallback: frequency-based ranking
 
-For the 14,344 common JMdict entries not covered by Waller or audit, JLPT levels are assigned based on combined frequency data:
+For the 14,342 common JMdict entries not covered by Waller or audit, JLPT levels are assigned based on combined frequency data:
 
 1. **JPDB frequency list** (primary signal) — frequency rankings from a corpus of anime, novels, visual novels, and other Japanese media. Lemma-based: all conjugations grouped under dictionary form.
    - Source: [MarvNC/jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list)

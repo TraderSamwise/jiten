@@ -3954,7 +3954,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1251870,繋がり,つながり,2,3953,waller
 1269140,呉れ呉れも,くれぐれも,2,3954,waller
 1482340,番組,ばんぐみ,4,3955,waller
-1578075,脅かす,おびやかす,1,3956,audit
+1578075,脅かす,おびやかす,4,3956,audit
 1009160,何方も,どちらも,4,3957,audit
 1612520,密か,ひそか,1,3958,waller
 1403110,像,ぞう,1,3959,waller
@@ -5715,7 +5715,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1508570,閉じこもる,とじこもる,3,5714,frequency
 1225940,蟻,あり,3,5715,frequency
 1310290,支部,しぶ,3,5716,frequency
-1306000,使者,ししゃ,3,5717,frequency
+1306000,使者,ししゃ,1,5717,audit
 1499580,封,ふう,1,5718,waller
 1463500,賑わう,にぎわう,1,5719,waller
 1459830,縄,なわ,3,5720,waller
@@ -6992,7 +6992,7 @@ jmdict_id,kanji,reading,jlpt_level,frequency_rank,source
 1101650,,パチパチ,3,6991,frequency
 1203460,外観,がいかん,1,6992,waller
 1402420,走り,はしり,3,6993,frequency
-1223970,軌跡,きせき,3,6994,frequency
+1223970,軌跡,きせき,1,6994,audit
 1154550,暗示,あんじ,1,6995,waller
 1108210,,ファッション,3,6996,frequency
 1497870,腐敗,ふはい,1,6997,waller
