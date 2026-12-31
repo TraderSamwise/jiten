@@ -718,7 +718,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 The JLPT, school grade and RTK lists are made on the device from its dictionary, by `seedDefaultListsIfNeeded()`, the RTK ones only with [the course](#without-the-course-rtk) and as soon as it is there. That is 72 lists with 28,000 words: about 0.7 s in the SQLite worker on a Mac. So it is not part of the start, but waits until a page needs them:
 
-- **The Lists page** calls `useBuiltInLists()`. It says that there are no lists only once that hook is ready. It shows them in `inLearningOrder()`, N5 first, and unfolded to who has no list of their own
+- **The Lists page** calls `useBuiltInLists()`. It says that there are no lists only once that hook is ready. It shows them in `inLearningOrder()`, N5 first, and unfolded for a user without a list of their own
 - **A page of one list** is wrapped in `withBuiltInLists()`. If the id in its address is of a built-in list, the page is not drawn before the lists are complete, since a link can be the first thing opened. If the making fails, a list that has words opens all the same. Wrap a new page that takes a list id as well.
 
 The lists of one kind are written in one transaction with their flag, so a failure or a page closed halfway leaves what was there. It takes few statements, and the dictionary is asked for all lists of a kind at once: on web each statement goes to the worker and back several times, and on a first visit, with the page busy with its downloads, 400 of them one after another took 8 to 13 s. The small dictionary has all it needs, so it does not wait for the full one.

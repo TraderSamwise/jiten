@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useDatabase } from "@/db/provider";
+import { useSync } from "@/db/sync-provider";
 import { addEntryToList, addKanjiToList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
 import { useListsStore } from "@/stores/lists";
@@ -14,6 +15,7 @@ import ListScreen from "@/app/(tabs)/lists/[id]";
 import ListsScreen from "@/app/(tabs)/lists/index";
 
 let userDb: UserDb;
+let areWordsRefused = false;
 const text = () => document.body.textContent!;
 const heading = () => screen.getByText(/^Default Lists/).closest("[aria-expanded]")!;
 const isOpen = () => heading().getAttribute("aria-expanded") === "true";
@@ -36,7 +38,10 @@ beforeEach(async () => {
   const { getAllAsync } = dictDb;
   dictDb.getAllAsync = async (sql: string, params?: unknown[]) => {
     if (/SELECT literal FROM kanji_characters/.test(sql)) return [{ literal: "猫" }];
-    if (/SELECT id FROM entries WHERE jlpt_level/.test(sql)) return [{ id: 1 }, { id: 2 }];
+    if (/SELECT id FROM entries WHERE jlpt_level/.test(sql)) {
+      if (areWordsRefused) throw new Error("disk I/O error");
+      return [{ id: 1 }, { id: 2 }];
+    }
     return getAllAsync(sql, params);
   };
   forgetBuiltInLists({ areGone: true });
@@ -44,6 +49,8 @@ beforeEach(async () => {
 });
 afterEach(() => {
   closePage();
+  areWordsRefused = false;
+  Object.assign(useSync(), { syncStatus: "idle" });
   vi.restoreAllMocks();
 });
 
@@ -83,6 +90,35 @@ it("leaves them closed once the user has closed them", async () => {
   expect(isOpen()).toBe(false);
   await useListsStore.getState().load(userDb);
   await settle();
+  expect(isOpen()).toBe(false);
+});
+
+it("opens them when the last own list is deleted", async () => {
+  await addOwn();
+  await openLists();
+  useListsStore.getState().removeList("l");
+  await settle();
+  expect(isOpen()).toBe(true);
+});
+
+it("opens those that could be made", async () => {
+  areWordsRefused = true;
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await openLists();
+  expect(text()).toContain("could not be prepared");
+  expect(isOpen()).toBe(true);
+  expect(names()).toHaveLength(11);
+});
+
+it("waits for a sync, which may bring the user's own lists", async () => {
+  Object.assign(useSync(), { syncStatus: "syncing" });
+  await openLists();
+  expect(isOpen()).toBe(false);
+  await addOwn();
+  Object.assign(useSync(), { syncStatus: "idle" });
+  await useListsStore.getState().load(userDb);
+  await settle();
+  expect(text()).toContain("Animals");
   expect(isOpen()).toBe(false);
 });
 

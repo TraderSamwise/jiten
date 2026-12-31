@@ -57,7 +57,7 @@ export default function ListsIndexScreen() {
   const [savingNameOf, setSavingNameOf] = useState<string | null>(null);
   const renameInputRef = useRef<TextInput>(null);
   const [importing, setImporting] = useState<number | null>(null);
-  /** Null until the user has a reason to find them open or closed. */
+  /** Null, drawn as closed, until the user or the page opens or closes them. */
   const [defaultsExpanded, setDefaultsExpanded] = useState<boolean | null>(null);
   const [defaultsReady, setDefaultsReady] = useState(false);
   const animatedMaxHeight = useSharedValue(0);
@@ -87,8 +87,12 @@ export default function ListsIndexScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toggling has its own animation
   }, [expandedMaxHeight]);
 
-  // Without lists of their own the user would find an empty page.
-  const hasOnlyDefaults = builtIn.isReady && customLists.length === 0 && defaultLists.length > 0;
+  // Without lists of their own the user would find an empty page. A sync may be bringing them.
+  const hasOnlyDefaults =
+    (builtIn.isReady || builtIn.failure !== null) &&
+    syncStatus !== "syncing" &&
+    customLists.length === 0 &&
+    defaultLists.length > 0;
   useEffect(() => {
     if (hasOnlyDefaults && defaultsExpanded === null) toggleDefaults();
   }, [hasOnlyDefaults, defaultsExpanded, toggleDefaults]);
