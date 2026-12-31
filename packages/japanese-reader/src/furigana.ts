@@ -50,6 +50,7 @@ import { lookupExactJapanese } from "./lookup-db";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
 import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
+import { frontOfKanji, isSuffixBehind, standsAlone, suffixOfKanji } from "./suffix-behind-noun";
 import {
   bareKunReadings,
   commonerFirst,
@@ -249,6 +250,8 @@ interface WordMatch extends DictMatch {
   /** The same among the entries with this reading, 二時 as にじ and not ふたとき. Null if none has it. */
   readAs: (kana: string) => DictMatch | null;
   endsCount: boolean;
+  asSuffix?: string;
+  frontKind: "word" | "adverb";
   /** Of a short spelling, 重る for 重なる: what the dictionary has for the spelling itself, おもる. */
   asListed?: WordMatch | null;
 }
@@ -314,16 +317,16 @@ async function batchLookupCounters(
   return result;
 }
 
-/** The kun readings of each of these kanji, as bare kana. */
-async function loadKunReadings(
+/** The readings of each of these kanji. */
+async function loadReadings(
   dictDb: ReaderSqlDb,
   literals: string[],
-): Promise<Map<string, Set<string>>> {
-  const byLiteral = new Map<string, Set<string>>();
+): Promise<Map<string, KanjiInfo>> {
+  const byLiteral = new Map<string, KanjiInfo>();
   if (literals.length === 0) return byLiteral;
   for (let i = 0; i < literals.length; i += BATCH_SIZE) {
     for (const kanji of await getKanjiBatchAsync(dictDb, literals.slice(i, i + BATCH_SIZE))) {
-      byLiteral.set(kanji.literal, bareKunReadings(kanji.readingsKun));
+      byLiteral.set(kanji.literal, kanji);
     }
   }
   return byLiteral;
@@ -480,7 +483,7 @@ async function batchLookup(
   // Phase C: For each search word, pick best entry
   const result = new Map<string, WordMatch>();
 
-  const kunReadingsByLiteral = await loadKunReadings(
+  const readingsByLiteral = await loadReadings(
     dictDb,
     [...wordToEntryIds.keys()].filter((word) => [...word].length === 1 && isKanji(word)),
   );
@@ -554,8 +557,11 @@ async function batchLookup(
         : match;
     const listed = (wordToEntryIds.get(word) ?? []).map(spelledAs);
     const entries = withoutWordAndParticle(word, listed, entriesOf);
-    const kunReadings = kunReadingsByLiteral.get(word);
-    const loneWord = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
+    const readings = readingsByLiteral.get(word);
+    const loneWord =
+      readings && wordOfLoneKanji(entries, word, bareKunReadings(readings.readingsKun));
+    const asSuffix = readings && suffixOfKanji(entries, word, readings)?.kana[0]?.text;
+    const frontKind = standsAlone(entries) ? "adverb" : "word";
     const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
     const best = bestMatchOf(word, ids);
     if (!best) return null;
@@ -572,7 +578,7 @@ async function batchLookup(
         ids.filter((id) => entryKana.get(id)?.includes(kana)),
       );
     const endsCount = entries.some((entry) => entry.common && !isTail(entry));
-    return { ...onPage(best), withEnding, readAs, endsCount };
+    return { ...onPage(best), withEnding, readAs, endsCount, asSuffix, frontKind };
   };
 
   for (const written of searchWords) {
@@ -1287,6 +1293,9 @@ export async function resolveFuriganaBatch(
     if (lookupMap.get(surface)?.endsCount) entry.endsCount = true;
     const asCount = countReadings.get(surface);
     if (asCount && asCount !== entry.reading) entry.asCount = asCount;
+    const { asSuffix, frontKind } = lookupMap.get(surface) ?? {};
+    if (asSuffix) entry.asSuffix = asSuffix;
+    if (frontKind) entry.frontKind = frontKind;
     result[surface] = entry;
   }
 
@@ -1757,7 +1766,10 @@ export function applyFuriganaToHtml(
       if (/[後間]/.test(ch)) textBefore = visibleTextBefore(html, i);
       const tail =
         (counted?.end === i ? tailOfCount(counted.count, remaining, furiganaMap) : null) ??
-        (textBefore === null ? null : tailOfTime(textBefore, ch, furiganaMap));
+        (textBefore === null ? null : tailOfTime(textBefore, ch, furiganaMap)) ??
+        (furiganaMap.get(ch)?.asSuffix
+          ? tailOfNoun(textOfLineBefore(html, i), remaining, furiganaMap)
+          : null);
       let longestRejectedSurfaceChars: string[] | null = null;
 
       for (const surface of sortedSurfaces) {
@@ -1967,6 +1979,20 @@ function tailOfTime(
   const reading = readingBehindTime(before, char);
   const entry = furiganaMap.get(char);
   return reading && entry ? { length: 1, kanjiLength: 1, reading, entry } : null;
+}
+
+/** The suffix that a kanji is behind a noun: 中 ちゅう in 会議中に and 君 くん in トム君が. */
+function tailOfNoun(
+  before: string,
+  [char, next]: string[],
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): TailOfCount | null {
+  const entry = furiganaMap.get(char);
+  // 荷物後で is 後で, あとで, with a particle dropped in front.
+  if (!entry?.asSuffix || (char === "後" && next === "で")) return null;
+  const front = frontOfKanji(before, (word) => furiganaMap.get(word)?.frontKind ?? null);
+  if (!isSuffixBehind(front, char)) return null;
+  return { length: 1, kanjiLength: 1, reading: entry.asSuffix, entry };
 }
 
 /** Whether the tail goes before the word `chars`: 後 before 後に, のちに, but not before 後半. */

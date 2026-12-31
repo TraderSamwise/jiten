@@ -2629,7 +2629,7 @@ this order (`usualWordOfLoneKanjiFirst`):
 - **Behind a number** (`wordBehindNumber`) a word that is read on, by the readings of the kanji, need not be common: ２杯飲む is はい,
   not さかずき. It has to be the kanji's own word, 条 じょう and not すじ, 筋. It goes before a suffix that is read kun, 字 じ in 140字以内, not あざ.
   100元 is げん and 20種 しゅ, both by name, as the words tagged as counters are もと, of plants, and くさ.
-- **Behind a noun all is as it was**: what is read on goes first, せん in ブラジル戦先発 and ちゅう in 会議中話す, and the names are not asked. Only the
+- **Behind a noun all is as it was** (until JTN-263, see the next section): what is read on goes first, せん in ブラジル戦先発 and ちゅう in 会議中話す, and the names are not asked. Only the
   usual word goes before it if it is a suffix as well, まえ in 二年前死んだ and ころ in ６時頃起きた, but not たか in 開成高出身, as
   こう is a suffix as well, a rarer one.
 - **The word that a name begins with** (`wordInName`): 関 かん in 関羽, 平 へい in 平次, but 木 き in 木下. The name only picks among the words of the
@@ -2701,12 +2701,109 @@ Also worse in modern sentences, a few each: **a prefix that is not marked as com
 
 - **An uncommon counter before every common word**: 2 won words lost again, ２行目 as こう.
 - **No word as a counter that is a noun first**, for 元: バナナ二房 loses ふさ.
-- **Suffixes behind a noun by the tags**, せん, しゃ and だい though not common, 金 and 社 by name, and no suffix behind 昨日 or 結局: 107 of 113
+- **Suffixes behind a noun by the tags** (taken since, in the next section), せん, しゃ and だい though not common, 金 and 社 by name, and no suffix behind 昨日 or 結局: 107 of 113
   taps of the index behind a noun are right, 100 without it and 88 before. It needs four lists of words for 7 taps in 4,243.
 - **To leave out the old rule and ask only the usual word**: 771 won and 94 lost, 大科学者 as おお and 会議中 as なか.
 - **Names before affixes**: 55 modern taps lost, 大科学者 as おお and 就寝中 as なか.
 - **Only names that people were seen with**: 関羽, 孫策 and 栄之丞 have no frequency.
 - **Names without asking what they cut**: 24 modern taps lost, 星一つ, 床一面 and 今野球.
+
+### A kanji alone behind a noun is its suffix
+
+2026-12-31, JTN-263. 会議中に had なか over 中 and answered なか on a tap, トム君が きみ, フランス語力 ちから, ブラジル戦 いくさ. A kanji in no word
+with its neighbours was the word it is the usual spelling of, also right behind a noun, where it is mostly a suffix. Before another kanji a tap
+took what is read on, which is right for 戦 and wrong behind an adverb: 君 in 昨日君言った was くん, 店 in 今度店行こう てん. The furigana and the
+tap now ask the same two questions (`suffix-behind-noun.ts`):
+
+- **Which suffix can the kanji be** (`suffixOfKanji`): one the dictionary tags so, a common one first, ちゅう, くん, がわ. A rare one, せん, しゃ, だい, only
+  where the usual word is read kun, so 気 is not け nor 字 あざ. None where the usual word is itself first a suffix or the only one, さま, まえ. Of the 3,260
+  kanji that are a word, 116 have one.
+- **What stands in front** (`frontOfKanji`), the longest word of the dictionary that ends there. Two katakana or more and a word of two
+  characters are a noun, and the suffix is meant. One kanji that is a word may be the end of a name, 木 in 鈴木: only 君 is a suffix there. A word
+  tagged as an adverb, 昨日, 今度, 結局, and a time or measure, その日, 午前中, これ以上, stand by themselves, and the kanji is its usual word. A number and
+  a length of time are left to the counters.
+- **Before another kanji** the tap also takes the usual word behind an adverb, and さま and あじ in 鈴木様到着 and チョコ味食べたい.
+
+JTN-247 rejected suffixes by the tags, as they needed four lists of words for 7 taps in 4,243. It had counted only places before a kanji, 143 of the 3,191 below.
+
+#### Measured
+
+Every word of one kanji behind a kanji or katakana in the index of all 152,571 indexed Tatoeba sentences, 5,267 places behind no number, right by the index:
+
+|                        | alone there | before | after | won | lost by the index |
+| ---------------------- | ----------: | -----: | ----: | --: | ----------------: |
+| taps in automatic mode |       3,191 |  2,584 | 3,027 | 522 |                79 |
+| furigana, names off    |       4,389 |  3,480 | 4,076 | 700 |               104 |
+
+At the changed places word mode wins 542 and loses 81, and the furigana with names on wins 689 and loses 103. No answer covers other characters than
+before. 中 ちゅう is 309 of the furigana, 君 98, 上 じょう 44, 内 37, 後 32. Behind a number nothing changes, 875 places.
+
+**The index is wrong in nearly all that is lost.** It has トニー君 as きみ, 結婚後 as あと, トヨタ車 as くるま and 管轄下 as した. Four are lost for real: シンク下 か,
+昆虫網 もう, 一階級上 じょう and ハイハイハイハイ風 ふう.
+
+**The adverb is what makes it work**: without that question the rule, as first counted, lost 78 more taps and 81 more readings of the furigana, 最近車 しゃ and
+昨夜君 くん.
+
+| texts without an index, each pair of words once         | changed | better | worse | wrong before and after |
+| ------------------------------------------------------- | ------: | -----: | ----: | ---------------------: |
+| a quarter of the other Tatoeba sentences, behind a noun |      82 |     79 |     0 |                      3 |
+| 2 of 40 parts of the books, behind a noun               |     139 |    115 |    10 |                     14 |
+| the same texts, behind an adverb before a kanji         |      14 |      7 |     0 |                      7 |
+
+**122 everyday sentences** by a reader who had not seen the rule: a tap is right in 103, 91 before, and the furigana in 109, 94 before. Behind a noun and a name 60 of
+63 taps are right, 46 before. Five are worse, all in speech that drops a particle, see below. The reader then judged the most frequent changed pairs one by one: of 40 in
+Tatoeba 39 are better and none worse, only 部屋中 is wrong as before; of 40 in the books 29 are better and 3 worse.
+
+In Bocchan 15 of 7,754 readings on the page change and 11 taps in each mode, all to the better but 袱紗包, wrong before and after.
+A tap takes as long as before: 35 ms in the median of 400, 34 on master, and 43 on a kanji alone, 44 on master. So does a page. `yarn sweep:render` changes in 12 of 100 chunks. A drag answers what the tap does: at 213 of the places it cuts the same words as before. The marks of
+saved words do not change: behind a noun a kanji may be any of its common words, so ちゅう is marked in 会議中 if it was saved.
+
+The page looks no further back than its own line, `textOfLineBefore`: 君 in `ダンス<br/>君と踊る` is きみ.
+
+#### Left out by name
+
+Ten kanji are words behind a noun, though tagged as suffixes, and stay what they were. All numbers are places in the books, or Tatoeba where it says so:
+
+| kanji | why                                                                    |
+| ----- | ---------------------------------------------------------------------- |
+| 味    | み is a suffix of adjectives, 新鮮味, but 抹茶味 and チョコ味 are あじ |
+| 女    | 負け犬女 and 意地悪女 are おんな, the only two in Tatoeba              |
+| 男    | なん is of sons, 三男. All 17 are おとこ, 飛脚男 and 蜘蛛男            |
+| 日    | にち is a counter. 返却日 and 代替日 are び, all 3 in Tatoeba          |
+| 場    | ば in most of 89: 問屋場 11, 料理場 9, 工事場 9                        |
+| 袋    | ふくろ in all 9, voiced: ゴム袋, 智慧袋                                |
+| 御    | a prefix of what follows, 日光御修営, and no ぎょ                      |
+| 表    | おもて: 江戸表, 大坂表 and 十五丁表                                    |
+| 裏    | うら: 十四丁裏                                                         |
+| 重    | the front of 重い and 重すぎる: カバン重すぎ                           |
+
+#### Accepted, by name
+
+- **者 is しゃ, also for もの, in the books**: 浪人者, 忠義者, 不敵者 and 他領者. By the word in front about 69 of its 187 places are もの and 118 しゃ, 観光者. In
+  Tatoeba all 21 are しゃ, and nothing in the dictionary tells the two apart.
+- **Names of places and words of trades in the books**: 大庄屋 だい, 瀬戸内市 ない, 伊吹山 and 後立山 さん, 河豚内 ない, 博多帯 たい and 石川島 とう, and 太刀風 ふう. 寺 is じ also in 清水寺,
+  きよみずでら, 9 places of 217.
+- **Speech that drops its particle behind a noun**: 財布家に忘れた け, 動画音が出ない おん, 荷物上に置いた じょう, 駅前店増えた てん and 彼女酒強い しゅ. In written text this
+  is rare, and nothing in the dictionary tells 荷物上 from 地図上. Only 後で is known: 荷物後で is あとで.
+- **A cry in katakana is taken for a noun**, キャー人が倒れてる and ドンドン人が増えた じん, and so is a name that is not shown, ゲスト中村さん ちゅう with names off.
+
+#### Still wrong
+
+- **中 じゅう** in 部屋中, 学校中 and アメリカ中, ちゅう now and なか before: 16 furigana and 15 taps in Tatoeba. The index has ちゅう 397 times and じゅう 43 times
+  behind a word.
+- **家 か** in 考証家 and 室内装飾家, け now and いえ before: 4 furigana in Tatoeba. け is right in 12, スミス家, and in the books 水戸家.
+- **人 にん** in 告発人, 耕作人 and 名目人, じん now and ひと before: 1 in Tatoeba.
+- **高 こう** in 大阪桐蔭高, たか: it is tagged as a suffix too, 円高, and a common one.
+- **場 じょう** in フットサル場 and ダンス場, ば, as it is left out.
+- **What is no suffix by the tags**, before a kanji: 先輩声小さい しょう and 旅行金ない きん, 電車今止まってる こん.
+- **後に on a tap**, のちに in 帰国後に: 4 in Tatoeba. The furigana has ご.
+- 四頭。, 五羽いた and 二杯と wait for the dictionary with the new counters.
+
+#### Rejected
+
+- **Only common suffixes**: 66 taps and 103 furigana less, せん, しゃ, だい and とう.
+- **One kanji in front for all suffixes**, not only for 君: 田中 as ちゅう, 勝家 as け and 貼札 as さつ, in the books.
+- **The suffix wherever the usual word is no suffix in any sense**: 上 stays うえ, which has one far down its list, in 65 places.
 
 ### A tap asks the page how 何 is read and where a name ends
 
