@@ -237,6 +237,19 @@ export function readingAsSuffix(
   return naka ?? (isSuffixBehind(front, kanji) ? asSuffix : null);
 }
 
+/**
+ * どおり for 通り behind a noun, 時刻通り and パーク通り, behind two kanji that are in no word, as a street mostly is, 片町通り,
+ * and in 七分通り. Behind a verb, a time and a number it is とおり: 言った通り, 昨日通りで会った and 三通り. `front` is what
+ * `frontOfKanji` says. The furigana and a tap ask this.
+ */
+export function readingOfToori(before: string, front: Front): "どおり" | null {
+  if (/[0-9０-９〇一二三四五六七八九十数]分$/.test(before)) return "どおり";
+  const isTime = LENGTH_OF_TIME.test(before) || TIME_OR_MEASURE.test(before);
+  const isInNoWord = front === null && !isTime && /\p{Script=Han}{2}$/u.test(before);
+  const isName = isInNoWord && !isOfNumber(before.slice(-1));
+  return front === "noun" || isName ? "どおり" : null;
+}
+
 /** Nothing but particles, a plural, or の and a word all in kanji. */
 const BEHIND_SUFFIX = /^(?:(?:[のにはもをへとで]|から|より)+|たち|の[\u4e00-\u9fff]+)$/;
 

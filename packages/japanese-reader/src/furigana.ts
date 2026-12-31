@@ -56,6 +56,7 @@ import {
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
+  readingOfToori,
   suffixOfKanji,
   type FrontKind,
 } from "./suffix-behind-noun";
@@ -1895,6 +1896,7 @@ export function applyFuriganaToHtml(
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
+            (surface === "通り" ? tooriOnPage(textOfLineBefore(html, at), furiganaMap) : null) ??
             entry.reading;
           out += withReading(baseText, reading);
           if (isLone && surfaceChars.length === 1)
@@ -2041,6 +2043,15 @@ function tailOfNoun(
     isBehindNoun: true,
     isWithoutKana: char === "中",
   };
+}
+
+/** どお over the 通 of 時刻通り, or null where it is とお. */
+function tooriOnPage(
+  before: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): string | null {
+  const kindOf = (word: string) => furiganaMap.get(word)?.frontKind ?? null;
+  return readingOfToori(before, frontOfKanji(before, "通り", kindOf))?.slice(0, -1) ?? null;
 }
 
 /** Whether the tail goes before the word `chars`: 後 before 後に, のちに, but not before 後半. */
