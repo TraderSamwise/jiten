@@ -51,7 +51,7 @@ async function askApple(signIn: SignIn): Promise<SignIn | null> {
   } catch (err) {
     if ((err as { code?: string }).code === "ERR_REQUEST_CANCELED") return null;
     throw new SignInError(
-      "Apple could not sign you in. Check in the Settings app that this device is signed in to your Apple Account, and try again.",
+      "Apple could not sign you in. Check your connection, and in the Settings app that this device is signed in to your Apple Account. Then try again.",
       { cause: err },
     );
   }
