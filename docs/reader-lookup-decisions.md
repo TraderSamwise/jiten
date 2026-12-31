@@ -6385,6 +6385,9 @@ Of the 136 taps that JTN-285 had found in these two groups 50 are right now, 2 b
 - **とる** is 取る also for photographs, 撮る, and measures, 採る. 摂る is left for meals, sleep and the like right in front, and lost in 朝食に何をとりますか and お昼をとった.
 - **つく** is 着く behind に, also where something sticks, 顔についた, and 付く behind が but for lights.
 - **ひく** is 弾く behind an instrument and 轢く behind a vehicle, else 引く, also in 小麦をひいて, 挽く, and 犬をひいたのは彼の車. The passive ひかれる stays 惹かれる.
+- **いやな** is 嫌 also in いやなるほど and いやなかなか, where 否 was right: once in all the texts, against 122 times いやな.
+- **What a second reading found, and is as before**: どうもすいません has 吸う, 理由もなくのぞいた 泣く, こちらをむく 剥く, 皆さんのうち、 家, 日がたつにつれて 立つ, 鼻先をかまれた 擤む, 友達とうたった 謳う and
+  私がおごることにした 驕る. 利息のつく and 効果ありと too. The list was frozen by then, so that it is not fitted to its judge.
 
 **Left:** ある for 或る, いる for 要る, あった for 会った, 易しい for 優しい, かかる for 罹る and one-off words. Nothing beside them tells which.
 
@@ -6392,7 +6395,7 @@ Of the 136 taps that JTN-285 had found in these two groups 50 are right now, 2 b
 before, 98.2 to 99.5 %, and `yarn sweep:render` no change on 99 chunks, as Bocchan has no markup.
 
 **The furigana sees past markup what stands behind a word.** 申請書く<em>ださい</em> had 申請 and 書く, as the check of a verb of one kana (`BEHIND_PLAIN_FORM`) saw the end of the text at the tag. The
-checks have the rest of the line now. The word that cuts still may not go on over markup.
+checks have the rest of the line now. The word that cuts still may not go on over markup. But a verb may, 今 and 生き in 今生き<b>て</b>いれば and not 今生 (`GOES_ON_BEHIND_MARKUP`).
 
 **Cost.** `lookup.ts` is 4.9 kB longer minified, 2.2 kB zipped, 4.1 of it the list. No query more: 138.1 for a tap in automatic mode before
 and after, 76.4 in word mode. 400 taps, both versions turn about, on a busy machine: 20.0 ms on average, 19.6 before, and in word mode 11.7, 11.3 before. At the listed words 21.9, 21.1

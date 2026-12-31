@@ -2110,6 +2110,9 @@ const BEHIND_PLAIN_FORM = new RegExp(
     "くらい|ぐらい|ころ|ごろ|ため|たび|つもり|よう|そう|べき|べし|らし|みた|じゃ|わけ)",
 );
 
+/** What a verb goes on with behind markup, where 生きて is not looked up: 生き<b>て</b>, but not 書く<b>ださい</b>. */
+const GOES_ON_BEHIND_MARKUP = /^(?:[てたばずぬ]|ま[すしせ]|[らさ][れせ]|ちゃ)/;
+
 /** Whether a word can be cut by the next one at all: not a count, 二時 in 二時間, which has rules of its own. */
 function mayBeCutByWord(word: string, text: string): boolean {
   const behind = text.slice(word.length);
@@ -2140,7 +2143,10 @@ function isRareWordCutByWord(
   const ofNoun = WORD_BEHIND_NOUN.exec(behind)?.[0].length ?? 0;
   const isOneKana = (to: number) => to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
   const mayEndAt = (to: number) =>
-    to > word.length + ofNoun && (!isOneKana(to) || BEHIND_PLAIN_FORM.test(line.slice(to)));
+    to > word.length + ofNoun &&
+    (!isOneKana(to) ||
+      BEHIND_PLAIN_FORM.test(line.slice(to)) ||
+      (to === text.length && GOES_ON_BEHIND_MARKUP.test(line.slice(to))));
   // Where the longest word in front ends: 高齢者 cuts no 最高齢 in 最高齢者, as 最高 would be read there first.
   // A name is no such word, 元総 in 元総理大臣, or the page would differ with names shown.
   const isFront = (length: number) => {

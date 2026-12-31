@@ -1517,6 +1517,14 @@ describe.skipIf(!hasBothDbs)("furigana over a book's own ruby", () => {
     expect(await render(html)).toContain(`<ruby>${word}<rt>${reading}</rt></ruby>`);
   });
 
+  it.each(["<b>て</b>いれば", '<a id="p12"></a>ていれば', "<b>ます</b>", "<b>た</b>"])(
+    "reads 今 and 生き in 今生き%s, and no 今生",
+    async (behind) => {
+      const out = await render(`<p>彼が今生き${behind}。</p>`);
+      expect(out).toContain("<ruby>今<rt>いま</rt></ruby><ruby>生<rt>い</rt></ruby>き");
+    },
+  );
+
   it("still annotates a compound with no ruby in the way", async () => {
     const out = await render("<p>つまみ、拍手喝采に応える</p>");
     expect(out).toContain("<ruby>拍手喝采<rt>はくしゅかっさい</rt></ruby>");
