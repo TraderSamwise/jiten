@@ -2896,7 +2896,8 @@ the rare word:
 
 Of 100 changes in the books, drawn at random and read, 79 are better, 12 worse and 9 neither, and of the 134 in Tatoeba in sentences without an
 index 5 are worse. They were read before JTN-269, which mends some more: 事故 in 重大事故, where a tap had 大事故. A tap makes 137.1 queries for 137.0 and takes 46.2 ms at the median
-for 45.4, both versions in turn on a busy machine, and 159.4 for 159.2 in lines with four kanji in a row.
+for 45.4, both versions in turn on a busy machine, and 159.4 for 159. Tap consistency is as before in both modes, and
+`yarn sweep:render` changes in 5 of 100 chunks, six lines of Bocchan and all for the better: 赤|手拭 for 赤手|拭, 大学|卒業生, 法律|学校 and 西洋|料理屋.2 in lines with four kanji in a row.
 
 **Accepted, by name:**
 
