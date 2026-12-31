@@ -1,5 +1,7 @@
+import { toHiragana, toKatakana } from "wanakana";
 import type { CardFace, DictEntry, KanjiCharacter, PitchAccent } from "@/db/types";
-import { getTargetReading, toHira } from "@/lib/typing-utils";
+import { withoutDots } from "@/lib/japanese-surface";
+import { getTargetReading } from "@/lib/typing-utils";
 import { spellingOf, type SpelledEntry } from "@/lib/word-spelling";
 
 /**
@@ -110,13 +112,20 @@ export function resolveKeywordFace(
   return userKeyword?.trim() || heisigKeyword?.trim() || "";
 }
 
+/** How a reading sounds, however it is written: エッセイ is エッセー, シー・エム is シーエム and ぼーっと is ぼうっと. */
+const soundOf = (reading: string) =>
+  toHiragana(toKatakana(withoutDots(reading)))
+    .replace(/([えけせてねへめれげぜでべぺぇ])い/g, "$1え")
+    .replace(/([おこそとのほもよろごぞどぼぽょぉ])う/g, "$1お");
+
 /** The accent of the reading a card shows, in its letters. Never that of another reading: グアム has only ガム's. */
 export function accentOf(entry: DictEntry): PitchAccent | null {
   const reading = getTargetReading(entry);
   const accent =
     entry.pitchAccents.find((one) => one.reading === reading) ??
-    entry.pitchAccents.find((one) => toHira(one.reading) === toHira(reading));
-  return accent ? { ...accent, reading } : null;
+    entry.pitchAccents.find((one) => soundOf(one.reading) === soundOf(reading));
+  // The accent is counted in the sounds, and a dot is none.
+  return accent ? { ...accent, reading: withoutDots(reading) } : null;
 }
 
 export function getFaceText(entry: DictEntry, face: CardFace): string {

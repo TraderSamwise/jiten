@@ -211,6 +211,15 @@ describe("the accent on a card", () => {
     expect(accentOf(withAccents("ぺーじ"))).toEqual({ reading: "ページ", pitchNumber: 0 });
   });
 
+  it.each([
+    ["エッセイ", "エッセー", "エッセイ"],
+    ["シー・エム", "シーエム", "シーエム"],
+    ["ぼーっと", "ぼうっと", "ぼーっと"],
+  ])("is that of the same sound written otherwise: %s, %s", (shown, known, drawn) => {
+    const word = { ...withAccents(known), kana: [{ text: shown, tags: [] as string[] }] };
+    expect(accentOf(word as DictEntry)?.reading).toBe(drawn);
+  });
+
   it("is none where the dictionary has only that of another reading", () => {
     expect(accentOf(withAccents("ページャー"))).toBeNull();
     expect(accentOf(withAccents())).toBeNull();

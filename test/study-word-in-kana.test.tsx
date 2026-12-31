@@ -11,6 +11,7 @@ import {
   press,
   reading,
   settle,
+  spellWords,
   useStudyClock,
   writeInKana,
 } from "./study-screen";
@@ -42,24 +43,24 @@ async function openCard(front: string[], back: string[], list: Record<string, un
 describe("a card of a word in kana", () => {
   beforeEach(() => writeInKana(1));
 
-  it("asked by its kanji shows the kana, and answers with the meaning", async () => {
+  it("asked by its kanji shows the kana, and answers with the meaning and the kanji beside", async () => {
     await openCard(["kanji"], ["kana", "english"]);
-    expect(sides()).toEqual({ front: KANA, back: `${KANA}meaning1` });
+    expect(sides()).toEqual({ front: KANA, back: `${KANA}word1meaning1` });
   });
 
   it("asked by its kana does not answer with the kana for its kanji", async () => {
     await openCard(["kana"], ["kanji", "english"]);
-    expect(sides()).toEqual({ front: KANA, back: `${KANA}meaning1` });
+    expect(sides()).toEqual({ front: KANA, back: `${KANA}word1meaning1` });
   });
 
   it("asked by its kana for the kanji alone answers with the meaning", async () => {
     await openCard(["kana"], ["kanji"]);
-    expect(sides()).toEqual({ front: KANA, back: `${KANA}meaning1` });
+    expect(sides()).toEqual({ front: KANA, back: `${KANA}word1meaning1` });
   });
 
   it("asked by its meaning answers with the kana once", async () => {
     await openCard(["english"], ["kanji", "kana"]);
-    expect(sides()).toEqual({ front: "meaning1", back: `meaning1${KANA}` });
+    expect(sides()).toEqual({ front: "meaning1", back: `meaning1${KANA}word1` });
   });
 
   it("is typed as it is read, under the kana or the meaning", async () => {
@@ -69,7 +70,7 @@ describe("a card of a word in kana", () => {
     ]) {
       const { db } = await openCard([face], ["kana"], { typing_mode: 1 });
       expect(sides().front).toContain(shown);
-      expect(document.body.textContent).not.toContain("word1");
+      expect(sides().front).not.toContain("word1");
       fireEvent.change(screen.getByRole("textbox"), { target: { value: KANA } });
       await settle();
       await press(/^Pass/);
@@ -80,6 +81,14 @@ describe("a card of a word in kana", () => {
       writeInKana(1);
     }
   });
+});
+
+it("two words that read the same are told apart on the answer side", async () => {
+  // As いる 居る and いる 要る.
+  writeInKana(1);
+  spellWords({ 1: "要る" });
+  await openCard(["kanji"], ["english"]);
+  expect(sides()).toEqual({ front: KANA, back: `${KANA}要るmeaning1` });
 });
 
 it("a card of a word with kanji is as it was", async () => {
@@ -100,19 +109,20 @@ describe("a word that is studied already", () => {
     const before = await bench.card(1);
     await openStudy();
     const opened = await bench.card(1);
-    const text = document.body.textContent!;
+    const { front } = sides();
     await press(/^(Good|Pass)/);
     const answered = await bench.card(1);
     await leaveStudy();
-    return { before, opened, answered, text };
+    return { before, opened, answered, front };
   }
 
   it.each(["srs", "simple_srs"] as const)("keeps its card and its schedule (%s)", async (mode) => {
     const kanji = await study(mode, false);
     useStudyClock("2026-03-10T10:00:00Z");
     const kana = await study(mode, true);
-    expect(kanji.text).toContain("word1");
-    expect(kana.text).not.toContain("word1");
+    expect(kanji.front).toMatch(/^word1/);
+    expect(kana.front).toMatch(new RegExp(`^${KANA}`));
+    expect(kana.front).not.toContain("word1");
     expect(kana.opened).toEqual(kana.before);
     expect(kana.answered.reps).toBeGreaterThan(kana.before.reps);
     expect(kana.answered).toEqual(kanji.answered);

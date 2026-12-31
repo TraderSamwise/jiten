@@ -861,19 +861,31 @@ const StudyCardView = React.memo(
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
+      const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
+      /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
+      function renderBackFace(face: CardFace, opts?: Parameters<typeof renderFaceContent>[2]) {
+        const content = renderFaceContent(face, backFontStyle(face), opts);
+        if (face !== "kana" || !spelling?.isKana || !spelling.beside) return content;
+        return (
+          // Not on the baseline: PitchAccent does not show there.
+          <View className="flex-row flex-wrap items-center justify-center gap-x-2">
+            {content}
+            <Text className="text-sm text-muted-foreground">{spelling.beside}</Text>
+          </View>
+        );
+      }
       return (
         <View className="items-center justify-center flex-1">
-          {renderableBackFront[0] &&
-            renderFaceContent(renderableBackFront[0], backFontStyle(renderableBackFront[0]))}
+          {renderableBackFront[0] && renderBackFace(renderableBackFront[0])}
           {renderableBackFront.slice(1).map((face, i) => (
             <View key={`front-${i}`} style={{ marginTop: 4 }}>
-              {renderFaceContent(face, backFontStyle(face))}
+              {renderBackFace(face)}
             </View>
           ))}
           <View className="mt-6 items-center">
             <View className="h-px w-48 bg-muted-foreground/30 mb-4" />
             {renderableBack[0] &&
-              renderFaceContent(renderableBack[0], backFontStyle(renderableBack[0]), {
+              renderBackFace(renderableBack[0], {
                 numberOfLines:
                   renderableBack[0] === "english"
                     ? 4
@@ -883,7 +895,7 @@ const StudyCardView = React.memo(
               })}
             {renderableBack.slice(1).map((face, i) => (
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
-                {renderFaceContent(face, backFontStyle(face), {
+                {renderBackFace(face, {
                   numberOfLines: face === "english" ? 4 : face === "keyword" ? 2 : undefined,
                 })}
               </View>
