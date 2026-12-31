@@ -208,5 +208,7 @@ it.each([
       await new Promise((resolve) => setImmediate(resolve));
     });
   }
-  expect(h.seen).toMatchObject({ userId, isConfirmed: true });
+  expect(h.seen).toMatchObject({ userId, isConfirmed: true, isOn: !!userId });
+  const { default: storage } = await import("@react-native-async-storage/async-storage");
+  expect(await storage.getItem(KEY)).toBe(userId && STORED);
 });

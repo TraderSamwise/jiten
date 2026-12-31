@@ -3332,9 +3332,13 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(h.app.db).toBeTruthy();
       expect(await rows(h.device)).toEqual(inAll([name]));
       const later = await edit("ann");
+      const { mounts } = h;
       h.offline = false;
       await pass(60_000);
+      setUser("ann");
+      await pass(3_000);
       expectNothingAsked();
+      expect(h.mounts).toBe(mounts);
       expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name, later])));
     });
 

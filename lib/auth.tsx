@@ -104,11 +104,21 @@ export function useAuth(): AuthState {
   return useClerkAuthAdapter();
 }
 
+/**
+ * What Clerk has now. Its own hooks keep an older answer if the server confirms what they said
+ * before, or gives a user that is dated earlier.
+ */
+function useFromClerk<T>(read: (clerk: ReturnType<typeof useClerk>) => T): T {
+  const clerk = useClerk();
+  const subscribe = useCallback((tell: () => void) => clerk.addListener(tell), [clerk]);
+  const readNow = () => read(clerk);
+  return useSyncExternalStore(subscribe, readNow, readNow);
+}
+
 /** Safe useUser — returns { user: null } when Clerk is absent or user is not signed in. */
 export function useUser() {
   if (LOCAL_MODE) return { user: null };
-  const { user } = useClerkUser();
-  return { user: user ?? null };
+  return { user: useFromClerk((clerk) => clerk.user) ?? null };
 }
 
 /**
@@ -119,11 +129,7 @@ export function useUser() {
 export function useIsAccountConfirmed(): boolean {
   if (LOCAL_MODE) return true;
   const { isLoaded } = useClerkAuth();
-  const clerk = useClerk();
-  // Clerk's hooks say nothing if the server only confirms what they said before.
-  const subscribe = useCallback((tell: () => void) => clerk.addListener(tell), [clerk]);
-  const readId = () => clerk.client?.id;
-  const id = useSyncExternalStore(subscribe, readId, readId);
+  const id = useFromClerk((clerk) => clerk.client?.id);
   return !!isLoaded && !!id && id !== "client_init";
 }
 
