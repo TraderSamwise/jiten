@@ -32,7 +32,7 @@ the work is the delta, so this list is the part that must **not** be rebuilt.
 | Story editor with ambient auto-linking                             | `components/MnemonicEditor.tsx`, `hooks/useMnemonicSuggestor`                       | —                                           |
 | Story rendering with tappable primitive glyphs                     | `components/MnemonicText.tsx`, `PrimitiveGlyph`, `PrimitiveChips`                   | —                                           |
 | Stroke order diagram                                               | `components/StrokeOrderDiagram.tsx`                                                 | —                                           |
-| Drawing primitives                                                 | `@shopify/react-native-skia`, `react-native-svg`, `react-native-gesture-handler`    | —                                           |
+| Drawing primitives                                                 | `react-native-svg`, `react-native-gesture-handler`                                  | —                                           |
 
 ### Three things are built and have no caller
 
@@ -292,7 +292,7 @@ Each phase ends typecheck- and lint-clean and is committed on `master`.
 - **Not Skia after all.** `components/StrokeOrderDiagram.tsx` already draws these strokes with
   `react-native-svg` in a 109×109 KanjiVG viewBox, so the canvas records a finger stroke as an SVG
   path in that same box and the reveal lines up by construction. `react-native-svg` is linked and
-  in use; Skia is compiled into build 23 but would be a second drawing stack for no gain. Re-run
+  in use; Skia would be a second drawing stack for no gain, and is no longer in the app from build 28. Re-run
   `yarn check:ota-native-deps` before shipping either way.
 - `lib/rtk-write.ts` (pure): screen points to that box, clamped and de-duplicated, with a tap
   drawn as a dot rather than an invisible lone moveto; and the three grades, where **close counts
