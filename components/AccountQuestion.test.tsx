@@ -16,7 +16,7 @@ vi.stubGlobal("React", React);
 
 import { AccountQuestion } from "@/components/AccountQuestion";
 
-const NOTHING = { needsReconciliation: false, needsFirstSyncChoice: false, isAnswering: false };
+const NOTHING = { needsReconciliation: false, needsFirstSyncChoice: false, answering: null };
 const page = () => (
   <AccountQuestion>
     <button>A screen</button>
@@ -28,7 +28,7 @@ afterEach(cleanup);
 it.each([
   ["needsFirstSyncChoice", "Existing Local Data", ["Merge", "Use Cloud Data"]],
   ["needsReconciliation", "Different account", ["Show the question"]],
-  ["isAnswering", "One moment", []],
+  ["answering", "One moment", []],
 ])("keeps the screens out of reach while it is there (%s)", (state, title, buttons) => {
   h.sync = NOTHING;
   const { rerender } = render(page());
@@ -36,7 +36,7 @@ it.each([
   expect(aScreen.closest("[inert]")).toBeNull();
   expect(screen.queryByRole("heading")).toBeNull();
 
-  h.sync = { ...NOTHING, [state]: true };
+  h.sync = { ...NOTHING, [state]: state === "answering" ? "prepare" : true };
   rerender(page());
   expect(screen.getByRole("heading").textContent).toBe(title);
   expect(screen.getByRole("heading").closest("[inert]")).toBeNull();

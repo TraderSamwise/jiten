@@ -68,8 +68,8 @@ function FirstSync() {
  * Native neither says so nor tries again, and the question was lost (JTN-309).
  */
 export function AccountQuestion({ children }: { children: React.ReactNode }) {
-  const { needsReconciliation, needsFirstSyncChoice, isAnswering } = useSync();
-  const isCovered = needsReconciliation || needsFirstSyncChoice || isAnswering;
+  const { needsReconciliation, needsFirstSyncChoice, answering } = useSync();
+  const isCovered = needsReconciliation || needsFirstSyncChoice || answering !== null;
   const screens = useRef<View>(null);
 
   useEffect(() => {
@@ -91,10 +91,14 @@ export function AccountQuestion({ children }: { children: React.ReactNode }) {
       </View>
       <DifferentAccount />
       <FirstSync />
-      {isAnswering && (
+      {answering && (
         <AccountPage
           title="One moment"
-          description="Jiten prepares the data on this device for your account."
+          description={
+            answering === "sign-out"
+              ? "You are being signed out."
+              : "Jiten prepares the data on this device for your account."
+          }
         >
           <ActivityIndicator />
         </AccountPage>

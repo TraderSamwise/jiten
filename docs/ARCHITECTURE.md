@@ -725,6 +725,14 @@ The lists of one kind are written in one transaction with their flag, so a failu
 
 Pages that ask at the same time take turns, and the later ones find the lists made. That is looked up once per start, in about 25 ms, and kept in `stores/built-in-lists.ts`. Whatever clears the seeding flags calls `forgetBuiltInLists()`, and the Lists page or the next page of a list makes them anew. A page of a list that is open already does so only if the lists themselves were deleted: a refresh from the cloud leaves their words, and a study session goes by the ids of these rows, which a remake changes. A failure is shown with a way to try again. A single list with `deleted_at` stays deleted.
 
+**What the user studies in a JLPT list stays in it.** The levels of words and kanji change with the dictionary, so a device can make a list without a word that has its card there, from another device or from before. `addStudiedWords()` (`lib/studied-words.ts`) adds such words at the end of the ten JLPT lists. Reviews go by the cards and would ask the word all the same, but the page of the list, the games and the numbers go by its words.
+
+- **When.** Each time the lists are looked up as made, so once per start, and in a sync as soon as it has brought cards, also if it then breaks off. Both are needed, as the lists do not wait for a sync: with the Lists page open at the first sign-in, or as the device is refreshed from the cloud, they are made before the cards are there, and lists from before the first sign-in are not made again.
+- **Only a card with progress counts**, in FSRS or in the simple mode. A word studied only in the mode that the list does not use now is a new one there, as it was in sessions before, and is counted so. The first session of a list gives every word of it a card, and earlier builds sent those too. By them a short list would get all words of a longer one from another device.
+- **Only at the end, and without a new date of the list**, so the place in it stays. A finished list that is studied in order is not finished any more then, and asks the added words before it starts over. A word is added once, also by two at a time: one statement looks and writes.
+- **Not** a word that the dictionary on the device lacks, one that has a removed row there, or any word to a list that has none yet, which would then pass for made. Nor while a step of an update has yet to run, as one of them gives the words their positions.
+- **Cost.** With 5,000 cards in the N1 list of 10,300 words 30 ms if nothing is missing, and 190 ms to add 1,000 words.
+
 ## List files
 
 `lib/list-transfer.ts` writes a list to a `.jiten` file (JSON) and reads it back: its words in order, its card settings, and optionally its study progress. Removed words stay in the database as deleted rows, so every query here needs `deleted_at IS NULL`.
@@ -1613,9 +1621,10 @@ A user's day is enough for 100 explained sentences, or 400 to 500 words in the g
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
-One that OpenAI does not take (429 or 503) is given back to both daily counters
-(`giveBackDailyQuota()`), but not to the short window. Any other error status keeps the charge, as
-the request itself can be the cause.
+One that OpenAI does not take, or not from this server (429, 503, a refused key, region or model), is
+given back to both daily counters (`giveBackDailyQuota()`), but not to the short window. Any other
+error status keeps the charge, as the request itself can be the cause. One that the service-wide limit refuses is given back to the
+user, or whoever keeps trying would be told that they have used up their own day.
 The service-wide counter exists because per-user limits bound nothing in aggregate: N
 accounts cost N x their limit.
 
@@ -1738,11 +1747,14 @@ sessions. Consequences worth knowing before changing it:
 - OpenAI answers 429 both for a short overload and for an account that is out of credit or at a
   spending limit. `api/_shared/openai.ts` tells them apart by the error's code. The first asks the
   user to try again; the second is a 503 with the code `ai_unavailable`, an `AiUnavailableError`
-  in the app, which is not retried and ends a game's prefetch.
+  in the app, which says that the AI is used up for now and everything else works. A key or a model
+  that OpenAI does not know has the same code, but says "not available". It is not retried and ends
+  a game's prefetch. What OpenAI refused is not charged for.
 - Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
   after 70s, the sign-in and the reading of the answer included but not the question whether AI may
-  be used, and what it throws is a sentence for the user. Clerk has no token for someone who is
-  offline, so a missing token names the connection as well as the sign-in.
+  be used, and what it throws is a sentence for the user. The sign-in alone gets 15s, as offline
+  Clerk goes on trying for minutes, and a game does not wait for it twice. Clerk may also say at once
+  that there is no token, so a missing one names the connection as well as the sign-in.
 
 ### Prefetch pump (`hooks/useBatchPrefetch.ts`)
 
@@ -1779,6 +1791,11 @@ implementation.
   `useAnswerPause()` takes it when nothing follows for `ANSWER_PAUSE_MS`, and Enter takes it at
   once. If kana follow that lead to no longer reading, the word is right and the typing game gives
   the rest (`answer.rest`) to the next word. A syllable or flick under way decides nothing yet.
+- **A twin is neither right nor wrong.** A typed flashcard that asks with the meaning fits every word
+  of the list with the same whole meaning: だれ for どなた. `readTwinReadings()` looks those up once a
+  session, and `twin` says what the input is of one. Its letters are not wrong, and the whole of it
+  empties the field with a line that says so. Nothing is stored. チョコ on the way to チョコレート
+  could be either, so only Enter tells. An Enter right after the line takes it away, and is no hint.
 - **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
   Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
   is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is
@@ -2195,7 +2212,7 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 - The jouyou kanji without an old level go by the same rule, and are N1 if no word of N5 to N3 has them.
 - Only spellings that JMdict marks as common count, and the levels of words are those of `data/jlpt-words.csv`, not of the dictionary.
 
-Version 29 adds the column and changes nothing else. There is no migration for a phone: with an older dictionary, on the website too, the app falls back to `jlpt_level` (`listLevelIn()` and `rowToKanjiCharacter()` in `db/kanji-search.ts`). [Lists that are made already stay as they are](#built-in-lists).
+Version 29 adds the column and changes nothing else. There is no migration for a phone: with an older dictionary, on the website too, the app falls back to `jlpt_level` (`listLevelIn()` and `rowToKanjiCharacter()` in `db/kanji-search.ts`). Lists that are made already keep their words, and get only [what is studied in them](#built-in-lists).
 
 **Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words of the new list below, and over 4,999 instead of 1,022 with N1.
 
@@ -2213,7 +2230,7 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 - **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
-**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary.
+**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
 
 #### Word origins
 

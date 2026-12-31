@@ -13,12 +13,15 @@ const KINDS: BubbleKind[][] = [
 const SPEEDS = ["easy", "normal", "hard"] as const;
 const MODES = ["timed", "survival", "zen"] as const;
 
-const word = (id: number, over: { kanji?: string | null; kana?: string; gloss?: string } = {}) =>
+const word = (
+  id: number,
+  over: { kanji?: string | null; kana?: string; gloss?: string; misc?: string } = {},
+) =>
   ({
     id,
-    kanji: over.kanji === null ? [] : [{ text: over.kanji ?? `漢${id}` }],
-    kana: [{ text: over.kana ?? `かな${id}` }],
-    senses: [{ glosses: [{ lang: "eng", text: over.gloss ?? `meaning ${id}` }] }],
+    kanji: over.kanji === null ? [] : [{ text: over.kanji ?? `漢${id}`, tags: [] }],
+    kana: [{ text: over.kana ?? `かな${id}`, tags: [] }],
+    senses: [{ glosses: [{ lang: "eng", text: over.gloss ?? `meaning ${id}` }], misc: over.misc }],
   }) as unknown as DictEntry;
 
 const words = (count: number) => Array.from({ length: count }, (_, i) => word(i + 1));
@@ -117,6 +120,26 @@ describe("bubbles that look the same", () => {
       }
       expect(seen.size).toBe(6);
     }
+  });
+});
+
+describe("a word that is usually in kana", () => {
+  const page = word(1, { kanji: "頁", kana: "ページ", gloss: "page", misc: "uk" });
+  const spawned = (kinds: BubbleKind[]) => {
+    const state = game([page], kinds);
+    state.wave = 1;
+    return spawnWave(state, 0).map(({ kind, text }) => [kind, text]);
+  };
+
+  it("has no bubble for the kanji", () => {
+    expect(spawned(KINDS[0]).sort()).toEqual([
+      ["meaning", "page"],
+      ["reading", "ページ"],
+    ]);
+  });
+
+  it("is not on a field of kanji and readings, as a word without kanji", () => {
+    expect(spawned(["kanji", "reading"])).toEqual([]);
   });
 });
 

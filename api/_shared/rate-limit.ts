@@ -2,6 +2,7 @@
 // same choice as db/turso-client.ts.
 import { createClient, type Client } from "@libsql/client/web";
 
+import { AI_UNAVAILABLE } from "../../lib/ai-errors";
 import { tryAgainIn } from "../../lib/try-again";
 import { withLimit } from "../../lib/with-limit";
 import { ApiError } from "./auth";
@@ -235,8 +236,7 @@ function canCount(isForAi: boolean): boolean {
     warnedUnconfigured = true;
     console.warn("[quota] TURSO_QUOTA_DB_URL/TURSO_QUOTA_DB_TOKEN unset: nothing is counted");
   }
-  if (isForAi && !isUncountedAiAllowed)
-    throw new ApiError(503, "Jiten's AI features are not available right now.");
+  if (isForAi && !isUncountedAiAllowed) throw new ApiError(503, AI_UNAVAILABLE, "ai_unavailable");
   return false;
 }
 
@@ -323,28 +323,33 @@ export async function consumeGlobalDailyQuota(units: number): Promise<GlobalQuot
   return { limit, used, resetAt };
 }
 
-/** Take a request that the AI turned away off the day it was charged to, for the user and for all. */
+/**
+ * Take a request that was not answered off the day it was charged to: for the user and for all if the AI turned it
+ * away, and for the user alone if the limit of all did, which has not counted it.
+ */
 export async function giveBackDailyQuota(
   userId: string,
   { cost, resetAt }: DailyQuotaResult,
+  countedFor: "user" | "all",
 ): Promise<void> {
   if (!isQuotaDbConfigured()) return;
   // Not today's: the day can have ended while the AI was asked.
   const day = getUtcDay(new Date((resetAt - 1) * 1000));
   const db = getClient();
-  await withLimit(
-    Promise.all([
-      db.execute({
-        sql: `UPDATE ${USER_TABLE} SET count = count - :cost WHERE user_id = :user_id AND day = :day`,
-        args: { user_id: userId, day, cost },
-      }),
+  const refunds = [
+    db.execute({
+      sql: `UPDATE ${USER_TABLE} SET count = count - :cost WHERE user_id = :user_id AND day = :day`,
+      args: { user_id: userId, day, cost },
+    }),
+  ];
+  if (countedFor === "all")
+    refunds.push(
       db.execute({
         sql: `UPDATE ${GLOBAL_TABLE} SET count = count - :cost WHERE day = :day`,
         args: { day, cost },
       }),
-    ]),
-    TIMEOUT_MS,
-  );
+    );
+  await withLimit(Promise.all(refunds), TIMEOUT_MS);
 }
 
 // The four X-RateLimit-* headers as strings, for the Hono middleware (c.header()).

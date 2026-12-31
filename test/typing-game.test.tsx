@@ -15,6 +15,7 @@ import {
   settle,
   useStudyClock,
   wait,
+  writeInKana,
   type StudyBench,
 } from "./study-screen";
 import * as search from "@/db/search";
@@ -212,6 +213,15 @@ describe("a reading that could still go on", () => {
     expect((input() as HTMLInputElement).value).toBe("hon");
     expect(await answers(bench)).toEqual([]);
   });
+});
+
+it("shows a word in kana as it is read, not its kanji", async () => {
+  writeInKana(1);
+  const bench = await start(1);
+  expect(document.body.textContent).toContain(reading(1));
+  expect(document.body.textContent).not.toContain("word1");
+  await type(reading(1));
+  expect(await events(bench)).toEqual(["1:1"]);
 });
 
 describe("going back to a word", () => {

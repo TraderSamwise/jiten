@@ -67,6 +67,8 @@ function countParts(seen: ReadonlyMap<string, number>) {
  * the two. A short word is only taken for two if both are frequent: なだらか is not なだ|らか.
  */
 function isTwoForms(form: string, costs: ReadonlyMap<string, number>): boolean {
+  // The dictionary has このよう and このように, each as one word.
+  if (/^[こそあど]のよう/.test(form)) return false;
   const length = form.replace("~", "").length;
   const limit = length < 5 ? 0 : length === 5 ? 10 : 12;
   const isKnown = (part: string, max: number) => (costs.get(part) ?? Infinity) <= max * STEPS;

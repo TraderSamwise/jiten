@@ -14,6 +14,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { EntrySummary } from "@/components/EntrySummary";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
@@ -774,7 +775,9 @@ export function DictionaryPopup({
           </View>
         )}
         {explanation.status === "error" && (
-          <Text className="mt-2 text-sm text-muted-foreground">{explanation.message}</Text>
+          <AnnouncedText className="mt-2 text-sm text-muted-foreground">
+            {explanation.message}
+          </AnnouncedText>
         )}
         {explanation.status === "ready" && (
           <ScrollView
