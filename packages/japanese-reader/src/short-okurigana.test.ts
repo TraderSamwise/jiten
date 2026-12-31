@@ -22,7 +22,7 @@ const settings = {
 };
 const render = (text: string, words: Record<string, FuriganaEntry>) =>
   applyFuriganaToHtml(`<p>${text}</p>`, new Map(Object.entries(words)), allKanji, settings)
-    .replace(/<ruby>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1:$2]")
+    .replace(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1:$2]")
     .replace(/<\/?p>/g, "");
 
 describe("the list of short spellings", () => {
@@ -229,10 +229,10 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["記憶が薄れた。", "薄", "うすれる", "薄:うす"],
     ["家中が寝しずまる。", "寝", "ねしずまる", "寝:ね"],
     ["空いっぱいの星。", "空", "そら", "空:そら"],
-    ["バス停ってどこ。", "停", "バスてい", "バス停:バスてい"],
+    ["バス停ってどこ。", "停", "バスてい", "停:てい"],
     ["釣り糸の重りだ。", "重", "おもり", "重:おも"],
     ["珈琲の苦みだ。", "苦", "にがみ", "苦:にが"],
-    ["病のまん延した町。", "延", "まんえん", "まん延:まんえん"],
+    ["病のまん延した町。", "延", "まんえん", "延:えん"],
     ["古墳群って広い。", "群", "ぐん", "群:ぐん"],
     ["朝令暮改って何。", "改", "ちょうれいぼかい", "朝令暮改:ちょうれいぼかい"],
     ["苦めの珈琲。", "苦", "く", "苦:く"],

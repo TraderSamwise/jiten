@@ -78,7 +78,9 @@ async function furigana(text: string, html = plainTextToHtml(text)) {
       },
     },
   );
-  return [...shown.matchAll(/<rt>(.*?)<\/rt>/g)].map(([, reading]) => reading);
+  // The whole word's, はぎょう, where the page has only ぎょう over 行.
+  const rubies = shown.matchAll(/<ruby(?: data-front="(.*?)")?>.*?<rt>(.*?)<\/rt>/g);
+  return [...rubies].map(([, front = "", reading]) => front + reading);
 }
 
 describe("several words in kana that the dictionary has as one", () => {
