@@ -5411,21 +5411,15 @@ leaves しも over 下 in 下に, which is した or もと in 441 places of the
 
 ### また聞きたい is また and 聞く, and not the noun また聞き
 
-The dictionary has また聞き, "hearsay", また貸し and また借り, and those with 上 and 木, which are 股上 and 股木. So また聞き返した had またぎ, and so had また聞きたい,
-また貸してください, また借りる and また上がる (JTN-270). The nouns are written 又: in all of Tatoeba and 25,393 lines of books 1,520 places have また or 又 before a kanji,
-five of them are such nouns, all with 又, and 8 with また were read as one and are none.
+The dictionary has また聞き, "hearsay", また貸し and また借り, and また上 and また木, which are 股上 and 股木. So また聞き返した, また聞きたい, また貸して, また借りる and
+また上がる had the nouns' readings (JTN-270). In all of Tatoeba and 25,393 lines of books また or 又 stands before a kanji 1,520 times. Five of these are such a noun, all
+written 又. Eight in kana were taken for one, and none is.
 
-- **また聞き, また貸し and また借り are the noun only before what stands behind one**: a form of する, a particle, だ, 。 or the end, 禁止. It is
-  `isSeveralWordsHere`, as for 今日は, so the tap, the drag, the furigana and the marks go by it: a saved 聞く is marked in また聞きたい. What stands
-  behind is a list, `MATA_NOUN`. With anything else また is a word of its own, as these texts have none of the nouns in kana.
-- **Kana that begin a verb are no particle**: また聞きとる, また聞きだす, また貸しといて, また借りやがる, また聞きはじめる. また聞きに行く is 聞く, but また聞きによると the noun, and また聞き、 is 聞く.
-- **また上 and また木 are never those nouns.** 又 is not touched, so 又聞き返した has またぎ still.
+So with また in kana it is また and the verb, except before を, の, は, が, で, だ, する, 禁止, 厳禁 and the end of a clause, `BEHIND_MATA_NOUN`. また上 and また木 are never the noun,
+and 又聞き always is. `isSeveralWordsHere` tells it, as for 今日は, so the tap, the drag, the furigana and the marks go by it.
 
-`isCutByWord` was tried first. It sees また聞きたい and また上がる, but not また貸して and また聞き返した, as verbs in す are not among the forms that it asks for.
-
-**Accepted:** また聞き at the end of a clause with a comma is 聞く where it is the noun, and また聞きはしない the noun where it is 聞く. A mark does not see
-the comma, and is on また聞き there. また上が深い, of trousers, has うえ. そのまた家来 has
-またげらい, as before: また家来 is a noun of the dictionary too.
+**Accepted:** before anything else the noun loses, また貸しについて and また聞きらしい. At a comma また聞き、 is 聞く, but a mark does not see the comma. The rule is short on
+purpose, since the noun is in kana nowhere in these texts: a longer list of what stands behind it was written and taken out.
 
 ### 今日は is きょう and は, and ことに is こと and に
 
