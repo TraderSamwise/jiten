@@ -43,7 +43,7 @@ import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
-import { fullSpelling, isShortVerbInSu, withoutShortRivals } from "./short-okurigana";
+import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
 import {
   bareKunReadings,
   commonerFirst,
@@ -1012,7 +1012,7 @@ export async function resolveFuriganaBatch(
     });
     const ofWords = withoutShortRivals(
       candidates,
-      ({ found, isForm }) => isForm && found.typeMask !== 0,
+      ({ reasons, found, isForm }) => reasons.length === 0 || (isForm && found.typeMask !== 0),
     );
     const possible = withoutImpossibleForms(ofWords, ({ found, isForm, reasons, guessed }) => ({
       takesEnding: isForm,
@@ -1195,8 +1195,8 @@ export async function resolveFuriganaBatch(
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
     if (isCommonWord) entry.isCommonWord = true;
-    if (!useName && bestWordMatch && isShortVerbInSu(bestWordMatch.deinflectedWord)) {
-      entry.isShortVerbInSu = true;
+    if (!useName && bestWordMatch && fullSpelling(bestWordMatch.deinflectedWord)) {
+      entry.shortSpelling = bestWordMatch.deinflectedWord;
     }
     // 痛く is read as the adverb, but is a form of 痛い as well.
     const isVerbForm = possible.some(
@@ -1745,9 +1745,11 @@ export function applyFuriganaToHtml(
         if (isConcerned && !standsBetween(before, surface, textBehind, entry, furiganaMap))
           continue;
 
-        if (entry.isShortVerbInSu) {
-          const inFront = [...(textBefore ??= visibleTextBefore(html, at))].at(-1) ?? "";
-          if (isKanji(inFront) || (surface.endsWith("す") && /^[るれ]/.test(textBehind))) continue;
+        if (entry.shortSpelling) {
+          const word = entry.shortSpelling;
+          const form = { word, reasons: word === surface ? [] : ["inflected"] };
+          textBefore ??= visibleTextBefore(html, at);
+          if (isNounInstead(form, textBefore, remaining.join(""))) continue;
         }
 
         if (isPrefixOfRejectedLongerSurface(surfaceChars, longestRejectedSurfaceChars)) {

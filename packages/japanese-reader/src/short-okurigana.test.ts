@@ -12,7 +12,7 @@ import {
   type FuriganaEntry,
 } from "./furigana";
 import { autoLookupWithOffset, autoSelectionLookup } from "./lookup";
-import { fullSpelling, isNounWithSuru, withoutShortRivals } from "./short-okurigana";
+import { fullSpelling, isNounInstead, nounsEndingIn, withoutShortRivals } from "./short-okurigana";
 
 const allKanji = { all: true, chars: new Set<string>() };
 const LEVELS = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
@@ -44,12 +44,42 @@ describe("the list of short spellings", () => {
     },
   );
 
-  it("takes a verb in す for a noun with する behind a kanji and before る", () => {
-    expect(isNounWithSuru("動す", "船が旋", "")).toBe(true);
-    expect(isNounWithSuru("減す", "すぐに", "ると")).toBe(true);
-    expect(isNounWithSuru("動す", "体を", "と")).toBe(false);
-    expect(isNounWithSuru("揺り起す", "昨夜", "")).toBe(false);
-    expect(isNounWithSuru("話す", "電", "")).toBe(false);
+  const instead = (word: string, surface: string, before: string, after = "") =>
+    isNounInstead({ word, reasons: word === surface ? [] : ["past"] }, before, surface + after);
+
+  it.each([
+    ["動す", "動した", "船が旋", ""],
+    ["減す", "減す", "すぐに", "ると"],
+    ["減す", "減した", "売上が１０％", ""],
+    ["停る", "停って", "そこのバス", ""],
+    ["群る", "群って", "その第二", ""],
+    ["明す", "明す", "隣の", "ごいね"],
+    ["冷い", "冷い", "", "くら丼"],
+    ["明す", "明し", "隣の", "かいない"],
+  ])("takes %s for a noun at %s behind %j, before %j", (word, surface, before, after) => {
+    expect(instead(word, surface, before, after)).toBe(true);
+  });
+
+  it.each([
+    ["動す", "動す", "体を", "と"],
+    ["照す", "照された", "月に", ""],
+    ["停る", "停った", "バス", ""],
+    ["冷い", "冷い", "", "くらいだ"],
+    ["洩す", "洩し", "声を", "かけた"],
+    ["恐しい", "恐しか", "", "った"],
+    ["揺り起す", "揺り起す", "昨夜", ""],
+    // The spelling is another word too, which it was there before.
+    ["伸す", "伸した", "追", ""],
+    ["話す", "話した", "電", ""],
+  ])("takes %s for the verb at %s behind %j, before %j", (word, surface, before, after) => {
+    expect(instead(word, surface, before, after)).toBe(false);
+  });
+
+  it("asks the dictionary for the noun that the kanji can end", () => {
+    expect(nounsEndingIn("教る", "あの宗", "教って")).toEqual(["宗教"]);
+    expect(nounsEndingIn("始る", "今年", "始った")).toEqual([]);
+    expect(nounsEndingIn("延す", "病のまん", "延し")).toEqual(["まん延", "ん延"]);
+    expect(nounsEndingIn("燃え上る", "山", "燃え上って")).toEqual([]);
   });
 
   it("gives way to a listed verb of the same form", () => {
@@ -61,10 +91,24 @@ describe("the list of short spellings", () => {
     expect(words([form("伝う", "past"), form("伝る", "negative")])).toEqual(["伝う", "伝る"]);
   });
 
+  it("gives way to a word that is listed as the page has it", () => {
+    const [noun, stem] = [
+      { word: "重り", reasons: [] },
+      { word: "重る", reasons: ["masu-stem"] },
+    ];
+    expect(withoutShortRivals([noun, stem], ({ word }) => word === "重り")).toEqual([noun]);
+    // 危く is あやうく, and no form of 危い.
+    const [adverb, form] = [
+      { word: "危く", reasons: [] },
+      { word: "危い", reasons: ["adverb"] },
+    ];
+    expect(withoutShortRivals([adverb, form], () => false)).toEqual([adverb]);
+  });
+
   it("shows no reading of a verb in す inside a noun", () => {
-    const entry = (reading: string, isShortVerbInSu?: boolean) =>
-      ({ reading, kanjiPartLen: 1, wordJlpt: 5, isShortVerbInSu }) as FuriganaEntry;
-    const words = { 動す: entry("うごか", true), 動: entry("どう") };
+    const entry = (reading: string, shortSpelling?: string) =>
+      ({ reading, kanjiPartLen: 1, wordJlpt: 5, shortSpelling }) as FuriganaEntry;
+    const words = { 動す: entry("うごか", "動す"), 動: entry("どう") };
     expect(render("体を動す。", words)).toBe("体を[動:うごか]す。");
     expect(render("船が旋動す。", words)).toBe("船が旋[動:どう]す。");
     expect(render("船が<b>旋</b>動す。", words)).toBe("船が<b>旋</b>[動:どう]す。");
@@ -114,6 +158,11 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["不幸が[重って]いる。", "かさなる", "重:かさな"],
     ["一歩うしろへ[退った]。", "さがる", "退:さが"],
     ["手を[伸して]取った。", "のばす", "伸:のば"],
+    ["月に[照された]道。", "てらす", "照:てら"],
+    ["心を[悩されて]いる。", "なやます", "悩:なやま"],
+    ["子に話して[聞せた]。", "きかせる", "聞:きか"],
+    ["祭は今年[始った]。", "はじまる", "始:はじま"],
+    ["会はまだ[始らない]。", "はじまる", "始:はじま"],
   ])("%s is %s", async (marked, kana, ruby) => {
     const from = marked.indexOf("[");
     const text = marked.replace(/[[\]]/g, "");
@@ -143,12 +192,21 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["記憶が薄れた。", "薄", "うすれる", "薄:うす"],
     ["家中が寝しずまる。", "寝", "ねしずまる", "寝:ね"],
     ["空いっぱいの星。", "空", "そら", "空:そら"],
+    ["バス停ってどこ。", "停", "バスてい", "バス停:バスてい"],
+    ["釣り糸の重りだ。", "重", "おもり", "重:おも"],
+    ["珈琲の苦みだ。", "苦", "にがみ", "苦:にが"],
+    ["病のまん延した町。", "延", "まんえん", "まん延:まんえん"],
     // No form of 重る, 重なる.
     ["かばんが重たすぎる。", "重", "おも", "重:おも"],
   ])("leaves %s at %s", async (text, kanji, kana, ruby) => {
     const answer = await tap(text, text.indexOf(kanji));
     expect(answer.entries[0].kana[0].text).toBe(kana);
     expect(await furigana(text)).toContain(`[${ruby}]`);
+  });
+
+  it("leaves the noun and its する behind a number", async () => {
+    expect(await tap("売上が10％減した。", 6)).toMatchObject({ matchedText: "減した" });
+    expect((await tap("売上が10％減した。", 6)).entries[0].kana[0].text).toBe("げん");
   });
 
   it("does not take a noun with する for the verb", async () => {
@@ -160,6 +218,13 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
   it("reads no form that the word does not have", async () => {
     expect(await furigana("病後始て歩く。")).not.toContain("はじま");
     expect(await furigana("この上重ぬるな。")).not.toContain("かさな]");
+  });
+
+  it("leaves って behind a noun a word of its own", async () => {
+    for (const text of ["ヒンドゥー教って何。", "バス停ってどこ。", "宗教って何。"]) {
+      const at = text.indexOf("って");
+      expect(await tap(text, at + 1)).toMatchObject({ matchedText: "って", matchStart: at });
+    }
   });
 
   it("answers a drag with it", async () => {
@@ -191,6 +256,14 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["皆が集った。", "集まる", "あつまる", []],
     ["船が少し旋動した。", "動かす", "うごかす", []],
     ["体を動した。", "動かす", "うごかす", ["動した"]],
+    ["開始って何時。", "始まる", "はじまる", []],
+    ["開始って何時。", "開始", "かいし", ["開始"]],
+    ["宗教って何だ。", "教わる", "おそわる", []],
+    ["バス停ってどこ。", "停まる", "とまる", []],
+    ["釣りの重りだ。", "重なる", "かさなる", []],
+    ["危く落ちる。", "危ない", "あぶない", []],
+    ["危く落ちる。", "危うく", "あやうく", ["危く"]],
+    ["病のまん延した町。", "延ばす", "のばす", []],
   ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
     expect(await marked(text, word, reading)).toEqual(painted);
   });
@@ -207,7 +280,7 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
         const short = String(text).replace(/[ぁ-ん]([ぁ-ん]+)$/, "$1");
         return fullSpelling(short) === text ? [short] : [];
       });
-    expect(spellings.length).toBe(166);
+    expect(spellings.length).toBe(165);
     expect(spellings.filter(listed).sort()).toEqual(ALSO_ANOTHER_WORD.sort());
   });
 });

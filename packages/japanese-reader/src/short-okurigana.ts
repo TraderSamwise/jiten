@@ -7,11 +7,11 @@ import { isKanji } from "@tradersamwise/jiten-reader-core";
  */
 const FULL_SPELLINGS = [
   "始まる 加わる 改まる 隔たる 教わる 群がる 繋がる 固まる 刺さる 停まる 授かる 助かる 閉まる 締まる 転がる 伝わる",
-  "抜かる 掴まる 摑まる 預かる 埋まる 静まる 鎮まる 拡がる 塞がる 雑じる 儲かる 叢がる 暖まる",
-  "覚ます 醒ます 慣らす 馴らす 及ぼす 減らす 散らす 照らす 澄ます 晴らす 霽らす 動かす 悩ます 費やす 飛ばす 聞かす 閉ざす",
+  "抜かる 掴まる 摑まる 預かる 埋まる 静まる 鎮まる 拡がる 塞がる 儲かる 叢がる 暖まる",
+  "覚ます 醒ます 慣らす 馴らす 及ぼす 減らす 散らす 照らす 澄ます 晴らす 霽らす 動かす 悩ます 費やす 飛ばす 閉ざす",
   "満たす 充たす 明かす 鳴らす 励ます 墜とす 延ばす 殖やす 漏らす 洩らす 惑わす 溶かす 融かす 熔かす 鎔かす",
   "憐れむ 憫れむ 愍れむ 怪しむ 危ぶむ 苦しむ 惜しむ 吝しむ 悲しむ 哀しむ 膨らむ 脹らむ",
-  "確かめる 慥かめる 傷つける 浮かれる 埋もれる 浴びせる 圧さえる 掴まえる 囚われる",
+  "確かめる 慥かめる 傷つける 浮かれる 埋もれる 浴びせる 圧さえる 掴まえる 囚われる 聞かせる",
   "危ない 冷たい 恐ろしい 怖ろしい 忌まわしい 勇ましい 騒がしい 可笑しい 慌ただしい 軟らかい 輝かしい 疑わしい 紛らわしい 待ち遠しい",
   "うかび上がる でき上がる くい下がる ぶら下がる はね上がる 思い上がる 伸び上がる 震え上がる 燃え上がる 躍り上がる 起ち上がる",
   "捲れ上がる 垂れ下がる 喰い下がる 値下がる 寄り集まる 凝り固まる 思い止まる 思い留まる 立ち留まる 寝静まる 折れ曲がる",
@@ -22,29 +22,74 @@ const FULL_SPELLINGS = [
   "繋ぎ合わせる 重ね合わせる 抜き合わせる 言い合わせる",
   // 危く is "nearly", あやうく, and not a form of 危い, あぶない.
   "危うく",
-  // The short spelling is another word as well, たかる, ゆかしい, うつる, おもる, しさる and のす. That one comes second.
-  "集まる 懐かしい 染まる 重なる 退がる 伸ばす",
 ].flatMap((words) => words.split(" "));
+
+/** Their short spelling is another word as well, たかる, ゆかしい, うつる, おもる, しさる and のす. That one comes second. */
+const ALSO_ANOTHER_WORD = "集まる 懐かしい 染まる 重なる 退がる 伸ばす".split(" ");
 
 /** 始る of 始まる: the kana straight behind the last kanji is the one left out. */
 const shortened = (full: string) => full.replace(/[ぁ-ん]([ぁ-ん]+)$/, "$1");
 
-const fullSpellings = new Map(FULL_SPELLINGS.map((full) => [shortened(full), full]));
+const fullSpellings = new Map(
+  [...FULL_SPELLINGS, ...ALSO_ANOTHER_WORD].map((full) => [shortened(full), full]),
+);
 
 /** 始まる for 始る, or null where a word has no short spelling that is known. */
 export function fullSpelling(word: string): string | null {
   return fullSpellings.get(word) ?? null;
 }
 
-/** 動す, which 旋動す is no form of: a verb of one kanji in す. */
-export function isShortVerbInSu(word: string): boolean {
-  return word.length === 2 && word.endsWith("す") && fullSpellings.has(word);
+/** A number, katakana or letters, behind which a kanji ends a noun: 10％減, バス停 and キリスト教. */
+const ENDS_IN_NOUN = /[ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９%％]$/;
+const KANJI_NUMERAL = /[一二三四五六七八九十百千]$/;
+/** Words in kana that a noun or a name can stand before: 明すごい, その後すぐ, 冷いくら but 冷いくらい. */
+const WORD_IN_KANA =
+  /^(?:す(?:[ごげぐ]|でに|っか|こし|ばら)|せ(?:んぱ|っか)|み(?:たい|んな)|いく[らつ](?!い))/;
+/** The same behind し, only at a verb in す, as 恐しか is the start of 恐しかった: 明しか, but 照しかける. */
+const WORD_IN_SHI = /^し(?:か(?![けえねた])|っか|だい)/;
+
+const isOfOneKanji = (word: string) => /^.[ぁ-ん]+$/u.test(word) && isKanji([...word][0]);
+
+/** Whether only the context tells `word` from a noun. The other words of 集る were there before. */
+function mayBeNoun(word: string): boolean {
+  const full = fullSpellings.get(word);
+  return !!full && isOfOneKanji(word) && !ALSO_ANOTHER_WORD.includes(full);
 }
 
-/** Whether what looks like a short verb in す is a noun with する: 旋動した, or 減する with its る cut off. */
-export function isNounWithSuru(word: string, before: string, after: string): boolean {
-  if (!isShortVerbInSu(word)) return false;
-  return isKanji([...before].at(-1) ?? "") || /^[るれ]/.test(after);
+/**
+ * Whether what looks like a form of a short spelling is a noun with する or って, or stands before a word
+ * in kana: 旋動した, 減する, 10％減した, バス停って. `onPage` is the text from the kanji on.
+ */
+export function isNounInstead(
+  { word, reasons }: UndoneForm,
+  before: string,
+  onPage: string,
+): boolean {
+  if (!mayBeNoun(word)) return false;
+  const kana = onPage.slice([...word][0].length);
+  if (WORD_IN_KANA.test(kana)) return true;
+  if (word.endsWith("す")) {
+    const isCutOff = reasons.length === 0 && /^[るれ]/.test(onPage.slice(word.length));
+    return (
+      isCutOff ||
+      WORD_IN_SHI.test(kana) ||
+      isKanji([...before].at(-1) ?? "") ||
+      ENDS_IN_NOUN.test(before)
+    );
+  }
+  return kana.startsWith("って") && (ENDS_IN_NOUN.test(before) || KANJI_NUMERAL.test(before));
+}
+
+/** The nouns that the kanji could end, for the dictionary to say: 宗教 at 教って, and まん延 at 延し. */
+export function nounsEndingIn(word: string, before: string, onPage: string): string[] {
+  if (!mayBeNoun(word)) return [];
+  const [kanji] = onPage;
+  if (word.endsWith("す")) {
+    const [kana = ""] = /[ぁ-ん]{1,2}$/.exec(before) ?? [];
+    return [...kana].map((_, i) => kana.slice(i) + kanji);
+  }
+  const inFront = [...before].at(-1) ?? "";
+  return onPage.startsWith("って", kanji.length) && isKanji(inFront) ? [inFront + kanji] : [];
 }
 
 interface UndoneForm {
@@ -53,17 +98,20 @@ interface UndoneForm {
 }
 
 /**
- * `forms` without those of a short spelling where a verb that the dictionary has as the page writes it
- * has the same form: 伝った is 伝う and not 伝わる, and 集って is 集う.
+ * `forms` of one surface without those of a short spelling where the dictionary has the surface itself,
+ * 重り おもり, or a verb with the same form as the page writes it: 伝った is 伝う and not 伝わる.
  */
 export function withoutShortRivals<Form extends UndoneForm>(
   forms: readonly Form[],
-  isVerb: (form: Form) => boolean,
+  isListed: (form: Form) => boolean,
 ): Form[] {
   const isShort = ({ word }: Form) => fullSpellings.has(word);
   if (!forms.some((form) => form.reasons.length > 0 && isShort(form))) return [...forms];
+  if (forms.some((form) => form.reasons.length === 0 && (isShort(form) || isListed(form)))) {
+    return forms.filter((form) => form.reasons.length === 0 || !isShort(form));
+  }
   const taken = new Set(
-    forms.filter((form) => !isShort(form) && isVerb(form)).map(({ reasons }) => reasons.join()),
+    forms.filter((form) => !isShort(form) && isListed(form)).map(({ reasons }) => reasons.join()),
   );
   return forms.filter((form) => !isShort(form) || !taken.has(form.reasons.join()));
 }
