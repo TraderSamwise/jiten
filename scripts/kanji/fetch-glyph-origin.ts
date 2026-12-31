@@ -3,8 +3,8 @@
  *
  * Wiktionary is CC BY-SA 4.0 (see THIRD_PARTY_NOTICES.md) — the same licence as
  * the dictionary data this build already ships. One request per character, so
- * the responses are cached on disk: a re-run costs nothing, and a rebuild does
- * not hammer the API.
+ * the sections are cached on disk as they are written there: a re-run costs
+ * nothing, also when it is lib/wikitext.ts that changed.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -12,74 +12,82 @@ import * as path from "path";
 import { glyphOriginSection, wikitextToPlain } from "../../lib/wikitext";
 import { CACHE_DIR } from "../lib/download";
 
-const CACHE_PATH = path.join(CACHE_DIR, "wiktionary-glyph-origin.json");
+const CACHE_PATH = path.join(CACHE_DIR, "wiktionary-glyph-sections.json");
 const ENDPOINT = "https://en.wiktionary.org/w/rest.php/v1/page/";
 const USER_AGENT = "jiten-dictionary-build/1.0 (https://github.com/TraderSamwise/jiten)";
-const CONCURRENCY = 4;
+const ATTEMPTS = 6;
+/** So many in a row are not about these characters: Wiktionary answers nobody now. */
+const GIVE_UP_AFTER = 5;
 
-async function fetchOne(literal: string): Promise<string | null> {
-  const url = ENDPOINT + encodeURIComponent(literal);
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
-    if (res.status === 404) return null;
-    if (res.status === 429 || res.status >= 500) {
-      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-      continue;
-    }
-    if (!res.ok) return null;
-    const body = (await res.json()) as { source?: string };
-    const section = glyphOriginSection(body.source ?? "");
-    if (!section) return null;
-    return wikitextToPlain(section) || null;
-  }
-  return null;
-}
-
+/** The section of each character asked for so far, or null where the page has none. */
 type Cache = Record<string, string | null>;
+
+/** Null only if Wiktionary says so. Throws if it does not answer, however often it is asked. */
+async function fetchSection(literal: string): Promise<string | null> {
+  let refusal = "";
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    const res = await fetch(ENDPOINT + encodeURIComponent(literal), {
+      headers: { "User-Agent": USER_AGENT },
+    }).catch((err) => err as Error);
+    if (res instanceof Error) refusal = res.message;
+    else if (res.status === 404) return null;
+    else if (res.ok) {
+      const { source } = (await res.json()) as { source?: string };
+      if (source !== undefined) return glyphOriginSection(source);
+      refusal = "an answer without the page";
+    } else refusal = `status ${res.status}`;
+    if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, 2000 * attempt));
+  }
+  throw new Error(refusal);
+}
 
 function readCache(): Cache {
   if (!fs.existsSync(CACHE_PATH)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(CACHE_PATH, "utf-8")) as Cache;
-  } catch {
-    return {};
-  }
+  return JSON.parse(fs.readFileSync(CACHE_PATH, "utf-8")) as Cache;
 }
 
 /**
- * A plain-prose glyph origin per literal, absent for the characters Wiktionary
- * has no section for. A failed request caches nothing, so the next run retries
- * it rather than recording a gap that is really an outage.
+ * A plain-prose glyph origin per literal, absent for the characters Wiktionary has no section
+ * for. Throws, with what it has kept for the next run, if there are any it could not ask about:
+ * a gap that is really an outage would be published as if there were nothing.
  */
 export async function fetchGlyphOrigins(literals: string[]): Promise<Map<string, string>> {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   const cache = readCache();
+  const save = () => fs.writeFileSync(CACHE_PATH, JSON.stringify(cache));
   const missing = literals.filter((literal) => !(literal in cache));
+  const failed: string[] = [];
 
   if (missing.length > 0) {
-    console.log(`  Fetching ${missing.length} glyph origins from Wiktionary...`);
-    let done = 0;
-    const queue = [...missing];
-    const workers = Array.from({ length: CONCURRENCY }, async () => {
-      for (let literal = queue.pop(); literal; literal = queue.pop()) {
-        try {
-          cache[literal] = await fetchOne(literal);
-        } catch (err) {
-          console.warn(`    ${literal}: ${String(err)}`);
-        }
-        if (++done % 200 === 0) {
-          console.log(`    ${done}/${missing.length}`);
-          fs.writeFileSync(CACHE_PATH, JSON.stringify(cache));
-        }
+    // One at a time: of four at once Wiktionary turned one in nine away.
+    console.log(`  Fetching ${missing.length} glyph origins from Wiktionary, about 4 a second...`);
+    let inARow = 0;
+    for (const [i, literal] of missing.entries()) {
+      try {
+        cache[literal] = await fetchSection(literal);
+        inARow = 0;
+      } catch (err) {
+        console.warn(`    ${literal}: ${(err as Error).message}`);
+        failed.push(literal);
+        if (++inARow === GIVE_UP_AFTER) break;
       }
-    });
-    await Promise.all(workers);
-    fs.writeFileSync(CACHE_PATH, JSON.stringify(cache));
+      if ((i + 1) % 200 === 0) {
+        console.log(`    ${i + 1}/${missing.length}`);
+        save();
+      }
+    }
+    save();
   }
+  const lacking = literals.filter((literal) => !(literal in cache)).length;
+  if (lacking > 0)
+    throw new Error(
+      `Wiktionary did not answer for ${failed.join("")}, and ${lacking} of ${literals.length} are missing. Run this again: what came is kept.`,
+    );
 
   const out = new Map<string, string>();
   for (const literal of literals) {
-    const text = cache[literal];
+    const section = cache[literal];
+    const text = section ? wikitextToPlain(section) : "";
     if (text) out.set(literal, text);
   }
   return out;

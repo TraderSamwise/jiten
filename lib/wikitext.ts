@@ -1,9 +1,12 @@
 /**
  * Enough of Wiktionary's wikitext to render a kanji's "Glyph origin" section as
- * plain prose. Not a wikitext engine: the section uses about fifteen templates
- * (measured over the RTK frames), and an unknown one is dropped rather than
- * guessed at — a template printed raw would read as noise in the app.
+ * plain prose. Not a wikitext engine: it knows the templates that the 3,000 RTK
+ * frames use more than once or twice. A sentence with any other is left out, as it
+ * would have a hole there, and so is what follows it in the paragraph.
  */
+
+/** Stands for what a reader of the page sees and this cannot say. */
+const HOLE = "\uFFFC";
 
 interface Params {
   positional: string[];
@@ -55,7 +58,8 @@ function parseParams(body: string): { name: string; params: Params } {
 function term(glyph: string, gloss?: string): string {
   // `*` marks a reconstructed Old Chinese form; it is noise outside a
   // reconstruction, where the glyph is the thing being pointed at.
-  const clean = glyph.replace(/^\*/, "").trim();
+  // And `//` separates the simplified form, or says that there is none.
+  const clean = glyph.replace(/^\*/, "").split("//")[0].trim();
   if (!clean) return "";
   return gloss?.trim() ? `${clean} (${gloss.trim()})` : clean;
 }
@@ -66,6 +70,20 @@ const LIUSHU: Record<string, string> = {
   ic: "Ideogrammic compound",
   psc: "Phono-semantic compound",
   pb: "Phonetic borrowing",
+  j: "Phonetic borrowing",
+  1: "Pictogram",
+  2: "Ideogram",
+  3: "Ideogrammic compound",
+};
+
+const LANGUAGES: Record<string, string> = {
+  en: "English",
+  ja: "Japanese",
+  ko: "Korean",
+  vi: "Vietnamese",
+  wuu: "Wu",
+  yue: "Cantonese",
+  zh: "Chinese",
 };
 
 function decap(text: string, params: Params): string {
@@ -95,41 +113,66 @@ function hanCompound(params: Params): string {
 function linkTemplate(name: string, params: Params): string {
   // `l`/`m` name the language first (`{{m|zh|鹿|t=deer}}`); the per-language
   // shorthands do not (`{{och-l|閒|space, gap}}`), and their second parameter
-  // is the gloss rather than an alternative spelling.
-  const hasLang = /^(l|m|noncog|cog|lang)$/.test(name);
-  const glyph = hasLang ? (params.positional[1] ?? "") : (params.positional[0] ?? "");
-  const alt = hasLang ? params.positional[2] : undefined;
-  const tail = hasLang ? params.positional[3] : params.positional[1];
+  // is the gloss rather than an alternative spelling. In Japanese it is the reading.
+  const hasLang = !name.includes("-") || name.endsWith("-self");
+  const [glyph = "", alt, last] = hasLang ? params.positional.slice(1) : params.positional;
+  const tail = hasLang || name.startsWith("ja-") ? last : alt;
+  if (glyph === "-") return LANGUAGES[params.positional[0]] ?? HOLE;
   const gloss = params.named.t || params.named.gloss || tail || "";
-  const shown = term(alt || glyph, gloss);
-  if (name === "noncog") return shown ? `unrelated to ${shown}` : "";
-  return shown;
+  const shown = term((hasLang && alt) || glyph, gloss);
+  if (!shown) return HOLE;
+  return name === "noncog" ? `unrelated to ${shown}` : shown;
 }
+
+/** `{{obor|zh|ja|鰯|t=sardine}}`: from the second language into the first. */
+function borrowing(kind: string, params: Params): string {
+  const [, from, glyph = ""] = params.positional;
+  if (!LANGUAGES[from]) return HOLE;
+  const shown = glyph === "-" ? "" : term(glyph, params.named.t || params.positional[4]);
+  return `${kind} from ${LANGUAGES[from]} ${shown}`.trim();
+}
+
+/** Banners, stubs and citations, which a reader does not miss, and quotations. */
+const UNSEEN =
+  /^(han ety[ml]|etystub|rf[a-z-]+|attn|attention|zh-forms|zh-wp|wp|reflist|r:.*|cite-.*|multiple images|och-retrieve-pron|zh-x|zh-q|ux|anchor|senseid|c|cln|topics)$/;
+/** What they show is their first parameter, or the one after the language. */
+const FIRST = /^(m-g|gl|glossary|ja-glossary|smallcaps|taxfmt|zh-ref|defdate)$/;
+const LINKS = /^(l|m|noncog|cog|lang|lw|l-self|m-self|zh-l|zh-m|och-l|ltc-l|ja-l|ja-r|vi-l|ko-l)$/;
 
 function renderTemplate(body: string): string {
   const { name, params } = parseParams(body);
-  const lower = name.toLowerCase();
+  const lower = name.toLowerCase().replace(/_/g, " ");
+  const [first = "", second] = params.positional;
 
-  if (lower === "han compound") return hanCompound(params);
-  if (lower === "liushu") {
-    const kind = LIUSHU[params.positional[0]] ?? "";
-    return kind ? decap(kind, params) : "";
-  }
+  if (lower === "han compound") return hanCompound(params) || HOLE;
+  if (lower === "liushu") return LIUSHU[first] ? decap(LIUSHU[first], params) : HOLE;
   if (lower === "han simp") {
-    const from = term(params.positional[0] ?? "");
-    const f = params.named.f;
-    const t = params.named.t;
-    if (!from) return "";
+    const from = term(first);
+    const f = term(params.named.f ?? "");
+    const t = term((params.named.t ?? "").replace("&nbsp;", ""));
+    if (!from) return HOLE;
     const how = f && t ? ` (${f} → ${t})` : "";
     return decap(`Simplified from ${from}${how}`, params);
   }
-  if (lower === "m-g") return params.positional[0] ?? "";
-  if (lower === "w") return params.positional[1] || params.positional[0] || "";
-  if (/^(l|m|noncog|cog|lang|zh-l|zh-m|och-l|ltc-l)(-lite)?$/.test(lower)) {
-    return linkTemplate(lower.replace(/-lite$/, ""), params);
+  if (lower === "han phonetically borrowed") return "Phonetically borrowed";
+  if (lower === "zh-etym-double" || lower === "zh-etym-triple") {
+    const what = term(first, second);
+    return what ? `${lower.endsWith("double") ? "Duplication" : "Triplication"} of ${what}` : HOLE;
   }
-  // Banners, stubs, citations, cross-reference boxes: nothing a reader needs.
-  return "";
+  if (lower === "ja-etym-kokuji") return "Character coined in Japan";
+  if (lower === "ja-ligature") return decap("Ligature", params);
+  if (lower === "doublet") return decap("Doublet", params);
+  if (lower === "shuowen") return "Shuowen Jiezi";
+  if (lower === "unc") return params.named.title || "Uncertain";
+  if (lower === "obor") return borrowing("Orthographic borrowing", params);
+  if (lower === "bor") return borrowing("Borrowed", params);
+  if (lower === "w") return (second || first).replace(/^:?[a-z-]{2,6}:/, "") || HOLE;
+  if (lower === "q") return first ? `(${first})` : "";
+  if (lower === ",") return ",";
+  if (FIRST.test(lower)) return first || HOLE;
+  const link = lower.replace(/-lite$/, "");
+  if (LINKS.test(link)) return linkTemplate(link, params);
+  return UNSEEN.test(lower) ? "" : HOLE;
 }
 
 /** Expand every template, innermost first so a nested one is already prose. */
@@ -137,17 +180,20 @@ function expandTemplates(src: string): string {
   let text = src;
   for (let pass = 0; pass < 10; pass++) {
     let changed = false;
-    text = text.replace(/\{\{([^{}]*)\}\}/g, (_, body: string) => {
+    // Single braces are text: `{{zh-x|才{zài}}}`.
+    text = text.replace(/\{\{((?:(?!\{\{|\}\})[\s\S])*)\}\}(?!\}(?!\}))/g, (_, body: string) => {
       changed = true;
       return renderTemplate(body);
     });
     if (!changed) break;
   }
-  // An unbalanced brace would otherwise leak markup into the app.
-  return text.replace(/\{\{|\}\}/g, "");
+  return text;
 }
 
-/** Drop `[[File:...]]` whole, captions and nested markup included. */
+/**
+ * Drop `[[File:...]]` whole, captions and nested markup included. One within a sentence, not
+ * beside the text, leaves a hole: "recorded as [[File:x.svg|30px]]".
+ */
 function stripFileLinks(src: string): string {
   let out = "";
   for (let i = 0; i < src.length; i++) {
@@ -156,6 +202,7 @@ function stripFileLinks(src: string): string {
       continue;
     }
     let depth = 0;
+    const start = i;
     for (; i < src.length; i++) {
       if (src.slice(i, i + 2) === "[[") {
         depth++;
@@ -166,6 +213,8 @@ function stripFileLinks(src: string): string {
         if (depth === 0) break;
       }
     }
+    const isBeside = /\|\s*(thumb|frame|right|left|none)\b/.test(src.slice(start, i));
+    if (!isBeside && /[^\s*:#][ \t]*$/.test(out)) out += HOLE;
   }
   return out;
 }
@@ -179,25 +228,57 @@ export function glyphOriginSection(source: string): string | null {
   return match ? match[1].trim() : null;
 }
 
+const ENTITIES: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  ndash: "–",
+  mdash: "—",
+};
+
+const decodeEntities = (text: string) =>
+  text.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (whole, hex, decimal, name) => {
+    if (name) return ENTITIES[name.toLowerCase()] ?? whole;
+    const code = hex ? parseInt(hex, 16) : parseInt(decimal, 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+
+/** A hole, or markup that nothing above has taken away. */
+const UNSAYABLE = new RegExp(`[${HOLE}{}|]|\\[\\[|\\]\\]|https?:|&#?\\w+;|<\\/?[a-z]`, "i");
+
+/** The sentences before the first that cannot be said. */
+function untilHole(line: string): string {
+  if (!UNSAYABLE.test(line)) return line;
+  const sentences = line.match(/.*?(?:[.;](?=\s|$)|$)/g) ?? [];
+  const bad = sentences.findIndex((sentence) => UNSAYABLE.test(sentence));
+  return sentences.slice(0, bad).join("").replace(/;$/, ".");
+}
+
 export function wikitextToPlain(src: string): string {
-  let text = stripFileLinks(src);
-  text = text.replace(/<!--[\s\S]*?-->/g, "");
+  let text = src.replace(/<!--[\s\S]*?-->/g, "");
+  text = text.replace(/^\{\|[\s\S]*?^\|\}/gm, "");
+  text = stripFileLinks(text);
   text = text.replace(/<ref[^>]*\/>/gi, "");
   text = text.replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, "");
+  text = text.replace(/<(gallery|references)[^>]*>[\s\S]*?<\/\1>/gi, "");
+  // What introduces a quotation ends there without it.
+  text = text.replace(/:[ \t]*\n+(?=[*:# ]*\{\{(?:zh-x|zh-q|ux)\|)/g, ".\n");
   text = expandTemplates(text);
   text = text.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2");
   text = text.replace(/\[\[([^\]]*)\]\]/g, "$1");
-  text = text.replace(/'''([^']+)'''/g, "$1");
-  text = text.replace(/''([^']+)''/g, "$1");
-  text = text.replace(/<\/?[a-z][^>]*>/gi, "");
-  text = text.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+  text = text.replace(/\[https?:[^\s\]]*\s*([^\]]*)\]/g, "$1");
+  text = text.replace(/'{2,}/g, "");
+  text = text.replace(/<br\s*\/?>/gi, " ").replace(/<\/?[a-z][^>]*>/gi, "");
+  text = decodeEntities(text);
   // Punctuation left stranded by a dropped template: " – ", ": .", " ()".
   text = text.replace(/\(\s*\)/g, "");
   text = text
     .split("\n")
     .map((line) =>
-      line
-        .replace(/[ \t]+/g, " ")
+      untilHole(line)
+        .replace(/\s+/g, " ")
         .replace(/^[\s*#–—:;,.]+/, "")
         .trim(),
     )
