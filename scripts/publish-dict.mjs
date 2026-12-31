@@ -36,6 +36,8 @@ const MANIFEST = "dict-manifest.json";
 /** GitHub can take minutes to hand out a file that has just been replaced. */
 const ATTEMPTS = 36;
 const PAUSE_MS = 5000;
+/** 35 minutes: resolvers remember for 30 that there was no such name, as before the first time. */
+const NAME_ATTEMPTS = 420;
 
 /** What a manifest without a version of it means: `FIRST_AUDIO_VERSION` in the app. */
 const FIRST_AUDIO_VERSION = 23;
@@ -232,8 +234,7 @@ const isAnother = (entry, published) =>
   );
 
 /** Those with a new version. Whatever has none must be what every app has already. */
-async function filesToUpload(address, manifest, hashes) {
-  const published = await publishedManifest(address);
+async function filesToUpload(address, manifest, published, hashes) {
   const files = [];
   for (const entry of FILES) {
     const { file } = entry;
@@ -265,9 +266,12 @@ async function requirePublished(file, urls, expected, isForPages) {
   for (let attempt = 1; ; attempt++) {
     const wrong = await whatDiffers(urls, expected, isForPages);
     if (!wrong) return console.log(`  ✓ ${file}`);
-    if (attempt === ATTEMPTS)
+    const isUnknownName = wrong.includes("ENOTFOUND");
+    if (attempt >= (isUnknownName ? NAME_ATTEMPTS : ATTEMPTS))
       throw new Refusal(`${urls.join(" + ")} is not what was uploaded: ${wrong}.`);
-    console.log(`  (${attempt}/${ATTEMPTS}) ${file}: ${wrong}`);
+    if (!isUnknownName) console.log(`  (${attempt}/${ATTEMPTS}) ${file}: ${wrong}`);
+    else if (attempt === 1)
+      console.log("  The name is new and not known here yet. That can take half an hour...");
     await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
   }
 }
@@ -305,12 +309,12 @@ async function hasAll(set) {
 }
 
 /** From the files whose hashes were compared with the published ones, and no others. */
-async function deployForTheWebsite(manifest, hashes, before, access) {
+async function deployForTheWebsite(contents, access) {
   const dir = path.join(ROOT, ".cache", "website-files");
   fs.rmSync(dir, { recursive: true, force: true });
   try {
     const [files, assets] = [path.join(dir, "files"), path.join(ROOT, "assets")];
-    await layOut({ dir: files, assets, manifest, hashes, before: before && JSON.parse(before) });
+    await layOut({ dir: files, assets, ...contents });
     deploy(dir, files, access);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -324,10 +328,12 @@ try {
   const access = await cloudflareAccess();
   const hashes = await hashOwnFiles();
   console.log(`Comparing with what is published at ${address} and ${WEBSITE}...`);
-  const data = await filesToUpload(address, manifest, hashes);
+  const published = await publishedManifest(address);
+  const data = await filesToUpload(address, manifest, published, hashes);
   const forWebsite = websiteManifest(manifest, hashes);
   const onWebsite = await manifestOfTheWebsite();
-  if (onWebsite) requireNewForTheWebsite(JSON.parse(forWebsite), JSON.parse(onWebsite));
+  const before = onWebsite && JSON.parse(onWebsite);
+  if (before) requireNewForTheWebsite(JSON.parse(forWebsite), before);
   const set = await websiteSet(forWebsite, hashes);
   const isOnWebsite = onWebsite === forWebsite && (await hasAll(set));
   if (data.length === 0 && isOnWebsite) throw new Refusal("Every file is published already.");
@@ -343,7 +349,8 @@ try {
     console.log(`Putting every file on ${WEBSITE}, in parts...`);
     const phones = data.length > 0 ? "Phones do not take the new one yet." : "Phones have theirs.";
     consequence = `The website has the version that ${WEBSITE}/${MANIFEST} names. ${phones} Put it right, and run this again.`;
-    await deployForTheWebsite(forWebsite, hashes, onWebsite, access);
+    const isUnfinished = !!before && FILES.some(({ of }) => of(before)[0] !== of(published)[0]);
+    await deployForTheWebsite({ manifest: forWebsite, hashes, before, isUnfinished }, access);
     console.log("Comparing them there...");
     for (const { file, urls, hash } of set) await requirePublished(file, urls, hash, true);
   }

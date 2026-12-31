@@ -60,7 +60,7 @@ function cut(source, target) {
   }
 }
 
-/** An answer of the website's host, or null for 404. */
+/** What an address answers, or null for 404. */
 export async function ask(url, options) {
   const answer = await fetch(url, options).catch((err) => {
     throw new Refusal(`${url} does not answer (${err.cause?.message ?? err.message}).`);
@@ -80,16 +80,17 @@ export function addressIn(manifest, file) {
 }
 
 /**
- * The files of the version before. If the one there now has the same files, it was put there by a
- * run that did not get to its end, and what that one kept is what is still in use.
+ * The files of the version before. If the same files are put there again, or the last run did not
+ * get to its end, those that it kept can still be in use as well.
  */
-async function addressesToKeep(before, manifest) {
+async function addressesToKeep(before, manifest, isUnfinished) {
   const old = Object.keys(ADDRESS_IN)
     .map((file) => addressIn(before, file))
     .filter((url) => url && !manifest.includes(url));
-  if (old.length > 0) return old;
+  if (old.length > 0 && !isUnfinished) return old;
   const kept = await ask(`${WEBSITE}/${KEPT}`, { cache: "no-store" });
-  return kept ? JSON.parse(textOf(kept)) : [];
+  const all = new Set([...old, ...(kept ? JSON.parse(textOf(kept)) : [])]);
+  return [...all].filter((url) => !manifest.includes(url));
 }
 
 async function keep(urls, dir) {
@@ -104,18 +105,18 @@ async function keep(urls, dir) {
 }
 
 /** Everything that the website's host is to have, in `dir`. */
-export async function layOut({ dir, assets, manifest, hashes, before }) {
+export async function layOut({ dir, assets, manifest, hashes, before, isUnfinished }) {
   fs.mkdirSync(path.join(dir, "files"), { recursive: true });
   for (const file of Object.keys(ADDRESS_IN))
     cut(path.join(assets, file), path.join(dir, "files", nameOf(file, hashes.get(file))));
   // For whoever has begun to download them.
-  await keep(before ? await addressesToKeep(before, manifest) : [], dir);
+  await keep(before ? await addressesToKeep(before, manifest, isUnfinished) : [], dir);
   fs.writeFileSync(path.join(dir, "dict-manifest.json"), manifest);
   // No longer time in a browser's cache: the host would give it to a part that is missing, too.
   fs.writeFileSync(path.join(dir, "_headers"), "/*\n  Access-Control-Allow-Origin: *\n");
 }
 
-/** Throws unless the token is good for the Workers of the account. Changes nothing. */
+/** Throws unless the token can list the Workers of the account, which says nothing of its other rights. */
 export async function requireAccess({ token, account }) {
   const url = `${CLOUDFLARE}/accounts/${account}/workers/scripts`;
   if (!(await ask(url, { headers: { Authorization: `Bearer ${token}` } })))

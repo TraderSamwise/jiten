@@ -2213,11 +2213,11 @@ A page cannot read GitHub's release files, and the relay that it used for them w
 - **At once.** One deployment brings the files and the manifest, so no page sees a new manifest without its files.
 - **If a run ends early, the website can be ahead of phones.** A new run mends that. It compares the versions with the website as well, and refuses another file under a version that pages may have.
 - **The files of the version before stay** for the length of one version, for whoever is downloading them. `kept.json` there names them.
-- **Only with access of its own.** Any `CLOUDFLARE_*` variable of the machine is kept from `wrangler`, as it is often for another account. The token is tried before anything is uploaded.
+- **Only with access of its own.** Any `CLOUDFLARE_*` variable of the machine is kept from `wrangler`, as it is often for another account. The token comes from the template "Edit Cloudflare Workers", for the account that has `jiten.tokyo` and for that zone: it has to change Workers and their routes. Before anything is uploaded the script only sees whether it can read.
 - **Read back whole**, with the header that lets a page read them. Only then do phones get their manifest.
 - **No long cache times.** The host puts the headers of `_headers` on a 404 as well, so a browser could keep a missing part for as long. By default it asks with an ETag, which costs little.
 
-If GitHub has every file already, the command goes to the website alone, as it does the first time. The website uses the host once `EXPO_PUBLIC_DICT_MANIFEST_URL` of its own build says `https://dict.jiten.tokyo/dict-manifest.json`. That of phones, in `.env.production`, stays as it is: they cannot read files in parts. A page from before keeps its old address, which goes on working.
+If GitHub has every file already, the command goes to the website alone, as it does the first time. That time it can wait for up to half an hour, until the new name is known everywhere. The website uses the host once `EXPO_PUBLIC_DICT_MANIFEST_URL` of its own build says `https://dict.jiten.tokyo/dict-manifest.json`. That of phones, in `.env.production`, stays as it is: they cannot read files in parts. A page from before keeps its old address, which goes on working.
 
 ##### What apps download
 

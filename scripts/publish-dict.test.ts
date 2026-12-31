@@ -51,6 +51,8 @@ describe("publish-dict.mjs", () => {
   /** The same for the website's host, by the beginning of the file's name. */
   let websiteAnswers: typeof answers;
   let access: Record<string, string>;
+  /** How the name of the website's host cannot be looked up, and how many requests fail for it. */
+  let unknownName: { code: string; requests: number } | null;
   const at = (...parts: string[]) => path.join(dir, ...parts);
 
   beforeEach(async () => {
@@ -63,6 +65,7 @@ describe("publish-dict.mjs", () => {
     steps = [];
     answers = {};
     websiteAnswers = {};
+    unknownName = null;
     access = { JITEN_CLOUDFLARE_API_TOKEN: "secret", JITEN_CLOUDFLARE_ACCOUNT_ID: "jiten" };
     server = createServer((request, response) => {
       const file = path.basename(request.url!);
@@ -76,7 +79,11 @@ describe("publish-dict.mjs", () => {
         const stored = at(decodeURIComponent(request.url!).slice(1));
         const answer = Object.keys(websiteAnswers).find((name) => file.startsWith(name));
         const given = answer && websiteAnswers[answer]();
-        if (given && given.status === 0) return request.socket.destroy();
+        if (given && given.status === 0) {
+          if (!given.body) return request.socket.destroy();
+          response.writeHead(200, { "content-length": given.body.length + 1 });
+          return response.write(given.body, () => request.socket.destroy());
+        }
         const { status, body } = given || {
           status: fs.existsSync(stored) ? 200 : 404,
           body: fs.existsSync(stored) ? fs.readFileSync(stored) : "",
@@ -184,12 +191,24 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
 
   async function publish() {
     // The pauses between two looks at the address take no time here.
-    const hurry = "const real=setTimeout;globalThis.setTimeout=(f,_,...a)=>real(f,0,...a)";
+    const hurry = "const real=setTimeout;globalThis.setTimeout=(f,_,...a)=>real(f,0,...a);";
+    const noName = unknownName
+      ? `import dns from "dns/promises"; import { syncBuiltinESMExports } from "module";
+         const unknown = () => Object.assign(new Error("getaddrinfo ${unknownName.code}"), { code: "${unknownName.code}" });
+         dns.lookup = async () => { throw unknown(); };
+         syncBuiltinESMExports();
+         let left = ${unknownName.requests};
+         const ask = fetch;
+         globalThis.fetch = async (url, options) => {
+           if (url.includes("/website/") && left-- > 0) throw new TypeError("fetch failed", { cause: unknown() });
+           return ask(url, options);
+         };`
+      : "";
     const child = spawn(
       process.execPath,
       [
         "--import",
-        `data:text/javascript,${encodeURIComponent(hurry)}`,
+        `data:text/javascript,${encodeURIComponent(noName + hurry)}`,
         at("scripts/publish-dict.mjs"),
       ],
       { env: { NODE_ENV: "test", PATH: at("bin"), ...access } },
@@ -478,6 +497,34 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
         expect((await publish()).status).toBe(0);
       });
 
+      it("keeps the files of the one before beside those when a newer version comes", async () => {
+        const there = () =>
+          fs
+            .readdirSync(at("website", "files"))
+            .filter((file) => file.startsWith("dictionary-extended"))
+            .map((file) => fs.readFileSync(at("website", "files", file), "utf8"))
+            .sort();
+        extended("eight", 8);
+        expect((await publish()).status).toBe(0);
+        expect(there()).toEqual(["eight", "five", "seven"]);
+        extended("nine", 9);
+        expect((await publish()).status).toBe(0);
+        expect(there()).toEqual(["eight", "nine"]);
+      });
+
+      it("refuses audio with a number that pages have stored with the dictionary", async () => {
+        manifest({ version: 30, extended: { version: 7, sizeBytes: 5 } });
+        await failReading();
+        fs.rmSync(at("uploads.log"));
+        fs.writeFileSync(at("assets", "dictionary-audio.db"), OTHER_AUDIO);
+        const audio = (audioVersion: number) =>
+          manifest({ version: 30, audioVersion, extended: { version: 7, sizeBytes: 5 } });
+        audio(30);
+        await refuses("dictionary-audio.db is v30, and some apps have it as v30.");
+        audio(31);
+        expect((await publish()).status).toBe(0);
+      });
+
       it("still has the files of the one before when that version is put there again", async () => {
         const there = () =>
           fs
@@ -494,21 +541,31 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
     });
 
     it.each([
-      ["its manifest", MANIFEST, 0, "does not answer"],
-      ["a file to keep", "dictionary-extended", 503, "answers with 503"],
-      ["a file to keep, which breaks off", "dictionary-extended", 0, "does not answer"],
-    ])("stops if it cannot have %s", async (_, name, status, message) => {
+      ["its manifest", MANIFEST, 0, "", "does not answer"],
+      ["a file to keep", "dictionary-extended", 503, "", "answers with 503"],
+      ["a file to keep whole", "dictionary-extended", 0, "new dict", "broke off"],
+    ])("stops if it cannot have %s", async (_, name, status, body, message) => {
       await publish();
       const before = fs.readdirSync(at("website", "files"));
       const uploads = fs.readFileSync(at("uploads.log"), "utf8");
       fs.writeFileSync(at("assets", "dictionary-extended.db"), "next");
       manifest({ extended: { version: 6, sizeBytes: 4 } });
-      websiteAnswers[name] = () => ({ status, body: "" });
+      websiteAnswers[name] = () => ({ status, body });
       const stopped = await publish();
       expect(stopped.status).toBe(1);
       expect(stopped.output).toContain(message);
       expect(fs.readdirSync(at("website", "files"))).toEqual(before);
       if (name === MANIFEST) expect(fs.readFileSync(at("uploads.log"), "utf8")).toBe(uploads);
+    });
+
+    it("waits until a new name is known, and takes no other failure to look it up for one", async () => {
+      unknownName = { code: "EAI_AGAIN", requests: 0 };
+      await refuses("127.0.0.1 cannot be looked up (EAI_AGAIN).");
+      unknownName = { code: "ENOTFOUND", requests: 100 };
+      const { status, output } = await publish();
+      expect(status).toBe(0);
+      expect(output.match(/The name is new/g)).toHaveLength(1);
+      expect(fs.readFileSync(at("website", "kept.json"), "utf8")).toBe("[]");
     });
 
     it("goes there alone if GitHub has every file", async () => {
