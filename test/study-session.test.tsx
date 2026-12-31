@@ -17,6 +17,7 @@ import {
   openBench,
   openStudy,
   openStudyOfNoList,
+  reading,
   press,
   pressFlag,
   settle,
@@ -29,6 +30,7 @@ import {
   wait,
   type StudyBench,
   wordsOpened,
+  writeInKana,
 } from "./study-screen";
 import { dropSpareCards } from "@/db/missing-cards";
 import { singleList } from "@/lib/list-scope";
@@ -102,6 +104,19 @@ async function clearStatistics() {
   await press("Statistics");
   await press("Reset Progress");
 }
+
+describe("a card of a word that is usually in kana", () => {
+  it("says the kana once on each side and never the kanji", async () => {
+    writeInKana(1);
+    await openBench({ mode: "srs", words: 1 });
+    await openStudy();
+    const [front, back, ...more] = document.body.textContent!.split(reading(1)).slice(1);
+    expect(front).not.toContain("meaning1");
+    expect(back).toMatch(/^meaning1/);
+    expect(more).toEqual([]);
+    expect(document.body.textContent).not.toContain("word1");
+  });
+});
 
 describe("two quick taps on a rating", () => {
   it("store one FSRS answer", async () => {

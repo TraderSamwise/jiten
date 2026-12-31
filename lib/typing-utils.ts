@@ -1,5 +1,6 @@
 import { toHiragana } from "wanakana";
 import type { DictEntry } from "@/db/types";
+import { spellingOf } from "@/lib/word-spelling";
 
 export type CharStatus = "correct" | "wrong" | "pending" | "untyped";
 
@@ -36,11 +37,13 @@ export function toHira(s: string): string {
 }
 
 export function getTargetReading(entry: DictEntry): string {
-  return entry.kana[0]?.text ?? "";
+  const { text, beside, isKana } = spellingOf(entry);
+  return isKana ? text : (beside ?? "");
 }
 
+/** For a word in kana the same as its reading. */
 export function getDisplayText(entry: DictEntry): string {
-  return entry.kanji[0]?.text ?? entry.kana[0]?.text ?? "";
+  return spellingOf(entry).text;
 }
 
 export function getEnglishGloss(entry: DictEntry): string {

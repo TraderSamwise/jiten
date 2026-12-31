@@ -1,4 +1,6 @@
-import type { CardFace, DictEntry, KanjiCharacter } from "@/db/types";
+import type { CardFace, DictEntry, KanjiCharacter, PitchAccent } from "@/db/types";
+import { getTargetReading, toHira } from "@/lib/typing-utils";
+import { spellingOf, type SpelledEntry } from "@/lib/word-spelling";
 
 /**
  * What a flashcard shows, and in what order. Lives here rather than inside the
@@ -69,6 +71,32 @@ export function shownFaces(
   return [fallbacks.find(canRender) ?? "kanji"];
 }
 
+/** What a card shows: its front, and turned over the front again above the line and the answer below it. */
+export interface CardSides {
+  front: CardFace[];
+  above: CardFace[];
+  below: CardFace[];
+}
+
+/**
+ * The sides of the card of a word. In a word in kana the faces "kanji" and "kana" are the same text: it stands on each
+ * side once, turned over with its pitch, and what the front has said already is no answer.
+ */
+export function sidesOfWord(entry: SpelledEntry, front: CardFace[], back: CardFace[]): CardSides {
+  if (!spellingOf(entry).isKana) return { front, above: front, below: back };
+  const once = (faces: CardFace[]) => [
+    ...new Set(faces.map((face): CardFace => (face === "kanji" ? "kana" : face))),
+  ];
+  const above = once(front);
+  const below = once(back).filter((face) => !above.includes(face));
+  return {
+    front: front.includes("kana") ? front.filter((face) => face !== "kanji") : front,
+    above,
+    // With nothing new to say the meaning is the answer, unless the front has asked with it.
+    below: below.length > 0 ? below : above.includes("english") ? once(back) : ["english"],
+  };
+}
+
 /** The faces to show: the keyword is the course's, and without it the meaning stands there. */
 export function withoutKeyword(faces: CardFace[]): CardFace[] {
   return [...new Set(faces.map((face) => (face === "keyword" ? "english" : face)))];
@@ -82,12 +110,21 @@ export function resolveKeywordFace(
   return userKeyword?.trim() || heisigKeyword?.trim() || "";
 }
 
+/** The accent of the reading a card shows, in its letters. Never that of another reading: グアム has only ガム's. */
+export function accentOf(entry: DictEntry): PitchAccent | null {
+  const reading = getTargetReading(entry);
+  const accent =
+    entry.pitchAccents.find((one) => one.reading === reading) ??
+    entry.pitchAccents.find((one) => toHira(one.reading) === toHira(reading));
+  return accent ? { ...accent, reading } : null;
+}
+
 export function getFaceText(entry: DictEntry, face: CardFace): string {
   switch (face) {
     case "kanji":
-      return entry.kanji[0]?.text ?? entry.kana[0]?.text ?? "";
+      return spellingOf(entry).text;
     case "kana":
-      return entry.kana[0]?.text ?? "";
+      return getTargetReading(entry);
     case "english": {
       const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
       const parts = entry.senses.map((sense, i) => {

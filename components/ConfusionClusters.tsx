@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { ConfusionCluster } from "@/lib/practice-stats";
+import { spellingOf } from "@/lib/word-spelling";
 import type { DictEntry } from "@/db/types";
 import { describeCount } from "@/lib/describe-count";
 
@@ -34,7 +35,7 @@ function getDisplay(
   if (kanjiLiteral) return kanjiLiteral;
   const entry = entries.get(entryId);
   if (entry) {
-    return entry.kanji[0]?.text || entry.kana[0]?.text || `#${entryId}`;
+    return spellingOf(entry).text || `#${entryId}`;
   }
   return `#${entryId}`;
 }

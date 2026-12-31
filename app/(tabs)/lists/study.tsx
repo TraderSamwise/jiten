@@ -25,7 +25,9 @@ import { loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
+  accentOf,
   getFaceText,
+  sidesOfWord,
   getKanjiFaceText,
   resolveKeywordFace,
   withoutKeyword,
@@ -105,6 +107,7 @@ import {
   findMeaningConfusion,
   type ConfusedWordResult,
 } from "@/lib/confused-words";
+import { spellingOf } from "@/lib/word-spelling";
 import {
   deletePracticeEvent,
   logPracticeEvent,
@@ -584,6 +587,12 @@ const StudyCardView = React.memo(
       if (item.kind !== "kanji") return false;
       return !!mnemonicData.mnemonic;
     }
+    const shownFront = shownFaces(frontFaces, canRenderFace);
+    const shownBack = shownFaces(backFaces, canRenderFace, ["keyword", "english", "kanji"]);
+    const sides =
+      item.kind === "entry"
+        ? sidesOfWord(item.entry, shownFront, shownBack)
+        : { front: shownFront, above: shownFront, below: shownBack };
     // Per-card flip animation
     const flipProgress = useSharedValue(initialFlipped ? 1 : 0);
     const [flipped, setFlipped] = useState(initialFlipped);
@@ -687,11 +696,8 @@ const StudyCardView = React.memo(
             ? getFaceText(item.entry, face)
             : getKanjiFaceText(item.kanji, face);
 
-      if (face === "kana" && item.kind === "entry" && item.entry.pitchAccents.length > 0) {
-        const targetReading = item.entry.kana[0]?.text;
-        const accent =
-          item.entry.pitchAccents.find((pa) => pa.reading === targetReading) ??
-          item.entry.pitchAccents[0];
+      const accent = face === "kana" && item.kind === "entry" ? accentOf(item.entry) : null;
+      if (accent) {
         const moraCount = splitMorae(accent.reading).length;
         // Cap font size so all morae fit: card text area ≈ 45% of screen width
         const availableWidth = screenWidth * 0.45;
@@ -743,7 +749,7 @@ const StudyCardView = React.memo(
         onTypingComplete(wasCorrect, isCloze);
       };
 
-      const renderableFront = shownFaces(frontFaces, canRenderFace);
+      const renderableFront = sides.front;
       // What is actually on the front, not what was chosen: when the fallback
       // fires, typing mode would otherwise show the reading beside a kanji
       // prompt — the answer, next to the question.
@@ -840,8 +846,6 @@ const StudyCardView = React.memo(
 
     // --- Back content ---
     function renderBack() {
-      const totalFaceCount = frontFaces.length + backFaces.length;
-
       // Back face uses fixed smaller sizes — no adjustsFontSizeToFit needed
       const backKanjiSize = 28;
       const backEnglishSize = MAX_ENGLISH_FONT_SIZE;
@@ -856,8 +860,7 @@ const StudyCardView = React.memo(
         return { fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: "center" as const };
       }
 
-      const renderableBackFront = shownFaces(frontFaces, canRenderFace);
-      const renderableBack = shownFaces(backFaces, canRenderFace, ["keyword", "english", "kanji"]);
+      const { above: renderableBackFront, below: renderableBack } = sides;
       return (
         <View className="items-center justify-center flex-1">
           {renderableBackFront[0] &&
@@ -3740,8 +3743,8 @@ function StudyScreen() {
         <View className="mb-2 gap-4">
           {confusedFailedEntry &&
             confusedResults.map((result, ri) => {
-              const failedKanji = confusedFailedEntry.kanji[0]?.text ?? "";
-              const confusedKanji = result.entry.kanji[0]?.text ?? "";
+              const failedKanji = spellingOf(confusedFailedEntry).text;
+              const confusedKanji = spellingOf(result.entry).text;
               const matchPositions = new Set(result.matches.map((m) => m.position));
 
               return (
@@ -3761,7 +3764,7 @@ function StudyScreen() {
                         ))}
                       </View>
                       <Text className="text-xs text-muted-foreground mt-1">
-                        {confusedFailedEntry.kana[0]?.text ?? ""}
+                        {getTargetReading(confusedFailedEntry)}
                       </Text>
                       <Text className="text-xs text-muted-foreground" numberOfLines={1}>
                         {getFaceText(confusedFailedEntry, "english")}
@@ -3783,7 +3786,7 @@ function StudyScreen() {
                         ))}
                       </View>
                       <Text className="text-xs text-muted-foreground mt-1">
-                        {(result.entry as DictEntry).kana?.[0]?.text ?? ""}
+                        {getTargetReading(result.entry as DictEntry)}
                       </Text>
                       <Text className="text-xs text-muted-foreground" numberOfLines={1}>
                         {getFaceText(result.entry as DictEntry, "english")}

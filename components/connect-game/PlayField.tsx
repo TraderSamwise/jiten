@@ -8,6 +8,8 @@ import { ScoreHUD } from "./ScoreHUD";
 import { FloatingLabel } from "@/components/FloatingLabel";
 import type { Bubble, BubbleKind, GameState } from "@/lib/connect-game/types";
 import { measureInViewport } from "@/lib/viewport-position";
+import { getTargetReading } from "@/lib/typing-utils";
+import { kanjiSpellingOf } from "@/lib/word-spelling";
 import { evaluateSwipe } from "@/lib/connect-game/matcher";
 import { applyMatch, handleInvalidSwipe } from "@/lib/connect-game/engine";
 
@@ -31,8 +33,8 @@ function getMissingKindText(
   const entry = state.entries.get(entryId);
   if (!entry) return null;
 
-  if (missing === "kanji" && entry.kanji.length > 0) return entry.kanji[0].text;
-  if (missing === "reading" && entry.kana.length > 0) return entry.kana[0].text;
+  if (missing === "kanji") return kanjiSpellingOf(entry);
+  if (missing === "reading") return getTargetReading(entry) || null;
   if (missing === "meaning") {
     const gloss = entry.senses[0]?.glosses.find((g) => g.lang === "eng");
     if (gloss) return gloss.text;

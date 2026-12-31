@@ -19,6 +19,7 @@ import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScr
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { describeFlags, insertEphemeralList } from "@/lib/smart-review";
+import { spellingOf } from "@/lib/word-spelling";
 import {
   getMarkedInWindows,
   getMarkedByDay,
@@ -192,13 +193,9 @@ function MarkedForReviewScreen() {
     }
     const entry = entryMap.get(mark.entryId);
     if (!entry) return { title: `#${mark.entryId}`, subtitle: "" };
-    const kanjiText = entry.kanji[0]?.text ?? "";
-    const reading = entry.kana[0]?.text ?? "";
+    const { text, beside } = spellingOf(entry);
     const gloss = entry.senses[0]?.glosses[0]?.text ?? "";
-    return {
-      title: kanjiText || reading,
-      subtitle: kanjiText ? `${reading} — ${gloss}` : gloss,
-    };
+    return { title: text, subtitle: beside ? `${beside} — ${gloss}` : gloss };
   }
 
   function renderBinRow(key: string, label: string, count: number, marks: MarkEntry[]) {
