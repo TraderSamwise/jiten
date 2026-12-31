@@ -82,13 +82,14 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
 
 /**
  * The same for a noun by its kana, where nothing else tells two apart: 今日 before 京 for きょう and 先生 before 先制 for
- * せんせい. With する behind it first the one that takes it, 減少 and not 現象 in げんしょうした. Null in kanji, where a tap
- * keeps the order of the dictionary, and for what is no noun: なんて and ああ.
+ * せんせい. With する behind it first the one that takes it, 減少 and not 現象 in げんしょうした. Null in kanji, for one kana
+ * alone, which is seldom a noun, and for what is none, なんて and ああ: they keep the order of the dictionary.
  */
 function nounInKanaUsage(entry: UsedWord, word: string, isInflected: boolean): Usage | null {
   const isTagged = (tags: RegExp) =>
     entry.senses[0]?.partOfSpeech?.some((tag) => tags.test(tag)) ?? false;
-  if (KANJI.test(word) || isVerbOrAdjective(entry) || !isTagged(NOUN)) return null;
+  if (word.length === 1 || KANJI.test(word)) return null;
+  if (isVerbOrAdjective(entry) || !isTagged(NOUN)) return null;
   return [Number(isInflected && isTagged(/^vs$/)), entry.jlptLevel ?? 0];
 }
 

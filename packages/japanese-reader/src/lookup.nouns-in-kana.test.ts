@@ -93,6 +93,13 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     expect(spelled(dragged[0])[0]).toBe(expected);
   });
 
+  it("leaves one kana alone, which is seldom a noun", async () => {
+    const first = async (text: string, at: number) =>
+      spelled((await smartLookupWithOffset(text, at, dict, ext))[0].entries)[0];
+    expect(await first("天は高き。", 3)).toBe("気");
+    expect(await first("汝の爲まづ見よ。", 3)).not.toBe("魔");
+  });
+
   it("shows both words where two are as easy", async () => {
     const offered = async (kana: string) => {
       const [found] = await smartLookupWithOffset(`${kana}がある。`, 0, dict, ext);
