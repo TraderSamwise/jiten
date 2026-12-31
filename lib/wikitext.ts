@@ -1,8 +1,8 @@
 /**
  * Enough of Wiktionary's wikitext to render a kanji's "Glyph origin" section as
  * plain prose. Not a wikitext engine: it knows the templates that the 3,000 RTK
- * frames use more than once or twice. A sentence with any other is left out, as it
- * would have a hole there, and so is what follows it in the paragraph.
+ * frames use more than once or twice. The text ends before a sentence with any other,
+ * as that would have a hole, and what follows can speak of it.
  */
 
 /** Stands for what a reader of the page sees and this cannot say. */
@@ -58,8 +58,11 @@ function parseParams(body: string): { name: string; params: Params } {
 function term(glyph: string, gloss?: string): string {
   // `*` marks a reconstructed Old Chinese form; it is noise outside a
   // reconstruction, where the glyph is the thing being pointed at.
-  // And `//` separates the simplified form, or says that there is none.
-  const clean = glyph.replace(/^\*/, "").split("//")[0].trim();
+  // `//` separates the simplified form, or says that there is none, and `#` a part of the page.
+  const clean = glyph
+    .replace(/^\*/, "")
+    .split(/\/\/|#/)[0]
+    .trim();
   if (!clean) return "";
   return gloss?.trim() ? `${clean} (${gloss.trim()})` : clean;
 }
@@ -125,11 +128,11 @@ function linkTemplate(name: string, params: Params): string {
 }
 
 /** `{{obor|zh|ja|鰯|t=sardine}}`: from the second language into the first. */
-function borrowing(kind: string, params: Params): string {
+function borrowed(params: Params): string {
   const [, from, glyph = ""] = params.positional;
   if (!LANGUAGES[from]) return HOLE;
   const shown = glyph === "-" ? "" : term(glyph, params.named.t || params.positional[4]);
-  return `${kind} from ${LANGUAGES[from]} ${shown}`.trim();
+  return `${LANGUAGES[from]} ${shown}`.trim();
 }
 
 /** Banners, stubs and citations, which a reader does not miss, and quotations. */
@@ -163,9 +166,11 @@ function renderTemplate(body: string): string {
   if (lower === "ja-ligature") return decap("Ligature", params);
   if (lower === "doublet") return decap("Doublet", params);
   if (lower === "shuowen") return "Shuowen Jiezi";
-  if (lower === "unc") return params.named.title || "Uncertain";
-  if (lower === "obor") return borrowing("Orthographic borrowing", params);
-  if (lower === "bor") return borrowing("Borrowed", params);
+  if (lower === "unc" || lower === "unk")
+    return params.named.title || (lower === "unc" ? "Uncertain" : "Unknown");
+  if (lower === "obor") return `Orthographic borrowing from ${borrowed(params)}`;
+  if (lower === "bor") return borrowed(params);
+  if (/^(bce?|ce|ad)$/.test(lower)) return name.toUpperCase();
   if (lower === "w") return (second || first).replace(/^:?[a-z-]{2,6}:/, "") || HOLE;
   if (lower === "q") return first ? `(${first})` : "";
   if (lower === ",") return ",";
@@ -175,16 +180,33 @@ function renderTemplate(body: string): string {
   return UNSEEN.test(lower) ? "" : HOLE;
 }
 
+const KIND =
+  /^(pictogram|ideogram|phonetic|phono-|compound|duplication|triplication|character coined|ligature|doublet|simplified from|orthographic)/i;
+
+/** With a capital where a sentence begins and none within it, whatever the page asks for. */
+function inPlace(shown: string, before: string): string {
+  if (!KIND.test(shown)) return shown;
+  const first = /(^|[.\n])[\s*#]*$/.test(before)
+    ? shown[0].toUpperCase()
+    : /[a-z,(]\s*$/i.test(before)
+      ? shown[0].toLowerCase()
+      : shown[0];
+  return first + shown.slice(1);
+}
+
 /** Expand every template, innermost first so a nested one is already prose. */
 function expandTemplates(src: string): string {
   let text = src;
   for (let pass = 0; pass < 10; pass++) {
     let changed = false;
     // Single braces are text: `{{zh-x|才{zài}}}`.
-    text = text.replace(/\{\{((?:(?!\{\{|\}\})[\s\S])*)\}\}(?!\}(?!\}))/g, (_, body: string) => {
-      changed = true;
-      return renderTemplate(body);
-    });
+    text = text.replace(
+      /\{\{((?:(?!\{\{|\}\})[\s\S])*)\}\}(?!\}(?!\}))/g,
+      (_, body: string, at: number) => {
+        changed = true;
+        return inPlace(renderTemplate(body), text.slice(Math.max(0, at - 20), at));
+      },
+    );
     if (!changed) break;
   }
   return text;
@@ -248,16 +270,22 @@ const decodeEntities = (text: string) =>
 /** A hole, or markup that nothing above has taken away. */
 const UNSAYABLE = new RegExp(`[${HOLE}{}|]|\\[\\[|\\]\\]|https?:|&#?\\w+;|<\\/?[a-z]`, "i");
 
-/** The sentences before the first that cannot be said. */
-function untilHole(line: string): string {
-  if (!UNSAYABLE.test(line)) return line;
-  const sentences = line.match(/.*?(?:[.;](?=\s|$)|$)/g) ?? [];
-  const bad = sentences.findIndex((sentence) => UNSAYABLE.test(sentence));
-  return sentences.slice(0, bad).join("").replace(/;$/, ".");
+/** Far above the longest of the 3,000 frames. Anybody can edit the pages that the server reads. */
+const MAX_LENGTH = 20_000;
+
+/** What comes before the first sentence that cannot be said. */
+function untilHole(text: string): string {
+  // In brackets it is an aside, which nobody misses.
+  const whole = text.replace(new RegExp(`\\s*\\([^()]*${HOLE}[^()]*\\)`, "g"), "");
+  const at = whole.search(UNSAYABLE);
+  if (at === -1) return whole;
+  const said = whole.slice(0, at);
+  const end = Math.max(...[...said.matchAll(/[.;](?=\s)|\n/g)].map(({ index }) => index), -1);
+  return said.slice(0, end + 1).replace(/[;:]\s*$/, ".");
 }
 
 export function wikitextToPlain(src: string): string {
-  let text = src.replace(/<!--[\s\S]*?-->/g, "");
+  let text = src.slice(0, MAX_LENGTH).replace(/<!--[\s\S]*?-->/g, "");
   text = text.replace(/^\{\|[\s\S]*?^\|\}/gm, "");
   text = stripFileLinks(text);
   text = text.replace(/<ref[^>]*\/>/gi, "");
@@ -266,18 +294,19 @@ export function wikitextToPlain(src: string): string {
   // What introduces a quotation ends there without it.
   text = text.replace(/:[ \t]*\n+(?=[*:# ]*\{\{(?:zh-x|zh-q|ux)\|)/g, ".\n");
   text = expandTemplates(text);
-  text = text.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2");
-  text = text.replace(/\[\[([^\]]*)\]\]/g, "$1");
-  text = text.replace(/\[https?:[^\s\]]*\s*([^\]]*)\]/g, "$1");
+  // None of these runs on over the next bracket, or an unclosed one would take minutes.
+  text = text.replace(/\[\[[^[\]|]*\|([^[\]]*)\]\]/g, "$1");
+  text = text.replace(/\[\[([^[\]#]*)(?:#[^[\]]*)?\]\]/g, "$1");
+  text = text.replace(/\[https?:[^\s[\]]*(?:\s([^[\]]*))?\]/g, "$1");
   text = text.replace(/'{2,}/g, "");
   text = text.replace(/<br\s*\/?>/gi, " ").replace(/<\/?[a-z][^>]*>/gi, "");
   text = decodeEntities(text);
   // Punctuation left stranded by a dropped template: " – ", ": .", " ()".
   text = text.replace(/\(\s*\)/g, "");
-  text = text
+  text = untilHole(text)
     .split("\n")
     .map((line) =>
-      untilHole(line)
+      line
         .replace(/\s+/g, " ")
         .replace(/^[\s*#–—:;,.]+/, "")
         .trim(),

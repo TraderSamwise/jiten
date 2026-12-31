@@ -152,25 +152,61 @@ describe("what the 3,000 frames have besides", () => {
       "Orthographic borrowing from Japanese 鰯 (sardine).",
     ],
     [
+      "伝: a borrowing that the page puts into words",
+      "From {{bor|zh|ja|伝}}.",
+      "From Japanese 伝.",
+    ],
+    ["武: a date", "By the King ({{defdate|597 {{BC}}}}).", "By the King (597 BC)."],
+    ["万: nobody knows", "{{unk|zh}}. A name.", "Unknown. A name."],
+    [
+      "拝: a link to a part of a page",
+      "{{Han simp|拜#Japanese|f=手#Japanese|t=扌#Japanese}}; see [[拜#Japanese]].",
+      "Simplified from 拜 (手 → 扌); see 拜.",
+    ],
+    [
+      "余: a small letter within the sentence, and a capital where one begins",
+      "Later {{Han phonetically borrowed}}. {{liushu|p|nocap=y}}.",
+      "Later phonetically borrowed. Pictogram.",
+    ],
+    [
       "叶: the name of a language",
       "In Northern {{cog|wuu|-}} they are homophones.",
       "In Northern Wu they are homophones.",
     ],
   ])("%s", (_, wikitext, plain) => expect(wikitextToPlain(wikitext)).toBe(plain));
 
-  it("ends before a sentence that would have a hole, and goes on in the next paragraph", () => {
-    // 礼, 金: the picture is the word that is missing.
+  it("ends before a sentence that would have a hole, as what follows can speak of it", () => {
+    // 武: "This" would be the wrong sentence.
     expect(
       wikitextToPlain(
-        "Originally 示; a variant. Recorded as [[File:x.svg|text-bottom|30px]]. From there it spread.\nLater 礼.",
+        "{{liushu|ic}}: an army.\nIt is read as {{some-new-template|x}}.\nThis was likely a misinterpretation.",
       ),
-    ).toBe("Originally 示; a variant.\nLater 礼.");
+    ).toBe("Ideogrammic compound: an army.");
+    // 礼: the picture is the word that is missing.
+    expect(
+      wikitextToPlain(
+        "Originally 示; a variant. Recorded as [[File:x.svg|text-bottom|30px]]. It spread.",
+      ),
+    ).toBe("Originally 示; a variant.");
     expect(wikitextToPlain("{{liushu|p}} of {{some-new-template|x}}.")).toBe("");
-    // Beside the text it is no part of it.
+  });
+
+  it("does without a picture beside the text, or in brackets", () => {
     expect(wikitextToPlain("{{liushu|p}} [[File:x.svg|thumb|right|A field]] – a field.")).toBe(
       "Pictogram – a field.",
     );
+    // 貞
+    expect(
+      wikitextToPlain("{{liushu|p}} - a ding (oracle bone script [[File:貞.svg|30px]]). Borrowed."),
+    ).toBe("Pictogram - a ding. Borrowed.");
   });
+
+  it("is done in a moment with a page that somebody has spoiled", () => {
+    const start = performance.now();
+    for (const part of ["[https:", "[[", "[[a|", "{{", "{{a|", "{|\n", "<ref>", "[[File:", "("])
+      wikitextToPlain(part.repeat(20_000));
+    expect(performance.now() - start).toBeLessThan(10_000);
+  }, 60_000);
 });
 
 describe("shortening it for a card", () => {

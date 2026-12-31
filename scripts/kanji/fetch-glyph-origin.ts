@@ -28,6 +28,7 @@ async function fetchSection(literal: string): Promise<string | null> {
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     const res = await fetch(ENDPOINT + encodeURIComponent(literal), {
       headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(30_000),
     }).catch((err) => err as Error);
     if (res instanceof Error) refusal = res.message;
     else if (res.status === 404) return null;
@@ -46,6 +47,12 @@ function readCache(): Cache {
   return JSON.parse(fs.readFileSync(CACHE_PATH, "utf-8")) as Cache;
 }
 
+/** Whole or not at all: a run can end at any time. */
+function writeCache(cache: Cache): void {
+  fs.writeFileSync(`${CACHE_PATH}.new`, JSON.stringify(cache));
+  fs.renameSync(`${CACHE_PATH}.new`, CACHE_PATH);
+}
+
 /**
  * A plain-prose glyph origin per literal, absent for the characters Wiktionary has no section
  * for. Throws, with what it has kept for the next run, if there are any it could not ask about:
@@ -54,7 +61,6 @@ function readCache(): Cache {
 export async function fetchGlyphOrigins(literals: string[]): Promise<Map<string, string>> {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   const cache = readCache();
-  const save = () => fs.writeFileSync(CACHE_PATH, JSON.stringify(cache));
   const missing = literals.filter((literal) => !(literal in cache));
   const failed: string[] = [];
 
@@ -73,10 +79,10 @@ export async function fetchGlyphOrigins(literals: string[]): Promise<Map<string,
       }
       if ((i + 1) % 200 === 0) {
         console.log(`    ${i + 1}/${missing.length}`);
-        save();
+        writeCache(cache);
       }
     }
-    save();
+    writeCache(cache);
   }
   const lacking = literals.filter((literal) => !(literal in cache)).length;
   if (lacking > 0)
