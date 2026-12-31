@@ -59,9 +59,9 @@ const h = vi.hoisted(() => ({
   dbErrors: [] as string[],
   /** What a screen saves as it closes. */
   onLeave: null as ((db: any) => void) | null,
-  /** What the first sign-in's dialog was given, and the dialog. */
-  choice: null as any,
-  SyncChoiceModal: null as any,
+  /** What the first sign-in's question was given, and whether it is there. */
+  choice: { visible: false } as any,
+  FirstSyncQuestion: null as any,
   /** The real lock between windows, and what another window is heard by. */
   lock: null as any,
   channel: null as any,
@@ -278,10 +278,11 @@ vi.mock("@/components/DictDownloadGate", () => ({
     return useSyncExternalStore(subscribeToHandOver, isDatabaseElsewhere) ? null : children;
   },
 }));
-vi.mock("@/components/SyncChoiceModal", () => ({
-  SyncChoiceModal: (props: any) => {
-    h.choice = props;
-    return <h.SyncChoiceModal {...props} />;
+vi.mock("@/components/FirstSyncQuestion", () => ({
+  FirstSyncQuestion: (props: any) => {
+    h.choice = { ...props, visible: true };
+    useEffect(() => () => void (h.choice = { ...h.choice, visible: false }), []);
+    return <h.FirstSyncQuestion {...props} />;
   },
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({
@@ -309,6 +310,8 @@ vi.mock("react-native", () => ({
   View: ({ children }: any) => children ?? null,
   ScrollView: ({ children }: any) => children,
   Modal: ({ children }: any) => children,
+  ActivityIndicator: () => null,
+  AccessibilityInfo: { announceForAccessibility() {} },
   Pressable: ({ children }: any) => children,
   Switch: ({ value, onValueChange }: any) => (
     <input type="checkbox" checked={value} onChange={() => onValueChange(!value)} />
@@ -442,12 +445,14 @@ async function start(platform: "web" | "native") {
     : import("@/db/user-provider.native"));
   h.syncProvider = await import("@/db/sync-provider");
   h.lock = await import("@/db/web-lock");
-  h.SyncChoiceModal = (await vi.importActual<any>("@/components/SyncChoiceModal")).SyncChoiceModal;
+  h.FirstSyncQuestion = (
+    await vi.importActual<any>("@/components/FirstSyncQuestion")
+  ).FirstSyncQuestion;
   h.DeleteAccountModal = (await import("@/components/DeleteAccountModal")).DeleteAccountModal;
   h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
-  const isUp = () => h.app?.db || h.questions.length || h.choice?.visible;
+  const isUp = () => h.app?.db || h.questions.length || h.choice.visible;
   for (let i = 0; i < 100 && !isUp(); i++) await pass(10);
   expect(isUp()).toBeTruthy();
 }
@@ -485,7 +490,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     });
     Object.assign(h, {
       app: null,
-      choice: null,
+      choice: { visible: false },
       questions: [],
       alerts: [],
       onUser: new Set(),
@@ -770,7 +775,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     h.choice.onChoice("merge");
     await pass(3_000);
     expect(h.choice.visible).toBe(true);
-    expect(h.choice.description).toMatch(/disk full|Write refused/);
+    expect(h.choice.error).toMatch(/disk full|Write refused/);
     expect(h.app.db).toBeNull();
     await accept();
     h.choice.onChoice("merge");
@@ -3106,7 +3111,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(await rows(h.device)).toEqual(inAll([name]));
     expect(h.choice.visible).toBe(true);
-    expect(h.choice.description).toMatch(/500/);
+    expect(h.choice.error).toMatch(/500/);
     h.tokenStatus = 200;
     h.choice.onChoice("use-cloud");
     await pass(60_000);
@@ -3123,7 +3128,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(await rows(h.device)).toEqual(inAll([name]));
     expect(h.choice.visible).toBe(true);
-    expect(h.choice.description).toMatch(/connection/);
+    expect(h.choice.error).toMatch(/connection/);
   });
 
   it("answers a sync that waited for one whose own request for a token failed", async () => {
@@ -3290,7 +3295,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       cleanup();
       await pass(5_000);
       vi.resetModules();
-      Object.assign(h, { app: null, choice: null, onUser: new Set() });
+      Object.assign(h, { app: null, choice: { visible: false }, onUser: new Set() });
       await start(platform);
       for (const isConfirmed of [false, true]) {
         setUser("ann", isConfirmed);
@@ -3423,7 +3428,13 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       cleanup();
       await pass(5_000);
       vi.resetModules();
-      Object.assign(h, { app: null, choice: null, questions: [], onUser: new Set(), user: null });
+      Object.assign(h, {
+        app: null,
+        choice: { visible: false },
+        questions: [],
+        onUser: new Set(),
+        user: null,
+      });
       await start(platform);
     }
     /** The update that brings the new instance. No build before it noted which one it had. */
