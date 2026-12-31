@@ -120,9 +120,15 @@ interface SpelledWord {
   isUsual: boolean;
 }
 
-/** The noun that 指示す is also the front of, with する: 指示. */
-export function nounBeforeSu(verb: string): string | null {
-  return /^\p{Script=Han}{2,}す$/u.test(verb) ? verb.slice(0, -1) : null;
+/** What する has as well as a verb in す. Not 感染さない, 噴出そう, 噴出せば and 噴出すなら, which only that verb has. */
+const FORM_OF_SURU = /^(?:し|さ[れせ]|せ[ずよぬんる]|す(?:べ|ま[いじ]|な(?![らんのど])))/;
+
+/** The noun that stands with する in `onPage`, where a form of `verb` begins as well: 指示 in 指示した for 指示す. */
+export function nounBeforeSuru(verb: string, onPage: string): string | null {
+  const [, noun] = /^(\p{Script=Han}{2,})す$/u.exec(verb) ?? [];
+  return noun && onPage.startsWith(noun) && FORM_OF_SURU.test(onPage.slice(noun.length))
+    ? noun
+    : null;
 }
 
 /**

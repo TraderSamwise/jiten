@@ -10,13 +10,20 @@ import {
   resolveFuriganaBatch,
 } from "./furigana";
 import { autoLookupWithOffset, selectionLookup } from "./lookup";
-import { isNounBeforeSuru, nounBeforeSu } from "./short-okurigana";
+import { isNounBeforeSuru, nounBeforeSuru } from "./short-okurigana";
 import { cutsFormOfEat } from "./word-and-particle";
 
 describe("a verb spelled like a noun with する", () => {
   it("has that noun in front of its す", () => {
-    expect(nounBeforeSu("指示す")).toBe("指示");
-    expect(["示す", "指し示す", "指示", "指示する"].map(nounBeforeSu)).toEqual(Array(4).fill(null));
+    const forms = "した して しました され させ せず せよ すべき すまい すな。".split(" ");
+    for (const form of forms) expect(nounBeforeSuru("指示す", `指示${form}`), form).toBe("指示");
+    const ofVerb = "す さない さず そう せば すなら すと".split(" ");
+    for (const form of ofVerb) expect(nounBeforeSuru("指示す", `指示${form}`), form).toBeNull();
+    expect(["示す", "指し示す", "指示"].map((word) => nounBeforeSuru(word, "指示した"))).toEqual([
+      null,
+      null,
+      null,
+    ]);
   });
 
   const verb = { kana: "さししめす", common: true, isUsual: false };
@@ -33,9 +40,11 @@ describe("a verb spelled like a noun with する", () => {
 
 it("tells う食 from the end of a word before 食べる", () => {
   expect(
-    ["べた", "べ物", "わない", "っている", "うか"].every((b) => cutsFormOfEat("う食", b)),
+    ["べた", "べ物", "わない", "っている", "うか", "らった"].every((b) => cutsFormOfEat("う食", b)),
   ).toBe(true);
-  expect(["の治療", "を予防", "", "症"].some((b) => cutsFormOfEat("う食", b))).toBe(false);
+  expect(["の治療", "を予防", "", "症", "らしい"].some((b) => cutsFormOfEat("う食", b))).toBe(
+    false,
+  );
   expect(cutsFormOfEat("お食", "べ")).toBe(false);
 });
 
@@ -72,6 +81,12 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "必[かなら]ず消[け]すように。",
     "怒[いか]りを表[あらわ]すため。",
     "敬意[けいい]を表[ひょう]する。",
+    "敬意[けいい]を表[ひょう]すりゃ。",
+    "風邪[かぜ]を感染[うつ]さないで。",
+    "血[ち]が噴出[ふきだ]す。",
+    "血[ち]が噴出[ふきだ]そうとする。",
+    "血[ち]が噴出[ふきだ]すなら。",
+    "経営[けいえい]を立直[たてなお]したい。",
   ])("the page has %s", async (page) => {
     const html = `<p>${page.replace(/\[.*?\]/g, "")}</p>`;
     const options = { includeNames: false, includeCounters: false };
@@ -92,6 +107,8 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["病気に|感染している。", "かんせん"],
     ["本を|貸出した。", "かしだす"],
     ["火を|消すため", "けす"],
+    ["風邪を|感染さないで", "うつす"],
+    ["指示|すべきだ。", "すべき"],
   ])("a tap on %s answers %s, and so does a drag", async (marked, reading) => {
     const text = marked.replace("|", "");
     const at = marked.indexOf("|");

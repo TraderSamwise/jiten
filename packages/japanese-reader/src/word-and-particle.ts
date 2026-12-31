@@ -522,7 +522,7 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
 
 /** Whether う食, tooth decay, is the end of a word and a form of 食べる or 食う: もう|食べた and そういう|食べ方. */
 export function cutsFormOfEat(word: string, behind: string): boolean {
-  return word === "う食" && /^[べわいうえおっ]/.test(behind);
+  return word === "う食" && /^(?:[べわいうえおっ]|ら(?!し))/.test(behind);
 }
 
 /** まねば of まねばかり and でねば of でねばる, which are no negative as in 行かねば. */

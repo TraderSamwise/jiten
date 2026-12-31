@@ -62,6 +62,8 @@ export interface FuriganaEntry {
   isCommonWord?: boolean;
   /** A form of a common verb or adjective, 食べた, which keeps its kanji from the noun before it. */
   isVerbForm?: boolean;
+  /** 指示す, which is 指示 with する where べき, まい or な follows. */
+  isRatherSuru?: boolean;
   /** The word that it is a form of where that has a short spelling, 動す. In 旋動した it is none. */
   shortSpelling?: string;
   fullKanjiForm?: string;
