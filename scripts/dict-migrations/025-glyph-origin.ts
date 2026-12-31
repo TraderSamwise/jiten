@@ -1,6 +1,9 @@
 import type { DictMigration } from "../migrate-dict";
 import { fetchGlyphOrigins } from "../kanji/fetch-glyph-origin";
 
+/** The course has 3,000. Half of them would be published as if the others had no origin. */
+const AT_LEAST = 2900;
+
 /**
  * Where a character came from, in one or two sentences — the hook Heisig's
  * invented stories replace. Scoped to the RTK frames, which is what the course
@@ -11,6 +14,17 @@ const migration: DictMigration = {
   version: 25,
   description: "Add Wiktionary glyph origin to the RTK frames",
   async migrate(db) {
+    // By the keyword, which step 13 gives: a dictionary from `yarn build:db` has no numbers.
+    const rows = db
+      .prepare(
+        "SELECT literal FROM kanji_characters WHERE heisig_keyword IS NOT NULL ORDER BY literal",
+      )
+      .all() as { literal: string }[];
+    if (rows.length < AT_LEAST)
+      throw new Error(
+        `Only ${rows.length} kanji have a keyword of the course, of 3,000. Step 13 gives them.`,
+      );
+
     const cols = db.pragma("table_info(kanji_characters)") as { name: string }[];
     if (!cols.some((c) => c.name === "glyph_origin")) {
       console.log("  Adding glyph_origin column...");
@@ -24,11 +38,6 @@ const migration: DictMigration = {
       "CREATE INDEX IF NOT EXISTS idx_kc_heisig_lesson ON kanji_characters(heisig_lesson, heisig_index)",
     );
 
-    const rows = db
-      .prepare(
-        "SELECT literal FROM kanji_characters WHERE heisig_index IS NOT NULL ORDER BY heisig_index",
-      )
-      .all() as { literal: string }[];
     console.log(`  ${rows.length} frames to look up`);
 
     const origins = await fetchGlyphOrigins(rows.map((r) => r.literal));
