@@ -6122,7 +6122,7 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
   ね and ば are of the verb and only ならない is left, in 148 of 898 taps.
 
 **Accepted:** もの。 at the end of a clause behind a plain verb, かった or だった is 物 where the particle is meant, some 15 of 56 in Tatoeba, 馬車馬のように働いたもの。. 気をくばらねばならぬし has 主
-on し, one place. A command before a kanji, もう帰りな兄ちゃん, and 皆な in old books, みんな, have だ. **Not here:** 変なやつ is still 納屋, a cut, 話してな and 食べなよ have "don't", もん is no particle, and
+on し, one place. さきにせねば and げんきにせねば, in kana, have 気にする from き on. A command before a kanji, もう帰りな兄ちゃん, and 皆な in old books, みんな, have だ. **Not here:** 変なやつ is still 納屋, a cut, 話してな and 食べなよ have "don't", もん is no particle, and
 ～ざる is not known.
 
 ### 来る is read as the form on the page
