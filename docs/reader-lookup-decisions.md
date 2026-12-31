@@ -2129,6 +2129,60 @@ reads wrong in the wild, the fix is a frequency floor set from the
 distribution, not another guard. `yarn check:tap-consistency` is word-mode and
 cannot see any of this.
 
+### With names on, a name does not end inside a word
+
+今出発していいですか had 今出 いまで, a name, and 発 はっ alone behind it (JTN-250). The renderer takes the longest surface that starts
+at a place, and JMnedict has a name for nearly any two kanji: 今出, 今見, 新条, 明日来, その美. A count already gave way to a common word that
+begins in it and runs on, `isCutByWord`. Names ask the same now, before they are shown: 出発 cuts 今出.
+
+Asked as the reader asks: `includeNames` and `showNames` true, counters as they are set, the kanji of all levels on, digits in full
+width. The defaults of `resolveFuriganaBatch` also have counters on, which the reader has only if they are set.
+
+| sample, names on and counters off | names before | names now | places changed |
+| --------------------------------- | ------------ | --------- | -------------- |
+| a tenth of Tatoeba, 24,903 lines  | 346          | 285       | 60             |
+| Bocchan                           | 146          | 137       | 9              |
+| a sample of other books           | 4,761        | 4,621     | 128            |
+
+So one name in six was false in modern sentences. In all of Tatoeba and in a quarter of the other books the lines were looked through in which a
+name of the table is followed by the rest of a common word: 561 and 313 places change. Each was read, and those of the sample too. Of these
+1,002 twelve are worse, all in the books. A reader who did not know the rule judged 102 places of its first version without knowing
+the sides: 97 are better now, three were better before, two are the same.
+
+With names off nothing changes in the three samples, with counters on or off, nor in 832 sentences with する or 発 behind a number.
+`yarn sweep:render`, which shows no names, changes in 0 of 100 chunks.
+
+**What keeps a right name:**
+
+- **It was seen at least 20 times**, `NAME_SEEN_OFTEN`: 田中 1,392, 宮本 461, 木下 236. Else 宮本家 would have 本家. The names that are there by chance
+  were seen seldom or never: 今出 2, 今福 11 in 今福岡, 新条 0. A lower number saves nothing in the samples and keeps 犬飼 14 in 犬飼ってる.
+- **The counts hardly know the names of today**: 颯太 0, 陽葵 2, 聡太 5, 陽菜 19, but 結衣 82. So the text behind counts as well: さん, さま, ちゃん,
+  くん, たち, くらい, ぐらい and さえ, and 達 and 様 behind 人, and らし behind 平, 涼平らしい. 吉さ in 純吉さん is a form of 吉い to the check, and 人達 in 悠人達 is a word. 結衣人形 and 陽菜子供服 need none of it.
+- **って and ったら, if it can be a given name**: 颯太って誰, where 太って is a form of 太る. In 犬飼ってる and 本持ってきた the names are surnames, and give way.
+  Names without a class in the table count as given names, since 颯太 is one of them. Not before る, た, きた and the like: 今登ってきた.
+- **A place whose name has another reading without its 市, 区, 町, 村, 県, 駅, 川 or 山**: 大分市 stays in 大分市内, as 大分 alone is だいぶ here, and so do 新宿駅前
+  and 豊島区役所. The word behind loses, 内 うち. With one kanji before it only 市, 区 and 駅 count, 呉市内, and only if it can be no given name, as 一市 in 一市民 can. 仙台市内 is 仙台 and 市内. With only names on 仙台市 stays too, as 仙台 is a word and would show nothing.
+- **市中区, 川下流, 川上流 and 川沿い**, where 市中 and 川下 only seem to begin in 横浜市 and 養老川.
+- **A particle behind it**, 今出は: は, が, を, に, へ, と, も, の, で and や make no word of the last kanji of any name that was seen.
+- **A word that is itself cut**: 中部 in 田中部長, where 部長 cuts it. But 発する does not cut 出発 in 出発する.
+- **Markup**: a word that goes on over a tag or in the book's own ruby is never shown, so it cuts no name.
+
+**Accepted, by name:**
+
+| text               | now                   | why                                                                       |
+| ------------------ | --------------------- | ------------------------------------------------------------------------- |
+| 今野球, 中田舎     | 今野, 中田, as before | seen often, and there by chance; also 魚住まず, 夏海外, 小平地 and 白河口 |
+| 平河口, 江本家     | 平 河口, 江 本家      | right names, but seen seldom; also 左門前, 岡山市庭瀬 (市庭) and 四五八嶋 |
+| 颯太子, 颯真似     | 颯 太子, 颯 真似      | a name of today before the rest of a word                                 |
+| 百恵みたい, 涼平ら | 百 恵み, 涼 平ら      | みたい is also the end of 今飲みたい, and ら that of 平らな               |
+| 雪降ってほしい     | 雪降, as before       | the table has ゆきこ as a given name, and those stay before って          |
+| 日本山岳           | 日本山, as before     | 日本 is no reading that 日本山 ひもとやま begins with                     |
+| 取上る, 振廻して   | 取 上る, 振 廻し      | names that had the reading of the verb or nearly so                       |
+
+A pin on 家 is not used in 江本家 any more, since 本家 begins before it, as with any longer word. An extended database without the counts
+knows no name that was seen often: until the new one is there, 宮本家 has 本家. A name that begins inside a word is another matter
+and is not changed.
+
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 
 海外へ赴任した**ため**だった answered したため — 認む, "to write down", in its
