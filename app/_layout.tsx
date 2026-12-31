@@ -1,8 +1,8 @@
 import { useFonts } from "expo-font";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import React, { useEffect, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Platform } from "react-native";
 import { useColorScheme } from "nativewind";
 import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -14,15 +14,14 @@ import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { UserDatabaseProvider } from "@/db/user-provider";
-import { SyncProvider, useSync, type SyncChoice } from "@/db/sync-provider";
-import { SyncChoiceModal } from "@/components/SyncChoiceModal";
+import { SyncProvider } from "@/db/sync-provider";
+import { AccountQuestion } from "@/components/AccountQuestion";
 import { AiConsent } from "@/components/AiConsent";
 import { AssociationBackfill } from "@/components/AssociationBackfill";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { KeyboardDismissView } from "@/components/KeyboardDismissView";
 import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { useThemeEffect } from "@/lib/theme-effect";
-import { confirm } from "@/lib/confirm";
 import { initSentry, captureException } from "@/lib/sentry";
 
 import "../global.css";
@@ -35,53 +34,6 @@ export const unstable_settings = {
 
 SplashScreen.preventAutoHideAsync();
 initSentry();
-
-function ReconciliationCheck() {
-  const { needsReconciliation, hasUnsentChanges, switchError, resolveReconciliation } = useSync();
-  const prompted = useRef(false);
-
-  useEffect(() => {
-    if (!needsReconciliation || prompted.current) return;
-    prompted.current = true;
-
-    const question = hasUnsentChanges
-      ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync, or cancel and export your data in Settings first. Continue?"
-      : "This device has data from a different account. Signing in will replace local data with your cloud data. To keep a copy, cancel and export your data in Settings first. Continue?";
-    // One dialog for both: on Android a second one would close the first.
-    confirm("Different account", switchError ? `${switchError}\n\n${question}` : question).then(
-      (proceed) => {
-        resolveReconciliation(proceed);
-        prompted.current = false;
-      },
-    );
-  }, [needsReconciliation, hasUnsentChanges, switchError, resolveReconciliation]);
-
-  return null;
-}
-
-function FirstSyncCheck() {
-  const { needsFirstSyncChoice, switchError, resolveFirstSyncChoice } = useSync();
-
-  // A new account's cloud is empty, so one wrong tap could take all there is.
-  const choose = async (choice: SyncChoice) => {
-    const isSure =
-      choice === "merge" ||
-      (await confirm(
-        "Delete the data on this device?",
-        "All lists, cards, books and notes on this device are deleted, and only what is in your cloud account is left. If the account is new, that is nothing.",
-      ));
-    if (isSure) resolveFirstSyncChoice(choice);
-    return isSure;
-  };
-
-  return (
-    <SyncChoiceModal
-      visible={needsFirstSyncChoice}
-      onChoice={choose}
-      description={switchError ? `${switchError}\n\nPlease choose again.` : undefined}
-    />
-  );
-}
 
 function useOnAuthScreen(): boolean {
   const [page] = useSegments();
@@ -149,15 +101,13 @@ function AppShell({ children }: { children: React.ReactNode }) {
             onSignOut={signOut}
             getToken={getToken}
           >
-            <ReconciliationCheck />
-            <FirstSyncCheck />
             <AssociationBackfill />
             <AiConsent />
-            <View style={{ flex: 1 }}>
+            <AccountQuestion>
               {children}
               <LeaveAuthScreen />
               <BackgroundDownloadBanner />
-            </View>
+            </AccountQuestion>
           </SyncProvider>
         </UserDatabaseProvider>
       </DictDownloadGate>

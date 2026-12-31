@@ -1,6 +1,9 @@
 /** What an error report has in it: nothing the user wrote, opened, searched for or is called. */
 import { readdirSync, readFileSync } from "fs";
 import path from "path";
+import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/sqlite-proxy";
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({
@@ -18,7 +21,7 @@ const storage = vi.hoisted(() => {
 });
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: storage }));
 
-import { KNOWN_WORDS } from "./sentry";
+import { KNOWN_WORDS, TAGS } from "./sentry";
 
 const DSN = env.SENTRY_DSN;
 const BUNDLE =
@@ -112,6 +115,43 @@ it("sends exactly this", async () => {
   });
 });
 
+/** All that a report can have: where in it, and what may stand there. Anything else is a leak. */
+const CONTENT: Record<string, (value: string) => boolean> = {
+  event_id: (id) => /^[0-9a-f]{32}$/.test(id),
+  timestamp: (time) => /^\d{10}$/.test(time),
+  platform: (platform) => platform === "javascript",
+  level: (level) => level === "error",
+  release: (release) => /^jiten@[\d.]+\+\d+$/.test(release),
+  dist: (update) => /^\d+$/.test(update),
+  "tags.platform": (os) => ["ios", "web"].includes(os),
+  ...Object.fromEntries(
+    Object.entries(TAGS).map(([tag, values]) => [
+      `tags.${tag}`,
+      (value: string) => (values as readonly string[]).includes(value),
+    ]),
+  ),
+  "contexts.os.name": (os) => os === "ios",
+  "contexts.os.version": (version) => version === "26.1",
+  "exception.values.*.type": (name) => /^(?:[A-Z][A-Za-z]+)?Error$/.test(name),
+  "exception.values.*.value": (words) =>
+    words === "(not sent)" || KNOWN_WORDS.some((known) => known.exec(words)?.[0] === words),
+  "exception.values.*.stacktrace.frames.*.filename": (file) =>
+    file === "app:///main.jsbundle" || file === `app:///${"0a".repeat(16)}.js`,
+  "exception.values.*.stacktrace.frames.*.function": (name) => name === "save",
+  "exception.values.*.stacktrace.frames.*.lineno": (line) => /^\d+$/.test(line),
+  "exception.values.*.stacktrace.frames.*.colno": (column) => /^\d+$/.test(column),
+  "sdk.name": (name) => name === "jiten",
+  "sdk.version": (version) => version === "1",
+  "sdk.settings.infer_ip": (setting) => setting === "never",
+};
+function leaks(value: unknown, place = ""): string[] {
+  if (typeof value === "object" && value !== null)
+    return Object.entries(value).flatMap(([key, one]) =>
+      leaks(one, [place, Array.isArray(value) ? "*" : key].filter(Boolean).join(".")),
+    );
+  return CONTENT[place]?.(String(value)) ? [] : [`${place}: ${String(value)}`];
+}
+
 const FAKE = `at mysecret (address at ${BUNDLE}:1234:5678)`;
 const FAKE_WEB = `at mysecret (${ENTRY}:1:1)`;
 /** An error whose message was changed, so that its stack still has another one. */
@@ -170,6 +210,62 @@ it.each<[string, () => unknown]>([
     const text = decodeURI(String(body)).replace(/"event_id":"[0-9a-f]{32}"|"timestamp":\d+/g, "");
     for (const secret of PRIVATE) expect(`${address} ${text}`).not.toContain(secret);
   }
+  expect(sent().flatMap(({ event }) => leaks(event))).toEqual([]);
+});
+
+const BOOK = "吾輩は猫である。名前はまだ無い。";
+const FILE = "/var/mobile/Containers/Data/Application/0F0E/Documents/Inbox/わたしの日記.epub";
+const books = sqliteTable("books", { id: integer("id").primaryKey(), content: text("content") });
+/** The databases and the system, failing with what a reader has on the phone. */
+const failing: Record<string, () => unknown> = {
+  "the text of a book that could not be stored": () => {
+    const db = drizzle(async (sql) => ({ rows: [new Database(":memory:").prepare(sql).run()] }));
+    return db.insert(books).values({ id: 1, content: BOOK });
+  },
+  "the text of a book in a statement": () => new Database(":memory:").prepare(`SELECT ${BOOK}`),
+  "a word that was looked up": () => {
+    const db = new Database(":memory:");
+    db.exec("CREATE VIRTUAL TABLE words USING fts5(word)");
+    return db.prepare("SELECT * FROM words WHERE words MATCH ?").all("猫:である");
+  },
+  "the name of a file that was opened": () => readFileSync(FILE),
+  "the text of a file that is no backup": () => JSON.parse(BOOK),
+  "the account": () => {
+    throw new Error("The data of user_2abc belongs to someone@example.com");
+  },
+};
+it.each(Object.entries(failing))("sends no word of %s from a phone", async (_, fail) => {
+  let err: Error | undefined;
+  try {
+    await fail();
+  } catch (thrownHere) {
+    err = thrownHere as Error;
+  }
+  const said = `${err!.message} ${(err!.cause as Error | undefined)?.message}`;
+  expect(said).toMatch(/吾輩|猫|日記|user_2abc/);
+  // As Hermes has it: the message, and then where in the bundle.
+  err!.stack = `${err!.name}: ${err!.message}\n    at save (address at ${BUNDLE}:1:20)`;
+  const { captureException } = await start();
+  captureException(err, { tags: { type: "database", refused: "true" } });
+  await settle();
+
+  const [[address, request]] = post.mock.calls;
+  expect(address).toBe(
+    "https://o1.ingest.sentry.io/api/42/envelope/?sentry_key=abc123&sentry_version=7",
+  );
+  // No header names the user, the device or the account, and no cookie goes along.
+  expect(request).toEqual({
+    method: "POST",
+    body: expect.any(String),
+    headers: { "Content-Type": "text/plain;charset=UTF-8" },
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    keepalive: true,
+  });
+  expect(String(request.body)).not.toMatch(/[^\x20-\x7e\n]|epub|user_|example/);
+  const [{ head, item, event }] = sent();
+  expect([head, item]).toEqual([{ event_id: event.event_id }, { type: "event" }]);
+  expect(leaks(event)).toEqual([]);
 });
 
 /** Whoever adds a text here must not let the user's words in with it. */

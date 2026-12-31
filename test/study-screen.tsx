@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   goBack: () => {},
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
+  inKana: [] as number[],
   similar: {} as Record<string, string>,
   /** Of the dictionary, by all lookups. */
   entriesRead: 0,
@@ -212,7 +213,7 @@ function word(id: number): DictEntry {
         partOfSpeech: [],
         glosses: [{ lang: "eng", text: `meaning${id}` }],
         field: null,
-        misc: null,
+        misc: h.inKana.includes(id) ? "uk" : null,
         info: null,
       },
     ],
@@ -235,6 +236,11 @@ export function spellLikeWord1(other: number) {
 
 export function spellWords(spelling: Record<number, string>) {
   h.spelling = spelling;
+}
+
+/** Words that the dictionary calls usually written in kana. */
+export function writeInKana(...ids: number[]) {
+  h.inKana = ids;
 }
 
 /** Words the installed dictionary does not have. */
@@ -419,6 +425,7 @@ export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
   h.missing = [];
+  h.inKana = [];
   h.kanji = [];
   h.dictDb = {};
   h.noteClock = h.markDirty = () => {};
