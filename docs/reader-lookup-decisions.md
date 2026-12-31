@@ -3860,7 +3860,7 @@ five have another wrong answer, 開く on こう in マアこうなんですよ 
 The last letters of a word made another one with そう, どう or こう behind it: 理想 out of なり|そう, 思想 out of 合格し|そう, 出す out of 病気だ|そうだ, 尼僧 out of たしかに|そう, 塗装 out of きっと|そう, 移動 out of いったい|どう. In Tatoeba and the books そう, どう and こう stand 11,565 times behind a letter of kana. Most
 of the faults were not adverbs but the そう of appearance and hearsay.
 
-**Now no span begins on such letters and runs into the そう** (`LAST_LETTERS`, asked by `runsAcrossWords`). It is a closed pattern of parts, each with its example, and most name what stands before them. だから and いない themselves stay, and so does a longer word, 赤いじどうしゃ (`SURU_OR_NOTHING`).
+**Now no span begins on such letters and runs into the そう** (`LAST_LETTERS`, asked by `runsAcrossWords`). It is a closed pattern of eleven parts, each with its example, and most name what stands before them. だから and いない themselves stay, and so does a longer word, 赤いじどうしゃ (`SURU_OR_NOTHING`).
 
 | Answer that began on the last letters, in all its forms | Mended | Example                      |
 | ------------------------------------------------------- | -----: | ---------------------------- |
@@ -3894,7 +3894,7 @@ often each is seen can (JTN-288, 2026-12-31).
 **Now the page is divided into words by their cost, and an answer in kana that does not fit is refused** (`word-boundaries.ts`). A word costs minus the logarithm of its share in the index of Tatoeba (`word-costs.ts`, 6,668 forms in kana, made by `yarn build:word-costs`). If the cheapest
 division cuts through the answer, and the text is more than 3 dearer with the answer as one word, `tapOnce` takes the next one. **It is only a veto.** The division never answers, as it is worse than the dictionary where the two agree (see "DP segmentation of the tap span").
 
-- **There is always an answer.** What comes instead must fit the division. A part of a word, ある of じゃ|あるまい, is taken only if there is nothing else, and never one letter of a word. Without either the old answer stays.
+- **There is always an answer.** What comes instead must fit the division. A part of a word, ある of じゃ|あるまい, is taken only if there is nothing else, and one letter only if the division has it as a word. Without either the old answer stays.
 - **A word that was not counted is not refused for that alone.** It costs 12 at most, and 15 where it begins inside another word, め of だめだった. A conjunction, particle or expression that the dictionary has as common or as written in kana costs 8, または, てもいい and このため. Adverbs are not among them:
   with them なお comes back in お城のような|お住居. One that opens a clause is never refused, それで in それでしょうがなく帰った. A name in kana costs 8 too, ともこ in 昨日ともこと会った.
 - **In a text without kanji a common word costs 8 at most.** Tatoeba has 猫, 箱 and 芋 in kanji, so ねこ, はこ and いも were hardly counted. A reviewer found ね|この in ねこのしっぽ and ね|こと in ねことあそぶ. Of 16,823 common words, set in 21 frames of kana such as その…のなまえ and ぼくも…がすき, 814 in 175,276
@@ -3903,21 +3903,21 @@ division cuts through the answer, and the text is more than 3 dearer with the an
 - **Endings are no cut**: たち behind a kanji, ない of くれない, and なんだ and あった before ろう.
 
 **Judged blind.** 90 books of Aozora were drawn from its list, half of them for children, none used before. In 88 of them 300 of 20,516 taps on kana changed. A reviewer who knew nothing of the change was shown 150 of the places with both answers in random order. The new answer was
-the better one in 132, the old one in 12, and 6 were even: 107 had been wrong and were right, 6 had been right and were wrong. After that なんだろう, あったろう and どうしたろう were mended, conjunctions that open a clause and names were spared, and master got JTN-290 and JTN-293. Of the 300 places 276 are left, and no other
+the better one in 132, the old one in 12, and 6 were even: 107 had been wrong and were right, 6 had been right and were wrong. After that なんだろう, あったろう and どうしたろう were mended, conjunctions that open a clause, names and common words in a text without kanji were spared, and master got JTN-290 and JTN-293. Of the 300 places 267 are left, and no other
 place in these books changes. By the same verdicts:
 
 | in 1,000 taps on kana         | better | worse | together |
 | ----------------------------- | -----: | ----: | -------: |
-| stories for children          |   12.8 |   1.0 |    +11.7 |
-| novels                        |   11.8 |   0.6 |    +11.2 |
-| Tatoeba, by its index, 19,819 |    3.6 |   0.2 |     +3.4 |
+| stories for children          |   12.3 |   0.8 |    +11.4 |
+| novels                        |   11.5 |   0.6 |    +11.0 |
+| Tatoeba, by its index, 19,819 |    3.5 |   0.2 |     +3.3 |
 
 Of the 130 sentences that the reviewer wrote before, 101 were right and 103 are, with none lost. `yarn check:tap-consistency` goes from 99.0 to 99.3 % in automatic mode.
 
-**Words that were not counted** were tapped where they stand in the books: 4,532 taps on 1,600 words, and 1,431 on the letters beside them. 240 and 19 change. Nearly all are cuts. No sound word and no other word with a meaning of its own is lost.
+**Words that were not counted** were tapped where they stand in the books: 4,532 taps on 1,600 words, and 1,431 on the letters beside them. 211 of them change, and 19 in an earlier version beside them. Nearly all are cuts. No sound word and no other word with a meaning of its own is lost.
 
-**Parts of `LAST_LETTERS` are gone**: those that changed no tap and no drag at up to 80 places of the books each, ほんとに|そう, ちょっと|こう, みんな|そう, なんか|こう, よさ|そう, のだ|そう, うま|いそう and なか|なかそう. The rest stays, and all of `SECOND_LETTER`. A drag asks `runsAcrossWords` in places where the veto is not asked, and し|そう and
-から|そう are two whole words of the division, which it does not refuse.
+**`LAST_LETTERS` and `SECOND_LETTER` stay whole.** In running text they hardly matter any more, 5 of 35,825 taps, and it was tried to drop the parts that changed nothing at 80 places each. Then ほんとにそうだ was 尼僧 and やはりそうか 理想 in a text without kanji, where these common words are spared. A drag asks
+`runsAcrossWords` in places where the veto is not asked, and し|そう and から|そう are two whole words of the division, which it does not refuse.
 
 **Accepted:**
 
@@ -3925,7 +3925,8 @@ Of the 130 sentences that the reviewer wrote before, 101 were right and 103 are,
 - よく in よくうたいます, where うたう was not counted, is よ. Any verb that is seldom written in kana can do that to the word before it.
 - うち in もうちっと is も, and かや 蚊帳 is the answer in つもりかや.
 - In kana alone the second letter of a short noun behind しろい and ちいさな: と in しろいいとをまく, し in しろいいしをなげる, も in しろいくもがうかぶ. And と in わたしのむすこといく is といく.
-- はこ in 赤いはこのふたを開けた is は and この, いも in 小さないもをほった is も on its second letter, and いと in 白いいとをまく と, as those pages do write kanji.
+- A page that writes kanji and has a short noun in kana, which is not spared: 赤いはこのふた is は and この, 赤いはこと is は and こと, 祭りのたいこの音 is たい and この. The second letter alone is lost in 小さないもをほった and おやつはいもです, 白いいとをまく, 冷たいいしにすわった, 白いくもが and
+  遠いくにから. 早く宿題をだすんだよ is だ and すんだ.
 - 体 stands again in あの辺からだろう, for the sake of なんだろう.
 
 **What it does not see:** two whole words read as one, 思想 for し|そう, and a word in kana whose homonym is shown. Nor do the marks of saved words and the furigana ask it, as they never asked `runsAcrossWords`. Of the 294 places that changed in Tatoeba and the books, a saved word was marked where the tap answers it in 82 before and in

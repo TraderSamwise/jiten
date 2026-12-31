@@ -108,6 +108,10 @@ describe.skipIf(!hasBothDbs)("a tap", () => {
     ["みんなで[すすむ]。", ["すすむ"]],
     ["おしおは[からい]。", ["からい"]],
     ["あのね、[いもです]。", ["いも", "です"]],
+    ["[ほんとにそうだ]ね。", ["ほんとに", "そうだ"]],
+    ["[やはりそう]おもう。", ["やはり", "そう"]],
+    ["[やっぱりこう]なった。", ["やっぱり", "こう"]],
+    ["これで[よさそう]だね。", ["よさそう"]],
   ])("in %s keeps a common word in a text without kanji", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });

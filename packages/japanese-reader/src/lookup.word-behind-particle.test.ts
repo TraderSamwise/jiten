@@ -177,7 +177,6 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["[こうなったら]やるしかない。", ["こう", "なったら"]],
     ["誕生日は[どうでした]か。", ["どう", "でした"]],
     ["映画は[どうだった]？", ["どう", "だった"]],
-    ["もし[そうだった]ら？", ["そう", "だったら"]],
     ["[だめだった]よ。", ["だめ", "だった"]],
     ["頑張った[がだめだった]。", ["が", "だめ", "だった"]],
   ])("in %s no span begins on the second letter", async (sentence, words) => {

@@ -22,12 +22,13 @@ const MARGIN = 3;
  * Letters that are words, or endings that the index has apart. A division that leaves another one over holds a word that
  * was not counted, こわくない in ど|こ|わ|くない, and proves nothing.
  */
+const LETTER_WORD =
+  /[のがをにはへともやかでなしたてだばお]|[ねよわぞさえ](?=[よねなとえぇー]|[^ぁ-んー]|$)/y;
+
 /** What no clause begins with, nor what stands behind この or おおきな: は|この is not はこ|の. */
 const NEVER_FIRST = /[はがをにもへのねよ]/;
 const FIRST_IN_PHRASE =
   /(?:^|[^\p{L}\p{N}]|[こそあど]の|[こそあど]んな|おおきな|ちいさな|いろんな)$/u;
-const LETTER_WORD =
-  /[のがをにはへともやかでなしたてだばお]|[ねよわぞさえ](?=[よねなとえぇー]|[^ぁ-んー]|$)/y;
 
 function isLetterWord(text: string, at: number): boolean {
   LETTER_WORD.lastIndex = at;
