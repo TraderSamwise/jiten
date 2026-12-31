@@ -2132,51 +2132,55 @@ cannot see any of this.
 ### With names on, a name does not end inside a word
 
 今出発していいですか had 今出 いまで, a name, and 発 はっ alone behind it (JTN-250). The renderer takes the longest surface that starts
-at a place, and JMnedict has a name for nearly any two kanji: 今出, 今見, 新条, 明日来, その美. Behind a count a word already gives way to a common word that begins in
-it and runs on, `isCutByWord`. Names ask the same now, 出発 in 今出発, and nothing was built for it.
+at a place, and JMnedict has a name for nearly any two kanji: 今出, 今見, 新条, 明日来, その美. A count already gave way to a common word that
+begins in it and runs on, `isCutByWord`. Names ask the same now, before they are shown: 出発 cuts 今出.
 
-Asked as the reader asks: `includeNames` true and `showNames` with it, counters as they are set, the kanji of all levels on, digits in
-full width. The defaults of `resolveFuriganaBatch` have counters on, which the reader does not have unless they are set.
+Asked as the reader asks: `includeNames` and `showNames` true, counters as they are set, the kanji of all levels on, digits in full
+width. The defaults of `resolveFuriganaBatch` also have counters on, which the reader has only if they are set.
 
-**How often.** Of the names shown, in the same setting:
+| sample, names on and counters off | names before | names now | places changed |
+| --------------------------------- | ------------ | --------- | -------------- |
+| a tenth of Tatoeba, 24,903 lines  | 346          | 285       | 60             |
+| Bocchan                           | 146          | 137       | 9              |
+| a sample of other books           | 4,761        | 4,621     | 128            |
 
-| sample                           | names before | names now | places changed |
-| -------------------------------- | ------------ | --------- | -------------- |
-| a tenth of Tatoeba, 24,903 lines | 346          | 285       | 60             |
-| Bocchan                          | 146          | 137       | 9              |
-| a sample of other books          | 4,785        | 4,645     | 128            |
+So one name in six was false in modern sentences. In all of Tatoeba and in a quarter of the other books the lines were looked through in which a
+name of the table is followed by the rest of a common word: 561 and 313 places change. Each was read, and those of the sample too. Of these
+1,002 twelve are worse, all in the books. A reader who did not know the rule judged 102 places of its first version without knowing
+the sides: 97 are better now, three were better before, two are the same.
 
-So one name in six was false in modern sentences. All of Tatoeba and a quarter of the other books were looked through as well, by the lines in
-which a name of the table is followed by the rest of a common word: 558 and 316 places change. Each was read, those of the
-books above too. Of 1,002 fourteen are worse, all in the books, and in Tatoeba none.
-
-A reader who had not seen the rule judged 102 places without knowing which side was which, 100 of them drawn by lot from the
-changes: 97 are better now, three were better before and two are the same. Of 60 sentences that this reader had written before, 41 of them with names, two
-change, 仙台市内 and 軽井沢町内, and no name of a person is lost.
+With names off nothing changes in the three samples, with counters on or off, nor in 832 sentences with する or 発 behind a number.
+`yarn sweep:render`, which shows no names, changes in 0 of 100 chunks.
 
 **What keeps a right name:**
 
-- **It was seen at least 20 times**, `NAME_SEEN_OFTEN`: 田中 1,392, 宮本 461, 木下 236. Else 宮本家 would have 本家, and 田中って a form of 中る. The names
-  that are there by chance were seen seldom or never: 今出 2, 今福 11 in 今福岡, 新条 0. With no such number real names were lost in
-  sentences of today. A lower one saves nothing in the samples and keeps 犬飼 14 in 犬飼ってる and 中地 11 in 中地図.
-- **さん, さま, ちゃん or くん behind it.** 吉さ in 純吉さん is a form of 吉い to the check, and 美さ in 拓美さん one of 美い.
-- **市中区, 区役所, 川下流, 川上流 and 川沿い**, where 市中, 川下 and 川沿い begin in 横浜市 and 養老川. 豊島区役所 would have 豊島 とよしま.
-- **A particle behind it**, 今出は and 今出が: は, が, を, に, へ, と, も, の, で and や make no word of the last kanji of any name that was seen.
-- **A word that is itself cut**: 中部 in 田中部長, where 部長 cuts it. That is in `isCutByWord`.
-
-With names off nothing changes: no line of 30,951 and Bocchan, with counters on and off. `yarn sweep:render`, which has names off, changes in 0 of 100 chunks.
+- **It was seen at least 20 times**, `NAME_SEEN_OFTEN`: 田中 1,392, 宮本 461, 木下 236. Else 宮本家 would have 本家. The names that are there by chance
+  were seen seldom or never: 今出 2, 今福 11 in 今福岡, 新条 0. A lower number saves nothing in the samples and keeps 犬飼 14 in 犬飼ってる.
+- **The counts hardly know the names of today**: 颯太 0, 陽葵 2, 聡太 5, 陽菜 19, but 結衣 82. So the text behind counts as well: さん, さま, ちゃん,
+  くん, たち, くらい, ぐらい and さえ, and 達 and 様 behind 人. 吉さ in 純吉さん is a form of 吉い to the check, and 人達 in 悠人達 is a word. 結衣人形 and 陽菜子供服 need none of it.
+- **って and ったら, if it can be a given name**: 颯太って誰, where 太って is a form of 太る. In 犬飼ってる and 本持ってきた the names are surnames, and give way.
+  Names without a class in the table count as given names, since 颯太 is one of them. Not before る, た, きた and the like: 今登ってきた.
+- **A place whose name has another reading without its 市, 区, 町, 村, 県, 駅, 川 or 山**: 大分市 stays in 大分市内, as 大分 alone is だいぶ here, and so do 新宿駅前
+  and 豊島区役所. The word behind loses, 内 うち. 仙台市内 is 仙台 and 市内. With only names on 仙台市 stays too, as 仙台 is a word and would show nothing.
+- **市中区, 川下流, 川上流 and 川沿い**, where 市中 and 川下 only seem to begin in 横浜市 and 養老川.
+- **A particle behind it**, 今出は: は, が, を, に, へ, と, も, の, で and や make no word of the last kanji of any name that was seen.
+- **A word that is itself cut**: 中部 in 田中部長, where 部長 cuts it. But 発する does not cut 出発 in 出発する.
+- **Markup**: a word that goes on over a tag or in the book's own ruby is never shown, so it cuts no name.
 
 **Accepted, by name:**
 
-- A name seen often stays where it is there by chance: 中田 in 中田舎, 今野 in 今野球, 魚住 in 魚住まず, 夏海 in 夏海外, 小平 in 小平地, 白河 in 白河口.
-- A right name seen seldom is lost before a word that it seems to begin: 平河 in 平河口, 左門 in 左門前, 七面山 in 七面山奥, 岡山市 in 岡山市庭瀬 (市庭), 三野村 before 長,
-  八嶋 in 四五八嶋, 摩耶夫人, which is 摩耶 and 夫人 now. So is a rare surname in 本 before 家, 江本家 as 本家.
-- 香って is a form of 香る, so a rare name in 香 is lost before って. That is wanted in 犬飼ってる and 本持ってきた.
-- 市民, 市内, 町内 and 駅前 are whole now, and the name before them is without its 市, 町 or 駅: 仙台 and 市内. The reading is the same but in 軽井沢町内, where
-  the name table has かるいさわ first for 軽井沢.
-- 取上る and 押込んで lose とりあげ and おしごめ, names that had the reading of the verb or nearly so.
-- An extended database without the counts knows no name that was seen often, so until the new one is there 宮本家 has 本家.
-- A name that begins inside a word is another matter and is not changed.
+| text               | now                   | why                                                                       |
+| ------------------ | --------------------- | ------------------------------------------------------------------------- |
+| 今野球, 中田舎     | 今野, 中田, as before | seen often, and there by chance; also 魚住まず, 夏海外, 小平地 and 白河口 |
+| 平河口, 江本家     | 平 河口, 江 本家      | right names, but seen seldom; also 左門前, 岡山市庭瀬 (市庭) and 四五八嶋 |
+| 颯太子, 颯真似     | 颯 太子, 颯 真似      | a name of today before the rest of a word                                 |
+| 百恵みたい, 涼平ら | 百 恵み, 涼 平ら      | みたい is also the end of 今飲みたい, and ら that of 平らな               |
+| 日本山岳           | 日本山, as before     | 日本 is no reading that 日本山 ひもとやま begins with                     |
+| 取上る, 振廻して   | 取 上る, 振 廻し      | names that had the reading of the verb or nearly so                       |
+
+A pin on 家 is not used in 江本家 any more, since 本家 begins before it, as with any longer word. An extended database without the counts
+knows no name that was seen often: until the new one is there, 宮本家 has 本家. A name that begins inside a word is another matter
+and is not changed.
 
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 

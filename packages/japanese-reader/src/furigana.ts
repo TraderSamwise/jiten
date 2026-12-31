@@ -1164,6 +1164,9 @@ export async function resolveFuriganaBatch(
       entry.isName = true;
       const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
+      // Many given names of today are listed without a class, 颯太.
+      if (/given|fem|masc|person|unclass/.test(bestNameMatch.nameType ?? ""))
+        entry.isGivenName = true;
     } else if (bestWordMatch) {
       entry.wordJlpt =
         bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;
@@ -1745,7 +1748,14 @@ export function applyFuriganaToHtml(
           }
           continue;
         }
-        if (entry.isName && isNameCutByWord(surface, following, entry, furiganaMap)) continue;
+        if (entry.isName) {
+          // No word goes on over markup, so none cuts a name there.
+          const plain = remaining.slice(0, LONGEST_SURFACE);
+          while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
+          const isShown = (word: string, found: FuriganaEntry) =>
+            shouldShowFuriganaForSurface([...word], found, kanjiSet, settings);
+          if (isNameCutByWord(surface, plain.join(""), entry, furiganaMap, isShown)) continue;
+        }
 
         const baseText = surfaceChars.slice(0, entry.kanjiPartLen).join("");
         const isLone = !!entry.isName && entry.kanjiPartLen === 1 && isKanji(baseText);
@@ -1886,7 +1896,9 @@ function isCutByWord(
     for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
       const entry = furiganaMap.get(text.slice(from, to));
       if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
-      if (isParticleBehindSuffix(text.slice(word.length, to))) continue;
+      const behind = text.slice(word.length, to);
+      // 発する does not cut 出発 in 出発する.
+      if (isParticleBehindSuffix(behind) || behind === "する") continue;
       // 期日 cuts no 後期 in 後期日程, where 日程 cuts it.
       if (!isCutByWord(text.slice(from, to), text.slice(from), furiganaMap)) return true;
     }
@@ -1895,8 +1907,12 @@ function isCutByWord(
 
 /** A name seen so often is one before a word as well: 宮本 in 宮本家, though 本家 is a word. */
 const NAME_SEEN_OFTEN = 20;
-/** The end of a name and what shows that it is one: 吉さ in 純吉さん is no form of 吉い, nor 市中 a word in 市中区. */
-const END_OF_NAME = /^(?:.(?:さん|さま|ちゃん|くん)|市中区|区役所|川(?:[上下]流|沿))/u;
+/** The end of a name and what shows that it is one: 吉さ in 純吉さん is no form of 吉い, nor 市中 a word in 横浜市中区. */
+const END_OF_NAME =
+  /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿))/u;
+/** 太って in 颯太って言う is no form of 太る. 飼って in 犬飼ってる is one of 飼う, but 犬飼 is a surname. */
+const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
+const PLACE = /^(.{2,})[市区町村県駅川山]$/u;
 
 /** Whether a name, the start of `text`, is there only by chance: 今出 in 今出発, where 出発 is the word. */
 function isNameCutByWord(
@@ -1904,8 +1920,15 @@ function isNameCutByWord(
   text: string,
   entry: FuriganaEntry,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  isShown: (word: string, entry: FuriganaEntry) => boolean,
 ): boolean {
   if (entry.isNameSeenOften || END_OF_NAME.test(text.slice(name.length - 1))) return false;
+  if (entry.isGivenName && BEHIND_GIVEN_NAME.test(text.slice(name.length))) return false;
+  // 仙台市内 is 仙台 and 市内. But without its 市 the 大分 in 大分市内 is だいぶ.
+  const stem = PLACE.exec(name)?.[1];
+  const alone = stem && furiganaMap.get(stem);
+  const keepsReading = alone && entry.reading.startsWith(alone.reading) && isShown(stem, alone);
+  if (stem && !keepsReading) return false;
   return isCutByWord(name, text, furiganaMap);
 }
 

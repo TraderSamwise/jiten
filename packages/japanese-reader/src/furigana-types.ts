@@ -41,6 +41,8 @@ export interface FuriganaEntry {
   isName?: boolean;
   /** People with a name spelled so were seen so often that it stays before a word, 宮本 in 宮本家. */
   isNameSeenOften?: boolean;
+  /** A name that can be a given name, 颯太, and not only a surname or a place. */
+  isGivenName?: boolean;
   isCounter?: boolean;
   /** A count that the dictionary has as a word, 六人. It does not give way to 人出 in 六人出て. */
   isCountedWord?: boolean;
