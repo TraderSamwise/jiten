@@ -83,6 +83,8 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["ははは、そうか。", "ははは ハハハ"],
     ["ははは」", "ははは ハハハ"],
     ["さくや雨が降った。", "さくや 昨夜"],
+    ["ははは（笑）", "ははは ハハハ"],
+    ["あとでちゃんと連絡してね。", "あとで 後で"],
     ["ふつうに話せばいい。", "ふつうに 普通に"],
     ["しかるに彼は驚かない。", "しかるに 然るに"],
   ])("is whole though it ends like a particle: %s", async (text, expected) => {
@@ -137,6 +139,11 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["すぐきて。", "すぐ 直ぐ"],
   ])("does not take the front of the next word: %s", async (text, expected) => {
     expect(await tap(text)).toBe(expected);
+  });
+
+  it("leaves さくやさん a name in automatic mode", async () => {
+    const [found] = await autoLookupWithOffset("さくやさんが来た。", 0, dict, ext);
+    expect([found.matchedText, found.lookupKind]).toEqual(["さくや", "name"]);
   });
 
   it("is only so at the start, as a particle can stand inside a sentence", async () => {

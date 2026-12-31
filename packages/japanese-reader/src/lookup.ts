@@ -1124,16 +1124,18 @@ function isMoreThanItsFront(
   const isMarked = (mark: RegExp) => word.senses.some(({ misc }) => mark.test(misc ?? ""));
   if (!hasPos(word, /^(adv|conj|int)$/) || hasPos(word, /^prt$/) || hasPos(front, /^pn$/))
     return false;
-  // さくやさん is a name, and not 昨夜.
-  if (TITLE_BEHIND_NAME.test(wordText.slice(-1) + after)) return false;
   const isInterjection = hasPos(word, /^int$/);
-  const isAlone = /^(?:$|[\s、。，．！？!?…‥―—～〜・」』）])/.test(after);
+  const isAlone =
+    /^(?:$|[（(]笑|[\s、。，．､｡！？!?…‥―—～〜・」』）♪☆★♡♥]|\p{Extended_Pictographic})/u.test(
+      after,
+    );
   if (isInterjection && hasPos(word, /^exp$/)) return isAlone;
   if (word.common || isMarked(/\buk\b/)) return true;
   if (hasPos(front, /^(adv|conj|int|exp|prt|adj-pn)$/) || fronts.some(isCommonNaAdjective))
     return true;
-  // 昨夜 is not 咲く and や, but ゆくと 徐と "slowly" is of old books.
-  if (entryInflects(front)) return !isMarked(/\barch\b/);
+  // 昨夜 is not 咲く and や, but さくやさん is a name, and ゆくと 徐と "slowly" is of old books.
+  if (entryInflects(front))
+    return !isMarked(/\barch\b/) && !TITLE_BEHIND_NAME.test(wordText.slice(-1) + after);
   if (isInterjection && isAlone) return true;
   const isPlainNoun = ({ kana }: ReaderDictEntry) =>
     kana.some(({ text, common }) => common && inHiragana(text) === inHiragana(frontText));
