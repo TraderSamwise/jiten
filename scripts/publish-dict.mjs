@@ -12,14 +12,18 @@
 import Database from "better-sqlite3";
 import { spawnSync } from "child_process";
 import { createHash } from "crypto";
+import { lookup } from "dns/promises";
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
 import {
+  addressIn,
+  ask,
   deploy,
   layOut,
   partAddresses,
   Refusal,
+  requireAccess,
   WEBSITE,
   websiteManifest,
 } from "./website-files.mjs";
@@ -130,7 +134,7 @@ function addressOfTheApp() {
 }
 
 /** Under names of their own: the usual ones are often there for another account. */
-function cloudflareAccess() {
+async function cloudflareAccess() {
   const access = {
     token: process.env.JITEN_CLOUDFLARE_API_TOKEN,
     account: process.env.JITEN_CLOUDFLARE_ACCOUNT_ID,
@@ -141,6 +145,7 @@ function cloudflareAccess() {
     );
   if (spawnSync("wrangler", ["--version"]).status !== 0)
     throw new Refusal("The website's host needs wrangler, which does not run here.");
+  await requireAccess(access);
   return access;
 }
 
@@ -181,51 +186,79 @@ async function hashOwnFiles() {
   return hashes;
 }
 
-async function publishedManifest(address) {
+/** As text, or null if there is none. */
+async function manifestAt(address) {
   const url = `${address}/${MANIFEST}`;
-  const answer = await fetch(url, { cache: "no-store" }).catch((err) => {
-    throw new Refusal(`${url} does not answer (${err.cause?.message ?? err.message}).`);
-  });
-  // As an upload that broke off leaves it.
-  if (answer.status === 404) {
-    console.log(`  No ${MANIFEST} there, so the versions are not compared with it.`);
-    return {};
-  }
-  if (!answer.ok) throw new Refusal(`${url} answers with ${answer.status}.`);
-  return answer.json().catch(() => {
+  const bytes = await ask(url, { cache: "no-store" });
+  if (!bytes) return null;
+  const text = new TextDecoder().decode(bytes);
+  try {
+    JSON.parse(text);
+  } catch {
     throw new Refusal(`${url} is not a manifest.`);
-  });
+  }
+  return text;
 }
+
+async function publishedManifest(address) {
+  const text = await manifestAt(address);
+  // As an upload that broke off leaves it.
+  if (!text) console.log(`  No ${MANIFEST} there, so the versions are not compared with it.`);
+  return JSON.parse(text ?? "{}");
+}
+
+/** The highest version that an app can have of a file. */
+const takenVersion = ({ name, of }, published) =>
+  // Apps from before the audio had its own version stored the dictionary's with it.
+  name === "audio" ? Math.max(of(published)[0], published.version ?? 0) : of(published)[0];
+
+/** Whether it has a new version. Throws if some apps would never take it. */
+function isNewer(entry, manifest, published) {
+  const { file, of } = entry;
+  const [[version], [before]] = [of(manifest), of(published)];
+  const taken = takenVersion(entry, published);
+  if (version < before)
+    throw new Refusal(`${file} is v${version}, and v${before} is published. No app goes back.`);
+  if (version > before && version <= taken)
+    throw new Refusal(
+      `${file} is v${version}, and some apps have it as v${taken}. Raise it above.`,
+    );
+  return version !== before;
+}
+
+const isAnother = (entry, published) =>
+  new Refusal(
+    `${entry.file} is not the published one, though both are v${entry.of(published)[0]}, so no app would fetch it. Give it a version above v${takenVersion(entry, published)} in ${MANIFEST}, or take the published one.`,
+  );
 
 /** Those with a new version. Whatever has none must be what every app has already. */
 async function filesToUpload(address, manifest, hashes) {
   const published = await publishedManifest(address);
   const files = [];
-  for (const { file, name, of } of FILES) {
-    const [[version], [before]] = [of(manifest), of(published)];
-    // Apps from before the audio had its own version stored the dictionary's with it.
-    const taken = name === "audio" ? Math.max(before, published.version ?? 0) : before;
-    if (version < before)
-      throw new Refusal(`${file} is v${version}, and v${before} is published. No app goes back.`);
-    if (version > before && version <= taken)
-      throw new Refusal(
-        `${file} is v${version}, and some apps have it as v${taken}. Raise it above.`,
-      );
-    if (version === before) {
+  for (const entry of FILES) {
+    const { file } = entry;
+    if (!isNewer(entry, manifest, published)) {
       const wrong = await whatDiffers([`${address}/${file}`], hashes.get(file));
-      if (wrong === ANOTHER)
-        throw new Refusal(
-          `${file} is not the published one, though both are v${version}, so no app would fetch it. Give it a version above v${taken} in ${MANIFEST}, or take the published one.`,
-        );
+      if (wrong === ANOTHER) throw isAnother(entry, published);
       if (wrong && wrong !== NOT_THERE) throw new Refusal(`${address}/${file}: ${wrong}.`);
       if (!wrong) {
-        console.log(`  = ${file}, v${version} as before`);
+        console.log(`  = ${file}, v${entry.of(manifest)[0]} as before`);
         continue;
       }
     }
     files.push(file);
   }
   return files;
+}
+
+/** A run that broke off can have left the website ahead of GitHub. */
+function requireNewForTheWebsite(manifest, onWebsite) {
+  for (const entry of FILES)
+    if (
+      !isNewer(entry, manifest, onWebsite) &&
+      addressIn(manifest, entry.file) !== addressIn(onWebsite, entry.file)
+    )
+      throw isAnother(entry, onWebsite);
 }
 
 async function requirePublished(file, urls, expected, isForPages) {
@@ -248,17 +281,12 @@ function upload(files) {
 
 /** The manifest that the website's host has now, as text. Null before the first time. */
 async function manifestOfTheWebsite() {
-  const url = `${WEBSITE}/${MANIFEST}`;
-  const answer = await fetch(url, { cache: "no-store" }).catch(() => null);
-  if (!answer || answer.status === 404) return null;
-  if (!answer.ok) throw new Refusal(`${url} answers with ${answer.status}.`);
-  const text = await answer.text();
-  try {
-    JSON.parse(text);
-  } catch {
-    throw new Refusal(`${url} is not a manifest.`);
-  }
-  return text;
+  const { hostname } = new URL(WEBSITE);
+  const isThere = await lookup(hostname).catch(({ code }) => {
+    if (code === "ENOTFOUND") return null;
+    throw new Refusal(`${hostname} cannot be looked up (${code}).`);
+  });
+  return isThere && manifestAt(WEBSITE);
 }
 
 /** What the website's host is to give out, each with where it does and its content. */
@@ -281,9 +309,9 @@ async function deployForTheWebsite(manifest, hashes, before, access) {
   const dir = path.join(ROOT, ".cache", "website-files");
   fs.rmSync(dir, { recursive: true, force: true });
   try {
-    const assets = path.join(ROOT, "assets");
-    await layOut({ dir, assets, manifest, hashes, before: before && JSON.parse(before) });
-    deploy(dir, access);
+    const [files, assets] = [path.join(dir, "files"), path.join(ROOT, "assets")];
+    await layOut({ dir: files, assets, manifest, hashes, before: before && JSON.parse(before) });
+    deploy(dir, files, access);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -293,12 +321,13 @@ let consequence = "Nothing was uploaded.";
 try {
   const manifest = requireWholeSet();
   const address = addressOfTheApp();
-  const access = cloudflareAccess();
+  const access = await cloudflareAccess();
   const hashes = await hashOwnFiles();
   console.log(`Comparing with what is published at ${address} and ${WEBSITE}...`);
   const data = await filesToUpload(address, manifest, hashes);
   const forWebsite = websiteManifest(manifest, hashes);
   const onWebsite = await manifestOfTheWebsite();
+  if (onWebsite) requireNewForTheWebsite(JSON.parse(forWebsite), JSON.parse(onWebsite));
   const set = await websiteSet(forWebsite, hashes);
   const isOnWebsite = onWebsite === forWebsite && (await hasAll(set));
   if (data.length === 0 && isOnWebsite) throw new Refusal("Every file is published already.");
@@ -312,7 +341,8 @@ try {
   }
   if (!isOnWebsite) {
     console.log(`Putting every file on ${WEBSITE}, in parts...`);
-    consequence = `The website takes the version that ${WEBSITE}/${MANIFEST} names, phones the one from before. Put it right, and run this again.`;
+    const phones = data.length > 0 ? "Phones do not take the new one yet." : "Phones have theirs.";
+    consequence = `The website has the version that ${WEBSITE}/${MANIFEST} names. ${phones} Put it right, and run this again.`;
     await deployForTheWebsite(forWebsite, hashes, onWebsite, access);
     console.log("Comparing them there...");
     for (const { file, urls, hash } of set) await requirePublished(file, urls, hash, true);

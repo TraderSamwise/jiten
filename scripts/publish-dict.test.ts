@@ -66,11 +66,18 @@ describe("publish-dict.mjs", () => {
     access = { JITEN_CLOUDFLARE_API_TOKEN: "secret", JITEN_CLOUDFLARE_ACCOUNT_ID: "jiten" };
     server = createServer((request, response) => {
       const file = path.basename(request.url!);
+      if (request.url!.startsWith("/cloudflare/")) {
+        const isKnown = request.headers.authorization === "Bearer secret";
+        steps.push(`access ${request.url!.slice("/cloudflare".length)}`);
+        return response.writeHead(isKnown ? 200 : 403).end();
+      }
       if (request.url!.startsWith("/website/")) {
         steps.push(`website ${file.replace(/\.[0-9a-f]{16}/, "")}`);
         const stored = at(decodeURIComponent(request.url!).slice(1));
         const answer = Object.keys(websiteAnswers).find((name) => file.startsWith(name));
-        const { status, body } = (answer && websiteAnswers[answer]()) || {
+        const given = answer && websiteAnswers[answer]();
+        if (given && given.status === 0) return request.socket.destroy();
+        const { status, body } = given || {
           status: fs.existsSync(stored) ? 200 : 404,
           body: fs.existsSync(stored) ? fs.readFileSync(stored) : "",
         };
@@ -95,6 +102,7 @@ describe("publish-dict.mjs", () => {
     const website = fs
       .readFileSync(path.resolve(__dirname, "website-files.mjs"), "utf8")
       .replace('"https://dict.jiten.tokyo"', `"${address()}/website"`)
+      .replace("https://api.cloudflare.com/client/v4", `${address()}/cloudflare`)
       .replace("25 * 1024 * 1024", String(PART));
     fs.writeFileSync(at("scripts/website-files.mjs"), website);
     gh("exit 0");
@@ -143,9 +151,11 @@ const [, , command, , config] = process.argv;
 if (command === "--version") process.exit(0);
 if (command !== "deploy") process.exit(9);
 const { assets, ...settings } = JSON.parse(fs.readFileSync(config, "utf8"));
-const { CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID } = process.env;
-fs.writeFileSync(${JSON.stringify(at("wrangler.json"))},
-  JSON.stringify({ ...settings, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID }));
+const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
+const { CLOUDFLARE_API_KEY: key, CF_API_KEY: oldKey, CLOUDFLARE_EMAIL: email } = process.env;
+fs.writeFileSync(${JSON.stringify(at("wrangler.json"))}, JSON.stringify({
+  settings, access: { token, account, key, oldKey, email }, folder: fs.readdirSync("."),
+}));
 (() => { ${end === "exit 0" ? "" : `process.${end.replace(" ", "(")})`} })();
 fs.rmSync(${JSON.stringify(at("website"))}, { recursive: true, force: true });
 fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true });
@@ -212,6 +222,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
     const gets = (files: string[]) => files.map((file) => `get ${file}`);
     const onWebsite = [`website ${MANIFEST}`];
     expect(steps).toEqual([
+      "access /accounts/jiten/workers/scripts",
       ...gets([MANIFEST, "dictionary-audio.db"]),
       ...onWebsite,
       ...gets(RAISED),
@@ -391,16 +402,35 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
         DATA.map((file) => fs.readFileSync(at("assets", file))),
       );
       expect(new Set(addresses(onWebsite())).size).toBe(DATA.length);
-      expect(JSON.parse(fs.readFileSync(at("wrangler.json"), "utf8"))).toMatchObject({
-        ...{ CLOUDFLARE_API_TOKEN: "secret", CLOUDFLARE_ACCOUNT_ID: "jiten", account_id: "jiten" },
-        routes: [{ custom_domain: true }],
-      });
       expect(fs.readFileSync(at("website", "_headers"), "utf8")).toBe(
         "/*\n  Access-Control-Allow-Origin: *\n",
       );
       expect(fs.readdirSync(at(".cache"))).toEqual([]);
       // The phones' manifest names no address, and so none in parts.
       expect(fs.readFileSync(at("published", MANIFEST), "utf8")).not.toContain("parts");
+    });
+
+    it("deploys files alone, to its own address, with no access but its own", async () => {
+      Object.assign(access, {
+        ...{ CLOUDFLARE_API_TOKEN: "other", CLOUDFLARE_API_KEY: "other", CF_API_KEY: "other" },
+        ...{ CLOUDFLARE_EMAIL: "other", CLOUDFLARE_ACCOUNT_ID: "other" },
+      });
+      const { status, output } = await publish();
+      expect(status).toBe(0);
+      expect(output).not.toContain("secret");
+      const run = JSON.parse(fs.readFileSync(at("wrangler.json"), "utf8"));
+      expect(run.access).toEqual({ token: "secret", account: "jiten" });
+      // Wrangler takes settings, and keys, from files where it runs.
+      expect(run.folder.sort()).toEqual(["files", "wrangler.json"]);
+      expect(run.settings).toEqual({
+        name: "jiten-dict-files",
+        account_id: "jiten",
+        compatibility_date: expect.any(String),
+        routes: [{ pattern: new URL(address()).host, custom_domain: true }],
+        workers_dev: false,
+        preview_urls: false,
+        send_metrics: false,
+      });
     });
 
     it("keeps the files of the version before, and not those of the one before that", async () => {
@@ -418,10 +448,78 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(names().size).toBe(DATA.length + 1 + 1 + 2);
     });
 
+    describe("after a run that ended when the website had the new version", () => {
+      const extended = (text: string, version: number) => {
+        fs.writeFileSync(at("assets", "dictionary-extended.db"), text);
+        manifest({ extended: { version, sizeBytes: text.length } });
+      };
+      const failReading = async () => {
+        websiteAnswers["dictionary-course"] = () => ({ status: 503, body: "" });
+        expect((await publish()).status).toBe(1);
+        websiteAnswers = {};
+      };
+      beforeEach(async () => {
+        extended("five", 5);
+        expect((await publish()).status).toBe(0);
+        extended("seven", 7);
+        await failReading();
+        fs.rmSync(at("uploads.log"));
+      });
+
+      it("refuses another file with that version, and a lower one", async () => {
+        extended("SEVEN", 7);
+        await refuses(
+          "dictionary-extended.db is not the published one, though both are v7",
+          "Give it a version above v7",
+        );
+        extended("six", 6);
+        await refuses("dictionary-extended.db is v6, and v7 is published. No app goes back.");
+        extended("eight", 8);
+        expect((await publish()).status).toBe(0);
+      });
+
+      it("still has the files of the one before when that version is put there again", async () => {
+        const there = () =>
+          fs
+            .readdirSync(at("website", "files"))
+            .filter((file) => file.startsWith("dictionary-extended"))
+            .map((file) => fs.readFileSync(at("website", "files", file), "utf8"))
+            .sort();
+        expect(there()).toEqual(["five", "seven"]);
+        await failReading();
+        expect(there()).toEqual(["five", "seven"]);
+        expect((await publish()).status).toBe(0);
+        expect(there()).toEqual(["five", "seven"]);
+      });
+    });
+
+    it.each([
+      ["its manifest", MANIFEST, 0, "does not answer"],
+      ["a file to keep", "dictionary-extended", 503, "answers with 503"],
+      ["a file to keep, which breaks off", "dictionary-extended", 0, "does not answer"],
+    ])("stops if it cannot have %s", async (_, name, status, message) => {
+      await publish();
+      const before = fs.readdirSync(at("website", "files"));
+      const uploads = fs.readFileSync(at("uploads.log"), "utf8");
+      fs.writeFileSync(at("assets", "dictionary-extended.db"), "next");
+      manifest({ extended: { version: 6, sizeBytes: 4 } });
+      websiteAnswers[name] = () => ({ status, body: "" });
+      const stopped = await publish();
+      expect(stopped.status).toBe(1);
+      expect(stopped.output).toContain(message);
+      expect(fs.readdirSync(at("website", "files"))).toEqual(before);
+      if (name === MANIFEST) expect(fs.readFileSync(at("uploads.log"), "utf8")).toBe(uploads);
+    });
+
     it("goes there alone if GitHub has every file", async () => {
       await publish();
       fs.rmSync(at("website"), { recursive: true });
       fs.rmSync(at("uploads.log"));
+      wrangler("exit 3");
+      const failed = await publish();
+      expect(failed).toMatchObject({ status: 1, uploads: [] });
+      expect(failed.output).toContain("Phones have theirs.");
+      wrangler("exit 0");
       expect(await publish()).toMatchObject({ status: 0, uploads: [] });
       expect(addresses(onWebsite()).map(join)[2]).toEqual(AUDIO);
       expect((await publish()).output).toContain("Every file is published already.");
@@ -436,7 +534,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       const { status, output, uploads } = await publish();
       expect({ status, uploads }).toEqual({ status: 1, uploads: [RAISED] });
       expect(output).toMatch(/dictionary-audio\.\S+\.0 \+ .* is not what was uploaded/);
-      expect(output).toContain("phones the one from before");
+      expect(output).toContain("Phones do not take the new one yet.");
       websiteAnswers = {};
       expect(await publish()).toMatchObject({ status: 0, uploads: [RAISED, RAISED, [MANIFEST]] });
     });
@@ -469,6 +567,8 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
     it("begins nothing without access, or if the host does not say what it has", async () => {
       access = { CLOUDFLARE_API_TOKEN: "of another account" };
       await refuses("needs JITEN_CLOUDFLARE_API_TOKEN and JITEN_CLOUDFLARE_ACCOUNT_ID");
+      access = { JITEN_CLOUDFLARE_API_TOKEN: "expired", JITEN_CLOUDFLARE_ACCOUNT_ID: "jiten" };
+      await refuses("/accounts/jiten/workers/scripts answers with 403.");
       access = { JITEN_CLOUDFLARE_API_TOKEN: "secret", JITEN_CLOUDFLARE_ACCOUNT_ID: "jiten" };
       websiteAnswers[MANIFEST] = () => ({ status: 503, body: "" });
       await refuses("/website/dict-manifest.json answers with 503.");

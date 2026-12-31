@@ -2192,7 +2192,7 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 yarn publish:dict
 ```
 
-`scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), puts all of them on the website's host and compares them there, and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no app takes anything; run it again.
+`scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), puts all of them on the website's host and compares them there, and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no phone takes anything; run it again.
 
 It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version or has a base below `DICT_BASE_VERSION`, when a size there is not that of the file, when the audio file has no audio, or when a file differs from the published one and has its version, since no app would fetch it. It says which. Changed audio needs a number above the published dictionary as well. `yarn build:db` writes the manifest without its `extended` and `course` sections.
 
@@ -2210,8 +2210,10 @@ A page cannot read GitHub's release files, and the relay that it used for them w
 
 - **In parts of 25 MiB**, the most that it takes. Each file's name has the hash of its content, and its address in the manifest ends in `#parts=26214400`, by which the app joins them.
 - **From the very files that were just compared on GitHub.** The manifest there is that of the phones with those addresses added.
-- **At once.** One deployment brings the files and the manifest, so no page sees a new manifest without its files. If it fails, the host has what it had.
-- **The files of the version before stay** for the length of one version, for whoever is downloading them.
+- **At once.** One deployment brings the files and the manifest, so no page sees a new manifest without its files.
+- **If a run ends early, the website can be ahead of phones.** A new run mends that. It compares the versions with the website as well, and refuses another file under a version that pages may have.
+- **The files of the version before stay** for the length of one version, for whoever is downloading them. `kept.json` there names them.
+- **Only with access of its own.** Any `CLOUDFLARE_*` variable of the machine is kept from `wrangler`, as it is often for another account. The token is tried before anything is uploaded.
 - **Read back whole**, with the header that lets a page read them. Only then do phones get their manifest.
 - **No long cache times.** The host puts the headers of `_headers` on a 404 as well, so a browser could keep a missing part for as long. By default it asks with an ETag, which costs little.
 
