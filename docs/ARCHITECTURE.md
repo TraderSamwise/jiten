@@ -1737,7 +1737,9 @@ sessions. Consequences worth knowing before changing it:
 - OpenAI answers 429 both for a short overload and for an account that is out of credit or at a
   spending limit. `api/_shared/openai.ts` tells them apart by the error's code. The first asks the
   user to try again; the second is a 503 with the code `ai_unavailable`, an `AiUnavailableError`
-  in the app, which is not retried and ends a game's prefetch.
+  in the app, which says that the AI is used up for now and everything else works. A key or a model
+  that OpenAI does not know has the same code, but says "not available". It is not retried and ends
+  a game's prefetch. What OpenAI refused is not charged for.
 - Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
   after 70s, the sign-in and the reading of the answer included but not the question whether AI may
   be used, and what it throws is a sentence for the user. Clerk has no token for someone who is

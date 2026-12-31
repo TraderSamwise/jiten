@@ -2,6 +2,7 @@
 // same choice as db/turso-client.ts.
 import { createClient, type Client } from "@libsql/client/web";
 
+import { AI_UNAVAILABLE } from "../../lib/ai-errors";
 import { tryAgainIn } from "../../lib/try-again";
 import { withLimit } from "../../lib/with-limit";
 import { ApiError } from "./auth";
@@ -235,8 +236,7 @@ function canCount(isForAi: boolean): boolean {
     warnedUnconfigured = true;
     console.warn("[quota] TURSO_QUOTA_DB_URL/TURSO_QUOTA_DB_TOKEN unset: nothing is counted");
   }
-  if (isForAi && !isUncountedAiAllowed)
-    throw new ApiError(503, "Jiten's AI features are not available right now.");
+  if (isForAi && !isUncountedAiAllowed) throw new ApiError(503, AI_UNAVAILABLE);
   return false;
 }
 

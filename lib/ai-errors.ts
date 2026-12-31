@@ -7,8 +7,9 @@
 /** What the user reads, from the server or, if that is silent too, from the app. */
 export const AI_TOO_SLOW = "The AI took too long to answer. Try again in a moment.";
 export const AI_UNUSABLE = "The AI sent back no usable answer. Try again.";
-export const AI_UNAVAILABLE =
-  "The AI is not available at the moment. Everything else works as usual.";
+export const REST_WORKS = "Everything else works as usual.";
+export const AI_USED_UP = `The AI is used up for now. ${REST_WORKS}`;
+export const AI_UNAVAILABLE = `The AI is not available at the moment. ${REST_WORKS}`;
 
 /** The daily AI quota is spent — stop generating, don't retry. */
 export class AiQuotaError extends Error {

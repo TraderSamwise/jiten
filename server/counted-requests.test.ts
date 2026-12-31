@@ -147,7 +147,7 @@ describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
     const answer = await post(path, "ann", body);
     expect(answer.status).toBe(503);
     expect(await answer.json()).toEqual({
-      error: "The AI is not available at the moment. Everything else works as usual.",
+      error: "The AI is used up for now. Everything else works as usual.",
       code: "ai_unavailable",
     });
     expect(console.error).toHaveBeenCalledWith(
@@ -158,6 +158,31 @@ describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
     expect(spentToday()).toEqual([0, 0]);
     expect(answer.headers.get("x-ratelimit-remaining")).toBe("200");
     expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [401, { type: "invalid_request_error", code: "invalid_api_key" }],
+    [401, {}],
+    [404, { type: "invalid_request_error", code: "model_not_found" }],
+  ])("for the server's own fault, with %i %o, does not either", async (status, error) => {
+    refuse(error, status);
+    const answer = await post(path, "ann", body);
+    expect([answer.status, await answer.json()]).toEqual([
+      503,
+      {
+        error: "The AI is not available at the moment. Everything else works as usual.",
+        code: "ai_unavailable",
+      },
+    ]);
+    expect(spentToday()).toEqual([0, 0]);
+  });
+
+  it("says the same without a key, and asks nobody", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    const answer = await post(path, "ann", body);
+    expect(await answer.json()).toMatchObject({ code: "ai_unavailable" });
+    expect(upstream).not.toHaveBeenCalled();
+    expect(spentToday()).toEqual([0, 0]);
   });
 
   it.each([

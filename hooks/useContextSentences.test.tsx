@@ -184,7 +184,7 @@ describe("useContextSentences", () => {
 
     // Quota errors skip the retry — one attempt only
     expect(apiMocks.requestContextSentences).toHaveBeenCalledTimes(1);
-    expect(result.current.quotaExhausted).toBe(true);
+    expect(result.current.hasMore).toBe(false);
   });
 
   it("does not retry an unusable response — quota is already spent on it", async () => {
