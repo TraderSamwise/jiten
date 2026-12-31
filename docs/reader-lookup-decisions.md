@@ -4540,8 +4540,9 @@ What keeps it from reaching too far:
 - **It has to have the form that is on the page.** The furigana takes a word that cannot have the ending where there is no other, and read
   重たい as かさなたい and 転ず as ころがず.
 - **A verb in す is a noun with する** behind a kanji, a number, katakana or a noun half in kana, and before る: 旋動した, 10％動した, まん延し, 満する.
-- **って behind a noun is って**: 宗教って, 朝令暮改って, バス停って, 第二群って. A tap asks the dictionary for the noun, and 群 and 教 end one
-  behind any kanji, as 古墳群 is not listed.
+- **って and ったら right behind a kanji, katakana, a letter or a number are not of the verb**: 宗教って, 古墳群って, バス停って, 圭助ったら. The
+  dictionary lists neither all nouns nor what is a name, so 立停って and 始って in 芝居始って are given up, 8 places in the books.
+- **A short spelling cuts no name**: 千明 in 千明すごい, where 明す would be 明かす. おもる, which 重る is by itself, does as before.
 - **A word in kana that can stand behind a name or a noun is not cut**: 明すごい, 明しか and 冷いくら, but 照すごとく and
   冷いくらい. Nor is a noun half in kana, 延しょう, and 苦めの is にがめの.
 
@@ -4565,8 +4566,8 @@ Of all places in the texts where the lookup can come to a spelling on the list:
 - All five of Bocchan are better: 恐しい twice, 澄した, 染った and 伸して. So are two of Tatoeba, 教った and 待ち暮した; the third is 集る.
 - `yarn sweep:render` has 5 of 100 chunks changed, and `yarn check:tap-consistency` stays at 98.9% in automatic mode.
 - A tap takes as long as before: 7.9 and 8.0 ms in the middle for Bocchan, 5.5 and 5.6 for Tatoeba.
-- Two readers who had not seen the code wrote 780 and 611 sentences. The first version failed at 照された, 重り and 開始って, the second at
-  古墳群って, 苦めの, 明しょっちゅう and at the marks behind ％ and letters. Each has a rule above and a test.
+- Four readers who had not seen the code wrote some 1,900 sentences, one after the other. Each version failed somewhere: at 照された, 重り and
+  開始って, at 古墳群って, 苦めの and the marks behind ％, at 圭助って and 千明すごい, and at 圭助ったら. Each has a rule above and a test.
 
 **Accepted, by name:**
 
@@ -4575,7 +4576,7 @@ Of all places in the texts where the lookup can come to a spelling on the list:
 - A noun in kana and kanji that the dictionary does not have so, before する: せん動した has うごか, よう融した とか.
 - A name before kana that the rules do not know, 静って名前 and 哀もいる, and a kanji by itself before って, この群って. 2回転って has ころが, where it had くるめ.
 - 群れている is marked for a saved 群がる as well.
-- 立停った has とま, and is たちどまった. 雑った is not on the list, since まじ and まざ are both said, and 雑って is ざつ today.
+- 立停った has とま, and is たちどまった. 和伸すごい keeps its name under a tap, but has のば over 伸. 雑った is not on the list, since まじ and まざ are both said, and 雑って is ざつ today.
 - Of 塞る, 転る, 明す, 覚す and others the authors sometimes read another word: つまった for 塞った, かえって for 転って.
 
 **Left out:** a kana missing inside a compound, 聞返す and 生残る, some 270 places. 減す, which is 減 げん with する: 加減する, 10％減した. 定る きまる, 納る, 喜しい and 驚す, which are read as another word
