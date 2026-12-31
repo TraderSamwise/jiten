@@ -6,7 +6,7 @@ const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
 const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 
 /**
- * One word in the dictionary, and several on a page: ほうが 邦画 is ほう and が. The list is closed, each was
+ * One word in the dictionary, and several on a page: ほうが 邦画 is ほう and が, 本に ほんに "truly" is 本 and に. The list is closed, each was
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
@@ -14,6 +14,7 @@ const SEVERAL_WORDS_IN_KANA = new Set(
     "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
     "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
     "はどう がどう そうと どうなん こうなん",
+    "のなか がよく かよく だか 本に 物の 木の下",
   ].flatMap((words) => words.split(" ")),
 );
 
@@ -76,12 +77,54 @@ const TAKES_SORE_NI = beginsWithAny([
 ]);
 
 /** One word where a clause begins, and elsewhere several: 行ったところ|が and 恋をする|と. */
-const SEVERAL_INSIDE_CLAUSE = new Set(["ところが", "ところで", "すると", "それに", "そこで"]);
+const SEVERAL_INSIDE_CLAUSE = new Set(
+  "ところが ところで すると それに そこで それで 所が 所で いいから ということは".split(" "),
+);
 /** Adverbs that are one word behind は, が, に, も, で and を too: 月夜はことに低い, 彼は時に笑う. */
-const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに"]);
+const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに", "時には", "ときには"]);
+
+/** Phrases that are several words by what stands around them: whether they are so between `before` and `after`. */
+const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string) => boolean>> = {
+  // Only the cry 「何を！」 and 「何を、生意気な」 is one word.
+  何を: (before, after) =>
+    /\p{L}$/u.test(before) || !(ENDS_CLAUSE.test(after) || after.startsWith("、")),
+  // これ、なんですか, and not そうなんです.
+  なんです: (before) => /(?:^|[^\p{L}]|[はがれ])$/u.test(before),
+  // 本の値段, and not 本の少し, "just a little".
+  本の: (_, after) => !/^(?:少|わず|僅|ちょ|気持|一|さ[さわ]|形|数|出来|冗談|挨拶)/.test(after),
+  // ここに来ている, and not ここに来て急に, "lately".
+  ここに来て: (_, after) => GOES_ON_AFTER_KITE.test(after),
+  ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),
+  // 何と言いますか, and not 何と美しい.
+  何と: (_, after) =>
+    /^(?!(?:言|い)っても)(?:[言云仰呼読申答書]|お(?:っしゃ|礼)|い[いうえっわ]|する|し[たて])/.test(
+      after,
+    ),
+  // お忙しいところを and 遠いところを are one.
+  ところを: (before) =>
+    !/遠い$/.test(before) && !/[おご御][^、。「」]{1,6}[いのな中]$/.test(before),
+  // 時間がないからだ and 母からだった, and not 弱いからだを.
+  からだ: (before, after) =>
+    /[いただるうくぐすつぬぶむ々\p{Script=Han}ァ-ヶー]$/u.test(before) &&
+    /^(?:[^\p{L}]|$|と|よ|ろう|そう|った|けど|し|ね|な[あぁ]?(?!\p{L}))/u.test(after),
+  // その実験 and その実を食べる, and not その実、.
+  その実: (_, after) => /^[をがもにの\p{Script=Han}]/u.test(after),
+  // お金をもっている and シャツについている, and not 書面をもって知らせる and それについて話す.
+  をもって: (_, after) => GOES_ON_AS_VERB.test(after),
+  について: (_, after) => GOES_ON_AS_VERB.test(after),
+};
+const GOES_ON_AFTER_KITE =
+  /^(?:い(?:る|た|な[いか]|ま[すし])|から|も(?:[いらよ]|$)|く(?:れ|だ)|下さ|ほし|欲し)/;
+/** ている, てくる and ていく, and not 言う, いただく, 来年 and 行う. */
+const GOES_ON_AS_VERB =
+  /^(?:い(?:る|た(?!だ)|な[いか]|ま(?:す|せん|し[たて])|れ[ばる]|け|く)|ゆ[くけき]|行[かきくけこ]|く(?:る(?!ま)|れ)|き(?:た|て|ま[しす])|来(?![年月週日場客]))/;
 
 export function isSeveralWordsSomewhere(word: string): boolean {
-  return SEVERAL_INSIDE_CLAUSE.has(word) || ADVERBS_IN_NI.has(word);
+  return (
+    SEVERAL_INSIDE_CLAUSE.has(word) ||
+    ADVERBS_IN_NI.has(word) ||
+    Object.hasOwn(SEVERAL_BY_CONTEXT, word)
+  );
 }
 
 /** Nouns that are cut out of 田中さん|が|いる, 幸せそう and そう|は|しない where another letter than a particle stands in front. */
@@ -160,9 +203,11 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (/^とは[い言]え$/.test(word))
     return /[\p{L}\p{N}」』）]$/u.test(before) && SAY_NOT.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;
+  const byContext = Object.hasOwn(SEVERAL_BY_CONTEXT, word) ? SEVERAL_BY_CONTEXT[word] : null;
+  if (byContext) return byContext(before, after);
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {
-    return !ADVERBS_IN_NI.has(word) || !/(?:[はがにもでを]|しかし|そして)$/.test(before);
+    return !ADVERBS_IN_NI.has(word) || !/(?:[はがにもでを]|しかし|そして|また)$/.test(before);
   }
   if (after.startsWith("、")) return false;
   if (word === "そこで") return /[、，]$/.test(before) || GOES_ON_FROM_THERE.test(after);
@@ -291,6 +336,46 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
   return end - start > 1 && SECOND_LETTER.test(text);
 }
 
+/**
+ * Everyday words that a phrase seems to end in: 何で in 何|ですか, にも in に|もっと, これはと in これは|とても, にしても in
+ * に|して|もらう, ことので in ことの|できる, しかも in しか|もたない, まいとし in まい|とした and ではないか in ではない|かもしれない.
+ */
+const WORD_THAT_IS_CUT = new RegExp(
+  "(?<=[にでをはがともへ])もっと|(?<=[でとに])もう(?=[一１少]|ひと|すこ|すぐ|い[いっ]|[0-9０-９]|だめ|\\p{Script=Han})|" +
+    "(?<!ま)で(?:す(?=[かがねよけの]|[^\\p{L}]|$)|しょう|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
+    "(?<=[はもが])とても|(?<=[てで])もら[わいうえおっ]|(?<=[のがは])でき[るなたまれてず]|" +
+    "(?<=しか)も(?:た[なず]|って[いな]|ら[わえっ])|(?<=まい)とし[たて]|(?<=ない)かも(?:しれ|知れ)|(?<=ちょっと)見[せたてるなれ]",
+  "uy",
+);
+const LONGEST_CUT = 5;
+
+/**
+ * Where no word begins that goes on so far: 死に in 買い物を|しに行く, 思想 in 失敗|しそう, 出し in 留守|だし、 and なんという in 何と|言いますか.
+ */
+const NO_WORD_BEGINS = new RegExp(
+  "(?<=[をも々\\p{Script=Han}ァ-ヶー])しに(?=[いきで]|く[るれ]|\\p{Script=Han})|" +
+    "(?<=[をがもはにくり々\\p{Script=Han}ァ-ヶー])しそう|" +
+    "(?<=[々\\p{Script=Han}ァ-ヶーん]|わけ|はず|もの|こと|よう|そう|みたい|[くぐ]らい|だけ|だめ|から|まで)だし(?=[^\\p{L}]|$|なあ|ねえ|[なねさ][^\\p{L}])|" +
+    "(?:何|なん)と(?=(?:言|い)(?:[いえわお]|っ(?!ても)))",
+  "uy",
+);
+
+function isNoWordHere(text: string, start: number, end: number): boolean {
+  NO_WORD_BEGINS.lastIndex = start;
+  const [words = ""] = NO_WORD_BEGINS.exec(text) ?? [];
+  return words !== "" && end >= start + words.length;
+}
+
+/** Whether a span ends inside one of those words, and begins before it. */
+function endsInsideEverydayWord(text: string, start: number, end: number): boolean {
+  for (let at = Math.max(start + 1, end - LONGEST_CUT); at < end; at++) {
+    WORD_THAT_IS_CUT.lastIndex = at;
+    const [word = ""] = WORD_THAT_IS_CUT.exec(text) ?? [];
+    if (at + word.length > end) return true;
+  }
+  return false;
+}
+
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
   return (
@@ -298,7 +383,9 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     cutsNounBeforeNai(text, start, end) ||
     cutsRashiiOrKedo(text, start, end) ||
     cutsYou(text, start, end) ||
-    beginsOnSecondLetter(text, start, end)
+    beginsOnSecondLetter(text, start, end) ||
+    endsInsideEverydayWord(text, start, end) ||
+    isNoWordHere(text, start, end)
   );
 }
 

@@ -94,7 +94,7 @@ describe("several words in kana that the dictionary has as one", () => {
     expect(withoutWordAndParticle("殊に", [entry], () => [])).toEqual([entry]);
     expect(withoutWordAndParticle("ほうが", [entry], () => [])).toEqual([]);
     expect(mayBeSeveralWords("ことに")).toBe(true);
-    for (const text of ["ことにする", "からだ", "のうち", "もっとも"]) {
+    for (const text of ["ことにする", "あたま", "のうち", "もっとも"]) {
       expect(mayBeSeveralWords(text)).toBe(false);
     }
   });
@@ -422,6 +422,80 @@ describe("several words in kana that the dictionary has as one", () => {
     it("the word in kanji and the phrase stay", async () => {
       expect(await taps("[殊に]美しい。")).toEqual(["殊に ことに"]);
       expect(await taps("行く[ことにする]。")).toEqual(["ことにする ことにする"]);
+    });
+  });
+});
+
+describe("phrases that only seem to stand there (JTN-290)", () => {
+  const isSeveral = (marked: string) => {
+    const [before, word, after] = marked.split(/[[\]]/);
+    return isSeveralWordsHere(word, before, after);
+  };
+  it.each([
+    "昼は[何を]食べよう。",
+    "[何と]言いますか。",
+    "雨が降る[ときには]寝る。",
+    "７[時には]帰る。",
+    "[本の]値段は高い。",
+    "寝ている[ところを]見た。",
+    "時間がない[からだ]。",
+    "電話は母[からだ]った。",
+    "[その実]験は失敗だ。",
+    "お金[をもって]いる。",
+    "シャツ[について]いる。",
+    "静かな[所が]いい。",
+    "どれでも[いいから]選べ。",
+    "結婚した[ということは]本当だ。",
+  ])("%s is several words", (marked) => expect(isSeveral(marked)).toBe(true));
+
+  it.each([
+    "「[何を]！」",
+    "「[何を]、生意気な」",
+    "[何と]美しい。",
+    "[時には]失敗する。",
+    "彼は[時には]笑う。",
+    "[本の]少し待って。",
+    "[何と]いっても彼が一番だ。",
+    "私の父も[なんです]。",
+    "遠い[ところを]ありがとう。",
+    "お忙しい[ところを]すみません。",
+    "弱い[からだ]を鍛える。",
+    "[その実]、彼は弱い。",
+    "書面[をもって]知らせる。",
+    "それ[について]話す。",
+    "[所が]、雨が降った。",
+  ])("%s is one", (marked) => expect(isSeveral(marked)).toBe(false));
+
+  describe.skipIf(!hasBothDbs)("in the dictionary", () => {
+    it.each([
+      ["これは[何]ですか。", "何 なに"],
+      ["箱の中身は[何]でしょうか。", "何 なに"],
+      ["私に[に]もっとください。", "に に"],
+      ["これは[と]ても大きい。", "とても とても"],
+      ["一週間[しか]もたない。", "しか しか"],
+      ["買い物をし[に]行く。", "に に"],
+      ["この本は理解[し]にくい。", "しにくい しにくい"],
+      ["留守[だ]し、寝る。", "だ だ"],
+      ["[木]の下で寝る。", "木 き"],
+      ["車[の]なかで寝る。", "の の"],
+      ["[何]と言いますか。", "何 なに"],
+      ["シャツ[に]ついている。", "についている につく"],
+    ])("%s is %s", async (sentence, expected) => {
+      for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+        expect(await taps(sentence, lookup)).toEqual([expected]);
+    });
+
+    it.each([
+      ["[何で]そんなことを言うの。", "何で なんで"],
+      ["[時には]失敗する。", "時には ときには"],
+      ["それ[について]話す。", "について について"],
+      ["何かの役[にも]立つ。", "にも にも"],
+    ])("%s stays %s", async (sentence, expected) => {
+      expect(await taps(sentence)).toEqual([expected]);
+    });
+
+    it("has き over 木 in 木の下, and not このした", async () => {
+      expect(await furigana("木の下で寝る。")).toEqual(["き", "した", "ね"]);
     });
   });
 });
