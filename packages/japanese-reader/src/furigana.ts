@@ -312,7 +312,7 @@ async function batchLookupCounters(
   return result;
 }
 
-/** The kun readings of each of these kanji, as bare kana. */
+/** The readings of each of these kanji. */
 async function loadReadings(
   dictDb: ReaderSqlDb,
   literals: string[],

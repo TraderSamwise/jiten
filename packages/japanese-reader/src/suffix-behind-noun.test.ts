@@ -32,6 +32,9 @@ describe("what stands in front of a kanji", () => {
     木: "word",
     何: "adverb",
     勤務時間: "word",
+    三人: "word",
+    場合: "word",
+    その年: "word",
   };
   const front = (before: string) => frontOfKanji(before, (word) => words[word] ?? null);
 
@@ -49,6 +52,12 @@ describe("what stands in front of a kanji", () => {
     ["何", null],
     ["二時ノ", null],
     ["えっと・・・", null],
+    ["それはーー", null],
+    ["５メートル", "count"],
+    ["数メートル", "count"],
+    ["最低三人", "count"],
+    ["この場合", null],
+    ["その年", null],
     ["バックス・ロウ", "noun"],
     ["静かに", null],
     ["", null],
@@ -61,6 +70,8 @@ describe("what stands in front of a kanji", () => {
     expect(isSuffixBehind("adverb", "店")).toBe(false);
     expect(isSuffixBehind("kanji", "君")).toBe(true);
     expect(isSuffixBehind("kanji", "店")).toBe(false);
+    expect(isSuffixBehind("count", "分")).toBe(true);
+    expect(isSuffixBehind("count", "上")).toBe(false);
   });
 });
 
@@ -144,6 +155,9 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["昨夜|君は遅かった。", "きみ"],
     ["その日|家にいた。", "いえ"],
     ["午前中|家にいた。", "いえ"],
+    ["この場合|人は死ぬ。", "ひと"],
+    ["その年|君は生まれた。", "きみ"],
+    ["正月|店は閉まる。", "みせ"],
   ])("is the usual word behind an adverb or a time: %s", expectBoth);
 
   it.each([
@@ -159,7 +173,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["料理|場は狭い。", "ば"],
     ["ゴム|袋を持つ。", "ふくろ"],
     ["今日の江戸|表は静かだ。", "おもて"],
-    ["紙の三丁|裏を読む。", "うら"],
+    ["校舎|裏を歩く。", "うら"],
     ["カバン|重すぎる。", "おも"],
     ["返却|日は明日だ。", "ひ"],
   ])("stays the usual word where the suffix is not meant: %s", async (marked, reading) => {
@@ -172,6 +186,19 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
   it("is ご over 後 before に, but あと in 後で", async () => {
     expect(await page("日本に帰国|後に会った。")).toContain("<ruby>後<rt>ご</rt></ruby>に");
     expect(await page("荷物|後で取りに行く。")).toContain("<ruby>後<rt>あと</rt></ruby>で");
+  });
+
+  it.each([
+    ["最低三人|店に来る。", "みせ"],
+    ["三段|下に置く。", "した"],
+    ["５メートル|上に鳥がいる。", "うえ"],
+    ["５キロ|車を走らせた。", "くるま"],
+    ["２ページ|分を読む。", "ぶん"],
+  ])("is a suffix behind a count only where it is one of counts: %s", expectBoth);
+
+  it("is ちゅう and しょう behind an adverb and before a kanji", async () => {
+    expect(await tapped("今週|中提出してください。")).toEqual(["中 ちゅう", "中 ちゅう"]);
+    expect(await tapped("比較的|小範囲の地域。")).toEqual(["小 しょう", "小 しょう"]);
   });
 
   it("leaves what is behind a number to the counters", async () => {

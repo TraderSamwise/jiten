@@ -4,6 +4,7 @@
  */
 import { toHiragana } from "wanakana";
 
+import { countOf } from "./counts";
 import { isOfNumber } from "./numerals";
 import {
   bareKunReadings,
@@ -69,12 +70,18 @@ export function standsAlone(entries: readonly Pick<ReadWord, "common" | "senses"
 /** A length of time or an age. What follows is settled by the counts, ご in 三日後. */
 const LENGTH_OF_TIME =
   /(?:[0-9０-９〇一二三四五六七八九十百千万何数幾](?:[年月日時分秒週歳]|時間|分間|秒間|週間|日間|年間|世紀)|[ヶケヵカか箇]月間?|半年)$/;
-/** Times and measures that are no adverbs in the dictionary: 午前中, その日, 休み時, 何回, これ以上. */
-const TIME_OR_MEASURE = /(?:[中日時回頃曜]|期間|以[上下])$/;
-const KATAKANA_IN_FRONT = /[ァ-ヺー]+$/;
+/** Times and measures that are no adverbs in the dictionary: 午前中, その日, 休み時, 何回, これ以上, この場合. */
+const TIME_OR_MEASURE = /(?:[中日時回頃曜年月晩朝夜夕]|期間|以[上下]|場合|結果)$/;
+/** Not the ーー of それはーー. */
+const KATAKANA_IN_FRONT = /[ァ-ヺ][ァ-ヺー]*$/;
+const COUNT_IN_KATAKANA = /[0-9０-９〇一二三四五六七八九十百千万億何数幾][ァ-ヺー]+$/;
+/** Units that are no counters in the table of `countOf`. */
+const COUNT_IN_OLD_UNITS = /^[〇一二三四五六七八九十百千万何数幾]+[尺寸段歩丁]$/;
+/** What is a suffix behind a count as well, ２ページ分, 五人中 and 一区間, but not 上 in ５メートル上. */
+const SUFFIX_OF_COUNT = /[分中間]/;
 
-/** What stands right in front of a kanji: a noun, one kanji that is no word there, 木 of 鈴木, or an adverb. */
-export type Front = "noun" | "kanji" | "adverb" | null;
+/** What stands right in front of a kanji: a noun, one kanji that is no word there, 木 of 鈴木, a count or an adverb. */
+export type Front = "noun" | "kanji" | "count" | "adverb" | null;
 
 /** The words that may stand in front, the longest first. None behind katakana, which is mostly a noun. */
 export function wordsInFrontOfKanji(before: string): string[] {
@@ -90,15 +97,18 @@ export function frontOfKanji(
   if (isOfNumber(before.slice(-1)) || LENGTH_OF_TIME.test(before)) return null;
   // One katakana is a particle in old texts, 二時ノ間ニ.
   const [katakana = ""] = KATAKANA_IN_FRONT.exec(before) ?? [];
+  if (COUNT_IN_KATAKANA.test(before)) return "count";
   if (katakana) return katakana.length > 1 ? "noun" : null;
   const word = wordsInFrontOfKanji(before).find((front) => kindOf(front) !== null);
   if (!word) return null;
   if (kindOf(word) === "adverb") return "adverb";
+  if (countOf(word) || COUNT_IN_OLD_UNITS.test(word)) return "count";
   if (TIME_OR_MEASURE.test(word)) return null;
   return word.length > 1 ? "noun" : "kanji";
 }
 
 /** Whether a kanji is a suffix behind `front`. Behind the last kanji of a name only 君 is, 鈴木君. */
 export function isSuffixBehind(front: Front, kanji: string): boolean {
+  if (front === "count") return SUFFIX_OF_COUNT.test(kanji);
   return front === "noun" || (front === "kanji" && kanji === "君");
 }
