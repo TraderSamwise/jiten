@@ -62,7 +62,7 @@ export function readWordLevels(): Map<number, number> {
 
 /**
  * Gives each jouyou kanji the level by which the lists of kanji and the badges go, in a column
- * of its own. By `jlpt_level`, the easiest word, N5 is four times the usual size. Which of the old
+ * of its own. By `jlpt_level`, the easiest word, N5 is four to six times the usual size. Which of the old
  * level 2 are N3, and the level of those that had none, is told by the words of the list.
  */
 export function setKanjiListLevels(
