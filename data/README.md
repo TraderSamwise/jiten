@@ -172,7 +172,7 @@ The command downloads the Waller CSVs and frequency data (cached in `.cache/`), 
 
 The newspaper data (`JMdict_e.gz`) is only there as it is today, so a rebuild moves some ranks and a few levels at the edge of N3, N2 and N1. For an audit alone, run the script before and after with the same `.cache/`, and take over only the levels that differ. The ranks in the file are those of December 2026.
 
-Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [dictionary 28](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
+Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [the dictionary after 28](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
 
 ## License
 

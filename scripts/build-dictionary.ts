@@ -13,7 +13,6 @@ import * as path from "path";
 import { toRomaji } from "wanakana";
 import { buildKanjiTables } from "./kanji/build-kanji-tables";
 import { buildAudioTable } from "./audio/build-audio-table";
-import { DICT_VERSION } from "../db/dict-version";
 import { downloadFile, CACHE_DIR as SHARED_CACHE_DIR } from "./lib/download";
 import { downloadJlptCsvs, loadJlptVocab, JLPT_LEVELS } from "./lib/jlpt";
 import { createEmptyCourseTables } from "./lib/build-course";
@@ -143,13 +142,6 @@ function loadPitchAccents(
   return map;
 }
 
-/** build-strokes-primitives.mjs needs it, long after the dictionary has been replaced. */
-async function requireSqlite3(): Promise<void> {
-  const { spawnSync } = await import("child_process");
-  if (spawnSync("sqlite3", ["--version"]).status === 0) return;
-  throw new Error("the `sqlite3` command is not on PATH. Install it first; nothing was changed.");
-}
-
 async function confirmFullBuild(): Promise<void> {
   if (process.argv.includes("--force")) return;
   const readline = await import("readline");
@@ -171,7 +163,6 @@ async function confirmFullBuild(): Promise<void> {
 }
 
 async function main() {
-  await requireSqlite3();
   await confirmFullBuild();
   console.log("Building dictionary database...\n");
 
@@ -487,7 +478,7 @@ async function main() {
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
   console.log(`Manifest: ${manifestPath}`);
   console.log(
-    `\n⚠️  Not finished: this is version ${LAST_STEP_CONTAINED}. Run \`yarn migrate:dict\` now, it brings it to ${DICT_VERSION}.`,
+    `\n⚠️  Not finished: this is version ${LAST_STEP_CONTAINED}. Run \`yarn migrate:dict\` now, for the steps after it.`,
   );
 }
 

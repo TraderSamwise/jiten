@@ -2154,9 +2154,9 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 `entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
 
-**Dictionary 28 has to read the list again.** Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of version 28 needs a step after 27 that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+**The dictionary after 28 has to read the list again.** Version 28 is [the course file](#the-course-file) alone, so this takes the next free number. Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of that version needs a step that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
 
-**Dictionary 28 also has other levels for kanji.** Up to 27 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. The lists of kanji get these sizes:
+**It also has other levels for kanji.** Up to 28 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. The lists of kanji get these sizes:
 
 | Kanji                          |  N5 |  N4 |  N3 |  N2 |  N1 |
 | ------------------------------ | --: | --: | --: | --: | --: |
@@ -2227,14 +2227,14 @@ cd assets && gh release download v1 --repo TraderSamwise/jiten-data --pattern 'd
 
 ```bash
 yarn build:db      # the words and kanji from their sources: version 12
-yarn migrate:dict  # the steps after 12: levels, the keywords and lessons of the course, the origins of kanji
+yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what else has come since
 ```
 
 > **WARNING**: `yarn build:db` deletes `assets/dictionary.db` and makes it anew, and should not be run without explicit instruction. You almost certainly want `yarn migrate:dict` alone. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
 
-**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level for a kanji, and not the columns that the course reads. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 18 to 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for version 28](#jlpt-levels).
+**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level for a kanji, and not the columns that apps from before the course file read. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 18 to 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for the one after 28](#jlpt-levels).
 
-- **It needs the `sqlite3` command**, and says so before it changes anything.
+- **`migrate:dict` needs `dictionary-course.db`** in `assets/`, as step 28 compares it before it takes the course out of the dictionary. Take the published file: a build from scratch does not make one.
 - **Time:** about 3 minutes for `build:db`. `migrate:dict` asks Wiktionary for 3,000 pages, about 13 minutes, and a minute once they are in `.cache/`. If it stops because some did not answer, [run it again](#word-origins).
 - **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. Without it a `dictionary-audio.db` that is there stays as it is, and otherwise an empty one is made. `yarn publish:dict` refuses that one (`scripts/require-audio.mjs`): take the published file.
 - **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
