@@ -108,9 +108,11 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import { DICT_BASE_VERSION, DICT_VERSION } from "@/db/dict-version";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
-import { getStoredDictVersion } from "@/db/dict-download";
 import {
   downloadCourseDb,
+  downloadDictionary,
+  fetchManifest,
+  getStoredDictVersion,
   hasInstalledCourseDb,
   removeCourseDb,
   setCourseVersion,
@@ -174,7 +176,16 @@ const start = (children?: React.ReactNode) =>
       <Probe>{children}</Probe>
     </DatabaseProvider>,
   );
-const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+/** A while, and until the browser's database has had nothing to do for some turns. */
+const settle = () =>
+  act(async () => {
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    await pause(60);
+    for (let idle = 0; idle < 5; idle++) {
+      await pause(0);
+      if (ModelIndexedDb.underWay.size > 0) idle = -1;
+    }
+  });
 const jobs = () =>
   Object.fromEntries(shown.current.backgroundStatus.map(({ key, state }) => [key, state]));
 
@@ -188,6 +199,7 @@ beforeEach(async () => {
   device.whileDownloading = async () => {};
   device.root = fs.mkdtempSync(path.join(tmpdir(), "dictionary-files-"));
   device.reloads = 0;
+  device.refusals = [];
   device.served = Object.fromEntries(
     Object.entries(FILES).map(([key, file]) => [file, databaseBytes(`new ${key}`)]),
   );
@@ -198,6 +210,8 @@ beforeEach(async () => {
     const file = path.basename(url);
     if (file !== "dict-manifest.json") {
       device.downloads.push(file);
+      const status = device.refusals.shift();
+      if (status) return new Response("Too many requests", { status });
       const bytes = new Uint8Array(device.served[file]);
       const body = new ReadableStream({
         start(controller) {
@@ -474,6 +488,7 @@ function opensWithoutTheNetwork(
     startApp();
     await waitFor(async () => expect((await labels()).dict).toBe(label));
     expect(isShown()).toBe(true);
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
   });
 
   it("downloads in the background by a list that comes late", async () => {
@@ -598,13 +613,84 @@ function opensWithoutTheNetwork(
     cleanup();
     startApp();
     await waitFor(async () => expect((await labels()).dict).toBe("new mini"));
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+  });
+
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+
+  it("asks for a file again that is refused, but not twice at once", async () => {
+    await AsyncStorage.removeItem("strokes-db-version");
+    device.refusals = [429, 403];
+    fakeTimers();
+    try {
+      startApp();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(device.downloads).toHaveLength(1));
+      await comeBack();
+      expect(device.downloads).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await waitFor(() => expect(jobs().strokes).toBe("ready"));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(device.downloads).toEqual(Array(3).fill(FILES.strokes));
+    expect((await labels()).strokes).toBe("new strokes");
   });
 
   describe("on a first start", () => {
     beforeEach(() => AsyncStorage.removeItem("dict-db-version"));
     afterEach(() => void vi.useRealTimers());
-    const fakeTimers = () =>
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+
+    /** Refuses the list so many times. Tells how often it was asked for. */
+    function refuseTheList(times: number) {
+      const real = fetch;
+      const asked = vi.fn();
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (!url.endsWith(".json")) return real(url);
+        asked();
+        return asked.mock.calls.length > times
+          ? real(url)
+          : new Response("You have triggered a rate limit", { status: 429 });
+      });
+      return asked;
+    }
+
+    it("asks again for a list that is refused", async () => {
+      fakeTimers();
+      const asked = refuseTheList(2);
+      startApp();
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      expect(asked).toHaveBeenCalledTimes(3);
+    });
+
+    it("says why there is no list after the third time, and asks on Retry", async () => {
+      fakeTimers();
+      const asked = refuseTheList(3);
+      startApp();
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await screen.findByText(/^The dictionary server has too much to do just now/);
+      expect(asked).toHaveBeenCalledTimes(3);
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    });
+
+    it("says why there is no dictionary after the third time, and has it on Retry", async () => {
+      startApp();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      device.refusals = [429, 503, 403];
+      fakeTimers();
+      act(() => void shown.current.startDownload());
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await screen.findByText(/^The dictionary server has too much to do just now/);
+      expect(device.downloads).toEqual(Array(3).fill(FILES.mini));
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect((await labels()).dict).toBe("new mini");
+      await settle();
+    });
 
     it.each([
       ["the network never answers", SILENT],
@@ -658,8 +744,12 @@ function opensWithoutTheNetwork(
       await act(async () => list());
       await comeBack();
       expect(shown.current.downloadStatus.state).toBe("downloading");
+      device.whileDownloading = async () => {};
+      vi.stubGlobal("fetch", real);
       await act(async () => arrive());
       await waitFor(() => expect(isShown()).toBe(true));
+      // The rest would go on into the next test, and store the full dictionary there.
+      await waitFor(() => expect(shown.current.optionalDataSource.extended).toBe("manifest"));
       expect(device.downloads.filter((file) => file === FILES.mini)).toHaveLength(1);
     });
   });
@@ -815,6 +905,73 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await comeBack();
       await waitFor(() => expect(shown.current.course).not.toBeNull());
       expect(device.downloads).toEqual([FILES.course]);
+    });
+
+    describe("on mobile data, asked for with the button", () => {
+      const askForIt = async () => {
+        await waitFor(() => expect(jobs().course).toBe("deferred"));
+        await act(async () => shown.current.courseDownload!.startNow());
+      };
+      const isHere = () => waitFor(() => expect(shown.current.course).not.toBeNull());
+      beforeEach(async () => {
+        device.onWifi = false;
+        // All of them have something to fetch.
+        Object.assign(manifest, { strokes: 2, extended: 2 });
+        await AsyncStorage.removeItem("audio-db-version");
+        useFlagsStore.setState({ account: ["rtk"] });
+        start();
+        await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+        act(() => shown.current.triggerBackgroundDownloads());
+      });
+
+      it("comes alone, and the other files go on waiting for Wi-Fi", async () => {
+        await askForIt();
+        await isHere();
+        await settle();
+        expect(device.downloads).toEqual([FILES.course]);
+        expect(jobs()).toMatchObject({ course: "ready", audio: "deferred", strokes: "deferred" });
+        device.onWifi = true;
+        await comeBack();
+        await waitFor(() => expect(jobs().extended).toBe("ready"));
+        expect(device.downloads).toEqual([
+          ...[FILES.course, FILES.audio, FILES.strokes, FILES.extended],
+        ]);
+      });
+
+      it("is tried again after a download that broke off, also on the return to the app", async () => {
+        const bytes = device.served[FILES.course];
+        device.served[FILES.course] = bytes.subarray(0, 5000);
+        await askForIt();
+        await waitFor(() => expect(jobs().course).toBe("error"));
+        device.served[FILES.course] = bytes;
+        await comeBack();
+        await isHere();
+        expect(device.downloads).toEqual([FILES.course, FILES.course]);
+      });
+
+      it("was asked for once, so that a newer one waits for Wi-Fi", async () => {
+        await askForIt();
+        await isHere();
+        manifest.course = 2;
+        cleanup();
+        start();
+        await isHere();
+        act(() => shown.current.triggerBackgroundDownloads());
+        await waitFor(() => expect(jobs().course).toBe("deferred"));
+        await comeBack();
+        expect(device.downloads).toEqual([FILES.course]);
+      });
+
+      it("has to be asked for again once its flag was gone", async () => {
+        await askForIt();
+        await isHere();
+        await act(async () => useFlagsStore.setState({ account: [] }));
+        await waitFor(() => expect(shown.current.course).toBeNull());
+        await act(async () => useFlagsStore.setState({ account: ["rtk"] }));
+        await waitFor(() => expect(jobs().course).toBe("deferred"));
+        await settle();
+        expect(device.downloads).toEqual([FILES.course]);
+      });
     });
   });
 
@@ -1048,6 +1205,18 @@ class ModelIndexedDb {
   room = Infinity;
   /** Ends the next writes with these. */
   failures: DOMException[] = [];
+  /**
+   * The ends of requests and transactions that are still to come. For one test: those that wait for
+   * a faked timer never come once it puts that away.
+   */
+  static readonly underWay = new Set<() => void>();
+  private later(end: () => void) {
+    ModelIndexedDb.underWay.add(end);
+    setTimeout(() => {
+      ModelIndexedDb.underWay.delete(end);
+      end();
+    });
+  }
 
   size = (values = this.values) =>
     [...values.values()].reduce<number>(
@@ -1063,31 +1232,43 @@ class ModelIndexedDb {
 
   private answer(result: unknown) {
     const request: Props = { result };
-    setTimeout(() => request.onsuccess?.());
+    this.later(() => request.onsuccess?.());
     return request;
   }
 
+  /**
+   * What it changes is done as it ends, to what is there by then: with a copy from its beginning
+   * put back, one that only read would undo what another has stored meanwhile.
+   */
   private transaction(writes: boolean) {
     const next = new Map(this.values);
+    const changes: ((values: Map<string, unknown>) => void)[] = [];
+    const change = (each: (values: Map<string, unknown>) => void) => {
+      each(next);
+      changes.push(each);
+    };
     const tx: Props = { error: null, abort: () => (aborted = true) };
     let aborted = false;
     const store = {
       get: (key: string) => this.answer(next.get(key)),
-      put: (value: unknown, key: string) => void next.set(key, value),
-      delete: (key: string | { lower: string; upper: string }) => {
-        for (const each of [...next.keys()])
-          if (typeof key === "string" ? each === key : each >= key.lower && each <= key.upper)
-            next.delete(each);
-      },
-      clear: () => next.clear(),
+      put: (value: unknown, key: string) => change((values) => values.set(key, value)),
+      delete: (key: string | { lower: string; upper: string }) =>
+        change((values) => {
+          for (const each of [...values.keys()])
+            if (typeof key === "string" ? each === key : each >= key.lower && each <= key.upper)
+              values.delete(each);
+        }),
+      clear: () => change((values) => values.clear()),
     };
-    setTimeout(() => {
+    this.later(() => {
       if (aborted) return tx.onabort?.();
       if (!writes) return tx.oncomplete?.();
       const failure = writes ? this.failures.shift() : undefined;
-      if (!failure && this.size(next) <= this.room) {
+      const after = new Map(this.values);
+      for (const each of changes) each(after);
+      if (!failure && this.size(after) <= this.room) {
         this.values.clear();
-        next.forEach((value, key) => this.values.set(key, value));
+        after.forEach((value, key) => this.values.set(key, value));
         return tx.oncomplete?.();
       }
       // A request that fails ends the transaction, which has no error of its own until then.
@@ -1119,6 +1300,7 @@ describe("in a browser", () => {
     });
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     sessionStorage.clear();
+    ModelIndexedDb.underWay.clear();
     idb = new ModelIndexedDb();
     vi.stubGlobal("indexedDB", idb);
     for (const key of ["dictionary", "dictionary-strokes", "dictionary-extended"])
@@ -1180,6 +1362,210 @@ describe("in a browser", () => {
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
     await act(() => shown.current.startDownload());
     expect((await labels()).dict).toBe("new mini");
+  });
+
+  describe("from a host that has the files in parts", () => {
+    const PART = 10_000;
+    const partsIn = (file: string) => Math.ceil(device.served[file].length / PART);
+    const allOf = (file: string) => Array.from({ length: partsIn(file) }, (_, i) => `${file}.${i}`);
+    /** What it answers for a part, in place of the bytes. */
+    let answers: Record<string, () => Response>;
+
+    beforeEach(() => {
+      answers = {};
+      const whole = fetch;
+      vi.stubGlobal("fetch", async (url: string) => {
+        const name = path.basename(url);
+        if (name === "dict-manifest.json") {
+          const list = await (await whole(url)).json();
+          const inParts = (file: string) => ({
+            url: `https://example.com/files/${file}#parts=${PART}`,
+            sizeBytes: device.served[file].length,
+          });
+          const [mini, full, audio] = [FILES.mini, FILES.full, FILES.audio].map(inParts);
+          return Response.json({
+            ...{ ...list, ...full, miniUrl: mini.url, miniSizeBytes: mini.sizeBytes },
+            ...{ audioUrl: audio.url, audioSizeBytes: audio.sizeBytes },
+            strokes: { ...list.strokes, ...inParts(FILES.strokes) },
+            extended: { ...list.extended, ...inParts(FILES.extended) },
+            course: { ...list.course, ...inParts(FILES.course) },
+          });
+        }
+        device.downloads.push(name);
+        const [, file, part] = /^(.*\.db)\.(\d+)$/.exec(name)!;
+        const from = Number(part) * PART;
+        return (
+          answers[name]?.() ??
+          new Response(new Uint8Array(device.served[file].subarray(from, from + PART)))
+        );
+      });
+    });
+
+    it("joins them, for each file", async () => {
+      Object.assign(manifest, { strokes: 2, extended: 2 });
+      await setStored({ "dict-db-full": "" });
+      start();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      await settle();
+      expect(await labels()).toEqual({
+        dict: "new full",
+        audio: "new audio",
+        strokes: "new strokes",
+        extended: "new extended",
+      });
+      const files = [FILES.full, FILES.audio, FILES.strokes, FILES.extended];
+      expect(partsIn(FILES.full)).toBeGreaterThan(2);
+      expect(device.downloads).toEqual(files.flatMap(allOf));
+      expect(jobs().course).toBeUndefined();
+    });
+
+    it("joins the course too, with its flag, and goes on where that broke off", async () => {
+      start();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      device.downloads = [];
+      const [first, second, ...others] = allOf(FILES.course);
+      answers[second] = () => new Response("Not found", { status: 404 });
+      act(() => useFlagsStore.setState({ account: ["rtk"] }));
+      await waitFor(() => expect(jobs().course).toBe("error"));
+      await settle();
+      expect(shown.current.course).toBeNull();
+      expect(await hasInstalledCourseDb()).toBe(false);
+      answers = {};
+      act(() => shown.current.retryBackgroundDownloads());
+      await waitFor(() =>
+        expect(shown.current.course?.frames.get("一")?.keyword).toBe("new course"),
+      );
+      expect(new Set(device.downloads)).toEqual(new Set([first, second, ...others]));
+      expect(device.downloads.filter((part) => part === first)).toHaveLength(1);
+    });
+
+    const cutShort = () =>
+      new Response(new Uint8Array(device.served[FILES.mini].subarray(PART, 2 * PART - 1)));
+    it.each([
+      ["is not there", () => new Response("Not found", { status: 404 }), /status 404/],
+      ["is cut short", cutShort, /did not arrive whole/],
+      ["is too long", () => new Response(new Uint8Array(PART + 1)), /did not arrive whole/],
+      ["is a page to sign in", () => new Response("<html>Sign in</html>"), /did not arrive whole/],
+      [
+        "breaks off",
+        () => {
+          throw new TypeError("Failed to fetch");
+        },
+        /Failed to fetch/,
+      ],
+    ])("stores nothing if a part %s, and goes on there", async (_, answer, message) => {
+      await AsyncStorage.removeItem("dict-db-version");
+      const installed = new Map(idb.values);
+      const second = `${FILES.mini}.1`;
+      answers[second] = answer;
+      start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect(shown.current.downloadStatus).toMatchObject({
+        state: "error",
+        message: expect.stringMatching(message),
+      });
+      expect(idb.values).toEqual(installed);
+      expect(device.downloads).toEqual([`${FILES.mini}.0`, second]);
+
+      answers = {};
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect((await labels()).dict).toBe("new mini");
+      expect(device.downloads).toEqual([`${FILES.mini}.0`, second, ...allOf(FILES.mini).slice(1)]);
+    });
+
+    it("stores the right file if a second try begins while the first goes on", async () => {
+      const list = await fetchManifest();
+      const real = fetch;
+      const waiting: (() => void)[] = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (!url.endsWith(".0")) await new Promise<void>((resolve) => waiting.push(resolve));
+        return real(url);
+      });
+      const tries = [downloadDictionary(list)];
+      await waitFor(() => expect(waiting).toHaveLength(1));
+      tries.push(downloadDictionary(list));
+      await waitFor(() => expect(waiting).toHaveLength(2));
+      const both = Promise.all(tries);
+      for (let i = 0; i < 2 * partsIn(FILES.mini); i++) {
+        waiting.splice(0).forEach((goOn) => goOn());
+        await settle();
+      }
+      await both;
+      expect(Buffer.from(idb.values.get("dictionary:chunk:0") as Uint8Array)).toEqual(
+        device.served[FILES.mini],
+      );
+    });
+
+    it("tells how much has arrived, also of a try that broke off", async () => {
+      const list = await fetchManifest();
+      const size = device.served[FILES.mini].length;
+      const seen: number[] = [];
+      const note = (progress: number) => void seen.push(Math.round(progress * size));
+      const last = `${FILES.mini}.${partsIn(FILES.mini) - 1}`;
+      answers[last] = () => new Response(new Uint8Array(PART + 1));
+      await expect(downloadDictionary(list, note)).rejects.toThrow(/did not arrive whole/);
+      expect(seen).toEqual([0, PART, 2 * PART, size]);
+      answers = {};
+      seen.length = 0;
+      await downloadDictionary(list, note);
+      expect(seen).toEqual([2 * PART, size]);
+    });
+
+    it("starts over if there is a newer file by then", async () => {
+      await AsyncStorage.removeItem("dict-db-version");
+      answers[`${FILES.mini}.1`] = () => new Response("Not found", { status: 404 });
+      start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      const newer = "dictionary-mini-newer.db";
+      device.served[newer] = databaseBytes("newer mini");
+      const real = fetch;
+      vi.stubGlobal("fetch", async (url: string) => {
+        const answer = await real(url);
+        if (!url.endsWith(".json")) return answer;
+        const miniUrl = `https://example.com/files/${newer}#parts=${PART}`;
+        return Response.json({
+          ...{ ...(await answer.json()), miniUrl },
+          miniSizeBytes: device.served[newer].length,
+        });
+      });
+      device.downloads = [];
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect((await labels()).dict).toBe("newer mini");
+      expect(device.downloads).toEqual(allOf(newer));
+    });
+
+    it("asks again for a part that is refused, and for no other", async () => {
+      manifest.strokes = 2;
+      const second = `${FILES.strokes}.1`;
+      let refusals = 2;
+      answers[second] = () => {
+        if (refusals-- > 0) return new Response("Too many requests", { status: 429 });
+        const bytes = device.served[FILES.strokes].subarray(PART, 2 * PART);
+        return new Response(new Uint8Array(bytes));
+      };
+      await setStored({ "audio-db-version": DICT_VERSION });
+      idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+      try {
+        act(() => shown.current.triggerBackgroundDownloads());
+        await act(() => vi.advanceTimersByTimeAsync(20_000));
+      } finally {
+        vi.useRealTimers();
+      }
+      await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+      const [first, , ...rest] = allOf(FILES.strokes);
+      expect(device.downloads).toEqual([first, second, second, second, ...rest]);
+    });
   });
 
   it("keeps the version of a dictionary that is stored while the old one opens", async () => {

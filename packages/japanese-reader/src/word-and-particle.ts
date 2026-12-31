@@ -1,3 +1,6 @@
+import { endsInsideDivision, joinsSumAndSuru } from "./counts";
+import { isOfNumber, NUMERAL } from "./numerals";
+
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
 /** A particle that stands after a noun as it is. Not な and さ, which make 静かな and 早さ. */
 const PARTICLE = "[のがをにはへともやか]";
@@ -6,14 +9,15 @@ const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
 const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 
 /**
- * One word in the dictionary, and several on a page: ほうが 邦画 is ほう and が. The list is closed, each was
- * counted, see reader-lookup-decisions.md.
+ * One word in the dictionary, and several on a page: ほうが 邦画 is ほう and が, 本に ほんに "truly" is 本 and に. The
+ * list is closed, each was counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
   [
     "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
     "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
     "はどう がどう そうと どうなん こうなん",
+    "のなか がよく かよく だか 本に 物の 木の下 まいるか",
   ].flatMap((words) => words.split(" ")),
 );
 
@@ -32,6 +36,17 @@ export function mayBeSeveralWords(text: string): boolean {
 export function isCry(word: string, before: string, after: string): boolean {
   if (word !== "ほう" || /(?:[\p{L}\p{N}][ \t\u00a0\u3000]*|[（(])$/u.test(before)) return false;
   return /^(?:[^\p{L}\p{N}\s]|[ \t\u00a0\u3000]*(?:[\r\n]|$))/u.test(after);
+}
+
+/** もの behind these gives a reason: 若いんだ, 仕事だ, 知らないんです and 酔っちゃう. But 読んだ and 泳いだ are of a verb. */
+const GIVES_REASON =
+  /(?:[るいたなうくぐすむぶつぬだ]んだ|[^んいツ]だ|です|ます|ません|(?:です|ま)した|(?:ちゃ|じゃ|ちま|じま)う|てない)$/;
+
+/** Whether もの is the particle at the end of a clause, 若いんだもの。 and 困ったものね。, and not 物 as in 起こるもの。 */
+export function isReasonMono(word: string, before: string, after: string): boolean {
+  if (word !== "もの") return false;
+  if (/^ね(?:\P{L}|$)/u.test(after)) return !/[のな]$/.test(before);
+  return /^な?(?:\P{L}|$)/u.test(after) && GIVES_REASON.test(before);
 }
 
 export function isGreeting(word: string): boolean {
@@ -86,12 +101,88 @@ const TAKES_SORE_NI = beginsWithAny([
 ]);
 
 /** One word where a clause begins, and elsewhere several: 行ったところ|が and 恋をする|と. */
-const SEVERAL_INSIDE_CLAUSE = new Set(["ところが", "ところで", "すると", "それに", "そこで"]);
-/** Adverbs that are one word behind は, が, に, も, で and を too: 月夜はことに低い, 彼は時に笑う. */
-const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに"]);
+const SEVERAL_INSIDE_CLAUSE = new Set(
+  "ところが ところで すると それに そこで それで 所が 所で ということは".split(" "),
+);
+const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに", "時には", "ときには"]);
+/** They are one word behind these too: 月夜はことに低い, 彼は時に笑う and 彼女時には怒る. */
+const BEFORE_ADVERB = /(?:[はがにもでを僕俺私彼]|彼女|しかし|そして|また)$/;
+/** 時には behind these too: だから時には and わらって時には, not 行く時には and いざって時には, and not 行かないってことに. */
+const BEFORE_TOKI_NI_HA =
+  /(?:から|けれ?ど|だって|ながら|[しるかな]く|(?<!(?:[いうただるざぞん]|[㐀-鿿][くぐすつぬぶむ])っ)て|[ただ]り)$/;
+
+/** ５０人, 何十, ２億１６００万丁, 1.5Km, 何百万ドル, 三か月以上, 三時間半 and 幾つ, but not 何 alone, which is 何もの. */
+const NUMBER_OR_COUNT = new RegExp(
+  `(?:${NUMERAL.source}兆?|[何数數幾](?=.))` +
+    "(?:[つッツ]|[ァ-ヺー％%Ａ-Ｚａ-ｚA-Za-z㌀-㏿]{0,8}(?:か?\\p{Script=Han}{1,3})?(?:以上|近く|余り|あまり|ほど)?)$",
+  "u",
+);
+/** A noun or what stands before one, and not a particle: ３幕ものの劇, 百円ものを買う, ２年ものだ and 三人ものにした. */
+const NOUN_BEHIND_MONO = new RegExp(
+  "^(?:(?![言云][わいうえっ])[\\p{Script=Han}ァ-ヺＡ-Ｚａ-ｚA-Za-z0-9０-９「『《]|さかな|かわい|ねこ|にんげん|ながい|" +
+    "(?![をがはのにでとだなかもやへよねさぞわんっらけ]|じゃ|まで|ばかり|しか|すら|ほど|[くぐ]らい|こそ|みたい|ゆえ|いう)[ぁ-ゖ])",
+  "u",
+);
+
+/** Phrases that are several words by what stands around them: whether they are so between `before` and `after`. */
+const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string) => boolean>> = {
+  // Only the cry 「何を！」 and 「何を、生意気な」 is one word.
+  何を: (before, after) =>
+    /\p{L}$/u.test(before) || !(ENDS_CLAUSE.test(after) || after.startsWith("、")),
+  // どれでもいいから, and not とにかくいいから.
+  いいから: (before) =>
+    /[\p{L}\p{N}]$/u.test(before) && !/(?:とにかく|早く|まあ|さあ)$/.test(before),
+  // これ、なんですか, and not そうなんです, おしゃれなんです and これなんです.
+  なんです: (before, after) =>
+    /(?:^|[^\p{L}]|[はが])$/u.test(before) || (/[こそあど]れ$/.test(before) && /^か/.test(after)),
+  // 本の値段, and not 本の少し, "just a little".
+  本の: (_, after) =>
+    !/^(?:少|わず|僅|ちょ|気持|一|さ[さわ]|形|数|出来|冗談|挨拶|子供)/.test(after),
+  // ここに来ている, and not ここに来て急に, "lately".
+  ここに来て: (_, after) => GOES_ON_AFTER_KITE.test(after),
+  ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),
+  // 何と言いますか, and not 何と美しい, 何といい天気, 何と書類が and 何と申し込みが.
+  何と: (_, after) =>
+    /^(?!(?:言|い)っても|申し込)(?:[言云仰呼読申書](?=[ぁ-ゖ])|答(?!え[がはもの])|お(?:っしゃ|礼)|い(?:いま|いた[いく]|う|え|っ[たて]|わ)|する|し[たて])/.test(
+      after,
+    ),
+  // お忙しいところを, 遠いところを and 寒いところをわざわざ are one.
+  ところを: (before, after) =>
+    !/(?:遠い|忙しい)$/.test(before) &&
+    !/[おご御][^、。「」]{1,6}[いのな中]$/.test(before) &&
+    !/^、?(?:わざわざ|お越|ありが|有り?難|す[みい]ま|済みま|申し訳|恐れ|失礼|ごめん|ご[足苦]労|お?待た)/.test(
+      after,
+    ),
+  // 時間がないからだ and 母からだった, and not 弱いからだを and からだと心.
+  からだ: (before, after) =>
+    /[いただるうくぐすつぬぶむ々\p{Script=Han}ァ-ヶー]$/u.test(before) &&
+    /^(?:[^\p{L}]|$|と(?:[^\p{L}]|$|[思言云考聞感信知分主説答いおか])|よ|ろう|そう|った|けど|し|ね|な[あぁ]?(?!\p{L}))/u.test(
+      after,
+    ),
+  // その実験 and その実を食べる, and not その実、 and その実中身は.
+  その実: (_, after) => /^[をがもにの験力際行態現例情用体物績在権施証]/.test(after),
+  // ５０人もの乗客, and ２００本もの木, which is no 本物.
+  もの: (before, after) => NUMBER_OR_COUNT.test(before) && NOUN_BEHIND_MONO.test(after),
+  本もの: (before, after) => NUMBER_OR_COUNT.test(`${before}本`) && NOUN_BEHIND_MONO.test(after),
+  // 二十年ものの梅酒 is 物 and の, but 二人ものの数分で is "a mere".
+  ものの: (before, after) =>
+    NUMBER_OR_COUNT.test(before) && !/^半/.test(after) && !isOfNumber(after[0] ?? ""),
+  // お金をもっている and シャツについている, and not 書面をもって知らせる and それについて話す.
+  をもって: (_, after) => GOES_ON_AS_VERB.test(after),
+  について: (_, after) => GOES_ON_AS_VERB.test(after),
+};
+const GOES_ON_AFTER_KITE =
+  /^(?:い(?:る|た|な[いか]|ま[すし])|から|も(?:[いらよ]|$)|く(?:れ|だ)|下さ|ほし|欲し)/;
+/** ている, てくる and ていく, and not 言う, いただく, いくら, くれぐれも, 来年 and 行う. */
+const GOES_ON_AS_VERB =
+  /^(?:い(?:る|た(?!だ|ずら)|な[いか]|ま(?:す|せん|し[たて])|れ[ばる]|け|く(?![らつ]))|ゆ[くけき]|行[かきくけこ]|く(?:る(?!ま)|れ(?!ぐれ))|き(?:た(?!い)|て|ま[しす])|来[たてるれなまらよ])/;
 
 export function isSeveralWordsSomewhere(word: string): boolean {
-  return SEVERAL_INSIDE_CLAUSE.has(word) || ADVERBS_IN_NI.has(word);
+  return (
+    SEVERAL_INSIDE_CLAUSE.has(word) ||
+    ADVERBS_IN_NI.has(word) ||
+    Object.hasOwn(SEVERAL_BY_CONTEXT, word)
+  );
 }
 
 /** Nouns that are cut out of 田中さん|が|いる, 幸せそう and そう|は|しない where another letter than a particle stands in front. */
@@ -172,9 +263,13 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (/^とは[い言]え$/.test(word))
     return /[\p{L}\p{N}」』）]$/u.test(before) && SAY_NOT.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;
+  const byContext = Object.hasOwn(SEVERAL_BY_CONTEXT, word) ? SEVERAL_BY_CONTEXT[word] : null;
+  if (byContext) return byContext(before, after);
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {
-    return !ADVERBS_IN_NI.has(word) || !/(?:[はがにもでを]|しかし|そして)$/.test(before);
+    const isAdverb =
+      BEFORE_ADVERB.test(before) || (word.endsWith("には") && BEFORE_TOKI_NI_HA.test(before));
+    return !ADVERBS_IN_NI.has(word) || !isAdverb;
   }
   if (after.startsWith("、")) return false;
   if (word === "そこで") return /[、，]$/.test(before) || GOES_ON_FROM_THERE.test(after);
@@ -303,6 +398,111 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
   return end - start > 1 && SECOND_LETTER.test(text);
 }
 
+/**
+ * Everyday words that a phrase seems to end in: 何で in 何|ですか, にも in に|もっと, これはと in これは|とても, にしても in
+ * に|して|もらう, ことので in ことの|できる, しかも in しか|もたない, まいとし in 泣くまい|とした and ではないか in ではない|かもしれない.
+ */
+const WORD_THAT_IS_CUT = new RegExp(
+  "(?<=[にでをはがともへ])もっと|(?<=[でとに])もう(?=[一１少]|ひと|すこ|すぐ|い[いっ]|[0-9０-９]|だめ|\\p{Script=Han})|" +
+    "(?<!ま|おかげ)で(?:す(?=[かがよけの]|って|ね(?![ちてるた])|[^\\p{L}]|$)|しょう(?!ゆ|が(?:な[いかく]|ね[えぇー]|[をや焼])|も[なね])|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
+    "(?<=[はもが])とても|(?<=[てで])もら[わいうえおっ]|(?<=[のがは])でき[るなたまれてず]|" +
+    "(?<=しか)も(?:た[なず]|って[いな]|ら[わえっ])|(?<=(?:[ぁ-ゖ](?<![はがもにでのをとへや])|[見出来得寝居似])まい)とし(?:[たて]|ながら|まし)|(?<=ない)かも(?:しれ|知れ)|(?<=ちょっと)見[せたてるなれ]|" +
+    // いとこ in あぶない|ところ, 金床 in 静かな|ところ and 丘 in の|おかげ.
+    "(?<=と)ころ|(?<=お)かげ(?=[でだがをもとさなて]|[^\\p{L}]|$)|" +
+    // 仮令 たとい in 会えた|という, 花 in は|なんですか, 倍 in 行けば|いい, 烏賊 in いい|から, 仲間 in 森のなか|まで
+    // 申す in もう|すぐ
+    // 猛虎 in もう|ここに and 鴨 in かもしれぬ.
+    "(?<=(?<!とう|おと|あざ|(?<![うぎいくゅそ])ふ)と)いう|(?<!ん)なん(?=で[すし])|(?<=[えけげせてねべめれ]ば)いい|(?<=い)から(?![しっりるれろー])|(?<=のなか)まで|(?<=もう)(?:すぐ|ここ)|(?<=か)も(?:しれ|知れ)",
+  "uy",
+);
+const LONGEST_CUT = 5;
+
+/**
+ * Where no word begins that goes on so far: 死に in 買い物を|しに行く, 思想 in 失敗|しそう, 出し in 留守|だし、 なんという in 何と|言いますか
+ * and 似つく in シャツ|に|ついている. かに 蟹, かも 鴨 and からい 辛い in 迷っている|か|に and いる|から|いい.
+ * だし is a stock in 和風だし、 and 白だし、.
+ */
+const NO_WORD_BEGINS = new RegExp(
+  "(?<=[をも々\\p{Script=Han}ァ-ヶー])しに(?=[いきで]|く[るれ]|\\p{Script=Han})|" +
+    "(?<=[をがもはにくり々\\p{Script=Han}ァ-ヶー])しそう|" +
+    "(?<=[々\\p{Script=Han}ァ-ヶーん]|わけ|はず|もの|こと|よう|そう|みたい|[くぐ]らい|だけ|だめ|から|まで)(?<!和風|洋風|中華|顆粒|煮干し?|白|鶏|野菜|昆布|節|骨|ガラ)だし(?=[^\\p{L}]|$|なあ|ねえ|[なねさ][^\\p{L}])|" +
+    "(?:何|なん)と(?=言(?:[いえわお]|っ(?!ても))|い(?:いま|いた[いく]|[えわお]|っ(?:た|て(?!も))))|" +
+    "(?<=いる)か(?:に(?=[見みもよつ驚感])|え(?=[^\\p{L}]|$)|いない|も(?!し|知れ[なまず]|[めがを])|" +
+    "ら(?:い(?=[いけくつまろ])|う(?=ま)|す(?=[ぐべっこ])|さ(?=[^\\p{L}]|$)|そ(?=[うれのこ])))|" +
+    // 影 in おかげ, and 死ね in 仕事|だ|し|ね and 忙しい|し|ね, but not 早くしね.
+    // のです in なん|ですか, 或る時 in 時間がある|とき 途に就く in あと|について and ジャケット|について,
+    // 蓋し in だけ|だし, 懶惰 in くらい|だし, 過疎 in か|それ, 尊き in 出た|とき, 意図 in 泣くまい|とした, 辛さ in いい|から|さ,
+    // 嘘 in もう|それで, 糞 in とにかく|それは and 手管 in 来て|ください.
+    "(?<=[だわ])けだし|(?<=[くぐ])らいだ(?=し)|かそ(?=れ)|たとき|(?<=ま)いとし(?!い)|(?<=[いただる])からさ(?=[^\\p{L}]|$)|(?<=[ァ-ヺー])トに(?=つい)|(?<=も)のに(?=つい)|(?<=も)うそ(?=れ|の(?!よう)|んな)|(?<=[ぁ-ゖ])くそ(?=れ|んな)|てくだ(?=さ[いるっられりろ])|" +
+    "(?<=(?:^|[^\\p{L}]|[はがも]|[こそあど]れ)な|も)んで(?=[すし])|(?<=が)あるとき(?=[にはもだの])|(?<=あ)とについ|(?<=お)かげ(?!ん)|(?<=[だいたるす])しね(?=[^\\p{L}]|$|[えぇー])|(?<=だ)しな(?=[あぁー])|" +
+    `につい(?=た(?!め)|て${GOES_ON_AS_VERB.source.slice(1)})`,
+  "uy",
+);
+
+function isNoWordHere(text: string, start: number, end: number): boolean {
+  NO_WORD_BEGINS.lastIndex = start;
+  const [words = ""] = NO_WORD_BEGINS.exec(text) ?? [];
+  return words !== "" && end >= start + words.length;
+}
+
+/** Whether a span ends inside one of those words, and begins before it. The んでし of 好いんでしょう is のです. */
+function endsInsideEverydayWord(text: string, start: number, end: number): boolean {
+  if (text.startsWith("んでし", start)) return false;
+  for (let at = Math.max(start + 1, end - LONGEST_CUT); at < end; at++) {
+    WORD_THAT_IS_CUT.lastIndex = at;
+    const [word = ""] = WORD_THAT_IS_CUT.exec(text) ?? [];
+    if (at + word.length > end) return true;
+  }
+  return false;
+}
+
+/**
+ * The last letters of a word that make another one with そう, どう or こう: 理想 out of なり|そう, 移動 out of いったい|どう. Where
+ * a word of everyday kana begins so, the part names what stands before it: 高い|りそう, 早く|かこう and すごく|りこう stay. The
+ * others ask for a letter that is no particle. They were counted, see reader-lookup-decisions.md.
+ */
+const LAST_LETTERS = [
+  // 雨になり|そう, よくなり|そう, わかり|そう, おわり|そう, やっぱり|そう and いきなり|こう.
+  "(?<=[にくうと]な|[かぱまやわ])りそ|(?<=いきな|つま|ぱ)り[どこ]|(?<=やは)り[そどこ]",
+  // たしかに|そう, ために|そう, まさに|そう and ほんとに|そう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや]|い)に[そどこ]|(?<=ほんと)に[そどこ]",
+  // きっと|そう, わざと|そう, すると|どう and ちょっと|こう, but not やめ|とこう.
+  "(?<=[っざるう])と[そど]|(?<=[ょも]っ|わざ|ふ)とこ",
+  // どうも|そう, それも|そう and 先生も|そう, where いもそう is イモい.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや])も[そどこ]|いもそ",
+  // みんな|そう, ふしぎ|そう, だいじ|そう, さえ|そう.
+  "(?<=みん)なそ|(?<=ふし)ぎそ|(?<=だい)じそ|(?<=[さええね])えそ",
+  // 根負けし|そう, しかし|どう, もし|こう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへやおい])しそ|(?<=[かも])し[どこ]",
+  // なんか|こう, なかなか|そう and なんか|どう, but not the question 来る|かどうか, nor 機械が|かどうする.
+  "(?<=なん|かな|んだ|どう)か[そこ]|(?<=[ぁ-ゖ])(?<![のはがをにでもへや])かど(?!う(?:か|だか))",
+  // しまい|そう, うまい|そう, いない|そう, しまった|そう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや])(?:まい|ない|まった)そ",
+  // だから|そう, but not すごく|からそう, and いけ|そう, but not あかり|けそう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへやく])からそ|(?<=[いかろつやさまだ])けそ",
+  // いったい|どう, よさ|そう, 行っていた|そう, 行きたい|そうだ. Not 楽しい|たいそうだ, 体操.
+  "(?<=いった)いど|(?<=よ)さそ|(?<=[てで])いたそ|(?<=[げりきしべめみけせれら]|だい)たいそ(?=う[だでな])",
+  // でき|そう, 降ってき|そう, 書き|そう.
+  "(?<=[でてつい々㐀-鿿])きそ",
+  // のだ|そう, 金持ちだ|そうだ, but not ごみ|だそう and 本|だそうか.
+  "(?<=の)だそ|(?<=[ぁ-ゖ々㐀-鿿])だそ(?=う[だでな])",
+  // 合格し|そう and 矢張り|そう.
+  "(?<=[々㐀-鿿])[しり]そ",
+  // What a letter more would make of these: しま|いそう, し|かしこう, い|たそう, なか|なかそう.
+  "(?<=[またな])いそ|(?<=し)かし[そどこ]|(?<=い)たそ|(?<=か)らそ|(?<=なか)なかそ",
+];
+const LAST_LETTERS_AND_SOU = new RegExp(`(?:${LAST_LETTERS.join("|")})う`, "y");
+/** 移動 and する are cut as 移動 is. A longer noun is none of these, 赤い|じどうしゃ and 高い|たいそうふく. */
+const SURU_OR_NOTHING = /^(?:$|し(?![ゃゅょ])|す[るれ]|さ[せれ])/;
+
+/** Whether a span begins on such letters and reaches into the そう: からそ and からそう, but not the から before it. */
+function beginsOnLastLetters(text: string, start: number, end: number): boolean {
+  LAST_LETTERS_AND_SOU.lastIndex = start;
+  const match = LAST_LETTERS_AND_SOU.exec(text);
+  if (!match || end <= start + match[0].length - "そう".length) return false;
+  return SURU_OR_NOTHING.test(text.slice(start + match[0].length, end));
+}
+
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
   return (
@@ -310,7 +510,26 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     cutsNounBeforeNai(text, start, end) ||
     cutsRashiiOrKedo(text, start, end) ||
     cutsYou(text, start, end) ||
-    beginsOnSecondLetter(text, start, end)
+    beginsOnSecondLetter(text, start, end) ||
+    endsInsideEverydayWord(text, start, end) ||
+    isNoWordHere(text, start, end) ||
+    beginsOnLastLetters(text, start, end) ||
+    cutsNebari(text, start, end) ||
+    endsInsideDivision(text.slice(start, end), text.slice(end)) ||
+    joinsSumAndSuru(text, start, end)
+  );
+}
+
+/** Whether う食, tooth decay, is the end of a word and a form of 食べる or 食う: もう|食べた and そういう|食べ方. */
+export function cutsFormOfEat(word: string, behind: string): boolean {
+  return word === "う食" && /^(?:[べわいうえおっ]|ら(?!し))/.test(behind);
+}
+
+/** まねば of まねばかり and でねば of でねばる, which are no negative as in 行かねば. */
+function cutsNebari(text: string, start: number, end: number): boolean {
+  return (
+    /ねば$/.test(text.slice(start, end)) &&
+    /^(?:かり|[りるっ]|つ[くいき]|ねば)/.test(text.slice(end))
   );
 }
 

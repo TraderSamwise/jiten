@@ -176,6 +176,38 @@ describe("which of two words a page more likely means", () => {
     );
   });
 
+  describe("the order of a card for a noun in kanji", () => {
+    const noun = (id: number, jlpt: number, kanji: string, tags = ["n"]) => ({
+      ...entry({ jlpt, kanji: [`${kanji}*`], tags }),
+      id,
+    });
+    const order = (entries: ReturnType<typeof noun>[], word: string, hasSuru = false) =>
+      sortByScoreAndUse(entries, word, () => 0, hasSuru).map(({ id }) => id);
+
+    it("begins with the reading over the word, and what was first is second", () => {
+      const heta = [noun(1, 2, "下手"), noun(2, 1, "下手"), noun(3, 5, "下手")];
+      expect(order(heta, "下手")).toEqual([3, 1, 2]);
+      const toori = [noun(1, 4, "通り", ["n-suf"]), noun(2, 3, "通り")];
+      expect(order(toori, "通り")).toEqual([2, 1]);
+    });
+
+    it("stays before する, for a lone kanji and where a sentence rather means the first", () => {
+      const pair = (word: string) => [noun(1, 1, word), noun(2, 3, word)];
+      expect(order(pair("心中"), "心中")).toEqual([2, 1]);
+      expect(order(pair("心中"), "心中", true)).toEqual([1, 2]);
+      expect(order(pair("側"), "側")).toEqual([1, 2]);
+      for (const word of ["故郷", "寒気", "何分", "何方", "相対", "市場", "一一"])
+        expect(order(pair(word), word)).toEqual([1, 2]);
+    });
+
+    it("does not pass one that scores higher", () => {
+      const entries = [noun(1, 1, "大家"), noun(2, 3, "大家")];
+      expect(sortByScoreAndUse(entries, "大家", ({ id }) => -id).map(({ id }) => id)).toEqual([
+        1, 2,
+      ]);
+    });
+  });
+
   it("gives no reading of a noun for a verb, a rare word or kana", () => {
     expect(nounReadingUsage(entry({ kanji: ["向かう*"] }), "向かう")).toBeNull();
     expect(nounReadingUsage(entry({ kanji: ["花*"], tags: ["n"] }), "はな")).toBeNull();
@@ -317,11 +349,6 @@ describe.skipIf(!hasBothDbs)("the commoner verb of an inflected form", () => {
       });
       expect(found.map(head)).toEqual(["居る", noun]);
     }
-  });
-
-  it("a tap keeps the order of two nouns that the furigana tells apart", async () => {
-    const [top] = await smartLookupWithOffset("いい出来だ。", 2, wrap(dict!), wrap(ext!));
-    expect(top.entries.slice(0, 2).map(({ kana }) => kana[0].text)).toEqual(["しゅったい", "でき"]);
   });
 
   it.each([

@@ -12,7 +12,7 @@ import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { emptyCloud } from "./empty-cloud";
-import { forgetTursoToken, getTursoToken } from "@/lib/turso-token";
+import { forgetTursoToken, getCloudAccess, type CloudAccess } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { withLimit } from "@/lib/with-limit";
 import { sync, isNetworkError, noteClockSetBack, type SyncResult } from "./sync-engine";
@@ -84,6 +84,8 @@ interface SyncContextType {
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
   resolveFirstSyncChoice: (choice: SyncChoice) => void;
+  /** An answer to either question is being carried out, and the screens have no database yet. */
+  isAnswering: boolean;
 }
 
 interface ReplaceOptions {
@@ -171,6 +173,7 @@ const SyncContext = createContext<SyncContextType>({
   resolveReconciliation: () => {},
   needsFirstSyncChoice: false,
   resolveFirstSyncChoice: () => {},
+  isAnswering: false,
 });
 
 export function useSync() {
@@ -179,6 +182,8 @@ export function useSync() {
 
 interface SyncProviderProps {
   userId: string;
+  /** `useIsAccountConfirmed()`: until then nothing is decided about data that is not known as theirs. */
+  isAccountConfirmed: boolean;
   onSignOut?: () => Promise<void>;
   getToken: (options?: { skipCache?: boolean }) => Promise<string | null>;
   children: React.ReactNode;
@@ -188,7 +193,13 @@ interface SyncProviderProps {
  * Holds one account's sync state. Mount it with a `key` per account: whether the
  * device's data is this account's must never carry over to the next one.
  */
-export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProviderProps) {
+export function SyncProvider({
+  userId,
+  isAccountConfirmed,
+  onSignOut,
+  getToken,
+  children,
+}: SyncProviderProps) {
   const userDb = useUserDb();
   const userDbRef = useRef(userDb);
   userDbRef.current = userDb;
@@ -207,10 +218,20 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const [accountChecks, setAccountChecks] = useState(0);
   const checkFailedRef = useRef(false);
   const [needsFirstSyncChoice, setNeedsFirstSyncChoice] = useState(false);
+  const [isAnswering, setIsAnswering] = useState(false);
   // The database found to hold this account's data. Until then the screens get none:
   // what they showed and wrote could be another account's.
   const [settledDb, setSettledDb] = useState<typeof userDb>(null);
   const reconciled = !!userDb && settledDb === userDb;
+  // It stays so for as long as this account is here, as a question may be open.
+  const wasConfirmedRef = useRef(false);
+  wasConfirmedRef.current ||= isAccountConfirmed;
+  const isConfirmed = wasConfirmedRef.current;
+  // The database found to hold no data of this account, which is not confirmed yet. Until it
+  // is, everything goes on as if nobody was signed in.
+  const [waitingDb, setWaitingDb] = useState<typeof userDb>(null);
+  const isWaiting = !isConfirmed && !!userDb && waitingDb === userDb;
+  const hasWaited = isConfirmed && waitingDb !== null;
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -256,12 +277,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   /** Whether the last try to get a token failed. */
   const lacksTokenRef = useRef(false);
   /** Also asked for during a sync, if the server refuses the token in use. */
-  const requestToken = useCallback(
-    async (refused?: string): Promise<string> => {
+  const requestAccess = useCallback(
+    async (refused?: string): Promise<CloudAccess> => {
       lacksTokenRef.current = true;
       // A token that comes too late is stored, and the next sync finds it.
-      const token = await withLimit(
-        getTursoToken(
+      const access = await withLimit(
+        getCloudAccess(
           userId,
           // Clerk's own copy stays good for a minute after the account was deleted.
           () => getTokenRef.current({ skipCache: true }),
@@ -271,7 +292,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         CONNECT_LIMIT_MS,
       );
       lacksTokenRef.current = false;
-      return token;
+      return access;
     },
     [userId],
   );
@@ -280,13 +301,13 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const connect = useCallback(async (): Promise<Client> => {
     if (tursoRef.current) return tursoRef.current;
     const clearings = clearingsRef.current;
-    const client = createTursoClient(userId, await requestToken(), requestToken);
+    const client = createTursoClient(await requestAccess(), requestAccess);
     // Asked for before the pause, it could sync during it, or outlive the account.
     if (clearings !== clearingsRef.current) throw new SyncPausedError();
     tursoRef.current = client;
     setTursoClient(client);
     return client;
-  }, [userId, requestToken]);
+  }, [requestAccess]);
 
   /** Throws unless the cloud does this for the account now. For before anything is cleared. */
   const requireCloud = useCallback(
@@ -363,6 +384,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (owner === userId) {
         // Same user — proceed
         setSettledDb(currentDb);
+      } else if (!isConfirmed) {
+        // Asked again as soon as it is
+        setWaitingDb(currentDb);
       } else if (!owner) {
         // First sign-in — check for local data
         const localData = (await hasLocalData(currentDb)) || (await mayBeAnothers(currentDb));
@@ -380,6 +404,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         setUnsentChanges(unsent);
         setNeedsReconciliation(true);
       }
+      setIsAnswering(false);
       if (!checkFailedRef.current) return;
       checkFailedRef.current = false;
       setSyncStatus("idle");
@@ -389,6 +414,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (cancelled || isClosedUserDbConnectionError(err)) return;
       if (!checkFailedRef.current) captureException(err, { tags: { type: "account_switch" } });
       checkFailedRef.current = true;
+      setIsAnswering(false);
       setSyncStatus("error");
       setLastError(err instanceof Error ? err.message : String(err));
       // The screens get no database before this has worked. There may be room again soon.
@@ -399,13 +425,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       cancelled = true;
       clearTimeout(retry);
     };
-  }, [userId, isRealUser, userDb, accountChecks]);
+  }, [userId, isRealUser, isConfirmed, userDb, accountChecks]);
 
   const resolveReconciliation = useCallback(
     async (proceed: boolean) => {
       // The session can end while the question is on screen.
       if (!mountedRef.current) return;
       setNeedsReconciliation(false);
+      setIsAnswering(true);
       try {
         if (!proceed) {
           await onSignOut?.();
@@ -417,6 +444,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         await changeDataOwner(db, userId, wipeAccountData);
         await hydrateUserStores(db);
         setSettledDb(db);
+        setIsAnswering(false);
       } catch (err) {
         if (!mountedRef.current) return;
         captureException(err, { tags: { type: "account_switch" } });
@@ -434,6 +462,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
     async (choice: SyncChoice) => {
       if (!userDb) return;
       setNeedsFirstSyncChoice(false);
+      setIsAnswering(true);
       try {
         if (choice === "use-cloud") await requireCloud();
         await changeDataOwner(userDb, userId, async (tx) => {
@@ -443,6 +472,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         });
         if (choice === "use-cloud") await hydrateUserStores(userDb);
         setSettledDb(userDb);
+        setIsAnswering(false);
       } catch (err) {
         if (!mountedRef.current) return;
         if (!isNetworkError((err as Error).cause))
@@ -450,6 +480,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         const reason = err instanceof Error ? err.message : String(err);
         setSwitchError(`That did not work: ${reason}`);
         setNeedsFirstSyncChoice(true);
+        setIsAnswering(false);
       }
     },
     [userId, userDb, requireCloud],
@@ -824,7 +855,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   useEffect(() => {
     if (bgDownloadsTriggered.current) return;
-    if (!isRealUser) {
+    if (!isRealUser || isWaiting) {
       bgDownloadsTriggered.current = true;
       triggerBackgroundDownloads();
       return;
@@ -837,12 +868,12 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       bgDownloadsTriggered.current = true;
       triggerBackgroundDownloads();
     }
-  }, [syncStatus, lastSyncAt, lastError, triggerBackgroundDownloads, isRealUser]);
+  }, [syncStatus, lastSyncAt, lastError, triggerBackgroundDownloads, isRealUser, isWaiting]);
 
   return (
     <SyncContext.Provider
       value={{
-        syncStatus,
+        syncStatus: isWaiting ? "disabled" : syncStatus,
         syncProgress,
         syncLabel,
         lastSyncAt,
@@ -864,9 +895,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         resolveReconciliation,
         needsFirstSyncChoice,
         resolveFirstSyncChoice,
+        isAnswering,
       }}
     >
-      <UserDbContext.Provider value={isRealUser && !reconciled ? null : userDb}>
+      {/* The screens start afresh after the wait, as they do after a sign-in. */}
+      <UserDbContext.Provider
+        key={String(hasWaited)}
+        value={isRealUser && !reconciled && !isWaiting ? null : userDb}
+      >
         {children}
       </UserDbContext.Provider>
     </SyncContext.Provider>

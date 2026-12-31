@@ -89,7 +89,7 @@ vi.mock("@/db/user-provider", () => ({ UserDatabaseProvider: passThrough }));
 vi.mock("@/db/sync-provider", () => ({ SyncProvider: passThrough, useSync: () => ({}) }));
 vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: nothing }));
 vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: nothing }));
-vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: nothing }));
+vi.mock("@/components/AccountQuestion", () => ({ AccountQuestion: passThrough }));
 vi.mock("@/components/AiConsent", () => ({ AiConsent: nothing }));
 vi.mock("@/components/AssociationBackfill", () => ({ AssociationBackfill: nothing }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ GlobalErrorHandler: passThrough }));
@@ -98,7 +98,7 @@ vi.mock("@/components/DbRecoveryScreen", () => ({ setRecoverySignedIn() {} }));
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
 vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));
 vi.mock("@/lib/confirm", () => ({ confirm: async () => true }));
-vi.mock("@/lib/sentry", () => ({ initSentry() {}, setSentryUser() {}, captureException() {} }));
+vi.mock("@/lib/sentry", () => ({ initSentry() {}, captureException() {} }));
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },
   AppState: { addEventListener: () => ({ remove() {} }) },

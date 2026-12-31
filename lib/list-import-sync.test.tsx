@@ -16,7 +16,7 @@ vi.mock("@/db/turso-client", () => ({
   createTursoClient: () => dbs.cloud,
   isSyncEnabled: () => true,
 }));
-vi.mock("@/lib/turso-token", () => ({ getTursoToken: async () => "token" }));
+vi.mock("@/lib/turso-token", () => ({ getCloudAccess: async () => ({ jwt: "token", url: "" }) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => dbs.user }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ triggerBackgroundDownloads() {} }) }));
 vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
@@ -84,7 +84,7 @@ it("waits for the sync, and both finish", async () => {
   const { writing, release } = holdSync();
   const { result, unmount } = renderHook(() => useSync(), {
     wrapper: ({ children }) => (
-      <SyncProvider userId="user" getToken={async () => "token"}>
+      <SyncProvider userId="user" isAccountConfirmed getToken={async () => "token"}>
         {children}
       </SyncProvider>
     ),

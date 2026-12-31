@@ -420,7 +420,7 @@ export default function SettingsScreen() {
               size="sm"
               label={syncStatus === "syncing" ? "Syncing..." : "Sync Now"}
               onPress={() => triggerSync(true)}
-              disabled={syncStatus === "syncing"}
+              disabled={syncStatus === "syncing" || syncStatus === "disabled"}
               className="mb-2"
             />
             {lastError && (

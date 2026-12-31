@@ -15,7 +15,7 @@ import { isEdit } from "@/db/web-lock";
 import type * as SQLite from "expo-sqlite";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
-vi.mock("@/lib/sentry", () => ({ captureException: () => {}, captureMessage: () => {} }));
+vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 let db: WrappedUserDb & { close: () => void };
 
