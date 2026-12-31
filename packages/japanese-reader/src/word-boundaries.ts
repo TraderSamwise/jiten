@@ -160,5 +160,14 @@ export function makeWordBoundaries(text: string) {
       whole.cost[start] + asOneWord(start, end, isPhrase, isCommon) + last(text.slice(end));
     return withAnswer - whole.cost[text.length] > MARGIN;
   };
-  return { isCut, isPart, crosses, joins };
+  /** Whether what a span leaves of the words at its ends are words too: も and に of もうそのように, but not わ of わたしにする. */
+  const leavesWords = (start: number, end: number) => {
+    divideOnce();
+    const isWordOrNothing = (from: number, to: number) =>
+      from === to || (to - from === 1 && isLetterWord(text, from));
+    const front = words.find(([from, to]) => from < start && start < to);
+    const back = words.find(([from, to]) => from < end && end < to);
+    return isWordOrNothing(front?.[0] ?? start, start) && isWordOrNothing(end, back?.[1] ?? end);
+  };
+  return { isCut, isPart, crosses, joins, leavesWords };
 }

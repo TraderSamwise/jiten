@@ -3081,17 +3081,18 @@ function boundariesOf(text: string, { boundaries }: TapCaches) {
 }
 
 /**
- * Whether an answer is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. Five letters
- * do not make one by chance, うそのよう.
+ * Whether an answer is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. One that is
+ * seldom so has to be long, and to leave no scraps of the words at its ends, うそのよう.
  */
-function isPhraseAsWritten({ deinflectReasons, entries, matchedText }: LookupResult): boolean {
+function isPhraseAsWritten(
+  { deinflectReasons, entries, matchedText }: LookupResult,
+  leavesWords: () => boolean,
+): boolean {
+  if (deinflectReasons.length > 0) return false;
+  const phrases = entries.filter(isFunctionWord);
   return (
-    deinflectReasons.length === 0 &&
-    entries.some(
-      (entry) =>
-        isFunctionWord(entry) &&
-        (entry.common || isWrittenInKana(entry) || matchedText.length >= 5),
-    )
+    phrases.some((entry) => entry.common || isWrittenInKana(entry)) ||
+    (phrases.length > 0 && matchedText.length >= 5 && leavesWords())
   );
 }
 
@@ -3116,11 +3117,11 @@ async function tapOnce(
   for (let found = first; found.length > 0; found = await walk()) {
     const { matchStart = tapOffset, matchedText } = found[0];
     const end = matchStart + matchedText.length;
-    if (
-      found === first &&
-      !boundaries.isCut(matchStart, end, isPhraseAsWritten(found[0]), !!found[0].entries[0]?.common)
-    )
-      return found;
+    if (found === first) {
+      const isPhrase = isPhraseAsWritten(found[0], () => boundaries.leavesWords(matchStart, end));
+      const isCommon = !!found[0].entries[0]?.common;
+      if (!boundaries.isCut(matchStart, end, isPhrase, isCommon)) return found;
+    }
     if (found !== first && !boundaries.crosses(matchStart, end)) {
       // 風波 ふうは is seldom meant by ふう|は. ある of じゃ|あるまい is right, but おか of おかげ is found before おかげ.
       const isDoubtful =
