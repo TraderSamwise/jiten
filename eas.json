@@ -18,9 +18,6 @@
         "buildConfiguration": "Release",
         "image": "sdk-54"
       },
-      "env": {
-        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
-      },
       "distribution": "store",
       "autoIncrement": false,
       "channel": "testflight"
@@ -33,9 +30,6 @@
       },
       "android": {
         "image": "latest"
-      },
-      "env": {
-        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       },
       "distribution": "store",
       "autoIncrement": false,

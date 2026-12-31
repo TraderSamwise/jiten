@@ -71,6 +71,7 @@ import {
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
+  readingBehindNoun,
   suffixOfKanji,
   wordsAskedInFront,
   type Front,
@@ -81,24 +82,29 @@ import {
   commonerFirst,
   entryInflects,
   isCommonWordFor,
+  isFunctionWord,
   isOnlyCounter,
+  isPhraseAsWritten,
   isSuffix,
   isTail,
+  isWrittenInKana,
   kanaFit,
   ownsKanji,
   scoreKanaSpelling,
   sortByScoreAndUse,
-  USUAL_READING,
+  type Usage,
   usageOfForm,
+  USUAL_READING,
   withoutImpossibleForms,
   wordOfLoneKanji,
-  type Usage,
 } from "./usage";
 import {
+  isNounBeforeSuru,
   fullSpelling,
   isByFullSpelling,
   isNounInstead,
   isOnlyShort,
+  nounBeforeSuru,
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
@@ -122,6 +128,7 @@ import {
   wordsInFront,
   readingOfThis,
 } from "./word-and-particle";
+import { makeWordBoundaries } from "./word-boundaries";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 
@@ -458,7 +465,10 @@ function sortEntriesForMatchedSurface(
     word !== matchedText || SURU_BEHIND.test(after),
     isOfNumber(before.slice(-1)),
   );
-  return hasKanji(matchedText) ? sorted : meantFirst(sorted, word, before, after);
+  if (!hasKanji(matchedText)) return meantFirst(sorted, word, before, after);
+  const asSuffix = readingBehindNoun(matchedText, () => before, after);
+  const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
+  return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
 
 function scoreSingleKanjiEntryForTap(
@@ -857,6 +867,7 @@ interface TapCaches {
   kanji: Map<string, KanjiReadingRecord>;
   hints: Map<string, CounterHint | null>;
   readings: Map<string, SpanReadings>;
+  boundaries: Map<string, ReturnType<typeof makeWordBoundaries>>;
 }
 
 /** What a span can be before the dictionary is asked. A number in digits goes between the two. */
@@ -871,6 +882,7 @@ function makeTapCaches(dictDb: ReaderSqlDb): TapCaches {
     kanji: new Map(),
     hints: new Map(),
     readings: new Map(),
+    boundaries: new Map(),
   };
 }
 
@@ -1318,6 +1330,25 @@ async function isEndOfNoun(
   return false;
 }
 
+/** Whether 指示す, a rare spelling of さししめす, is rather the common noun 指示 with する. */
+async function isNounWithSuru(
+  verb: string,
+  onPage: string,
+  lookupOnce: LookupWord,
+): Promise<boolean> {
+  const noun = nounBeforeSuru(verb, onPage);
+  if (!noun) return false;
+  const spelled = (entry: ReaderDictEntry, word: string) => ({
+    kana: entry.kana[0]?.text ?? "",
+    common: entry.common,
+    isUsual: isCommonWordFor(entry, word) || entry.kanji[0]?.text === word,
+  });
+  const verbs = (await lookupOnce(verb)).map((entry) => spelled(entry, verb));
+  if (verbs.length === 0) return false;
+  const nouns = (await lookupOnce(noun)).filter(entryTakesSuru);
+  return nouns.some((entry) => verbs.every((each) => isNounBeforeSuru(each, spelled(entry, noun))));
+}
+
 async function withoutNouns(
   candidates: TapCandidate[],
   before: string,
@@ -1326,6 +1357,7 @@ async function withoutNouns(
 ): Promise<TapCandidate[]> {
   const kept: TapCandidate[] = [];
   for (const candidate of candidates) {
+    if (await isNounWithSuru(candidate.word, onPage, lookupOnce)) continue;
     const isShort = fullSpelling(candidate.word) !== null;
     if (isShort && (await isEndOfNoun(candidate, before, onPage, lookupOnce))) continue;
     kept.push(candidate);
@@ -1392,11 +1424,6 @@ const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
 
 function isExpression({ senses }: ReaderDictEntry): boolean {
   return !!senses[0]?.partOfSpeech?.includes("exp");
-}
-
-/** First of all a particle, a form of だ or an expression, as に就いて. */
-function isFunctionWord({ senses }: ReaderDictEntry): boolean {
-  return !!senses[0]?.partOfSpeech?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag));
 }
 
 function isConjunction({ senses }: ReaderDictEntry): boolean {
@@ -1734,8 +1761,9 @@ async function findOkuriganaStarts(
       let inflects = false;
       for (const candidate of words) {
         const { word, viaSuru } = candidate;
-        if (await isEndOfNoun(candidate, text.slice(0, head), text.slice(head), lookupOnce))
-          continue;
+        const onPage = text.slice(head);
+        if (await isEndOfNoun(candidate, text.slice(0, head), onPage, lookupOnce)) continue;
+        if (await isNounWithSuru(word, onPage, lookupOnce)) continue;
         let entries = await lookupOnce(word);
         // 始て is no form of 始る, and its て a word of its own.
         if (isOnlyShort(word)) {
@@ -2942,8 +2970,6 @@ async function isVerbBehindKanji(
   return true;
 }
 
-const isWrittenInKana = ({ kanji, senses }: ReaderDictEntry) =>
-  kanji.length === 0 || !!senses[0]?.misc?.includes("uk");
 const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
   !!senses[0]?.partOfSpeech?.some((tag) => tags.test(tag));
 /** Verbs and adjectives of JLPT N5 and N4, which pages write in kana though they have kanji: よい, くる, つく. */
@@ -3076,7 +3102,16 @@ function offersOfForm(offers: Offer[], formOf: string | null): Offer[] {
   return [{ ...meant, score, result: { ...meant.result, entries: [...entries.values()] } }];
 }
 
-/** What `smartLookupWithOffset` finds before it asks the next character. */
+function boundariesOf(text: string, { boundaries }: TapCaches) {
+  const known = boundaries.get(text) ?? makeWordBoundaries(text);
+  boundaries.set(text, known);
+  return known;
+}
+
+/**
+ * What `smartLookupWithOffset` finds before it asks the next character. An answer that is cut out of the words of the
+ * page is refused and the next one taken, and kept only if there is no other.
+ */
 async function tapOnce(
   text: string,
   tapOffset: number,
@@ -3084,6 +3119,48 @@ async function tapOnce(
   extDb: ReaderSqlDb | null | undefined,
   precomputedOkuriganaStarts: ReadonlySet<number> | undefined,
   caches: TapCaches,
+): Promise<LookupResult[]> {
+  const boundaries = boundariesOf(text, caches);
+  const refused = new Set<string>();
+  const walk = () =>
+    longestFromTap(text, tapOffset, dictDb, extDb, precomputedOkuriganaStarts, caches, refused);
+  const first = await walk();
+  let doubtful: LookupResult[] | undefined;
+  for (let found = first; found.length > 0; found = await walk()) {
+    const { matchStart = tapOffset, matchedText } = found[0];
+    const end = matchStart + matchedText.length;
+    if (found === first) {
+      const { deinflectReasons, entries } = found[0];
+      const isPhrase = isPhraseAsWritten(matchedText, deinflectReasons, entries, () =>
+        boundaries.leavesWords(matchStart, end),
+      );
+      const isCommon = !!entries[0]?.common;
+      if (!boundaries.isCut(matchStart, end, isPhrase, isCommon)) return found;
+    }
+    if (found !== first && !boundaries.crosses(matchStart, end)) {
+      // 風波 ふうは is seldom meant by ふう|は. ある of じゃ|あるまい is right, but おか of おかげ is found before おかげ.
+      const isDoubtful =
+        boundaries.isPart(matchStart, end) ||
+        (boundaries.joins(matchStart, end) &&
+          !found[0].entries.some((e) => e.common || isFunctionWord(e)));
+      if (!isDoubtful) return found;
+      if (matchedText.length > 1) doubtful ??= found;
+    }
+    if (refused.has(`${matchStart}:${matchedText.length}`)) break;
+    refused.add(`${matchStart}:${matchedText.length}`);
+  }
+  return doubtful ?? first;
+}
+
+/** The best word around a tap, from the longest span to the shortest. */
+async function longestFromTap(
+  text: string,
+  tapOffset: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  precomputedOkuriganaStarts: ReadonlySet<number> | undefined,
+  caches: TapCaches,
+  refused: ReadonlySet<string>,
 ): Promise<LookupResult[]> {
   const negativeScopeParticle = await lookupNegativeScopeParticleAtTap(text, tapOffset, dictDb);
   if (negativeScopeParticle) return [asWordLookupResult(negativeScopeParticle)];
@@ -3272,7 +3349,7 @@ async function tapOnce(
       // answer: 死ぬまで has no span starting at its ぬ. Scoring it down is not
       // enough, because the walk stops at the first span two characters longer
       // than the best and a condemned span would still shield the rest.
-      if (okuriganaStarts.has(start)) continue;
+      if (okuriganaStarts.has(start) || refused.has(`${start}:${len}`)) continue;
       const substr = text.slice(start, start + len);
       if (startsInHiraganaAndReachesKatakana(substr, text.slice(start + len, start + len + 2)))
         continue;
@@ -3643,6 +3720,11 @@ async function autoTapOnce(
       !isSeveralWordsSomewhere(matchedText) &&
       !isSeveralWordsInKana(matchedText) &&
       !beginsInsideSoreNi(text, matchStart ?? 0) &&
+      !boundariesOf(text, caches).isCut(
+        matchStart ?? 0,
+        (matchStart ?? 0) + matchedText.length,
+        true,
+      ) &&
       !beginsWithEnding(text.slice(0, matchStart ?? 0), matchedText),
   );
   const nameResults =

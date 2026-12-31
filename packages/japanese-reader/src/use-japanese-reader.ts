@@ -47,6 +47,7 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
+import { prepareWordCosts } from "./word-boundaries";
 import type {
   LookupResult,
   ReaderBookRecord,
@@ -512,6 +513,10 @@ export function useJapaneseReader({
     readerNameFurigana,
     sourceFuriganaEnabled,
   ]);
+
+  useEffect(() => {
+    prepareWordCosts();
+  }, []);
 
   useEffect(() => {
     bookmarkMembershipRef.current = bookmarks ?? null;

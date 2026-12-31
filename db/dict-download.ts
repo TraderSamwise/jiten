@@ -12,6 +12,7 @@ import {
 import { forgetNotStored, NotStoredError } from "./not-stored";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
 import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
+import { partsOf } from "@/lib/file-parts";
 import { withLimit } from "@/lib/with-limit";
 
 /** With an `update` it is about one that is offered beside the dictionary in use. */
@@ -318,11 +319,10 @@ async function clearStaleWebData(oldFormat: number): Promise<void> {
 /** A download from which nothing more comes would otherwise stay on the screen for ever. */
 const STALL_LIMIT_MS = 30_000;
 
-async function fetchChunks(
+async function fetchBody(
   label: string,
   url: string,
-  sizeBytes: number,
-  onProgress?: (progress: number) => void,
+  onBytes: (count: number) => void,
 ): Promise<Uint8Array[]> {
   const request = new AbortController();
   const orStall = <T>(step: Promise<T>) => withLimit(step, STALL_LIMIT_MS, () => request.abort());
@@ -337,14 +337,45 @@ async function fetchChunks(
   if (!reader) throw new Error("ReadableStream not supported");
 
   const chunks: Uint8Array[] = [];
-  let received = 0;
   while (true) {
     const { done, value } = await orStall(reader.read());
     if (done) return chunks;
     chunks.push(value);
-    received += value.length;
-    onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
+    onBytes(value.length);
   }
+}
+
+const sizeOf = (chunks: Uint8Array[]) => chunks.reduce((sum, { length }) => sum + length, 0);
+
+/** By label, the parts that arrived of a file whose download broke off. The next try goes on there. */
+const arrivedParts = new Map<string, { url: string; parts: Uint8Array[][] }>();
+
+async function fetchChunks(
+  label: string,
+  url: string,
+  sizeBytes: number,
+  onProgress?: (progress: number) => void,
+): Promise<Uint8Array[]> {
+  let received = 0;
+  const onBytes = (count: number) => {
+    received += count;
+    onProgress?.(sizeBytes > 0 ? Math.min(1, received / sizeBytes) : 0);
+  };
+  const parts = partsOf(url, sizeBytes);
+  if (!parts) return fetchBody(label, url, onBytes);
+
+  const before = arrivedParts.get(label);
+  // A list of its own, as an earlier try can still be under way in a tree that was replaced.
+  const arrived = before?.url === url ? [...before.parts] : [];
+  arrivedParts.set(label, { url, parts: arrived });
+  onBytes(sizeOf(arrived.flat()));
+  for (const part of parts.slice(arrived.length)) {
+    const chunks = await fetchBody(label, part.url, onBytes);
+    if (sizeOf(chunks) !== part.sizeBytes) throw new NotWholeError();
+    arrived.push(chunks);
+  }
+  arrivedParts.delete(label);
+  return arrived.flat();
 }
 
 async function downloadWeb(

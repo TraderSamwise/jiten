@@ -50,13 +50,20 @@ import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
-import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
+import {
+  fullSpelling,
+  isNounBeforeSuru,
+  isNounInstead,
+  nounBeforeSuru,
+  withoutShortRivals,
+} from "./short-okurigana";
 import {
   frontOfKanji,
   isNameAndKun,
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
+  readingBehindNoun,
   suffixOfKanji,
   type FrontKind,
 } from "./suffix-behind-noun";
@@ -76,6 +83,7 @@ import {
 } from "./usage";
 import {
   beginsWithHourAndParticle,
+  cutsFormOfEat,
   isGreeting,
   isSeveralWordsHere,
   mataAndWord,
@@ -240,6 +248,7 @@ export interface DictMatch {
    * word is what let the apricot outrank a character's name.
    */
   commonForm: boolean;
+  headsEntry: boolean;
   jlptLevel: number | null;
   irregularReading: boolean;
   /** Null for a noun, see `usageOf`. */
@@ -258,6 +267,8 @@ export interface DictMatch {
 interface WordMatch extends DictMatch {
   /** The same among the entries that take an ending, 向う is むこう and 向って むかって. Null if none does. */
   withEnding: (candidate: SearchWord) => DictMatch | null;
+  /** The same among the nouns that take する, 立直 たてなおし and not リーチ. Null if none does. */
+  withSuru: () => DictMatch | null;
   /** The same among the entries with this reading, 二時 as にじ and not ふたとき. Null if none has it. */
   readAs: (kana: string) => DictMatch | null;
   endsCount: boolean;
@@ -545,6 +556,7 @@ async function batchLookup(
         kanaForm: kana,
         common,
         commonForm: commonForms.has(`${id}\u0000${kanjiForm}`),
+        headsEntry,
         jlptLevel: entryJlpt.get(id) ?? null,
         irregularReading: entryIrregular.get(id) ?? false,
         usage,
@@ -585,13 +597,18 @@ async function batchLookup(
       const taking = ids.filter((id) => takesEnding(typeMaskOf(id), candidate) || isNoun(id));
       return onPage(taking.length === ids.length ? best : bestMatchOf(word, taking));
     };
+    const withSuru = () => {
+      const isSuru = (id: number) =>
+        entrySenses.get(id)?.some(({ partOfSpeech }) => partOfSpeech.some((t) => /^vs/.test(t)));
+      return bestMatchOf(word, ids.filter(isSuru));
+    };
     const readAs = (kana: string) =>
       bestMatchOf(
         word,
         ids.filter((id) => entryKana.get(id)?.includes(kana)),
       );
     const endsCount = entries.some((entry) => entry.common && !isTail(entry));
-    return { ...onPage(best), withEnding, readAs, endsCount, asSuffix, frontKind };
+    return { ...onPage(best), withEnding, withSuru, readAs, endsCount, asSuffix, frontKind };
   };
 
   for (const written of searchWords) {
@@ -1045,6 +1062,16 @@ export async function resolveFuriganaBatch(
     withoutCounts("names that can be counts", error, new Map<string, CounterMatch>()),
   );
 
+  const spelled = ({ kanaForm, common, commonForm, headsEntry }: DictMatch) => ({
+    kana: kanaForm,
+    common,
+    isUsual: commonForm || headsEntry,
+  });
+  const isNounWithSuru = (verb: string, onPage: string, found: DictMatch) => {
+    const noun = lookupMap.get(nounBeforeSuru(verb, onPage) ?? "")?.withSuru();
+    return !!noun && isNounBeforeSuru(spelled(found), spelled(noun));
+  };
+
   // Resolve each surface
   const result: Record<string, FuriganaEntry> = {};
   const resolved = new Map<string, FuriganaEntry>();
@@ -1052,13 +1079,19 @@ export async function resolveFuriganaBatch(
   for (const surface of surfaces) {
     const candidates = surfaceToDeinflected.get(surface)!.flatMap((candidate) => {
       const listed = lookupMap.get(candidate.word);
-      if (!listed) return [];
+      if (!listed || isNounWithSuru(candidate.word, surface, listed)) return [];
       // As it is written, or a form of 来る that no rule has but that can be read, 来れてない.
       if (candidate.entryMask === ANY_TYPE_MASK || readingInSurface(surface, listed) !== null) {
         return [{ ...candidate, found: listed, isForm: true }];
       }
       const found = listed.withEnding(candidate) ?? listed;
       const isForm = takesEnding(found.typeMask, candidate);
+      // 消すた of 消すため and 消すよう are of 消す and not of 消する, which goes on with る, れ or りゃ, 関すりゃ.
+      const isOfSu =
+        candidate.word.endsWith("する") &&
+        surface.startsWith(candidate.word.slice(0, -1)) &&
+        !/^[るれり]/.test(surface.slice(candidate.word.length - 1));
+      if (!isForm && isOfSu) return [];
       // 重た of 重たい is no form of 重る, 重なる, and 始て none of 始る.
       if (!isForm && listed.asListed !== undefined) {
         return listed.asListed ? [{ ...candidate, found: listed.asListed, isForm }] : [];
@@ -1266,6 +1299,10 @@ export async function resolveFuriganaBatch(
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
     if (isCommonWord) entry.isCommonWord = true;
+    const verbInSu = surface.replace(/せ$/, "す");
+    const spelledSo = lookupMap.get(verbInSu);
+    if (spelledSo && isNounWithSuru(verbInSu, `${verbInSu}べ`, spelledSo))
+      entry.verbLikeNoun = verbInSu;
     if (!useName && bestWordMatch && fullSpelling(bestWordMatch.deinflectedWord)) {
       entry.shortSpelling = bestWordMatch.deinflectedWord;
     }
@@ -1845,6 +1882,9 @@ export function applyFuriganaToHtml(
         if (cutsKanjiWord(following, 0, surface.length, isCommonWord, isVerbForm)) continue;
         const behind = (length: number) =>
           characterBehind(html, advanceHtmlPastChars(html, i, length));
+        if (cutsFormOfEat(surface, textBehind)) continue;
+        const verbInSu = entry.verbLikeNoun;
+        if (verbInSu && nounBeforeSuru(verbInSu, surface + textBehind)) continue;
         const isKanaRow = /^[ぁ-ん]行$/.test(surface);
         if (isKanaRow && !/^ ?\n/.test(behind(2)) && NO_KANA_ROW.test(following.slice(2))) continue;
         // この設定は行全体に is a whole line, and so are た行以外 and ら行以降 behind another word.
@@ -1900,6 +1940,10 @@ export function applyFuriganaToHtml(
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
+            readingBehindNoun(surface, () => textOfLineBefore(html, at), textBehind)?.slice(
+              0,
+              -1,
+            ) ??
             entry.reading;
           out += withReading(baseText, reading);
           if (isLone && surfaceChars.length === 1)
