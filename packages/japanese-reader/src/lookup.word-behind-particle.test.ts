@@ -191,6 +191,7 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["やって[もむだ]だけど。", ["も", "むだ"]],
     ["悪人[とはいえない]。", ["とは", "いえない"]],
     ["十分[とはいえません]。", ["とは", "いえません"]],
+    ["悪い[とは言えない]。", ["とは", "言えない"]],
     ["からだの[がんだ]。", ["がん", "んだ"]],
   ])("%s is a particle and a word", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
@@ -202,6 +203,9 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["[とはいえ]、難しい。", ["とはいえ"]],
     ["[とはいえ]なかなか難しい。", ["とはいえ"]],
     ["春[とはいえ]寒い。", ["とはいえ"]],
+    ["[とはいえ]ないよりはましだ。", ["とはいえ"]],
+    ["春[とはいえ]まいにち寒い。", ["とはいえ"]],
+    ["お酒[のむ]だろう。", ["のむ"]],
     ["からだ[めだつ]。", ["めだつ"]],
     ["足[もむ]だけでいい。", ["もむ"]],
   ])("%s keeps its word", async (sentence, words) => {

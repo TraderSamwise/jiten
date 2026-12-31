@@ -88,6 +88,8 @@ export function beginsInsideSoreNi(text: string, at: number): boolean {
   );
 }
 
+const SAY_NOT = /^(?:ない|なか(?:った|ろ)|なく(?!て?は)|ません|まい(?![ぁ-ん]))/;
+
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
  * of its clause, 「今日は。」. そこで and それに are mostly several behind a comma too, 家を建て、そこで暮らす, but not
@@ -97,9 +99,9 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
   // また上 and また木, 股上 and 股木, are written with 股.
   if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
-  // 悪人とはいえない is と, は and a form of 言う, but とはいえなかなか is not.
-  if (word === "とはいえ")
-    return /^(?:ない|なか(?:った|ろ)|なく(?!て?は)|ま(?:せん|い))/.test(after);
+  // 悪人とはいえない is と, は and a form of 言う, but とはいえなかなか and a sentence that begins with とはいえ are not.
+  if (/^とは[い言]え$/.test(word))
+    return /[\p{L}\p{N}」』）]$/u.test(before) && SAY_NOT.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {
@@ -219,7 +221,7 @@ function cutsYou(text: string, start: number, end: number): boolean {
 
 /** どう, そう and こう before なる, でした, でしょう and だった, and だめ before だ and です, but not からだ|めだつ. */
 const DOU_OR_DAME =
-  /^(?:[どそこ]う(?:な[るっりられろ]|で[しい]|だ[っろ])|だめ(?:だ(?![つちたて])|で))/;
+  /^(?:[どそこ]う(?:な[るっりられろ]|で[しい]|だ[っろ])|だめ(?:だ(?![つちたて])|で(?!た)))/;
 
 /** Whether a span begins on the second letter of どう or だめ: 唸る in ど|うなる, 腕 in ど|うでした, 目立つ in だ|めだった. */
 function beginsInsideDouOrDame(text: string, start: number, end: number): boolean {

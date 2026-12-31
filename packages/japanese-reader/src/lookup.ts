@@ -2830,7 +2830,7 @@ const isOftenBehindParticle = ({ word, reasons }: TapCandidate) =>
   !reasons.includes("potential") &&
   !(word === "ある" && reasons.some((reason) => reason.startsWith("te-iru")));
 
-/** What a span may go on with behind どう and どうして: 波動 with する in は|どう|する and は|どうして|いる. */
+/** What a span may go on with behind a usual word: 波動 with する in は|どう|する, and は|どうして|いる. */
 const SURU_OR_IRU = /^(?:する|し[てたよなま]|でき|い?[るた]|い[てなま])/;
 
 /** Forms of する, which are too short and too many to be found as the word behind a particle. */
@@ -2860,10 +2860,11 @@ async function findWordBehindParticle(
   start: number,
   { lookupOnce, prefetch }: TapCaches["entries"],
 ): Promise<Omit<WordBehindParticle, "front">> {
-  // No word begins with ん or っ: 癌 in からだの|がん|だ is not が and んだ. And 足もむだけ is 揉む and だけ.
+  // No word begins with ん or っ: 癌 in からだの|がん|だ is not が and んだ. And 足もむだけ is 揉む, 酒のむだろう 飲む.
   const kana =
-    /^(?![んっぁぃぅぇぉゃゅょー]|むだけ(?!ど))[ぁ-ゖー]{2,8}/.exec(text.slice(start + 1))?.[0] ??
-    "";
+    /^(?![んっぁぃぅぇぉゃゅょー]|むだ(?:け(?!ど)|ろ))[ぁ-ゖー]{2,8}/.exec(
+      text.slice(start + 1),
+    )?.[0] ?? "";
   const words: { end: number; candidate: TapCandidate }[] = [];
   for (let length = kana.length; length >= 2; length--) {
     for (const candidate of deinflect(kana.slice(0, length))) {
