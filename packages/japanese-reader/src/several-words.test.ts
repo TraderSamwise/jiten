@@ -33,12 +33,12 @@ const word = ({ matchedText, entries: [top] }: LookupResult) =>
   top ? `${matchedText} ${top.kana[0].text}` : `${matchedText} (a name)`;
 
 /** The words that a tap finds on each character in brackets, once each. */
-async function taps(sentence: string, lookup = smartLookupWithOffset) {
+async function taps(sentence: string, lookup = smartLookupWithOffset, words = wrap(dict!)) {
   const [before, part] = sentence.split(/[[\]]/);
   const text = sentence.replace(/[[\]]/g, "");
   const found = new Set<string>();
   for (let i = 0; i < part.length; i++) {
-    const [top] = await lookup(text, before.length + i, wrap(dict!), wrap(ext!));
+    const [top] = await lookup(text, before.length + i, words, wrap(ext!));
     found.add(word(top));
   }
   return [...found];
@@ -784,6 +784,7 @@ describe.skipIf(!hasBothDbs)(
       ["おもしろい[とこ]ろが好きだ。", "ところ ところ"],
       ["静か[な]ところに住む。", "な だ"],
       ["みんなの[おかげ]です。", "おかげ おかげ"],
+      ["みんなのおかげ[です]。", "です です"],
       ["あなたの[おかげ]だ。", "おかげ おかげ"],
       ["再会できた[という]ことは、嬉しい。", "という という"],
       ["これは[なん]ですか。", "なん なん"],
@@ -801,6 +802,12 @@ describe.skipIf(!hasBothDbs)(
       ["もう[それ]で十分だ。", "それ それ"],
       ["[それで]すっかり忘れていた。", "それで それで"],
       ["[おととい]うちに来た。", "おととい おととい"],
+      ["[ふとい]うどんが好きだ。", "ふとい ふとい"],
+      ["とうふ[という]食べ物だ。", "という という"],
+      ["[てくだ]さえ通じない。", "てくだ てくだ"],
+      ["ここに[きて]ください。", "きて くる"],
+      ["ここに[きて]くださりありがとう。", "きて くる"],
+      ["そふ[という]人だ。", "という という"],
       ["母が[ある]ときこう言った。", "あるとき あるとき"],
       ["おか[げん]はいかがですか。", "かげん かげん"],
       ["痛みも[う]そのように消えた。", "うそのよう うそのよう"],
@@ -818,6 +825,20 @@ describe.skipIf(!hasBothDbs)(
     ])("%s is %s", async (sentence, expected) => {
       for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
         expect(await taps(sentence, lookup)).toEqual([expected]);
+    });
+
+    /** The small dictionary, which a new user starts with, has おかげで and not おかげ. */
+    it("おかげです is おかげで also without the word おかげ", async () => {
+      const whole = wrap(dict!);
+      const without = (params: unknown[] = []) =>
+        params.map((one) => (one === "おかげ" ? "" : one));
+      const small: typeof whole = {
+        getAllAsync: (sql, params) => whole.getAllAsync(sql, without(params)),
+        getFirstAsync: (sql, params) => whole.getFirstAsync(sql, without(params)),
+      };
+      for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+        for (const sentence of ["みんなの[おかげで]す。", "あなたの[おかげで]した。"])
+          expect((await taps(sentence, lookup, small))[0]).toMatch(/^おかげで/);
     });
 
     it.each([

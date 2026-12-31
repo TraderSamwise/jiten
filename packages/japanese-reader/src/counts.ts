@@ -177,9 +177,9 @@ export function counterAtStart(text: string): string | null {
   return COUNTER_NEXT.exec(text)?.[0] ?? null;
 }
 
-/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
+/** How a number is read by itself before a counter or 割る, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
-  if (!COUNTER_NEXT.test(behind)) return null;
+  if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind)) return null;
   if (/^[数數]$/.test(surface)) return "すう";
   const number = numberInKanji(surface);
   return number && kanjiNumeralReading(number);
@@ -214,6 +214,22 @@ export function endsInsideCount(text: string, start: number, end: number): boole
   if (!NUMERAL.test(text.slice(start + 1, end))) return false;
   const count = countAt(text, end - 1);
   return !!count && count.start > start && count.end > end;
+}
+
+/** 6割 in 6割る2 and ６割れば: a number is divided there, and 割 is no tenth. */
+export function endsInsideDivision(span: string, after: string): boolean {
+  return DIVIDED.test(span) && /^[るれ]/.test(after);
+}
+const DIVIDED = new RegExp(`${NUMERAL.source}割$`);
+
+/** Whether the span runs from a sum of money into する, ３００円|しない "costs less": 円 is no noun that takes it, as 勉強 is. */
+export function joinsSumAndSuru(text: string, start: number, end: number): boolean {
+  for (let yen = text.indexOf("円", start); yen >= 0 && yen + 1 < end; ) {
+    const behind = text.slice(yen + 1, yen + 3);
+    if (isOfNumber(text[yen - 1] ?? "") && /^(?:し(?!か)|す[るれ])/.test(behind)) return true;
+    yen = text.indexOf("円", yen + 1);
+  }
+  return false;
 }
 
 /** The count that is all of `surface`. */
