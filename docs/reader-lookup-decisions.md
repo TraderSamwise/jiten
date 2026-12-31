@@ -3972,7 +3972,12 @@ In the count of JTN-285 2.2 of 1,000 taps were too short. いなくなった and
 - **The division has a longer word there**, いちいち for いちい 一位, おいで for おい, たまえ for たま 玉, あくまで for あくま 悪魔. The answer must leave a scrap of that word, or the text must be more than 3 dearer with it, or からい in おしおはからい would be はからい.
 - **The noun is the stem of a verb that goes on**, 書き留め 書留 before た, 駆け出し before た, だらけ before て. The dictionary has both, and the noun as it stands won. Only if the noun really is the stem of the verb found: 集い is none of 集く.
 
-Whatever does not fit leaves the answer as it was. So do a word with は, が, を or も behind it, どれ|も, and a form that is of another verb, できましたら.
+Whatever does not fit leaves the answer as it was. So do は, が, を and も behind a word, どれ|も; か before more kana, いくら|かんがえても and いくら|かわかりますか, but not in いくらかの; たち, 落ちこぼれ|たち; a form of another verb, できましたら; a name with its title, たまえさん; and a word beside one that was not counted.
+
+**Measured:** in Tatoeba 42 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 65 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
+in 1, and 3 were even.
+
+**Accepted:** はるか in はるかに礼をして is はるかに, whose card begins with "by far". いちいちおどろいて keeps 一位, as the text holds a word that was not counted. ごと in 炎のごとく is ごとく, but the card has 五徳, a trivet: wrong before and now.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 

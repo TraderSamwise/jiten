@@ -177,5 +177,5 @@ export function makeWordBoundaries(text: string) {
     const back = words.find(([from, to]) => from < end && end < to);
     return isWordOrNothing(front?.[0] ?? start, start) && isWordOrNothing(end, back?.[1] ?? end);
   };
-  return { isCut, isDearer, isPart, isWord, crosses, joins, leavesWords };
+  return { isCut, isDearer, isPart, isUnsure, isWord, crosses, joins, leavesWords };
 }

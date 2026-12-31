@@ -3101,8 +3101,8 @@ function isPhraseAsWritten(
   );
 }
 
-/** What a verb goes on with behind its stem: 書き留め|た, 駆け出し|ます. */
-const BEHIND_STEM = /^(?:[たてろ]|な[いかくけ]|ま[すしせ]|よう|れば|られ|ちゃ|ず)/;
+/** What a verb goes on with behind its stem: 書き留め|た, 駆け出し|ます, but not the plural of 落ちこぼれ|たち. */
+const BEHIND_STEM = /^(?:た(?!ち)|[てろ]|な[いかくけ]|ま[すしせ]|よう|れば|られ|ちゃ|ず)/;
 const STEM_ENDINGS = new Map(
   [..."いきぎしちにびみり"].map((i, at) => [i, "うくぐすつぬぶむる"[at]]),
 );
@@ -3120,7 +3120,7 @@ function isStemOf(noun: string, { kanji, kana }: ReaderDictEntry): boolean {
 async function longerWord(
   text: string,
   { matchStart = 0, matchedText, deinflectReasons, entries }: LookupResult,
-  { isDearer, isPart, isWord, leavesWords }: ReturnType<typeof makeWordBoundaries>,
+  { isDearer, isPart, isUnsure, isWord, leavesWords }: ReturnType<typeof makeWordBoundaries>,
   refused: Set<string>,
   walk: () => Promise<LookupResult[]>,
 ): Promise<LookupResult[] | null> {
@@ -3129,6 +3129,7 @@ async function longerWord(
   const isShort =
     /^[ぁ-ゖー]{2,}$/.test(matchedText) &&
     isPart(matchStart, end) &&
+    !isUnsure(matchStart, end) &&
     (!leavesWords(matchStart, end) || isDearer(matchStart, end, false, !!entries[0]?.common));
   const isStem = deinflectReasons.length === 0 && BEHIND_STEM.test(text.slice(end));
   if (!isShort && !isStem) return null;
@@ -3142,9 +3143,16 @@ async function longerWord(
       return isStemOf(matchedText, found[0].entries[0]) ? found : null;
     // できました gives way to another form of 出来る, and not to one of てく.
     const isFormOfOther = reasons.length > 0 && found[0].entries[0]?.id !== entries[0]?.id;
-    const isWithParticle = start === matchStart && /^[もはがを]$/.test(text.slice(end, longerEnd));
+    // In いくらかんがえても and いくらかお the か begins the next word, and in いくらかの it does not.
+    const rest = start === matchStart ? text.slice(end, longerEnd) : "";
+    const behind = text.slice(longerEnd);
+    const isWithParticle =
+      /^[もはがを]$/.test(rest) ||
+      (rest === "か" && /^[ぁ-ん]/.test(behind) && !/^[はがをのにもで]/.test(behind));
+    // たまえ in たまえさん is 玉恵, and not 給え.
+    const isNameHere = TITLE_BEHIND_NAME.test(text.slice(longerEnd - 1));
     if (isShort && isWord(start, longerEnd) && start <= matchStart && end <= longerEnd)
-      return isFormOfOther || isWithParticle ? null : found;
+      return isFormOfOther || isWithParticle || isNameHere ? null : found;
     if (refused.has(`${start}:${longer.length}`)) return null;
     refused.add(`${start}:${longer.length}`);
   }

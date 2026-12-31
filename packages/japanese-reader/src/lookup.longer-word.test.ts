@@ -44,6 +44,8 @@ describe.skipIf(!hasBothDbs)("a tap", () => {
     ["父の[ような]人だ。", ["ような"]],
     ["その絵は[さかさま]だ。", ["さかさま"]],
     ["お前こっちへ[おいで]、早く。", ["おいで"]],
+    ["波は[いくらか]小さくなった。", ["いくらか"]],
+    ["[どちらか]が行く。", ["どちらか"]],
   ])("in %s takes the whole word", async (sentence, words) => {
     expect(await taps(sentence, autoLookupWithOffset)).toEqual(words);
     expect(await taps(sentence, smartLookupWithOffset)).toEqual(words);
@@ -53,6 +55,10 @@ describe.skipIf(!hasBothDbs)("a tap", () => {
     ["[どれも]同じだ。", ["どれ"]],
     ["[できましたら]、切手を下さい。", ["できました"]],
     ["お茶の[集いて]", ["集い"]],
+    ["[落ちこぼれたち]が集まる。", ["落ちこぼれ"]],
+    ["[いくらかんがえて]もわからない。", ["いくら"]],
+    ["これは[いくらかわかりますか]。", ["いくら"]],
+    ["おしおは[からい]。", ["からい"]],
   ])("in %s keeps the shorter one", async (sentence, words) => {
     expect((await taps(sentence, autoLookupWithOffset))[0]).toBe(words[0]);
   });
