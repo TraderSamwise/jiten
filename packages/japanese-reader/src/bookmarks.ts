@@ -1,5 +1,6 @@
 import {
   type ReaderKanjiCharacter,
+  BREAKS_LINE,
   classifyReaderReadingPattern,
   characterBehind,
   decodeHtmlEntities,
@@ -100,6 +101,8 @@ function extractVisibleRuns(html: string): VisibleRun[] {
     if (ch === "<") {
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) {
         endRun();
+      }
+      if (BREAKS_LINE.test(/^<\/?([a-z][a-z0-9]*)/i.exec(html.slice(i, i + 12))?.[1] ?? "")) {
         inFront = "";
       }
       if (html.startsWith("<ruby", i)) {
@@ -144,7 +147,7 @@ function extractVisibleRuns(html: string): VisibleRun[] {
       const semi = html.indexOf(";", i);
       if (semi >= 0 && semi - i <= 8) {
         endRun();
-        inFront = "";
+        inFront = decodeHtmlEntities(html.slice(i, semi + 1)).slice(-1);
         i = semi + 1;
         continue;
       }
@@ -405,7 +408,8 @@ export function segmentRun(
       const piece = text.slice(i, i + length);
       const size = count[i + length] - count[i];
       let score: number;
-      if (isWord(piece, run[i - 1] ?? "", run[i + length] ?? "")) score = size * size;
+      if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))
+        score = size * size;
       else if (size === 1 && !isInsidePair(text, i + length)) score = UNKNOWN_CHAR_SCORE;
       else continue;
       const total = score + best[i + length];

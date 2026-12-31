@@ -1648,7 +1648,8 @@ async function spanCutsAWord(
     }
   }
   if (words.length === 0) return false;
-  const found = await lookupMany([...new Set(words)]);
+  // 明す, 明かす, does not cut the name 千明 in 千明すごい.
+  const found = await lookupMany([...new Set(words)].filter((word) => !fullSpelling(word)));
   for (const entries of found.values()) {
     if (entries.some((entry) => entry.common)) return true;
   }

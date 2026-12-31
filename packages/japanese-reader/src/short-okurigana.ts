@@ -40,19 +40,16 @@ export function fullSpelling(word: string): string | null {
 }
 
 /** A number, katakana or letters, behind which a kanji ends a noun: 10％減, バス停 and キリスト教. */
-const ENDS_IN_NOUN = /[ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９%％]$/;
-const KANJI_NUMERAL = /[〇一二三四五六七八九十百千]$/;
+const ENDS_IN_NOUN = /[ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９〇%％]$/;
 /** Words in kana that a noun or a name can stand before: 明すごい but 照すごとく, 冷いくら but 冷いくらい. */
 const WORD_IN_KANA =
-  /^(?:す(?:ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|でに|っか|こし|ばら|みま|ら(?![しん])|てき|やす|わ[っらりるれ]|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い))/;
+  /^(?:す(?:っ|ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|き(?:[でだなじ]|$)|でに|こし|ばら|み?ま[んせな]|いま|んご|ら(?![しん])|てき|やす|わ[っらりるれ]|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い))/;
 /**
  * The same behind し and せ, only at a verb in す, as 恐しか is the start of 恐しかった: 明しか, but 照しかける.
  * And the end of a noun half in kana, 延しょう and 惑せい.
  */
 const WORD_IN_SHI_OR_SE =
-  /^(?:し(?:[ゃゅょ]|か(?![けえねた])|っか|だい|ば[らし]|んど)|せ(?:[いきつ]|ん[ぱせ]|っか|めて))/;
-/** 群 and 教 end nouns that no dictionary lists whole, 古墳群 and 天理教. */
-const ENDS_ANY_NOUN = /[群教]/;
+  /^(?:し(?:[ゃゅょ]|か(?![けえねた])|っ(?!ぱ)|だい|ば[らし]|ん[どじ]|つこ|あわ)|せ(?:[いきつ]|ん[ぱせ]|っか|めて))/;
 
 const isOfOneKanji = (word: string) => /^.[ぁ-ん]+$/u.test(word) && isKanji([...word][0]);
 
@@ -83,29 +80,22 @@ export function isNounInstead(
     const isCutOff = reasons.length === 0 && /^[るれ]/.test(onPage.slice(word.length));
     return isCutOff || WORD_IN_SHI_OR_SE.test(kana) || isBehindKanji || ENDS_IN_NOUN.test(before);
   }
-  // 苦めのコーヒー is にがめ, and 苦めて くるしめて.
-  if (word === "苦む" && /^め(?![らるてたぬず])/.test(kana)) return true;
-  if (!kana.startsWith("って")) return false;
-  if (isBehindKanji && ENDS_ANY_NOUN.test(kanji)) return true;
-  return ENDS_IN_NOUN.test(before) || KANJI_NUMERAL.test(before);
+  // 苦めのコーヒー and 苦めらしい are にがめ, and 苦めて and 苦めらる くるしめ.
+  if (word === "苦む" && /^め(?!ら(?!し)|[るてぬず]|た(?!っぷ))/.test(kana)) return true;
+  // The end of a noun or a name, 宗教って, 古墳群って and 圭助って. 立停って is given up for them.
+  return kana.startsWith("って") && (isBehindKanji || ENDS_IN_NOUN.test(before));
 }
 
-/** The longest noun that the dictionary is asked for, 朝令暮改. */
-const LONGEST_NOUN = 4;
-
-/** The nouns that the kanji could end, for the dictionary to say: 宗教 at 教って, 保冷 at 冷い, まん延 at 延し. */
+/** The nouns that the kanji could end, for the dictionary to say: 保冷 at 冷い, and まん延 at 延し. */
 export function nounsEndingIn(word: string, before: string, onPage: string): string[] {
   if (!mayBeNoun(word)) return [];
   const [kanji] = onPage;
-  const ends = (front: string) => [...front].map((_, i, all) => all.slice(i).join("") + kanji);
-  if (word.endsWith("す")) return ends(/[ぁ-ん]{1,2}$/.exec(before)?.[0] ?? "");
-  if (!onPage.startsWith("って", kanji.length) && !onPage.startsWith("い", kanji.length)) return [];
-  const front: string[] = [];
-  for (const character of [...before].reverse()) {
-    if (!isKanji(character) || front.length === LONGEST_NOUN - 1) break;
-    front.unshift(character);
+  if (word.endsWith("す")) {
+    const [kana = ""] = /[ぁ-ん]{1,2}$/.exec(before) ?? [];
+    return [...kana].map((_, i) => kana.slice(i) + kanji);
   }
-  return ends(front.join(""));
+  const inFront = [...before].at(-1) ?? "";
+  return onPage.startsWith("い", kanji.length) && isKanji(inFront) ? [inFront + kanji] : [];
 }
 
 interface UndoneForm {

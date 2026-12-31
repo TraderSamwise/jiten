@@ -1933,6 +1933,8 @@ function isCutByWord(
     for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
       const entry = furiganaMap.get(text.slice(from, to));
       if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
+      // Nor does 明す, 明かす, cut the name 千明 in 千明すごい.
+      if (entry.shortSpelling) continue;
       const behind = text.slice(word.length, to);
       // 発する does not cut 出発 in 出発する.
       if (isParticleBehindSuffix(behind) || behind === "する") continue;

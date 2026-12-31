@@ -61,7 +61,12 @@ describe("the list of short spellings", () => {
     ["延す", "延し", "隣へ", "ょうした"],
     ["惑す", "惑せ", "その", "い"],
     ["群る", "群って", "古墳", ""],
+    ["助る", "助って", "友の圭", ""],
+    ["群る", "群って", "第〇", ""],
+    ["改る", "改って", "朝令暮", ""],
+    ["照す", "照す", "隣の", "みません"],
     ["苦む", "苦め", "少し", "のコーヒー"],
+    ["苦む", "苦め", "少し", "らしい"],
   ])("takes %s for a noun at %s behind %j, before %j", (word, surface, before, after) => {
     expect(instead(word, surface, before, after)).toBe(true);
   });
@@ -70,6 +75,7 @@ describe("the list of short spellings", () => {
     ["動す", "動す", "体を", "と"],
     ["照す", "照す", "月が", "ごとく"],
     ["照す", "照す", "月の", "べき夜"],
+    ["動す", "動す", "心を", "きっかけ"],
     ["動す", "動す", "石を", "ぐらい"],
     ["洩す", "洩す", "声を", "らしい"],
     ["苦む", "苦めて", "人を", "いる"],
@@ -87,8 +93,6 @@ describe("the list of short spellings", () => {
   });
 
   it("asks the dictionary for the noun that the kanji can end", () => {
-    expect(nounsEndingIn("教る", "あの宗", "教って")).toEqual(["宗教"]);
-    expect(nounsEndingIn("改る", "は朝令暮", "改って")).toEqual(["朝令暮改", "令暮改", "暮改"]);
     expect(nounsEndingIn("冷い", "箱で保", "冷いちご")).toEqual(["保冷"]);
     expect(nounsEndingIn("始る", "今年", "始った")).toEqual([]);
     expect(nounsEndingIn("延す", "病のまん", "延し")).toEqual(["まん延", "ん延"]);
@@ -210,6 +214,7 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["珈琲の苦みだ。", "苦", "にがみ", "苦:にが"],
     ["病のまん延した町。", "延", "まんえん", "まん延:まんえん"],
     ["古墳群って広い。", "群", "ぐん", "群:ぐん"],
+    ["朝令暮改って何。", "改", "ちょうれいぼかい", "朝令暮改:ちょうれいぼかい"],
     ["苦めの珈琲。", "苦", "く", "苦:く"],
     // No form of 重る, 重なる.
     ["かばんが重たすぎる。", "重", "おも", "重:おも"],
@@ -251,6 +256,29 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
       matchedText: "ながら",
     });
     expect(await ending("そこで始て知る。", "て")).toMatchObject({ matchedText: "て" });
+  });
+
+  it("leaves a given name in front of って and a word in kana whole", async () => {
+    for (const [text, name, reading] of [
+      ["圭助って誰。", "圭助", "けいすけ"],
+      ["美加って誰。", "美加", "みか"],
+      ["千明すごいね。", "千明", "ちあき"],
+      ["千晴すみません。", "千晴", "ちはる"],
+      ["和伸すごいな。", "和伸", "かずのぶ"],
+    ]) {
+      const answer = await tap(text, 0);
+      expect(answer.matchedText).toBe(name);
+      expect(answer.nameMatches?.map(({ kana }) => kana)).toContain(reading);
+    }
+    const surfaces = extractSurfacesFromHtml("<p>義満すごい。</p>", allKanji);
+    const words = await resolveFuriganaBatch(surfaces, wrap(dict!), wrap(ext!));
+    const shown = applyFuriganaToHtml(
+      "<p>義満すごい。</p>",
+      new Map(Object.entries(words)),
+      allKanji,
+      { ...settings, showNames: true },
+    );
+    expect(shown).toContain("<rt>よしみつ</rt>");
   });
 
   it("answers a drag with it", async () => {
@@ -298,6 +326,7 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["昨日10％動した。", "動かす", "うごかす", []],
     ["次のA群って何。", "群がる", "むらがる", []],
     ["心が満する。", "満たす", "みたす", []],
+    ["月が照すごとく。", "照らす", "てらす", ["照す"]],
     ["釣りの重りだ。", "重なる", "かさなる", []],
     ["危く落ちる。", "危ない", "あぶない", []],
     ["危く落ちる。", "危うく", "あやうく", ["危く"]],
