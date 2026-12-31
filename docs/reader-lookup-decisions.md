@@ -2866,8 +2866,8 @@ that may go on behind a suffix: 468, each once, verbs too.
 
 |                                   | changed | better | wrong before and after | read alike | worse |
 | --------------------------------- | ------: | -----: | ---------------------: | ---------: | ----: |
-| taps on the kanji, automatic mode |      83 |     73 |                      8 |          1 |     1 |
-| furigana, names off               |      47 |     44 |                      2 |          0 |     1 |
+| taps on the kanji, automatic mode |      82 |     72 |                      8 |          1 |     1 |
+| furigana, names off               |      46 |     43 |                      2 |          0 |     1 |
 
 By expression: 中には, 中にも and 中でも 30, 君たち and 君ら 13, 時には and 時の 12, 上は and 上では 7, 中の人 5, 家の人 4 and 側から 4. The one that is worse is ドウモ君らしい, as
 a cry in katakana is taken for a noun. Wrong with another word are taps on 章太郎君たち, where 郎君 cuts the name, and 伊吹山の家, a name.
