@@ -5,6 +5,7 @@ import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FIRST_AUDIO_VERSION } from "../db/dict-version";
 
 const DATA = [
   "dictionary.db",
@@ -15,6 +16,10 @@ const DATA = [
   "dictionary-course.db",
 ];
 const MANIFEST = "dict-manifest.json";
+/** All of them but the audio, which stays as it is. */
+const RAISED = DATA.filter((file) => file !== "dictionary-audio.db");
+/** As it was before the course and the audio had a version. */
+const BEFORE = { version: 23, strokes: { version: 3 }, extended: { version: 4 } };
 
 /**
  * Runs a copy of the script in a directory of its own. PATH holds a `gh` that puts the files
@@ -57,7 +62,9 @@ describe("publish-dict.mjs", () => {
       fs.writeFileSync(at("assets", file), `new ${file}`);
       fs.writeFileSync(at("published", file), `old ${file}`);
     }
-    fs.writeFileSync(at("published", MANIFEST), "{}");
+    fs.writeFileSync(at("published", "dictionary-audio.db"), "new dictionary-audio.db");
+    fs.rmSync(at("published", "dictionary-course.db"));
+    fs.writeFileSync(at("published", MANIFEST), JSON.stringify(BEFORE));
     manifest({});
   });
   afterEach(async () => {
@@ -131,7 +138,7 @@ ${end}
     return { status, output, uploads };
   }
 
-  it("uploads the data, compares each file at the app's address, and uploads the manifest last", async () => {
+  it("uploads what has a new version, compares each file at the app's address, and uploads the manifest last", async () => {
     let manifestThen: string | undefined;
     answers["dictionary-course.db"] = () => {
       manifestThen = fs.readFileSync(at("published", MANIFEST), "utf8");
@@ -140,9 +147,10 @@ ${end}
     const { status, output, uploads } = await publish();
     expect(output).toContain("✅ Published");
     expect(status).toBe(0);
-    expect(uploads).toEqual([DATA, [MANIFEST]]);
-    expect(steps).toEqual([...DATA, MANIFEST].map((file) => `get ${file}`));
-    expect(manifestThen).toBe("{}");
+    expect(uploads).toEqual([RAISED, [MANIFEST]]);
+    const looks = [MANIFEST, "dictionary-audio.db", ...RAISED, MANIFEST];
+    expect(steps).toEqual(looks.map((file) => `get ${file}`));
+    expect(manifestThen).toBe(JSON.stringify(BEFORE));
     for (const file of [...DATA, MANIFEST])
       expect(fs.readFileSync(at("published", file))).toEqual(fs.readFileSync(at("assets", file)));
     expect(fs.readFileSync(at("gh.log"), "utf8")).toContain(
@@ -168,29 +176,35 @@ ${end}
     answers["dictionary-extended.db"] = () => answer;
     const { status, output, uploads } = await publish();
     expect(status).toBe(1);
-    expect(uploads).toEqual([DATA]);
+    expect(uploads).toEqual([RAISED]);
     expect(output).toContain("dictionary-extended.db is not what was uploaded");
     expect(output).toContain("The manifest was not uploaded");
-    expect(fs.readFileSync(at("published", MANIFEST), "utf8")).toBe("{}");
+    expect(fs.readFileSync(at("published", MANIFEST), "utf8")).toBe(JSON.stringify(BEFORE));
   });
 
-  it("stops before the manifest if the upload fails, or the address does not answer", async () => {
+  it("stops before the manifest if the upload fails, and goes on where it stopped", async () => {
     gh("exit 4");
     const failed = await publish();
-    expect(failed).toMatchObject({ status: 1, uploads: [DATA] });
+    expect(failed).toMatchObject({ status: 1, uploads: [RAISED] });
     expect(failed.output).toContain("gh ended with 4");
-    expect(steps).toEqual([]);
-
-    fs.rmSync(at("uploads.log"));
     gh("exit 0");
-    settings(`EXPO_PUBLIC_DICT_MANIFEST_URL="http://127.0.0.1:1/${MANIFEST}"`);
-    const silent = await publish();
-    expect(silent).toMatchObject({ status: 1, uploads: [DATA] });
-    expect(silent.output).toContain("no answer");
+    expect((await publish()).status).toBe(0);
+    const again = await publish();
+    expect(again.status).toBe(1);
+    expect(again.output).toContain("Every file is published already.");
+  });
+
+  it("puts back what an upload that broke off has taken away", async () => {
+    fs.rmSync(at("published", "dictionary-audio.db"));
+    const { status, uploads } = await publish();
+    expect({ status, uploads }).toEqual({ status: 0, uploads: [DATA, [MANIFEST]] });
+    fs.rmSync(at("published", MANIFEST));
+    fs.rmSync(at("uploads.log"));
+    expect(await publish()).toMatchObject({ status: 0, uploads: [RAISED, [MANIFEST]] });
   });
 
   it("does not call it published while the address has the manifest from before", async () => {
-    answers[MANIFEST] = () => ({ status: 200, body: "{}" });
+    answers[MANIFEST] = () => ({ status: 200, body: JSON.stringify(BEFORE) });
     const { status, output } = await publish();
     expect(status).toBe(1);
     expect(output).toContain("dict-manifest.json is not what was uploaded");
@@ -227,9 +241,28 @@ ${end}
     await refuses(`no version for: ${names}\n`);
   });
 
-  it("takes audio without a version, which is the first there was", async () => {
+  it("takes audio without a version for the first there was", async () => {
     manifest({ audioVersion: undefined });
-    expect((await publish()).status).toBe(0);
+    const source = fs.readFileSync(path.resolve(__dirname, "publish-dict.mjs"), "utf8");
+    expect(source).toContain(`const FIRST_AUDIO_VERSION = ${FIRST_AUDIO_VERSION};`);
+    expect(await publish()).toMatchObject({ status: 0, uploads: [RAISED, [MANIFEST]] });
+  });
+
+  it("refuses a file that changed and kept its version, or went back to one", async () => {
+    fs.writeFileSync(at("assets", "dictionary-audio.db"), "NEW dictionary-audio.db");
+    await refuses("dictionary-audio.db is not the published one, though both are v23");
+    manifest({ extended: { version: 3, sizeBytes: sizeOf("dictionary-extended.db") } });
+    fs.writeFileSync(at("assets", "dictionary-audio.db"), "new dictionary-audio.db");
+    await refuses("dictionary-extended.db is v3, and v4 is published");
+  });
+
+  it("refuses to begin if the address does not say what is published", async () => {
+    answers[MANIFEST] = () => ({ status: 200, body: "<html>" });
+    await refuses("is not a manifest");
+    answers[MANIFEST] = () => ({ status: 503, body: "" });
+    await refuses("answers with 503");
+    settings(`EXPO_PUBLIC_DICT_MANIFEST_URL="http://127.0.0.1:1/${MANIFEST}"`);
+    await refuses("does not answer");
   });
 
   it("refuses a file that is not the one the manifest speaks of", async () => {

@@ -2170,9 +2170,9 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 yarn publish:dict
 ```
 
-`scripts/publish-dict.mjs` uploads the six files, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no app takes anything; run it again.
+`scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no app takes anything; run it again.
 
-It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version, or when a size there is not that of the file, and says which. `yarn build:db` writes the manifest without its `extended` and `course` sections.
+It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version, when a size there is not that of the file, or when a file differs from the published one and has its version, since no app would fetch it. It says which. `yarn build:db` writes the manifest without its `extended` and `course` sections.
 
 **Before it, in this order**, with the published files and manifest in `assets/` (`gh release download v1 --repo TraderSamwise/jiten-data --dir assets --pattern 'dict*'`) and jiten-data cloned beside this repo:
 

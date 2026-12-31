@@ -28,3 +28,7 @@ export const DICT_VERSION = 27;
  * those of the audio and of every dictionary published before it.
  */
 export const FIRST_AUDIO_VERSION = 23;
+
+/** For changed audio. */
+export const nextAudioVersion = (published: { version: number; audioVersion?: number }): number =>
+  Math.max(published.version, published.audioVersion ?? FIRST_AUDIO_VERSION) + 1;

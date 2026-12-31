@@ -13,7 +13,7 @@ import * as path from "path";
 import { toRomaji } from "wanakana";
 import { buildKanjiTables } from "./kanji/build-kanji-tables";
 import { buildAudioTable } from "./audio/build-audio-table";
-import { DICT_VERSION } from "../db/dict-version";
+import { DICT_VERSION, nextAudioVersion } from "../db/dict-version";
 import { downloadFile, CACHE_DIR as SHARED_CACHE_DIR } from "./lib/download";
 import { downloadJlptCsvs, loadJlptVocab, JLPT_LEVELS } from "./lib/jlpt";
 import { createEmptyCourseTables } from "./lib/build-course";
@@ -508,13 +508,16 @@ async function main() {
   // Write manifest JSON for on-demand download
   // DB download URLs are derived at runtime from the manifest URL (sibling files)
   const manifestPath = path.join(OUT_DIR, "dict-manifest.json");
+  const before = fs.existsSync(manifestPath)
+    ? JSON.parse(fs.readFileSync(manifestPath, "utf-8"))
+    : { version: DICT_VERSION };
   const manifest = {
     version: DICT_VERSION,
     sizeBytes: coreStats.size,
     compressedSizeBytes: compressedSize,
     miniSizeBytes: miniResult.sizeBytes,
     miniCompressedSizeBytes: miniResult.compressedSizeBytes,
-    audioVersion: DICT_VERSION,
+    audioVersion: nextAudioVersion({ ...before, version: Math.max(DICT_VERSION, before.version) }),
     audioSizeBytes: audioStats.size,
     strokes: {
       version: STROKES_VERSION,

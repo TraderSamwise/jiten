@@ -1,6 +1,6 @@
 /**
- * Publishes the dictionary files of assets/ to the release on TraderSamwise/jiten-data, in the
- * place of those that are there.
+ * Publishes the dictionary files of assets/ that have a new version to the release on
+ * TraderSamwise/jiten-data, in the place of those that are there.
  *
  * The manifest goes last, once the app's own address has every file as it is here. An app that
  * reads a new version and is given the old file keeps that one as the new version for good.
@@ -22,17 +22,16 @@ const MANIFEST = "dict-manifest.json";
 const ATTEMPTS = 36;
 const PAUSE_MS = 5000;
 
-/**
- * Each with where the manifest has its version and its size. Audio needs no version: without one
- * it is the first there was, `FIRST_AUDIO_VERSION` in the app.
- */
+/** What a manifest without a version of it means: `FIRST_AUDIO_VERSION` in the app. */
+const FIRST_AUDIO_VERSION = 23;
+/** Each with where the manifest has its version and its size. */
 const FILES = [
   { file: "dictionary.db", name: "base", of: (m) => [m.version, m.sizeBytes] },
   { file: "dictionary-mini.db", name: "base", of: (m) => [m.version, m.miniSizeBytes] },
   {
     file: "dictionary-audio.db",
     name: "audio",
-    of: (m) => [m.audioVersion ?? 0, m.audioSizeBytes],
+    of: (m) => [m.audioVersion ?? FIRST_AUDIO_VERSION, m.audioSizeBytes],
   },
   ...["strokes", "extended", "course"].map((name) => ({
     file: `dictionary-${name}.db`,
@@ -52,6 +51,7 @@ function readManifest() {
   }
 }
 
+/** The manifest, if it speaks of every file as it is here. */
 function requireWholeSet() {
   const missing = FILES.filter(({ file }) => !fs.existsSync(at(file)));
   if (missing.length > 0)
@@ -77,6 +77,7 @@ function requireWholeSet() {
     if (of(manifest)[1] !== size)
       throw new Refusal(`${file} has ${size} bytes, and ${MANIFEST} says ${of(manifest)[1]}.`);
   }
+  return manifest;
 }
 
 /** Where the released app looks, which need not be GitHub itself. */
@@ -97,19 +98,63 @@ async function hashOf(chunks) {
   return hash.digest("hex");
 }
 
+const ANOTHER = "it is another file";
+const NOT_THERE = "the answer is 404";
+
 /** What is wrong with the file that the address gives out, or null. */
 async function whatDiffers(url, expected) {
   try {
     const answer = await fetch(url, { cache: "no-store" });
     if (!answer.ok) return `the answer is ${answer.status}`;
-    return (await hashOf(answer.body)) === expected ? null : "it is another file";
+    return (await hashOf(answer.body)) === expected ? null : ANOTHER;
   } catch (err) {
     return `no answer (${err.cause?.message ?? err.message})`;
   }
 }
 
+const hashOfOwn = (file) => hashOf(fs.createReadStream(at(file)));
+
+async function publishedManifest(address) {
+  const url = `${address}/${MANIFEST}`;
+  const answer = await fetch(url, { cache: "no-store" }).catch((err) => {
+    throw new Refusal(`${url} does not answer (${err.cause?.message ?? err.message}).`);
+  });
+  // As an upload that broke off leaves it.
+  if (answer.status === 404) return {};
+  if (!answer.ok) throw new Refusal(`${url} answers with ${answer.status}.`);
+  return answer.json().catch(() => {
+    throw new Refusal(`${url} is not a manifest.`);
+  });
+}
+
+/** Those with a new version. Whatever has none must be what every app has already. */
+async function filesToUpload(address, manifest) {
+  const published = await publishedManifest(address);
+  const files = [];
+  for (const { file, of } of FILES) {
+    const [[version], [before]] = [of(manifest), of(published)];
+    if (version < before)
+      throw new Refusal(`${file} is v${version}, and v${before} is published. No app goes back.`);
+    if (version === before) {
+      const wrong = await whatDiffers(`${address}/${file}`, await hashOfOwn(file));
+      if (wrong === ANOTHER)
+        throw new Refusal(
+          `${file} is not the published one, though both are v${version}, so no app would fetch it. Raise its version in ${MANIFEST}, or take the published one.`,
+        );
+      if (wrong && wrong !== NOT_THERE) throw new Refusal(`${address}/${file}: ${wrong}.`);
+      if (!wrong) {
+        console.log(`  = ${file}, v${version} as before`);
+        continue;
+      }
+    }
+    files.push(file);
+  }
+  if (files.length === 0) throw new Refusal("Every file is published already.");
+  return files;
+}
+
 async function requirePublished(address, file) {
-  const expected = await hashOf(fs.createReadStream(at(file)));
+  const expected = await hashOfOwn(file);
   for (let attempt = 1; ; attempt++) {
     const wrong = await whatDiffers(`${address}/${file}`, expected);
     if (!wrong) return console.log(`  ✓ ${file}`);
@@ -129,14 +174,15 @@ function upload(files) {
 
 let consequence = "Nothing was uploaded.";
 try {
-  requireWholeSet();
+  const manifest = requireWholeSet();
   const address = addressOfTheApp();
-  const data = FILES.map(({ file }) => file);
-  console.log(`Uploading ${data.length} files to ${REPO} release ${TAG}...`);
+  console.log(`Comparing with what is published at ${address}...`);
+  const data = await filesToUpload(address, manifest);
+  console.log(`Uploading to ${REPO} release ${TAG}: ${data.join(", ")}`);
   consequence =
     "The manifest was not uploaded, so no app takes a new version yet. Put it right, and run this again.";
   upload(data);
-  console.log(`Comparing them at ${address}...`);
+  console.log("Comparing them there...");
   for (const file of data) await requirePublished(address, file);
   console.log("Uploading the manifest...");
   consequence = "Every other file is in its place. Run this again.";

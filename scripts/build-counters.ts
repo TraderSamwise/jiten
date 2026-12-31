@@ -1,6 +1,7 @@
 /**
  * Puts the counters of jiten-data's counter-readings.csv into assets/dictionary-extended.db, and
- * raises its version there and in the manifest. Does nothing if they are in it already.
+ * raises its version there and in the manifest. If they are in it already, the manifest only
+ * takes the version and the size of the file, as after a run that broke off.
  *
  * Usage: yarn build:counters
  */
@@ -16,22 +17,21 @@ const MANIFEST = path.join(ASSETS_DIR, "dict-manifest.json");
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf-8"));
 const rows = readCounterCsv(COUNTER_CSV_PATH);
+const next = nextExtendedVersion(EXTENDED, manifest.extended?.version);
 const db = new Database(EXTENDED, { fileMustExist: true });
-const version = nextExtendedVersion(EXTENDED, manifest.extended?.version);
-const changes = db.transaction(() => {
-  const replaced = replaceCounterReadings(db, rows);
-  if (replaced) setExtendedVersion(db, version);
-  return replaced;
-})();
-if (changes) {
-  db.exec("VACUUM");
-  db.close();
-  manifest.extended = { version, sizeBytes: fs.statSync(EXTENDED).size };
-  fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2));
+const version = db.transaction(() => {
+  const changes = replaceCounterReadings(db, rows);
   console.log(
-    `${rows.length} counter readings: ${changes.added} new, ${changes.removed} gone. Extended data is v${version} now.`,
+    changes
+      ? `${rows.length} counter readings: ${changes.added} new, ${changes.removed} gone.`
+      : `The extended data has these ${rows.length} counter readings already.`,
   );
-} else {
-  db.close();
-  console.log(`The extended data has these ${rows.length} counter readings already.`);
-}
+  const own = changes ? next : next - 1;
+  setExtendedVersion(db, own);
+  return own;
+})();
+db.exec("VACUUM");
+db.close();
+manifest.extended = { version, sizeBytes: fs.statSync(EXTENDED).size };
+fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2));
+console.log(`Extended data: v${version}`);
