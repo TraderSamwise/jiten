@@ -105,6 +105,12 @@ function isDolphin(before: string, after: string): boolean {
   return !/\p{L}$/u.test(before) && /^[お\p{Script=Han}]/u.test(after);
 }
 
+/** How long the words of いるか and いるから are, if they are いる and か or から: for the marks, that keep them in one piece first. */
+export function lengthsOfIruKa(word: string, before: string, after: string): number[] | null {
+  if (word === "いるから") return [2, 2];
+  return word === "いるか" && !isDolphin(before, after) ? [2, 1] : null;
+}
+
 export function mayBeCutBehindLetter(word: string): boolean {
   return CUT_BEHIND_LETTER.has(word);
 }

@@ -5866,6 +5866,8 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 - **Behind て, が and も it is the verb**, and so it is with a question word in the clause: 何人いるかを数える. But 何頭のいるかが is the dolphin.
 - **Behind に and で** it is the dolphin only before がいる, が泳ぐ, を見る and の: 海にいるかがいる, 水族館でいるかを見た. Those are of a children's book, the texts
   have none. んで and いで are of a verb, 飲んでいるかを見る.
+- **The marks** take いるか and いるから as one piece and split it then (`lengthsOfIruKa`), or 人がいるか is cut into がい 害 and るか. With all of N5 to N1 saved
+  they change in 69 of 663 sentences, all for the better, いる and から for いるか and ら.
 - **Accepted:** 家にいるかを見に行く, where it is asked whether somebody is in, has the dolphin.
 
 ### 来る is read as the form on the page

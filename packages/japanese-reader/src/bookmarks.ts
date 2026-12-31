@@ -30,6 +30,7 @@ import {
   isGreeting,
   isSeveralWordsHere,
   isSeveralWordsInKana,
+  lengthsOfIruKa,
   mataAndWord,
   mayBeCutBehindLetter,
   mayBeSeveralWords,
@@ -563,7 +564,19 @@ function confirmRuns(
     let at = 0;
     const isWordHere = (piece: string, before: string, after: string) =>
       isWord(piece, before || inFront, after);
-    for (const length of segmentRun(chars, isWordHere)) {
+    const lengths = segmentRun(chars, isWordHere);
+    let from = 0;
+    const words = lengths.flatMap((length) => {
+      const end = from + length;
+      const [before, word, after] = [
+        runText.slice(0, from),
+        runText.slice(from, end),
+        runText.slice(end),
+      ];
+      from = end;
+      return lengthsOfIruKa(word, before, after) ?? [length];
+    });
+    for (const length of words) {
       const token = runText.slice(at, at + length);
       confirm(at, length);
 
@@ -944,7 +957,9 @@ export async function analyseHtmlForBookmarks(
 
   // ここに is none, but stays in one piece here, or 本がここに is cut into がこ 餓虎, こ and に.
   const isWord = (surface: string, before: string, after: string): boolean => {
-    if (isSeveralWordsInKana(surface)) return true;
+    // Nor is いるか in 人がいるか, which else is cut into がい 害 and るか.
+    if (isSeveralWordsInKana(surface) || surface === "いるか") return true;
+    if (surface === "いるから") return !/[てで\p{Script=Han}]$/u.test(before);
     if (
       (mataAndWord(surface) || mayBeCutBehindLetter(surface)) &&
       isSeveralWordsHere(surface, before, after)

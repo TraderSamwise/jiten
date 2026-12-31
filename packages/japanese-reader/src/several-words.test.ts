@@ -269,11 +269,18 @@ describe("several words in kana that the dictionary has as one", () => {
     });
 
     it.each([
-      ["海にいるかがいる。", ["いるか"]],
-      ["家に人がいるから帰る。", []],
-    ])("the marks of a saved 海豚 in %s", async (text, expected) => {
-      const sql = "SELECT entry_id AS id FROM kanji WHERE text = '海豚'";
-      const saved = new Set((dict!.prepare(sql).all() as { id: number }[]).map(({ id }) => id));
+      ["水族館でいるかを見た。", ["いるか"]],
+      ["家に人がいるから帰る。", ["いる", "から"]],
+      ["彼女がどこにいるか知らない。", ["いる"]],
+      ["私を信じているから話す。", ["から"]],
+    ])("the marks of saved いる, から and 海豚 in %s", async (text, expected) => {
+      const sql = "SELECT entry_id AS id FROM kanji WHERE text IN ('海豚', '居る')";
+      const kara = "SELECT entry_id AS id FROM kana WHERE text = 'から'";
+      const saved = new Set(
+        [sql, kara].flatMap((query) =>
+          (dict!.prepare(query).all() as { id: number }[]).map(({ id }) => id),
+        ),
+      );
       const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
         version: "t",
         hasEntryId: (entry) => saved.has(entry),
