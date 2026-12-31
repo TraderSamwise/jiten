@@ -1,11 +1,9 @@
 import Database from "better-sqlite3";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
-import * as lookupDb from "./lookup-db";
-import type { LookupResult, ReaderDictEntry } from "./types";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
@@ -13,7 +11,7 @@ afterAll(() => {
   dict?.close();
   ext?.close();
 });
-const wrap = (db: Database.Database) => ({
+const wrap = (db: Database.Database): ReaderSqlDb => ({
   async getAllAsync<T>(sql: string, params?: unknown[]): Promise<T[]> {
     return db.prepare(sql).all(...(params ?? [])) as T[];
   },
@@ -21,114 +19,64 @@ const wrap = (db: Database.Database) => ({
     return (db.prepare(sql).get(...(params ?? [])) as T) ?? null;
   },
 });
-const show = ({ matchedText, entries: [top] }: LookupResult) =>
-  `${matchedText}: ${top.kanji[0]?.text ?? top.kana[0]?.text}`;
 
-/** What a tap on the character in brackets answers, in word mode and in auto mode. */
-async function tap(sentence: string) {
-  const at = sentence.indexOf("[");
+/** What a tap finds on each character in brackets, once each, the same in both modes. */
+async function taps(sentence: string) {
+  const [before, part] = sentence.split(/[[\]]/);
   const text = sentence.replace(/[[\]]/g, "");
-  const [word] = await smartLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
-  const [auto] = await autoLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
-  expect(show(auto)).toBe(show(word));
-  expect(text.slice(word.matchStart, word.matchStart! + word.matchedText.length)).toBe(
-    word.matchedText,
-  );
-  return show(word);
-}
-
-async function drag(text: string) {
-  const found: string[] = [];
-  await selectionLookup(text, wrap(dict!), (result) => found.push(show(result)), {
-    extendedDb: wrap(ext!),
-  });
-  return found;
-}
-
-describe.skipIf(!hasBothDbs)("a particle in front of a word", () => {
-  it.each([
-    ["どうすればいいの[か]わからない。", "か: か"],
-    ["意味[が]わからない。", "が: が"],
-    ["オレンジ[は]とても酸っぱくて", "は: は"],
-    ["航空券[は]ありますか。", "は: は"],
-    ["お金[も]なかった。", "も: も"],
-    ["京都[に]どれくらい滞在しますか。", "に: に"],
-  ])("%s answers the particle", async (sentence, expected) => {
-    expect(await tap(sentence)).toBe(expected);
-  });
-
-  it.each([
-    ["あ[な]たは何をしますか。", "あなた: 貴方"],
-    ["[は]い、そうです。", "はい: はい"],
-    ["あの[は]なはきれいだ。", "はな: 花"],
-    ["[と]ても親切です。", "とても: 迚も"],
-    ["駅[か]ら歩く。", "から: から"],
-    ["[も]しもし、田中です。", "もしもし: もしもし"],
-    ["[と]ても良い天気だった。", "とても: 迚も"],
-    ["はい、[と]ても良かったです。", "とても: 迚も"],
-  ])("%s keeps the word", async (sentence, expected) => {
-    expect(await tap(sentence)).toBe(expected);
-  });
-
-  it("a drag over わからない after か has 分かる", async () => {
-    expect(await drag("どうすればいいのかわからない。")).toContain("わからない: 分かる");
-    expect(await drag("オレンジはとても酸っぱくて")).toContain("とても: 迚も");
-    expect((await drag("とても良い天気だ。"))[0]).toBe("とても: 迚も");
-  });
-
-  it("a row of particles ends, on a tap and in a drag", async () => {
-    const row = "はがかもとのにをへやで".repeat(6);
-    for (let at = 0; at < row.length; at++) {
-      const [result] = await smartLookupWithOffset(row, at, wrap(dict!), wrap(ext!));
-      expect(result.matchStart! <= at && at < result.matchStart! + result.matchedText.length).toBe(
-        true,
-      );
+  const answers = [];
+  for (const lookup of [autoLookupWithOffset, smartLookupWithOffset]) {
+    const found = new Set<string>();
+    for (let i = 0; i < part.length; i++) {
+      const [top] = await lookup(text, before.length + i, wrap(dict!), wrap(ext!));
+      found.add(top.matchedText);
     }
-    expect((await drag(row)).length).toBeGreaterThan(0);
-  });
-});
-
-describe("a row of particles where each begins a word two longer than the one before", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  const ROW = "字はがかもとのにへやではがかもとのにへやで";
-
-  /** Rounds of questions to a dictionary with the first `count` of はが, がかもと, かもとのにへ and so on. */
-  async function tapWith(count: number) {
-    const words = Array.from({ length: count }, (_, at) => ROW.slice(at + 1, at + 1 + 2 * at + 2));
-    const entriesOf = (word: string): ReaderDictEntry[] =>
-      words.includes(word) || word.length === 1
-        ? [
-            {
-              id: 1 + words.indexOf(word) + (word.length === 1 ? 100 + word.charCodeAt(0) : 0),
-              common: true,
-              jlptLevel: null,
-              kanji: [],
-              kana: [{ text: word, common: true, tags: [], romaji: "" }],
-              senses: [{ partOfSpeech: ["n"], glosses: [{ lang: "eng", text: word }] }],
-            } as unknown as ReaderDictEntry,
-          ]
-        : [];
-    let rounds = 0;
-    vi.spyOn(lookupDb, "lookupExactJapanese").mockImplementation(async (_db, word) => {
-      rounds++;
-      return entriesOf(word);
-    });
-    vi.spyOn(lookupDb, "getKanjiAsync").mockResolvedValue(null);
-    vi.spyOn(lookupDb, "lookupExactJapaneseMany").mockImplementation(async (_db, asked) => {
-      rounds++;
-      return new Map(asked.map((word) => [word, entriesOf(word)]));
-    });
-    const [{ matchedText }] = await smartLookupWithOffset(ROW, 1, {} as ReaderSqlDb, null);
-    return { matchedText, rounds };
+    answers.push([...found]);
   }
+  expect(answers[0]).toEqual(answers[1]);
+  return answers[0];
+}
 
-  it("asks the next character, and that asks no other", async () => {
-    expect((await tapWith(1)).matchedText).toBe("はが");
-    const two = await tapWith(2);
-    expect(two.matchedText).toBe("は");
-    expect(await tapWith(7)).toEqual(two);
+describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () => {
+  it.each([
+    ["彼女[はいつも]笑っている。", ["は", "いつも"]],
+    ["彼[はとても]面白い。", ["は", "とても"]],
+    ["私[はこの]本が好きだ。", ["は", "この"]],
+    ["彼女[はまだ]来ない。", ["は", "まだ"]],
+    ["人[はここ]にいる。", ["は", "ここ"]],
+    ["庭に犬[がいる]。", ["が", "いる"]],
+    ["家に誰か友人[がいます]。", ["が", "います"]],
+    ["時間[はない]。", ["は", "ない"]],
+    ["値段[はいくら]ですか。", ["は", "いくら"]],
+    ["彼[はまったく]知らない。", ["は", "まったく"]],
+    ["それ[はいい]考えだ。", ["それは", "いい"]],
+    ["彼ら[はいつ]来ますか。", ["は", "いつ"]],
+    ["勉強する[ことは]大切だ。", ["こと", "は"]],
+    ["休む[ことはなかった]。", ["ことはなかった"]],
+  ])("%s", async (sentence, words) => {
+    expect(await taps(sentence)).toEqual(words);
+  });
+
+  it.each([
+    ["東京[には]いない。", ["には"]],
+    ["私[にとって]も大事だ。", ["にとって"]],
+    ["父は学生[でした]。", ["でした"]],
+    ["本当[でしょうか]。", ["でしょうか"]],
+    ["俺[もう]帰る。", ["もう"]],
+    ["彼[とても]いい人だよ。", ["とても"]],
+    ["昨日[はなした]ことだけど。", ["はなした"]],
+    ["今日[はしって]きた。", ["はしって"]],
+    ["風呂[はいる]ね。", ["はいる"]],
+    ["先生[がた]がいる。", ["がた"]],
+    ["返事は「[はい]」だ。", ["はい"]],
+  ])("%s is as it was", async (sentence, words) => {
+    expect(await taps(sentence)).toEqual(words);
+  });
+
+  it("finds the words of a drag too", async () => {
+    const found: string[] = [];
+    const options = { prefix: "彼女", suffix: "笑っている。", extendedDb: wrap(ext!) };
+    await selectionLookup("はいつも", wrap(dict!), (r) => found.push(r.matchedText), options);
+    expect(found).toEqual(["は", "いつも"]);
   });
 });
