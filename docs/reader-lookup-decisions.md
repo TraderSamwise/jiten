@@ -3996,7 +3996,7 @@ In the count of JTN-285 2.2 of 1,000 taps were too short. いなくなった and
 
 Whatever does not fit leaves the answer as it was. So do は, が, を and も behind a word, どれ|も; か before more kana, いくら|かんがえても and いくら|かわかりますか, but not in いくらかの; たち, 落ちこぼれ|たち; a form of another verb, できましたら; a name with its title, たまえさん; and a word beside one that was not counted.
 
-**Measured:** in Tatoeba, with a table that has not counted its sentences, 37 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 68 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
+**Measured:** in Tatoeba, with a table that has not counted its sentences, 37 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 69 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
 in 1, and 3 were even.
 
 ごとく itself had 五徳 first, a trivet, and has 如く now (`meant-in-kana.ts`). It stands 593 times in the books, and 五徳 never.
@@ -4004,7 +4004,7 @@ in 1, and 3 were even.
 **このような, そのような, あのような and どのような have one answer again**, このよう and so on. JTN-288 had split このよう and あのよう into この and ような and left the other two, which the dictionary has as common. The script took このような apart as two frequent words. The index has it as one, and so has the table now, with このように and そのように.
 
 **Accepted:** はるか in はるかに礼をして is はるかに, whose card begins with "by far". いくら before a word in kana like かのじょ, かがやいて, かにを and かもつ is いくらか, as the second letter looks like a particle. いちいちおどろいて keeps 一位, and かわりにべつの and いくらかとんで the short word, as the text
-holds a word that was not counted.
+holds a word that was not counted. In あのようなあばれかた the first three letters answer あの世, as あばれかた was not counted; none of 164 places with このような or あのような in Tatoeba and the books is like that, and あのようなあつい is right.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
