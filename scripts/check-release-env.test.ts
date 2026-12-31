@@ -45,6 +45,8 @@ describe.each(["testflight", "production"])("for %s", (target) => {
   it("lets the address for phones through, and none, as the app has its own then", () => {
     expect(check(target)).toEqual({ isLetThrough: true, stderr: "" });
     write(".env.production", `${REQUIRED}${KEY}=${PHONES}\n`);
+    // For development, and not taken then.
+    write(".env", `${KEY}=${WEBSITE}\n`);
     expect(check(target)).toEqual({ isLetThrough: true, stderr: "" });
   });
 
@@ -54,7 +56,10 @@ describe.each(["testflight", "production"])("for %s", (target) => {
       ".env.production",
       () => write(".env.production", `${REQUIRED}${KEY}="HTTPS://DICT.JITEN.TOKYO/x.json"\n`),
     ],
+    [".env.production", () => write(".env.production", `${REQUIRED}export ${KEY}=${WEBSITE}\n`)],
     [".env.local", () => write(".env.local", `${KEY}=${WEBSITE}\n`)],
+    [".env.production.local", () => write(".env.production.local", `${KEY}=${WEBSITE}\n`)],
+    [".env", () => write(".env", `${KEY}=${WEBSITE}\n`)],
     ["the shell", () => ({ [KEY]: WEBSITE })],
     [
       `eas.json build.${target}.env`,
@@ -68,7 +73,7 @@ describe.each(["testflight", "production"])("for %s", (target) => {
   });
 });
 
-it("is not asked by the website's build, whose address it would refuse", () => {
+it("is in nothing that the repository runs for the website, whose address it would refuse", () => {
   const read = (file: string) => JSON.parse(readFileSync(path.join(ROOT, file), "utf8"));
   const { buildCommand = "", installCommand } = read("vercel.json");
   const { postinstall, prepare, "vercel-build": build = "" } = read("package.json").scripts;

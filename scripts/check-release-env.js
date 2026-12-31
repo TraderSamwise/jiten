@@ -24,7 +24,8 @@ function parseEnvFile(content) {
     if (!line || line.startsWith("#") || line.startsWith(";")) continue;
     const eqIndex = line.indexOf("=");
     if (eqIndex === -1) continue;
-    values[line.slice(0, eqIndex).trim()] = line.slice(eqIndex + 1).trim();
+    const key = line.slice(0, eqIndex).replace(/^export\s+/, "");
+    values[key.trim()] = line.slice(eqIndex + 1).trim();
   }
   return values;
 }
@@ -171,9 +172,13 @@ for (const key of easPublicKeys) {
 }
 
 const manifestKey = "EXPO_PUBLIC_DICT_MANIFEST_URL";
+const inFile = (file) => [file, readEnvFile(path.join(root, file))];
 for (const [place, settings] of [
   [path.relative(root, envProductionPath), releaseEnv],
   [path.relative(root, envLocalPath), localEnv],
+  // Expo takes this one before all others, and .env, which is for development, if none has it.
+  inFile(".env.production.local"),
+  ...(releaseEnv[manifestKey] ? [] : [inFile(".env")]),
   ["the shell", process.env],
   [`eas.json build.${profile}.env`, easEnv],
 ]) {
