@@ -88,6 +88,12 @@ describe("rubyUnder", () => {
     expect(rubyUnder(rt)).toMatchObject({ run: "杏子", currentReading: "きょうこ" });
   });
 
+  it("reports the whole word where its kana in front have no reading over them", () => {
+    document.body.innerHTML = '<p>お<ruby data-front="お">金<rt>かね</rt></ruby>は</p>';
+    const ruby = document.querySelector("ruby");
+    expect(rubyUnder(ruby)).toMatchObject({ run: "お金", currentReading: "おかね" });
+  });
+
   /** An EPUB writes the fallback parentheses a browser without ruby shows. */
   it("leaves the rp fallback parentheses out of both", () => {
     const ruby = render("<ruby>杏子<rp>(</rp><rt>きょうこ</rt><rp>)</rp></ruby>");
@@ -158,6 +164,35 @@ describe("the run a press reports is also the run it paints", () => {
       "<p>それで<ruby data-press>\n  杏子\n  <rt>きょうこ</rt></ruby>は</p>",
     );
     expect(pressed).toMatchObject({ run: "杏子", absStart: 6, absEnd: 8 });
+  });
+
+  it("paints the kana in front of a ruby that are of its word", () => {
+    const pressed = pressInPage(
+      '<p>それでその<ruby data-front="その" data-press>後<rt>あと</rt></ruby>は</p>',
+    );
+    expect(pressed).toMatchObject({ run: "その後", absStart: 3, absEnd: 6 });
+  });
+
+  it.each([
+    ["<p>それで<span data-press>お</span>", "金", "かね", "お", "お金", 3],
+    ["<p>それで<span data-press>そ</span>の", "後", "あと", "その", "その後", 3],
+    ["<p>それでそ<span data-press>の</span>", "後", "あと", "その", "その後", 3],
+  ])("a press on the kana in front is on the word: %s%s", (before, base, rt, front, run, start) => {
+    const ruby = `<ruby data-front="${front}">${base}<rt>${rt}</rt></ruby>`;
+    expect(pressInPage(`${before}${ruby}は</p>`)).toEqual({
+      run,
+      currentReading: front + rt,
+      absStart: start,
+      absEnd: start + run.length,
+    });
+  });
+
+  it("a press on other kana in front of a word is on none", () => {
+    const ruby = '<ruby data-front="お">金<rt>かね</rt></ruby>';
+    expect(pressInPage(`<p>それ<span data-press>で</span>お${ruby}は</p>`)).toBeNull();
+    expect(
+      pressInPage(`<p>それ<span data-press>で</span><ruby>金<rt>かね</rt></ruby></p>`),
+    ).toBeNull();
   });
 
   it("reports where a ruby's base is", () => {

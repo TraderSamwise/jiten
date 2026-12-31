@@ -69,10 +69,50 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     expect(show(found[0])).toBe("もうすぐ もう直ぐ");
   });
 
+  // An adverb, a conjunction or a cry is more than a word and a particle (JTN-248).
+  it.each([
+    ["あんなに若くして死ななかったなら。", "あんなに あんなに"],
+    ["あとで電話します。", "あとで 後で"],
+    ["さては、二心を抱いたな。", "さては さては"],
+    ["よもや彼は来るまい。", "よもや よもや"],
+    ["ちと夜風に当たりたい。", "ちと 些と"],
+    ["なあに、大丈夫だ。", "なあに なあに"],
+    ["いっしょに来なさい。", "いっしょに 一緒に"],
+    ["しまいに怒った。", "しまいに 終いに"],
+    ["なんだと！", "なんだと 何だと"],
+    ["ははは、そうか。", "ははは ハハハ"],
+    ["ははは」", "ははは ハハハ"],
+    ["さくや雨が降った。", "さくや 昨夜"],
+    ["ははは（笑）", "ははは ハハハ"],
+    ["あとでちゃんと連絡してね。", "あとで 後で"],
+    ["ふつうに話せばいい。", "ふつうに 普通に"],
+    ["しかるに彼は驚かない。", "しかるに 然るに"],
+  ])("is whole though it ends like a particle: %s", async (text, expected) => {
+    for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
+      expect(await tap(text, "彼は来た。", lookup)).toBe(expected);
+  });
+
   it.each([
     ["それは彼の家だ。", "それ 其れ"],
     ["これはペンです。", "これ 此れ"],
     ["ここに座ってもいいですか。", "ここ 此処"],
+    ["それも悪くない。", "それ 其れ"],
+    ["それと、もう一つ。", "それ 其れ"],
+    ["なにを言う。", "なに 何"],
+    ["どれも同じだ。", "どれ 何れ"],
+    ["ぼくが行く。", "ぼく 僕"],
+    ["ものを考える。", "もの 物"],
+    ["ははは元気です。", "はは 母"],
+    ["ははは１０分前に出かけた。", "はは 母"],
+    ["ははは（６０歳）元気です。", "はは 母"],
+    ["さくやさんが来た。", "さく 咲く"],
+    ["なべに水を入れる。", "なべ 鍋"],
+    ["ナベに水を入れる。", "ナベ 鍋"],
+    ["ほんに書いてあった。", "ほん 本"],
+    ["ゆくと川があった。", "ゆく 行く"],
+    ["くすりと水を買った。", "くすり 薬"],
+    ["ジーンと友達になった。", "ジーン ジーン"],
+    ["なんだと思う？", "なんだ なのだ"],
     ["その事故は昨日のことだ。", "その 其の"],
     ["ひどい風が吹いている。", "ひどい 酷い"],
     ["できましたら、切手を下さい。", "できました 出来る"],
@@ -99,6 +139,11 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["すぐきて。", "すぐ 直ぐ"],
   ])("does not take the front of the next word: %s", async (text, expected) => {
     expect(await tap(text)).toBe(expected);
+  });
+
+  it("leaves さくやさん a name in automatic mode", async () => {
+    const [found] = await autoLookupWithOffset("さくやさんが来た。", 0, dict, ext);
+    expect([found.matchedText, found.lookupKind]).toEqual(["さくや", "name"]);
   });
 
   it("is only so at the start, as a particle can stand inside a sentence", async () => {

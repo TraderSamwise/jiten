@@ -1,4 +1,5 @@
 import { ANY_TYPE_MASK } from "./deinflect";
+import { fullSpelling, isByFullSpelling } from "./short-okurigana";
 
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
@@ -7,6 +8,7 @@ const VERB_OR_ADJECTIVE = /^(v[1-5]|vk|vn|vr|vs-|vz|adj-i)/;
 /** What is read so mostly beside another word: どおり, and おろか "not to mention". */
 const DEPENDENT = /^(n-)?(suf|pref)$|^(ctr|exp)$/;
 const SUFFIX = /^(n-)?suf$/;
+const NOUN = /^(n|n-suf|n-pref|pn|num|adj-na|adj-no)$/;
 
 interface UsedWord {
   common: boolean;
@@ -58,6 +60,9 @@ function fitOf(entry: UsedWord, word: string): number {
   return KANJI.test(word) ? Number(isUsualSpelling(entry, word)) : kanaFit(entry);
 }
 
+/** Where a rare word that is spelled alike comes first in the dictionary: 夏中 is also げちゅう, of monks. */
+export const USUAL_READING: ReadonlyMap<string, string> = new Map([["夏中", "なつじゅう"]]);
+
 /** Evidence of how likely a page means a word, the strongest first. */
 export type Usage = readonly number[];
 
@@ -77,6 +82,26 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
     Math.floor((entry.jlptLevel ?? 0) / 2),
     entry.senses.length,
   ];
+}
+
+/**
+ * Words whose level is wrong in the dictionary, as it comes in part from a list of frequencies: easier than 胸, 写生,
+ * 舞台 and 首相, though each is by far the rarer. To go when a new dictionary has them right.
+ */
+const RARER_THAN_LISTED = new Set(["棟", "射精", "部隊", "殊勝"]);
+
+/**
+ * The same for a noun by its kana, where nothing else tells two apart: 今日 before 京 for きょう and 先生 before 先制 for
+ * せんせい. With する behind it first the one that takes it, 減少 and not 現象 in げんしょうした. Null keeps the order of the
+ * dictionary: in kanji, for one kana alone, which is seldom a noun, for what is none, なんて, and for loanwords, ホール.
+ */
+function nounInKanaUsage(entry: UsedWord, word: string, hasSuru: boolean): Usage | null {
+  const [spelling] = entry.kanji;
+  if (word.length === 1 || KANJI.test(word) || !spelling || isVerbOrAdjective(entry)) return null;
+  const tags = entry.senses[0]?.partOfSpeech;
+  if (!tags?.some((tag) => NOUN.test(tag))) return null;
+  const level = RARER_THAN_LISTED.has(spelling.text) ? 0 : (entry.jlptLevel ?? 0);
+  return [Number(hasSuru && tags.includes("vs")), level];
 }
 
 /**
@@ -148,7 +173,7 @@ export function ownsKanji(entry: UsedWord, kanji: string): boolean {
   return isCommonWordFor(entry, kanji) && !isSuffix(entry) && entry.kanji[0]?.text === kanji;
 }
 
-interface ReadWord extends UsedWord {
+export interface ReadWord extends UsedWord {
   id: number;
   kana: readonly { text: string }[];
 }
@@ -311,17 +336,24 @@ function tradePlaces<T>(
 }
 
 /**
- * `entries` by `score`, and by use where that is equal: 居る before 要る. In kana a verb also
- * goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る.
+ * `entries` by `score`, and by use where that is equal: 居る before 要る, and in kana 今日 before 京. There a verb also
+ * goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る. What a short
+ * spelling stands for is first of all, あつまる before たかる for 集る.
  */
 export function sortByScoreAndUse<T extends UsedWord>(
   entries: readonly T[],
   word: string,
   score: (entry: T) => number,
+  hasSuru = false,
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
-  const byUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
-  if (KANJI.test(word)) return byUse;
+  const verbsByUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
+  if (fullSpelling(word)) {
+    const isMeant = (entry: T) => isByFullSpelling(word, entry.kanji);
+    return [...verbsByUse.filter(isMeant), ...verbsByUse.filter((entry) => !isMeant(entry))];
+  }
+  if (KANJI.test(word)) return verbsByUse;
+  const byUse = tradePlaces(verbsByUse, score, (entry) => nounInKanaUsage(entry, word, hasSuru));
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
     if (isVerbOrAdjective(entry)) continue;

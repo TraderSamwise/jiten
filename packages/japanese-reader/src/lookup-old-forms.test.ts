@@ -14,6 +14,10 @@ const answer = (matchedText: string, matchStart: number, more: Partial<LookupRes
   deinflectReasons: [],
   ...more,
 });
+const aCommonWord: Partial<LookupResult> = {
+  lookupKind: "word",
+  entries: [{ common: true } as LookupResult["entries"][number]],
+};
 
 describe("which of the two answers a tap gets", () => {
   /** Tap `at` in `text`, where the dictionary answers each spelling as given. */
@@ -63,18 +67,31 @@ describe("which of the two answers a tap gets", () => {
     expect((await tapped("眞の", 0, known)).span).toEqual([0, "眞"]);
   });
 
-  it("takes a single old kanji with the kana behind it, but with no particle", async () => {
+  it("takes a single old kanji with the kana behind it, and with a particle only for a name", async () => {
     const top = async (written: string, spelled: string, lookupKind: "name" | "word") =>
       (
         await tapInOldForms(written, 0, async (text) => [
           text === written
             ? answer(written[0], 0, { lookupKind })
-            : answer(spelled, 0, { lookupKind: "word" }),
+            : answer(spelled, 0, aCommonWord),
         ])
       )[0].matchedText;
     expect(await top("樂しみ", "楽しみ", "name")).toBe("樂しみ");
     expect(await top("齊しく", "斉しく", "word")).toBe("齊しく");
-    expect(await top("眞の", "真の", "name")).toBe("眞");
+    expect(await top("眞の", "真の", "word")).toBe("眞");
+    expect(await top("眞の", "真の", "name")).toBe("眞の");
+  });
+
+  it("puts a name behind the word that it covers, and before one with a title", async () => {
+    const tapOn = (written: string, spelled: string) =>
+      tapInOldForms(written, 0, async (text) => [
+        text === written
+          ? answer(written[0], 0, { lookupKind: "name" })
+          : answer(spelled[0], 0, aCommonWord),
+      ]);
+    const kinds = (await tapOn("數が", "数が")).map(({ lookupKind }) => lookupKind);
+    expect(kinds).toEqual(["word", "name"]);
+    expect((await tapOn("眞さん", "真さん"))[0].lookupKind).toBe("name");
   });
 
   it("leaves a word without an old form to what the page spells", async () => {
@@ -136,8 +153,12 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
     ["は嚴しく言う。", "嚴しく", "きびしい"],
     ["は靜かな夜", "靜か", "しずか"],
     ["は單に、", "單に", "たんに"],
-    // The name, as 真 is no まこと.
-    ["は眞の力", "眞", "まこと"],
+    // The word, though 眞 is まこと too, and the name before a title.
+    ["は眞の力", "眞の", "しんの"],
+    ["は數が多い", "數", "かず"],
+    ["は眞さんだ", "眞", "まこと"],
+    ["は眞樣だ", "眞", "まこと"],
+    ["は惠が来た", "惠", "めぐみ"],
   ])("in %s, where names are asked for too, is %s %s", async (text, span, reading) => {
     const [top] = await autoLookupWithOffset(text, 1, wrap(dict!), wrap(ext!));
     expect(top.matchedText).toBe(span);
