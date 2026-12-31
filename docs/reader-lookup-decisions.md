@@ -6613,13 +6613,18 @@ So the rule asks no dictionary (`readingBehindNoun`), and the furigana, a tap an
 - **通り is どおり** behind a kanji, but not a number or 全, nor 今, a day or its time, 毎日 and 今朝, and behind katakana, a noun in り, み, き or け as 段取り, 見かけ, 言いつけ and 決まり. It stays とおり in a form
   of 通る, 審査通りやすい and 通りそう, and as the street behind other times and adverbs, 先週通りで and 突然通りに出た.
 - **振り is ぶり** behind a length of time, 半年振り and 久振り. Behind two kanji or a stem, 混雑振り, 語り振り and はたらき振り, only if a particle follows, as しっかり振り、 and 塩胡椒振り、 are 振る. What is swung or
-  given stays ふり, 首振り, バット振り, 竹刀振り and 番号振り.
+  given mostly stays ふり, 首振り, バット振り, 竹刀振り and 番号振り.
 
 100 places of 通り change in the texts and 12 of 振り. All were read and all are right now, but the rule was made from them. So a second reader wrote 277 lines before seeing it, with every use of the two words
 they could think of: 94 change, 92 of them rightly, and two not as they had it, 商店街通りを抜けた and 本日通り初め. Their first list also showed that 振り before a pause and バット振り must not change, and more forms of 通る. とおり and ふり are second on the card.
 
-**Accepted, by name:** 通る with its particle dropped before a pause or は, 一次審査通り、次は面接 and 審査通りはした; the street in 夕方通りは and 皆通りに; and 役割振りを and 前後振りで. **Left:** 食べ振り, 慌て振り,
-舞い振り and スター振り are ふり, 教え通り and 仰せ通り とおり, as in 昨日通りの手順.
+**Accepted, by name**, wrong now and right before. None of them is in the texts:
+
+- 通る or 振る with its particle dropped before a pause, は or を: 一次審査通り、次は面接, 審査通りはした and 塩を半分振り、裏返す, where 分 looks like minutes.
+- The street behind a time that is not on the list, or with へ: 日曜日通りで, 当日通りは, 夕方通りは, 皆通りに and 突然通りへ飛び出した. So is 路地を抜け通りに出た.
+- What is swung, given or danced and is not on the list: 役割振りを, 前後振りで, 筋力振りの, 右腕振り and 本番振りが.
+
+**Left:** 食べ振り, 慌て振り, 舞い振り and スター振り are ふり, 教え通り, 仰せ通り and 見積もり通り とおり, as in 昨日通りの手順 and 先週通りで.
 
 ### 来る is read as the form on the page
 
