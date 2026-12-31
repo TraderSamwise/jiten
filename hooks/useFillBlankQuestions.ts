@@ -9,6 +9,7 @@ import {
   type FillBlankQuestion,
   type FillBlankRequestWord,
 } from "@/lib/fill-blank";
+import { getTargetReading } from "@/lib/typing-utils";
 import type { DictEntry } from "@/db/types";
 
 const BATCH_SIZE = 4;
@@ -32,7 +33,7 @@ function toRequestWord(entry: DictEntry, pool: DictEntry[]): FillBlankRequestWor
 
   return {
     word,
-    reading: entry.kana[0]?.text ?? null,
+    reading: getTargetReading(entry) || null,
     glosses: entry.senses
       .flatMap((sense) => sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text))
       .slice(0, 4),
@@ -40,7 +41,7 @@ function toRequestWord(entry: DictEntry, pool: DictEntry[]): FillBlankRequestWor
     jlptLevel: entry.jlptLevel ?? null,
     candidates: candidates.map((candidate) => ({
       word: getFillBlankHeadword(candidate) as string,
-      reading: candidate.kana[0]?.text ?? null,
+      reading: getTargetReading(candidate) || null,
       // Capped at 2 to match the request schema, which truncates there anyway.
       glosses: candidate.senses
         .flatMap((sense) => sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text))

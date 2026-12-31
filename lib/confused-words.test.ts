@@ -1,5 +1,11 @@
 import { describe, test, expect } from "vitest";
-import { getKanaTemplate, matchesKanaTemplate, shouldCheckConfusion } from "./confused-words";
+import {
+  findConfusedWords,
+  getKanaTemplate,
+  matchesKanaTemplate,
+  shouldCheckConfusion,
+  type EntryLike,
+} from "./confused-words";
 
 describe("getKanaTemplate", () => {
   test("takes kanji such as 𠮟 and 﨑 for kanji", () => {
@@ -93,5 +99,32 @@ describe("shouldCheckConfusion", () => {
 
   test("reps=10, lapses=3 → false (ratio 30%)", () => {
     expect(shouldCheckConfusion(10, 3)).toBe(false);
+  });
+});
+
+describe("findConfusedWords", () => {
+  const word = (id: number, kanji: string, misc: string | null = null): EntryLike => ({
+    id,
+    kanji: [{ text: kanji, common: true, tags: [] }],
+    kana: [{ text: "かな", romaji: null, common: true, tags: [] }],
+    senses: [{ partOfSpeech: [], glosses: [], field: null, misc, info: null }],
+  });
+  const confused = async (failed: EntryLike, other: EntryLike) =>
+    (
+      await findConfusedWords(
+        failed,
+        [other.id],
+        async (literal) => [{ literal: literal === "待" ? "持" : "待", score: 0.9 }],
+        async () => [other],
+      )
+    ).map(({ entry }) => entry.id);
+
+  test("finds a word whose kanji looks alike", async () => {
+    expect(await confused(word(1, "待つ"), word(2, "持つ"))).toEqual([2]);
+  });
+
+  test("leaves out words in kana, whose kanji nobody has seen", async () => {
+    expect(await confused(word(1, "待つ"), word(2, "持つ", "uk"))).toEqual([]);
+    expect(await confused(word(1, "待つ", "uk"), word(2, "持つ"))).toEqual([]);
   });
 });

@@ -1,0 +1,371 @@
+/**
+ * What becomes of the data on a phone when somebody signs in or up on it: the real app shell, auth
+ * pages and sync, with a `Modal` that iOS refuses as long as the sheet of the auth page is there.
+ *
+ * @vitest-environment jsdom
+ */
+import React, { useEffect, useState, useSyncExternalStore } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type Database from "better-sqlite3";
+import { getDataOwner, setDataOwner } from "@/db/data-owner";
+import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
+import { wrapUserDb } from "@/db/user-db";
+import { useUserDb } from "@/db/user-provider";
+import { cloudFor } from "./local-cloud";
+import { likeOpSqlite } from "./native-user-db";
+import { createMigratedDb, createTestDb } from "./test-db";
+
+/** For how long the sheet of an auth page is still on its way out. */
+const LEAVING_MS = 400;
+/** For a sync. */
+const LONG = { timeout: 5_000 };
+
+const h = vi.hoisted(() => ({
+  page: "sign-up",
+  user: null as string | null,
+  tell: new Set<() => void>(),
+  subscribe: (tell: () => void) => (h.tell.add(tell), () => void h.tell.delete(tell)),
+  pages: {} as Record<string, React.ComponentType>,
+  isSheetUp: true,
+  driver: null as any,
+  cloud: null as any,
+  canSignOut: true,
+  /** What was asked with an alert, and what answers each. */
+  asked: [] as { title: string; answer: (yes: boolean) => void }[],
+}));
+const set = (change: Partial<typeof h>) => {
+  Object.assign(h, change);
+  h.tell.forEach((tell) => tell());
+};
+
+const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
+const nothing = vi.hoisted(() => () => null);
+vi.mock("@/lib/env", () => ({ env: { CLERK_PUBLISHABLE_KEY: "pk", API_BASE_URL: "https://api" } }));
+vi.mock("@clerk/clerk-expo/token-cache", () => ({ tokenCache: {} }));
+vi.mock("@clerk/clerk-expo", () => {
+  /** Clerk's answer to a request, which it makes anew each time. */
+  const step = (status: string) => ({ ...requests, status, verifications: {} });
+  const requests: Record<string, unknown> = {
+    create: async () => step("complete"),
+    prepareEmailAddressVerification: async () => step("missing_requirements"),
+    attemptEmailAddressVerification: async () => step("complete"),
+  };
+  const setActive = async () => set({ user: "ann" });
+  const resource = step("new");
+  return {
+    ClerkProvider: passThrough,
+    useAuth: () => {
+      const userId = useSyncExternalStore(h.subscribe, () => h.user);
+      const signOut = async () => {
+        if (!h.canSignOut) throw new Error("no answer");
+        set({ user: null });
+      };
+      return { isLoaded: true, isSignedIn: !!userId, userId, signOut, getToken: async () => "t" };
+    },
+    useUser: () => ({ user: null }),
+    useClerk: () => ({ client: { id: "client" }, addListener: () => () => {} }),
+    useSignIn: () => ({ isLoaded: true, setActive, signIn: resource }),
+    useSignUp: () => ({ isLoaded: true, setActive, signUp: resource }),
+  };
+});
+vi.mock("expo-router", () => {
+  const usePage = () => useSyncExternalStore(h.subscribe, () => h.page);
+  const Stack = () => {
+    const Page = h.pages[usePage()];
+    return <Page />;
+  };
+  return {
+    Stack: Object.assign(Stack, { Screen: nothing }),
+    useSegments: () => [usePage()],
+    useRouter: () => ({
+      replace: () => {
+        set({ page: "(tabs)" });
+        setTimeout(() => (h.isSheetUp = false), LEAVING_MS);
+      },
+    }),
+  };
+});
+vi.mock("react-native", () => {
+  const Box = ({ children, accessibilityElementsHidden }: any) => (
+    <div aria-hidden={accessibilityElementsHidden || undefined}>{children}</div>
+  );
+  return {
+    Platform: { OS: "ios" },
+    AppState: { addEventListener: () => ({ remove() {} }) },
+    View: Box,
+    ScrollView: Box,
+    KeyboardAvoidingView: Box,
+    Pressable: Box,
+    ActivityIndicator: nothing,
+    TextInput: ({ accessibilityLabel, onChangeText }: any) => (
+      <input aria-label={accessibilityLabel} onChange={(e) => onChangeText(e.target.value)} />
+    ),
+    // As RCTModalHostViewComponentView.mm: it counts as shown once it was asked for, and what iOS
+    // refuses is never asked for again.
+    Modal: ({ visible, children }: any) => {
+      const [isRefused, setIsRefused] = useState<boolean | null>(null);
+      useEffect(() => {
+        if (visible) setIsRefused((before) => before ?? h.isSheetUp);
+      }, [visible]);
+      return visible && isRefused === false ? <div>{children}</div> : null;
+    },
+  };
+});
+vi.mock("@/components/ui/text", () => ({
+  Text: ({ children, role }: any) => (role === "heading" ? <h2>{children}</h2> : <p>{children}</p>),
+}));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress, disabled }: any) => (
+    <button onClick={onPress} disabled={disabled}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("@/lib/announce", () => ({ announce() {} }));
+vi.mock("@/lib/confirm", () => ({
+  alert() {},
+  confirm: (title: string) => new Promise<boolean>((answer) => h.asked.push({ title, answer })),
+}));
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
+}));
+vi.mock("@op-engineering/op-sqlite", () => ({ open: () => ({ ...h.driver, close() {} }) }));
+vi.mock("@/db/user-provider", async () => await import("@/db/user-provider.native"));
+vi.mock("@/db/turso-client", () => ({
+  isSyncEnabled: () => true,
+  REQUEST_LIMIT_MS: 120_000,
+  createTursoClient: () => h.cloud,
+}));
+vi.mock("@/db/provider", () => ({
+  DatabaseProvider: passThrough,
+  useDatabase: () => ({ triggerBackgroundDownloads() {}, backgroundStatus: [] }),
+}));
+vi.mock("@/components/DictDownloadGate", () => ({ DictDownloadGate: passThrough }));
+vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: nothing }));
+vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: nothing }));
+vi.mock("@/components/AiConsent", () => ({ AiConsent: nothing }));
+vi.mock("@/components/AssociationBackfill", () => ({ AssociationBackfill: nothing }));
+vi.mock("@/components/GlobalErrorHandler", () => ({
+  GlobalErrorHandler: passThrough,
+  notifyDbError() {},
+}));
+vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
+vi.mock("@/components/DbRecoveryScreen", () => ({ setRecoverySignedIn() {}, setRecoveryDb() {} }));
+vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
+vi.mock("@/components/PageLinks", () => ({ PageLinks: nothing }));
+vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
+vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));
+vi.mock("@/lib/sentry", () => ({ initSentry() {}, captureException() {} }));
+vi.mock("@/hooks/useAccountFlags", () => ({ useAccountFlags: () => true }));
+vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
+vi.mock("expo-font", () => ({ useFonts: () => [true, null] }));
+vi.mock("expo-splash-screen", () => ({ preventAutoHideAsync() {}, hideAsync() {} }));
+vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
+vi.mock("@react-navigation/native", () => ({
+  ThemeProvider: passThrough,
+  DarkTheme: {},
+  DefaultTheme: {},
+}));
+vi.mock("react-native-gesture-handler", () => ({ GestureHandlerRootView: passThrough }));
+vi.mock("react-native-reanimated", () => ({ ReducedMotionConfig: nothing, ReduceMotion: {} }));
+
+/** Stands for the screens: what they have, or that they wait for it. */
+function Library() {
+  const db = useUserDb();
+  const [titles, setTitles] = useState<string[]>();
+  useEffect(() => {
+    if (!db) return;
+    const read = () =>
+      db
+        .getAllAsync<{ title: string }>("SELECT title FROM books WHERE deleted_at IS NULL")
+        .then((rows) => setTitles(rows.map(({ title }) => title)))
+        .catch(() => {});
+    void read();
+    const timer = setInterval(read, 50);
+    return () => clearInterval(timer);
+  }, [db]);
+  return <p>{titles ? `Library: ${titles.sort().join(", ") || "empty"}` : "Loading"}</p>;
+}
+
+let raw: Database.Database;
+let device: ReturnType<typeof wrapUserDb>;
+let cloudDb: ReturnType<typeof createTestDb>;
+const addBook = (db: typeof device, title: string) =>
+  db.runAsync(
+    "INSERT INTO books (id, title, raw_content, created_at, updated_at) VALUES (?, ?, 'x', ?, ?)",
+    [title, title, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"],
+  );
+const books = async (db: typeof device) =>
+  (await db.getAllAsync<{ title: string }>("SELECT title FROM books WHERE deleted_at IS NULL"))
+    .map(({ title }) => title)
+    .sort();
+const press = (name: string) =>
+  act(async () => void fireEvent.click(screen.getByRole("button", { name })));
+const passed = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+const question = () => screen.queryByRole("heading")?.textContent;
+/** What a screen says to who looks at it, or null if something is over it. */
+const library = () =>
+  screen.queryByText(/^(Library|Loading)/)?.closest("[aria-hidden]")
+    ? null
+    : screen.queryByText(/^(Library|Loading)/)?.textContent;
+
+beforeEach(async () => {
+  vi.stubGlobal("__DEV__", true);
+  vi.stubGlobal("fetch", async () => Response.json({ jwt: "token", url: "libsql://ann" }));
+  for (const level of ["log", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+  raw = createMigratedDb();
+  raw.pragma(`user_version = ${USER_DB_MIGRATIONS.length}`);
+  h.driver = likeOpSqlite(raw);
+  device = wrapUserDb(h.driver);
+  cloudDb = createTestDb();
+  await addBook(cloudDb, "from the cloud");
+  Object.assign(h, {
+    user: null,
+    isSheetUp: true,
+    asked: [],
+    cloud: cloudFor(cloudDb),
+    canSignOut: true,
+  });
+});
+afterEach(async () => {
+  cleanup();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  raw.close();
+  cloudDb.close();
+});
+
+describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
+  /** Through the page, up to the moment Clerk says who it is. */
+  async function enter() {
+    h.page = page;
+    h.pages = {
+      "sign-in": (await import("@/app/sign-in")).default,
+      "sign-up": (await import("@/app/sign-up")).default,
+      "(tabs)": Library,
+    };
+    const { default: RootLayout } = await import("@/app/_layout");
+    render(<RootLayout />);
+    await passed(100);
+    await press(page === "sign-up" ? "Sign Up" : "Sign In");
+    if (page === "sign-up") {
+      await passed(20);
+      await press("Verify Email");
+    }
+    await waitFor(() => expect(h.page).toBe("(tabs)"));
+  }
+
+  it("asks what becomes of the data on the phone, and shows no empty library meanwhile", async () => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    await passed(2 * LEAVING_MS);
+    expect(question()).toBe("Existing Local Data");
+    expect(library()).toBeNull();
+    expect(await getDataOwner(device)).toBeNull();
+
+    await press("Merge");
+    await waitFor(() => expect(library()).toBe("Library: from the cloud, from the phone"), LONG);
+    expect(question()).toBeUndefined();
+    await waitFor(async () => expect(await books(cloudDb)).toHaveLength(2), LONG);
+  });
+
+  it("has the data deleted only if that is said twice, and says that it is at work", async () => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    await press("Use Cloud Data");
+    await act(async () => h.asked[0].answer(false));
+    expect(question()).toBe("Existing Local Data");
+    await press("Use Cloud Data");
+    const { execute } = h.cloud;
+    h.cloud.execute = async (statement: any) => (await passed(200), execute(statement));
+    await act(async () => h.asked[1].answer(true));
+    expect(question()).toBe("One moment");
+    expect(library()).toBeNull();
+    h.cloud.execute = execute;
+    await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
+    expect(question()).toBeUndefined();
+  });
+
+  it("asks again, and says why, if the cloud does not answer", async () => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    const { execute } = h.cloud;
+    h.cloud.execute = async () => {
+      throw new Error("The cloud is closed.");
+    };
+    await press("Use Cloud Data");
+    await act(async () => h.asked[0].answer(true));
+    await waitFor(() => screen.getByText(/The cloud is closed.*Please choose again/s), LONG);
+    // With nothing over it.
+    expect(question()).toBe("Existing Local Data");
+    expect(await books(device)).toEqual(["from the phone"]);
+    h.cloud.execute = execute;
+    await press("Merge");
+    await waitFor(() => expect(library()).toBe("Library: from the cloud, from the phone"), LONG);
+  });
+
+  it("asks nothing on a phone without data of its own", async () => {
+    const seen = new Set<string | undefined>();
+    const watch = setInterval(() => seen.add(question() ?? undefined), 5);
+    await enter();
+    await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
+    clearInterval(watch);
+    expect([...seen].filter((title) => title && title !== "Jiten")).toEqual([]);
+    expect(h.asked).toEqual([]);
+  });
+
+  describe("on a phone with another account's data", () => {
+    beforeEach(async () => {
+      await setDataOwner(device, "ben");
+      await addBook(device, "ben's");
+    });
+
+    it("asks, and says so under the question", async () => {
+      await enter();
+      await waitFor(() => expect(h.asked).toHaveLength(1));
+      expect([h.asked[0].title, question()]).toEqual(["Different account", "Different account"]);
+      expect(library()).toBeNull();
+      await act(async () => h.asked[0].answer(true));
+      await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
+      expect(question()).toBeUndefined();
+      expect(await books(cloudDb)).toEqual(["from the cloud"]);
+    });
+
+    it("asks once more if the sign-out fails", async () => {
+      await enter();
+      await waitFor(() => expect(h.asked).toHaveLength(1));
+      h.canSignOut = false;
+      await act(async () => h.asked[0].answer(false));
+      await waitFor(() => expect(h.asked).toHaveLength(2));
+      await passed(100);
+      expect([h.asked.length, question()]).toEqual([2, "Different account"]);
+      h.canSignOut = true;
+      await act(async () => h.asked[1].answer(false));
+      await waitFor(() => expect(library()).toBe("Library: ben's"));
+    });
+
+    it("asks again on demand, and only the last question counts", async () => {
+      await enter();
+      await waitFor(() => expect(h.asked).toHaveLength(1));
+      await press("Show the question");
+      expect(h.asked).toHaveLength(2);
+      // As Android answers an alert that another one closes.
+      await act(async () => h.asked[0].answer(false));
+      await passed(50);
+      expect([h.user, question()]).toEqual(["ann", "Different account"]);
+      await act(async () => h.asked[1].answer(false));
+      await waitFor(() => expect(h.user).toBeNull());
+      await waitFor(() => expect(library()).toBe("Library: ben's"));
+      expect(await getDataOwner(device)).toBe("ben");
+    });
+  });
+});

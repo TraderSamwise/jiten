@@ -75,6 +75,18 @@ export const JLPT_LIST_IDS = [
 /** The name of a built-in list, or undefined if that is no id of one. */
 export const builtInListName = (id: string) => BUILT_IN_NAMES.get(id);
 
+/** As a learner goes through them: the easiest level first, then the grades, then the lessons. */
+const LEARNING_ORDER = [
+  ...new Set([
+    ...[5, 4, 3, 2, 1].flatMap((level) => [`JLPT N${level} Words`, `JLPT N${level} Kanji`]),
+    ...BUILT_IN_NAMES.values(),
+  ]),
+];
+export const inLearningOrder = <T extends { name: string }>(lists: T[]): T[] =>
+  LEARNING_ORDER.flatMap((name) => lists.filter((list) => list.name === name)).concat(
+    lists.filter((list) => !LEARNING_ORDER.includes(list.name)),
+  );
+
 /** Built-in lists of these names, and whether the id is the one `makeDefaultListId()` gives. */
 const NAMED = "is_default = 1 AND name IN (SELECT value FROM json_each(?))";
 const HAS_FIXED_ID = "id = 'default-' || replace(lower(name), ' ', '-')";

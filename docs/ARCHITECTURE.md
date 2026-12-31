@@ -718,7 +718,7 @@ Kanji entries in lists are searched separately via simple literal/meaning matchi
 
 The JLPT, school grade and RTK lists are made on the device from its dictionary, by `seedDefaultListsIfNeeded()`, the RTK ones only with [the course](#without-the-course-rtk) and as soon as it is there. That is 72 lists with 28,000 words: about 0.7 s in the SQLite worker on a Mac. So it is not part of the start, but waits until a page needs them:
 
-- **The Lists page** calls `useBuiltInLists()`. It says that there are no lists only once that hook is ready.
+- **The Lists page** calls `useBuiltInLists()`. It says that there are no lists only once that hook is ready. It shows them in `inLearningOrder()`, N5 first, and unfolded for a user without a list of their own
 - **A page of one list** is wrapped in `withBuiltInLists()`. If the id in its address is of a built-in list, the page is not drawn before the lists are complete, since a link can be the first thing opened. If the making fails, a list that has words opens all the same. Wrap a new page that takes a list id as well.
 
 The lists of one kind are written in one transaction with their flag, so a failure or a page closed halfway leaves what was there. It takes few statements, and the dictionary is asked for all lists of a kind at once: on web each statement goes to the worker and back several times, and on a first visit, with the page busy with its downloads, 400 of them one after another took 8 to 13 s. The small dictionary has all it needs, so it does not wait for the full one.
@@ -919,15 +919,15 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 What the content policy allows, and for what:
 
-| Source                                                                      | Needed by                                                                                                                                    |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `'unsafe-inline'` for scripts and styles                                    | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline |
-| `'wasm-unsafe-eval'`                                                        | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                               |
-| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                 | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                      |
-| `challenges.cloudflare.com`, for scripts and frames                         | Clerk's captcha on sign-up                                                                                                                   |
-| `blob:` for workers, media and requests                                     | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                              |
-| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it  |
-| `https:` for images                                                         | The picture of an imported article, which can be on any site                                                                                 |
+| Source                                                                                          | Needed by                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `'unsafe-inline'` for scripts and styles                                                        | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline                                                                                                                     |
+| `'wasm-unsafe-eval'`                                                                            | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                                                                                                                                                   |
+| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                                     | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                                                                                                                                          |
+| `challenges.cloudflare.com`, for scripts and frames                                             | Clerk's captcha on sign-up                                                                                                                                                                                                                                       |
+| `blob:` for workers, media and requests                                                         | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                                                                                                                                                  |
+| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `dict.jiten.tokyo`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`: the first of the two today, the second once the files are there [in parts](#background-downloads-and-sync-ordering)), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it |
+| `https:` for images                                                                             | The picture of an imported article, which can be on any site                                                                                                                                                                                                     |
 
 A new outside address has to be added there. No `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` is sent: only the synchronous calls of `expo-sqlite` need them, which the app does not use on the web.
 
@@ -955,9 +955,9 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 `lib/sentry.ts` sends errors to Sentry if `EXPO_PUBLIC_SENTRY_DSN` is set when the app is built or updated, and never in development. The privacy policy says what is in a report; a change here has to be told there first.
 
-- **It does not use Sentry's SDK.** The SDK adds the address of the page, console lines, requests, the text of what was tapped and the account, and on iOS a native half reports crashes and app starts by itself, past every filter in JavaScript. The package stays installed because build 26 has its native half; nothing starts it. A test keeps it out of the app's code.
+- **It does not use Sentry's SDK.** The SDK adds the address of the page, console lines, requests, the text of what was tapped and the account, and on iOS a native half reports crashes and app starts by itself, past every filter in JavaScript. Build 26 still has the native half, which nothing starts; from build 27 on the package is gone. A test keeps it out.
 - **Nothing that an error says is sent.** Drizzle puts the values of a failed query into its message, SQLite the word that was searched for, the browser the text that is no JSON. A report has the first text of `KNOWN_WORDS` that fits, or "(not sent)", a name from `NAMES`, tags from `TAGS`, and the lines of the app's own bundle. A new pattern must be literal.
-- **What it has beside:** version, build and update, the system and on phones its version, and the time. No id of the user, the device or the session. `infer_ip: "never"` asks Sentry not to store the internet address; the project has to be set so as well.
+- **What it has beside:** version, build and update, the system and on phones its version, and the time. No id of the user, the device or the session. `infer_ip: "never"` asks Sentry not to store the internet address; the project has to be set so as well. The project also drops the country and city that Sentry derives from the connection.
 - **A device sends ten a day**, the same error once, and none if it cannot keep the count. What cannot be sent, as without a connection, is dropped and counts all the same. Two tabs that fail in the same instant can miss each other's count.
 - **Heard of are** what `GlobalErrorHandler` and the error boundary catch, uncaught errors on the website, and rejected promises on phones, which React Native tells nobody in a release. A crash of native code is not, nor an uncaught error on a phone before the first screen, which ends the app: Apple collects those.
 - **Reading a report:** frames have line and column of the bundle. On phones function names are there too; on the website they are minified, so the source map of that build is needed.
@@ -967,6 +967,8 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 `public/privacy.html` and `public/support.html` are plain pages at https://jiten.tokyo/privacy and `/support`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so both open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to them (`components/PageLinks.tsx`).
 
 **The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
+
+The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, such as a name from another sign-in service, a build has to go out that declares it. Error reports are declared from build 27 on, so an update for an older build must not have a DSN. `pod install` adds the reasons for the system functions that the packages use.
 
 `lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
 
@@ -1362,6 +1364,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On both a transaction under way ends first, and then the saves that waited for it. The next account's handle waits for all that, about 3 seconds for a list of 3,000 words. After half a second the banner says why (`db/last-account.ts`). The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
 - **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
 - **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused. What an import does after its transaction can fail with it too, and the import is then stored all the same.
+- **The questions are a page, not a dialog.** `AccountQuestion` draws them over the screens, which are out of reach until the answer is carried out: they have no database yet, and would look empty or load for ever. A `Modal` would get lost on iOS. That refuses to present one while the sheet of the sign-in or sign-up page is there, also on its way out, and React Native takes it for shown: no `onShow`, no second try. An alert has a window of its own, so "Different account" can still be one, with a button on the page behind it that asks again.
 - **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question. Before Clerk's server has confirmed the account it is that of a device on which nobody is signed in.
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
@@ -1419,7 +1422,16 @@ The download queue runs sequentially in priority order:
 
 On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
 
-On web a download from which nothing comes for 30 seconds fails (`fetchChunks()`), so that it can be tried again.
+On web a download from which nothing comes for 30 seconds fails (`fetchBody()`), so that it can be tried again.
+
+**A file in parts, on web.** A manifest can give an address that ends in `#parts=26214400`. The file is then cut after so many bytes each, and lies there as `<address>.0`, `<address>.1` and so on, since the host meant for the website takes none over 25 MiB. `partsOf()` in `lib/file-parts.ts` reads that, and `fetchChunks()` joins them.
+
+- Each part has to have exactly its length, and the whole has to pass the check of any other file (below). A missing or cut part never passes.
+- If one fails, those before it stay in memory, and the next try goes on at that part, unless another download of it, or of the other dictionary (small or full), ran meanwhile. A reload starts over, unless the browser still has them in its own cache.
+- A refused part is asked again by itself, as below.
+- An address without that ending is of a whole file, as in the manifest on GitHub, which phones use. They cannot read one in parts.
+
+A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up to twice more, after 3 and 8 seconds, or after its `retry-after` if that is at most a minute (`askAgainIfRefused()` in `lib/ask-again.ts`). GitHub says five minutes and often answers the next request, so a longer one is not waited for. A browser does not let the page read that header. After the third refusal the user is told why, with "Retry". Whoever asks keeps its claim while it waits, so a return to the app does not start the same download beside it.
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 
@@ -1774,6 +1786,11 @@ implementation.
   `useAnswerPause()` takes it when nothing follows for `ANSWER_PAUSE_MS`, and Enter takes it at
   once. If kana follow that lead to no longer reading, the word is right and the typing game gives
   the rest (`answer.rest`) to the next word. A syllable or flick under way decides nothing yet.
+- **A twin is neither right nor wrong.** A typed flashcard that asks with the meaning fits every word
+  of the list with the same whole meaning: だれ for どなた. `readTwinReadings()` looks those up once a
+  session, and `twin` says what the input is of one. Its letters are not wrong, and the whole of it
+  empties the field with a line that says so. Nothing is stored. チョコ on the way to チョコレート
+  could be either, so only Enter tells. An Enter right after the line takes it away, and is no hint.
 - **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
   Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
   is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is

@@ -53,15 +53,16 @@ const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   app: null as any,
   failSignOut: false,
+  signOutHangs: false,
   /** Set, the screen is the dialog that deletes data and accounts. */
   hydrated: [] as unknown[],
   /** What would bring up the recovery screen. */
   dbErrors: [] as string[],
   /** What a screen saves as it closes. */
   onLeave: null as ((db: any) => void) | null,
-  /** What the first sign-in's dialog was given, and the dialog. */
-  choice: null as any,
-  SyncChoiceModal: null as any,
+  /** What the first sign-in's question was given, and whether it is there. */
+  choice: { visible: false } as any,
+  FirstSyncQuestion: null as any,
   /** The real lock between windows, and what another window is heard by. */
   lock: null as any,
   channel: null as any,
@@ -150,6 +151,7 @@ const setUser = (user: string | null, isConfirmed = true) => {
 vi.mock("@/lib/auth", () => {
   const signOut = async () => {
     if (h.failSignOut) throw new Error("no answer from the server");
+    if (h.signOutHangs) await new Promise(() => {});
     setUser(null);
   };
   const subscribe = (tell: () => void) => (h.onUser.add(tell), () => h.onUser.delete(tell));
@@ -296,10 +298,11 @@ vi.mock("@/components/DictDownloadGate", () => ({
     return useSyncExternalStore(subscribeToHandOver, isDatabaseElsewhere) ? null : children;
   },
 }));
-vi.mock("@/components/SyncChoiceModal", () => ({
-  SyncChoiceModal: (props: any) => {
-    h.choice = props;
-    return <h.SyncChoiceModal {...props} />;
+vi.mock("@/components/FirstSyncQuestion", () => ({
+  FirstSyncQuestion: (props: any) => {
+    h.choice = { ...props, visible: true };
+    useEffect(() => () => void (h.choice = { ...h.choice, visible: false }), []);
+    return <h.FirstSyncQuestion {...props} />;
   },
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({
@@ -333,6 +336,8 @@ vi.mock("react-native", () => ({
   View: ({ children }: any) => children ?? null,
   ScrollView: ({ children }: any) => children,
   Modal: ({ children }: any) => children,
+  ActivityIndicator: () => null,
+  AccessibilityInfo: { announceForAccessibility() {} },
   Pressable: ({ children }: any) => children,
   Switch: ({ value, onValueChange }: any) => (
     <input type="checkbox" checked={value} onChange={() => onValueChange(!value)} />
@@ -467,12 +472,14 @@ async function start(platform: "web" | "native") {
     : import("@/db/user-provider.native"));
   h.syncProvider = await import("@/db/sync-provider");
   h.lock = await import("@/db/web-lock");
-  h.SyncChoiceModal = (await vi.importActual<any>("@/components/SyncChoiceModal")).SyncChoiceModal;
+  h.FirstSyncQuestion = (
+    await vi.importActual<any>("@/components/FirstSyncQuestion")
+  ).FirstSyncQuestion;
   h.DeleteAccountModal = (await import("@/components/DeleteAccountModal")).DeleteAccountModal;
   h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
   render(<RootLayout />);
-  const isUp = () => h.app?.db || h.questions.length || h.choice?.visible;
+  const isUp = () => h.app?.db || h.questions.length || h.choice.visible;
   for (let i = 0; i < 100 && !isUp(); i++) await pass(10);
   expect(isUp()).toBeTruthy();
 }
@@ -495,6 +502,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     Object.assign(h, { user: null, isConfirmed: true, answer: true, reply: null });
     Object.assign(h, {
       failSignOut: false,
+      signOutHangs: false,
       deleteAccount: null,
       checkAccount: async () => {},
       hardSync: false,
@@ -512,7 +520,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     });
     Object.assign(h, {
       app: null,
-      choice: null,
+      choice: { visible: false },
       questions: [],
       alerts: [],
       onUser: new Set(),
@@ -797,7 +805,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     h.choice.onChoice("merge");
     await pass(3_000);
     expect(h.choice.visible).toBe(true);
-    expect(h.choice.description).toMatch(/disk full|Write refused/);
+    expect(h.choice.error).toMatch(/disk full|Write refused/);
     expect(h.app.db).toBeNull();
     await accept();
     h.choice.onChoice("merge");
@@ -2926,6 +2934,30 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await kanji()).toBe("日人椅");
     });
 
+    it("go both ways if a device with lists and cards of its own is merged into the account", async () => {
+      await study("ann", "椅");
+      setUser("local");
+      await start(platform);
+      await visitLists();
+      const here = await add(h.device, "here");
+      await h.device.runAsync(
+        "UPDATE srs_cards SET list_id = ?, entry_id = 0, kanji_literal = '人', state = 2 WHERE id = ?",
+        [N5, here],
+      );
+      setUser("ann");
+      await pass(3_000);
+      expect(h.choice.visible).toBe(true);
+      expect(await kanji()).toBe("日人");
+      h.choice.onChoice("merge");
+      await pass(60_000);
+      expect(await kanji()).toBe("日人椅");
+      // From there the other device takes it, as this one took 椅.
+      const sent = "SELECT list_id, kanji_literal FROM srs_cards WHERE id = ?";
+      expect(await h.clouds.ann.db.getAllAsync(sent, [here])).toEqual([
+        { list_id: N5, kanji_literal: "人" },
+      ]);
+    });
+
     it("are added to lists that were made before the account was confirmed", async () => {
       await study("ann", "椅");
       setUser("ann", false);
@@ -3344,7 +3376,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(await rows(h.device)).toEqual(inAll([name]));
     expect(h.choice.visible).toBe(true);
-    expect(h.choice.description).toMatch(/500/);
+    expect(h.choice.error).toMatch(/500/);
     h.tokenStatus = 200;
     h.choice.onChoice("use-cloud");
     await pass(60_000);
@@ -3361,7 +3393,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(20_000);
     expect(await rows(h.device)).toEqual(inAll([name]));
     expect(h.choice.visible).toBe(true);
-    expect(h.choice.description).toMatch(/connection/);
+    expect(h.choice.error).toMatch(/connection/);
   });
 
   it("answers a sync that waited for one whose own request for a token failed", async () => {
@@ -3429,6 +3461,25 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect.stringContaining("no answer from the server"),
     ]);
     expect(h.app.db).toBeNull();
+  });
+
+  it("asks again if declining waits for the sign-in service without end", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    Object.assign(h, { answer: null, signOutHangs: true });
+    setUser("ben");
+    await pass(3_000);
+    h.reply!(false);
+    await pass(5_000);
+    expect(h.app.sync.answering).toBe("sign-out");
+    await pass(10_000);
+    expect(h.questions[1]).toMatch(/Could not sign out/);
+    expect([h.app.sync.answering, h.app.sync.needsReconciliation]).toEqual([null, true]);
+    h.signOutHangs = false;
+    h.reply!(false);
+    await pass(3_000);
+    expect(h.user).toBeNull();
   });
 
   it("does not record the next account as owner if the last one returns during the wipe", async () => {
@@ -3528,7 +3579,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       cleanup();
       await pass(5_000);
       vi.resetModules();
-      Object.assign(h, { app: null, choice: null, onUser: new Set() });
+      Object.assign(h, { app: null, choice: { visible: false }, onUser: new Set() });
       await start(platform);
       for (const isConfirmed of [false, true]) {
         setUser("ann", isConfirmed);
@@ -3661,7 +3712,13 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       cleanup();
       await pass(5_000);
       vi.resetModules();
-      Object.assign(h, { app: null, choice: null, questions: [], onUser: new Set(), user: null });
+      Object.assign(h, {
+        app: null,
+        choice: { visible: false },
+        questions: [],
+        onUser: new Set(),
+        user: null,
+      });
       await start(platform);
     }
     /** The update that brings the new instance. No build before it noted which one it had. */

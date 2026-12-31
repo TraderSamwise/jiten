@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Reply =
   | { kind: "complete"; bytes: Buffer }
-  | { kind: "http-error"; status: number }
+  | { kind: "http-error"; status: number; headers?: Record<string, string> }
   | { kind: "dropped"; bytes: Buffer };
 
 const device = vi.hoisted(() => ({
@@ -53,7 +53,9 @@ vi.mock("expo-file-system/legacy", () => {
       this.onData?.({ totalBytesWritten: 1, totalBytesExpectedToWrite: 2 });
       if (!android) fs.rmSync(target, { force: true });
       fs.writeFileSync(target, body);
-      return { status: ok ? 200 : reply.status, uri: this.fileUri };
+      return ok
+        ? { status: 200, headers: {}, uri: this.fileUri }
+        : { status: reply.status, headers: reply.headers ?? {}, uri: this.fileUri };
     }
   }
 
@@ -205,9 +207,45 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     });
 
     it("leaves nothing that passes for an install when a first download fails", async () => {
-      setReply({ kind: "http-error", status: 503 });
-      await expect(download()).rejects.toThrow("status 503");
+      setReply({ kind: "http-error", status: 404 });
+      await expect(download()).rejects.toThrow("status 404");
       expect(fs.readdirSync(sqliteDir())).toEqual([]);
+    });
+
+    describe("from a server that refuses", () => {
+      const REFUSED: Reply = { kind: "http-error", status: 429, headers: { "Retry-After": "40" } };
+      let asked: number[];
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const start = Date.now();
+        asked = [];
+        device.whileDownloading = () => void asked.push(Math.floor((Date.now() - start) / 1000));
+      });
+      afterEach(() => void vi.useRealTimers());
+
+      it("asks again when it is told to, and installs what comes", async () => {
+        const bytes = databaseBytes("new");
+        setReply(REFUSED);
+        const done = download();
+        await vi.waitFor(() => expect(asked).toHaveLength(1));
+        expect(fs.readdirSync(sqliteDir())).toEqual([]);
+        setReply({ kind: "complete", bytes });
+        await vi.advanceTimersByTimeAsync(40_000);
+        await done;
+        expect(asked).toEqual([0, 40]);
+        expect(fs.readFileSync(installed(filename)).equals(bytes)).toBe(true);
+      });
+
+      it("gives up after the third time, says why and leaves nothing", async () => {
+        setReply({ kind: "http-error", status: 503 });
+        const done = expect(download()).rejects.toThrow(/too much to do/);
+        await vi.advanceTimersByTimeAsync(60_000);
+        await done;
+        expect(asked).toEqual([0, 3, 11]);
+        expect(fs.readdirSync(sqliteDir())).toEqual([]);
+      });
     });
 
     it("replaces the database only once the new one has fully arrived", async () => {

@@ -286,6 +286,19 @@ describe("a word page", () => {
     expect(text()).toContain("犬");
   });
 
+  it("asks for example sentences with a word in kana as it is written", async () => {
+    addWord(1, ["為る"]);
+    dict.prepare("UPDATE senses SET misc = 'uk'").run();
+    askForExamples.mockResolvedValue({ examples: [] });
+    await open(<WordDetail entryId={1} />);
+    fireEvent.click(screen.getByText("Generate"));
+    await settle();
+    expect(askForExamples.mock.lastCall![0].input).toMatchObject({
+      word: "よみ1",
+      reading: "よみ1",
+    });
+  });
+
   it("shows no example sentences that were asked for on the page of another word", async () => {
     addWord(1, ["猫"]);
     addWord(2, ["犬"]);
