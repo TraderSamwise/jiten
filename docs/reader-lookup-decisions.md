@@ -2478,12 +2478,12 @@ two letters, over ー, ゝ or half-width kana, and in name mode.
 | of it か                                                              |    314 |                          15 |    265 |
 | any kana of Tatoeba and the books inside a longer word, as on the tap | 14,063 |                      12,526 | 14,056 |
 | any kana that is a word by itself, as on the tap                      |  3,459 |                       2,257 |  3,458 |
-| any kana inside a name, as on the tap                                 |    134 |                          12 |    131 |
+| any kana inside a name, as on the tap                                 |    119 |                           0 |    119 |
 
 No tap changed in any of them. A larger count before names were asked, 37,748 words of the index, had the same shares, 61 and 91 %. What the index has as one kana and the drag has not is mostly a longer
 expression that a tap has too, では, それは and ですか.
 
-**Lost**, 10 of the 14,156, where the tap itself is wrong or has a phrase, and the drag had the bare kana:
+**Lost**, 10 of the 14,156, where the tap itself is wrong or has a phrase, and the drag had the bare kana. These and others found elsewhere:
 
 - The tap's own mistakes: 学校へ行こう is 並行 for へ, the commonest, あなたがしなくちゃ 餓死 for が, 私たちは良い友達 たちが良い for は, 上へ上がる 経上がる for へ, and in names １０人目の子供 目の子 and どういうものかを理解 かを理.
 - Phrases: なぞを解く for を, 骨の折れる for の, 右へ曲がる for へ.
@@ -6767,7 +6767,7 @@ they could think of: 94 change, 92 of them rightly, and two not as they had it, 
 **Accepted, by name**, wrong now and right before. None of them is in the texts:
 
 - 通る or 振る with its particle dropped before a pause, は or を: 一次審査通り、次は面接, 審査通りはした and 塩を半分振り、裏返す, where 分 looks like minutes.
-- The street behind a time that is not on the list, 日曜日通りで, 当日通りは and 皆通りに, or before は, 夕方通りは. So is 路地を抜け通りに出た.
+- The street behind a time that is not on the list, 日曜日通りで, 当日通りは and 皆通りに, before は, 夕方通りは, or before へ and another verb than 出る and 飛ぶ, 先週通りへ行った. So is 路地を抜け通りに出た.
 - What is swung, given or danced and is not on the list: 役割振りを, 前後振りで, 筋力振りの, 右腕振り and 本番振りが.
 
 **Left:** 食べ振り, 慌て振り, 舞い振り and スター振り are ふり, 教え通り, 仰せ通り and 見積もり通り とおり, as in 昨日通りの手順 and 先週通りで.
