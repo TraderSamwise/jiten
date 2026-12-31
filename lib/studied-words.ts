@@ -54,7 +54,7 @@ export async function addStudiedWords(
   // Looked up again as it is written, so two at once add a word once. The row of the list stays
   // as it is: its date says what the place in it counts.
   await userDb.runAsync(
-    `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
+    `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
      SELECT lower(hex(randomblob(8))), list_id, entry_id, kanji_literal,
        (SELECT COALESCE(MAX(position), -1) FROM list_entries WHERE list_id = word.list_id)
          + ROW_NUMBER() OVER (PARTITION BY list_id ORDER BY entry_id, kanji_literal), ?
