@@ -21,19 +21,26 @@ const WORDS: Readonly<Record<string, readonly Meaning<string>[]>> = {
   // 内 in 彼らのうち and 寒いうち, 家 in 私のうち and うちの子は.
   うち: [{ meant: "内", before: /(?<!私|わたし|僕|ぼく|俺|おれ|自分|誰か)の$|[るたいぬくう]$/ }],
   いつか: [{ meant: "何時か", before: /(?:^|[^月])$/ }],
-  つく: [{ meant: "着く", before: /[にへ]$/ }, { meant: "付く" }],
+  つく: [
+    { meant: "吐く", before: /(?:嘘|うそ|ウソ|息|いき|悪態)(?:[をはも]|ばかり)?$/ },
+    { meant: "就く", before: /(?:席|地位|職|任務?|位|仕事|眠り|途)に$/ },
+    { meant: "着く", before: /[にへ]$/ },
+    { meant: "付く" },
+  ],
   // Not 位におごる.
   おごる: [{ meant: "奢る", before: /(?:^|[^に])$/ }],
   がち: [{ meant: "勝ち" }],
   かむ: [{ meant: "噛む", before: /(?:^|(?<!鼻を|はなを).)$/s }],
-  // Not 思いわずらう.
-  わずらう: [{ meant: "患う", before: /を$/ }],
+  // Not 思いわずらう and 寝わずらう.
+  わずらう: [{ meant: "患う", before: /(?:^|[^いきちにみり寝])$/ }],
   うたう: [{ meant: "歌う" }],
   おさえる: [{ meant: "押さえる" }],
   たつ: [{ meant: "経つ", before: LENGTH_OF_TIME }],
   ひく: [{ meant: "引く" }],
   // Not 皮をむく and すりむく.
   むく: [{ meant: "向く", before: /(?:^|(?<!皮を|かわを|すり|擦り).)$/s }],
+  // 否 opens a sentence.
+  いや: [{ meant: "嫌", before: /[はがも]$/ }],
   よき: [{ meant: "良き" }],
   かも: [{ meant: "" }],
 };
@@ -54,6 +61,8 @@ const FORMS: Readonly<Record<string, readonly Meaning<string>[]>> = {
     { meant: "ない", after: /^、/ },
   ],
   おり: [{ meant: "おる", before: /[てでず]$/ }],
+  // Not 山のいただき.
+  いただき: [{ meant: "いただく", before: /(?:^|[^の])$/, after: /^(?![にへをの])/ }],
   しまい: [{ meant: "しまう", before: /[てで]$/ }],
   おけ: [{ meant: "おく", before: /[てで]$/ }],
   やり: [{ meant: "やる", before: /[をへてで]$/, after: /^(?![がをはのも])/ }],
@@ -84,7 +93,7 @@ function meaningHere(
 const has = (table: object, key: string) => Object.prototype.hasOwnProperty.call(table, key);
 
 /** `entries` of `word`, a dictionary form in kana, with the one first that is meant between `before` and `after`. */
-export function meantFirst<T extends { kanji: readonly { text: string }[]; common: boolean }>(
+export function meantFirst<T extends { kanji: readonly { text: string }[] }>(
   entries: readonly T[],
   word: string,
   before: string,
