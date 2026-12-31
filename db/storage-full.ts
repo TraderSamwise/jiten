@@ -13,12 +13,9 @@ let toldAt = -Infinity;
 export const wasStorageFullTold = (since: number) => toldAt >= since;
 
 /** Not the recovery screen, nor a reload: neither makes room, and a reset loses everything. */
-export function reportStorageFull(err: unknown, sql?: string) {
+export function reportStorageFull(err: unknown) {
   if (Date.now() - toldAt < TELL_AGAIN_MS) return;
-  captureException(err, {
-    tags: { type: "database", refused: "true" },
-    extra: { sql: sql?.slice(0, 500) },
-  });
+  captureException(err, { tags: { type: "database", refused: "true" } });
   alert("Storage full", STORAGE_FULL_MESSAGE);
   // After the alert, as time passes while it is open.
   toldAt = Date.now();

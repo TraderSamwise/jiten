@@ -2867,6 +2867,80 @@ the list come from them, so this flatters it: without those the tap is 8 better 
 - **場 じょう**: する does not tell 水泳場 and 発着場 from 料理場 and 工事場, ば. ダンス場 is there once.
 - **町中** is まちなか first, as in the dictionary.
 
+### A phrase that only seems to stand there
+
+2026-12-31, JTN-290. A tap on 何 in 何ですか answered 何で "why", 何を in 何をしていた the cry 何を "what?!", 時には in ７時には "sometimes", 本の in 本の値段 ほんの "mere", and
+について in シャツについている "about". JTN-285 had read 2,749 taps and found about 3 in 1,000 of this kind.
+
+**Counted first**: every run of words of Tatoeba's index, 152,364 sentences, that joined is also one entry of the dictionary and holds a particle: 32,736, of 509 phrases that do so
+5 times or more. Most mean the same either way, 前に, 雨が降る and 後で. A few phrases make up nearly all that are wrong, and they are of two shapes:
+
+- **It is several words by what stands around it** (`isSeveralWordsHere`, with `SEVERAL_BY_CONTEXT`): 何を but for 「何を！」, 何と before 言う, 時には and ときには but where a clause begins or
+  behind は, から, けど, a て or たり, 本の but for 本の少し, ところを but for お忙しいところを, からだ behind a verb and before a pause, をもって and について before いる and くる, その実 before 験. Only where a
+  clause begins one word are それで, 所が, 所で, いいから and ということは. Never one are 本に, 物の, のなか, がよく, かよく, だか and 木の下, which is no このした.
+- **It ends inside the next word** (`WORD_THAT_IS_CUT`): 何で in 何です, にも in にもっと, でも in でもう一度, これはと in これはとても, にしても in にしてもらう, ことので in ことのできる.
+  Or it begins where none can (`NO_WORD_BEGINS`): 死に in 買い物をしに行く, but not in 理解しにくい, 思想 in 失敗しそう and 出し in 留守だし.
+
+| phrase                                                                                       | places where the index has several words | the tap had the phrase | now | places where it is one word | lost there |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------: | ---------------------: | --: | --------------------------: | ---------: |
+| 何を                                                                                         |                                      610 |                    610 |   7 |                           1 |          0 |
+| 時には, ときには                                                                             |                                      182 |                    177 |   2 |                          38 |          1 |
+| 何で, なんで                                                                                 |                                      218 |                    218 |  41 |                         428 |          0 |
+| 本の, 本に                                                                                   |                                      204 |                    179 |   4 |                           7 |          0 |
+| ところを                                                                                     |                                       77 |                     76 |   1 |                           3 |          1 |
+| ということは                                                                                 |                                       64 |                     64 |   2 |                          21 |          2 |
+| をもって, について                                                                           |                                      151 |                    122 |  45 |                       1,157 |          0 |
+| からだ                                                                                       |                                       86 |                     68 |  12 |                          12 |          0 |
+| しそう, しに, だし, 何と                                                                     |                                      181 |                    172 |  44 |                         259 |         13 |
+| にも, でも, にしても, これはと, ことので, しかも, まいとし, ではないか, ちょっと見           |                                      507 |                    356 | 211 |                       1,699 |          0 |
+| だか, それで, 所が, 所で, いいから, その実, 木の下, のなか, かよく, がよく, 物の, ここに来て |                                      565 |                    379 | 129 |                         510 |          1 |
+| **together**                                                                                 |                                    2,845 |                  2,421 | 498 |                       4,135 |         18 |
+
+At most 260 places of a phrase were tapped, and the count scaled. The 13 of 何と are 何とおっしゃいます, where 何 is right as well.
+
+**In the books** 1,827 places of 36 phrases were tapped, at most 60 each, and the changes read: the same picture, 如何ですか is no 如何で "how on earth" either, and
+none is worse. Still the phrase, as before: その実景, その実否, 考えられないからだと私は and だれなんです.
+
+**149 everyday sentences** by a reader who had not seen the rule: of 84 where the phrase is not meant 59 have the word itself, 5 before, and of 65 where it is 52, as before. Most of the others have
+a longer phrase that is right, 本の少し and 調子がよくなる.
+
+**から and だ behind a verb or adjective**, 必要としているからだ, 寒いからだ and 食べるからだ, are "because" and not 体, on all three letters, where a pause, と思う, った, ろう, よ, し or けど follows. 体 stays
+before の, が, を, に and で, behind な, and where a clause begins. In Tatoeba the tap had 体 on 83 of 86 such places, and has it on 12, mostly behind one that ends in て, 暗くなってからだった. All 12 that are 体 stay. In the books 155 of 529 changed, one for the worse:
+柔らかいからだ before a note of the editor.
+
+**か behind いる** began a word of its own: 蟹 in 迷っているかに見えた, 鴨 in 云っているかも知れん, 替え, 辛い in いるからいい, 烏 in いるからすぐ and 甲斐無い in いるかいないか. The tap was asked on か of all 914 いるか of
+Tatoeba and the books. 31 answers changed, all of them from such a word to か or から, まいるか 真海豚 in 「なんでまいるか」 among them. One place each of かれ, かお, かたち, かべ and かごかき is left: they are words, and only the sentence tells them from 彼 and 顔.
+
+**A second reader's 66 sentences** found nine kinds of phrase that the first version had cut and that are one word: だから時には, おしゃれなんです, 寒いところをわざわざ, 和風だし、, それでしょうがなく and なんでしょうゆ,
+何といい天気, について来期 and をもって来店, まいとしたくさん, その実中身は and からだと心. Each is a test now. A second look at the mends found six more, both ways: かえる,
+かもめ and からす behind いる, 笑ったり時には, とにかくいいから, 煮干だし, 何と答えが, and 行かないってことに, where ことに is no adverb. The full tests found one more, 好いんでしょう, whose ん is のです.
+
+**Time per tap**, 200 taps, both versions turn about, on a machine that was busy: 132.6 queries for a tap in automatic mode, 133.1 before, and 137 ms on average, 147 before. In word mode 72.0 queries, 72.4
+before, and 57 ms, 54 before. No more than the machine's own noise.
+
+**The review of the pull request** found six words more that only begin like what the rules look for, and four are mended by a tighter condition: わらって時には in kana, 何と書類が, where 書く asks for kana
+behind the kanji, について before くれぐれも and いたずらに, and まいとしてがみを, where まい|として asks for a verb in front, 泣くまいとして. Of the 229 places of these in Tatoeba and the books
+three changed, all better: 毎年 in 笑うまいとしながら, 見まいとしながら and 見せまいとしました. The other two are rare and stay: その実行動しない has 実行, and 鴨 in
+池にいるかもに餌を and 蟹 in 岩の下にいるかにも look like いるか and a particle.
+
+**Left:** それで behind でも, でもそれで結局. ほんの but for the listed nouns in 本の, and the surname のなか in kana. それで and これで behind a comma, 足が痛いなら、それで, look the same as the conjunction. 中には in 冷蔵庫の中には is "inside" and not "among them", and 時の is 時の人 only sometimes: the entry says both.
+
+### もの behind a count is も and の
+
+2026-12-31, JTN-296. A tap on も in ５０万人もの子供たち, 何十もの家 and ４０％もの生徒 answered もの 物. It is も and の where a number or a count stands in front and a noun, or what
+goes before one, stands behind (`SEVERAL_BY_CONTEXT`). A count is the number alone, 何十 and 数千, or with up to three kanji, a unit in katakana or letters, or つ behind it, so there is
+no list of counters. もの stays the noun before a particle, だ, a question mark or a pause: ３幕ものの劇, 百円ものを買う, ２年ものだ and これは何年もの？. In ２００本もの木 it was
+本もの, 本物. ものの behind a count is 物 and の, 二十年ものの梅酒, and no "although", which stands behind a verb or adjective.
+
+Every もの near a number in all of Tatoeba and the books was tapped, 327: 167 answers changed, 129 and 38, all of them read, and none is worse. The tap on も in 何人もの, 何倍もの and 幾つもの
+has 何人も, as before.
+
+**40 everyday sentences** by a reader who had not seen the rule: of 24 with も and の 22 are right, 1 before, and of 16 with another もの 13, 11 before; the other three have a longer phrase that is right, 一点もの, ものにした and
+もの申したい. A second look by the same reader found "a mere" lost before 数 and 半, 二人ものの数分で, which is mended.
+
+**Left:** もの書き in 何十枚もの書き損じた便箋, のらねこ in 何匹もののらねこ, and nouns in kana that begin like a particle, 何羽ものにわとり, but for a few animals and にんげん. もの "of that age" right before a noun, 10年もの国債 and 三年もの味噌, was right and is も and の now, as nothing in the letters tells it from 三年もの歳月, and so is
+もの before a verb, 三日もの食べてない.
+
 ### An expression does not begin with the suffix of the word in front
 
 2026-12-31, JTN-284. A tap on 中 in 空気中には answered the expression 中には, なかには, and so did 時には in 試合時には, 君たち in 小林君たち and 中の人 in 江戸中の人, the last two
