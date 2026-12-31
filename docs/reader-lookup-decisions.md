@@ -2507,6 +2507,11 @@ this order (`usualWordOfLoneKanjiFirst`):
   間持 in 少しの間持っていて (`spanCutsAWord`, `beginsInflected`).
 - **The usual word**, as before kana: `wordOfLoneKanji`.
 
+Before all of these, 今 is こん before a term or an event, a closed list (`THIS_PERIOD_OR_EVENT`): 今学期, 今大会, 今会期, 今四半期, 今中間期, 今定例会,
+今臨時国会 and the like. 今国会, 今年度, 今世紀 and 今季 are words of the dictionary. 国会は今会期中である and 今学期末だ are いま, by what follows 中 and
+末. Of 110 sentences written without knowing it the list wins 12 and loses 2, 今四半期決算, mended since, and 今大会の受付が終わった. **Left
+out**, as they are いま as often: 今場所, 今議会, 今公演, 今試合, 今合宿 and 今選挙.
+
 In the 147 books one in 12 of the 238,375 places with two kanji was tapped, 19,865, and 753 answers changed. Of 100 changes read at
 random before the names were asked, 51 were better, 34 worse and 15 wrong before and after. With them it is:
 
@@ -2519,15 +2524,15 @@ Of 100 answers that only the names change, 79 are better, 8 worse and 13 neither
 
 | Tatoeba, right entry first                     | before |  after | won | lost |
 | ---------------------------------------------- | -----: | -----: | --: | ---: |
-| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,814 | 788 |   21 |
-| the same in automatic mode, as readers have it |  1,034 |  1,782 | 769 |   21 |
+| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,828 | 788 |    7 |
+| the same in automatic mode, as readers have it |  1,034 |  1,796 | 769 |    7 |
 | every tap in 2,000 sentences, 33,730           | 28,566 | 28,580 |  14 |    0 |
 | 2,547 sentences dragged whole, 19,894 words    | 16,957 | 16,959 |   3 |    1 |
 
 The rule was shaped on the first row, so the books say more. In Bocchan 49 of 37,411 taps change: 35 are better, 2 were wrong
 before as well, and 12 are worse: 端渓, 華山, 養源寺 and 高柏寺.
 
-Of the 100 most frequent such phrases one is worse, 今学期, and 杯飲む is right only since the uncommon counters. The first row was seen by the
+Of the 100 most frequent such phrases none is worse, 今学期 only since the list, and 杯飲む is right only since the uncommon counters. The first row was seen by the
 rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were tapped too. In automatic mode 280 answers
 change: 252 are better, 17 worse and 11 neither. No answer covers other characters than before, in either set.
 
@@ -2542,10 +2547,10 @@ A tap takes no measurable time more, though the names are asked also where a lon
 - **Names that it does not have, or has read otherwise**, 4: 関平, 孫乾, 高幹 and 裴元紹.
 - **Affixes that are not tagged so, or not as common**, 6: 小歴史, 非社的, シケリア島, 予州の牧, 醍醐寺蔵 and けれ共.
 
-In modern sentences 14 of the 21 lost are 今学期, as こん is not marked as common, and 2 are 高: 高関税. 長安, 私本 and 調里坊 have the reading of
+In modern sentences 2 of the 7 lost are 高, 高関税, and 14 more were 今学期 before the list. 長安, 私本 and 調里坊 have the reading of
 another name: なが, もと and さと.
 
-Also worse in modern sentences, a few each: **a prefix that is not marked as common** or not tagged, 高報酬, 今大会, 今場所, 仏大統領,
+Also worse in modern sentences, a few each: **a prefix that is not marked as common** or not tagged, 高報酬, 今場所, 仏大統領,
 露大統領, 西英辞典, 金選手, 他大学, 三対一; **a place or compound that the dictionary does not have**, 台南, 店休, 浄閑寺, 江枫, 白先.
 
 **A drag that begins behind a time word** has a suffix now, as the tap had before: 昨日君言った くん, 今度店行こう てん, 今度家遊びに け and

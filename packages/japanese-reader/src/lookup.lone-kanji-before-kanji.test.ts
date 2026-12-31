@@ -85,6 +85,21 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     expect(await tap(text)).toBe(expected);
   });
 
+  it.each([
+    ["彼女は|今学期がんばった。", "今 こん"],
+    ["日本は|今大会で優勝した。", "今 こん"],
+    ["法案は|今会期中に成立する。", "今 こん"],
+    ["|今臨時国会で審議する。", "今 こん"],
+    ["国会は|今会期中である。", "今 いま"],
+    ["|今学期末だから忙しい。", "今 いま"],
+    ["|今四半期決算の締めだ。", "今 いま"],
+    ["|今場所を探している。", "今 いま"],
+    ["|今大変忙しい。", "今 いま"],
+  ])("今 is this before a term or a tournament, else now: %s", async (text, expected) => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+      expect(await tap(text, lookup)).toBe(expected);
+  });
+
   it("does without the names", async () => {
     expect(await tap("|関羽は笑った。", smartLookupWithOffset, null!)).toBe("関 せき");
     expect(await tap("|今出発する。", smartLookupWithOffset, null!)).toBe("今 いま");
