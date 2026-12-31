@@ -591,21 +591,27 @@ Every tap in automatic mode, before and after, judged by the index:
 | the books, 118,962 taps, no index |              |             |       |      |     517 changed |
 
 No tap changes its span. In the books あたり 辺り, いま 今 and わけ 訳 are most of it, and what is left of old spelling, しき of 正しき, goes from one
-wrong word to another. By the frequency of the words in Tatoeba, 361 readings are better first now and about 120 worse, 49,500 occurrences for
-1,650.
+wrong word to another. By the frequency of the words in Tatoeba, 362 readings are better first now and 119 worse, 49,600 occurrences for
+1,600.
 
 **Accepted, by name.** The word that was first is the second entry now, if nothing else is said:
 
-- せき 咳 to 席, そば 蕎麦 to 側, あめ 飴 to 雨, かじ 家事 to 火事, じしん 自信 to 地震, とし 都市 to 年, はち 鉢 to 八 (蜂 is third), すき 隙 to 好き, たより 便り to
+- Two everyday words: せき 咳 to 席, そば 蕎麦 to 側, あめ 飴 to 雨, かじ 家事 to 火事, じしん 自信 to 地震, とし 都市 to 年, はち 鉢 to 八 (蜂 is third), すき 隙 to 好き, たより 便り to
   頼り, ひなん 非難 to 避難, いし 意志 to 石, まゆ 眉 to 繭.
 - By a level that looks odd: へい 塀 to 兵, きし 岸 to 騎士, ゆうかん 勇敢 to 夕刊, とうさん 倒産 to 父さん, ていこく 定刻 to 帝国, かいじゅう 怪獣 to
   懐柔, がっしょう 合唱 to 合掌, もくせい 木星 to 木製, ひょうし 表紙 to 拍子, ていしょく 定食 to 抵触, とくてん 得点 to 特典.
 - しょく 職 to 食, きょく 曲 to 局 and さび 寂 to 錆.
+- The next by frequency: きゅう 急 to 九, but not きゅうに and きゅうな, しつ 室 to 質, してき 指摘 to 私的, せつ 節 to 説, とうしゃ 当社 to 投射, でんとう 伝統 to 電灯, どうき 動機 to
+  同期, たよう 多様 to 多用, こじ 孤児 to 誇示, ふきょう 不況 to 布教, しば 芝 to 柴, げんそく 原則 to 減速, じっせん 実践 to 実戦. About 80 more are rarer, such as せいざ 星座 to 正座 and けいご
+  敬語 to 警護.
+- Where both take する, the easier may be the wrong one: かいてんしている 回転 to 開店, さいかいした 再会 to 再開, こうぎした 抗議 to 講義, ほかんした 保管 to 補完.
+- The right word may go from second to third, where the first one was wrong before: おく 奥, after 置く and now 億, から 殻, after the particle
+  and now 空, けん 券, after 兼 and now 剣.
 - 棟, 射精, 部隊 and 殊勝 are listed as easier than 胸, 写生, 舞台 and 首相, and are far rarer. They count as having no level
   (`RARER_THAN_LISTED`). The levels come in part from a list of frequencies, so this belongs into the next dictionary.
 
-**Not mended:** もの 物, うち 内, もっとも 最も and とる 取る lose by points, for reasons given above, and 火 and 日, 紙, 髪 and 神, or 機会 and 機械 share a
-level. 奇怪 is second for きかい and 機械 third.
+**Not mended:** もの 物, うち 内, もっとも 最も and とる 取る lose by points, for reasons given above, and 火 and 日 share a level.
+奇怪 has the level of 機械 and is second for きかい, after 機会. 神 is third for かみ, after 紙 and 髪.
 
 **Rejected:**
 
