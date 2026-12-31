@@ -233,6 +233,8 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
 
   it.each([
     ["山で[そうなん]した。", ["そうなんした"]],
+    ["雪山で[そうなん]しそうだ。", ["そうなん"]],
+    ["[そうなん]を防ぐ。", ["そうなん"]],
     ["また[めだって]いた。", ["めだっていた"]],
     ["とても[めだった]。", ["めだった"]],
   ])("%s keeps its verb", async (sentence, words) => {

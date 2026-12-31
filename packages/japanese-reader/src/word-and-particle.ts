@@ -104,8 +104,8 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (word === "上さん") return BEHIND_KANJI.test(before);
   // また上 and また木, 股上 and 股木, are written with 股.
   if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
-  // そうなんだ and そうなんです, but そうなんした is 遭難.
-  if (word === "そうなん") return !/^(?:し[たてなま]|す[るれ]|さ[せれ]|[事者死])/.test(after);
+  // そうなんだ, そうなんです and そうなんしょ, but そうなんした and そうなんを are 遭難.
+  if (word === "そうなん") return !/^(?:し(?!ょ)|す[るれ]|さ[せれ]|を|事故)/.test(after);
   // 悪人とはいえない is と, は and a form of 言う, but とはいえなかなか and a sentence that begins with とはいえ are not.
   if (/^とは[い言]え$/.test(word))
     return /[\p{L}\p{N}」』）]$/u.test(before) && SAY_NOT.test(after);
