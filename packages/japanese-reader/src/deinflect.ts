@@ -76,6 +76,9 @@ const NAKYA_STEM = new RegExp(`^(?!(?:${NOT_A_STEM})し$|で$)`, "u");
 const V1_STEM =
   /[えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u;
 
+/** The same before ～ねば, where せ behind these is of せねば: そうせねば is no 添う, nor きれいにせねば 似せる. */
+const NEBA_STEM = new RegExp(`^(?!せ$|.*[うにとをがはも]せ$).*${V1_STEM.source}`, "u");
+
 /** The same before れる for られる. In kana only やめれる and its like: あきれる is not 飽きる. */
 const RA_LESS_STEM = new RegExp(
   `^(?=.*[\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]|.+[えけげせぜてでねへべぺめれ]$).*${V1_STEM.source}`,
@@ -481,6 +484,108 @@ const RULES: DeinflectRule[] = [
   { from: "せぬ", to: "する", typeIn: RAW, typeOut: SURU, reason: "negative", guess: true },
   { from: "こぬ", to: "くる", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
   { from: "来ぬ", to: "来る", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
+
+  // ── ～ねば, the ～なければ of the same prose: 行かねばならない ──
+  {
+    from: "わねば",
+    to: "う",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "かねば",
+    to: "く",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "がねば",
+    to: "ぐ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "さねば",
+    to: "す",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "たねば",
+    to: "つ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "なねば",
+    to: "ぬ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ばねば",
+    to: "ぶ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "まねば",
+    to: "む",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "らねば",
+    to: "る",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ねば",
+    to: "る",
+    typeIn: RAW,
+    typeOut: V1,
+    reason: "negative conditional",
+    minStem: 1,
+    stem: NEBA_STEM,
+    guess: true,
+  },
+  {
+    from: "せねば",
+    to: "する",
+    typeIn: RAW,
+    typeOut: SURU,
+    reason: "negative conditional",
+    stem: /^(?!.*(?:[そこど]う|も|いに|さきに)$)/,
+    guess: true,
+  },
 
   // ～なく is the negative's adverbial, the half of 誘わなくなった that is the
   // verb. The ADJ rule く→い already reaches 誘わない and stops: nothing is
