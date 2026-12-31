@@ -4464,7 +4464,7 @@ A tap took about a third longer, on average over all of these.
 
 2026-12-30, JTN-236. 始る had the name はじめ under a tap and nothing over it, 悲む ひ, 恐しい こわ. Older books leave out the
 kana behind the kanji that both 始まる and 始める have, or that 悲しい has. The dictionary lists 750 such spellings beside
-the full ones, 終る, 変る, 落す and 生れる, and most of those were right. The rest is a list now, `short-okurigana.ts`: 165 words by
+the full ones, 終る, 変る, 落す and 生れる, and most of those were right. The rest is a list now, `short-okurigana.ts`: 164 words by
 their full spelling, of which the short one is made. A word on it is looked up as if the dictionary had the short spelling
 too, for the tap, a drag, the furigana and the marks of saved words.
 
@@ -4483,9 +4483,11 @@ What keeps it from reaching too far:
   苦み にがみ.
 - **It has to have the form that is on the page.** The furigana takes a word that cannot have the ending where there is no other, and read
   重たい as かさなたい and 転ず as ころがず.
-- **A verb in す is a noun with する** behind a kanji, a number, katakana or a noun half in kana, and before る: 旋動した, 10％減した, まん延し, 減する.
-- **って behind a noun is って**: 宗教って, バス停って, 第二群って. A tap asks the dictionary for the noun.
-- **A word in kana that can stand behind a name or a noun is not cut**: 明すごい, その後すぐ, 冷いくら, but 冷いくらい.
+- **A verb in す is a noun with する** behind a kanji, a number, katakana or a noun half in kana, and before る: 旋動した, 10％動した, まん延し, 満する.
+- **って behind a noun is って**: 宗教って, 朝令暮改って, バス停って, 第二群って. A tap asks the dictionary for the noun, and 群 and 教 end one
+  behind any kanji, as 古墳群 is not listed.
+- **A word in kana that can stand behind a name or a noun is not cut**: 明すごい, 明しか and 冷いくら, but 照すごとく and
+  冷いくらい. Nor is a noun half in kana, 延しょう, and 苦めの is にがめの.
 
 **Six short spellings are another word as well**, and that one comes second now: 集る たかる, 懐しい ゆかしい, 染る うつる, 重る おもる,
 退る しさる and 伸す のす. In the older books all 10 places of 集る mean あつまる, all 17 of 懐しい なつかしい, and authors who give a
@@ -4499,28 +4501,28 @@ Of all places in the texts where the lookup can come to a spelling on the list:
 | text                   | characters | places that change |  taps |
 | ---------------------- | ---------: | -----------------: | ----: |
 | Bocchan                |     40,000 |                  5 |    17 |
-| Older books of Aozora  |  4,973,003 |                672 | 2,253 |
+| Older books of Aozora  |  4,973,003 |                671 | 2,253 |
 | Tatoeba, all sentences |  4,742,127 |                  3 |    10 |
 
 - **The author gives the reading at 115 of the places in the books.** 100 are right now and 3 were before. The list was made from the
   same texts, so new ones will do a little worse. The places in Bocchan and Tatoeba were read one by one, and of the others some 300.
 - All five of Bocchan are better: 恐しい twice, 澄した, 染った and 伸して. So are two of Tatoeba, 教った and 待ち暮した; the third is 集る.
 - `yarn sweep:render` has 5 of 100 chunks changed, and `yarn check:tap-consistency` stays at 98.9% in automatic mode.
-- A tap takes as long as before, 7.1 ms in the middle for Bocchan and 5.5 for Tatoeba.
-- A reader who had not seen the list wrote 780 sentences. The first version failed at 照された, 重り, 開始って and 10％減した;
-  each has a rule above and a test.
+- A tap takes as long as before: 7.9 and 8.0 ms in the middle for Bocchan, 5.5 and 5.6 for Tatoeba.
+- Two readers who had not seen the code wrote 780 and 611 sentences. The first version failed at 照された, 重り and 開始って, the second at
+  古墳群って, 苦めの, 明しょっちゅう and at the marks behind ％ and letters. Each has a rule above and a test.
 
 **Accepted, by name:**
 
 - 集る, 染る and 伸す in the sense of today: ハエが集る, 風邪が染った, 敵を伸した. The other word is second in the popup. 病気が重る,
   おもる, and 重って said for 重い.
 - A noun in kana and kanji that the dictionary does not have so, before する: せん動した has うごか, よう融した とか.
-- A name before kana, 静って名前 and 哀もいる, and a kanji by itself before って, この群って. 2回転って has ころが, where it had くるめ.
+- A name before kana that the rules do not know, 静って名前 and 哀もいる, and a kanji by itself before って, この群って. 2回転って has ころが, where it had くるめ.
 - 群れている is marked for a saved 群がる as well.
 - 立停った has とま, and is たちどまった. 雑った is not on the list, since まじ and まざ are both said, and 雑って is ざつ today.
 - Of 塞る, 転る, 明す, 覚す and others the authors sometimes read another word: つまった for 塞った, かえって for 転って.
 
-**Left out:** a kana missing inside a compound, 聞返す and 生残る, some 270 places. 定る きまる, 納る, 喜しい and 驚す, which are read as another word
+**Left out:** a kana missing inside a compound, 聞返す and 生残る, some 270 places. 減す, which is 減 げん with する: 加減する, 10％減した. 定る きまる, 納る, 喜しい and 驚す, which are read as another word
 than the one that their kana make. 連る, 親む, 温る, 薄る and 寝す, which take apart 連れって, 母親みたい, 生温い, 薄れ and 寝しずまる.
 
 ### A tap does not answer with the end of the word before it
