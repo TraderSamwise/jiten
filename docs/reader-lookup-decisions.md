@@ -3677,11 +3677,11 @@ Measured at every place that the new forms can reach, in all 249,030 sentences o
 
 |                                                   |         Tatoeba |           books |
 | ------------------------------------------------- | --------------: | --------------: |
-| taps at these places                              |          20,960 |          12,584 |
+| taps at these places                              |          20,526 |          12,584 |
 | of them changed                                   |             387 |           2,818 |
 | readings on the page changed                      |             113 |           1,006 |
-| forms marked for their saved word, before and now | 3,679 and 3,719 | 1,420 and 1,961 |
-| drags over the form, changed                      |     65 of 5,169 |    681 of 3,116 |
+| forms marked for their saved word, before and now | 7,148 and 7,340 | 2,822 and 3,897 |
+| drags over the form, changed                      |     77 of 5,060 |    681 of 3,116 |
 
 In Tatoeba no へ or は that is a particle became a verb. All its changes were read, and one sentence is worse, ひと言ふた言. The changes in the books were read word by word, and
 some 150 in their place. On the page 給 is たま for きゅう 149 times, and 思 おも where it had nothing. Page and tap agree but for 13 places, see "Accepted". Of the 5,414 taps of the next section 82 more lose a
@@ -3712,7 +3712,8 @@ takes the longer word. That is so in 11 of the 1,006 places, with 厭ふ, 労ふ
 - **An old spelling that takes its kanji from the word before**, as 食べた does (`isVerbForm`): 武蔵 before ひとり was cut by 蔵ひ, and 勉強 before して by 強し.
 - **The kana alone, without the sentence.** In the books it took 筋合はない for 合う, 柳生へ for 生える and 武蔵はうなずいた for 蔵う.
 - **し for 正し, 著し, 激し, 愛し and 若し:** they are 正す, 著す, 激す, 愛す and もし.
-- **A form without its place**, in the split that finds the marks: 敵ふ of 敵う took ふ from 敵ふたり, and ふたり lost its mark.
+- **A form without its place**, in the split that finds the marks: 敵ふ of 敵う took ふ from 敵ふたり, and ふたり lost its mark. So did 新しい in 記憶に新しい, as the parts of a phrase were
+  asked for without what follows, 新し|い. The sum of all marks had grown and hid it; only the places that lost one showed it. Now no sentence of Tatoeba loses one.
 
 ### A name gives way where its letters are other words
 
