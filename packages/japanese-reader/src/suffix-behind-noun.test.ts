@@ -105,7 +105,25 @@ describe("what stands in front of a kanji", () => {
   it("a suffix may go on in a particle or たち, and not in okurigana", () => {
     for (const word of ["中には", "中の人", "時には", "君たち", "側から", "後に"])
       expect(mayBeSuffixAndMore(word, "")).toBe(true);
-    for (const word of ["下さい", "大いに", "上がり", "生まれ", "分の", "後で"])
+    const words = [
+      "下さい",
+      "大いに",
+      "上がり",
+      "生まれ",
+      "分の",
+      "後で",
+      "分からない",
+      "間に合う",
+    ];
+    for (const word of [
+      ...words,
+      "間もない",
+      "後を絶たない",
+      "生で",
+      "生もの",
+      "上から目線",
+      "時として",
+    ])
       expect(mayBeSuffixAndMore(word, "")).toBe(false);
     expect(mayBeSuffixAndMore("後で", "も")).toBe(true);
   });
@@ -278,6 +296,10 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["僕|君たちを忘れない。", "君たち きみたち"],
     ["彼女|時には厳しい。", "時には ときには"],
     ["お電話|下さい。", "下さい ください"],
+    ["この説明、意味|分からないよ。", "分からない わかる"],
+    ["設立|間もない会社だ。", "間もない まもない"],
+    ["電車|間に合った？", "間に合った まにあう"],
+    ["被害|後を絶たない。", "後を絶たない あとをたたない"],
     ["寒気|大いに減ず。", "大いに おおいに"],
   ])("but is one elsewhere: %s", async (marked, expected) => {
     expect(await tapped(marked)).toEqual([expected, expected]);

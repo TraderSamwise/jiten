@@ -157,11 +157,15 @@ export function readingAsSuffix(
   return naka ?? (isSuffixBehind(front, kanji) ? asSuffix : null);
 }
 
+/** Nothing but particles, a plural, or の and a noun. */
+const BEHIND_SUFFIX = /^(?:(?:[のにはもをへとで]|から|より)+|たち|ら|の[\u4e00-\u9fff].*)$/;
+
 /**
- * Whether `expression` may be a suffix and what goes on behind it, 中の人 in 江戸中の人 and 君たち in 小林君たち, and not
- * okurigana, 下さい and 大いに. 三人分の is read alike either way, and 後で is a word but in 結婚後でも.
+ * Whether `expression` may be a suffix and what goes on behind it, 中の人 in 江戸中の人 and 君たち in 小林君たち. Not a verb
+ * or a phrase, 分からない, 間に合う and 後を絶たない, nor 生で and 生もの. 三人分の is read alike either way, and 後で is a word but
+ * in 結婚後でも.
  */
 export function mayBeSuffixAndMore(expression: string, behind: string): boolean {
-  if (/^(?:[分大]の|後で(?!も))/.test(expression + behind)) return false;
-  return /^[\u4e00-\u9fff](?:[のにはもをへとで]|から|より|たち|ら)/.test(expression);
+  if (/^(?:生|[分大]の|後で(?!も))/.test(expression + behind)) return false;
+  return BEHIND_SUFFIX.test(expression.slice(1));
 }
