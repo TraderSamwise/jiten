@@ -44,6 +44,7 @@ const COUNTERS: Record<string, string> = {
   秒: "びょう",
   種類: "しゅるい",
   棟: "とう",
+  夜: "や",
 };
 
 /** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
@@ -144,9 +145,10 @@ export function counterAtStart(text: string): string | null {
   return COUNTER_NEXT.exec(text)?.[0] ?? null;
 }
 
-/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. */
+/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
   if (!COUNTER_NEXT.test(behind)) return null;
+  if (/^[数數]$/.test(surface)) return "すう";
   const number = numberInKanji(surface);
   return number && kanjiNumeralReading(number);
 }

@@ -35,6 +35,17 @@ export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
 }
 
+/** また and a verb or noun that the dictionary also has as one word, mostly written 又 or 股. */
+const MATA_AND_WORD = /^また(?:聞き|貸し|借り|上|木)/;
+/** Before these また聞き is mostly the noun. Before all else it is また and 聞く, also 聞きだす in kana. */
+const BEHIND_MATA_NOUN =
+  /^(?:[をのはがで]|だ(?![さしすせそ])|す[るれ]|し|な[んの]|禁止|厳禁|[^\p{L}\p{N}、，]|$)/u;
+
+/** The また聞き that `text` begins with, for `isSeveralWordsHere`. */
+export function mataAndWord(text: string): string | null {
+  return MATA_AND_WORD.exec(text)?.[0] ?? null;
+}
+
 /** Behind a space a straight quote or a dash opens something, 今日は "特別"な日だ. */
 const ENDS_CLAUSE = /^(?:[”"…―—]|[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》〉\r\n]|$))/;
 
@@ -80,10 +91,12 @@ export function beginsInsideSoreNi(text: string, at: number): boolean {
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
  * of its clause, 「今日は。」. そこで and それに are mostly several behind a comma too, 家を建て、そこで暮らす, but not
- * in 安いし、それにおいしい.
+ * in 安いし、それにおいしい. また聞き is one in また聞きの話 and not in また聞き返す.
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
+  // また上 and また木, 股上 and 股木, are written with 股.
+  if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {
@@ -218,6 +231,54 @@ const NOUN_IN_FRONT = new RegExp(
 /** Whether a particle can stand at `at`, right behind a noun: は in 彼女はいつも and それはいい. */
 export function isParticleBehindNoun(text: string, at: number): boolean {
   return /[はがもにでとの]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
+}
+
+/**
+ * Words that end in kana, and what comes behind them is mostly a particle: はず|は, つもり|は, とき|は, そう|に. Behind each
+ * of them taps were wrong in Tatoeba or the books, see reader-lookup-decisions.md; a noun with kanji, 香り, is asked of the
+ * dictionary instead. Besides these the の of するのは, the く of うまくは, 二つ and へとへと. ふと|きがつく, ま|だけが,
+ * ころ|ころと and いま|まにあう are none of them.
+ */
+const WORDS_BEFORE_PARTICLE =
+  "はず|つもり|(?<=^|[^\\p{L}]|[うくぐすつぬぶむるいたなの]|(?<!へ)んだ|(?<![れらたが])いだ)とき|(?<!ろ)ところ|まま(?!にあ)|そう|(?<!ま)だけ|まで|より|から|など|きれい|いっぱい|どちら|ずぶぬれ|っぱなし";
+const WORD_BEFORE_PARTICLE = new RegExp(
+  `(?:(?<=[うくぐすつぬぶむるいただな])の|(?<=[ぁ-ゖ々㐀-鿿])く(?=[はも])|[一二三四五六七八九１-９]つ|` +
+    `([ぁ-ゖ]{2})\\1|${WORDS_BEFORE_PARTICLE})(?=[はがもにでとの])`,
+  "uy",
+);
+const LONGEST_BEFORE_PARTICLE = 4;
+
+/** は and も stand behind other particles and the て of a verb too: では, とは, 行っては. */
+const PARTICLE_BEFORE_HA = /[ぁ-ゑんゔ々㐀-鿿ァ-ヶーＡ-Ｚａ-ｚ０-９][でにとへて]$/;
+/** 入る, which stands behind all of these but の as it is, 窓からはいる, 早くはいります and 奥にはいる. */
+const HAIRU = /^はい(?:[るりっれろ]|ら(?!れな))/;
+
+/**
+ * Where the word of kana before a particle at `at` begins, とき in ときはいつも, or -1. Behind で and に that is `at`, as では
+ * and でもありません are words that begin there; 富む in 二人と|も|いない is none.
+ */
+export function startOfKanaBeforeParticle(text: string, at: number): number {
+  const front = text.slice(0, at);
+  if (!front.endsWith("の") && HAIRU.test(text.slice(at))) return -1;
+  for (let start = Math.max(0, at - LONGEST_BEFORE_PARTICLE); start < at; start++) {
+    WORD_BEFORE_PARTICLE.lastIndex = start;
+    if (WORD_BEFORE_PARTICLE.exec(text)?.[0].length === at - start) return start;
+  }
+  if (!/[はも]/.test(text[at] ?? "") || !PARTICLE_BEFORE_HA.test(front)) return -1;
+  return /[でに]$/.test(front) ? at : at - 1;
+}
+
+const KANJI_AND_KANA = /[㐀-鿿][々㐀-鿿]*[ぁ-ゖ]{1,4}(?:[々㐀-鿿]+[ぁ-ゖ]{1,3})?$/;
+
+/**
+ * What may be a noun before the particle at `at`, for the dictionary to say: 待ち合わせ and 合わせ. 早く and 二つ are nouns
+ * there too, but not in 早くはいります and 二つはいる.
+ */
+export function maybeNounsBeforeParticle(text: string, at: number): string[] {
+  if (!/^[はがもにでとの][ぁ-ゖー]{2}/.test(text.slice(at))) return [];
+  const word = KANJI_AND_KANA.exec(text.slice(0, at))?.[0] ?? "";
+  if (/[くつ]$/.test(word) && HAIRU.test(text.slice(at))) return [];
+  return [...word].flatMap((letter, from) => (/[㐀-鿿]/.test(letter) ? [word.slice(from)] : []));
 }
 
 function wordBeforeParticle(text: string): string | null {
