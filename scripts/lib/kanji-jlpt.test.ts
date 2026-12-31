@@ -141,9 +141,9 @@ describe("the level that a kanji is listed by", () => {
   it("is that of the old test, but for its level 2, whatever the words", () => {
     addKanji("日", 4);
     addKanji("英", 3);
-    addKanji("椅", 1);
-    setLevels([[5, 1, "英語", "椅子"]]);
-    expect(listLevels()).toEqual({ 日: 5, 英: 4, 椅: 1 });
+    addKanji("傘", 1);
+    setLevels([[5, 1, "英語", "傘"]]);
+    expect(listLevels()).toEqual({ 日: 5, 英: 4, 傘: 1 });
   });
 
   it.each([2, null])("comes from the words for one of old level %s", (old) => {

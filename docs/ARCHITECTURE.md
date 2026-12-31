@@ -2121,7 +2121,7 @@ There are two types of dictionary updates:
 3. Run `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Version 28, which empties the columns of the course, is one of these. Run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, and 29, which adds `jlpt_list_level`, are such. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2154,16 +2154,16 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 `entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
 
-**A kanji has a second level, `jlpt_list_level`, by which it is listed and shown.** The ready-made JLPT lists of kanji and the badges go by it, furigana by `jlpt_level`. By the easiest word N5 has every kanji of an N5 word, as 椅 of 椅子, and is four times as long as the usual lists. Nobody publishes an official list since 2010, so it starts from the levels of the test before that, which KANJIDIC has (`jlpt_old`), `setKanjiListLevels()` in `scripts/lib/kanji-jlpt.ts`:
+**A kanji has a second level, `jlpt_list_level`, by which it is listed and shown.** The ready-made JLPT lists of kanji and the badges go by it, furigana by `jlpt_level`. By the easiest word N5 has every kanji of an N5 word, as 椅 of 椅子, and is four to six times as long as the usual lists. Nobody publishes an official list since 2010, so it starts from the levels of the test before that, which KANJIDIC has (`jlpt_old`), `setKanjiListLevels()` in `scripts/lib/kanji-jlpt.ts`:
 
-- The old levels 4, 3 and 1 are N5, N4 and N1. That makes 38 kanji of N5 words N1, 椅 among them. They have no exceptions of their own.
+- The old levels 4, 3 and 1 are N5, N4 and N1. That makes 38 kanji of N5 words N1, as 傘 and the 鏡 of 眼鏡. They have no exceptions of their own.
 - The old level 2 became N3 and N2. A kanji of it is N3 if it is in a common N5 word, or in four or more common words of N5 to N3, else N2.
 - The jouyou kanji without an old level go by the same rule, and are N1 if no word of N5 to N3 has them.
 - Only spellings that JMdict marks as common count, and the levels of words are those of `data/jlpt-words.csv`, not of the dictionary.
 
 Version 29 adds the column and changes nothing else. There is no migration for a phone: with an older dictionary, on the website too, the app falls back to `jlpt_level` (`listLevelIn()` and `rowToKanjiCharacter()` in `db/kanji-search.ts`). [Lists that are made already stay as they are](#built-in-lists).
 
-**Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words instead of 7,774 with N3 to N1 on, and over 4,999 instead of 1,022 with N1.
+**Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words of the new list below, and over 4,999 instead of 1,022 with N1.
 
 **The dictionary after 29 has to read the list again.** Versions 28, [the course file](#the-course-file), and 29 do not, so this takes the next free number. Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of that version needs a step that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
 

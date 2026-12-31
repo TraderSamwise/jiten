@@ -102,7 +102,6 @@ export function setKanjiListLevels(
   const update = db.prepare("UPDATE kanji_characters SET jlpt_list_level = ? WHERE literal = ?");
   const sizes = [0, 0, 0, 0, 0];
   db.transaction(() => {
-    db.exec("UPDATE kanji_characters SET jlpt_list_level = NULL");
     for (const [literal, old] of jouyou) {
       const level = LEVEL_OF_OLD[old ?? 0] ?? byWords(literal, old);
       update.run(level, literal);
