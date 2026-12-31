@@ -1068,8 +1068,8 @@ Three faults in everyday sentences, found by comparing every word of Tatoeba wit
   with る, れ or りゃ.
 - **う食, tooth decay, does not end in 食べる, 食う or 食らう** (`cutsFormOfEat`): もう|食べた and そういう|食べ方 were しょく.
 
-Measured on all 991 sentences of Tatoeba and the books that the rules can reach: the furigana of 105 changed, and all are right now, 食 34 times, 脱出 23,
-指示 14, 感染 14 and 消す 7. Of 3,150 taps there 221 changed. In 1,100 other sentences, 400 of them with another verb in す, nothing did.
+Measured on all 991 sentences of Tatoeba and the books that the rules can reach: the furigana of 105 changed, and all are right now, 食 38 times, 脱出 23,
+感染 15, 指示 14 and 消す 7. Of 3,150 taps there 221 changed. In 1,100 other sentences, 400 of them with another verb in す, nothing did.
 
 **Accepted, by name:** 風邪を感染した and 伝染しちゃう are かんせん and でんせん, also where a novel means うつす, as nothing in the form tells. A drag over exactly
 指示す of 指示すべき answers 指し示す. In old prose a tap on せる of 感染せる answers 競る, and せんと of 描写せんとする 遷都, where it was the wrong verb. The marks of saved words do not know the rule: a saved 指し示す is marked on 指示した, and 脱出 not on 脱出すべき.
