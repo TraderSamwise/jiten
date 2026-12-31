@@ -6,9 +6,26 @@ import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ isPhone: true, Clerk: null as any }));
+const h = vi.hoisted(() => ({
+  isPhone: true,
+  Clerk: null as any,
+  /** Tells the app that it is in view again. */
+  comeBack: (_state: string) => {},
+  signOut: async () => {},
+  /** Whether the app was taken away after it had been there. */
+  wasGone: false,
+  /** What the app says of who is signed in. */
+  seen: { isLoaded: false, isOn: false, isConfirmed: false, userId: null as string | null },
+}));
 vi.mock("@/lib/env", () => ({ env: { CLERK_PUBLISHABLE_KEY: `pk_test_${btoa("a.b.dev$")}` } }));
-vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock("react-native", () => ({
+  AppState: {
+    addEventListener: (_: string, listen: typeof h.comeBack) => {
+      h.comeBack = listen;
+      return { remove() {} };
+    },
+  },
+}));
 vi.mock("@clerk/clerk-expo/token-cache", () => ({ tokenCache: {} }));
 vi.mock("@clerk/clerk-expo", async () => {
   const clerk = await vi.importActual<any>("@clerk/clerk-react");
@@ -78,26 +95,30 @@ const unreachable = () => {
   throw new TypeError("Network request failed");
 };
 const failing = () => json({ errors: [{ code: "internal", message: "x" }] }, 500);
-type Answer = () => Response;
+type Answer = (path: string) => Response;
 
 /** With what the server answers when it is asked for the client, and for the app's settings. */
 async function start(ofClient: Answer, ofSettings: Answer = () => json(settings)) {
   vi.stubGlobal("fetch", async (to: unknown) => {
     const path = String(to);
-    if (path.includes("/environment")) return ofSettings();
-    const answer = ofClient();
+    if (path.includes("/environment")) return ofSettings(path);
+    const answer = ofClient(path);
     return path.includes("/tokens") ? json({ jwt }) : answer;
   });
   h.Clerk = loadClerk();
-  const { AuthProvider, useAuth } = await import("@/lib/auth");
+  const { AuthProvider, useAuth, useIsAccountConfirmed } = await import("@/lib/auth");
   const { useAccountFlags } = await import("@/hooks/useAccountFlags");
   const { useFeature } = await import("@/stores/flags");
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   await storage.setItem(KEY, STORED);
-  const seen = { isLoaded: false, isOn: false };
+  const { seen } = h;
+  Object.assign(seen, { isLoaded: false, isOn: false, isConfirmed: false, userId: null });
   function Shell() {
     useAccountFlags();
-    seen.isLoaded = useAuth().isLoaded;
+    const { isLoaded, userId, signOut } = useAuth();
+    h.signOut = signOut;
+    h.wasGone ||= seen.isLoaded && !isLoaded;
+    Object.assign(seen, { isLoaded, userId, isConfirmed: useIsAccountConfirmed() });
     seen.isOn = useFeature("syosetu");
     return null;
   }
@@ -163,4 +184,84 @@ it.each([
   openOn("phone");
   const stored = isOn ? STORED : null;
   expect(await start(() => json({ response: client(sessions) }))).toEqual({ isOn, stored });
+});
+
+/** Tells Clerk nothing new but who has answered, and it is older than what Clerk made up. */
+const sameSession = {
+  ...session,
+  updated_at: Date.now() - 60_000,
+  last_active_organization_id: null,
+  factor_verification_age: null,
+  user: { ...session.user, updated_at: Date.now() - 60_000 },
+};
+
+it.each([
+  ["the same account is signed in", [sameSession], "ann"],
+  ["nobody is signed in", [], null],
+])("confirms the account only once the server says that %s", async (_, sessions, userId) => {
+  openOn("browser");
+  document.cookie = `__session=${jwt}`;
+  document.cookie = `__client_uat=${seconds}`;
+  let answer: Answer = failing;
+  await start((path) => answer(path));
+  expect(h.seen).toMatchObject({ userId: "ann", isConfirmed: false });
+  answer = () => json({ response: sameSession.user, client: client(sessions) });
+  h.comeBack("active");
+  for (let step = 0; step < 20; step++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+  }
+  expect(h.seen).toMatchObject({ userId, isConfirmed: true, isOn: !!userId });
+  const { default: storage } = await import("@react-native-async-storage/async-storage");
+  expect(await storage.getItem(KEY)).toBe(userId && STORED);
+});
+
+it.each([
+  ["works", () => json({ response: client([]) }), null],
+  ["fails", failing, "ann"],
+])("keeps the app on the screen if a sign-out %s", async (_, answer, userId) => {
+  openOn("phone");
+  let ofClient: Answer = () => json({ response: client([sameSession]) });
+  await start((path) => ofClient(path));
+  h.wasGone = false;
+  ofClient = answer;
+  const isDone = h.signOut().then(
+    () => true,
+    () => false,
+  );
+  for (let step = 0; step < 100; step++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+  }
+  expect(await isDone).toBe(!userId);
+  expect(h.seen).toMatchObject({ userId, isOn: !!userId });
+  expect(h.wasGone).toBe(false);
+  const { default: storage } = await import("@react-native-async-storage/async-storage");
+  expect(await storage.getItem(KEY)).toBe(userId && STORED);
+});
+
+it("keeps no flags of an account that has left though its sign-out failed", async () => {
+  openOn("browser");
+  document.cookie = `__session=${jwt}`;
+  document.cookie = `__client_uat=${seconds}`;
+  let answer: Answer = failing;
+  expect(await start((path) => answer(path))).toEqual({ isOn: true, stored: STORED });
+  answer = (path) =>
+    path.includes("/sessions") ? json({ errors: [{ code: "x", message: "x" }] }, 401) : failing();
+  let hasFailed = false;
+  h.signOut().catch(() => (hasFailed = true));
+  for (let step = 0; step < 400; step++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+  }
+  expect(hasFailed).toBe(true);
+  expect(h.seen).toMatchObject({ userId: null, isOn: false });
+  const { default: storage } = await import("@react-native-async-storage/async-storage");
+  expect(await storage.getItem(KEY)).toBeNull();
 });
