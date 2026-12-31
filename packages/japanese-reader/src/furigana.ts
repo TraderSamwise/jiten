@@ -18,6 +18,7 @@ import {
   beginsInsideNumber,
   concernsCount,
   countAt,
+  counterAtStart,
   counterBehindNumber,
   countOf,
   endsInsideCount,
@@ -1838,6 +1839,7 @@ export function applyFuriganaToHtml(
           const reading =
             (before.endsWith("第") ? entry.asCount : null) ??
             counterBehindNumber(before, surface) ??
+            (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
             entry.reading;
@@ -2007,7 +2009,7 @@ function isCutByWord(
 const NAME_SEEN_OFTEN = 20;
 /** The end of a name and what shows that it is one: 吉さ in 純吉さん is no form of 吉い, nor 市中 a word in 横浜市中区. */
 const END_OF_NAME =
-  /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿))/u;
+  /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿|岸))/u;
 /** 太って in 颯太って言う is no form of 太る. 飼って in 犬飼ってる is one of 飼う, but 犬飼 is a surname. */
 const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
@@ -2043,6 +2045,68 @@ function isWordOutOfCounter(
   return wordsOutOfCounter(counter, behind).some(
     (word) => furiganaMap.get(word)?.endsCount && !isCutByWord(word, counter + behind, furiganaMap),
   );
+}
+
+/** Not 万引き, 万歳, 万能, 億劫, 億万長者 and 兆候. */
+const POWER_OF_TEN = /^(?:[十百千]|[万萬](?![引歳能])|億(?![劫万])|兆(?!候))/;
+/** 円高 and 世紀末 are said of the count in 何円高, and 倍増 is no word in 何倍増えた and 何倍増やす. */
+const COUNT_GOES_ON = /^(?:円[高安]|世紀末|\p{Script=Han}{2}(?:[えけげせてべめれ]|や[しすさせ]))/u;
+
+/** なん where 何 stands for a number: 何冊, 何万 and 十何年来, but not 何本気になってるの, where 本気 is the word. */
+function readingOfWhat(
+  before: string,
+  behind: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): string | null {
+  if (POWER_OF_TEN.test(behind)) return "なん";
+  const counter = counterAtStart(behind);
+  if (!counter) return null;
+  const isCount = isOfNumber(before.slice(-1)) || COUNT_GOES_ON.test(behind);
+  return !isCount && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
+    ? null
+    : "なん";
+}
+
+/** What a page would have for each word in the first characters of `text`. */
+async function wordsOnPage(
+  text: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb | null,
+): Promise<Map<string, FuriganaEntry>> {
+  const near = text.slice(0, LONGEST_SURFACE);
+  const surfaces: string[] = [];
+  for (let from = 0; from < near.length; from++)
+    for (let to = from + 1; to <= near.length; to++) surfaces.push(near.slice(from, to));
+  const options = { includeNames: extendedDb !== null, includeCounters: false };
+  return new Map(Object.entries(await resolveFuriganaBatch(surfaces, dictDb, extendedDb, options)));
+}
+
+/** `readingOfWhat` for a tap, which has no page. */
+export async function readingOfWhatOnPage(
+  before: string,
+  behind: string,
+  dictDb: ReaderSqlDb,
+): Promise<string | null> {
+  if (!readingOfWhat(before, behind, new Map())) return null;
+  return readingOfWhat(before, behind, await wordsOnPage(behind, dictDb, null));
+}
+
+/** `isNameCutByWord` for a tap: 今出 in 今出たところ. `text` begins with the name. */
+export async function isNameCutOnPage(
+  name: string,
+  text: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb,
+): Promise<boolean> {
+  if (
+    !/^\p{Script=Han}{2,}$/u.test(name) ||
+    !/^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length))
+  )
+    return false;
+  const words = await wordsOnPage(text, dictDb, extendedDb);
+  const entry = words.get(name);
+  const near = text.slice(0, LONGEST_SURFACE);
+  return !!entry?.isName && isNameCutByWord(name, near, entry, words, () => true);
 }
 
 /** Whether a number, a count or a counter can be read so where it stands. Any other word can. */
