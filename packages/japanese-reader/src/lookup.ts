@@ -11,9 +11,11 @@ import {
   AUTO_NAME_OVERRIDE_MIN_LENGTH,
   AUTO_NAME_ONLY_WITH_EXACT_WORD_CONFIDENCE,
   computeAutoNameConfidence,
+  isWordsWithNo,
   AUTO_NAME_IN_HIRAGANA_MIN_SEEN,
   nameMayOverrideShorterWord,
   shouldShowBothAutoResults,
+  TITLE,
   TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
@@ -3542,6 +3544,35 @@ async function isSeldomName(
   return seen !== null && seen < AUTO_NAME_IN_HIRAGANA_MIN_SEEN;
 }
 
+/**
+ * Whether a name in hiragana that begins inside a run of letters is cut out of two words, もっ|ともこ|れは and 知る|はるこ|と.
+ * せいこ|とは and 妹の|れいことも are names.
+ */
+async function isNameAcrossWords(
+  text: string,
+  name: LookupResult | undefined,
+  dictDb: ReaderSqlDb,
+): Promise<boolean> {
+  if (!name || !/^[ぁ-ゖー]{2,4}$/.test(name.matchedText)) return false;
+  const start = name.matchStart ?? 0;
+  const end = start + name.matchedText.length;
+  const front = text.slice(0, start);
+  if (!/[ぁ-ゖ一-龥]$/.test(front) || /[のはがとやも]$/.test(front)) return false;
+  if (TITLE.test(text.slice(end))) return false;
+  const words: string[] = [];
+  for (let inside = start + 1; inside < end; inside++) {
+    for (let to = end + 1; to <= Math.min(text.length, end + 3); to++)
+      words.push(text.slice(inside, to));
+    for (let from = Math.max(0, start - 3); from < start; from++)
+      words.push(text.slice(from, inside));
+  }
+  const found = await lookupExactJapaneseMany(dictDb, words);
+  const isEverydayInKana = (entry: ReaderDictEntry) =>
+    entry.common &&
+    (isWrittenInKana(entry) || hasFirstTag(entry, /^(?:adv|prt|conj|pn)/) || isBasicVerb(entry));
+  return [...found.values()].some((entries) => entries.some(isEverydayInKana));
+}
+
 async function autoTapOnce(
   text: string,
   tapOffset: number,
@@ -3572,10 +3603,17 @@ async function autoTapOnce(
       !beginsInsideSoreNi(text, matchStart ?? 0) &&
       !beginsWithEnding(text.slice(0, matchStart ?? 0), matchedText),
   );
-  const nameResults =
-    extDb && (await isSeldomName(text, possibleNames[0], wordResults[0], extDb))
-      ? []
-      : possibleNames;
+  const isWordInstead = async ([name]: LookupResult[]) =>
+    !!extDb &&
+    !!name &&
+    wordResults.length > 0 &&
+    (isWordsWithNo(
+      name.matchedText,
+      text.slice((name.matchStart ?? 0) + name.matchedText.length),
+    ) ||
+      (await isSeldomName(text, name, wordResults[0], extDb)) ||
+      (await isNameAcrossWords(text, name, dictDb)));
+  const nameResults = (await isWordInstead(possibleNames)) ? [] : possibleNames;
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.
   const topName = nameResults[0];

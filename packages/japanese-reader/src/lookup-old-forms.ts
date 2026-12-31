@@ -1,4 +1,5 @@
 import { characterAt, inNewForms, isKanji } from "@tradersamwise/jiten-reader-core";
+import { TITLE } from "./auto-name";
 import type { LookupResult } from "./types";
 
 type Tap = (text: string, tapOffset: number) => Promise<LookupResult[]>;
@@ -7,8 +8,8 @@ type Tap = (text: string, tapOffset: number) => Promise<LookupResult[]>;
  * The answer to a tap, or that to the same text in new forms where a word in old forms is there: the
  * dictionary has 讀者 only as 読者. A word of two kanji or more counts if it reaches further than what
  * the page itself spells, もの at 讀者, or as far as a name, さわやま at 澤山. One with a single
- * kanji counts with the kana behind it, 觸れた, and alone only where there is nothing, since 眞 is
- * まこと and 真 is not.
+ * kanji counts with the kana behind it, 觸れた, and alone where there is nothing or only a name, かずさき at 數.
+ * The name is second then, and first before a title, 眞さん.
  */
 export async function tapInOldForms(
   text: string,
@@ -51,6 +52,14 @@ export async function tapInOldForms(
   const reach = after.matchedText.length - before.matchedText.length;
   if ([...after.matchedText].filter(isKanji).length > 1) {
     return reach > 0 || (reach === 0 && isWordForName) ? onPage : asWritten;
+  }
+  const isBeforeTitle = TITLE.test(
+    text.slice((before.matchStart ?? tapOffset) + before.matchedText.length),
+  );
+  if (isWordForName && reach >= 0 && !isBeforeTitle) {
+    if (after.matchStart !== before.matchStart || reach > 0) return onPage;
+    const variants = [...(after.alternateResults ?? [after]), before];
+    return [{ ...after, alternateResults: variants }, ...onPage.slice(1)];
   }
   // 樂しみ rather than 樂, and 靜か rather than 靜, but 眞 and の are no 真の.
   const isWithNo = after.matchedText.endsWith("の");

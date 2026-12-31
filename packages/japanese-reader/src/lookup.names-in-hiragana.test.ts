@@ -42,6 +42,10 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["お母さん[はみんな]の味方だ。", ["は word", "みんな word"]],
     ["言った[こと]はちゃんとやれよ。", ["こと word"]],
     ["そんな[こと]はさんざん聞いた。", ["こと word"]],
+    // Names that begin inside a run of letters: ともこ, はるこ and きくこ.
+    ["もっ[ともこ]れを見て。", ["もっとも word", "これ word"]],
+    ["名誉に関[はるこ]とだ。", ["はる word", "こと word"]],
+    ["人に[きくこ]とだ。", ["きく word", "こと word"]],
   ])("%s has no name", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });
@@ -62,6 +66,23 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["[うきは]市は福岡にある。", "うきは name"],
   ])("%s has one on its first character", async (sentence, name) => {
     expect((await taps(sentence))[0]).toBe(name);
+  });
+
+  it.each([
+    ["[その子]は笑った。", ["その word", "子 word"]],
+    ["私は[その絵]を見た。", ["その word", "絵 word"]],
+    ["[家の前]で待つ。", ["家 word", "の word", "前 word"]],
+    ["[栗の木]がある。", ["栗 word", "の word", "木 word"]],
+  ])("%s is words with の and no name", async (sentence, words) => {
+    expect(await taps(sentence)).toEqual(words);
+  });
+
+  it.each([
+    ["[その子]さんは笑った。", "その子 name"],
+    ["[仲の町]に住む。", "仲の町 name"],
+    ["[江の島]へ行く。", "江の島 name"],
+  ])("%s is a name with の", async (sentence, name) => {
+    expect(await taps(sentence)).toEqual([name]);
   });
 
   it("takes ことね for こと and ね without a title, as it was seen too seldom", async () => {
